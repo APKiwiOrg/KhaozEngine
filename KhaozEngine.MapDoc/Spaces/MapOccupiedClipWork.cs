@@ -5,13 +5,13 @@ namespace KhaozEngine.MapDoc.Spaces;
 /// <summary>Bounds the half-plane work of long occupied-polygon cuts.</summary>
 internal sealed class MapOccupiedClipWork(long limit = MapOccupiedClipWork.Limit)
 {
-    const int SmallPolygonCorners = 8;
-    internal const long Limit = 262_144;
+    const long UnmeteredProductLimit = 128;
+    internal const long Limit = 1_048_576;
     internal const string Budget = "MaxOccupiedClipWork";
     internal long Charged { get; private set; }
 
     internal MapOccupiedClipWork? For(int vertices, int edges) =>
-        vertices > SmallPolygonCorners || edges > SmallPolygonCorners ? this : null;
+        (long)vertices * edges <= UnmeteredProductLimit ? null : this;
 
     internal void Charge(int vertices)
     {

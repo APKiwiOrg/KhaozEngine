@@ -135,20 +135,25 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
   Prepare smaller windows.
 - **Breaking.** Strict room coverage skips clipping against floor pieces with disjoint fragment bounds.
-  Windows above the fixed `MaxPrismFragmentWork` limit report a typed capacity refusal.
+  Windows and whole documents, including editor checks, report a typed capacity refusal above
+  `MaxPrismFragmentWork`. Reduce overlapping floors or simplify room outlines.
 - **Breaking.** Terrain uses finer feather outline cells when they fit the preparation allowance.
   More than 2,097,152 sample and edge checks in one terrain preparation report
   `MaxTerrainFeatherEdgeChecks`.
-- **Breaking.** Water containment indexes body pieces once for its footprint rectangles. Standalone
-  validation now shares the existing water pair allowance across all rectangles of a body.
+- **Breaking.** Water containment indexes body pieces once for its footprint rectangles and
+  counts the index and sweep workspace. Standalone validation shares the existing water pair
+  allowance across all rectangles of a body.
 - **Breaking.** Strict room coverage and occupied water preparation cap long polygon cuts at
-  262,144 corner checks under `MaxOccupiedClipWork`. A capacity refusal reports the limit and
-  requested count. Simplify the outlines or prepare a smaller window.
+  1,048,576 corner checks under `MaxOccupiedClipWork`. One pair check covers cuts with a
+  starting corner product of at most 128. A capacity refusal reports the limit and
+  requested count. The ceiling also applies to whole-document and editor checks. Simplify the
+  outlines or reduce overlapping floors.
 - **Breaking.** Strict room coverage caps distinct overlapping peer candidates at 262,144 under
   `MaxPrismPeerChecks`. The existing refinement pair allowance still counts only peers that
-  reach an exact comparison.
+  reach an exact comparison. The peer ceiling also applies to whole-document and editor checks.
 - Strict room preparation reuses divided floor geometry for coincident footprints and rectangular
-  rooms that cover an entire flat floor piece.
+  rooms that cover an entire flat floor piece. Its prepared-byte peak can rise or fall with shared
+  floor data and counted ancestor storage.
 - Room point and column queries are faster when many spaces overlap or share ancestors.
 - Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
   bounds and coverage validation reuse boundary source checks and chain resolutions. Seam validation

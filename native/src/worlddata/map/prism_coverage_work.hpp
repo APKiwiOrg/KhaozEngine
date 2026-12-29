@@ -11,7 +11,7 @@ namespace khaoz::worlddata::map::prism_coverage {
 inline constexpr std::string_view fragment_budget = "MaxPrismFragmentWork";
 inline constexpr std::size_t fragment_limit = 1'048'576;
 inline constexpr std::string_view occupied_clip_budget = "MaxOccupiedClipWork";
-inline constexpr std::size_t occupied_clip_limit = 262'144;
+inline constexpr std::size_t occupied_clip_limit = 1'048'576;
 
 struct work_ceiling {
     std::string_view budget;
@@ -32,9 +32,14 @@ class occupied_clip_work {
   public:
     explicit occupied_clip_work(std::size_t& accepted) noexcept : accepted_(accepted) {}
 
-    [[nodiscard]] static bool tracks(std::size_t corners) noexcept {
-        constexpr std::size_t small_polygon_corners = 8;
-        return corners > small_polygon_corners;
+    struct cut_size {
+        std::size_t vertices;
+        std::size_t edges;
+    };
+
+    [[nodiscard]] static bool tracks(cut_size size) noexcept {
+        constexpr std::size_t unmetered_product_limit = 128;
+        return size.vertices != 0 && size.edges > unmetered_product_limit / size.vertices;
     }
 
     void half_plane(std::size_t vertices) {

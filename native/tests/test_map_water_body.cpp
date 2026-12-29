@@ -84,7 +84,7 @@ struct outline_shape {
 };
 
 std::vector<lattice_address> outline(outline_shape shape) {
-    constexpr std::int64_t center = 786'432, stride = 256;
+    constexpr std::int64_t center = 3'145'728, stride = 512;
     std::vector<lattice_address> points;
     points.reserve(2 * static_cast<std::size_t>(shape.radius) + 3);
     for (std::int64_t step = -shape.radius; step <= shape.radius; ++step)
@@ -170,11 +170,11 @@ std::string answer(const body_case& row, std::string_view digests) {
     std::vector<std::string> far_volumes;
     if (compare_connection)
         rows.push_back({"room", space_record{space_kind::room, {}, {}, {}, {}, {}, {}}});
-    const auto outer = row.long_cuts ? outline({256, 65'536, 327'680}) : std::vector<lattice_address>{};
-    const auto inner = row.long_cuts ? outline({252, 81'920, 311'296}) : std::vector<lattice_address>{};
+    const auto outer = row.long_cuts ? outline({512, 262'144, 1'310'720}) : std::vector<lattice_address>{};
+    const auto inner = row.long_cuts ? outline({504, 327'680, 1'245'184}) : std::vector<lattice_address>{};
     const std::array<water_ring, 1> outer_ring{outer}, inner_ring{inner};
     if (row.long_cuts) {
-        static constexpr lattice_frame fine{{1, 1'048'576}, {1, 100}, row_direction::positive_z};
+        static constexpr lattice_frame fine{{1, 4'194'304}, {1, 100}, row_direction::positive_z};
         static constexpr record_ref nested{"nested-room", floor};
         add_room("volume", {room, covers.front(), "", "storey", {fine, {}, outer_ring}, -1.F, 1.F});
         add_room("nested-volume", {nested, room, "", "storey", {fine, {}, inner_ring}, -0.5F, 0.5F});

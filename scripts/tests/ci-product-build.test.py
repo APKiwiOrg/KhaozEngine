@@ -154,8 +154,12 @@ def check_test_stage_routing(matcher, rules, scratch):
     assert plan(False, ['compile-map-doc-oracle-harness'], plan_work)['native_test_rids'] == ['linux-x64']
     for part in ([], ['--test-part', '1/1']):
         floating_point = planned(['false', '["floating-point"]', '--include-candidate-gate', *part])
-        assert floating_point['physics_rids'] == floating_point['world_data_tests'] == []
+        assert floating_point['physics_rids'] == []
+        assert floating_point['world_data_tests'] == ['KhaozEngine.FloatingPoint.Tests/KhaozEngine.FloatingPoint.Tests.csproj']
         assert floating_point['native_test_rids'] == ['linux-x64']
+    render_alone = plan(False, ['compile-coverage-verify-tests'], plan_work)
+    assert render_alone['physics_rids'] == render_alone['world_data_tests'] == []
+    assert render_alone['native_test_rids'] == ['linux-x64']
 
     fake = scratch / 'physics-resolver'
     fake.write_text(

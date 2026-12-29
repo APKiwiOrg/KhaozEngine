@@ -2078,6 +2078,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaFrameConfiguresAndReturnsTheOwnedView",
     "gpu.Metal.MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame",
     "gpu.Metal.MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires",
+    "gpu.Metal.MetalCocoaFullScreenEntrySkipsDrawablesUntilTheHostRecovers",
     "gpu.Metal.MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent",
     "gpu.Metal.MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested",
     "gpu.Metal.MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample",

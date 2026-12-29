@@ -1339,8 +1339,8 @@ to give. The incumbent's framebuffer then reported itself unrenderable, every dr
 discarded, and nothing was logged or counted. Here the framebuffer is repointed at a device-owned ORPHAN TARGET
 at the current size, the frame records, submits and completes exactly like any other, only its PRESENT is
 skipped, and it counts into `GpuDeviceCounters.FramesBegun` because a skipped present is not a skipped frame.
-The first one WARNs once per device. A minimised window or a macOS full screen entry can take the same path
-without asking the layer for a drawable.
+The managed control WARNs about the first one per device. On the C++ backend a minimised or covered window and a macOS
+full screen entry take the same path without asking the layer. It logs no line, and `AcquireWaitCount` stands still.
 
 **The drawable acquire is measured.** `-nextDrawable` BLOCKS when every drawable is still in flight, and Metal
 offers no zero-timeout probe, no semaphore form and no readiness query, so the stall is not removable. It is

@@ -7046,7 +7046,8 @@ pieces on their own):
 ```csharp
 var controller = new CharacterController3D { CapsuleHalfHeight = 0.9f, CapsuleRadius = 0.4f };
 controller.SetXZ(spawnX, spawnZ);
-// TryLoadGltf does the rig load (skinned-ingest, map clip names to states, scale to the capsule); null on failure.
+// TryLoadGltf does the rig load (skinned-ingest, map clip names to states, scale to the capsule).
+// A rig it cannot use gives null.
 CharacterAvatar? avatar = CharacterAvatar.TryLoadGltf(scene, "player.glb", controller,
     onFailure: reason => Console.WriteLine($"rig load failed ({reason}); using a greybox"));
 
@@ -22423,10 +22424,9 @@ refusing member left either.
 
 **The swapchain was built to behave like the deleted Veldrid Metal backend's in configuration and unlike it in
 four places, all of them visible from your frame loop.** A frame with no drawable renders into a device-owned
-ORPHAN TARGET at the current size and is submitted and completed
-like any other frame with only its PRESENT skipped, so it counts into `GpuDeviceCounters.FramesBegun` and the
-first skip WARNs once per device. The incumbent instead reports its framebuffer unrenderable and silently
-discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
+ORPHAN TARGET at the current size and is submitted and completed like any other frame with only its PRESENT skipped,
+so it counts into `GpuDeviceCounters.FramesBegun`. The managed device WARNs about the first skip, and the C++ device
+logs no line. The incumbent instead reports its framebuffer unrenderable and silently discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
 `displaySyncEnabled` only inside three values of an enum deprecated since macOS 10.15 and so does nothing at all
 on a machine outside that set. `ResizeSwapchain` and a `SyncToVerticalBlank` write both QUEUE and apply at the
 next `Present` after a drain, so they take no lock, make no native call and are safe from any thread, and a
@@ -22703,8 +22703,9 @@ work or an earlier deferred write touches the same bytes, and that can be the cu
 write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
 drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
 acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
-minimised window or one entering full screen asks for no drawable, so `AcquireWaitCount` stands still.
-Each return from minimised presents once more and raises `FramesBegun` by one.
+minimised window or one entering full screen asks for no drawable, so `AcquireWaitCount` stands still
+where the managed device counts one attempt per frame. Each return from minimised presents once more and raises
+`FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.

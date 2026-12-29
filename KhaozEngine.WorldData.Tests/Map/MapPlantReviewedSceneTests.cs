@@ -27,7 +27,8 @@ public sealed class MapPlantReviewedSceneTests
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
         "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
         "band-no-candidates", "band-missing-density", "band-ordinary",
-        "height-below-limit", "height-rounds-over-limit", "cardinal-height-outside",
+        "height-below-limit", "height-rounds-over-limit",
+        "view-incomplete", "view-capacity", "view-not-representable", "cardinal-height-outside",
     ];
 
     [Fact]
@@ -225,6 +226,14 @@ public sealed class MapPlantReviewedSceneTests
             _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), scene == "tag-ignore-case" ? ["CAFÉ"] : [])];
             var context = new MapEffectiveContext(effective ? set : new(), poses, new string('0', 64), []);
             _view = effective ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);
+            if (scene.StartsWith("view-", StringComparison.Ordinal))
+            {
+                var stop = scene == "view-capacity" ? MapAcquireStatus.CapacityExceeded
+                    : scene == "view-not-representable" ? MapAcquireStatus.NotRepresentable : MapAcquireStatus.Complete;
+                var state = scene == "view-incomplete" ? MapPatchStatus.Missing : MapPatchStatus.Present;
+                var source = new MapSpacePatchStateSource(_view, state, surface: "floor", stop: stop);
+                _view = MapScopedSurfaces.Acquire(source, _view.Scope, []);
+            }
             var face = new MapFaceKey("floor", new MapPatchKey("floor", 0, 0), 0, 0, 0, MapSide.Front);
             var seat = new MapPlacementSupport("p",
                 new MapSupportResult(MapSupportStatus.Supported, face, 0, null, null, null, null, null, _view.ReadWitness));

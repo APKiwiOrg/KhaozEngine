@@ -252,14 +252,16 @@ TEST_SUITE("map_plants") {
         std::vector<std::string> cell_rows{std::string(cell_columns)};
         // Each step of the freeze follows the posed theme.
         const auto ground_themes = map_plant_tests::ground_theme_names.size() + map_plant_tests::freeze_names.size();
-        for (std::size_t theme = 0; theme < ground_themes; ++theme) {
-            const auto step = theme <= map_plant_tests::ground_theme_names.size()
+        for (std::size_t theme = 0; theme <= ground_themes; ++theme) {
+            const bool posed_paint = theme == ground_themes;
+            const auto step = posed_paint || theme <= map_plant_tests::ground_theme_names.size()
                                   ? std::size_t{0}
                                   : theme - map_plant_tests::ground_theme_names.size();
             const auto frozen = static_cast<map_plant_tests::plant_freeze>(step);
             const bool freeze = step != 0;
-            const bool posed = theme == map_plant_tests::ground_theme_names.size();
-            const auto name = freeze  ? map_plant_tests::freeze_names[step]
+            const bool posed = posed_paint || theme == map_plant_tests::ground_theme_names.size();
+            const auto name = posed_paint ? std::string_view{"posed-with-paint"}
+                              : freeze  ? map_plant_tests::freeze_names[step]
                               : posed ? std::string_view{"posed-legacy"}
                                       : map_plant_tests::ground_theme_names[theme];
             map_ground_tests::group group;
@@ -269,6 +271,7 @@ TEST_SUITE("map_plants") {
                 const auto theme_kind = frozen == map_plant_tests::plant_freeze::shared
                                             ? map_plant_tests::ground_theme::spaces
                                         : freeze ? map_plant_tests::ground_theme::plain
+                                        : posed_paint ? map_plant_tests::ground_theme::paint
                                         : posed  ? map_plant_tests::ground_theme::legacy
                                                  : static_cast<map_plant_tests::ground_theme>(theme);
                 map_plant_tests::ground_case made(theme_kind, index, posed, frozen);

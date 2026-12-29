@@ -111,6 +111,12 @@ reviewed_case::reviewed_case(std::string_view scene) {
     effective.reads = reads_;
     effective.records = records_;
     effective.lists_every_surface = true;
+    if (scene == "view-incomplete")
+        effective.status = map::space_acquire_status::incomplete;
+    if (scene == "view-capacity")
+        effective.status = map::space_acquire_status::capacity_exceeded;
+    if (scene == "view-not-representable")
+        effective.status = map::space_acquire_status::not_representable;
     effective.has_effective_context = floor_pose.has_value() || scene == "posed-participant" || scene == "posed-paint";
     effective.scope.minimum = {0.0F, 0.0F};
     effective.scope.maximum = {64.0F, 64.0F};

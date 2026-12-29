@@ -232,9 +232,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   next to nothing when nothing changed. Public queries still answer in C#. The `tiles` ABI has
   `khaoz_tiles_block_create`, `khaoz_tiles_block_release`, `khaoz_tiles_block_usage`, `khaoz_tiles_prepare_version`,
   `khaoz_tiles_publish_version` and `khaoz_tiles_abandon_versions` for it.
-- `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
-  command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
-  so `IsDirty` stays true until the next save.
 - A tile setter that throws no longer marks its region as changed.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world

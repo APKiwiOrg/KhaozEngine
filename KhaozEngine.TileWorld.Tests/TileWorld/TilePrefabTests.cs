@@ -459,6 +459,9 @@ public class TilePrefabTests
     [InlineData("marker name", typeof(ArgumentException), "name", null)]
     [InlineData("marker anchor", typeof(TileWorldException), null, TileWorldRefusal.RegionMissing)]
     [InlineData("unloaded marker", typeof(TileWorldException), null, TileWorldRefusal.MarkerNameInUnloadedRegion)]
+    [InlineData("object translation", typeof(TileWorldException), null, TileWorldRefusal.PrefabObjectOutsideBounds)]
+    [InlineData("marker translation", typeof(TileWorldException), null, TileWorldRefusal.PrefabMarkerOutsideBounds)]
+    [InlineData("marker turn", typeof(TileWorldException), null, TileWorldRefusal.PrefabMarkerOutsideBounds)]
     [InlineData("marker list busy", typeof(InvalidOperationException), null, null)]
     public void A_refused_stamp_keeps_authored_state_even_when_an_action_catches_it(
         string failure, Type exceptionType, string? parameter, TileWorldRefusal? reason)
@@ -508,6 +511,9 @@ public class TilePrefabTests
             case "object list busy": world.AddObject("wall", 12, 12, 0, 0); break;
             case "marker name": prefab.Markers[1].Name = ""; break;
             case "marker anchor": prefab.Markers[1].X = TileRegion.Size; break;
+            case "object translation": prefab.Objects[1].X = int.MaxValue; break;
+            case "marker translation": prefab.Markers[1].X = int.MaxValue; break;
+            case "marker turn": prefab.Markers[1].X = int.MinValue; rotation = 1; break;
             case "unloaded marker":
                 world.GetOrCreateRegion(new RegionCoord(1, 0));
                 world.SetMarker("window", TileRegion.Size, 10, 0);
@@ -553,6 +559,44 @@ public class TilePrefabTests
             doc.SetUnderlay(20, 20, 0, 4);
         }).Apply(world);
         Assert.Equal(4, world.GetUnderlay(20, 20, 0));
+    }
+
+    [Fact]
+    public void Place_skips_destination_checks_for_rows_clipped_above_the_world()
+    {
+        var doc = TileWorldTestData.FlatWorld(1);
+        var prefab = new TilePrefab
+        {
+            Width = 1, Height = 1, PlaneCount = 2,
+            Planes = [new TilePrefabPlane { Underlay = [7] }, null],
+            Objects = [new TilePrefabObject { Plane = 1, X = int.MaxValue }],
+            Markers = [new TilePrefabMarker { Name = "upper", Plane = 1, X = int.MaxValue }],
+        };
+
+        TilePrefabs.Place(doc, prefab, 20, 20, 0, 0);
+
+        Assert.Equal(7, doc.GetUnderlay(20, 20, 0));
+        Assert.Empty(doc.AllObjects());
+        Assert.Empty(doc.AllMarkers());
+    }
+
+    [Theory]
+    [InlineData(65536)]
+    [InlineData(46340)]
+    public void Extract_refuses_an_unrepresentable_tile_or_corner_buffer(int width)
+    {
+        var doc = TileWorldTestData.FlatWorld();
+
+        Assert.Throws<ArgumentOutOfRangeException>("rect", () => TilePrefabs.Extract(doc, Cat, new TileRect(0, 0, width, width), 0, 1));
+    }
+
+    [Fact]
+    public void A_zero_turn_keeps_a_supplied_layer_whose_turned_grid_would_not_fit()
+    {
+        var prefab = new TilePrefab { Width = 65536, Height = 65536, PlaneCount = 1, Planes = [new() { Underlay = [1] }] };
+
+        Assert.Equal(new ushort[] { 1 }, TilePrefabs.Rotate(prefab, 0).Planes[0]!.Underlay);
+        Assert.Throws<ArgumentOutOfRangeException>("prefab", () => TilePrefabs.Rotate(prefab, 1));
     }
 
     static void AdmitPrefab(TilePrefab prefab, TileWorldDocument doc, string? source)

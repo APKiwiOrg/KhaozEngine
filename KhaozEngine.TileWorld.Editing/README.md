@@ -184,8 +184,8 @@ collision map in step.
   lowers). Above a falloff of 0 the delta is scaled by `1 - falloff * (distance / halfExtent)` clamped into
   0..1, where distance is the Chebyshev distance from the rect centre in CORNER units and halfExtent is the
   distance out to the rect's outermost ring, half of the larger dimension less one. Falloff 1 therefore fades a
-  square brush to exactly nothing on its edge ring, and 0.5 to half there. A rect one corner wide or tall has
-  no extent to fade across, so every corner keeps the full delta.
+  square brush to exactly nothing on its edge ring, and 0.5 to half there. The centre is measured in local
+  corner coordinates. A single corner has no extent to fade across and keeps the full delta.
 - `Flatten(doc, cornerRect, plane, toCm?)` levels every corner to the given height, or to the rounded average
   of the corners as they stand when it is null (half a centimetre rounds away from zero).
 - `Smooth(doc, cornerRect, plane, iterations)` runs 1 to 64 passes of a 3 by 3 box blur. It reads the surrounding
@@ -194,19 +194,22 @@ collision map in step.
 - `SetHeights(doc, cornerRect, plane, cm[])` is the plain write every other height factory ends up building.
 - `Line(catalogs, archetypeId, from, to, plane, rotation = 0)` places one object per tile of the integer
   Bresenham line, both ends included, as one `CompositeCommand`. Every object takes the same archetype and
-  rotation, which is what a run of fence or wall pieces wants.
+  rotation, which is what a run of fence or wall pieces wants. An inclusive point count beyond
+  `Array.MaxLength` throws `ArgumentOutOfRangeException` for `to`.
 - `Scatter(editing, archetypeId, rect, plane, spacing, jitter, seed)` is a deterministic scatter: a grid at
   `spacing`, each point pushed by up to `jitter` tiles on each axis from a hash of the grid point and the seed
   rather than a random source, so the same arguments always produce the same world (splitmix64's finaliser,
   written out in the package on purpose, because this IS the world's content). A point is skipped when the
   jitter carries it out of the rect, when its tile reads blocked (which covers a region that does not exist,
   since the collision map answers blocked for one it does not hold), when an object is already anchored there,
-  or when an earlier point of the same scatter claimed it. An empty result is legitimate.
+  or when an earlier point of the same scatter claimed it. Jitter is tested against the rect before
+  coordinates narrow to an int. An empty result is legitimate.
 - `PlacePrefab(prefab, x, z, plane, rotation)` stamps a prefab as one undo step, as a `SnapshotRectCommand`
   over the exact rect `TilePrefabs.Place` touches (the tile rect grown one tile west and south and one row and
   column north and east, for the corner writes on its far edges) across the planes the prefab carries. The
-  planes are `plane` through `plane + prefab.PlaneCount - 1`. The editor refuses a stamp whose declared area
-  exceeds the collision map's plane count and rolls back the command.
+  planes are `plane` through `plane + prefab.PlaneCount - 1`. The factory throws
+  `ArgumentOutOfRangeException` for `plane` if the last plane does not fit in an int. The editor refuses a
+  stamp whose declared area exceeds the collision map's plane count and rolls back the command.
 - `ImportHeights(PgmImage, ...)`, `ImportHeights(PngImage, ...)` and the path overload resample a
   greyscale heightmap onto the corner rect. The image is stretched over the rect with bilinear interpolation,
   its first and last columns landing on the west and east corners and its first and last rows on the north and
@@ -218,7 +221,8 @@ collision map in step.
   `maxCm`.
 
 Every height factory returns a `SetCornerHeightsCommand`, so `WrittenCount` against `CornerCount` reports how
-much of the edit landed inside the authored world.
+much of the edit landed inside the authored world. Height buffers, including Smooth's one-corner halo,
+are limited to `Array.MaxLength`. A larger request throws `ArgumentOutOfRangeException` for `cornerRect`.
 
 ## `PgmReader` and `PgmImage`
 

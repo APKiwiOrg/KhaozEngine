@@ -6,8 +6,8 @@ internal static class TileCornerBlur
 {
     internal static void Apply(TileWorldDocument doc, TileRect rect, int plane, int iterations, short[] result)
     {
-        int stride = checked(rect.Width + 2), rows = checked(rect.Height + 2);
-        var padded = new short[checked(stride * rows)];
+        int stride = rect.Width + 2, rows = rect.Height + 2;
+        var padded = new short[stride * rows];
         TileWorldRowReader.ReadCornerRow(doc, rect.X - 1, rect.Z - 1, plane, padded.AsSpan(0, stride));
         for (int row = 0; row < rect.Height; row++)
         {

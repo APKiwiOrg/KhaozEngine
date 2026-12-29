@@ -15,24 +15,21 @@ public sealed class SetCornerHeightsCommand : TileCommandBase, ITileEngineComman
         : base("Set heights")
     {
         ArgumentNullException.ThrowIfNull(newCm);
-        int expected = cornerRect.IsEmpty ? 0 : cornerRect.Width * cornerRect.Height;
+        int expected = TileHeightArea.SampleCount(cornerRect);
         if (newCm.Length != expected)
             throw new ArgumentException(
                 $"the corner rect covers {expected} corners, {newCm.Length} heights were given.", nameof(newCm));
+        if (expected > 0) Dirty.Add(new TileDirtyRect(TileHeightArea.DirtyRect(cornerRect), plane));
         _runner = new(this);
         _cornerRect = cornerRect;
         _plane = plane;
         // Copied, so a caller reusing its scratch buffer for the next brush stroke cannot rewrite what this
         // command will replay on redo.
         _newCm = (short[])newCm.Clone();
-        if (!cornerRect.IsEmpty)
-            Dirty.Add(new TileDirtyRect(
-                TileRect.FromCorners(cornerRect.X - 1, cornerRect.Z - 1, cornerRect.X1 - 1, cornerRect.Z1 - 1),
-                plane));
     }
 
     /// <summary>Corners the rect covers, whether or not the world holds a region for each of them.</summary>
-    public int CornerCount => _cornerRect.IsEmpty ? 0 : _cornerRect.Width * _cornerRect.Height;
+    public int CornerCount => _newCm.Length;
 
     /// <summary>Corners the last <see cref="Apply"/> actually wrote, which is below <see cref="CornerCount"/>
     /// when the rect reached space no region holds, so a tool can report how much of a brush or an imported

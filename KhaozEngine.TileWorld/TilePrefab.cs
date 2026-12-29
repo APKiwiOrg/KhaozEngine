@@ -117,24 +117,35 @@ public static class TilePrefabs
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
         if (rect.IsEmpty) throw new ArgumentException("rect is empty", nameof(rect));
-        if (planeFrom < 0 || planeCount < 1 || planeFrom + planeCount > doc.PlaneCount)
-            throw new ArgumentOutOfRangeException(nameof(planeCount), $"planes {planeFrom}..{planeFrom + planeCount - 1} exceed the world's {doc.PlaneCount}");
+        long lastPlane = (long)planeFrom + planeCount - 1;
+        if (planeFrom < 0 || planeCount < 1 || lastPlane >= doc.PlaneCount)
+            throw new ArgumentOutOfRangeException(nameof(planeCount), $"planes {planeFrom}..{lastPlane} exceed the world's {doc.PlaneCount}");
         int w = rect.Width, h = rect.Height;
-        var corners = new TileRect(rect.X, rect.Z, w + 1, h + 1);
-        var prefab = new TilePrefab { Name = name ?? "", Width = w, Height = h, PlaneCount = planeCount };
         int baseCm = doc.CornerHeightCm(rect.X, rect.Z, planeFrom);
+        _ = rect.X1;
+        _ = rect.Z1;
+        long tileCount = (long)w * h;
+        if (tileCount > Array.MaxLength)
+            throw new ArgumentOutOfRangeException(nameof(rect), rect, "The prefab tile layers exceed the array length limit.");
+        var corners = new TileRect(rect.X, rect.Z, w + 1, h + 1);
+        long cornerCount = (long)corners.Width * corners.Height;
+        if (cornerCount > Array.MaxLength)
+            for (int p = planeFrom; p <= lastPlane; p++)
+                if (CapturesHeights(doc, corners, p, includeDerivedHeights))
+                    throw new ArgumentOutOfRangeException(nameof(rect), rect, "The prefab corner layer exceeds the array length limit.");
+        var prefab = new TilePrefab { Name = name ?? "", Width = w, Height = h, PlaneCount = planeCount };
         for (int pi = 0; pi < planeCount; pi++)
         {
             int p = planeFrom + pi;
-            bool captureHeights = includeDerivedHeights || p == 0 || TileWorldRowReader.HasAuthoredHeights(doc, corners, p);
+            bool captureHeights = CapturesHeights(doc, corners, p, includeDerivedHeights);
             var plane = new TilePrefabPlane
             {
-                HeightsRelative = captureHeights ? new short[(w + 1) * (h + 1)] : null,
-                Underlay = new ushort[w * h],
-                Overlay = new ushort[w * h],
-                OverlayShape = new byte[w * h],
-                OverlayRotation = new byte[w * h],
-                Settings = new byte[w * h],
+                HeightsRelative = captureHeights ? new short[(int)cornerCount] : null,
+                Underlay = new ushort[(int)tileCount],
+                Overlay = new ushort[(int)tileCount],
+                OverlayShape = new byte[(int)tileCount],
+                OverlayRotation = new byte[(int)tileCount],
+                Settings = new byte[(int)tileCount],
             };
             if (plane.HeightsRelative is { } relative)
             {
@@ -174,6 +185,9 @@ public static class TilePrefabs
         return prefab;
     }
 
+    static bool CapturesHeights(TileWorldDocument doc, TileRect corners, int plane, bool includeDerivedHeights) =>
+        includeDerivedHeights || plane == 0 || TileWorldRowReader.HasAuthoredHeights(doc, corners, plane);
+
     /// <summary>The prefab turned <paramref name="rotation"/> quarter turns clockwise (north up). The rotated
     /// prefab is re-based so its new SW corner on plane 0 is height 0, the same datum Extract uses, and then
     /// re-trimmed, so a layer the re-base or the overlay-rotation bump drove to all-default comes out null and
@@ -182,6 +196,7 @@ public static class TilePrefabs
     public static TilePrefab Rotate(TilePrefab prefab, int rotation)
     {
         ArgumentNullException.ThrowIfNull(prefab);
+        if ((rotation & 3) != 0) RequireTurnSize(prefab);
         TilePrefab result = Clone(prefab);
         for (int i = 0; i < (rotation & 3); i++) result = RotateOnce(result);
         Rebase(result);
@@ -240,7 +255,7 @@ public static class TilePrefabs
         if (p.Planes.Count != p.PlaneCount)
             throw new TileWorldException(TileWorldRefusal.PrefabPlaneCountMismatch, $"prefab '{TileRefusalDetails.Preview(p.Name)}': declares {p.PlaneCount} planes but carries {p.Planes.Count}")
             { PrefabName = p.Name, ActualPlaneCount = p.Planes.Count, ExpectedPlaneCount = p.PlaneCount };
-        int tiles = p.Width * p.Height, corners = (p.Width + 1) * (p.Height + 1);
+        long tiles = (long)p.Width * p.Height, corners = (p.Width + 1L) * (p.Height + 1L);
         for (int i = 0; i < p.Planes.Count; i++)
         {
             TilePrefabPlane? plane = p.Planes[i];
@@ -265,11 +280,32 @@ public static class TilePrefabs
                 { PrefabName = p.Name, MarkerName = m.Name, Plane = m.Plane, PlaneCount = p.PlaneCount, Tile = new TileCoord(m.X, m.Z, m.Plane) };
     }
 
-    static void RequireLength(TilePrefab p, int plane, string layer, int? actual, int expected)
+    static void RequireLength(TilePrefab p, int plane, string layer, int? actual, long expected)
     {
-        if (actual is not null && actual.Value != expected)
+        if (actual is null) return;
+        RequireGridSize(p, expected);
+        if (actual.Value != expected)
             throw new TileWorldException(TileWorldRefusal.PrefabLayerCountMismatch, $"prefab '{TileRefusalDetails.Preview(p.Name)}': plane {plane} {layer} has {actual.Value} entries, expected {expected} for {p.Width}x{p.Height}")
-            { PrefabName = p.Name, Plane = plane, LayerName = layer, ActualCount = actual.Value, ExpectedCount = expected, Width = p.Width, Height = p.Height };
+            { PrefabName = p.Name, Plane = plane, LayerName = layer, ActualCount = actual.Value, ExpectedCount = (int)expected, Width = p.Width, Height = p.Height };
+    }
+
+    static void RequireTurnSize(TilePrefab prefab)
+    {
+        long tiles = (long)prefab.Width * prefab.Height;
+        long corners = (prefab.Width + 1L) * (prefab.Height + 1L);
+        foreach (TilePrefabPlane? plane in prefab.Planes)
+        {
+            if (plane is null) continue;
+            if (plane.HeightsRelative is not null) RequireGridSize(prefab, corners);
+            if (plane.Underlay is not null || plane.Overlay is not null || plane.OverlayRotation is not null
+                || plane.OverlayShape is not null || plane.Settings is not null) RequireGridSize(prefab, tiles);
+        }
+    }
+
+    static void RequireGridSize(TilePrefab prefab, long entries)
+    {
+        if (entries > Array.MaxLength)
+            throw new ArgumentOutOfRangeException(nameof(prefab), $"A layer of prefab '{TileRefusalDetails.Preview(prefab.Name)}' exceeds the array length limit.");
     }
 
     // A turn moves the SW corner to a different physical corner, so the heights come out relative to a corner
@@ -343,7 +379,14 @@ public static class TilePrefabs
             });
         }
         foreach (TilePrefabMarker m in p.Markers)
-            r.Markers.Add(new TilePrefabMarker { Name = m.Name, X = m.Z, Z = w - 1 - m.X, Plane = m.Plane, Tags = m.Tags?.ToList() });
+        {
+            long rotatedZ = w - 1L - m.X;
+            if (rotatedZ is < int.MinValue or > int.MaxValue)
+                throw new TileWorldException(TileWorldRefusal.PrefabMarkerOutsideBounds,
+                    $"prefab '{TileRefusalDetails.Preview(p.Name)}': turning '{TileRefusalDetails.Preview(m.Name)}' at ({m.X}, {m.Z}) would put its anchor outside the coordinate range.")
+                { PrefabName = p.Name, MarkerName = m.Name, Tile = new(m.X, m.Z, m.Plane), Width = w, Height = h };
+            r.Markers.Add(new TilePrefabMarker { Name = m.Name, X = m.Z, Z = (int)rotatedZ, Plane = m.Plane, Tags = m.Tags?.ToList() });
+        }
         return r;
     }
 

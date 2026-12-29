@@ -1235,9 +1235,14 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   catalog. `includeDerivedHeights: false` omits unauthored higher-plane height lattices, so those planes derive
   from the destination ground after placement. Explicitly authored height layers remain in the prefab even when
   their values match the source derivation. The default is true for compatibility.
+  Tile layers and captured height grids are limited to `Array.MaxLength` entries. A larger grid throws
+  `ArgumentOutOfRangeException` for `rect`.
 - `Rotate(prefab, rotation)` turns a copy, bumping overlay rotations with the tiles and re-basing every plane's
   heights by the shift that puts the rotated SW corner on plane 0 at height 0, so the inter-plane offsets
   survive, then re-trimming, so a rotated prefab is shaped exactly like a fresh `Extract` of the same content.
+  A turn validates the size of each supplied layer it transforms. An unrepresentable grid throws
+  `ArgumentOutOfRangeException` for `prefab`. An unrepresentable anchor reports
+  `PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds`.
 - `Place(doc, prefab, x, z, plane, rotation)` checks the shape, turns the prefab, then checks the required tile
   regions, the base plane, the touched rect and the rows it will place. A refusal during these checks preserves
   the world's content and allocator. Missing regions at the far corner edges are skipped because the document
@@ -1246,6 +1251,8 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   `long.MaxValue` gives `OverflowException`. Markers replace loaded markers with the same name. The result is
   the touched area for a collision rebake. If a process resource runs out during direct placement, earlier
   writes can remain. An editor step can roll those writes back.
+  A translated anchor outside the signed coordinate range reports `PrefabObjectOutsideBounds` or
+  `PrefabMarkerOutsideBounds`. Objects and markers above the world's plane count skip destination checks.
 
 A stamp is ADDITIVE per layer: a null layer is skipped rather than zeroed, so pre-existing overlays or settings
 under the stamp survive it. Clear the rect first if you want a replace.

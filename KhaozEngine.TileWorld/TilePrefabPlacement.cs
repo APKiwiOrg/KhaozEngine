@@ -19,13 +19,13 @@ internal static class TilePrefabPlacement
     }
 
     internal static TileRect TouchedRect(TilePrefab prefab, int x, int z) =>
-        TileRect.FromCorners(x - 1, z - 1, x + prefab.Width, z + prefab.Height);
+        TileRect.FromWideCorners((long)x - 1, (long)z - 1, (long)x + prefab.Width, (long)z + prefab.Height);
 
     private static void RequireTileRegions(TileWorldDocument doc, TileRect tiles)
     {
-        int x1 = tiles.X + tiles.Width, z1 = tiles.Z + tiles.Height;
-        if (x1 <= tiles.X || z1 <= tiles.Z) return;
-        RegionCoord lo = RegionCoord.Of(tiles.X, tiles.Z), hi = RegionCoord.Of(x1 - 1, z1 - 1);
+        long x1 = (long)tiles.X + tiles.Width, z1 = (long)tiles.Z + tiles.Height;
+        if (x1 > int.MaxValue || z1 > int.MaxValue) return;
+        RegionCoord lo = RegionCoord.Of(tiles.X, tiles.Z), hi = RegionCoord.Of((int)x1 - 1, (int)z1 - 1);
         for (int rz = lo.Rz; rz <= hi.Rz; rz++)
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
             {
@@ -59,7 +59,12 @@ internal static class TilePrefabPlacement
         {
             if (item.Plane >= planes) continue;
             ArgumentException.ThrowIfNullOrWhiteSpace(item.ArchetypeId, "archetypeId");
-            var region = doc.RequireRegion(x + item.X, z + item.Z);
+            long wx = (long)x + item.X, wz = (long)z + item.Z;
+            if (!FitsTile(wx, wz))
+                throw new TileWorldException(TileWorldRefusal.PrefabObjectOutsideBounds,
+                    $"prefab '{TileRefusalDetails.Preview(prefab.Name)}': placing '{TileRefusalDetails.Preview(item.ArchetypeId)}' at ({wx}, {wz}) would put its anchor outside the coordinate range.")
+                { PrefabName = prefab.Name, ArchetypeId = item.ArchetypeId, Tile = new(item.X, item.Z, item.Plane), Width = prefab.Width, Height = prefab.Height };
+            var region = doc.RequireRegion((int)wx, (int)wz);
             doc.RequireFreeObjectId(next, allocated: false);
             region.Objects.ThrowIfCalling();
             next = checked(next + 1);
@@ -72,11 +77,20 @@ internal static class TilePrefabPlacement
         foreach (TilePrefabMarker marker in prefab.Markers)
         {
             if (marker.Plane >= planes) continue;
-            var home = doc.RequireMarkerDestination(marker.Name, x + marker.X, z + marker.Z, plane + marker.Plane);
+            ArgumentException.ThrowIfNullOrWhiteSpace(marker.Name, "name");
+            long wx = (long)x + marker.X, wz = (long)z + marker.Z;
+            if (!FitsTile(wx, wz))
+                throw new TileWorldException(TileWorldRefusal.PrefabMarkerOutsideBounds,
+                    $"prefab '{TileRefusalDetails.Preview(prefab.Name)}': placing '{TileRefusalDetails.Preview(marker.Name)}' at ({wx}, {wz}) would put its anchor outside the coordinate range.")
+                { PrefabName = prefab.Name, MarkerName = marker.Name, Tile = new(marker.X, marker.Z, marker.Plane), Width = prefab.Width, Height = prefab.Height };
+            var home = doc.RequireMarkerDestination(marker.Name, (int)wx, (int)wz, plane + marker.Plane);
             home.Markers.ThrowIfCalling();
             foreach (var region in doc.LoadedRegions)
                 if (region.Markers.IsCalling && region.Markers.Exists(item => item.Name == marker.Name))
                     region.Markers.ThrowIfCalling();
         }
     }
+
+    private static bool FitsTile(long x, long z) =>
+        x is >= int.MinValue and <= int.MaxValue && z is >= int.MinValue and <= int.MaxValue;
 }

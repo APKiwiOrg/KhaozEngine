@@ -133,20 +133,59 @@ public class HeightCommandTests
     }
 
     [Theory]
-    [InlineData(4, 67)] // half-corner centre, zero on the outer ring
-    [InlineData(1, 100)] // no extent to fade across
-    public void Raise_falloff_handles_even_and_single_corner_rects(int size, int innerDelta)
+    [InlineData(4, 67, 10)]
+    [InlineData(1, 100, 10)]
+    [InlineData(4, 67, 2_000_000_010)]
+    [InlineData(4, 67, -2_000_000_010)]
+    public void Raise_falloff_keeps_its_local_shape(int size, int innerDelta, int originX)
     {
-        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        var doc = TileWorldTestData.FlatWorld(1, RegionCoord.Of(originX, 10));
 
-        ed.Execute(TileEditOps.Raise(doc, new TileRect(10, 10, size, size), 0, 100, falloff: 1f));
+        TileEditOps.Raise(doc, new TileRect(originX, 10, size, size), 0, 100, falloff: 1f).Apply(doc);
 
         for (int z = 0; z < size; z++)
             for (int x = 0; x < size; x++)
             {
                 bool inner = size == 1 || (x > 0 && x < size - 1 && z > 0 && z < size - 1);
-                Assert.Equal(inner ? innerDelta : 0, doc.CornerHeightCm(10 + x, 10 + z, 0));
+                Assert.Equal(inner ? innerDelta : 0, doc.CornerHeightCm(originX + x, 10 + z, 0));
             }
+    }
+
+    [Theory]
+    [InlineData("Raise")]
+    [InlineData("Flatten")]
+    [InlineData("Smooth")]
+    [InlineData("Smooth halo")]
+    [InlineData("SetHeights")]
+    [InlineData("Constructor")]
+    public void Height_commands_refuse_unrepresentable_sample_counts(string operation)
+    {
+        var doc = TileWorldTestData.FlatWorld();
+        var rect = new TileRect(0, 0, 65536, 65536);
+        Func<SetCornerHeightsCommand> make = operation switch
+        {
+            "Raise" => () => TileEditOps.Raise(doc, rect, 0, 5),
+            "Flatten" => () => TileEditOps.Flatten(doc, rect, 0, null),
+            "Smooth" => () => TileEditOps.Smooth(doc, rect, 0, 1),
+            "Smooth halo" => () => TileEditOps.Smooth(doc, new TileRect(0, 0, Array.MaxLength / 3, 1), 0, 1),
+            "SetHeights" => () => TileEditOps.SetHeights(doc, rect, 0, []),
+            "Constructor" => () => new SetCornerHeightsCommand(rect, 0, []),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+
+        Assert.Throws<ArgumentOutOfRangeException>("cornerRect", () => make());
+    }
+
+    [Fact]
+    public void Smooth_samples_the_positive_coordinate_limit_once()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        doc.GetOrCreateRegion(RegionCoord.Of(int.MinValue, 0));
+        doc.PlaneCount = 2;
+
+        var command = TileEditOps.Smooth(doc, new TileRect(int.MaxValue - 1, 2, 1, 1), 1, 1);
+
+        Assert.Equal(1, command.CornerCount);
     }
 
     [Fact]

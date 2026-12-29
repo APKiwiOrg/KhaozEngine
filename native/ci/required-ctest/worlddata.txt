@@ -29,6 +29,7 @@ worlddata.MapWaterFootprints
 worlddata.MapWaterConnectivity
 worlddata.MapWaterRefinement
 worlddata.MapWaterBoundSource
+worlddata.MapWaterOccupied
 worlddata.MapPayloads
 worlddata.MapPayloadSeeds
 worlddata.MapPayloadAllocations

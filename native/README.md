@@ -3969,6 +3969,11 @@ opening faces in face-key order. Their keys borrow the immutable acquisition and
 the patch compilation context is released. `worlddata.MapWaterBoundSource` compares nine native
 and posed reads and capacity cases against C#.
 
+Occupied water prepares bound contexts across the acquired footprints, then plans each included
+cell again when reading its faces. Both passes charge the water meter at the reference sites.
+Room pieces preserve the parent path and canonical boundary at equal heights.
+`worlddata.MapWaterOccupied` compares five directed occupied partitions against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

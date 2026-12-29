@@ -88,6 +88,25 @@ water_bound_planner::water_bound_planner(const map_effective_view& view, const s
     validation_.grow(view.reads.size());
 }
 
+water_bound_planner::water_bound_planner(const membership_bound_context& prepared,
+                                         const space_refinement_limits& limits, water_work_meter& meter)
+    : view_(prepared.view()), limits_(limits), meter_(&meter), prepared_(&prepared) {}
+
+std::variant<std::size_t, membership_cold_failure> water_bound_planner::validated_patch(patch_key_view key) {
+    if (prepared_ == nullptr)
+        return validate_membership_patch(view_, key, validation_, limits_.context_patches, "Bound");
+
+    const auto* read = view_.read(key);
+    if (read != nullptr) {
+        const auto index = static_cast<std::size_t>(read - view_.reads.data());
+        if (prepared_->validated(index) != nullptr)
+            return index;
+    }
+    space_refusal failure(refusal_reason::context_demand_unprepared);
+    failure.detail.patch(key).operation("ValidatedPatch");
+    return membership_cold_failure{membership_status::context_unprepared, std::move(failure)};
+}
+
 void water_bound_planner::charge_faces(std::int64_t faces, bool lower) {
     if (meter_ == nullptr)
         return;
@@ -167,8 +186,7 @@ water_plan_result water_bound_planner::physical(const fp::FpScope& scope, const 
                 return bad_patch(input, key, slot, observed);
 
             if (meter_ == nullptr) {
-                const auto checked =
-                    validate_membership_patch(view_, key, validation_, limits_.context_patches, "Bound");
+                const auto checked = validated_patch(key);
                 if (const auto* failure = std::get_if<membership_cold_failure>(&checked))
                     return context_gap(*failure, input);
             }
@@ -181,7 +199,7 @@ water_plan_result water_bound_planner::physical(const fp::FpScope& scope, const 
                 return water_bound_gap{status::invalid, std::move(error), "invalid source patch"};
             }
             charge_faces(*measured, lower);
-            const auto index = validate_membership_patch(view_, key, validation_, limits_.context_patches, "Bound");
+            const auto index = validated_patch(key);
             if (const auto* failure = std::get_if<membership_cold_failure>(&index))
                 return context_gap(*failure, input);
             count += *measured;
@@ -238,12 +256,13 @@ water_plan_result water_bound_planner::opening(const fp::FpScope& scope, const w
         failure.finding.detail.related_record_id(reference->id).surface_id(surface->ground.id).patch(opening->patch);
         return failure;
     }
-    const auto index = validate_membership_patch(view_, opening->patch, validation_, limits_.context_patches, "Bound");
+    const auto index = validated_patch(opening->patch);
     if (const auto* failure = std::get_if<membership_cold_failure>(&index))
         return context_gap(*failure, input);
 
     const auto read_index = std::get<std::size_t>(index);
-    const auto& patch = validation_.find(read_index)->patch();
+    const auto* validated = prepared_ == nullptr ? validation_.find(read_index) : prepared_->validated(read_index);
+    const auto& patch = validated->patch();
     water_bound_plan planned;
     std::vector<std::int32_t> slots(opening->slot_cells.begin(), opening->slot_cells.end());
     std::ranges::sort(slots);

@@ -1,7 +1,7 @@
 #include "water_domain.hpp"
 
-#include "bounds_stab_index.hpp"
 #include "paint_clip.hpp"
+#include "water_bounds_sweep.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -17,78 +17,6 @@ namespace {
 bool overlaps(const membership_rect& a, const membership_rect& b) {
     return a.minimum.x < b.maximum.x && b.minimum.x < a.maximum.x && a.minimum.z < b.maximum.z &&
            b.minimum.z < a.maximum.z;
-}
-
-enum class edge_state : std::uint8_t { queued, active, retired };
-
-template <typename Visit>
-bool sweep(std::span<water_domain_piece* const> pieces, water_pair_budget& pairs, std::pmr::memory_resource& memory,
-           Visit visit) {
-    const auto count = pieces.size();
-    std::pmr::vector<exact_value> coordinates(&memory);
-    coordinates.reserve(2 * count);
-    std::pmr::vector<std::size_t> entries(count, &memory), exits(count, &memory);
-    for (std::size_t index = 0; index < count; ++index) {
-        const auto& extent = pieces[index]->extent();
-        coordinates.push_back(extent.minimum.z);
-        coordinates.push_back(extent.maximum.z);
-        entries[index] = exits[index] = index;
-    }
-    std::ranges::sort(coordinates);
-    coordinates.erase(std::unique(coordinates.begin(), coordinates.end()), coordinates.end());
-    std::ranges::sort(entries, [&](auto a, auto b) {
-        return std::pair{pieces[a]->extent().minimum.x, a} < std::pair{pieces[b]->extent().minimum.x, b};
-    });
-    std::ranges::sort(exits, [&](auto a, auto b) {
-        return std::pair{pieces[a]->extent().maximum.x, a} < std::pair{pieces[b]->extent().maximum.x, b};
-    });
-
-    const auto width = std::bit_ceil(coordinates.size());
-    std::size_t places = 0;
-    std::pmr::vector<edge_span> spans(&memory);
-    spans.reserve(count);
-    for (const auto* piece : pieces) {
-        const auto& box = piece->extent();
-        const auto low =
-            static_cast<std::size_t>(std::ranges::lower_bound(coordinates, box.minimum.z) - coordinates.begin());
-        const auto high =
-            static_cast<std::size_t>(std::ranges::lower_bound(coordinates, box.maximum.z) - coordinates.begin());
-        spans.push_back(ring_stab_index::layout(width, low, high, places));
-    }
-
-    ring_stab_index stabs(coordinates.size(), memory, places);
-    std::pmr::set<std::pair<std::size_t, std::size_t>> by_low(&memory);
-    std::pmr::vector<edge_state> state(count, edge_state::queued, &memory);
-    std::size_t next_exit = 0;
-    for (const auto current : entries) {
-        const auto& box = pieces[current]->extent();
-        while (next_exit < count && pieces[exits[next_exit]]->extent().maximum.x <= box.minimum.x) {
-            const auto retired = exits[next_exit++];
-            if (state[retired] == edge_state::active) {
-                by_low.erase({spans[retired].low, retired});
-                stabs.remove(spans[retired], retired);
-            }
-            state[retired] = edge_state::retired;
-        }
-
-        const auto span = spans[current];
-        const auto check = [&](std::size_t other, bool candidate) {
-            pairs.charge(1);
-            return !candidate || !overlaps(box, pieces[other]->extent()) ||
-                   !visit(std::min(current, other), std::max(current, other));
-        };
-        for (auto entry = by_low.lower_bound({span.low, 0}); entry != by_low.end() && entry->first < span.high; ++entry)
-            if (!check(entry->second, true))
-                return true;
-        if (!stabs.at(span.low, [&](std::size_t other) { return check(other, spans[other].low < span.low); }))
-            return true;
-        if (state[current] != edge_state::retired) {
-            by_low.emplace(span.low, current);
-            stabs.add(span, current);
-            state[current] = edge_state::active;
-        }
-    }
-    return false;
 }
 
 bool intersect_parts(const fp::FpScope& scope, water_domain_piece& first, water_domain_piece& second,
@@ -125,7 +53,11 @@ bool water_domains_overlap(const fp::FpScope& scope, water_domain_pair domains, 
         pieces.push_back(&piece);
     for (auto& piece : domains.second.pieces)
         pieces.push_back(&piece);
-    return sweep(pieces, pairs, scratch, [&](std::size_t first, std::size_t second) {
+    std::pmr::vector<water_geometry::bounds> boxes(&scratch);
+    boxes.reserve(pieces.size());
+    for (const auto* piece : pieces)
+        boxes.push_back({wide_xz::from(piece->extent().minimum), wide_xz::from(piece->extent().maximum)});
+    return visit_water_bound_pairs(boxes, pairs, scratch, [&](std::size_t first, std::size_t second) {
         return first < boundary && second >= boundary &&
                intersect_parts(scope, *pieces[first], *pieces[second], pairs, scratch);
     });

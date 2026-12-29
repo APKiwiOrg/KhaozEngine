@@ -192,6 +192,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_bound_chunks.cpp
     map/water_bound_plan.cpp
     map/water_bound_source.cpp
+    map/water_bounds_index.cpp
+    map/water_bounds_sweep.cpp
     map/water_connectivity.cpp
     map/water_containment.cpp
     map/water_domain.cpp
@@ -200,6 +202,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_exact.cpp
     map/water_footprint_rows.cpp
     map/water_footprints.cpp
+    map/water_occupied.cpp
+    map/water_occupied_geometry.cpp
+    map/water_occupied_rooms.cpp
     map/water_opening.cpp
     map/water_polygon.cpp
     map/water_refinement.cpp
@@ -728,6 +733,13 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_bound_source.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterBoundSource PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_occupied.cpp")
+    khaoz_add_doctest(worlddata.MapWaterOccupied 1 --test-suite=map_water_occupied)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-occupied.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-occupied.tsv" COPYONLY)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_occupied.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    set_tests_properties(worlddata.MapWaterOccupied PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapOpen 12 --test-suite=map_open)

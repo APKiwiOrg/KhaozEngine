@@ -278,6 +278,11 @@ of its own and raises no events. Document editing methods track `Dirty` and call
 The header, foliage, clearance, and source marker index each record their own change time. `CatalogPaths`
 is an ordered `TileList<string>`. Use its list methods, or materialise a separate `List<string>` with `ToList()`.
 
+The [editing package](../KhaozEngine.TileWorld.Editing/README.md) adds atomic steps and recorded undo and redo.
+Read queries inside a step see the edits made so far. After a failed step the next query sees the restored world,
+and the object id allocator keeps advancing. Save and publication entry points refuse an active step with
+`StepRunning`. Call them after the command completes.
+
 The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.
 Equal text and tag runs share storage. Absent and empty text or tag lists keep distinct encodings.
 Each region keeps packed rows after lending its list. The first list edit clears the mark and the cached

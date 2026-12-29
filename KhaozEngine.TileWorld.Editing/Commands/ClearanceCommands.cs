@@ -7,22 +7,23 @@ namespace KhaozEngine.TileWorld.Editing;
 /// that nothing draws or collides with, so the command reports no dirty rects.</summary>
 public sealed class SetClearanceCommand : TileCommandBase
 {
+    readonly TileEditRunner _runner;
     readonly TileClearanceSettings? _settings;
-    readonly TileClearanceSettings? _old;
 
-    /// <summary>Captures the current settings so <see cref="Revert"/> restores them. Null
-    /// <paramref name="settings"/> removes the block.</summary>
+    /// <summary>Creates a clearance replacement, with null removing the settings.</summary>
     public SetClearanceCommand(TileWorldDocument doc, TileClearanceSettings? settings)
         : base("Set clearance")
     {
         ArgumentNullException.ThrowIfNull(doc);
+        _runner = new(this);
         _settings = settings;
-        _old = doc.Clearance;
     }
 
     /// <inheritdoc/>
-    public override void Apply(TileWorldDocument doc) => doc.SetClearance(_settings);
+    public override void Apply(TileWorldDocument doc) => _runner.Apply(doc, Set);
 
     /// <inheritdoc/>
-    public override void Revert(TileWorldDocument doc) => doc.SetClearance(_old);
+    public override void Revert(TileWorldDocument doc) => _runner.Revert(doc);
+
+    void Set(TileWorldDocument doc) => doc.SetClearance(_settings);
 }

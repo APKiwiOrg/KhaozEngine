@@ -16260,27 +16260,14 @@ editing.AcknowledgeRebuilds();
 if (editing.IsDirty) { TileWorldFile.Save(doc, dir); editing.MarkSaved(); }
 ```
 
-**`TileEditingDocument` is the one mutation path, and that is what makes undo total.** It owns the document,
-the `TileEditHistory`, the saved marker and the derived `TileCollisionMap`. `Execute`, `Undo` and `Redo` each
-rebake collision over the command's dirty rects before returning, so a query right after an edit sees
-consistent collision without a full world rebake, and each raises `CommandApplied` / `CommandUndone` /
-`CommandRedone` once the map is up to date. A command reporting a rect on a plane the map does not have is
-rejected in one pass BEFORE anything applies. `IsDirty` clears when history reaches the saved position
-recorded by `MarkSaved`.
+`TileEditingDocument` commits the world, its history, collision and pending renderer work together.
+`CommandApplied`, `CommandUndone` and `CommandRedone` fire after commit. `IsDirty` checks the saved
+history position from `MarkSaved` and the authored content. A command supplies dirty areas for its effects.
+Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
+each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
 
-**Dirty rects are the contract.** A command reports every tile whose layers, corners or collision moved,
-including the FULL footprint of anything it removed (measured before the removal, because a rebake cannot
-measure what is gone) and, for a corner height, the tiles on both sides of that corner.
-`TileEditingDocument.PendingRebuilds` accumulates them in edit order for a renderer to consume through
-`AcknowledgeRebuilds`, unmerged: a rebuild is idempotent, while folding rects from unrelated edits into one
-bounding rect would cover the whole world after two edits at opposite corners. `TileWorldView.MarkDirty`
-already adds its own two-tile seam margin, so pass the rect as reported.
-
-**Gesture coalescing is for drags, and a frontend opts in by not sealing.** `TryMerge` lets a command absorb a
-newer one of the same gesture so a hundred mouse-move samples land as one undo step, and the surviving command
-takes over the absorbed one's rects (it is the only one left to revert). Any undo or redo raises a merge
-barrier, and `SealGesture()` raises the same barrier on a drag release, focus loss or save. The MCP tool seals
-after every command, so one verb is one undo step there.
+Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
+or save. Undo and redo also seal it. The MCP tool seals after every command.
 
 **The commands.** `SetTilesCommand` (a rect fill of any subset of the authored layers, a null layer untouched),
 `SetCornerHeightsCommand` (a rect of CORNERS, skipping corners no region holds and reporting `WrittenCount`
@@ -16289,9 +16276,8 @@ against `CornerCount`), `PlaceObjectCommand` / `MoveObjectCommand` / `RotateObje
 `SetFoliageLayerCommand` / `RemoveFoliageLayerCommand` (replace or remove one cosmetic foliage layer, reporting
 its raster extent), `SetClearanceCommand` (one replace or remove of the whole clearance settings, no dirty
 rects), `CreateRegionCommand` / `DeleteRegionCommand`, `CompositeCommand` (a list of commands as one undo step, rolled
-back whole when a child throws) and `SnapshotRectCommand` (an arbitrary mutation made undoable by capturing the
-rect's pre-image first). An object placed and then undone comes back with the id it HAD on redo, so anything
-referring to it by id keeps resolving.
+back whole when a child throws) and `SnapshotRectCommand` (records the outcome of an arbitrary action
+throughout the world). A redone placement restores the id from its original step.
 
 Required object commands use `TileWorldException` with `TileWorldRefusal.ObjectMissing` and `ObjectId`.
 `RemoveMarkerCommand` uses `MarkerMissing` and `MarkerName`. `RemoveFoliageLayerCommand` uses
@@ -16331,12 +16317,21 @@ CRCs, palette indices and allocation sizes. `CompressedStreamCorrupt` preserves 
 in `InnerException`. `DecodedLengthMismatch` separately records the bytes read and trailing-data probe.
 Messages are developer prose, so callers branch on `Reason`.
 
-Two limits are worth knowing before leaning on the general case. A `SnapshotRectCommand` owns what was inside
-its rect when it looked and nothing else, so an object anchored outside but overhanging in is not restored, and
-a region the mutation created inside the rect is not removed by the revert. And its REDO re-runs the mutation
-rather than replaying writes, so a prefab stamp redone lands the same content wearing FRESH object ids and a
-different world hash. Full API summary and the rest of the limits: the `KhaozEngine.TileWorld.Editing` package
-README.
+### Migrate tile world editing
+
+| Change | What to do |
+|---|---|
+| A thrown command restores the world and both history stacks. | Retry the command from its start. |
+| Save, save-copy, publication, editor-state or history changes, and writes to the editor's collision map refuse with `StepRunning` inside a command. | Make those calls after the step. |
+| Undo or redo can report `EditConflict` over a value changed directly. | Resolve the conflict and retry, or call `History.Clear()` and continue editing the current world. |
+| A height undo or redo can report `RegionNotLoaded`. | Load the region named on the exception and retry. |
+| Undo preserves paint beside a stroke, restores following upper floors and restores foliage layers in place. | Use the existing undo and redo calls. |
+| History redo replays a snapshot, including effects outside the declared rect, and keeps placed ids. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
+| Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
+| A game command's merge may reuse the previous command object. | Keep world writes in `Apply` and `Revert`. Revert absorbed engine commands in reverse order. At redo, a merged command reruns its snapshot actions for the full gesture. |
+| Event listeners run after the edit commits. | Handle a listener exception with the world and history already updated. |
+
+See the [editing package README](../KhaozEngine.TileWorld.Editing/README.md) for the command contract.
 
 ---
 

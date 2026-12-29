@@ -18,6 +18,10 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md).
 | Storage of the document | The layers of a region. With a native version also packed rows of the objects and markers, which stay C# objects in the document | Saves hold a version while the native planner prepares its files |
 | Load, save and edit | Native readers load worlds, regions, prefabs and catalogs. The native save planner and publisher write worlds and prefabs | C# owns the editing session and acknowledges committed receipts |
 
+Bulk edit computation over many tiles belongs in C++. The C# document applies the resulting blocks and placements.
+An operation that changes a single thing, such as an object, marker, region or foliage layer, stays a method on the C#
+document. If a native caller needs that operation, move it to C++ and remove the C# implementation.
+
 The comparison tests hold each answer against C#, down to the bits of a float. The few cases with another outcome are
 in the [TileWorld README](../../KhaozEngine.TileWorld/README.md#compared-products), for example a rebake that is refused.
 

@@ -8,6 +8,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- **Breaking.** Saves, publication, editing state changes, history calls and writes to the editor's collision
+  map refuse with `StepRunning` inside a command. Schedule them after the command returns.
+- **Breaking.** Undo and redo refuse with `EditConflict` when a direct write changed a recorded value.
+  Resolve the conflict and retry, or call `History.Clear()` and continue with the current world.
+- **Breaking.** Undo and redo of heights report `RegionNotLoaded` when a recorded region is unloaded. Load
+  the named region and retry.
+- **Breaking.** Running the same `PlaceObjectCommand` again through `Execute` gives a new id. Read
+  `ObjectId` after the execution. Redo keeps the id of the step it restores.
+- **Breaking.** History redo replays a snapshot's world changes and skips its action. Put work outside the
+  world in a game command. For a nested snapshot that edits an object a game command creates, place the object
+  inside the snapshot or through `PlaceObjectCommand` so redo can restore the same id.
+- **Breaking.** A game command that absorbs another must revert the absorbed engine commands in reverse
+  order. Its undo now refuses when an absorbed record still stands.
+- Failed commands keep the world, collision map and both history stacks intact. Retry from the start of
+  the command. A listener that throws leaves the committed edit in place.
+- Undo preserves neighbouring paint, restores a following upper floor after it was fixed, and restores a
+  foliage layer at its previous position. A snapshot also undoes its writes beyond the declared rect.
+
 - **Breaking.** A tile world save refuses a tracked destination that changed with `WorldChangedOnDisk`.
   Reopen the world, save a copy, or use `replace: true` to overwrite the destination with the fully loaded document.
 - **Breaking.** Load every region before saving to an empty copy destination or replacing a world. An existing copy

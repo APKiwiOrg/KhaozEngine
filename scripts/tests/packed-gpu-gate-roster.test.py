@@ -40,7 +40,6 @@ PLANNED = {
 }
 # Required items that wait for a result of their own run, with the exact condition each may have.
 OPEN = {
-    ("product/tests", "step", "Test: product"): "steps.plan.outputs.test == 'true'",
     ("all/vulkan-stage", "archive", "vulkan-suite-native-linux-x64"):
         "needs.legs.outputs.vulkan_candidate == 'true' && steps.stage.outputs.available == 'true'",
 }

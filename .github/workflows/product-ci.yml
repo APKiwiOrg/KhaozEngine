@@ -66,9 +66,9 @@ jobs:
       group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
       group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
+      test-parts: ${{ steps.plan.outputs.test-parts }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
-      native-test-stage: ${{ steps.plan.outputs.native-test-stage }}
       native: ${{ steps.plan.outputs.native }}
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
@@ -127,11 +127,13 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          routes=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --native-base "$BASE_SHA" \
-            --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH" |
-            jq -c '[.pr_routes | to_entries[] | select(.value) | .key]')
+          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
+            --native-base "$BASE_SHA" --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH")
+          routes=$(jq -c '[.pr_routes | to_entries[] | select(.value) | .key]' <<< "$plan")
+          test_parts=$(jq -c '.test_parts' <<< "$plan")
           if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
-            --routes "$routes" --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
+            --routes "$routes" --product-test-parts "$test_parts" \
+            --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
             2> "$RUNNER_TEMP/vouch-refusal"); then
             echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
           else
@@ -215,11 +217,11 @@ jobs:
             echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
+            echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
-            echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' <<< "$plan")"
             jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
             echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
             echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
@@ -296,7 +298,6 @@ jobs:
     timeout-minutes: 75
     env:
       GITHUB_PACKAGES_PAT: ${{ github.token }}
-      # The shader build tool tests run here, so a missing spirv-val fails them instead of skipping validation.
       KHAOZ_REQUIRE_SPIRV_VAL: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -319,87 +320,38 @@ jobs:
           python3 -B scripts/check-vulkan-skips.py
           python3 -B scripts/check-required-test-names.py
           bash scripts/check-doc-versions.sh
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        if: needs.scope.outputs.build == 'true'
-        with:
-          dotnet-version: '10.0.x'
-      - name: Install spirv-val
-        if: needs.scope.outputs.build == 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq spirv-tools
-      - uses: ./.github/actions/slangc-cache
-        if: needs.scope.outputs.build == 'true'
-      - uses: ./.github/actions/shader-stage-cache
-        if: needs.scope.outputs.build == 'true'
-      - name: Prepare the selected solutions
-        id: plan
-        env:
-          FULL: ${{ needs.scope.outputs.full }}
-          SEGMENTS: ${{ needs.scope.outputs.segments }}
-        run: |
-          mkdir -p obj/ci-product
-          plan=obj/ci-product/selection.json
-          python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
-            --include-candidate-gate --solutions obj/ci-product > "$plan"
-          echo "test=$(jq -r '.test_roots | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
-          echo "world-data=$(jq -r '.world_data_tests | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
-          for name in sql-catalog sql-accounts sql-server; do
-            echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
-          done
-          for name in Foundation FloatingPoint; do
-            echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
-              '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
-          done
-      - name: Stage khaoz_native for x64 tests
-        if: needs.scope.outputs.native-test-stage == 'true'
-        uses: ./.github/actions/physics-test-stage
-        with:
-          source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
-          rid: linux-x64
-          world-data: ${{ steps.plan.outputs.world-data }}
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'
-        run: |
-          test "$RUNNER_ARCH" = X64
-          mkdir -p local-feed
-          touch obj/ci-product/build-start
-          dotnet restore obj/ci-product/product.slnx
-          python3 -B scripts/check-shader-package-graph.py --solution obj/ci-product/product.slnx
-          dotnet build obj/ci-product/product.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
-          debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
-          if [[ -n "$debug_outputs" ]]; then
-            printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
-            exit 1
-          fi
+        uses: ./.github/actions/product-build
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+          stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
       - name: 'Test: native physics canary'
         if: needs.scope.outputs.physics == 'true'
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
-      - name: 'Test: product'
-        if: steps.plan.outputs.test == 'true'
-        run: bash scripts/ci-product-test.sh product
       - name: 'Test: foundation-determinism'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.plan.outputs.Foundation == 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.Foundation == 'true' }}
         run: bash scripts/ci-product-test.sh determinism KhaozEngine.Foundation.Tests
       - name: 'Test: floating-point-determinism'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.plan.outputs.FloatingPoint == 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.FloatingPoint == 'true' }}
         run: bash scripts/ci-product-test.sh determinism KhaozEngine.FloatingPoint.Tests
       - name: Start disposable SQL Server
         id: sql
         if: >-
           !cancelled() && steps.build.outcome == 'success' &&
-          (steps.plan.outputs.sql-catalog == 'true' || steps.plan.outputs.sql-accounts == 'true' || steps.plan.outputs.sql-server == 'true')
+          (steps.build.outputs.sql-catalog == 'true' || steps.build.outputs.sql-accounts == 'true' || steps.build.outputs.sql-server == 'true')
         timeout-minutes: 10
         run: bash scripts/ci-product-sql.sh start
       - name: 'Test: sql-catalog'
-        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.plan.outputs.sql-catalog == 'true' }}
+        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.build.outputs.sql-catalog == 'true' }}
         run: bash scripts/ci-product-sql.sh sql-catalog
       - name: 'Test: sql-accounts'
-        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.plan.outputs.sql-accounts == 'true' }}
+        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.build.outputs.sql-accounts == 'true' }}
         run: bash scripts/ci-product-sql.sh sql-accounts
       - name: 'Test: sql-server'
-        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.plan.outputs.sql-server == 'true' }}
+        if: ${{ !cancelled() && steps.sql.outcome == 'success' && steps.build.outputs.sql-server == 'true' }}
         run: bash scripts/ci-product-sql.sh sql-server
       - name: Collect SQL diagnostics
         if: failure() && steps.sql.outcome != 'skipped'
@@ -417,6 +369,47 @@ jobs:
           name: product-ci-linux-x64
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  product-tests:
+    name: 'Test: product (${{ matrix.part }})'
+    needs: [scope, native-build]
+    if: >-
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.test-parts != '[]' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.scope.outputs.test-parts) }}
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+      KHAOZ_REQUIRE_SPIRV_VAL: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Build
+        uses: ./.github/actions/product-build
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+          test-part: ${{ matrix.part }}/${{ strategy.job-total }}
+          stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+      - name: 'Test: product'
+        run: bash scripts/ci-product-test.sh product
+      - name: 'Keep test results: product-ci-linux-x64-${{ matrix.part }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 5
+        with:
+          name: product-ci-linux-x64-${{ matrix.part }}
+          path: ${{ runner.temp }}/product-ci-results
+          if-no-files-found: error
           overwrite: ${{ github.run_attempt > 1 }}
 
   tooling:
@@ -1961,7 +1954,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-managed, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, product-tests, tooling, gpu-test-output, water-x64, water-arm64, native-build, native-managed, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2043,8 +2036,9 @@ jobs:
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-managed' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-tidy native-sanitized native-pack native-smoke native-smoke-unsupported' || '',

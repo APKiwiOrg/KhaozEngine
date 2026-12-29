@@ -1,0 +1,90 @@
+name: Build Linux product solutions
+description: Prepare and build the selected Release roots for Linux Product CI.
+inputs:
+  full:
+    description: Whether the scope selects every root.
+    required: true
+  segments:
+    description: JSON array of scope segments.
+    required: true
+  test-part:
+    description: Optional one-based test part and total, separated by a slash.
+    default: ''
+  stage-source:
+    description: Whether the host native stage is current or retained.
+    required: true
+outputs:
+  sql-catalog:
+    description: Whether the catalog SQL suite is selected.
+    value: ${{ steps.plan.outputs.sql-catalog }}
+  sql-accounts:
+    description: Whether the accounts SQL suite is selected.
+    value: ${{ steps.plan.outputs.sql-accounts }}
+  sql-server:
+    description: Whether the server SQL suite is selected.
+    value: ${{ steps.plan.outputs.sql-server }}
+  Foundation:
+    description: Whether the Foundation test assembly is selected.
+    value: ${{ steps.plan.outputs.Foundation }}
+  FloatingPoint:
+    description: Whether the FloatingPoint test assembly is selected.
+    value: ${{ steps.plan.outputs.FloatingPoint }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      with:
+        dotnet-version: '10.0.x'
+    - name: Install spirv-val
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq spirv-tools
+    - uses: ./.github/actions/slangc-cache
+      with:
+        save: ${{ inputs.test-part == '' }}
+    - uses: ./.github/actions/shader-stage-cache
+    - name: Prepare the selected solutions
+      id: plan
+      shell: bash
+      env:
+        FULL: ${{ inputs.full }}
+        SEGMENTS: ${{ inputs.segments }}
+        TEST_PART: ${{ inputs.test-part }}
+      run: |
+        mkdir -p obj/ci-product
+        plan=obj/ci-product/selection.json
+        args=()
+        if [[ -n "$TEST_PART" ]]; then args+=(--test-part "$TEST_PART"); fi
+        python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
+          --include-candidate-gate --solutions obj/ci-product "${args[@]}" > "$plan"
+        echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
+        echo "world-data=$(jq -r '.world_data_tests | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
+        for name in sql-catalog sql-accounts sql-server; do
+          echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
+        done
+        for name in Foundation FloatingPoint; do
+          echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
+            '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
+        done
+    - name: Stage khaoz_native for x64 tests
+      if: steps.plan.outputs.native-test-stage == 'true'
+      uses: ./.github/actions/physics-test-stage
+      with:
+        source: ${{ inputs.stage-source }}
+        rid: linux-x64
+        world-data: ${{ steps.plan.outputs.world-data }}
+    - name: Restore and build Release
+      shell: bash
+      run: |
+        test "$RUNNER_ARCH" = X64
+        mkdir -p local-feed
+        touch obj/ci-product/build-start
+        dotnet restore obj/ci-product/product.slnx
+        python3 -B scripts/check-shader-package-graph.py --solution obj/ci-product/product.slnx
+        dotnet build obj/ci-product/product.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
+        debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
+        if [[ -n "$debug_outputs" ]]; then
+          printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
+          exit 1
+        fi

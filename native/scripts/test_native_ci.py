@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import shutil
 import struct
 import subprocess
@@ -522,15 +523,52 @@ class NativeCiTests(unittest.TestCase):
     def test_hosted_save_stop_suite_requires_an_explicit_opt_out(self):
         name = "worlddata.TilesSaveKills"
         verifier = REQUIRED_TEST_GATE["ctest_passed"]
-        for message, output, expected in (
-            ("SKIP_RETURN_CODE=77", "Hosted save process stops are disabled\n", True),
-            ("SKIP_RETURN_CODE=77", "", False),
-            ("Unable to find executable", "Hosted save process stops are disabled\n", False),
+        for message, output, required, expected in (
+            ("SKIP_RETURN_CODE=77", "Hosted save process stops are disabled\n", False, True),
+            ("SKIP_RETURN_CODE=77", "Hosted save process stops are disabled\n", True, False),
+            ("SKIP_RETURN_CODE=77", "", False, False),
+            ("Unable to find executable", "Hosted save process stops are disabled\n", False, False),
         ):
-            with self.subTest(message=message, output=output):
+            with self.subTest(message=message, output=output, required=required):
                 case = results("ctest", [name], name, message)[0]
                 ET.SubElement(case, "system-out").text = output
-                self.assertEqual(verifier(case), expected)
+                self.assertEqual(verifier(case, required), expected)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_native_build_refuses_a_skipped_save_stop_suite_on_every_platform(self, _output):
+        name = "worlddata.TilesSaveKills"
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        builds = [job for job in self.workflow_jobs(workflow) if job.startswith("native-build-")]
+        self.assertEqual(sorted(builds), sorted(f"native-build-{platform}" for platform in (
+            "linux-x64", "linux-arm64", "osx-arm64", "win-x64")))
+        first = self.workflow_job(workflow, builds[0])
+        self.assertRegex(first, r"(?m)^    env: &native_build_env\n(?:      .+\n)*      KE_SAVE_KILLS: '1'$")
+        self.assertRegex(first, r"(?m)^    steps: &native_build_steps$")
+        for job in builds[1:]:
+            with self.subTest(job=job):
+                body = self.workflow_job(workflow, job)
+                self.assertRegex(body, r"(?m)^    env: \*native_build_env$")
+                self.assertRegex(body, r"(?m)^    steps: \*native_build_steps$")
+        checks = re.findall(r"check-required-tests\.py (\S+) (--suite ctest .+)", first)
+        self.assertEqual(len(checks), 3)
+        cases = trace_cases("native")
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "ctest.xml"
+            for ran in (True, False):
+                root = trace_report("native", cases)
+                if not ran:
+                    case = next(case for case in root if case.get("name") == name)
+                    case.set("status", "notrun")
+                    ET.SubElement(case, "skipped", message="SKIP_RETURN_CODE=77")
+                    ET.SubElement(case, "system-out").text = "Hosted save process stops are disabled\n"
+                ET.ElementTree(root).write(report)
+                for _, options in checks:
+                    arguments = [re.sub(r"\$(env:)?DOMAINS", "worlddata", option).replace("$RID", "linux-x64")
+                                 for option in shlex.split(options)]
+                    with self.subTest(ran=ran, options=options):
+                        run = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check-required-tests.py"), str(report),
+                                              *arguments], capture_output=True, text=True)
+                        self.assertEqual(run.returncode == 0, ran, run.stderr)
 
     @staticmethod
     def registered_gpu_cases(text):

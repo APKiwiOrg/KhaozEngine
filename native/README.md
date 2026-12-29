@@ -3091,7 +3091,10 @@ the same ordering with no power-loss guarantee.
 visible and durable state distinct. It checks region selection after each stop, each modeled
 power cut and a second interrupted save. It also checks what each omitted barrier can lose.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
-with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip.
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. The native build job of Product CI sets it
+on all four shipping RIDs and refuses a skip through `check-required-tests.py --require-save-kills`.
+`KE_SAVE_STRACE=1` also checks the order of the flushes in a real system call trace. It needs `strace` on
+Linux, which the offline build image does not have, so it runs by hand.
 
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.

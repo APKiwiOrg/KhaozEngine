@@ -698,12 +698,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-linux-x64-matrix) }}
-    env:
+    env: &native_build_env
       BUILD_DIR: native/out/build/${{ matrix.preset }}
       DOMAINS: ${{ needs.scope.outputs.native-domains }}
       PRESET: ${{ matrix.preset }}
       RID: ${{ matrix.rid }}
       DESKTOP_PACKAGES: xvfb xauth weston libwayland-egl1
+      KE_SAVE_KILLS: '1'
     steps: &native_build_steps
       - name: Start fetching desktop test packages
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
@@ -758,7 +759,7 @@ jobs:
         run: |
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
-            -e KHAOZ_REPOSITORY_ROOT=/src \
+            -e KHAOZ_REPOSITORY_ROOT=/src -e KE_SAVE_KILLS -e GITHUB_ACTIONS \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
           for tool in pkg-config pkgconf; do
             while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
@@ -784,7 +785,7 @@ jobs:
             "$BUILD_PYTHON" -B scripts/report-sdl-build.py "$build" --rid "$RID"
           fi
           OFFLINE
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" --require-save-kills
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Test X11 and Wayland in separate desktop sessions
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
@@ -818,7 +819,7 @@ jobs:
           python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
             --test-compile-commands "$build/compile_commands.json"
           (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID" --require-cocoa
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID" --require-cocoa --require-save-kills
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \
@@ -869,7 +870,7 @@ jobs:
             -Dumps "$env:RUNNER_TEMP/native-dumps"
           & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
+          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --require-save-kills
 
           if (($env:DOMAINS -split ';') -contains 'platform') {
             $env:KE_NATIVE_DESKTOP_TEST_DRIVER = 'windows'
@@ -991,12 +992,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-linux-arm64-matrix) }}
-    env:
-      BUILD_DIR: native/out/build/${{ matrix.preset }}
-      DOMAINS: ${{ needs.scope.outputs.native-domains }}
-      PRESET: ${{ matrix.preset }}
-      RID: ${{ matrix.rid }}
-      DESKTOP_PACKAGES: xvfb xauth weston libwayland-egl1
+    env: *native_build_env
     steps: *native_build_steps
 
   native-build-osx-arm64:
@@ -1009,12 +1005,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-osx-arm64-matrix) }}
-    env:
-      BUILD_DIR: native/out/build/${{ matrix.preset }}
-      DOMAINS: ${{ needs.scope.outputs.native-domains }}
-      PRESET: ${{ matrix.preset }}
-      RID: ${{ matrix.rid }}
-      DESKTOP_PACKAGES: xvfb xauth weston libwayland-egl1
+    env: *native_build_env
     steps: *native_build_steps
 
   native-build-win-x64:
@@ -1027,12 +1018,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-win-x64-matrix) }}
-    env:
-      BUILD_DIR: native/out/build/${{ matrix.preset }}
-      DOMAINS: ${{ needs.scope.outputs.native-domains }}
-      PRESET: ${{ matrix.preset }}
-      RID: ${{ matrix.rid }}
-      DESKTOP_PACKAGES: xvfb xauth weston libwayland-egl1
+    env: *native_build_env
     steps: *native_build_steps
 
   native-managed-linux-x64:

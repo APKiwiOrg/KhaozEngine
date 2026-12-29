@@ -980,9 +980,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.
-- A catalog upgrade run repeats the discard of its own draft when the database ends it in a deadlock. Before, the run
-  ended there and left the draft open. A run whose edits stay in a draft beside an operator's now names that draft with
-  `KECU0004`, also when its upgrade has landed. It used to report success, or that the draft was discarded.
 - **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
   expected one, without a gap, has exactly one applied ledger row with an id this build ships. The run reports each of
   them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still

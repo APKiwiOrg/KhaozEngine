@@ -473,53 +473,13 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
-    public override Task ADeadlockInTheRunnersOwnDiscardIsWaitedOut()
-        => base.ADeadlockInTheRunnersOwnDiscardIsWaitedOut();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ADeadlockInTheRunnersOwnDiscardDoesNotHideALastingFault()
-        => base.ADeadlockInTheRunnersOwnDiscardDoesNotHideALastingFault();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ADraftWrittenTooLateIsTakenBackThroughADeadlock()
-        => base.ADraftWrittenTooLateIsTakenBackThroughADeadlock();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ADiscardThatNeverGetsThroughEndsTheRunAsFailed()
-        => base.ADiscardThatNeverGetsThroughEndsTheRunAsFailed();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task AnEditThatJoinsALateDraftIsKeptAndReported()
-        => base.AnEditThatJoinsALateDraftIsKeptAndReported();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ADraftThatReplacedTheRunnersOwnIsLeftAlone()
-        => base.ADraftThatReplacedTheRunnersOwnIsLeftAlone();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task AnEditThatJoinsAFailedRunsDraftIsKeptAndReported()
-        => base.AnEditThatJoinsAFailedRunsDraftIsKeptAndReported();
+    public override Task ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne()
+        => base.ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne();
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
     public override Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
         => base.ARivalsNextUpgradeThatJoinsALateDraftStopsNobody();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ARivalThatFinishesWhileItsEditsAreReadStopsNobody()
-        => base.ARivalThatFinishesWhileItsEditsAreReadStopsNobody();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ADraftThatReplacedTheRunnersOwnAfterTheWaitIsLeftAlone()
-        => base.ADraftThatReplacedTheRunnersOwnAfterTheWaitIsLeftAlone();
 
     /// <inheritdoc />
     [CatalogSqlServerFact]

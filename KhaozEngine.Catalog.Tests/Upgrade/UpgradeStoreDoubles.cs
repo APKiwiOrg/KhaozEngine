@@ -326,14 +326,19 @@ internal sealed class FakeDbException(string message, bool transient) : DbExcept
 /// A store whose export or whose publish raises a provider fault, which is how a permissions failure, a
 /// dropped connection and a deadlock all reach the runner.
 /// </summary>
+/// <param name="inner">The store behind the double.</param>
+/// <param name="onExport">Whether the bundle export faults.</param>
+/// <param name="onPublish">Whether the publish faults.</param>
+/// <param name="transient">Whether the fault reports itself as transient.</param>
+/// <param name="faults">How many calls fault before the double lets them through, or 0 for all of them.</param>
+/// <param name="fault">What to throw instead of a provider fault, or null.</param>
 internal sealed class DatabaseFaultStore(
     InMemoryContentAuthoringStore inner,
     bool onExport,
     bool onPublish,
     bool transient = false,
     int faults = 0,
-    Exception? fault = null,
-    bool onDiscard = false)
+    Exception? fault = null)
     : ForwardingContentAuthoringStore(inner), IContentUpgradeLedger
 {
     int _raised;
@@ -362,16 +367,6 @@ internal sealed class DatabaseFaultStore(
         Publishes++;
         Raise(onPublish);
         return await base.PublishAsync(request, cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public override async Task DiscardDraftAsync(
-        string actor,
-        string operatorId,
-        CancellationToken cancellationToken = default)
-    {
-        Raise(onDiscard);
-        await base.DiscardDraftAsync(actor, operatorId, cancellationToken);
     }
 
     /// <inheritdoc />

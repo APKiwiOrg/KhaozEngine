@@ -269,9 +269,8 @@ sealed partial class ContentUpgradeRun
         }
 
         Operation = "discard its own draft";
-        ContentUpgradeDraftDisposal disposal = over is null
-            ? ContentUpgradeDraftDisposal.Discarded
-            : await DisposeProvenDraftAsync(over, note, plan, standOff).ConfigureAwait(false);
+        bool rivalIsLive = over is not null
+            && await DiscardOwnDraftAsync(over, note, plan).ConfigureAwait(false);
 
         Operation = "read the upgrade ledger";
         ContentUpgradeRecord? landed = await FindRecordAsync(definition.Id).ConfigureAwait(false);
@@ -279,21 +278,14 @@ sealed partial class ContentUpgradeRun
         {
             // An exception after the commit point and a refusal before it look identical from here, and only
             // the ledger tells them apart.
-            bool settled = await AdoptRecordedAsync(definition, plan, landed).ConfigureAwait(false);
-            await StopOverMixedDraftAsync(definition, disposal).ConfigureAwait(false);
-            return settled;
+            return await AdoptRecordedAsync(definition, plan, landed).ConfigureAwait(false);
         }
 
         // A live rival on this run's own draft is contention whatever the exception said, because the draft
         // it would have to republish into is not free yet.
-        if (disposal == ContentUpgradeDraftDisposal.RivalHoldsIt || ContentUpgradeFault.IsContention(failure))
-        {
-            return await StandOffAsync(definition, standOff, failure.Message).ConfigureAwait(false);
-        }
-
-        bool draftStays = await ReportMixedDraftAsync(
-            disposal, FormattableString.Invariant($"Upgrade '{definition.Id}' was not published.")).ConfigureAwait(false);
-        return Fail(definition, failure.Message, draftStays);
+        return rivalIsLive || ContentUpgradeFault.IsContention(failure)
+            ? await StandOffAsync(definition, standOff, failure.Message).ConfigureAwait(false)
+            : Fail(definition, failure.Message);
     }
 
     /// <summary>
@@ -366,14 +358,13 @@ sealed partial class ContentUpgradeRun
     }
 
     /// <summary>The refusal step and its diagnostic for a publish the ledger says did not land.</summary>
-    bool Fail(ContentUpgradeDefinition definition, string what, bool draftStays = false)
+    bool Fail(ContentUpgradeDefinition definition, string what)
     {
-        string draft = draftStays ? "." : " and this run's draft was discarded.";
         _steps.Add(ContentUpgradeStepResult.Refused(definition, what));
         Add(
             ContentUpgradeCodes.PublishFailed,
             FormattableString.Invariant(
-                $"upgrade '{definition.Id}' failed to publish onto catalog version {Active} and the ledger shows it did not land: {what} The prior version remains in force{draft}"));
+                $"upgrade '{definition.Id}' failed to publish onto catalog version {Active} and the ledger shows it did not land: {what} The prior version remains in force and this run's draft was discarded."));
         _stopped = ContentUpgradeOutcome.Failed;
         return true;
     }

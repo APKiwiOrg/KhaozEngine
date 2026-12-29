@@ -168,12 +168,9 @@ std::shared_ptr<const scoped_acquisition> acquire_view(const effective_product& 
     admission.before_scope(scope);
     const std::array hashes{product.context().source().digest};
     const acquisition_request request{scope, hashes, 2, 2, workspace};
-    auto acquired =
-        std::visit(
-            [&](const auto& source) {
-                return acquire_effective(source, request, {.scene_admission = admission.shared()});
-            },
-            product.source());
+    auto acquired = std::visit(
+        [&](const auto& source) { return acquire_effective(source, request, {.scene_admission = admission.shared()}); },
+        product.source());
     if (const auto* error = std::get_if<refusal>(&acquired);
         error && error->reason == reason::geometry_not_representable && error->operation().view() == "LocalScope")
         throw failed_scene{status::not_representable, *error};
@@ -224,10 +221,9 @@ class acquisition {
         auto& value = result_.witness;
         value.closure_hash = generation_->assets().graph().hash();
         value.generation = generation_->digest();
-        const auto demand =
-            discover_scene(map_, generation_, scope_, limits_.demand,
-                           request ? std::optional(request->demand) : std::nullopt, scene_merge_mode::defer,
-                           shared_, work_of(workspace_));
+        const auto demand = discover_scene(map_, generation_, scope_, limits_.demand,
+                                           request ? std::optional(request->demand) : std::nullopt,
+                                           scene_merge_mode::defer, shared_, work_of(workspace_));
         value.scope_digest = demand.scope_digest;
         witness_.require(demand.required);
         witness_.unavailable(demand.unavailable);
@@ -266,9 +262,7 @@ class acquisition {
         auto product = resolve_product(*generation_, input, !request, scope_.surfaces.limits, input_bytes, limits_,
                                        result_.work, admission, work_of(input_work));
         if (input_work) {
-            auto retained = scene_product_inventory(*product);
-            for (const auto& row : product->context().source().patches)
-                retained += scene_patch_inventory(row.patch->data());
+            const auto retained = scene_product_inventory(*product);
             input_work->keep(retained);
             input_work->transfer_to(*workspace_, retained);
             input_work.reset();
@@ -302,8 +296,8 @@ class acquisition {
         witness_.publish(value, true, whole);
         if (workspace_) {
             const auto modeled = scene_publication_inventory(*published, value);
-            auto retained = std::make_shared<const admitted_scene>(admitted_scene{
-                workspace_->publish(modeled), published});
+            auto retained =
+                std::make_shared<const admitted_scene>(admitted_scene{workspace_->publish(modeled), published});
             published = std::shared_ptr<const scoped_scene>(std::move(retained), published.get());
             result_.work.retained_bytes = modeled;
         } else {
@@ -337,8 +331,9 @@ class acquisition {
     scene_native_input acquire_native(std::span<const patch_key_view> patches,
                                       scene_acquisition_admission::workspace* workspace) {
         scene_native_work counters;
-        auto native = acquire_scene_native(map_lease::of(generation_->lease_owner()), patches,
-                                           {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace);
+        auto native =
+            acquire_scene_native(map_lease::of(generation_->lease_owner()), patches,
+                                 {scope_.surfaces.limits, limits_.patch_scopes}, counters, shared_, workspace);
         result_.work.patch_scopes = counters.patch_scopes;
         if (const auto* error = std::get_if<scene_native_failure>(&native))
             throw failed_scene{scoped_status(error->status), error->capacity, error->capacity};
@@ -418,7 +413,8 @@ scene_acquisition_result acquire_scene(const open_map& map, std::shared_ptr<cons
 }
 
 scene_acquisition_result acquire_scene_dependencies(const open_map& map, const scoped_scene& scene,
-                                                    const scene_scope& scope, scene_acquisition_admission* shared) noexcept {
+                                                    const scene_scope& scope,
+                                                    scene_acquisition_admission* shared) noexcept {
     const auto limits = [](const space_query_limits& query) {
         const auto refine = query.refinement.value_or(space_refinement_limits{});
         return std::array{query.candidate_patches,

@@ -3,8 +3,8 @@
 #include "ground_shape.hpp"
 #include "membership_byte_request.hpp"
 #include "paint_regions.hpp"
-#include "scene_acquisition_admission.hpp"
 #include "refusal_error.hpp"
+#include "scene_acquisition_admission.hpp"
 #include "space_effective_view.hpp"
 
 #include <algorithm>
@@ -67,7 +67,6 @@ class preparation_bytes {
     }
 
   public:
-
     void complete(checkpoint start, std::size_t retained) {
         const auto workspace = current() - start.bytes;
         if (retained > workspace)

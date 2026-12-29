@@ -73,7 +73,8 @@ class scene_foliage_acquisition {
     scene_foliage_acquisition(const scene_demand_result& demand, scene_foliage_result& result,
                               scene_demand_limits limits, scene_acquisition_admission* shared,
                               scene_acquisition_admission::workspace* workspace)
-        : demand_(demand), result_(result), work_{limits, 0, workspace}, shared_(shared), required_(demand.required.begin(), demand.required.end()) {
+        : demand_(demand), result_(result), work_{limits, 0, workspace}, shared_(shared),
+          required_(demand.required.begin(), demand.required.end()) {
         result_.prepared_bytes = demand.discovery_bytes;
         result_.source_bytes = demand.source_bytes;
         for (const auto key : demand.required)
@@ -207,10 +208,10 @@ class scene_foliage_acquisition {
 
 } // namespace
 
-scene_foliage_result
-acquire_scene_foliage(const scene_demand_result& demand, scene_demand_limits limits,
-                      std::optional<std::span<const scene_foliage_chunk_request>> requests,
-                      scene_acquisition_admission* shared, scene_acquisition_admission::workspace* workspace) noexcept {
+scene_foliage_result acquire_scene_foliage(const scene_demand_result& demand, scene_demand_limits limits,
+                                           std::optional<std::span<const scene_foliage_chunk_request>> requests,
+                                           scene_acquisition_admission* shared,
+                                           scene_acquisition_admission::workspace* workspace) noexcept {
     scene_foliage_result result{};
     result.generation = demand.backing;
     result.discovery_names = demand.retained_names;

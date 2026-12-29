@@ -200,5 +200,6 @@ worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission
+worlddata.MapSceneSharedByteCeilings
 worlddata.MapSceneAcquisitionSeeds
 worlddata.MapSceneAcquisitionAllocations

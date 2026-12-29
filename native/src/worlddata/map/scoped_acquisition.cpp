@@ -1,7 +1,5 @@
 #include "scoped_acquisition.hpp"
 
-#include "scene_preparation_inventory.hpp"
-
 #include "acquisition_facts.hpp"
 #include "acquisition_window.hpp"
 #include "answer_errors.hpp"
@@ -356,8 +354,7 @@ void acquisition_run::run(const acquisition_request& request, const acquisition_
 }
 
 void acquisition_run::capture_read(patch_answer row, bool vouches) {
-    if (workspace_)
-        reserve(64U + (row.patch ? scene_patch_inventory(row.patch->data()) : 0U));
+    reserve(64);
     facts_->read(std::move(row), vouches);
 }
 
@@ -675,9 +672,9 @@ scoped_acquisition_result scoped_acquisition::acquire_window(acquisition_source&
         if (auto* error = std::get_if<refusal>(&digest))
             return std::move(*error);
         if (request.scene_workspace)
-            request.scene_workspace->reserve(384U + 8U * request.asset_sha256.size() +
-                4U * request.scope.roles.size() + 8U * request.scope.space_ids.value_or(
-                    std::span<const std::string_view>{}).size());
+            request.scene_workspace->reserve(
+                384U + 8U * request.asset_sha256.size() + 4U * request.scope.roles.size() +
+                8U * request.scope.space_ids.value_or(std::span<const std::string_view>{}).size());
         auto result = std::shared_ptr<scoped_acquisition>(new scoped_acquisition(request));
         result->data_->scope_digest = std::get<std::string>(std::move(digest));
         result->view_.scope_digest = result->data_->scope_digest;

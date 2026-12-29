@@ -200,10 +200,10 @@ effective_product_paint_result compile_effective_paint(const effective_context& 
                 admission->before_scope(complete.scope);
             const std::vector<std::string_view> selected(discovery.begin(), discovery.end());
             const std::array lens{input.digest};
-            const auto window = acquire_effective(
-                *composed, {complete.scope, lens, 2, 2, workspace ? &*workspace : nullptr},
-                {.discovery_surfaces = std::span(selected),
-                 .scene_admission = admission ? admission->shared() : nullptr});
+            const auto window =
+                acquire_effective(*composed, {complete.scope, lens, 2, 2, workspace ? &*workspace : nullptr},
+                                  {.discovery_surfaces = std::span(selected),
+                                   .scene_admission = admission ? admission->shared() : nullptr});
             if (const auto* error = std::get_if<refusal>(&window))
                 return *error;
             const auto* read = std::get_if<std::shared_ptr<const scoped_acquisition>>(&window);

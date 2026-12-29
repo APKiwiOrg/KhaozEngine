@@ -3903,7 +3903,9 @@ ordinal order. Work columns retain their numeric values, and finding text is exc
 patch scope, prepared face and selected resource counts across calls. Preparation reserves native
 inventory and workspace until the returned scene or the temporary scope is released. A replacement
 prepares with the previous scene still charged. The trace compares the logical counts and refusal
-fields, and checks native preparation against the managed byte allowance.
+fields, and checks native preparation against the managed byte allowance. Public window
+ceilings also distinguish decoded patches borrowed from the pinned generation from
+materialized prefab patches owned by an effective product.
 
 **Canonical water leaves**
 

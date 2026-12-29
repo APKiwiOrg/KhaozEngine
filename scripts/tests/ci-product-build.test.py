@@ -448,6 +448,7 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/tests/packed-gpu-gate-roster.test.py', 'scripts/tests/packed_gpu_gate_workflows.py',
         'scripts/gpu-test-shards.py', 'scripts/ci_product_pr_routes.py', 'scripts/ci-product-build.py',
         'scripts/run-script-tests.py', 'scripts/tests/tooling-tests.txt',
+        '.github/workflows/linux-check.yml', 'scripts/linux-check.py', 'scripts/tests/linux-check.test.py',
         'scripts/ci-product-physics-stage.sh', 'native/ci/build-recipe.json', 'native/scripts/native_build_recipe.py',
     ):
         full, segments, _ = matcher.select(rules, [path])
@@ -467,7 +468,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert not problems, '\n'.join(problems)
 
 
-def product_scope_plan(decision, event, before, checkout=None, tested='false'):
+def product_scope_plan(decision, event, before, checkout=None, tested='false', *, linux_event=None):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - ', 1)[0]
     assign = textwrap.dedent(step.split('        run: |\n', 1)[1]).split('\necho "$SCOPE_REASON"', 1)[0]
@@ -477,6 +478,9 @@ def product_scope_plan(decision, event, before, checkout=None, tested='false'):
     }
     if checkout is not None:
         env.update(GIT_DIR=str(checkout / '.git'), GIT_WORK_TREE=str(checkout))
+    env['LINUX_ONLY'] = 'false'
+    if linux_event is not None:
+        env.update(LINUX_ONLY='true', GITHUB_EVENT_PATH=str(linux_event))
     return json.loads(run_step(assign + '\nprintf "%s\n" "$plan"', env))
 
 
@@ -549,6 +553,8 @@ def check_candidate_native_plans(matcher, rules, scratch):
     assert result['candidate'] and not result['native'], result
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
     assert {name for name, selected in result.get('pr_routes', {}).items() if selected} == {'gpu'}, result
+
+    check_linux_branch_scope(matcher, checkout, scratch, before, current)
 
     queue_run = {**history[-1], 'event': 'merge_group', 'head_sha': current, 'id': 3}
 
@@ -641,6 +647,95 @@ class ScopedRun(Context):
 
     def lookup(self, *path):
         return self.values.get('.'.join(path))
+
+
+def check_linux_branch_scope(matcher, checkout, scratch, base, head):
+    workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
+    scope = Document('product-ci.yml', workflow).read()['jobs']['scope']
+    step = {item['id']: item for item in scope['steps'] if 'id' in item}
+    match_checkout = next(item['with'] for item in scope['steps']
+                          if item.get('with', {}).get('repository') == 'APKiwiOrg/ci-workflows')
+    assert step['scope']['uses'].endswith(f"@{match_checkout['ref']}")
+    matcher_path = Path(matcher.__file__)
+    shared = checkout / match_checkout['path']
+    shared.parent.mkdir(parents=True)
+    shared.symlink_to(matcher_path.parents[3], target_is_directory=True)
+    (checkout / '.github').mkdir()
+    (checkout / '.github/ci-scope.txt').write_text((ROOT / '.github/ci-scope.txt').read_text())
+    subprocess.run(['git', 'update-ref', 'refs/remotes/origin/main', base], cwd=checkout, check=True)
+    output = scratch / 'linux-scope-output'
+    event = scratch / 'dispatch.json'
+    event.write_text(json.dumps({'ref': 'feature/render'}))
+    subprocess.run(['bash', '-eo', 'pipefail', '-c', step['linux-scope']['run']], cwd=checkout, check=True,
+                   env={**os.environ, 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_EVENT_PATH': str(event),
+                        'GITHUB_REF_TYPE': 'branch', 'GITHUB_SHA': head, 'GITHUB_OUTPUT': str(output),
+                        'RUNNER_TEMP': str(scratch)}, capture_output=True, text=True)
+    values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+    assert values['base'] == base and values['full'] == 'false' and json.loads(values['segments']) == ['render'], values
+
+    run = ScopedRun({'inputs.linux-only': True, 'github.event_name': 'workflow_dispatch',
+                     **{f'steps.linux-scope.outputs.{key}': value for key, value in values.items()}})
+    env = {key: run.text(step['plan']['env'][key]) for key in ('FULL', 'SEGMENTS', 'SCOPE_REASON', 'SCOPE_EVENT', 'BASE_SHA')}
+    decision = argparse.Namespace(full=env['FULL'] == 'true', segments=json.loads(env['SEGMENTS']), reason=env['SCOPE_REASON'])
+    result = product_scope_plan(decision, env['SCOPE_EVENT'], env['BASE_SHA'], checkout, linux_event=event)
+    assert result['candidate'] and not result['native'] and not result['pr_routes'], result
+
+
+def check_linux_check_jobs():
+    wrapper_path = ROOT / '.github/workflows/linux-check.yml'
+    wrapper = Document(wrapper_path.name, wrapper_path.read_text()).read()
+    assert set(wrapper['on']) == {'workflow_dispatch'}
+    assert wrapper['concurrency'] == {'group': 'linux-check-${{ github.ref }}', 'cancel-in-progress': True}
+    assert wrapper['jobs'] == {'check': {'uses': './.github/workflows/product-ci.yml', 'with': {'linux-only': True}}}
+    workflow = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()
+    assert workflow['on']['workflow_call']['inputs']['linux-only']['type'] == 'boolean'
+    jobs = workflow['jobs']
+    finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
+    recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
+    platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
+        name for name, job in jobs.items() if job.get('uses') or job.get('runs-on', '').startswith(('macos', 'windows'))
+    }
+    assert {'water-arm64', 'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'} <= platform_jobs
+
+    outputs = dict.fromkeys(('full', 'build', 'water', 'physics', 'native', 'candidate',
+                             'pr-gpu', 'pr-terrain', 'pr-nav', 'pr-tooling'), 'true')
+    outputs.update(reuse='false', segments='[]', **{'group-reuse': 'false', 'test-parts': '[1,2,3]'})
+    for linux_only in (True, None):
+        run = ScopedRun({
+            'inputs.linux-only': linux_only, 'github.event_name': 'workflow_dispatch',
+            **{f'needs.{name}.result': 'success' for name in jobs},
+            **{f'needs.scope.outputs.{key}': value for key, value in outputs.items()},
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            env = {key: run.text(value) for key, value in recipe['env'].items()}
+            subprocess.run(['bash', '-eo', 'pipefail', '-c', recipe['run']], cwd=ROOT, check=True,
+                           env={**os.environ, **env, 'GITHUB_OUTPUT': str(output)})
+            values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        for key in ('matrix', 'physics-matrix'):
+            run.values[f'needs.scope.outputs.native-{key}'] = values[key]
+        skipped = {name for name, job in jobs.items() if not run.holds(run.condition(job.get('if', True)))}
+        assert skipped == (platform_jobs if linux_only else set()), (linux_only, skipped)
+
+        if linux_only:
+            for name in set(jobs) - skipped:
+                job = jobs[name]
+                matrix = run.value(job.get('strategy', {}).get('matrix', {}))
+                if job.get('runs-on') == '${{ matrix.runner }}':
+                    runners = {row['runner'] for row in matrix['include']}
+                    assert runners and all(runner.startswith('ubuntu') for runner in runners), (name, runners)
+                else:
+                    assert job['runs-on'].startswith('ubuntu'), name
+        else:
+            assert {row['rid'] for row in json.loads(values['matrix'])['include']} == {
+                'osx-arm64', 'win-x64', 'linux-x64', 'linux-arm64',
+            }
+
+        assert run.value(finish['full']) == ('false' if linux_only else 'true')
+        allowed = set(run.value(finish['allow-skipped']).split())
+        calls = {name for name, job in jobs.items() if 'uses' in job}
+        assert allowed == (platform_jobs - calls if linux_only else set()), allowed
+        assert set(json.loads(run.value(finish['allow-skipped-always']))) == calls | {jobs[name]['name'] for name in calls}
 
 
 def check_native_gpu_verdict():
@@ -816,8 +911,11 @@ def check_merge_group_jobs(scratch):
     assert "'ci/gpu-by-dispatch') &&\n                steps.carried-skips.outputs.jobs ||" in allow, allow
     check_carried_skips(finish, needs, scratch)
     full = finish.split('          full: >-\n', 1)[1].split('\n          segments:', 1)[0]
-    assert full.strip().startswith("${{ (needs.scope.outputs.reuse == 'true' || "
-                                   "needs.scope.outputs.group-reuse == 'true') && 'false' ||"), full
+    for reuse, group_reuse, expected in (('true', 'false', 'false'), ('false', 'true', 'false'),
+                                         ('false', 'false', 'true')):
+        run = ScopedRun({'github.event_name': 'merge_group', 'needs.scope.outputs.pr-full': 'true',
+                         'needs.scope.outputs.reuse': reuse, 'needs.scope.outputs.group-reuse': group_reuse})
+        assert run.value(full) == expected, (reuse, group_reuse)
     for job, gate in (('linux', "group-reuse != 'true'"), ('product-tests', "group-reuse != 'true'"),
                       ('tooling', "group-reuse != 'true'"),
                       ('gpu-test-output', "group-reuse != 'true'"),
@@ -1309,6 +1407,7 @@ def main():
     check_secret_scan()
     check_native_gpu_verdict()
     check_split_job_verdict()
+    check_linux_check_jobs()
     check_product_test_weights()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):

@@ -169,6 +169,19 @@ producer upload and records its existing Jolt canary's loaded image path, RID, h
 If a recorded artifact has expired on retry, the lane resolves another qualified producer by
 native tree and records the replacement receipt. A miss directs the operator to Product CI.
 
+### Linux check
+
+The dispatch-only `linux-check.yml` calls `product-ci.yml` with `linux-only: true` so the branch check
+uses the same job definitions. Scope runs the pinned shared matcher with a synthetic pull request
+against the merge base of the branch and `origin/main`, since a normal dispatch selects everything.
+The build planner uses the same base and pull request scope mode. It receives no pull request payload,
+so it selects no separate GPU, terrain or tooling workflow. The native matrices keep Ubuntu rows.
+
+The caller job ID `check` gives the verdict the name `check / CI passed`, distinct from the required
+`CI passed` check. The run belongs to `linux-check.yml`, so lookups for `product-ci.yml` runs cannot
+use its artifacts or verdict as Product CI evidence. The finish step also receives `full: false` even
+when shared files select every Linux job, so the branch check never writes a reusable full-pass marker.
+
 ## Decision 5: product and release validation
 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected

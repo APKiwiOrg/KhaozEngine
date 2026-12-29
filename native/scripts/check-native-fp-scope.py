@@ -177,6 +177,10 @@ def quoted_headers(source, operands):
                 break
 
 
+def includes_scope(source, operands):
+    return SCOPE_HEADER in quoted_headers(source, operands)
+
+
 def numeric_dependencies(includers, direct):
     users = {source: source for source in direct}
     pending = deque(users)
@@ -223,7 +227,7 @@ def audit_sources(problems, areas):
             if NUMERIC_INCLUDE.search(text):
                 numeric_headers.append(source)
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
-                direct_scope_include = SCOPE_HEADER in headers
+                direct_scope_include = includes_scope(source, includes)
                 if source in FP_TESTS or direct_scope_include:
                     boundaries.add(source)
                 if not direct_scope_include and (scope := FP_SCOPE_OBJECT.search(text)):

@@ -252,7 +252,7 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
 } // namespace
 
 membership_patch_demand* membership_demands::touch(std::size_t read, std::size_t& remaining,
-                                                    membership_byte_refusal* refusal) {
+                                                   membership_byte_refusal* refusal) {
     auto& patch = patches[read];
     if (!patch) {
         if (!reserve_membership_bytes(1, membership_byte_sizes::patch_demand, remaining, refusal))

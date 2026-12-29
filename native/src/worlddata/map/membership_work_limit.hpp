@@ -35,11 +35,12 @@ struct membership_work_stopped final : std::exception {
 
 inline void check_membership_part(std::size_t existing) {
     if (existing >= max_membership_parts)
-        throw membership_work_stopped{{membership_parts_budget, static_cast<std::int64_t>(existing) + 1,
-                                       max_membership_parts}};
+        throw membership_work_stopped{
+            {membership_parts_budget, static_cast<std::int64_t>(existing) + 1, max_membership_parts}};
 }
 
-[[nodiscard]] inline std::optional<membership_count_refusal> charge_membership_cell_test(std::int64_t& tested) noexcept {
+[[nodiscard]] inline std::optional<membership_count_refusal>
+charge_membership_cell_test(std::int64_t& tested) noexcept {
     if (++tested > max_membership_cell_tests)
         return membership_count_refusal{membership_cell_tests_budget, tested, max_membership_cell_tests};
     return std::nullopt;

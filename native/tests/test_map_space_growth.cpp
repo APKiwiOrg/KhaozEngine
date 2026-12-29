@@ -173,9 +173,10 @@ TEST_SUITE("map_space_growth") {
         std::vector<map::space_patch_read> reads(view.reads.begin(), view.reads.end());
         std::vector<map::surface_patch> patches;
         patches.reserve(2 * many);
-        constexpr std::array<std::int32_t, 4> heights{};
-        constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
-        constexpr std::array<std::uint64_t, 1> presence{1};
+        // GCC 14 copies a constant local array into a lambda that takes its address.
+        static constexpr std::array<std::int32_t, 4> heights{};
+        static constexpr std::array<map::surface_cell, 1> cells{{{1, 0, 0, 0, 0, 0}}};
+        static constexpr std::array<std::uint64_t, 1> presence{1};
         const auto add = [&](map::patch_key_view key, std::int32_t row) {
             auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 256U);
             storage->view = {key, {0, row, 1, 1}, heights, cells, presence, {}, {}, {}};
@@ -202,8 +203,8 @@ TEST_SUITE("map_space_growth") {
         REQUIRE(footprints.size() == 1);
         const auto& upper = footprints.front().bounds[1].by_cell;
         REQUIRE(upper.size() == many);
-        CHECK(std::ranges::all_of(
-            upper, [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
+        CHECK(std::ranges::all_of(upper,
+                                  [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
         CHECK(counts.ceiling_validations == 0);
         CHECK(counts.ceiling_read_writes >= many);
         CHECK(counts.ceiling_read_writes <= reads.size() + many);
@@ -441,8 +442,8 @@ TEST_SUITE("map_space_growth") {
             return height;
         };
         const auto part = [&](std::size_t space, std::int64_t low, std::int64_t high) {
-            return map::membership_part{space, space, h(low), h(high), {}, {}, map::no_space, map::no_space,
-                                        std::nullopt, map::no_space, map::no_space};
+            return map::membership_part{space,         space,         h(low),       h(high),       {},           {},
+                                        map::no_space, map::no_space, std::nullopt, map::no_space, map::no_space};
         };
         const std::array parts{part(0, 0, 10), part(2, 2, 4), part(1, 1, 4), part(4, 6, 8), part(3, 6, 9)};
         map::membership_point_cuts index;

@@ -234,8 +234,7 @@ TEST_SUITE("map_spaces") {
 
     TEST_CASE("the room record limit is answered after a window has prepared") {
         const khaoz::fp::FpScope fp;
-        constexpr std::array cases{std::pair{64U, 4096}, std::pair{65U, 4096}, std::pair{68U, 4096},
-                                   std::pair{1U, 3}};
+        constexpr std::array cases{std::pair{64U, 4096}, std::pair{65U, 4096}, std::pair{68U, 4096}, std::pair{1U, 3}};
         for (const auto& [rooms, corner_limit] : cases) {
             CAPTURE(rooms);
             CAPTURE(corner_limit);
@@ -255,7 +254,8 @@ TEST_SUITE("map_spaces") {
             REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
             const auto& view = std::get<map::membership_prepared_view>(built);
             map::membership_observer observer(view);
-            const auto answer = observer.query(scene.view, map::cold_presentation(fp, scene.view.scope, scene.centre()));
+            const auto answer =
+                observer.query(scene.view, map::cold_presentation(fp, scene.view.scope, scene.centre()));
             if (rooms == 64U) {
                 CHECK(view.prisms().size() == rooms);
                 CHECK(answer.status != map::membership_status::capacity_exceeded);

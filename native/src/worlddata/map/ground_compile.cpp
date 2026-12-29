@@ -502,7 +502,7 @@ ground_shape_result compile_ground(const validated_ground& ground, const ground_
     try {
         const fp::FpScope scope;
         return ground_shape_builder::compile(scope, ground, request, memory);
-    } catch (const std::exception&) {
+    } catch (...) {
         // Only an allocation can throw here, the length check of a vector included.
         return refusal(out_of_memory);
     }
@@ -554,8 +554,8 @@ count_acquired_cell_faces(const ground_surface& surface, const surface_patch_vie
 }
 
 std::variant<validated_ground, refusal> validated_ground::for_membership(const ground_surface& surface,
-                                                                           const surface_patch& patch,
-                                                                           std::int64_t& faces) noexcept {
+                                                                         const surface_patch& patch,
+                                                                         std::int64_t& faces) noexcept {
     faces = 0;
     const auto& data = patch.data();
     if (const auto error = check_surface(surface, data.key))

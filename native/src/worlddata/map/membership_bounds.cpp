@@ -73,7 +73,8 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
     const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
     auto& marks = checks.marks;
     if (marks.stamps.empty()) {
-        if (!reserve_membership_bytes(view.reads.size(), membership_byte_sizes::rank, checks.bytes, checks.byte_refusal))
+        if (!reserve_membership_bytes(view.reads.size(), membership_byte_sizes::rank, checks.bytes,
+                                      checks.byte_refusal))
             return capacity;
         marks.stamps.resize(view.reads.size());
         if (checks.counts != nullptr)

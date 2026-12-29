@@ -175,7 +175,8 @@ membership_inventory_result measure_membership(const map_effective_view& view,
     for (const auto* row : records)
         if (row != nullptr)
             if (const auto* prism = std::get_if<prism_domain>(&row->value)) {
-                if (!std::isfinite(prism->lower_y) || !std::isfinite(prism->upper_y) || prism->lower_y >= prism->upper_y)
+                if (!std::isfinite(prism->lower_y) || !std::isfinite(prism->upper_y) ||
+                    prism->lower_y >= prism->upper_y)
                     return bad;
                 const auto space = spaces.anchored(view, prism->space);
                 const auto owner = space == no_space ? no_space : spaces[space].owner;

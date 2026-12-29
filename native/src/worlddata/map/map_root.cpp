@@ -35,6 +35,14 @@ std::optional<refusal> check_map_root_size(std::size_t size) noexcept {
         .limit(static_cast<std::int64_t>(max_map_root_bytes));
 }
 
+void check_map_root_containers(std::size_t count) {
+    if (count > max_map_root_containers)
+        reject(refusal(reason::work_capacity_exceeded)
+                   .budget("MaxRootContainers")
+                   .actual_count(static_cast<std::int64_t>(count))
+                   .limit(static_cast<std::int64_t>(max_map_root_containers)));
+}
+
 std::int32_t read_version(const json_value& root) {
     const auto value = member_named(root, "formatVersion");
     const auto number = value && value->kind() == json_kind::number ? whole_of(*value) : std::nullopt;
@@ -150,6 +158,7 @@ struct root_reader {
         const auto root = json_value::document(result->text_, &result->spans_);
         if (root.kind() != json_kind::object)
             reject(refusal(reason::schema_object_required).field_path("$"));
+        check_map_root_containers(result->spans_.containers());
         require_unique_members(root);
         result->version_ = read_version(root);
         const bool manifest = options.form == root_form::manifest;

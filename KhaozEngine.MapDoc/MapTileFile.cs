@@ -49,7 +49,7 @@ internal static class MapTileFile
     {
         string path = PathOf(directory, coord, hash);
         string json;
-        try { json = File.ReadAllText(path); }
+        try { json = MapFileReader.Text(path, options.Limits.TileBytes, bytes => options.Limits.TileRead(bytes, directory, coord, path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new MapDocumentException(MapDocumentRefusal.DocumentTileReadFailed,
@@ -57,7 +57,7 @@ internal static class MapTileFile
             { SourceName = directory, Tile = coord, Path = path, ExpectedHash = hash };
         }
 
-        MapTileContent content = Parse(json, directory, coord, hash, options.Registry);
+        MapTileContent content = Parse(json, directory, coord, hash, options.Registry, options.Limits);
         MapTileValidator.Validate(content, directory, FileName(coord, hash), tileSize, sculptCellSize);
 
         if (options.VerifyTileHashes)
@@ -72,19 +72,23 @@ internal static class MapTileFile
     }
 
     internal static MapTileContent Parse(string json, string where, MapTileCoord coord, string hash,
-                                         MapDocRegistry registry)
+                                         MapDocRegistry registry, MapFileLimits? limits = null)
     {
+        limits ??= MapFileLimits.Shipped;
         string path = PathOf(where, coord, hash);
         MapTileFileDoc dto;
         try
         {
-            JsonNode? node = Jsonc.ParseNode(json);
-            if (node is not JsonObject root)
+            using JsonDocument document = Jsonc.ParseDocument(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: tile ({coord.X}, {coord.Z}) root must be a JSON object.")
                 { SourceName = where, FieldPath = "$", Tile = coord, Path = path };
-            MapDocumentMembers.RequireUniqueMembers(root, where);
-            MapDocumentMembers.ValidateTile(root, where);
-            dto = MapDocumentJsonErrors.RequireDeserializedValue(node.Deserialize<MapTileFileDoc>(MapDocumentFile.CreateOptions(registry, write: false)),
+            long rows = RowCount(document.RootElement);
+            if (rows > limits.TileRows) throw limits.RowsRead(rows, where, coord, path);
+            MapDocumentMembers.RequireUniqueMembers(document.RootElement, where);
+            MapDocumentMembers.ValidateTile(document.RootElement, where);
+            JsonObject root = JsonObject.Create(document.RootElement, Jsonc.NodeOptions)!;
+            dto = MapDocumentJsonErrors.RequireDeserializedValue(root.Deserialize<MapTileFileDoc>(MapDocumentFile.CreateOptions(registry, write: false)),
                 $"{where}: tile ({coord.X}, {coord.Z}) deserialized to null.", where, coord, path);
         }
         catch (MapDocumentException ex) when (ex.Reason is not null)
@@ -110,6 +114,24 @@ internal static class MapTileFile
             }
         }
         return new MapTileContent(coord, dto.Placements, dto.Spawns, dto.PlayerSpawns, sculpt);
+    }
+
+    /// <summary>The elements of the four lists, counted before a row is made of one.</summary>
+    static long RowCount(JsonElement root)
+    {
+        long rows = 0;
+        foreach (JsonProperty member in root.EnumerateObject())
+            if (member.Value.ValueKind == JsonValueKind.Array && IsRowList(member)) rows += member.Value.GetArrayLength();
+        return rows;
+    }
+
+    static bool IsRowList(JsonProperty member)
+    {
+        string name;
+        try { name = member.Name; }
+        catch (InvalidOperationException) { return false; }   // Not a name in UTF-16, which the member checks refuse.
+        return name.Equals("placements", StringComparison.OrdinalIgnoreCase) || name.Equals("spawns", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("playerSpawns", StringComparison.OrdinalIgnoreCase) || name.Equals("sculpt", StringComparison.OrdinalIgnoreCase);
     }
 }
 

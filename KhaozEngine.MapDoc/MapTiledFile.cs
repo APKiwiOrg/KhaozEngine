@@ -33,7 +33,7 @@ internal static partial class MapTiledFile
             { SourceName = directory, Path = path, FileName = ManifestName };
 
         byte[] manifestBytes;
-        try { manifestBytes = File.ReadAllBytes(path); }
+        try { manifestBytes = MapFileReader.Bytes(path, options.Limits.RootBytes, bytes => options.Limits.ManifestRead(bytes, path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new MapDocumentException(MapDocumentRefusal.DocumentManifestReadFailed, $"{path}: cannot read map manifest. {ex.Message}", ex)
@@ -63,21 +63,9 @@ internal static partial class MapTiledFile
     {
         string json = DecodeManifest(manifestBytes);
 
-        JsonObject root;
-        try
-        {
-            root = Jsonc.ParseNode(json) as JsonObject
-                ?? throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{path}: manifest root must be a JSON object.")
-                { SourceName = path, FieldPath = "$" };
-            MapDocumentMembers.RequireUniqueMembers(root, path);
-        }
-        catch (JsonException ex)
-        {
-            throw MapDocumentJsonErrors.Wrap(ex, path, $"{path}: invalid JSON. {ex.Message}");
-        }
-
-        root = MapDocumentFile.Migrate(root, options, path);
-        MapDocumentMembers.ValidateManifest(root, path);
+        using JsonDocument read = MapDocumentFile.ParseRoot(json, options.Limits, path, manifest: true);
+        JsonObject root = MapDocumentFile.MigrateRoot(read, json, options, path, out JsonElement migrated);
+        MapDocumentMembers.ValidateManifest(migrated, path);
 
         int schemeVersion = ReadInt(root, "schemeVersion") ?? MapDocumentHash.SchemeVersion;
         float sculptCellSize = ReadFloat(root, "sculptCellSize") ?? MapTerrainOverrides.DefaultCellSize;

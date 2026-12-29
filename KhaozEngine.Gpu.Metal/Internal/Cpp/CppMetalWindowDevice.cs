@@ -12,7 +12,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe class CppMetalWindowDevice(ulong handle) : CppMetalDevice(handle), IGpuSwapchainCapture,
-    IGpuWindowHostResume
+    IGpuWindowHostResume, IGpuPresentCount
 {
     public bool SwapchainCopySourceRequested
     {
@@ -82,6 +82,8 @@ internal sealed unsafe class CppMetalWindowDevice(ulong handle) : CppMetalDevice
     }
 
     void IGpuWindowHostResume.ResumePresentation() => Present();
+
+    ulong IGpuPresentCount.Presents => ReadPresentation().presents;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static uint HasTraceArm(void* _) => GpuFrameCapture.IsArmed ? 1u : 0u;

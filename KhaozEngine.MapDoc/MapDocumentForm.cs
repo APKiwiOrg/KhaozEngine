@@ -51,6 +51,8 @@ public sealed class MapDocumentSaveOptions
     /// <summary>Test seam: invoked at each named step of the tiled write so a test can abort the writer
     /// mid-save without killing a process. Never set by shipping code.</summary>
     internal Action<MapTiledSaveStep>? OnStep { get; set; }
+
+    internal MapFileLimits Limits { get; init; } = MapFileLimits.Shipped;
 }
 
 /// <summary>The named steps of <see cref="MapDocumentFile.SaveTiled"/>, for the crash-consistency tests'

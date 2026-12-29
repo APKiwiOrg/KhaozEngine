@@ -115,7 +115,8 @@ namespace KhaozEngine.Tests.Gpu
         internal Action<uint, uint>? OnResizeSwapchain { get; init; }
         internal Action? OnAcquireSwapchainFramebuffer { get; init; }
         public void ResizeSwapchain(uint w, uint h) => OnResizeSwapchain?.Invoke(w, h);
-        public void Present() { }
+        internal Action? OnPresent { get; init; }
+        public void Present() => OnPresent?.Invoke();
         internal Action? OnDispose { get; init; }
         public void Dispose() => OnDispose?.Invoke();
     }

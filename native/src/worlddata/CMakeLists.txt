@@ -192,6 +192,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/water_domain_overlap.cpp
     map/water_ears.cpp
     map/water_exact.cpp
+    map/water_footprint_rows.cpp
+    map/water_footprints.cpp
     map/water_polygon.cpp
     map/water_work.cpp
     map/wide_integer.cpp
@@ -694,6 +696,11 @@ if(BUILD_TESTING)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_domain.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     set_tests_properties(worlddata.MapWaterDomain PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_footprints.cpp")
+    khaoz_add_doctest(worlddata.MapWaterFootprints 1 --test-suite=map_water_footprints)
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-footprints.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-footprints.tsv" COPYONLY)
+    set_tests_properties(worlddata.MapWaterFootprints PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapOpen 12 --test-suite=map_open)

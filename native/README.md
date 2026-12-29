@@ -3948,6 +3948,12 @@ The overlap sweep admits both sides in source order and charges its candidates e
 belong to the same domain. Convex decompositions are cached only after successful triangulation.
 `worlddata.MapWaterDomain` compares 16 directed and 32 generated domain sequences against C#.
 
+Water footprints charge the full cell list of each matching record before merging its rows.
+Adjacent row runs extend across slots only when their X spans match. The first source of each
+cell supplies the rectangle owner, including at a duplicate cell. The lowest representable
+lattice row retains its separate rectangle. `worlddata.MapWaterFootprints` compares eight row
+merge sequences and four scoped reads against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

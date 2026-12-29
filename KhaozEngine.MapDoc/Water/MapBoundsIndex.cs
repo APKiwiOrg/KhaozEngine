@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.MapDoc.Scene;
 
 namespace KhaozEngine.MapDoc.Water;
@@ -15,15 +16,22 @@ internal sealed class MapBoundsIndex
     const int Leaf = 8;
     readonly IReadOnlyList<MapWaterPolygons.Bounds> _boxes;
     readonly int[] _order;
-    readonly List<Node> _nodes = new();
+    readonly List<Node> _nodes;
 
     internal MapBoundsIndex(IReadOnlyList<MapWaterPolygons.Bounds> boxes)
     {
         ArgumentNullException.ThrowIfNull(boxes);
         _boxes = boxes;
         _order = Enumerable.Range(0, boxes.Count).ToArray();
+        _nodes = new(NodeCapacity(boxes.Count));
         if (boxes.Count != 0) Build(0, boxes.Count, splitX: true);
     }
+
+    internal static long StorageBytes(int count) => checked(512L + sizeof(int) * (long)count +
+        Unsafe.SizeOf<Node>() * (long)NodeCapacity(count));
+
+    static int NodeCapacity(int count) => count == 0 ? 0 :
+        checked((int)(2L * BitOperations.RoundUpToPowerOf2((uint)((count + Leaf - 1L) / Leaf)) - 1));
 
     internal List<int> Overlapping(MapWaterPolygons.Bounds query, MapWaterWorkBudget? budget = null, MapSceneAdmission? admission = null)
     {

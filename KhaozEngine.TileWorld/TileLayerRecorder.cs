@@ -5,47 +5,41 @@ namespace KhaozEngine.TileWorld;
 
 internal static class TileLayerRecorder
 {
-    internal static TileWorldChange Record(TileWorldDocument world, TileWorldStart start, int indexPlace)
+    internal static TileLayerChange[] Record(TileRegionMark before, TileRegion after, float planeHeight)
     {
-        if (world.RegionMembershipVersion != start.RegionMembership || world.ObjectIndexNoteCount != indexPlace)
-            throw Unsupported();
-        for (int i = 0; i < start.Parts.Length; i++)
-            if (world.ChangedAt((TileWorldPart)i) != start.Parts[i]) throw Unsupported();
-
-        List<TileRegionChange>? regions = null;
-        List<TileChangedArea>? areas = null;
-        TileNativeBlock?[]? blocks = null;
-        foreach (var previous in start.Starts)
+        List<TileLayerChange>? layers = null;
+        for (int plane = 0; plane < before.Planes.Length; plane++)
         {
-            if (!previous.Region.NeedsRollback(previous)) continue;
-            var region = previous.Region;
-            if (!region.ObjectRows.KeptStepMark(previous.Mark.Objects) ||
-                !region.MarkerRows.KeptStepMark(previous.Mark.Markers)) throw Unsupported();
-
-            List<TileLayerChange>? layers = null;
-            blocks ??= new TileNativeBlock?[TilePlaneData.LayerCount];
-            for (int plane = 0; plane < region.Planes.Length; plane++)
+            var oldBlocks = before.Planes[plane].Blocks;
+            var current = after.Plane(plane);
+            for (int layer = 0; layer < oldBlocks.Length; layer++)
             {
-                region.Plane(plane).MarkLayers(blocks);
-                var before = previous.Mark.Planes[plane].Blocks;
-                for (int layer = 0; layer < blocks.Length; layer++)
-                {
-                    var old = before[layer];
-                    var next = blocks[layer];
-                    if (old == next) continue;
-                    if (plane > 0 && layer == 0) throw Unsupported();
-                    if (Compare(plane, layer, old, next) is not { } change) continue;
-                    (layers ??= []).Add(change);
-                    (areas ??= []).Add(new(Area(region.Coord, change.Tiles), plane, false));
-                }
+                var old = oldBlocks[layer];
+                var next = current.Block(layer);
+                if (old == next) continue;
+                var change = plane > 0 && layer == 0
+                    ? RecordFloor(before.Planes[0].Blocks[0], planeHeight, plane, old, next)
+                    : Compare(plane, layer, old, next);
+                if (change is not null) (layers ??= []).Add(change);
             }
-            if (layers is not null) (regions ??= []).Add(new() { Coord = region.Coord, Layers = layers.ToArray() });
         }
-
-        return new() { Document = world, Regions = regions?.ToArray() ?? [], Areas = areas?.ToArray() ?? [] };
+        return layers?.ToArray() ?? [];
     }
 
-    internal static TileLayerChange? Compare(int plane, int layer, TileNativeBlock? old, TileNativeBlock? next) =>
+    private static TileLayerChange? RecordFloor(TileNativeBlock? ground, float planeHeight, int plane,
+        TileNativeBlock? before, TileNativeBlock? after)
+    {
+        if (before is not null && after is not null)
+            return Compare(plane, 0, before, after) is { } sparse ? sparse with { Fixed = (true, true) } : null;
+        if (before is not null) return new(plane, 0, [], [], []) { Fixed = (true, false), Removed = before };
+        var derived = new ushort[TileRegion.TileCount];
+        int lift = plane * TileWorldDocument.LiftCentimeters(planeHeight);
+        for (int i = 0; i < derived.Length; i++)
+            derived[i] = unchecked((ushort)TileWorldDocument.LiftByCm((short)TileLayerValues.Read(ground, 0, i), lift));
+        return new(plane, 0, [], derived, []) { Fixed = (false, true), Made = after };
+    }
+
+    private static TileLayerChange? Compare(int plane, int layer, TileNativeBlock? old, TileNativeBlock? next) =>
         layer < 3 ? Compare<ushort>(plane, layer, old, next) : Compare<byte>(plane, layer, old, next);
 
     private static unsafe TileLayerChange? Compare<T>(int plane, int layer, TileNativeBlock? old, TileNativeBlock? next)
@@ -86,8 +80,9 @@ internal static class TileLayerRecorder
         return new(plane, layer, tiles[..changes].ToArray(), beforeValues, afterValues) { Made = old is null ? next : null };
     }
 
-    private static TileRect Area(RegionCoord region, ReadOnlySpan<ushort> tiles)
+    internal static TileRect Area(RegionCoord region, ReadOnlySpan<ushort> tiles)
     {
+        if (tiles.IsEmpty) return new(region.OriginX, region.OriginZ, TileRegion.Size, TileRegion.Size);
         int minX = TileRegion.Size, maxX = 0;
         foreach (ushort index in tiles)
         {
@@ -100,5 +95,4 @@ internal static class TileLayerRecorder
             maxX - minX + 1, maxZ - minZ + 1);
     }
 
-    private static NotSupportedException Unsupported() => new("Only changes to tile layers are recorded at this stage.");
 }

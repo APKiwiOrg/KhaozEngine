@@ -11,17 +11,33 @@ internal sealed class TileWorldChange
     /// <summary>Objects and markers of the whole world. One that moved to another region is one row.</summary>
     internal TileItemChange<TileObjectValues>[] Objects { get; init; } = [];
     internal TileItemChange<TileMarkerValues>[] Markers { get; init; } = [];
+    internal TileItemGroup<TileObjectValues>[] ObjectGroups { get; init; } = [];
+    internal TileItemGroup<TileMarkerValues>[] MarkerGroups { get; init; } = [];
     /// <summary>Null when the step left everything beside the regions alone.</summary>
     internal TilePartsChange? Parts { get; init; }
     /// <summary>Where collision and drawing can have changed. An object counts with its whole region, because only a catalog knows its size.</summary>
     internal required IReadOnlyList<TileChangedArea> Areas { get; init; }
+    internal bool HasChanges => Regions.Length != 0 || Objects.Length != 0 || Markers.Length != 0 ||
+        ObjectGroups.Length != 0 || MarkerGroups.Length != 0 || Parts is not null;
 
     /// <summary>Checks that each thing stands as the step left it, and then puts each back as it was before. Runs inside a step.</summary>
-    /// <exception cref="TileWorldException"><see cref="TileWorldRefusal.RegionNotLoaded"/> or <see cref="TileWorldRefusalAdded.EditConflict"/>.</exception>
-    internal void Undo(TileWorldDocument document) => throw new NotSupportedException("Tile change replay is not implemented.");
+    internal void Undo(TileWorldDocument document) => TileChangeReplay.Run(this, document, forward: false);
 
     /// <summary>The same the other way: from before the step to what it left, with the same ids.</summary>
-    internal void Redo(TileWorldDocument document) => throw new NotSupportedException("Tile change replay is not implemented.");
+    internal void Redo(TileWorldDocument document) => TileChangeReplay.Run(this, document, forward: true);
+
+    internal bool MatchesAfter(TileWorldDocument document)
+    {
+        try
+        {
+            TileChangeReplay.CheckAfter(this, document);
+            return true;
+        }
+        catch (TileWorldException error) when (error.Reason == TileWorldRefusal.EditConflict)
+        {
+            return false;
+        }
+    }
 }
 
 /// <summary>One changed area. With <c>Objects</c> the reader adds the largest footprint of its catalogs on every side.</summary>
@@ -52,7 +68,12 @@ internal sealed record TileLayerChange(int Plane, int Layer, ushort[] Tiles, ush
 
 /// <summary>One object or marker in regions that stay, with the region whose list it stood in and stands in. Without <c>Before</c> it came, without <c>After</c> it went.</summary>
 internal sealed record TileItemChange<TValues>(TValues? Before, RegionCoord? RegionBefore, int IndexBefore, TValues? After, RegionCoord? RegionAfter,
-    int IndexAfter) where TValues : class;
+    int IndexAfter) where TValues : class
+{
+    internal int RemainingCopies { get; init; }
+}
+
+internal sealed record TileItemGroup<TValue>(RegionCoord Region, TValue[] Before, TValue[] After) where TValue : class;
 
 /// <summary>The header, the foliage layers and the clearance, each as before and as the step left it.</summary>
 internal sealed record TilePartsChange(TileHeaderValues Before, TileHeaderValues After, TileFoliageLayer[] FoliageBefore, TileFoliageLayer[] FoliageAfter,

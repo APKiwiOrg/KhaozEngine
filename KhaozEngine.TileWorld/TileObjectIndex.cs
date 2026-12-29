@@ -54,8 +54,6 @@ internal sealed class TileObjectIndex
         return _notes.Count;
     }
 
-    internal int NoteCount => _notes.Count;
-
     internal void GoBack(int place)
     {
         for (int i = _notes.Count - 1; i >= place; i--)

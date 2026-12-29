@@ -76,6 +76,15 @@ public sealed partial class TileWorldDocument
         throw refusal;
     }
 
+    internal void RequireFreeReplayObjectId(long id)
+    {
+        foreach (var region in LoadedRegions)
+            foreach (var item in region.Objects.Items)
+                if (item.Id == id) throw TileEditConflicts.Object(region.Coord, id);
+        if (EditMemory?.Unloaded(id) is { Count: > 0 } unloaded)
+            throw TileEditConflicts.Object(unloaded.Region, id);
+    }
+
     /// <summary>The object with this id, or null when no such object is indexed.</summary>
     public TileObject? FindObject(long id)
     {

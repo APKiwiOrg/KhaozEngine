@@ -38,7 +38,7 @@
 
   <Target Name="RequireNativeTestStage" BeforeTargets="PrepareForBuild"
           DependsOnTargets="ResolveNativeTestStageRequirements;ValidateNativeTestStageSource"
-          Condition="'$(DesignTimeBuild)' != 'true'">
+          Condition="'$(DesignTimeBuild)' != 'true' and ('$(KhaozNativeStageLater)' != 'true' or '$(KhaozNativeLibPath)' != '')">
     <Error Condition="'$(_KhaozRequiredTestDomains)' != '' and '$(KhaozNativeLibPath)' == ''"
            Text="Missing khaoz_native stage for test project $(MSBuildProjectName). $(_TestStageHelp)" />
   </Target>

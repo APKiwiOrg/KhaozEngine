@@ -1,0 +1,56 @@
+name: Metal test output
+description: Compile the stock Metal shards and upload their three managed output archives.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      with:
+        dotnet-version: '10.0.x'
+    - name: Install spirv-val
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq spirv-tools
+    - uses: ./.github/actions/slangc-cache
+    - uses: ./.github/actions/shader-stage-cache
+    - name: Compile for the Metal runner checkout
+      shell: bash
+      env:
+        KHAOZ_REQUIRE_SPIRV_VAL: '1'
+        KhaozNativeStageLater: 'true'
+        KhaozEngineFlattenHostNatives: 'false'
+        GITHUB_PACKAGES_PAT: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        workspace=$(python3 -B scripts/metal-test-output.py workspace)
+        sudo mkdir -p "$workspace"
+        sudo mount --bind "$GITHUB_WORKSPACE" "$workspace"
+        trap 'sudo umount "$workspace"' EXIT
+        (
+          cd "$workspace"
+          python3 -B scripts/metal-test-output.py build "$RUNNER_TEMP/metal-test-output"
+        )
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: metal-tests-render
+        path: ${{ runner.temp }}/metal-test-output/render.tar.zst
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 0
+        overwrite: ${{ github.run_attempt > 1 }}
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: metal-tests-rest
+        path: ${{ runner.temp }}/metal-test-output/rest.tar.zst
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 0
+        overwrite: ${{ github.run_attempt > 1 }}
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: metal-tests-projects-1
+        path: ${{ runner.temp }}/metal-test-output/projects-1.tar.zst
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 0
+        overwrite: ${{ github.run_attempt > 1 }}

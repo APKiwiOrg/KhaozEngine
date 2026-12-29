@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
+- Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
+
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
 

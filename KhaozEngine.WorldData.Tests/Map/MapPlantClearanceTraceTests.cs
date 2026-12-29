@@ -37,7 +37,8 @@ public sealed class MapPlantClearanceTraceTests
         var cellRows = new List<string> { MapPlantCellTrace.Header };
         for (int theme = 0; theme < Themes.Length; theme++)
         {
-            var cellWork = new MapFoliageEvaluationWork { EveryCellForTests = !MapPlantCellTrace.Enabled };
+            var cellWork = new MapFoliageEvaluationWork
+            { EveryCellForTests = !MapPlantCellTrace.Enabled, EveryNeighbourForTests = MapPlantCellTrace.EveryClearance };
             using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long points = 0;
@@ -91,7 +92,7 @@ public sealed class MapPlantClearanceTraceTests
         MapPlantGroundTraceTests.Fixture("plant-clearance-scopes.tsv", scopes);
         MapPlantGroundTraceTests.Fixture("plant-clearance-cases.tsv", rows);
         MapPlantGroundTraceTests.Fixture("plant-clearance-groups.tsv", groups);
-        if (MapPlantCellTrace.Enabled)
+        if (MapPlantCellTrace.Enabled && !MapPlantCellTrace.EveryClearance)
             MapPlantGroundTraceTests.Fixture("plant-cell-clearance.tsv", cellRows);
     }
 

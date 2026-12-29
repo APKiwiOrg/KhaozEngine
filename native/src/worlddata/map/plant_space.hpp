@@ -3,10 +3,12 @@
 #include "membership_cold_query.hpp"
 #include "plant_cell_cache.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -16,6 +18,7 @@ struct plant_material_work;
 struct plant_worker {
     membership_cold_scratch scratch;
     membership_cold_result result;
+    std::vector<std::size_t> door_hits;
     plant_cell_metrics* cell_metrics = nullptr;
     plant_material_work* material_work = nullptr;
 };

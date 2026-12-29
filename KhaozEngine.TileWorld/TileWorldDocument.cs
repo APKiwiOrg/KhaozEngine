@@ -205,7 +205,7 @@ public sealed partial class TileWorldDocument
         { Region = c, TileX = x, TileZ = z };
     }
 
-    void RequirePlane(int plane)
+    internal void RequirePlane(int plane)
     {
         if ((uint)plane >= (uint)PlaneCount) throw new ArgumentOutOfRangeException(nameof(plane), $"plane {plane} is outside 0..{PlaneCount - 1}");
     }

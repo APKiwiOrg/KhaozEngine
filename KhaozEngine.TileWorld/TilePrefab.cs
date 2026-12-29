@@ -120,12 +120,13 @@ public static class TilePrefabs
         if (planeFrom < 0 || planeCount < 1 || planeFrom + planeCount > doc.PlaneCount)
             throw new ArgumentOutOfRangeException(nameof(planeCount), $"planes {planeFrom}..{planeFrom + planeCount - 1} exceed the world's {doc.PlaneCount}");
         int w = rect.Width, h = rect.Height;
+        var corners = new TileRect(rect.X, rect.Z, w + 1, h + 1);
         var prefab = new TilePrefab { Name = name ?? "", Width = w, Height = h, PlaneCount = planeCount };
         int baseCm = doc.CornerHeightCm(rect.X, rect.Z, planeFrom);
         for (int pi = 0; pi < planeCount; pi++)
         {
             int p = planeFrom + pi;
-            bool captureHeights = includeDerivedHeights || p == 0 || HasAuthoredHeights(doc, rect, p);
+            bool captureHeights = includeDerivedHeights || p == 0 || TileWorldRowReader.HasAuthoredHeights(doc, corners, p);
             var plane = new TilePrefabPlane
             {
                 HeightsRelative = captureHeights ? new short[(w + 1) * (h + 1)] : null,
@@ -135,20 +136,17 @@ public static class TilePrefabs
                 OverlayRotation = new byte[w * h],
                 Settings = new byte[w * h],
             };
-            if (plane.HeightsRelative is not null)
-                for (int cz = 0; cz <= h; cz++)
-                    for (int cx = 0; cx <= w; cx++)
-                        plane.HeightsRelative[cz * (w + 1) + cx] = (short)Math.Clamp(doc.CornerHeightCm(rect.X + cx, rect.Z + cz, p) - baseCm, short.MinValue, short.MaxValue);
-            for (int z = 0; z < h; z++)
-                for (int x = 0; x < w; x++)
-                {
-                    int i = z * w + x, wx = rect.X + x, wz = rect.Z + z;
-                    plane.Underlay[i] = doc.GetUnderlay(wx, wz, p);
-                    plane.Overlay[i] = doc.GetOverlay(wx, wz, p);
-                    plane.OverlayShape[i] = (byte)doc.GetOverlayShape(wx, wz, p);
-                    plane.OverlayRotation[i] = (byte)doc.GetOverlayRotation(wx, wz, p);
-                    plane.Settings[i] = (byte)doc.GetSettings(wx, wz, p);
-                }
+            if (plane.HeightsRelative is { } relative)
+            {
+                TileWorldRowReader.ReadCorners(doc, corners, p, relative);
+                for (int i = 0; i < relative.Length; i++)
+                    relative[i] = (short)Math.Clamp(relative[i] - baseCm, short.MinValue, short.MaxValue);
+            }
+            TileWorldRowReader.ReadTiles(doc, rect, p, static source => source.Underlay, plane.Underlay);
+            TileWorldRowReader.ReadTiles(doc, rect, p, static source => source.Overlay, plane.Overlay);
+            TileWorldRowReader.ReadTiles(doc, rect, p, static source => source.OverlayShape, plane.OverlayShape);
+            TileWorldRowReader.ReadTiles(doc, rect, p, static source => source.OverlayRotation, plane.OverlayRotation);
+            TileWorldRowReader.ReadTiles(doc, rect, p, static source => source.Settings, plane.Settings);
             TrimPlane(plane);
             prefab.Planes.Add(plane);
         }
@@ -174,14 +172,6 @@ public static class TilePrefabs
                 if (rect.Contains(m.X, m.Z) && m.Plane >= planeFrom && m.Plane < planeFrom + planeCount)
                     prefab.Markers.Add(new TilePrefabMarker { Name = m.Name, X = m.X - rect.X, Z = m.Z - rect.Z, Plane = m.Plane - planeFrom, Tags = m.Tags?.ToList() });
         return prefab;
-    }
-
-    static bool HasAuthoredHeights(TileWorldDocument doc, TileRect rect, int plane)
-    {
-        for (int cz = 0; cz <= rect.Height; cz++)
-            for (int cx = 0; cx <= rect.Width; cx++)
-                if (doc.IsCornerHeightAuthored(rect.X + cx, rect.Z + cz, plane)) return true;
-        return false;
     }
 
     /// <summary>The prefab turned <paramref name="rotation"/> quarter turns clockwise (north up). The rotated

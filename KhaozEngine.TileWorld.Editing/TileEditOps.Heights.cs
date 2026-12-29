@@ -60,30 +60,14 @@ public static partial class TileEditOps
         return new SetCornerHeightsCommand(cornerRect, plane, cm);
     }
 
-    /// <summary>Runs an iterated 3 by 3 box blur over the corner rect. Each pass averages the nine corners
-    /// around each one, taking the neighbours that fall outside the rect from the document (they are read
-    /// fresh, never written, so the smoothed patch blends into the terrain around it instead of stepping off
-    /// it), and rounds back to whole centimetres before the next pass runs. Takes 1 to 64 iterations: the
-    /// result has long since converged by 64, and the ceiling stops a mistyped count from walking the rect
-    /// billions of times inside a tool call that cannot be cancelled.</summary>
+    /// <summary>Runs 1 to 64 passes of a 3 by 3 box blur with fixed surrounding heights and whole-centimetre rounding.</summary>
     public static SetCornerHeightsCommand Smooth(TileWorldDocument doc, TileRect cornerRect, int plane, int iterations)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(iterations, 64);
         short[] current = ReadCorners(doc, cornerRect, plane);
-        if (current.Length == 0) return new SetCornerHeightsCommand(cornerRect, plane, current);
-        short[] next = new short[current.Length];
-        for (int pass = 0; pass < iterations; pass++)
-        {
-            int i = 0;
-            for (int z = cornerRect.Z; z < cornerRect.Z1; z++)
-                for (int x = cornerRect.X; x < cornerRect.X1; x++, i++)
-                    next[i] = Blur(doc, cornerRect, plane, current, x, z);
-            // Double buffered on purpose: a pass that wrote in place would feed its own half-blurred output to
-            // the corners it visits later, which skews the result along the walk order rather than symmetrically.
-            (current, next) = (next, current);
-        }
+        if (current.Length > 0) TileCornerBlur.Apply(doc, cornerRect, plane, iterations, current);
         return new SetCornerHeightsCommand(cornerRect, plane, current);
     }
 
@@ -96,29 +80,13 @@ public static partial class TileEditOps
         return new SetCornerHeightsCommand(cornerRect, plane, cm);
     }
 
-    // One corner's blurred value: the nine-corner average, taken from the working buffer inside the rect and
-    // from the document outside it.
-    static short Blur(TileWorldDocument doc, TileRect cornerRect, int plane, short[] current, int x, int z)
-    {
-        int sum = 0;
-        for (int nz = z - 1; nz <= z + 1; nz++)
-            for (int nx = x - 1; nx <= x + 1; nx++)
-                sum += cornerRect.Contains(nx, nz)
-                    ? current[(nz - cornerRect.Z) * cornerRect.Width + (nx - cornerRect.X)]
-                    : doc.CornerHeightCm(nx, nz, plane);
-        return ClampCm((long)Math.Round(sum / 9.0, MidpointRounding.AwayFromZero));
-    }
-
-    // The corner rect's current heights, row-major with z outer, which is the order every command and factory
-    // in this family indexes its value array in.
     static short[] ReadCorners(TileWorldDocument doc, TileRect cornerRect, int plane)
     {
         if (cornerRect.IsEmpty) return Array.Empty<short>();
         var cm = new short[cornerRect.Width * cornerRect.Height];
-        int i = 0;
-        for (int z = cornerRect.Z; z < cornerRect.Z1; z++)
-            for (int x = cornerRect.X; x < cornerRect.X1; x++, i++)
-                cm[i] = doc.CornerHeightCm(x, z, plane);
+        _ = cornerRect.Z1;
+        _ = cornerRect.X1;
+        TileWorldRowReader.ReadCorners(doc, cornerRect, plane, cm);
         return cm;
     }
 

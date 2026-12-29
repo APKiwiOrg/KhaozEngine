@@ -172,21 +172,23 @@ public class HeightCommandTests
         Assert.Equal(75, doc.CornerHeightCm(11, 11, 0));
     }
 
-    [Fact]
-    public void Flatten_with_no_height_uses_the_rounded_average_of_the_corners()
+    [Theory]
+    [InlineData(10)]
+    [InlineData(TileRegion.Size - 1)]
+    public void Flatten_with_no_height_uses_the_rounded_average_of_the_corners(int x)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
-        doc.SetCornerHeightCm(10, 10, 0, 100);
-        doc.SetCornerHeightCm(11, 10, 0, 200);
-        doc.SetCornerHeightCm(10, 11, 0, 300);
-        // (11, 11) stays 0, so the average of 100, 200, 300 and 0 is 150.
+        doc.GetOrCreateRegion(new RegionCoord(1, 0));
+        doc.SetCornerHeightCm(x, 10, 0, 100);
+        doc.SetCornerHeightCm(x + 1, 10, 0, 200);
+        doc.SetCornerHeightCm(x, 11, 0, 300);
 
-        ed.Execute(TileEditOps.Flatten(doc, new TileRect(10, 10, 2, 2), 0, null));
+        ed.Execute(TileEditOps.Flatten(doc, new TileRect(x, 10, 2, 2), 0, null));
 
-        Assert.Equal(150, doc.CornerHeightCm(10, 10, 0));
-        Assert.Equal(150, doc.CornerHeightCm(11, 10, 0));
-        Assert.Equal(150, doc.CornerHeightCm(10, 11, 0));
-        Assert.Equal(150, doc.CornerHeightCm(11, 11, 0));
+        Assert.Equal(150, doc.CornerHeightCm(x, 10, 0));
+        Assert.Equal(150, doc.CornerHeightCm(x + 1, 10, 0));
+        Assert.Equal(150, doc.CornerHeightCm(x, 11, 0));
+        Assert.Equal(150, doc.CornerHeightCm(x + 1, 11, 0));
     }
 
     [Fact]
@@ -225,16 +227,30 @@ public class HeightCommandTests
         Assert.Equal(0, doc.CornerHeightCm(4, 4, 0));
     }
 
-    [Fact]
-    public void Smooth_iterates_over_its_own_result()
+    [Theory]
+    [InlineData(900, 11)]
+    [InlineData(45, 1)]
+    [InlineData(-45, -1)]
+    public void Smooth_rounds_every_pass_before_using_its_result(short height, short expected)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
-        doc.SetCornerHeightCm(5, 5, 0, 900);
+        doc.SetCornerHeightCm(5, 5, 0, height);
 
-        // One corner, so each pass divides by nine against eight unchanged zero neighbours: 900 to 100 to 11.
         ed.Execute(TileEditOps.Smooth(doc, new TileRect(5, 5, 1, 1), 0, 2));
 
-        Assert.Equal(11, doc.CornerHeightCm(5, 5, 0));
+        Assert.Equal(expected, doc.CornerHeightCm(5, 5, 0));
+    }
+
+    [Fact]
+    public void Smooth_extends_the_edge_when_the_halo_crosses_into_a_missing_region()
+    {
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        const int edge = TileRegion.Size - 1;
+        doc.SetCornerHeightCm(edge, 5, 0, 90);
+
+        ed.Execute(TileEditOps.Smooth(doc, new TileRect(edge, 5, 1, 1), 0, 1));
+
+        Assert.Equal(20, doc.CornerHeightCm(edge, 5, 0));
     }
 
     [Fact]

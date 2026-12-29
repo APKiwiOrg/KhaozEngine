@@ -188,12 +188,9 @@ collision map in step.
   no extent to fade across, so every corner keeps the full delta.
 - `Flatten(doc, cornerRect, plane, toCm?)` levels every corner to the given height, or to the rounded average
   of the corners as they stand when it is null (half a centimetre rounds away from zero).
-- `Smooth(doc, cornerRect, plane, iterations)` runs an iterated 3 by 3 box blur, taking neighbours outside the
-  rect from the document (read fresh, never written, so the patch blends into the terrain around it) and
-  rounding to whole centimetres between passes. Double buffered, so a pass cannot feed its own half-blurred
-  output to the corners it visits later. Takes 1 to 64 iterations: the result has long since converged by 64,
-  and the ceiling stops a mistyped count from walking the rect billions of times inside a call nobody can
-  cancel.
+- `Smooth(doc, cornerRect, plane, iterations)` runs 1 to 64 passes of a 3 by 3 box blur. It reads the surrounding
+  heights once using the document's corner rules and keeps them fixed so the patch blends into the terrain.
+  Each pass reads the previous pass's whole-centimetre results.
 - `SetHeights(doc, cornerRect, plane, cm[])` is the plain write every other height factory ends up building.
 - `Line(catalogs, archetypeId, from, to, plane, rotation = 0)` places one object per tile of the integer
   Bresenham line, both ends included, as one `CompositeCommand`. Every object takes the same archetype and

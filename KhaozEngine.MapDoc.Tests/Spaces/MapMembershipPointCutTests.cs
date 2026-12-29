@@ -20,8 +20,9 @@ public sealed class MapMembershipPointCutTests
 
         static int Ask(int count)
         {
-            var spaces = Enumerable.Range(0, count).Select(i => Space(i, i - 1)).ToArray();
-            var parts = spaces.Select(space => new MapMembershipPart(space, space.Id, default, null)).ToArray();
+            var spaces = Enumerable.Range(0, 2 * count - 1).Select(i => Space(i, i - 1)).ToArray();
+            var parts = spaces.Where((_, i) => i % 2 == 0)
+                .Select(space => new MapMembershipPart(space, space.Id, default, null)).ToArray();
             var input = new Forest(spaces, parts);
             var scratch = AskPoint(input);
             Assert.Equal(MapMembershipStatus.Resolved, scratch.Status);

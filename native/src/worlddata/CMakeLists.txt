@@ -404,6 +404,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_growth.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_room_doors.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_refusals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
@@ -493,6 +494,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_growth.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_room_doors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_refusals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
@@ -595,6 +597,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
     khaoz_add_doctest(worlddata.MapSpaces 17 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 13 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapRoomDoors 2 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 10 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
@@ -636,7 +639,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapSpaceGrowth
-        worlddata.MapSupportReach worlddata.MapRoofs
+        worlddata.MapSupportReach worlddata.MapRoofs worlddata.MapRoomDoors
         worlddata.MapResourcePose worlddata.MapPosedSurface
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
         worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds

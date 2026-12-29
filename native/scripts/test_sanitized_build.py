@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -66,6 +67,42 @@ class SanitizedBuildCache(unittest.TestCase):
         source = 'constexpr char cells[] = R"(\n___________{}____\n)";\nint value() {{ return cells[12] == \'X\'; }}\n'
         self.write("unit.cpp", source.format("X"))
         self.assert_compiled_again_after(lambda: self.write("unit.cpp", source.format("_")))
+
+
+class ShippingBuildCache(unittest.TestCase):
+    def test_header_bytes_and_include_order_are_part_of_the_cache_key(self):
+        ccache = shutil.which("ccache")
+        if not ccache or subprocess.check_output([ccache, "--version"], text=True).splitlines()[0] != "ccache version 4.14.4":
+            self.skipTest("Needs recipe ccache 4.14.4 on PATH")
+        with tempfile.TemporaryDirectory() as temp:
+            tree = Path(temp)
+            for folder in ("near", "far"):
+                (tree / folder).mkdir()
+            source = tree / "unit.cpp"
+            source.write_text('#include <value.h>\nint value() { return VALUE; }\n')
+            header = tree / "far/value.h"
+            header.write_text("#define VALUE 1\n")
+            command = ["c++", "-I", str(tree / "near"), "-isystem", str(tree / "far"),
+                       "-c", str(source), "-o", str(tree / "unit.o")]
+            env = {key: value for key, value in os.environ.items() if not key.startswith("CCACHE_")}
+            env.update(CCACHE_DIR=str(tree / "objects"), CCACHE_CONFIGPATH=os.devnull, CCACHE_NODIRECT="1",
+                       CCACHE_PREFIX_CPP=str(SCRIPT.with_name("preprocess-gcc-for-cache.py")))
+            def preprocess():
+                return subprocess.check_output([*command[:-4], "-E", source])
+            def hits():
+                subprocess.run([ccache, *command], env=env, check=True, capture_output=True)
+                counts = subprocess.check_output([ccache, "--print-stats"], env=env, text=True)
+                return int(dict(line.split("\t") for line in counts.splitlines())["preprocessed_cache_hit"])
+
+            self.assertEqual(hits(), 0)
+            self.assertEqual(hits(), 1)
+            expanded = preprocess()
+            header.write_text("#define VALUE 1 /* changed system header bytes */\n")
+            self.assertEqual(preprocess(), expanded)
+            self.assertEqual(hits(), 1)
+            self.assertEqual(hits(), 2)
+            (tree / "near/value.h").write_text("#define VALUE 1\n")
+            self.assertEqual(hits(), 2)
 
 
 if __name__ == "__main__":

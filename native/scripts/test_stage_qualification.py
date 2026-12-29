@@ -33,9 +33,10 @@ def native_project(root, above_floor=False):
     native = root / "native"
     native.mkdir()
     macos = platform.system() == "Darwin"
-    rid = "osx-arm64" if macos else "linux-x64"
-    baseline = "-march=armv8-a" if macos else "-march=x86-64"
-    higher = "-march=armv8.2-a" if macos else "-march=native"
+    arm64 = platform.machine() in ("aarch64", "arm64")
+    rid = "osx-arm64" if macos else ("linux-arm64" if arm64 else "linux-x64")
+    baseline = "-march=armv8-a" if arm64 else "-march=x86-64"
+    higher = "-march=armv8.2-a" if arm64 else "-march=native"
     cache = {"CMAKE_EXPORT_COMPILE_COMMANDS": True}
     if macos:
         cache.update(CMAKE_OSX_ARCHITECTURES="arm64", CMAKE_OSX_DEPLOYMENT_TARGET="15.0")
@@ -356,6 +357,7 @@ add_subdirectory(src/physics/checkpoint)
             BUILD(rid, "fixture", root / "build", [], native)
             receipt = json.loads((root / "build/qualified-build.json").read_text())
             self.assertEqual(receipt["preset"], "fixture")
+            self.assertEqual(receipt["reused_objects"], 0)
 
     def test_receipt_binds_the_database_and_the_built_library(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -366,7 +368,7 @@ add_subdirectory(src/physics/checkpoint)
             library = build / LIBRARIES[rid]
             database.write_bytes(b"audited database")
             library.write_bytes(b"qualified library")
-            receipt = {"rid": rid, "source": source, "domains": [],
+            receipt = {"rid": rid, "source": source, "domains": [], "reused_objects": 2,
                        "compile_database_sha256": hashlib.sha256(database.read_bytes()).hexdigest(),
                        "build_library_sha256": hashlib.sha256(library.read_bytes()).hexdigest()}
             (build / "qualified-build.json").write_text(json.dumps(receipt))
@@ -378,6 +380,105 @@ add_subdirectory(src/physics/checkpoint)
                     with self.assertRaises(ValueError):
                         verify_build(build, rid, [], source)
                     path.write_bytes(original)
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_qualified_build_counts_reused_objects_and_compile_all_never_uses_them(self):
+        ccache = shutil.which("ccache")
+        if not ccache or subprocess.check_output([ccache, "--version"], text=True).splitlines()[0] != "ccache version 4.14.4":
+            self.skipTest("Needs recipe ccache 4.14.4 on PATH")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            (native / "scripts").mkdir()
+            shutil.copy2(NATIVE / "scripts/preprocess-gcc-for-cache.py", native / "scripts")
+            (native / "ci").mkdir()
+            recipe = json.loads((NATIVE / "ci/build-recipe.json").read_text())
+            tools = recipe["shipping"][rid]["build_tools"]
+            tools["ccache"] = recipe["shipping"]["linux-arm64"]["build_tools"]["ccache"]
+            (native / "ci/build-recipe.json").write_text(json.dumps(recipe))
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "Install cache inputs")
+            build = root / "build"
+
+            def compile_fixture(*, compile_all=False):
+                BUILD(rid, "fixture", build, [], native, objects=root / "objects", compile_all=compile_all)
+                receipt = json.loads((build / "qualified-build.json").read_text())
+                shutil.rmtree(build)
+                return receipt
+
+            cold = compile_fixture()
+            self.assertEqual(cold["reused_objects"], 0)
+            warm = compile_fixture()
+            self.assertEqual(warm["reused_objects"], 2)
+            self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
+            fresh = compile_fixture(compile_all=True)
+            self.assertEqual(fresh["reused_objects"], 0)
+            self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
+
+            wrapper = root / "unreadable-stats" / "ccache"
+            wrapper.parent.mkdir()
+            wrapper.write_text(f'#!/bin/sh\n[ "$1" != "--print-log-stats" ] || exit 1\nexec "{ccache}" "$@"\n')
+            wrapper.chmod(0o755)
+            with self.assertRaises(subprocess.CalledProcessError):
+                BUILD(rid, "fixture", build, [], native, objects=root / "objects", ccache=wrapper)
+            self.assertFalse((build / "qualified-build.json").exists())
+
+    def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            build = Path(temp)
+            rid = "linux-x64"
+            source = {"commit": "a" * 40, "tree": "b" * 40, "native_inputs": "c" * 40}
+            digest = hashlib.sha256(b"").hexdigest()
+            (build / COMPILE_EVIDENCE).touch()
+            (build / LIBRARIES[rid]).touch()
+            receipt = {"rid": rid, "source": source, "domains": [],
+                       "compile_database_sha256": digest, "build_library_sha256": digest}
+            path = build / "qualified-build.json"
+            for count in ({}, {"reused_objects": -1}, {"reused_objects": True}, {"reused_objects": "0"}):
+                with self.subTest(count=count):
+                    path.write_text(json.dumps({**receipt, **count}))
+                    with self.assertRaises(ValueError):
+                        verify_build(build, rid, [], source)
+
+    def test_stage_inventory_rejects_invalid_reuse_counts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            domains = shipping_domains()
+            entries = fixture(stage, domains=domains)
+            rid = "linux-x64"
+            parts = stage / "parts"
+            split_fixture_parts(stage, entries, parts)
+            part = parts / f"khaoz-native-stage-{rid}"
+            self.assertEqual(validate(part, domains, {rid}, entries[rid]["source"]), {rid: entries[rid]})
+            for count in (-1, True, "0", None):
+                with self.subTest(count=count):
+                    entries[rid]["reused_objects"] = count
+                    write_inventory(part, {rid: entries[rid]})
+                    with self.assertRaises(ValueError):
+                        validate(part, domains, {rid}, entries[rid]["source"])
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX compiler driver")
+    def test_shipping_compile_audit_refuses_a_different_launcher(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, _ = native_project(root)
+            build = root / "build"
+            ccache = root / "ccache"
+            ccache.touch()
+            configure = ["cmake", "--preset", "fixture", "-B", str(build)]
+            for launcher in (ccache, root / "other" / "ccache"):
+                launcher.parent.mkdir(exist_ok=True)
+                launcher.touch()
+                subprocess.run([*configure, f"-DCMAKE_C_COMPILER_LAUNCHER={launcher}"],
+                               cwd=native, check=True, capture_output=True)
+                if launcher == ccache:
+                    entries = shipping_compile_commands(build, launcher=ccache)
+                    self.assertEqual({Path(entry["file"]).name for entry in entries}, {"core.c", "vendor.c"})
+                    self.assertTrue(all(str(launcher) not in entry.get("arguments", entry.get("command"))
+                                        for entry in entries))
+                else:
+                    with self.assertRaises(ValueError):
+                        shipping_compile_commands(build, launcher=ccache)
 
     def test_assembles_exactly_four_parts_before_copying(self):
         with tempfile.TemporaryDirectory() as temp:

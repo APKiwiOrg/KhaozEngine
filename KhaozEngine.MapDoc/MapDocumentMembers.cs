@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace KhaozEngine.MapDoc;
@@ -13,34 +14,53 @@ internal static class MapDocumentMembers
     static readonly JsonObject Manifest = JsonNode.Parse(MapDocumentSchema.GetManifestJson())!.AsObject();
     static readonly JsonObject Tile = JsonNode.Parse(MapDocumentSchema.GetTileJson())!.AsObject();
 
-    internal static void ValidateManifest(JsonObject root, string where) => Check(root, Manifest, "$", "$", native: false, where);
-    internal static void ValidateTile(JsonObject root, string where) => Check(root, Tile, "$", "$", native: false, where);
+    internal static void ValidateManifest(JsonElement root, string where) => Check(root, Manifest, new(), native: false, where);
+    internal static void ValidateTile(JsonElement root, string where) => Check(root, Tile, new(), native: false, where);
+    internal static void Validate(JsonElement root, string where) => Check(root, Schema, new(), native: false, where);
 
-    internal static void Validate(JsonObject root, string where) => Check(root, Schema, "$", "$", native: false, where);
+    /// <summary>Refuses an object that has a name twice, compared without case as every reader of a map looks names up.
+    /// No node is made, so a long list costs no memory here.</summary>
+    internal static void RequireUniqueMembers(JsonElement root, string where) =>
+        RequireUnique(root, new(StringComparer.OrdinalIgnoreCase), new(), where);
 
-    /// <summary>A parsed <see cref="JsonObject"/> builds its case-insensitive member dictionary lazily and throws
-    /// <see cref="ArgumentException"/> on a repeated name. Building every dictionary right after parsing makes a
-    /// duplicate member refuse as a document error before any reader touches it.</summary>
-    internal static void RequireUniqueMembers(JsonNode? node, string where)
-        => BuildMembers(node, where, "$", "$");
-
-    static void BuildMembers(JsonNode? node, string where, string path, string fieldPath)
+    static void RequireUnique(JsonElement node, HashSet<string> shared, MapJsonPlace place, string where)
     {
-        try
+        if (node.ValueKind == JsonValueKind.Object)
         {
-            if (node is JsonObject obj)
-                foreach (KeyValuePair<string, JsonNode?> member in obj)
-                    BuildMembers(member.Value, where, path + "." + member.Key, MapDocumentJsonPath.AppendProperty(fieldPath, member.Key));
-            else if (node is JsonArray array)
-                for (int i = 0; i < array.Count; i++) BuildMembers(array[i], where, $"{path}[{i}]", $"{fieldPath}[{i}]");
+            // Clearing a set costs its largest size, so only small objects share one.
+            const int sharedCount = 64;
+            int count = node.GetPropertyCount();
+            HashSet<string> names = count <= sharedCount ? shared : new(count, StringComparer.OrdinalIgnoreCase);
+            names.Clear();
+            foreach (JsonProperty member in node.EnumerateObject())
+                if (!names.Add(member.Name))
+                    throw new MapDocumentException(MapDocumentRefusal.SchemaMemberDuplicate, $"{where}: duplicate property '{member.Name}'.")
+                    { SourceName = where, FieldPath = place.FieldPath };
+            foreach (JsonProperty member in node.EnumerateObject())
+            {
+                if (!IsContainer(member.Value)) continue;
+                place.Enter(member.Name);
+                RequireUnique(member.Value, shared, place, where);
+                place.Leave();
+            }
         }
-        catch (ArgumentException ex)
+        else if (node.ValueKind == JsonValueKind.Array)
         {
-            // The lazy dictionary exposes the containing object, not a typed duplicate member name.
-            throw new MapDocumentException(MapDocumentRefusal.SchemaMemberDuplicate, $"{where}: duplicate property. {ex.Message}", ex)
-            { SourceName = where, FieldPath = fieldPath };
+            int index = 0;
+            foreach (JsonElement item in node.EnumerateArray())
+            {
+                if (IsContainer(item))
+                {
+                    place.Enter(index);
+                    RequireUnique(item, shared, place, where);
+                    place.Leave();
+                }
+                index++;
+            }
         }
     }
+
+    static bool IsContainer(JsonElement node) => node.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
 
     // Match the serializer's case-insensitive lookup without rewriting input. Parsed documents have unique names.
     internal static bool TryGetProperty(JsonObject obj, string name, out JsonNode? value)
@@ -56,57 +76,94 @@ internal static class MapDocumentMembers
         return found;
     }
 
-    // Preserve the released display path in prose while FieldPath follows the JSON reader's segment format.
-    static void Check(JsonNode? node, JsonObject schema, string path, string fieldPath, bool native, string where)
+    static bool TryGetProperty(JsonElement obj, string name, out JsonElement value)
+    {
+        foreach (JsonProperty member in obj.EnumerateObject())
+            if (member.NameEquals(name) || string.Equals(member.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = member.Value;
+                return true;
+            }
+        value = default;
+        return false;
+    }
+
+    static void Check(JsonElement node, JsonObject schema, MapJsonPlace place, bool native, string where)
     {
         // Foliage has a closed codec for each storage form. It charges all counts before visiting nested records,
         // so let that codec validate this native block once rather than walking its untrusted arrays first.
         if (schema["$ref"]?.GetValue<string>() is "#/$defs/foliageInline" or "#/$defs/foliageStored") return;
         schema = Resolve(schema);
-        if (node is null)
+        if (node.ValueKind == JsonValueKind.Null)
         {
-            if (native && !AllowsNull(schema))
-                throw new MapDocumentException(MapDocumentRefusal.SchemaMemberNull, $"{where}{path[1..]}: native member must not be null.")
-                { SourceName = where, FieldPath = fieldPath };
+            if (native && !AllowsNull(schema)) throw Null(place, where);
             return;
         }
-        CheckUnion(node, schema["oneOf"] as JsonArray, path, fieldPath, native, where);
-        CheckUnion(node, schema["anyOf"] as JsonArray, path, fieldPath, native, where);
-        if (node is JsonArray array && schema["items"] is JsonObject itemSchema)
-        {
-            for (int i = 0; i < array.Count; i++) Check(array[i], itemSchema, $"{path}[{i}]", $"{fieldPath}[{i}]", native, where);
-        }
-        if (node is not JsonObject obj || schema["properties"] is not JsonObject properties) return;
+        CheckUnion(node, schema["oneOf"] as JsonArray, place, native, where);
+        CheckUnion(node, schema["anyOf"] as JsonArray, place, native, where);
+        if (node.ValueKind == JsonValueKind.Array && schema["items"] is JsonObject itemSchema) CheckItems(node, itemSchema, place, native, where);
+        if (node.ValueKind != JsonValueKind.Object || schema["properties"] is not JsonObject properties) return;
         if (native && schema["required"] is JsonArray required)
         {
             foreach (JsonNode? member in required)
             {
                 string name = member!.GetValue<string>();
-                if (!TryGetProperty(obj, name, out _))
-                    throw new MapDocumentException(MapDocumentRefusal.SchemaMemberMissing, $"{where}{path[1..]}: required native member '{name}' is missing.")
-                    { SourceName = where, FieldPath = MapDocumentJsonPath.AppendProperty(fieldPath, name) };
+                if (TryGetProperty(node, name, out _)) continue;
+                string prose = place.Prose;
+                place.Enter(name);
+                throw new MapDocumentException(MapDocumentRefusal.SchemaMemberMissing, $"{where}{prose}: required native member '{name}' is missing.")
+                { SourceName = where, FieldPath = place.FieldPath };
             }
         }
         bool closed = schema["additionalProperties"] is JsonValue closedValue &&
             closedValue.TryGetValue(out bool additional) && !additional;
-        foreach (KeyValuePair<string, JsonNode?> member in obj)
+        foreach (JsonProperty member in node.EnumerateObject())
         {
-            if (TryGetProperty(properties, member.Key, out JsonNode? declared) && declared is JsonObject memberSchema)
+            string name = member.Name;
+            if (TryGetProperty(properties, name, out JsonNode? declared) && declared is JsonObject memberSchema)
             {
-                bool nativeMember = native || ((ReferenceEquals(schema, Schema) || ReferenceEquals(schema, Manifest)) && IsNativeBlock(member.Key)) ||
-                    string.Equals(member.Key, "supportBinding", StringComparison.OrdinalIgnoreCase);
-                Check(member.Value, memberSchema, path + "." + member.Key, MapDocumentJsonPath.AppendProperty(fieldPath, member.Key), nativeMember, where);
+                bool nativeMember = native || ((ReferenceEquals(schema, Schema) || ReferenceEquals(schema, Manifest)) && IsNativeBlock(name)) ||
+                    string.Equals(name, "supportBinding", StringComparison.OrdinalIgnoreCase);
+                place.Enter(name);
+                Check(member.Value, memberSchema, place, nativeMember, where);
+                place.Leave();
             }
             else if (closed)
-                throw new MapDocumentException(MapDocumentRefusal.SchemaMemberUnknown, $"{where}{path[1..]}: unknown property '{member.Key}'.")
-                { SourceName = where, FieldPath = MapDocumentJsonPath.AppendProperty(fieldPath, member.Key) };
+            {
+                string prose = place.Prose;
+                place.Enter(name);
+                throw new MapDocumentException(MapDocumentRefusal.SchemaMemberUnknown, $"{where}{prose}: unknown property '{name}'.")
+                { SourceName = where, FieldPath = place.FieldPath };
+            }
         }
     }
+
+    static void CheckItems(JsonElement array, JsonObject itemSchema, MapJsonPlace place, bool native, string where)
+    {
+        // A plain value can only be wrong here by being null, and only in a native block.
+        bool plain = !itemSchema.ContainsKey("$ref") && !itemSchema.ContainsKey("oneOf") && !itemSchema.ContainsKey("anyOf") &&
+            !itemSchema.ContainsKey("properties") && !itemSchema.ContainsKey("items");
+        if (plain && (!native || AllowsNull(itemSchema))) return;
+        int index = 0;
+        foreach (JsonElement item in array.EnumerateArray())
+        {
+            if (!plain || item.ValueKind == JsonValueKind.Null)
+            {
+                place.Enter(index);
+                Check(item, itemSchema, place, native, where);
+                place.Leave();
+            }
+            index++;
+        }
+    }
+
+    static MapDocumentException Null(MapJsonPlace place, string where) =>
+        new(MapDocumentRefusal.SchemaMemberNull, $"{where}{place.Prose}: native member must not be null.") { SourceName = where, FieldPath = place.FieldPath };
 
     // The first admitted alternative is checked, as released. When that alternative is an object shape, a later
     // admitted shape whose every const member matches is preferred, so payload and kind discriminants select their
     // own closed shape. A node no shape fully matches keeps the released first choice.
-    static void CheckUnion(JsonNode node, JsonArray? alternatives, string path, string fieldPath, bool native, string where)
+    static void CheckUnion(JsonElement node, JsonArray? alternatives, MapJsonPlace place, bool native, string where)
     {
         if (alternatives is null) return;
         JsonObject? first = null;
@@ -117,18 +174,17 @@ internal static class MapDocumentMembers
             if (candidate["type"] is JsonValue type)
             {
                 string name = type.GetValue<string>();
-                if (name == "null" || (name == "array" && node is not JsonArray) ||
-                    (name == "object" && node is not JsonObject)) continue;
+                if (name == "null" || (name == "array" && node.ValueKind != JsonValueKind.Array) ||
+                    (name == "object" && node.ValueKind != JsonValueKind.Object)) continue;
             }
             if (candidate["properties"] is JsonObject fields)
             {
-                if (node is not JsonObject obj) continue;
+                if (node.ValueKind != JsonValueKind.Object) continue;
                 JsonNode? expected = fields["type"]?["const"];
-                if (expected is not null &&
-                    (!TryGetProperty(obj, "type", out JsonNode? actual) || !JsonNode.DeepEquals(expected, actual))) continue;
+                if (expected is not null && !(TryGetProperty(node, "type", out JsonElement actual) && IsConstant(expected, actual))) continue;
                 first ??= candidate;
                 // A type-discriminated union admits exactly one alternative, so only an untyped shape compares consts.
-                if (expected is null && ConstantsMatch(obj, fields)) { matched = candidate; break; }
+                if (expected is null && ConstantsMatch(node, fields)) { matched = candidate; break; }
             }
             else
             {
@@ -137,18 +193,22 @@ internal static class MapDocumentMembers
             }
         }
         if (first is null) return;
-        Check(node, first["properties"] is JsonObject ? matched ?? first : first, path, fieldPath, native, where);
+        Check(node, first["properties"] is JsonObject ? matched ?? first : first, place, native, where);
     }
 
-    static bool ConstantsMatch(JsonObject obj, JsonObject fields)
+    static bool ConstantsMatch(JsonElement obj, JsonObject fields)
     {
         foreach (KeyValuePair<string, JsonNode?> field in fields)
         {
             if (field.Value is not JsonObject declared || declared["const"] is not { } expected) continue;
-            if (!TryGetProperty(obj, field.Key, out JsonNode? actual) || !JsonNode.DeepEquals(expected, actual)) return false;
+            if (!TryGetProperty(obj, field.Key, out JsonElement actual) || !IsConstant(expected, actual)) return false;
         }
         return true;
     }
+
+    // Every const of the schemas is a plain value.
+    static bool IsConstant(JsonNode expected, JsonElement actual) =>
+        !IsContainer(actual) && actual.ValueKind != JsonValueKind.Null && JsonNode.DeepEquals(expected, JsonValue.Create(actual));
 
     static JsonObject Resolve(JsonObject schema)
     {

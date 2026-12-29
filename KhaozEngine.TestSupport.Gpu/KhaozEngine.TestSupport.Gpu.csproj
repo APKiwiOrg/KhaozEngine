@@ -18,6 +18,7 @@
     <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
     <Compile Remove="VulkanSuiteTestHost.cs" />
+    <Compile Include="../scripts/processor-facts.cs" Link="ProcessorFacts.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- GpuFactAttribute and GpuTheoryAttribute delegate the shared environment and device gate here. -->

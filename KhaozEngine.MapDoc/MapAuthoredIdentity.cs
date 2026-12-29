@@ -18,7 +18,7 @@ public static class MapAuthoredIdentity
         ArgumentNullException.ThrowIfNull(options);
         Validate(document, assets, options);
         // The whole writer normalizes empty sculpt storage and excludes the persisted tile index.
-        JsonObject root = JsonNode.Parse(MapDocumentFile.SaveText(document))!.AsObject();
+        JsonObject root = JsonNode.Parse(MapDocumentFile.WholeText(document))!.AsObject();
         root.Remove("$schema");
         root.Remove("displayName");
         foreach (JsonNode? placement in root["placements"]!.AsArray()) placement!.AsObject().Remove("displayName");

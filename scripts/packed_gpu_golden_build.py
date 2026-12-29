@@ -32,6 +32,7 @@ SOURCE_INPUTS = (
     "KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs",
+    "scripts/processor-facts.cs",
 )
 BUILD_PROPS = """<Project>
   <PropertyGroup>

@@ -9,7 +9,8 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCapture, IGpuWindowHostResume
+internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCapture, IGpuWindowHostResume,
+    IGpuPresentCount
 {
     internal const string PresentFenceWarning = "Vulkan swapchain maintenance is unavailable. Present retirement uses "
         + "best-effort present queue idle, which cannot guarantee presentation engine completion.";
@@ -73,6 +74,8 @@ internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCap
     }
 
     void IGpuWindowHostResume.ResumePresentation() => Present();
+
+    ulong IGpuPresentCount.Presents => ReadPresentation().presents;
 
     static bool HasFlag(khaoz_gpu_presentation_snapshot frame, khaoz_gpu_presentation_flag flag)
         => (frame.flags & (uint)flag) != 0;

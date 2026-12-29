@@ -36,9 +36,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     common/sha256_x86.cpp
     json/dotnet_number_text.cpp
     json/js_escape.cpp
-    json/json_reader.cpp
     json/json_writer.cpp
-    json/token_reader.cpp
     json/utf16_text.cpp
     map/exact_affine.cpp
     map/exact_geometry.cpp
@@ -253,7 +251,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_write_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
-    json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
+    json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/ground_height.cpp
     tiles/ground_lattice.cpp
     tiles/lowest_corner.cpp
@@ -350,14 +348,8 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
-add_library(khaoz_yyjson STATIC "${worlddata_vendor}/yyjson/src/yyjson.c")
-set_target_properties(khaoz_yyjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(khaoz_yyjson PUBLIC YYJSON_DISABLE_WRITER=1 YYJSON_DISABLE_UTILS=1)
-target_compile_options(khaoz_yyjson PRIVATE ${worlddata_fp_options})
-target_include_directories(khaoz_yyjson SYSTEM PUBLIC "${worlddata_vendor}/yyjson/src")
 target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE "${worlddata_vendor}/fast_float/include")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_yyjson)
-target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_yyjson>)
 
 set(hacl_root "${worlddata_vendor}/hacl")
 set(hacl_include_dirs
@@ -507,11 +499,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapRefusals 5 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
-    khaoz_add_doctest(worlddata.MapRoot 6 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapPrefabBlocks 9 --test-suite=map_prefab_blocks)
     khaoz_add_doctest(worlddata.MapWater 2 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
-    khaoz_add_doctest(worlddata.MapTiles 19 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
 

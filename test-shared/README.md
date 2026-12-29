@@ -39,6 +39,13 @@ Window failures carry `Budget`, `ProcessBytes`, `ThreadBytes`, `OtherThreadBytes
 `RuntimeReason` and the original inner exception when the runtime throws. Counters are absent when no window
 opened. All window fields are absent for an isolation refusal.
 
+A row that measures whole frames splits each one with `FrameStepReadout` and puts its text in the failure
+message. The assertion stays on the sum of the window. The text names the bytes of each step, the first
+frame that allocated and how many methods the runtime compiled during it. A count of zero does not rule
+out a late native binding or replaced code. A first native call from an already compiled method can bind
+while compiling nothing, and tiered compilation replaces code on a background thread, which only the
+process-wide count includes. That count takes in unrelated work too, so only its zero says anything.
+
 | Reason | Refused condition |
 |---|---|
 | `CollectionNotIsolated` | The collection can run beside another test |

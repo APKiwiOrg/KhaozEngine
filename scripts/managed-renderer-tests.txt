@@ -117,6 +117,8 @@
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/VulkanShippedVertexLayoutTests.cs managed pipeline layouts
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterCausticsScenes.cs caustic maps and lit visibility
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterColumnRiverScene.cs LDR colour copied water and temporal history targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterOpticsFailureEvidence.cs slot stride for the captured managed water uniforms
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterOpticsTriangleFullRenderScene.cs observes atlas and uniform uploads when the managed renderer is selected
 1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeMapWaterTests.cs water renderer state
 1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeUploadTestScene.cs a fake device counts managed uploads
 1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeWaterOpticsMergeTests.cs water optics resources

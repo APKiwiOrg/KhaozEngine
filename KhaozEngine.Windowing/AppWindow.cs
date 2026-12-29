@@ -69,12 +69,11 @@ namespace KhaozEngine.Windowing
 
         // Software frame-rate cap for Run(). _requestedCap is the consumer intent (Auto by default). _effectiveBaseCapHz
         // is that resolved for this backend + present mode (0 = uncapped), recomputed on any cap / present change via
-        // ApplyFrameCap. The per-frame pace limiter below is derived from the base cap AND the background-throttle
-        // policy, so it can differ from the base cap while the window is unfocused / minimized.
+        // ApplyFrameCap. The pace of a frame can be lower while the window is unfocused, minimized or covered.
         FrameCap _requestedCap = FrameCap.Auto;
         int _effectiveBaseCapHz;
-        FrameLimiter _paceLimiter = new(0);
-        int _paceHz = -1;   // Hz the pace limiter was last built for (-1 forces a rebuild on the first paced frame).
+        FramePace? _pace;
+        internal FramePace Pace => _pace ??= new(DisplayRefreshHz);
         BackgroundThrottlePolicy _backgroundThrottle = BackgroundThrottlePolicy.Default;
         PresentMode _presentMode;
         WindowMode _windowMode = WindowMode.Windowed;

@@ -1129,6 +1129,7 @@
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_host_state_names_what_the_window_shows",
+        "KhaozEngine.Tests.Windowing.AppWindowReplayTests.A_frame_that_reaches_no_window_is_held_to_the_rate_of_the_display",
         "KhaozEngine.Tests.Windowing.AppWindowReplayTests.Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library",
         "KhaozEngine.Tests.Windowing.AppWindowReplayTests.Disposal_waits_for_a_late_gpu_and_gives_up_on_one_that_never_finishes",
         "KhaozEngine.Tests.Windowing.AppWindowReplayTests.GameApp_keeps_resources_until_the_window_drain_finishes",

@@ -103,6 +103,7 @@ internal static class PlatformReplayProcess
             case "disposal-from-filter": AppWindowDisposalTests.ReplayNativeFrameDisposal("filter"); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
+            case "unshown-pace": AppWindowDisposalTests.ReplayUnshownPace(); break;
             case "scaled-place": AppWindowDisposalTests.ReplayScaledPlace(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: false); break;
             case "shipping-window-gone": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: true); break;
@@ -357,6 +358,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_cut_height", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void CutHeight(int height);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_zoom_when_framed", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void ZoomWhenFramed();
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_answer_next", CallingConvention = CallingConvention.Cdecl)]
     static extern int AnswerNextRequest(uint window);

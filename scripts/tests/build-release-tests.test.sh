@@ -213,6 +213,16 @@ for shard in render-2 rest; do
   bash -e -c "$native_build"
   selected_only "$BUILD_TARGET"
 done
+# A Vulkan shard prints its processor first, from a copy outside the checkout that the Debug output check scans.
+: > "$PREREQUISITE_COMMANDS"
+GPU_BACKEND=vulkan-native bash -e -c "$native_build"
+facts=$(sed -n '1s/^dotnet run --file \(.*\/processor-facts\.cs\) .*/\1/p' "$PREREQUISITE_COMMANDS")
+case "$facts" in
+  "$root"/*) printf 'the processor program is built inside the checkout: %s\n' "$facts" >&2; exit 1 ;;
+  /*) ;;
+  *) printf 'the Vulkan shard does not print its processor from an absolute path\n' >&2; exit 1 ;;
+esac
+grep -qF "dotnet build $BUILD_TARGET -c Release --no-restore" "$PREREQUISITE_COMMANDS"
 export SHARD='' BUILD_TARGET=KhaozEngine.slnx
 : > "$PREREQUISITE_COMMANDS"
 bash -e -c "$native_build"

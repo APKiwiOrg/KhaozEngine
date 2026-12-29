@@ -2,14 +2,17 @@
 
 #include "int128.hpp"
 #include "map_text.hpp"
+#include "paint_work.hpp"
 #include "refusal_error.hpp"
 #include "scene_generation.hpp"
+#include "scene_metadata_bytes.hpp"
 #include "scoped_scene.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -42,8 +45,10 @@ struct scene_acquisition_admission::state {
     explicit state(const scene_acquisition_limits& requested) : limits(requested) {}
 
     scene_acquisition_limits limits;
-    mutable std::mutex mutex;
+    // Revoking the optional cache can release payload owners settled by this ledger.
+    mutable std::recursive_mutex mutex;
     std::set<std::pair<std::string, std::string>, resource_less> resources;
+    std::map<const surface_patch*, std::weak_ptr<const retention>> patches;
     std::int32_t scopes = 0;
     std::uint64_t faces = 0;
     std::uint64_t transient = 0;
@@ -81,6 +86,39 @@ void scene_acquisition_admission::before_resource(std::string_view kind, std::st
 }
 
 void scene_acquisition_admission::before_patch(patch_key_view key) { before_resource("Patch", scene_patch_id(key)); }
+
+scene_acquisition_admission::patch_hold scene_acquisition_admission::retain_patch(const map_root& root,
+                                                                                  const surface_patch& patch) {
+    if (scene_patch_is_embedded(root, patch))
+        return {};
+
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto previous = ledger.patches.find(&patch);
+    if (previous != ledger.patches.end())
+        if (auto ownership = previous->second.lock())
+            return {std::move(ownership), 0};
+
+    const auto bytes = static_cast<std::uint64_t>(paint::take(scene_patch_clone_bytes(patch.data())));
+    if (bytes == 0)
+        return {};
+    const auto limit = ledger.limits.demand.prepared_bytes;
+    const auto demand = [&] { return uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes); };
+    if (ledger.optional &&
+        demand() + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(limit)))
+        ledger.optional->revoke();
+    const auto requested = demand();
+    if (requested > uint128::from(static_cast<std::uint64_t>(limit)))
+        exhausted("MaxPreparedBytes", requested, limit);
+
+    auto ownership = std::shared_ptr<retention>(new retention(control_));
+    ledger.patches.insert_or_assign(&patch, ownership);
+    ledger.retained += bytes;
+    ledger.peak = std::max(ledger.peak, requested.low + ledger.optional_bytes);
+    ownership->bytes_ = bytes;
+    ownership->patch_ = &patch;
+    return {std::move(ownership), bytes};
+}
 
 scene_acquisition_admission::workspace scene_acquisition_admission::begin() const { return workspace(control_); }
 
@@ -159,11 +197,12 @@ scene_acquisition_admission::workspace::~workspace() {
 void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::uint64_t faces) {
     auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);
-    const auto requested = uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes);
     const auto byte_limit = ledger.limits.demand.prepared_bytes;
+    const auto demand = [&] { return uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes); };
     if (ledger.optional &&
-        requested + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+        demand() + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(byte_limit)))
         ledger.optional->revoke();
+    const auto requested = demand();
     if (requested > uint128::from(static_cast<std::uint64_t>(byte_limit)))
         exhausted("MaxPreparedBytes", requested, byte_limit);
     const auto face_demand = uint128::from(ledger.faces) + uint128::from(faces);
@@ -219,6 +258,11 @@ scene_acquisition_admission::retention::~retention() {
         auto& ledger = *control_;
         std::scoped_lock lock(ledger.mutex);
         ledger.retained -= bytes_;
+        if (patch_ != nullptr) {
+            const auto at = ledger.patches.find(patch_);
+            if (at != ledger.patches.end() && at->second.expired())
+                ledger.patches.erase(at);
+        }
     }
 }
 

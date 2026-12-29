@@ -11,6 +11,8 @@ namespace khaoz::worlddata::map {
 struct patch_key_view;
 
 struct scene_acquisition_limits;
+class map_root;
+class surface_patch;
 
 struct scene_admission_counts {
     std::int32_t patch_scopes;
@@ -41,6 +43,7 @@ class scene_acquisition_admission {
 
       private:
         friend class workspace;
+        friend class scene_acquisition_admission;
         void revoke() noexcept;
 
         std::shared_ptr<state> control_;
@@ -56,10 +59,17 @@ class scene_acquisition_admission {
 
       private:
         friend class workspace;
+        friend class scene_acquisition_admission;
         explicit retention(std::shared_ptr<state> control) : control_(std::move(control)) {}
 
         std::shared_ptr<state> control_;
         std::uint64_t bytes_ = 0;
+        const surface_patch* patch_ = nullptr;
+    };
+
+    struct patch_hold {
+        std::shared_ptr<const retention> ownership;
+        std::uint64_t charged_bytes = 0;
     };
 
     class workspace {
@@ -94,6 +104,7 @@ class scene_acquisition_admission {
     void before_scope();
     void before_resource(std::string_view kind, std::string_view id);
     void before_patch(patch_key_view key);
+    [[nodiscard]] patch_hold retain_patch(const map_root& root, const surface_patch& patch);
     [[nodiscard]] workspace begin() const;
     [[nodiscard]] scene_admission_counts counts() const;
     [[nodiscard]] bool can_reserve(std::uint64_t bytes) const;

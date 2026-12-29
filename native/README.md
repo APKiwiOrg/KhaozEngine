@@ -3961,6 +3961,9 @@ admission charges the owned source rows, published view and lookup storage with 
 sizes. Generation and asset storage stays shared across scene acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
 immutable text and fixed owners, which the managed inventory excludes.
+Decoded tiled patches share a payload debit while their owners share the decoded bytes.
+Resident patches are borrowed from the pinned map. A generated context and its patch
+views share the context's inventory through the window and dependency cache.
 
 | Tile input | Managed reader | Native pinned reader |
 |---|---|---|

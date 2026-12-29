@@ -2,9 +2,15 @@
 
 #include "effective_product.hpp"
 #include "membership_byte_sizes.hpp"
+#include "patch_storage.hpp"
 #include "scene_foliage_acquire.hpp"
+#include "scene_generation.hpp"
+#include "scene_metadata_bytes.hpp"
 #include "scene_witness.hpp"
 #include "scoped_scene.hpp"
+
+#include <algorithm>
+#include <limits>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -20,6 +26,12 @@ constexpr std::uint64_t witness_row = 64;
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(effective_child) <= child_row);
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(prefab_child) <= payload_row);
 static_assert(sizeof(prefab_surface) <= native_surface_row);
+
+std::uint64_t decoded_objects(const surface_patch& patch) noexcept {
+    constexpr std::uint64_t record_object = 320, patch_owner = 1024;
+    static_assert(sizeof(topology_record) <= record_object);
+    return patch_owner + record_object * patch.data().records.size() + 2U * patch_storage::encoded_bytes(patch);
+}
 
 std::uint64_t context_rows(const effective_enumeration& capture) noexcept {
     const auto native = capture.authored.geometry.selected_surfaces
@@ -41,38 +53,6 @@ std::uint64_t surfaces_bytes(std::span<const effective_surface> surfaces) noexce
     for (const auto& surface : surfaces)
         if (surface.indoor)
             bytes += membership_byte_sizes::id * surface.indoor->domain_tags.size();
-    return bytes;
-}
-
-std::uint64_t domain_bytes(const water_domain& domain) noexcept {
-    auto bytes = 32U * domain.rects.size() + 16U * domain.rings.size();
-    for (const auto ring : domain.rings)
-        bytes += membership_byte_sizes::lattice_address * ring.size();
-    return bytes;
-}
-
-std::uint64_t records_bytes(std::span<const topology_record> records) noexcept {
-    std::uint64_t bytes = 0;
-    for (const auto& record : records) {
-        bytes += 256;
-        if (const auto* seam = std::get_if<surface_seam>(&record.value))
-            bytes += 64U * seam->pairs.size();
-        else if (const auto* chain = std::get_if<boundary_chain>(&record.value))
-            bytes += 40U * chain->vertices.size();
-        else if (const auto* portal = std::get_if<cave_portal>(&record.value))
-            bytes += 32U * portal->interval.size();
-        else if (const auto* footprint = std::get_if<space_footprint>(&record.value))
-            bytes += 4U * footprint->slot_cells.size();
-        else if (const auto* opening = std::get_if<horizontal_opening>(&record.value))
-            bytes += 4U * opening->slot_cells.size();
-        else if (const auto* link = std::get_if<vertical_link>(&record.value))
-            bytes += 48U * (link->openings.size() + link->portals.size() + link->geometry_owners.size());
-        else if (const auto* space = std::get_if<space_record>(&record.value))
-            bytes += 16U * space->domain_tags.size() + 56U * (space->walls.size() + space->portals.size()) +
-                     48U * space->links.size();
-        else if (const auto* prism = std::get_if<prism_domain>(&record.value))
-            bytes += domain_bytes(prism->footprint);
-    }
     return bytes;
 }
 
@@ -102,11 +82,6 @@ std::uint64_t product_rows(const effective_product& product) noexcept {
     return bytes;
 }
 
-std::uint64_t remapped_patch_bytes(const surface_patch_view& patch) noexcept {
-    return 4U * patch.heights.size() + 8U * (patch.cells.size() + patch.presence.size()) +
-           56U * patch.corner_dependencies.size() + 16U * patch.edge_subdivisions.size() + records_bytes(patch.records);
-}
-
 } // namespace
 
 std::uint64_t scene_context_workspace(const effective_enumeration& enumeration) noexcept {
@@ -133,8 +108,13 @@ std::uint64_t scene_product_inventory(const effective_product& product) noexcept
         const auto key = row.patch->data().key;
         while (borrowed != authored.end() && key_compare(borrowed->patch->data().key, key) < 0)
             ++borrowed;
-        if (borrowed == authored.end() || borrowed->patch != row.patch)
-            bytes += remapped_patch_bytes(row.patch->data());
+        if (borrowed == authored.end() || borrowed->patch != row.patch) {
+            const auto measured = scene_patch_clone_bytes(row.patch->data());
+            const auto* payload = std::get_if<std::int64_t>(&measured);
+            if (payload == nullptr)
+                return std::numeric_limits<std::uint64_t>::max();
+            bytes += static_cast<std::uint64_t>(*payload);
+        }
     }
     for (const auto& row : product.paint_regions())
         bytes += row.retained_bytes;
@@ -179,7 +159,30 @@ std::uint64_t scene_publication_excluded_bytes(const scoped_scene& scene) noexce
         bytes += 16U + part.size();
     // The authored patch handle and the effective patch index each own their digest text.
     constexpr std::size_t digest_pair_bytes = 160;
-    bytes += digest_pair_bytes * product.context().source().patches.size();
+    const auto source = product.context().source();
+    bytes += digest_pair_bytes * source.patches.size();
+    const auto& root = *scene.generation().lease().picture().root;
+    const auto authored = capture.authored.geometry.patches.value_or(std::span<const effective_authored_patch>{});
+    for (const auto& row : authored)
+        if (!scene_patch_is_embedded(root, *row.patch))
+            bytes += decoded_objects(*row.patch);
+    const auto patch_key = [](const auto& entry) { return entry.patch->data().key; };
+    for (const auto& row : source.patches) {
+        const auto where =
+            std::ranges::lower_bound(authored, row.patch->data().key, surface_detail::key_less{}, patch_key);
+        if ((where == authored.end() || where->patch != row.patch) && !scene_patch_is_embedded(root, *row.patch))
+            bytes += decoded_objects(*row.patch);
+    }
+    for (const auto& read : scene.acquisition().view().reads) {
+        if (read.status != surface_patch_status::present || scene_patch_is_embedded(root, *read.payload))
+            continue;
+        const auto input = std::ranges::lower_bound(authored, read.key, surface_detail::key_less{}, patch_key);
+        const auto effective =
+            std::ranges::lower_bound(source.patches, read.key, surface_detail::key_less{}, patch_key);
+        if ((input == authored.end() || input->patch != read.payload) &&
+            (effective == source.patches.end() || effective->patch != read.payload))
+            bytes += decoded_objects(*read.payload);
+    }
     return bytes;
 }
 

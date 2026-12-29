@@ -3,7 +3,7 @@
 #include "answer_errors.hpp"
 #include "map_text.hpp"
 #include "scene_dependency_store.hpp"
-#include "scene_preparation_inventory.hpp"
+#include "scene_metadata_bytes.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -132,9 +132,9 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
             if (shared)
                 query.emplace(shared->begin());
             auto kept = dependencies && query ? dependencies->borrow_query(key, profile, *query) : nullptr;
+            std::optional<scene_dependency_store::payload_capture> payloads;
             if (!kept) {
                 ++work.queries_opened;
-                std::optional<scene_dependency_store::payload_capture> payloads;
                 if (dependencies) {
                     dependencies->forget_cached_resolution();
                     payloads.emplace(*dependencies);
@@ -146,12 +146,28 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 kept = std::get<std::shared_ptr<const scoped_acquisition>>(std::move(answer));
                 if (kept->view().status != space_acquire_status::complete)
                     return failure_of(*kept);
-                if (dependencies && payloads)
-                    dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads);
             }
             if (dependencies)
                 dependencies->record_query(key);
             const auto& window = *kept;
+            const auto& root = *result.lease->picture().root;
+            std::optional<std::vector<std::shared_ptr<const scene_acquisition_admission::retention>>> cached_patches;
+            if (payloads && query) {
+                std::size_t count = 0;
+                bool can_keep = true;
+                for (const auto& read : window.view().reads) {
+                    if (read.status != surface_patch_status::present || scene_patch_is_embedded(root, *read.payload))
+                        continue;
+                    const auto prior = present.find(read.key);
+                    can_keep &= prior == present.end() || prior->second.payload.get() == read.payload;
+                    ++count;
+                }
+                if (can_keep) {
+                    cached_patches.emplace();
+                    query->reserve(16 * count);
+                    cached_patches->reserve(count);
+                }
+            }
             for (const auto& descriptor : window.view().surfaces) {
                 const auto* pinned = result.lease->surface(descriptor.ground.id);
                 if (descriptors.insert(pinned->ground.id).second) {
@@ -162,14 +178,27 @@ scene_native_result acquire_scene_native(map_lease lease, std::span<const patch_
                 }
             }
             for (const auto& read : window.view().reads) {
-                if (read.status != surface_patch_status::present || present.contains(read.key))
+                if (read.status != surface_patch_status::present)
                     continue;
+                if (const auto prior = present.find(read.key); prior != present.end()) {
+                    if (cached_patches && prior->second.ownership)
+                        cached_patches->push_back(prior->second.ownership);
+                    continue;
+                }
                 if (workspace)
                     workspace->reserve(64);
                 auto patch = window.patch_owner(read.key);
                 const auto retained_key = patch->data().key;
-                present.emplace(retained_key, scene_native_patch{std::move(patch), std::string(read.digest)});
+                auto hold = shared ? shared->retain_patch(root, *patch) : scene_acquisition_admission::patch_hold{};
+                result.retained_payload_bytes += hold.charged_bytes;
+                if (cached_patches && hold.ownership)
+                    cached_patches->push_back(hold.ownership);
+                present.emplace(retained_key, scene_native_patch{std::move(hold.ownership), std::move(patch),
+                                                                 std::string(read.digest)});
             }
+            if (dependencies && payloads)
+                dependencies->remember_query(key, profile, kept, kept->retained_bytes(), *payloads,
+                                             std::move(cached_patches));
         }
         result.patches.reserve(present.size());
         for (auto& [key, patch] : present)

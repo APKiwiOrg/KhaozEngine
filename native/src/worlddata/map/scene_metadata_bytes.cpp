@@ -1,5 +1,7 @@
 #include "scene_metadata_bytes.hpp"
 
+#include "root_surfaces.hpp"
+
 #include "answer_errors.hpp"
 #include "refusal_error.hpp"
 
@@ -129,13 +131,16 @@ std::size_t decoded_list_capacity(std::size_t count) noexcept {
     return count == 0 ? 0 : std::bit_ceil(std::max(std::size_t{4}, count));
 }
 
-void patch_bytes(scene_byte_count& count, const surface_patch_view& patch) {
+std::size_t clone_list_capacity(std::size_t count) noexcept { return count == 0 ? 0 : std::max(std::size_t{4}, count); }
+
+void patch_bytes(scene_byte_count& count, const surface_patch_view& patch, bool clone = false) {
     count.add(patch.heights.size(), 4);
     count.add(patch.cells.size(), 8);
     count.add(patch.presence.size(), 8);
     // The managed codec grows these three lists by adding items. Each list stores object references.
-    count.add(decoded_list_capacity(patch.corner_dependencies.size()), 8);
-    count.add(decoded_list_capacity(patch.edge_subdivisions.size()), 8);
+    const auto capacity = clone ? clone_list_capacity : decoded_list_capacity;
+    count.add(capacity(patch.corner_dependencies.size()), 8);
+    count.add(capacity(patch.edge_subdivisions.size()), 8);
     count.add(decoded_list_capacity(patch.records.size()), 8);
     for (const auto& record : patch.records)
         std::visit(record_byte_fields{count}, record.value);
@@ -176,6 +181,16 @@ void override_bytes(scene_byte_count& count, const prefab_override& override_row
 
 scene_bytes_result scene_patch_bytes(const surface_patch_view& patch) noexcept {
     return measured([&](scene_byte_count& count) { patch_bytes(count, patch); });
+}
+
+scene_bytes_result scene_patch_clone_bytes(const surface_patch_view& patch) noexcept {
+    return measured([&](scene_byte_count& count) { patch_bytes(count, patch, true); });
+}
+
+bool scene_patch_is_embedded(const map_root& root, const surface_patch& patch) noexcept {
+    const auto embedded = root.patches();
+    constexpr std::less<const surface_patch*> before;
+    return !embedded.empty() && !before(&patch, embedded.data()) && before(&patch, embedded.data() + embedded.size());
 }
 
 scene_bytes_result scene_child_bytes(const prefab_child& child) noexcept {

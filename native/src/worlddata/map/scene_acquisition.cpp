@@ -29,8 +29,20 @@ using scene_workspace = scene_acquisition_admission::workspace;
 
 struct admitted_scene {
     std::shared_ptr<const scene_acquisition_admission::retention> inventory;
+    std::vector<std::shared_ptr<const scene_acquisition_admission::retention>> patches;
     std::shared_ptr<const scoped_scene> scene;
 };
+
+struct admitted_product {
+    std::shared_ptr<const scene_acquisition_admission::retention> inventory;
+    std::shared_ptr<const effective_product> value;
+};
+
+bool owns_patch(effective_source_input source, const space_patch_read& read) noexcept {
+    const auto item = std::ranges::lower_bound(source.patches, read.key, surface_detail::key_less{},
+                                               [](const auto& row) { return row.patch->data().key; });
+    return item != source.patches.end() && item->patch == read.payload;
+}
 
 struct failed_scene final : std::exception {
     failed_scene(status result, std::optional<refusal> cause = {}, std::optional<refusal> exceeded = {}) noexcept
@@ -256,6 +268,7 @@ class acquisition {
         }
         auto merged = scene_value(merge_scene_owners(generation_, demand.owners));
         auto native = acquire_native(demand.native_patches, work_of(input_work));
+        const auto input_payload_bytes = native.retained_payload_bytes;
         scene_surface_admission admission(result_.work.patch_scopes, limits_.patch_scopes, limits_.paint_targets,
                                           shared_);
         check_paint_targets(native, admission);
@@ -266,8 +279,9 @@ class acquisition {
             dependencies_->break_resolution_run();
         const auto same = reusable && dependencies_->same_resolution(demand.owners, demand.native_surfaces,
                                                                      scene_query_key(scope_.surfaces.limits));
-        auto product = same && input_work ? dependencies_->borrow_resolution(*input_work) : nullptr;
+        auto product = same && input_work ? dependencies_->borrow_resolution() : nullptr;
         const auto fresh = !product;
+        auto payload_bytes = fresh ? input_payload_bytes : 0;
         std::optional<scene_dependency_store::payload_capture> payloads;
         if (fresh) {
             if (reusable) {
@@ -281,16 +295,34 @@ class acquisition {
             admission.count_resolution_work(true);
             admission.observe_payloads({});
         }
-        if (input_work) {
-            const auto retained = scene_product_inventory(*product);
+        const auto product_inventory = input_work ? scene_product_inventory(*product) : 0;
+        if (fresh && input_work) {
+            auto retained = std::make_shared<const admitted_product>(
+                admitted_product{input_work->publish(product_inventory), product});
+            product = std::shared_ptr<const effective_product>(std::move(retained), product.get());
             if (reusable && payloads)
-                dependencies_->remember_resolution(product, retained, *payloads);
-            input_work->keep(retained);
-            input_work->transfer_to(*work_of(workspace_), retained);
-            input_work.reset();
+                dependencies_->remember_resolution(product, *payloads);
         }
+        input_work.reset();
         auto main = acquire_view(*product, scope_.surfaces, admission, work_of(workspace_));
         observe_view(witness_, *main);
+        std::vector<std::shared_ptr<const scene_acquisition_admission::retention>> view_patches;
+        const auto source = product->context().source();
+        if (shared_) {
+            const auto extra = [&](const space_patch_read& read) {
+                return read.status == surface_patch_status::present && !owns_patch(source, read);
+            };
+            const auto reads = main->view().reads;
+            const auto count = static_cast<std::size_t>(std::ranges::count_if(reads, extra));
+            work_of(workspace_)->reserve(16 * count);
+            view_patches.reserve(count);
+            for (const auto& read : reads)
+                if (extra(read)) {
+                    auto hold = shared_->retain_patch(*generation_->lease().picture().root, *read.payload);
+                    payload_bytes += hold.charged_bytes;
+                    view_patches.push_back(std::move(hold.ownership));
+                }
+        }
         if (request)
             for (auto seat : request->demand.seats) {
                 seat.limits = scope_.surfaces.limits;
@@ -317,11 +349,12 @@ class acquisition {
                                                               std::move(retained_foliage), limits_);
         witness_.publish(value, true, whole);
         if (auto* workspace = work_of(workspace_)) {
-            const auto modeled = scene_publication_inventory(*published, value);
-            auto retained =
-                std::make_shared<const admitted_scene>(admitted_scene{workspace->publish(modeled), published});
+            const auto modeled =
+                scene_publication_inventory(*published, value) - product_inventory + 16 * view_patches.size();
+            auto retained = std::make_shared<const admitted_scene>(
+                admitted_scene{workspace->publish(modeled), std::move(view_patches), published});
             published = std::shared_ptr<const scoped_scene>(std::move(retained), published.get());
-            result_.work.retained_bytes = modeled;
+            result_.work.retained_bytes = modeled + payload_bytes + (fresh ? product_inventory : 0);
         } else {
             result_.work.retained_bytes = published->retained_bytes();
         }

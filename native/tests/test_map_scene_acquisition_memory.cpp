@@ -115,3 +115,31 @@ TEST_CASE("resident scenes account for their owned storage over authored patches
         CHECK(admission.counts().retained_bytes == 0);
     }
 }
+
+TEST_CASE("only a window-owned patch uses a payload debit" * doctest::test_suite("map_scene_acquisition_allocations")) {
+    for (const bool tiled : {false, true}) {
+        CAPTURE(tiled);
+        test_scene captured(tiled, "cave");
+        scene_acquisition_admission admission({});
+        const auto scope = query(-8, -8, 16, 12);
+        auto result = acquire_scene(*captured.map, captured.generation, scope, {}, {}, &admission);
+        REQUIRE(result.scene);
+        const auto& view = result.scene->acquisition();
+        REQUIRE_FALSE(view.view().reads.empty());
+        const std::weak_ptr<const surface_patch> patch = view.patch_owner(view.view().reads.front().key);
+        REQUIRE_FALSE(patch.expired());
+        const auto counted_rows = scene_publication_inventory(*result.scene, result.witness);
+        const auto charged = admission.counts().retained_bytes;
+        CHECK(charged == result.work.retained_bytes);
+        if (tiled) {
+            CHECK(charged == counted_rows + 4592);
+            captured.map.reset();
+            CHECK_FALSE(patch.expired());
+        } else
+            CHECK(charged == counted_rows);
+        result.scene.reset();
+        CHECK(patch.expired() == tiled);
+        CHECK(admission.counts().retained_bytes == 0);
+        CHECK(admission.counts().transient_bytes == 0);
+    }
+}

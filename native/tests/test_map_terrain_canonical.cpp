@@ -3,6 +3,7 @@
 #include "worlddata/common/sha256.hpp"
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/effective_context.hpp"
+#include "worlddata/map/ground_topology.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/scene_demand.hpp"
 #include "worlddata/map/terrain_boundary.hpp"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
+#include <numeric>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -199,7 +201,8 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
         CAPTURE(line);
         const auto kind = row[0];
         const bool empty = kind.starts_with("empty-");
-        const int width = empty || kind == "sparse" || kind == "shallow" ? 64 : 1;
+        const bool fractional = kind == "fractional-flat-1024";
+        const int width = empty || fractional || kind == "sparse" || kind == "shallow" ? 64 : 1;
         const int depth = empty || kind == "sparse" ? 64 : 1;
         const auto cells_count = static_cast<std::size_t>(width) * static_cast<std::size_t>(depth);
         const patch_key_view key{"ground", 0, 0};
@@ -235,13 +238,22 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
                     {strip_ids[slot], wall_strip{{chain_ids[slot], key}, {"upper", key}, strip_facing::front, 1}});
             }
         }
-        std::vector<std::array<chain_vertex, 2>> empty_wall_points;
-        if (empty) {
+        std::vector<std::array<chain_vertex, 2>> wall_points;
+        if (empty || fractional) {
             const auto strips = integer<std::size_t>(kind.substr(kind.rfind('-') + 1));
-            const bool collapsed = kind == "empty-flat-1024";
+            const bool collapsed = fractional || kind == "empty-flat-1024";
             names.reserve(strips * 3);
-            empty_wall_points.reserve(strips * 2);
-            const auto corner = [&](std::size_t i, std::optional<std::int32_t> height) -> chain_vertex {
+            wall_points.reserve(strips * 2);
+            const auto vertex = [&](std::size_t i, std::optional<std::int32_t> height) -> chain_vertex {
+                if (fractional) {
+                    constexpr std::int64_t segments = 64;
+                    const auto ordinal = static_cast<std::int64_t>(i);
+                    const auto across = segments * (ordinal / 62) + ordinal % 62 + 1;
+                    const auto common = std::gcd(across, segments);
+                    return {{key.surface_id,
+                             {across / common, segments / common, static_cast<std::int32_t>(segments / common)}},
+                            height};
+                }
                 const auto row_width = static_cast<std::size_t>(width) + 1;
                 return {{key.surface_id,
                          {static_cast<std::int64_t>(i % row_width), static_cast<std::int64_t>(i / row_width), 1}},
@@ -255,12 +267,12 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
                 names.push_back(id + "-up");
                 const auto& higher = names.back();
                 const auto height = collapsed ? std::nullopt : std::optional<std::int32_t>{100};
-                empty_wall_points.push_back({corner(i * 2, {}), corner(i * 2 + 1, {})});
-                records.push_back({lower, boundary_chain{chain_kind::surface_edge, key, empty_wall_points.back()}});
-                empty_wall_points.push_back({corner(i * 2, height), corner(i * 2 + 1, height)});
+                wall_points.push_back({vertex(i * 2, {}), vertex(i * 2 + 1, {})});
+                records.push_back({lower, boundary_chain{chain_kind::surface_edge, key, wall_points.back()}});
+                wall_points.push_back({vertex(i * 2, height), vertex(i * 2 + 1, height)});
                 records.push_back(
                     {higher, boundary_chain{collapsed ? chain_kind::surface_edge : chain_kind::authored,
-                                            collapsed ? std::optional{key} : std::nullopt, empty_wall_points.back()}});
+                                            collapsed ? std::optional{key} : std::nullopt, wall_points.back()}});
                 records.push_back({id, wall_strip{{lower, key}, {higher, key}, strip_facing::front, 1}});
             }
         }
@@ -269,8 +281,15 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
         const std::vector<surface_cell> cells(cells_count, {1, 0, 0, 0, 0, 1});
         std::vector<std::uint64_t> presence((cells_count + 63) / 64);
         presence.front() = empty ? 0 : 1;
+        std::vector<edge_subdivision> splits;
+        if (fractional) {
+            constexpr std::uint32_t divided_cells = 34;
+            presence.front() = (std::uint64_t{1} << divided_cells) - 1;
+            for (std::int32_t x = 0; x < static_cast<std::int32_t>(divided_cells); ++x)
+                splits.push_back({x, 0, static_cast<std::uint8_t>(cell_edge::north), 64});
+        }
         const auto patch =
-            patch_storage::retain_view({key, {0, 0, width, depth}, heights, cells, presence, {}, {}, records});
+            patch_storage::retain_view({key, {0, 0, width, depth}, heights, cells, presence, {}, splits, records});
         const effective_surface surface{{"ground", imported_metre_centimetre}, {}, {}};
         const space_patch_read read{key, surface_patch_status::present, &patch, {}};
         map_effective_view view{};
@@ -281,7 +300,7 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
         auto admission = map_terrain_trace::admission({.bytes = bytes, .faces = integer<std::uint64_t>(row[4])});
         auto caller = admission.begin();
         caller.reserve(512);
-        if (empty) {
+        if (empty || fractional) {
             auto measure = map_terrain_trace::admission();
             auto measure_caller = measure.begin();
             measure_caller.reserve(512);
@@ -298,7 +317,7 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
             CHECK(captured.prepared_faces == integer<std::uint64_t>(row[7]));
             CHECK(captured.peak_bytes <= bytes);
             CHECK(digest(captured.rows) == row[10]);
-            if (empty || kind == "two-strips" || kind == "four-strips")
+            if (empty || fractional || kind == "two-strips" || kind == "four-strips")
                 CHECK(captured.wall_source_walks == 1);
             if (kind == "disabled") {
                 CHECK_FALSE(captured.ownership);
@@ -336,7 +355,7 @@ TEST_CASE("sparse and disabled terrain and competing limits match managed captur
             }
         }
     }
-    CHECK(count == 14);
+    CHECK(count == 15);
 }
 
 TEST_CASE("the advancing wall boundary compares shared heights beside holes" *

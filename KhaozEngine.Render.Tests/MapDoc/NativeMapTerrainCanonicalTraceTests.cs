@@ -56,13 +56,14 @@ public sealed class NativeMapTerrainCanonicalTraceTests
         const string fixtureName = "terrain-canonical-directed.tsv";
         var lines = new List<string>();
         foreach (string kind in new[] { "sparse", "shallow", "two-strips", "four-strips", "unused", "one-strip", "competing",
-            "disabled", "missing", "bad", "empty-wall-2", "empty-wall-64", "empty-wall-1024", "empty-flat-1024" })
+            "disabled", "missing", "bad", "empty-wall-2", "empty-wall-64", "empty-wall-1024", "empty-flat-1024", "fractional-flat-1024" })
         {
             using var fixture = NativeSceneFixtures.Create("terrain-zero");
             var surfaces = fixture.Document.Surfaces;
             var patch = surfaces.Patches[new("ground", 0, 0)];
             bool empty = kind.StartsWith("empty-", StringComparison.Ordinal);
-            int width = empty || kind is "sparse" or "shallow" ? 64 : 1;
+            bool fractional = kind == "fractional-flat-1024";
+            int width = empty || fractional || kind is "sparse" or "shallow" ? 64 : 1;
             int depth = empty || kind == "sparse" ? 64 : 1;
             patch.Width = width;
             patch.Depth = depth;
@@ -70,8 +71,15 @@ public sealed class NativeMapTerrainCanonicalTraceTests
             patch.Cells = Enumerable.Repeat(patch.Cells[0] with { Underlay = 1 }, width * depth).ToArray();
             patch.Presence = new ulong[(width * depth + 63) / 64];
             if (!empty) patch.Presence[0] = 1;
-            else AddEmptyPatchWalls(patch, int.Parse(kind.AsSpan(kind.LastIndexOf('-') + 1), CultureInfo.InvariantCulture),
-                collapsed: kind == "empty-flat-1024");
+            if (fractional)
+                for (int x = 0; x < 34; x++)
+                {
+                    patch.SetPresent(x, 0, true);
+                    patch.EdgeSubdivisions.Add(new(x, 0, MapCellEdge.North, 64));
+                }
+            if (empty || fractional)
+                AddPatchWalls(patch, int.Parse(kind.AsSpan(kind.LastIndexOf('-') + 1), CultureInfo.InvariantCulture),
+                    collapsed: fractional || kind == "empty-flat-1024", fractional);
             MapChainVertex At(int x, int? height) => new(new("ground", MapLatticeAddress.Corner(x, 0)), height);
             var low = new MapBoundaryChain("low", MapChainKind.SurfaceEdge, patch.Key, [At(0, null), At(width, null)]);
             var upper = new MapBoundaryChain("upper", MapChainKind.Authored, null, [At(0, 100), At(width, 100)]);
@@ -112,6 +120,7 @@ public sealed class NativeMapTerrainCanonicalTraceTests
             {
                 lines.Add(FormattableString.Invariant($"{kind}\t-\t-\t{bytes}\t{faces}\t{failure.Status}\t-\t-\t-\t-\t-"));
             }
+            if (fractional) Assert.Equal("OK", lines[^1].Split('\t')[5]);
         }
         string? renew = Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE");
         if (renew is not null)
@@ -120,20 +129,21 @@ public sealed class NativeMapTerrainCanonicalTraceTests
             Assert.Equal(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", fixtureName)), lines);
     }
 
-    static void AddEmptyPatchWalls(MapSurfacePatch patch, int strips, bool collapsed)
+    static void AddPatchWalls(MapSurfacePatch patch, int strips, bool collapsed, bool fractional)
     {
         for (int i = 0; i < strips; i++)
         {
             string id = FormattableString.Invariant($"empty-{i}");
-            var points = new[] { Corner(2 * i), Corner(2 * i + 1) };
+            var points = new[] { Vertex(2 * i), Vertex(2 * i + 1) };
             patch.Records.Add(new MapBoundaryChain(id + "-low", MapChainKind.SurfaceEdge, patch.Key, points));
             patch.Records.Add(new MapBoundaryChain(id + "-up", collapsed ? MapChainKind.SurfaceEdge : MapChainKind.Authored,
                 collapsed ? patch.Key : null, collapsed ? points : points.Select(p => p with { HeightUnits = 100 }).ToArray()));
             patch.Records.Add(new MapWallStrip(id, new(id + "-low", patch.Key), new(id + "-up", patch.Key), MapStripFacing.Front, 1));
         }
 
-        MapChainVertex Corner(int i) => new(new(patch.Key.SurfaceId,
-            MapLatticeAddress.Corner(i % (patch.Width + 1), i / (patch.Width + 1))), null);
+        MapChainVertex Vertex(int i) => new(new(patch.Key.SurfaceId, fractional
+            ? MapLatticeAddress.Create(64 * (i / 62) + i % 62 + 1, 64, 64)
+            : MapLatticeAddress.Corner(i % (patch.Width + 1), i / (patch.Width + 1))), null);
     }
 
     static long Measure(List<string> lines, string map, string form, string window, MapScopedScene scene, long bytes, int faces)

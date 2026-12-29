@@ -14,10 +14,9 @@ internal sealed partial class MapPreparationLedger
         if (bytes == 0) return true;
         var window = _window;
         if (!FitsWithoutEviction(bytes, window) || FundResident is not null ||
-            RequestingBytes is not null || AllocationAdmitted is not null || PeakChanged is not null) return false;
+            RequestingBytes is not null || AllocationAdmitted is not null || PeakChanged is not null || Changed is not null) return false;
         Add(window, bytes, retained: false);
         Remove(window, bytes, retained: false);
-        Notify();
         return true;
     }
 

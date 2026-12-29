@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
@@ -7,6 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
+[Collection("AllocSensitive")]
 public sealed class MapFoliageOwnCellTests
 {
     [Fact]
@@ -92,6 +95,77 @@ public sealed class MapFoliageOwnCellTests
         var refusal = Assert.Throws<MapSceneCapacityException>(() => prepared.Evaluate(point, x, z));
         Assert.Equal((nameof(MapSceneLimits.MaxPreparedBytes), admission.PeakBytes + 8192, admission.PeakBytes),
             (refusal.LimitName, (long)refusal.Requested, refusal.Allowance));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OwnCellAnswer_DoesNotCarryWorkspaceAcrossAdmissions(bool exact)
+    {
+        var prepared = MapFoliageClearanceTests.Prepare(Mask(inRoom: true));
+        const float x = 0.5f, z = -0.5f;
+        var point = prepared.Support.Sample(x, z);
+        Assert.Equal(MapFoliageReason.Solid, prepared.Evaluate(point, x, z).Reason);
+        var admission = new MapSceneAdmission(new());
+        using var active = admission.Enter();
+        using var pressure = admission.Workspace();
+        long allowance = admission.RemainingPreparedBytes;
+        pressure.Reserve(allowance);
+        using var evaluation = new MapFoliageEvaluationWork { EveryNeighbourForTests = exact }.ObserveForTests();
+
+        var refusal = Assert.Throws<MapSceneCapacityException>(() => prepared.Evaluate(point, x, z));
+        Assert.Equal((nameof(MapSceneLimits.MaxPreparedBytes), (decimal)allowance + 8192, allowance),
+            (refusal.LimitName, refusal.Requested, refusal.Allowance));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OwnCellAnswer_PreservesAcquisitionWorkspaceHighWater(bool exact)
+    {
+        var prepared = MapFoliageClearanceTests.Prepare(Mask(inRoom: true));
+        const float x = 0.5f, z = -0.5f;
+        var point = prepared.Support.Sample(x, z);
+        var admission = new MapSceneAdmission(new());
+        using var active = admission.Enter();
+        using var evaluation = new MapFoliageEvaluationWork { EveryNeighbourForTests = exact }.ObserveForTests();
+        var initial = prepared.Evaluate(point, x, z);
+        Assert.Equal(MapFoliageReason.Solid, initial.Reason);
+        var diagnostics = admission.ObserveAcquisition();
+        using var stage = diagnostics.Enter(MapAcquisitionStage.FoliageSeat);
+        using var pressure = admission.Workspace();
+        pressure.Reserve(100_000);
+
+        Assert.Equal(initial, prepared.Evaluate(point, x, z));
+        Assert.Equal(113_413, admission.PeakBytes);
+        Assert.Equal(113_413, diagnostics.Stages[MapAcquisitionStage.FoliageSeat].WorkspaceHighWater);
+    }
+
+    [Fact]
+    public void DemandObserver_SeesEveryCandidateInAWarmCell()
+    {
+        var prepared = MapFoliageClearanceTests.Prepare(Mask(inRoom: true));
+        const int candidates = 8;
+        const float x = 0.5f, z = -0.5f;
+        var point = prepared.Support.Sample(x, z);
+        var admission = new MapSceneAdmission(new());
+        using var active = admission.Enter();
+        var initial = prepared.Evaluate(point, x, z);
+        Assert.Equal(MapFoliageReason.Solid, initial.Reason);
+
+        var exact = Demands(exact: true);
+        Assert.True(exact.Count(d => d.LimitName == nameof(MapSceneLimits.MaxPreparedBytes)) >= candidates);
+        Assert.Equal(exact, Demands(exact: false));
+
+        CapacityDemand[] Demands(bool exact)
+        {
+            using var evaluation = new MapFoliageEvaluationWork { EveryNeighbourForTests = exact }.ObserveForTests();
+            var demands = new List<CapacityDemand>();
+            using var observer = CapacityDemandDiagnostics.Observe(demands.Add);
+            for (int i = 0; i < candidates; i++)
+                Assert.Equal(initial, prepared.Evaluate(point, x, z));
+            return demands.Select(d => d with { OperationId = 0, ParentOperationId = 0, RootOperationId = 0 }).ToArray();
+        }
     }
 
     [Fact]

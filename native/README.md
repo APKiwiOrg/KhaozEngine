@@ -3995,7 +3995,8 @@ the pose. Clearance uses the transformed centres and scales cardinal distances b
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
 refusal because the refusal can come from a temporary allocation failure. Solid and roof masks share
 the centre answer for a present cell's canonical support owner and occupied space. Each cell keeps
-one fixed-size answer, including the reason or status, within the preparation charge for its logical faces.
+one fixed-size answer, including the reason or status. The native preparation face limit bounds the
+size of the table. Managed preparation accounts for the answer in its per-face byte charge.
 Capacity refusals are retryable. Equal sort keys keep their input order by row position. Optional cell
 proof and clearance storage can fall back to exact selection on allocation failure.
 

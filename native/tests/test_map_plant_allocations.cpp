@@ -173,6 +173,38 @@ TEST_SUITE("map_plant_allocations") {
         CHECK(clearance.evaluate(scope, point, x, z, worker).reason == map::plant_reason::solid);
     }
 
+    TEST_CASE("a failed clearance table allocation leaves each floor's answers exact") {
+        const khaoz::fp::FpScope scope;
+        const map_plant_tests::reviewed_case fixture("two-floors");
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const auto start = counted::scalar_allocations();
+        const auto exact = map::plant_clearance::prepare(scope, ground, {.cache_answers = false});
+        const auto required = counted::scalar_allocations() - start;
+        REQUIRE(std::holds_alternative<map::plant_clearance>(exact));
+
+        counted::fail_allocation_after(required);
+        const auto fallback = map::plant_clearance::prepare(scope, ground);
+        const bool interrupted = !counted::allocation_failure_pending();
+        counted::cancel_allocation_failure();
+        REQUIRE(interrupted);
+        REQUIRE(std::holds_alternative<map::plant_clearance>(fallback));
+        const auto& reference = std::get<map::plant_clearance>(exact);
+        const auto& clearance = std::get<map::plant_clearance>(fallback);
+
+        map::plant_worker exact_worker, fallback_worker;
+        constexpr float z = 4.25F;
+        for (const float x : {4.25F, 5.25F, 4.75F, 5.75F}) {
+            CAPTURE(x);
+            const auto point = ground.sample(scope, x, z, exact_worker);
+            REQUIRE(point.reason == map::plant_reason::accepted);
+            const auto expected = reference.evaluate(scope, point, x, z, exact_worker);
+            REQUIRE(expected.status == map::plant_status::complete);
+            CHECK(same_point(clearance.evaluate(scope, point, x, z, fallback_worker), expected));
+        }
+    }
+
     TEST_CASE("an allocation refusal does not become the proved cell decision") {
         namespace allocation = khaoz::test;
         const khaoz::fp::FpScope scope;

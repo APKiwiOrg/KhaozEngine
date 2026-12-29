@@ -68,6 +68,24 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
             alias = map::record_ref{"gone", {id, 0, 0}};
         storage->records.push_back({"room", map::space_record{map::space_kind::room, {}, alias, {}, {}, {}, {}}});
     }
+    if (scene == "two-floors") {
+        static constexpr map::record_ref outside{"outside", {"floor", 0, 0}};
+        static constexpr std::array<std::int32_t, 1> first_cell{4 * 64 + 4}, second_cell{4 * 64 + 5};
+        const bool first_floor = id == "floor";
+        std::fill_n(presence, words, 0U);
+        const std::size_t cell = 4 * side + (first_floor ? 4 : 5);
+        presence[cell / 64] |= std::uint64_t{1} << (cell % 64);
+        if (first_floor)
+            storage->records.push_back(
+                {"outside", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
+        const std::span<const std::int32_t> floor_cells = first_floor ? first_cell : second_cell;
+        storage->records.push_back(
+            {first_floor ? "floor-area" : "upper-area", map::space_footprint{outside,
+                                                                             {id, 0, 0},
+                                                                             floor_cells,
+                                                                             {map::bound_kind::support_floor, id, {}},
+                                                                             {map::bound_kind::open_top, {}, {}}}});
+    }
     if (scene == "cell-room") {
         static constexpr map::patch_key_view room_patch{"floor", 0, 0};
         static constexpr map::record_ref outside{"outside", room_patch}, room{"room", room_patch};
@@ -114,7 +132,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
         add_patch("second-floor", 16, scene, 1);
         surfaces_.push_back({{"second-floor", frame, 0, 0, 0}, {}, {}});
     }
-    if (scene == "patch-fault-after-budget") {
+    if (scene == "patch-fault-after-budget" || scene == "two-floors") {
         add_patch("z-floor", 16, scene, 1);
         surfaces_.push_back({{"z-floor", frame, 0, 0, 0}, {}, {}});
     }
@@ -154,6 +172,8 @@ reviewed_case::reviewed_case(std::string_view scene) {
     layer_.support = {foliage::support_kind::surface, "floor"};
     if (scene == "bound-after-budget" || scene == "bound-alias-after-budget")
         layer_.support = {foliage::support_kind::space, "room", 1.0F, 2.0F, 1.0F};
+    if (scene == "two-floors")
+        layer_.support = {foliage::support_kind::space, "outside", 1.0F, 2.0F, 1.0F};
     if (scene.starts_with("band-"))
         layer_.support = {foliage::support_kind::space, "room", 1e-9F, 4096.0F, 1.0F};
     layer_.origin_x = layer_.origin_z = origin;
@@ -199,6 +219,17 @@ reviewed_case::reviewed_case(std::string_view scene) {
         mask_owners_.push_back(far ? map::plant_owner{{1000, 0, 1000, 0, 1}, {}, map::plant_status::missing_support}
                                    : blockers_.front().owner);
         view.masks_inspected = far ? 0 : 1;
+        view.mask_owners = mask_owners_;
+    }
+    if (scene == "two-floors") {
+        layer_.rules.clear();
+        layer_.masks.push_back({"mask",
+                                {foliage::reference_scope::world, foliage::child_kind::placement, "p"},
+                                {foliage::support_kind::surface, "floor"},
+                                foliage::clearance_kind::solid,
+                                {-2.0F, -2.0F, 0.0F, -1.0F}});
+        mask_owners_.push_back(blockers_.front().owner);
+        view.masks_inspected = 1;
         view.mask_owners = mask_owners_;
     }
     view.effective = &effective;

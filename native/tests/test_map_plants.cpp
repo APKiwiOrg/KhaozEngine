@@ -678,6 +678,42 @@ TEST_SUITE("map_plants") {
         CHECK(clearance.evaluate(scope, outside, 4.75F, 4.75F, worker).reason == map::plant_reason::accepted);
     }
 
+    TEST_CASE("two floors in one space keep separate cell clearance answers") {
+        const khaoz::fp::FpScope scope;
+        const map_plant_tests::reviewed_case fixture("two-floors");
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        constexpr float first_x = 4.25F, second_x = 5.25F, z = 4.25F;
+        map::plant_worker worker;
+        const auto first = ground.sample(scope, first_x, z, worker);
+        const auto second = ground.sample(scope, second_x, z, worker);
+        REQUIRE(first.reason == map::plant_reason::accepted);
+        REQUIRE(second.reason == map::plant_reason::accepted);
+        REQUIRE(first.owner == "floor");
+        REQUIRE(second.owner == "z-floor");
+        REQUIRE(first.space == "outside");
+        REQUIRE(second.space == first.space);
+
+        const auto evaluate = [&](bool shared) {
+            const auto cleared = map::plant_clearance::prepare(scope, ground, {.cache_answers = shared});
+            REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+            const auto& clearance = std::get<map::plant_clearance>(cleared);
+            const auto masked = clearance.evaluate(scope, first, first_x, z, worker);
+            const auto open = clearance.evaluate(scope, second, second_x, z, worker);
+            CHECK(masked.status == map::plant_status::complete);
+            CHECK(masked.reason == map::plant_reason::solid);
+            CHECK(open.status == map::plant_status::complete);
+            CHECK(open.reason == map::plant_reason::accepted);
+            map_ground_tests::words answers;
+            point(answers, masked);
+            point(answers, open);
+            return answers.digest();
+        };
+        const auto exact = evaluate(false);
+        CHECK(evaluate(true) == exact);
+    }
+
     TEST_CASE("unrelated material and paint rows leave bounded search work") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::reviewed_case fixture("plain");

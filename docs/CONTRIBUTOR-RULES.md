@@ -435,7 +435,8 @@ The lookup runs only when the gate has to configure. For a configured working bu
 edits. For a final build, the gate configures from scratch when its configure inputs change or its CMake cache was edited.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
-SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. The gate runs the checks
+SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
+all lowercase counts only when SDL's own files mention it, so a new list in one of our listings keeps the answers. The gate runs the checks
 directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
 SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
 commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU

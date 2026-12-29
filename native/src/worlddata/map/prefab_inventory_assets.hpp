@@ -2,6 +2,7 @@
 
 #include "prefab_asset.hpp"
 #include "prefab_inventory_count.hpp"
+#include "verified_assets.hpp"
 
 #include <array>
 #include <map>
@@ -30,14 +31,14 @@ class suppressions {
 };
 
 struct inventoried_prefab {
-    std::unique_ptr<const payload_file<prefab_asset>> file;
+    const prefab_asset* asset = nullptr;
     suppressions suppressed;
     std::optional<prefab_expansion_work> measured;
 };
 
 class inventory_assets {
   public:
-    inventory_assets(const asset_graph& graph, counter& count) : graph_(graph), count_(count) {}
+    inventory_assets(const verified_assets& assets, counter& count) : assets_(assets), count_(count) {}
 
     [[nodiscard]] inventoried_prefab* retained(const prefab_instance& instance);
     void placement(const prefab_inventory_placement& row, const suppressions& excluded, bool allow_opaque);
@@ -58,14 +59,11 @@ class inventory_assets {
     void support(std::string_view id, bool allow_opaque);
     void light(std::string_view id, bool allow_opaque);
 
-    const asset_graph& graph_;
+    const verified_assets& assets_;
     counter& count_;
     std::map<std::string_view, inventoried_prefab> prefabs_;
     std::map<const asset_descriptor*, leaf_inventory> leaves_;
     std::map<std::string_view, std::optional<prefab_expansion_work>> supports_;
-    std::map<std::string_view, bool> lights_;
-    std::set<std::string_view> opaque_supports_;
-    std::set<std::string_view> opaque_lights_;
 };
 
 } // namespace khaoz::worlddata::map::inventory

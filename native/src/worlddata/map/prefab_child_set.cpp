@@ -1,4 +1,5 @@
 #include "prefab_child_set.hpp"
+#include "prefab_child_name.hpp"
 
 #include "map_write.hpp"
 #include "prefab_document_values.hpp"
@@ -14,32 +15,10 @@ namespace {
 using definition_id = std::pair<std::string_view, std::string_view>;
 using definition_map = std::map<definition_id, const prefab_child*>;
 
-auto pieces(const local_child_id& row) noexcept {
-    return row.resource.empty() ? std::array<std::string_view, 5>{row.local, {}, {}, {}, {}}
-                                : std::array<std::string_view, 5>{row.placement, "/", row.resource, "/", row.local};
-}
-
-int compare_id(const local_child_id& left, const local_child_id& right) noexcept {
-    const auto left_parts = pieces(left);
-    const auto right_parts = pieces(right);
-    auto a = left_parts.begin();
-    auto b = right_parts.begin();
-    std::string_view first;
-    std::string_view second;
-    for (;;) {
-        while (first.empty() && a != left_parts.end())
-            first = *a++;
-        while (second.empty() && b != right_parts.end())
-            second = *b++;
-        if (first.empty() || second.empty())
-            return first.empty() ? (second.empty() ? 0 : -1) : 1;
-        const auto count = std::min(first.size(), second.size());
-        const auto compared = clamped_substr(first, 0, count).compare(clamped_substr(second, 0, count));
-        if (compared != 0)
-            return compared;
-        first.remove_prefix(count);
-        second.remove_prefix(count);
-    }
+prefab_child_name child_name(const local_child_id& row) noexcept {
+    if (row.resource.empty())
+        return {{row.local}};
+    return {{row.placement, "/", row.resource, "/", row.local}};
 }
 
 struct placement_asset {
@@ -56,18 +35,6 @@ struct implicit_leaf {
 
 using suppressed_edges = std::set<std::tuple<std::string_view, std::string_view, std::string_view>>;
 
-[[noreturn]] void missing_typed(const asset_graph& assets, std::string_view id, bool support) {
-    if (assets.find_resource(id))
-        reject(refusal(reason::asset_typed_payload_opaque)
-                   .resource_id(id)
-                   .expected_schema(support ? support_schema : light_schema)
-                   .subject_kind(support ? "support" : "light"));
-    reject(refusal(reason::asset_payload_not_captured)
-               .resource_id(id)
-               .expected_resource_kind(
-                   static_cast<std::uint8_t>(support ? asset_resource_kind::surface : asset_resource_kind::light)));
-}
-
 void locate_leaves(std::vector<implicit_leaf>& leaves, const verified_assets& assets,
                    std::span<const placement_asset> placements, const suppressed_edges& suppressed, bool support) {
     for (const auto& row : placements) {
@@ -81,7 +48,8 @@ void locate_leaves(std::vector<implicit_leaf>& leaves, const verified_assets& as
             const auto* surface = support ? assets.find_support(resource) : nullptr;
             const auto* light = support ? nullptr : assets.find_light(resource);
             if (surface == nullptr && light == nullptr)
-                missing_typed(assets.graph(), resource, support);
+                reject(typed_attachment_refusal(assets.graph(), resource,
+                                                support ? asset_resource_kind::surface : asset_resource_kind::light));
             leaves.push_back({row.placement, resource, surface, light});
         }
     }
@@ -147,19 +115,10 @@ std::vector<placement_asset> placement_assets(const definition_map& effective,
 
 } // namespace
 
-refusal_text local_child_id::diagnostic() const noexcept {
-    std::array<char, refusal_text::capacity + 4> scratch{};
-    std::size_t used = 0;
-    for (const auto piece : pieces(*this)) {
-        const auto count = std::min(piece.size(), scratch.size() - used);
-        std::copy_n(piece.begin(), count, scratch.begin() + static_cast<std::ptrdiff_t>(used));
-        used += count;
-    }
-    return std::string_view(scratch.data(), used);
-}
+refusal_text local_child_id::diagnostic() const noexcept { return child_name(*this).diagnostic(); }
 
 bool local_child_before::operator()(const local_child_id& left, const local_child_id& right) const noexcept {
-    return left.kind == right.kind ? compare_id(left, right) < 0 : left.kind < right.kind;
+    return left.kind == right.kind ? child_name(left).compare(child_name(right)) < 0 : left.kind < right.kind;
 }
 
 prefab_child_set compute_child_set(const prefab_asset& asset, const verified_assets& assets,

@@ -47,7 +47,7 @@ struct expansion_rows {
                 tile(source_tile->lists);
     }
 
-    void count(const asset_graph& assets, const prefab_expansion_limits& limits) const {
+    void count(const verified_assets& assets, const prefab_expansion_limits& limits) const {
         std::vector<prefab_inventory_placement> placements_for_count;
         each_placement([&](const map_tile_lists& lists, const map_tile_placement& row) {
             placements_for_count.push_back({lists.view(row.id).value_or(""), lists.view(row.asset_id).value_or(""),
@@ -138,7 +138,7 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
         return refusal(reason::prefab_state_unreadable);
     auto rows = std::make_shared<expansion_rows>(load_expansion_input(std::move(lease), request.partial));
     const auto& root = rows->root();
-    rows->count(assets->graph(), request.prefab_limits);
+    rows->count(*assets, request.prefab_limits);
     auto prepared = prepare_prefab_document(root, assets, request.partial, rows->tiled_patches());
     if (auto* error = std::get_if<prefab_child_refusal>(&prepared)) {
         if (auto* first = std::get_if<refusal>(error))

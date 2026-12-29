@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using KhaozEngine.MapDoc.Prefabs;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
@@ -78,6 +79,7 @@ internal static class MapPrefabChildRuleCases
             c["patches"]![0]!["records"]!.AsArray().Add(basis["m"]["value"]!.DeepClone());
         });
         yield return Make("local-prism-owner", basis["i"], change: c => c["value"]!["instanceId"] = "assigned");
+        foreach (var row in AssetSlots(fixture, basis)) yield return row;
         yield return Make("water-required-value", basis["water"], edit: "missing-water", change: c => c["key"]!["key"] = "other");
 
         yield return Make("light-version-before-name", basis["light"], "light", change: c =>
@@ -125,6 +127,8 @@ internal static class MapPrefabChildRuleCases
         });
         yield return Make("shadow-box-strict-bounds", basis["light"], "shadow", change: c =>
             c["value"]!["shadowExclusion"]!["min"]!["z"] = 1);
+        yield return Make("shadow-box-equal-x", basis["light"], "shadow", change: c =>
+            c["value"]!["shadowExclusion"]!["min"]!["x"] = c["value"]!["shadowExclusion"]!["max"]!["x"]!.DeepClone());
         yield return Make("shadow-box-margin", basis["light"], change: c => c["value"]!["shadowExclusion"]!["margin"] = -1);
         yield return Make("shadow-enum", basis["light"], "shadow", "shadow-enum");
 
@@ -279,6 +283,66 @@ internal static class MapPrefabChildRuleCases
         ["yawRadians"] = 0,
         ["scale"] = scale
     };
+
+    static IEnumerable<Row> AssetSlots(string fixture, IReadOnlyDictionary<string, JsonObject> basis)
+    {
+        const string owner = "owner";
+        const string resource = "resource";
+        const string implicitSurface = owner + "/" + resource + "/floor";
+        var placement = basis["prop"].DeepClone().AsObject();
+        placement["key"]!["key"] = owner;
+        var value = placement["value"]!;
+        value["id"] = owner;
+        value["x"] = 0;
+        value["y"] = 0;
+        value["z"] = 0;
+        value["yaw"] = 0;
+        value["scale"] = 1;
+        placement.Remove("localTransform");
+
+        var reference = MapPrefabWalkCases.Directed(fixture).Single(row => row.Name == "record-link/l");
+        var link = JsonNode.Parse(reference.Input)!.AsObject();
+        link["value"]!["openings"] = JsonNode.Parse("""
+            [{"id":"$parent","anchor":{"surfaceId":"$parent","slotX":"0","slotZ":"0"}}]
+            """);
+        yield return Asset("parent-placeholder-in-opening", link);
+        yield return Asset("implicit-owner-empty-component", basis["m"], surface: owner + "/" + resource + "//floor");
+        yield return Asset("implicit-owner-suppressed", basis["m"], suppressed: true);
+        yield return Asset("implicit-owner-record-pose", basis["m"]);
+
+        Row Asset(string name, JsonObject record, string surface = implicitSurface, bool suppressed = false)
+        {
+            var child = record.DeepClone().AsObject();
+            child["anchor"]!["surfaceId"] = surface;
+            child.Remove("localTransform");
+            var (_, occurrences) = MapPrefabReferenceWalker.Child(MapPrefabJson.ReadChild(child.ToJsonString()),
+                MapPrefabReferenceMap.Identity);
+            child["references"] = new JsonArray(occurrences.Select(slot => (JsonNode)new JsonObject
+            {
+                ["path"] = slot.Path,
+                ["target"] = new JsonObject
+                {
+                    ["scope"] = slot.Path == "/anchor/surfaceId" || slot.Id == "$parent" ? "Local" : "World",
+                    ["kind"] = slot.Kind.ToString(),
+                    ["id"] = slot.Id,
+                }
+            }).ToArray());
+            var asset = new JsonObject
+            {
+                ["payloadVersion"] = 1,
+                ["id"] = "trace",
+                ["children"] = new JsonArray(placement.DeepClone(), child),
+                ["roofs"] = new JsonArray(),
+            };
+            if (suppressed)
+                asset["materializedAttachments"] = JsonNode.Parse("""
+                    [{"placement":{"scope":"Local","kind":"Placement","id":"owner"},
+                      "resourceId":"resource","resourceSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "kind":"Support","placementFrame":{"x":0,"y":0,"z":0,"yawRadians":0,"scale":1},"children":[]}]
+                    """);
+            return new(name, "asset", "-", asset.ToJsonString());
+        }
+    }
 
     static void Shadow(JsonObject child, string value) => child["value"]!["shadowExclusion"] = JsonNode.Parse(value);
 

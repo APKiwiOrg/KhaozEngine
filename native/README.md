@@ -4336,8 +4336,8 @@ directed inputs and 32 seeded inventories across ownership and numeric checks.
 
 **Prefab expansion inventory**
 
-Expansion, edit planning and product preflight can use the same inventory over a verified asset
-graph, a root and its authored placements. It charges captured bytes and dependencies, authored
+Expansion and product preflight share an inventory over a verified asset closure, a root and its
+authored placements. It charges captured bytes and dependencies, authored
 geometry and placements, retained instances and overrides, attachment rows, intent and water in
 managed order. It checks all ten caller limits in priority order at each managed checkpoint.
 Payload text uses UTF-8 byte counts. A native negative limit returns `AuthoredValueMismatch`
@@ -4345,8 +4345,8 @@ with the limit name in `Budget` and the rejected value in `ActualCount`. The man
 an argument exception. Overflow returns `PrefabExpansionCount` with the signed 64-bit limit
 and the owning operation.
 
-The inventory borrows typed payloads at the point of use. Standalone placements can skip opaque
-leaves. A retained prefab placement requires them unless its local attachment rows suppress the
+The inventory borrows the prefab, support and light definitions already decoded by the verified
+closure. Standalone placements can skip opaque leaves. A retained prefab placement requires them unless its local attachment rows suppress the
 edge. Retired attachment rows still suppress their advertised leaves. Completed prefab and leaf
 counts are reused. A cached count that would exceed a limit replays the original checkpoints to
 recover the first refusal and its actual count. Child byte measurement uses the canonical writer's

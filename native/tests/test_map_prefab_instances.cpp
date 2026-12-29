@@ -7,6 +7,8 @@
 
 #include <doctest/doctest.h>
 
+#include <bit>
+#include <cstdint>
 #include <ostream>
 #include <string>
 
@@ -55,6 +57,19 @@ std::string frame_witness(const prefab_set_block& set, const verified_assets& as
                 .append(reconciled.removed.contains(key) ? "~1~" : "~0~")
                 .append(reconciled.effective_digests.at(key));
         }
+        bool next_capture = false;
+        for (const auto& capture : reconciled.effective.materialized_attachments) {
+            text.push_back(std::exchange(next_capture, true) ? ',' : ';');
+            text.append(capture.placement.id).append("~").append(capture.kind).append("~").append(capture.resource_id);
+            text.push_back('~');
+            const auto& frame = capture.placement_frame;
+            bool next_axis = false;
+            for (auto value : {frame.x, frame.y, frame.z, frame.yaw_radians, frame.scale}) {
+                if (std::exchange(next_axis, true))
+                    text.push_back(':');
+                text.append(std::to_string(std::bit_cast<std::int64_t>(value)));
+            }
+        }
     }
     return text;
 }
@@ -77,6 +92,17 @@ void compare_instances(bool repeated) {
         const auto& root = *std::get<std::shared_ptr<const map_root>>(parsed);
         const auto graph = source(root, row[1], "fixtures/map/prefab-instance-files.json");
         const auto result = verify_assets(graph);
+        if (row[4] == "verification") {
+            if (const auto* error = std::get_if<refusal>(&result)) {
+                CHECK(map_root_trace::refusal_row(*error) == row[3]);
+            } else if (const auto* findings = std::get_if<findings_refusal>(&result)) {
+                CHECK(describe(prefab_child_refusal(*findings)) == row[3]);
+            } else {
+                FAIL("the asset should be refused during verification");
+            }
+            ++rows;
+            continue;
+        }
         if (const auto* error = std::get_if<refusal>(&result))
             FAIL(map_root_trace::refusal_row(*error));
         if (const auto* errors = std::get_if<findings_refusal>(&result))

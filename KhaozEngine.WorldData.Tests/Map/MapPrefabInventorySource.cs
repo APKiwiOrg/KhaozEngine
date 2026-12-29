@@ -9,11 +9,17 @@ using KhaozEngine.MapDoc.Assets;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
-internal sealed class MapPrefabInventorySource(string directory)
+internal sealed class MapPrefabInventorySource
 {
-    readonly Dictionary<string, MapAssetGraphFile> _files = Directory.GetFiles(directory)
+    readonly Dictionary<string, MapAssetGraphFile> _files;
+
+    internal MapPrefabInventorySource(string directory) : this(Directory.GetFiles(directory)
         .Order(StringComparer.Ordinal).ToDictionary(path => "assets/" + Path.GetFileName(path),
-            path => new MapAssetGraphFile("bytes", File.ReadAllBytes(path)), StringComparer.Ordinal);
+            path => new MapAssetGraphFile("bytes", File.ReadAllBytes(path)), StringComparer.Ordinal)) { }
+
+    MapPrefabInventorySource(Dictionary<string, MapAssetGraphFile> files) => _files = files;
+
+    internal MapPrefabInventorySource Fork() => new(new Dictionary<string, MapAssetGraphFile>(_files, StringComparer.Ordinal));
 
     internal MapAssetGraphSource Reader => new(_files);
     internal Dictionary<string, string> Files => _files.ToDictionary(row => row.Key, row => Convert.ToHexStringLower(row.Value.Bytes));

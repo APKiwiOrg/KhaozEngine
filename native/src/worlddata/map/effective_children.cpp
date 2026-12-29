@@ -123,16 +123,9 @@ bool same_asset_order(const prefab_asset& authored, const prefab_asset& checked)
                               });
 }
 
-void missing_leaf(const verified_assets& assets, std::string_view resource, bool support) {
-    if (assets.graph().find_resource(resource))
-        reject(refusal(reason::asset_typed_payload_opaque)
-                   .resource_id(resource)
-                   .expected_schema(support ? support_schema : light_schema)
-                   .subject_kind(support ? "support" : "light"));
-    reject(refusal(reason::asset_payload_not_captured)
-               .resource_id(resource)
-               .expected_resource_kind(
-                   static_cast<std::uint8_t>(support ? asset_resource_kind::surface : asset_resource_kind::light)));
+[[noreturn]] void missing_leaf(const verified_assets& assets, std::string_view resource, bool support) {
+    reject(typed_attachment_refusal(assets.graph(), resource,
+                                    support ? asset_resource_kind::surface : asset_resource_kind::light));
 }
 
 } // namespace

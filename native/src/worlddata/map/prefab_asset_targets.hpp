@@ -1,33 +1,36 @@
 #pragma once
 
 #include "prefab_asset_index.hpp"
+#include "prefab_child_name.hpp"
 #include "prefab_slots.hpp"
 #include "verified_assets.hpp"
 
+#include <cstddef>
 #include <map>
+#include <ranges>
 #include <set>
+#include <span>
+#include <tuple>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
 class prefab_asset_targets {
   public:
     prefab_asset_targets(const prefab_definition_index& definitions, const verified_assets* assets,
-                         std::span<const prefab_local_materialization> suppressed);
+                         std::span<const prefab_local_materialization> suppressed, std::size_t* prefix_bytes = nullptr);
+
+    prefab_asset_targets(const prefab_asset_targets&) = delete;
+    prefab_asset_targets& operator=(const prefab_asset_targets&) = delete;
 
     void admit_implicit();
     [[nodiscard]] bool has(prefab_child_key key) const noexcept;
     [[nodiscard]] prefab_slot_targets slots() const noexcept;
 
   private:
-    struct name {
-        std::array<std::string_view, 5> pieces{};
-        [[nodiscard]] int compare(const name& other) const noexcept;
-        [[nodiscard]] refusal_text diagnostic() const noexcept;
-    };
-
     struct key {
         std::string_view kind;
-        name id;
+        prefab_child_name id;
         bool operator<(const key& other) const noexcept;
     };
 
@@ -54,16 +57,31 @@ class prefab_asset_targets {
         support_symbol symbol;
     };
 
+    using attachment = std::tuple<std::string_view, std::string_view, std::string_view>;
+    using attachments = std::set<attachment>;
+
+    struct placement_target {
+        const prefab_child* child;
+        std::ranges::subrange<attachments::const_iterator> suppressed;
+    };
+
     const prefab_definition_index& definitions_;
     const verified_assets* assets_;
-    std::set<std::tuple<std::string_view, std::string_view, std::string_view>> suppressed_;
-    std::map<std::string_view, const prefab_child*, ordinal_less> placements_;
+    std::size_t* prefix_bytes_;
+    attachments suppressed_;
+    using placement_index = std::map<std::string_view, placement_target, ordinal_less>;
+    using prefix_group = std::vector<const placement_index::value_type*>;
+
+    placement_index placements_;
+    std::map<std::size_t, prefix_group> prefixes_;
     std::set<patch_key_view, patch_order> explicit_patches_;
     std::map<const support_payload*, support_catalog> supports_;
     std::map<key, target> implicit_;
     std::optional<key> conflict_;
 
     [[nodiscard]] const prefab_child* explicit_child(prefab_child_key query) const noexcept;
+    [[nodiscard]] const placement_target*
+    find_prefix(std::string_view prefix, std::span<const placement_index::value_type* const> rows) const noexcept;
     [[nodiscard]] const prefab_child* owner(prefab_child_key query) const noexcept;
     [[nodiscard]] bool deferred(prefab_child_key query) const noexcept;
     [[nodiscard]] bool has_patch(patch_key_view patch) const noexcept;

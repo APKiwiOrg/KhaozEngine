@@ -168,6 +168,7 @@ internal sealed class MapPrefabDocumentCases(string fixture)
              "storeys":[{"payloadVersion":1,"id":"s","name":"Ground","instanceId":null}]}
             """);
         yield return ("prism-missing-storey", Copy(prismScene));
+        yield return ("tiled-prism-missing-storey", Copy(prismScene));
         prismScene["buildingIntent"] = standalone;
         yield return ("prism-standalone-storey", Copy(prismScene));
         yield return Edit("prism-has-instance", prismScene,

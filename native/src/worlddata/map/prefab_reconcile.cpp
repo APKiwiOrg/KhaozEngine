@@ -1,4 +1,5 @@
 #include "prefab_reconcile.hpp"
+#include "prefab_pose.hpp"
 
 #include "patch_storage.hpp"
 #include "prefab_asset_rules.hpp"
@@ -63,11 +64,6 @@ void require_asset(const prefab_asset& asset) {
             reject(*single);
         throw collected_refusal(std::get<findings_refusal>(std::move(*error)));
     }
-}
-
-bool same_pose(prefab_transform left, prefab_transform right) noexcept {
-    return left.position.x == right.position.x && left.position.y == right.position.y &&
-           left.position.z == right.position.z && left.yaw_radians == right.yaw_radians && left.scale == right.scale;
 }
 
 prefab_transform placement_pose(const prefab_placement& row) noexcept {
@@ -152,11 +148,11 @@ class reconciliation {
                                  .expected_child_key(row.child.key);
                 reject(child_subject(error, value.key));
             }
-            if (!same_pose(value.local_transform, target.local_transform))
+            if (!same_prefab_pose(value.local_transform, target.local_transform))
                 frames_[key] = as_frame(value.local_transform);
             const auto* next = std::get_if<prefab_placement>(&value.value);
             const auto* old = std::get_if<prefab_placement>(&target.value);
-            if (next != nullptr && old != nullptr && !same_pose(placement_pose(*next), placement_pose(*old)))
+            if (next != nullptr && old != nullptr && !same_prefab_pose(placement_pose(*next), placement_pose(*old)))
                 frames_[key] = as_frame(placement_pose(*next));
             target = retain_child(value);
         } else if (const auto* pose = std::get_if<prefab_transform>(&row.value)) {

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using System.Text.Json;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Markers;
 using KhaozEngine.MapDoc.Prefabs;
@@ -38,6 +39,12 @@ public sealed class MapPrefabChildRuleTraceTests
     {
         try
         {
+            if (row.Mode == "asset")
+            {
+                using var input = JsonDocument.Parse(row.Input);
+                MapPrefabValidation.RequireAsset(MapPrefabJson.Read<MapPrefabAsset>(input.RootElement));
+                return "ok";
+            }
             var child = Edited(MapPrefabJson.ReadChild(row.Input), row.Edit);
             switch (row.Mode)
             {
@@ -114,6 +121,10 @@ public sealed class MapPrefabChildRuleTraceTests
     {
         var parts = MapRootReference.Refused(error).Split('|');
         var fields = parts.Skip(2).ToList();
+        fields.AddRange(MapRefusalRow.Of(error).Split('|').Where(field =>
+            field.StartsWith("reference_path=", StringComparison.Ordinal) ||
+            field.StartsWith("actual_anchor=", StringComparison.Ordinal)));
+        Text("expected_child_kind", error.ExpectedChildKind?.ToString());
         Text("marker_id", error.MarkerId);
         Text("instance_id", error.InstanceId);
         if (error.NumericId is { } number)

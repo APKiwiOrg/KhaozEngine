@@ -1,11 +1,12 @@
 #pragma once
 
-#include "asset_graph.hpp"
 #include "effective_authored.hpp"
 #include "map_root.hpp"
 #include "prefab_records.hpp"
 
 namespace khaoz::worlddata::map {
+
+class verified_assets;
 
 struct prefab_expansion_work {
     std::int64_t instances = 0;
@@ -33,7 +34,7 @@ struct prefab_inventory_placement {
 
 struct prefab_inventory_input {
     const map_root& document;
-    const asset_graph& assets;
+    const verified_assets& assets;
     std::span<const prefab_inventory_placement> placements;
     std::optional<std::span<const effective_authored_patch>> patches{};
 };

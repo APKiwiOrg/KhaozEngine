@@ -1,6 +1,8 @@
 #include "common/fp_scope.hpp"
 #include "map_root_trace.hpp"
 #include "worlddata/map/annotation_rules.hpp"
+#include "worlddata/map/prefab_asset_rules.hpp"
+#include "worlddata/map/prefab_asset_targets.hpp"
 #include "worlddata/map/prefab_child_codec.hpp"
 #include "worlddata/map/prefab_child_rules.hpp"
 #include "worlddata/map/prefab_slots.hpp"
@@ -9,6 +11,8 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -108,6 +112,18 @@ struct rule_case {
 
 std::string answer(rule_case row) {
     try {
+        if (row.mode == "asset") {
+            const auto read = read_prefab_asset_for_validation({row.input, "trace"});
+            if (const auto* error = std::get_if<refusal>(&read))
+                return map_root_trace::refusal_row(*error);
+            const auto& asset = *std::get<std::unique_ptr<const payload_file<prefab_asset>>>(read);
+            if (const auto error = validate_prefab_asset(asset.data())) {
+                if (const auto* findings = std::get_if<findings_refusal>(&*error))
+                    return render(*findings);
+                return map_root_trace::refusal_row(std::get<refusal>(*error));
+            }
+            return "ok";
+        }
         const khaoz::fp::FpScope scope;
         prefab_wire::texts strings;
         prefab_wire::dto_reading reading{scope, strings};
@@ -169,6 +185,50 @@ void compare(const char* path) {
 TEST_CASE("prefab children, lights, markers and roofs preserve managed refusals and finding order" *
           doctest::test_suite("map_prefab_child_rules")) {
     compare("fixtures/map/prefab-child-rules.tsv");
+}
+
+TEST_CASE("implicit owner lookup ignores separators outside candidate lengths" *
+          doctest::test_suite("map_prefab_child_rules")) {
+    for (const std::size_t components : {32, 64}) {
+        CAPTURE(components);
+        std::string placement_id;
+        for (std::size_t i = 0; i < components; ++i)
+            placement_id += "segment/";
+        placement_id += "placement";
+        auto query = placement_id;
+        query.back() = 'd';
+        for (std::size_t i = 0; i < components; ++i)
+            query += "/segment";
+        query += "/record";
+
+        prefab_placement placement{};
+        placement.id = placement_id;
+        placement.scale = 1.0F;
+        const prefab_child definition{{"Placement", placement_id}, placement, {}, {}, "placement"};
+        const prefab_definition_index definitions{{{"Placement", placement_id}, &definition}};
+        std::size_t prefix_bytes = 0;
+        const prefab_asset_targets targets(definitions, nullptr, {}, &prefix_bytes);
+        CHECK_FALSE(targets.has({"Record", query}));
+        CHECK(prefix_bytes == placement_id.size());
+    }
+}
+
+TEST_CASE("an implicit owner lookup searches a group of equal-length placement IDs" *
+          doctest::test_suite("map_prefab_child_rules")) {
+    std::array<std::string, 64> ids;
+    std::array<prefab_child, ids.size()> children{};
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        ids[i] = "placement";
+        ids[i] += static_cast<char>('a' + i / 26U);
+        ids[i] += static_cast<char>('a' + i % 26U);
+        children[i].key = {"Placement", ids[i]};
+        std::get<prefab_placement>(children[i].value).id = ids[i];
+    }
+    const auto definitions = index_prefab_definitions(children);
+    std::size_t prefix_bytes = 0;
+    const prefab_asset_targets targets(definitions, nullptr, {}, &prefix_bytes);
+    CHECK_FALSE(targets.has({"Record", "placementzz/resource/item"}));
+    CHECK(prefix_bytes <= ids.front().size() * std::bit_width(ids.size()));
 }
 
 TEST_CASE("seeded child damages preserve managed refusals" * doctest::test_suite("map_prefab_child_rule_seeds")) {

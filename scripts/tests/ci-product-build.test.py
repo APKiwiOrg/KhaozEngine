@@ -303,7 +303,7 @@ def check_tooling_stage_handoff(scratch):
             temp = scratch / 'runner'
             context = {f'inputs.{key}': value for key, value in inputs.items()}
             context.update({'runner.temp': str(temp), 'github.token': ''})
-            arguments = ['--host']
+            arguments = ['--host', '--allow-reused-objects']
             if mode == 'isolated':
                 arguments.extend(['--checkout', str(scratch)])
             if rid:

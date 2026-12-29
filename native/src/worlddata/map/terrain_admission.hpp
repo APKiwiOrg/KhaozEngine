@@ -27,6 +27,10 @@ class terrain_admission {
     }
 
     void compilation(std::uint64_t faces) {
+        if (faces > max_count / 1280)
+            reject(refusal(refusal_reason::work_capacity_exceeded)
+                       .budget("MaxPreparedBytes")
+                       .limit(static_cast<std::int64_t>(std::min(limits_.bytes, max_count))));
         const auto bytes = faces * 1280;
         check("MaxPreparedBytes", bytes_, bytes, limits_.bytes);
         check("MaxPreparedFaces", faces_, faces, limits_.faces);
@@ -46,15 +50,17 @@ class terrain_admission {
     [[nodiscard]] std::uint64_t faces() const noexcept { return faces_; }
 
   private:
+    static constexpr auto max_count = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+
     static void check(std::string_view budget, std::uint64_t used, std::uint64_t amount, std::uint64_t limit) {
-        if (used <= limit && amount <= limit - used)
+        const auto usable = std::min(limit, max_count);
+        if (used <= usable && amount <= usable - used)
             return;
-        constexpr auto max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-        const auto requested = std::min(used, max) + std::min(amount, max - std::min(used, max));
-        reject(refusal(refusal_reason::work_capacity_exceeded)
-                   .budget(budget)
-                   .actual_count(static_cast<std::int64_t>(requested))
-                   .limit(static_cast<std::int64_t>(std::min(limit, max))));
+        auto error =
+            refusal(refusal_reason::work_capacity_exceeded).budget(budget).limit(static_cast<std::int64_t>(usable));
+        if (used <= max_count && amount <= max_count - used)
+            error.actual_count(static_cast<std::int64_t>(used + amount));
+        reject(error);
     }
 
     terrain_allowance limits_;

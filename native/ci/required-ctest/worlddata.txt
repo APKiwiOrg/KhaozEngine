@@ -209,6 +209,9 @@ worlddata.MapSceneAcquisitionSeeds
 worlddata.MapSceneAcquisitionAllocations
 worlddata.MapTerrainCanonicalAllocations
 worlddata.MapTerrainCanonicalSeeds
+worlddata.MapTerrainMesh
 worlddata.MapTerrainOutlines
 worlddata.MapTerrainPartition
 worlddata.MapTerrainPartitionAllocations
+worlddata.MapTerrainWindow
+worlddata.MapTerrainWindowAllocations

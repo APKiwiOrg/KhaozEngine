@@ -209,6 +209,8 @@
     <None Include="../native/tests/fixtures/map/terrain-partitions.tsv" Link="Fixtures/map/terrain-partitions.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/terrain-canonical.tsv" Link="Fixtures/map/terrain-canonical.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/terrain-outlines.tsv" Link="Fixtures/map/terrain-outlines.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/terrain-mesh-rows.tsv" Link="Fixtures/map/terrain-mesh-rows.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/terrain-window.tsv" Link="Fixtures/map/terrain-window.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-roof-union.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

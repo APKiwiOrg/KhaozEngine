@@ -707,12 +707,11 @@ its Jolt canary, including the producer attempt and upload digest. Standalone GP
 the hosted renderer benchmarks require a verified Product CI stage for the same `native/` tree, kept for seven
 days. Provider comparisons record their own receipts.
 
-Product CI also supplies the native stages for renderer and coverage tooling. Renderer tooling uses stages for
-Linux x64, Windows x64 and macOS ARM64, and coverage uses Linux x64. A reused merge group only runs the macOS
-renderer tooling row. Standalone renderer and coverage tooling, foliage conformance and Windows console
-regression can qualify a library on the test runner when no retained stage is available. That fallback includes
-`physics`, `worlddata`, `render` and `gpu`. Render3D uses `render` for CPU mesh preparation, and
-`render` depends on `gpu`.
+Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
+Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group only runs the
+macOS renderer tooling row. Standalone runs can qualify a library on the test runner when no retained stage is
+available. Items requires `physics` and `worlddata`. Renderer and coverage tooling, foliage conformance and
+Windows console regression also need `render` and `gpu` for CPU mesh preparation.
 
 The Sunday 18:00 UTC schedule still runs all legs in full, including both Vulkan validation
 tiers and the managed renderer row. The standalone workflow calls the Vulkan sync validation workflow when that tier is

@@ -732,7 +732,7 @@ jobs:
 
 
       - uses: ./renderer-perf-trusted/.github/actions/physics-test-stage
-        if: hashFiles('.github/actions/physics-test-stage/action.yml') != ''
+        if: hashFiles('KhaozEngine.Render3D/Models/NativeGltfDocument.cs') != ''
         with:
           checkout: ${{ github.workspace }}
           world-data: 'true'

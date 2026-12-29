@@ -49,7 +49,8 @@ class terrain_wall_sources {
 
     void add(const boundary_chain* chain);
     void index();
-    [[nodiscard]] std::optional<exact_point> point(patch_key_view patch, lattice_address address) const;
+    [[nodiscard]] std::optional<exact_point> point(const ground_surface& surface, const surface_patch_view& patch,
+                                                   lattice_address address) const;
     void prepare(const fp::FpScope& scope, const ground_surface& surface, const surface_patch& patch);
     void consume(patch_key_view patch);
     [[nodiscard]] std::size_t walks() const noexcept { return walks_; }

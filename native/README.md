@@ -6060,10 +6060,13 @@ faces with exact triangles, anchors, original vertex indices and paint coverage.
 It applies whole-face overrides by ascending priority and descending source ID,
 then transforms the physical patch. Wall strips resolve both acquired chains
 and preserve their front and back face keys. The wall pass resolves the requested
-addresses of each source patch in one walk. It keeps only those addresses and the
-current fractional boundary rows needed to check shared heights. Corners are checked against the stored height table. The wall pass skips the chain index when there are no strips. A disabled capture
-returns empty geometry without taking an allowance. Published partial paint regions
-remain separate from physical faces.
+addresses of each source patch in one walk. It retains requested fractional
+vertices and the current fractional boundary rows needed to check shared heights.
+Integral corners are checked during the walk and resolved from the stored height
+table on demand, including corners beside holes. The wall pass sorts references
+to the acquired strips and skips the chain index when there are no strips. A
+disabled capture returns empty geometry without taking an allowance. Published
+partial paint regions remain separate from physical faces.
 
 The managed trace compares five public scenes over two windows and both whole
 and tiled sources. Each encoded face field and the cumulative compilation count

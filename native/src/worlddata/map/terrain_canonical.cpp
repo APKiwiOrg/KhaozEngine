@@ -232,13 +232,10 @@ class capture {
 
     std::size_t capture_walls() {
         struct keyed_record {
-            record_ref key;
+            const record_ref* key;
             const boundary_chain* chain;
         };
-        struct strip_record {
-            std::string_view id;
-            const wall_strip* strip;
-        };
+        const auto reference = [](const keyed_record& row) { return *row.key; };
         const auto before = [](record_ref a, record_ref b) { return compare_record_ref(a, b) < 0; };
         std::size_t strip_count = 0;
         for (const auto& read : view_.reads)
@@ -250,33 +247,35 @@ class capture {
         if (strip_count == 0)
             return 0;
         auto workspace = admission_.subscope();
-        std::pmr::vector<strip_record> strips(&memory_);
-        static_assert(sizeof(strip_record) <= charge::wall_record);
-        workspace.reserve(strip_count * charge::wall_record);
+        std::pmr::vector<const topology_record*> strips(&memory_);
+        static_assert(sizeof(const topology_record*) <= charge::reference);
+        workspace.reserve(strip_count * charge::reference);
         strips.reserve(strip_count);
         for (const auto& read : view_.reads)
             if (present(read))
                 for (const auto& row : read.payload->data().records)
-                    if (const auto* strip = std::get_if<wall_strip>(&row.value))
-                        strips.push_back({row.id, strip});
-        std::ranges::sort(strips, ordinal_less{}, &strip_record::id);
+                    if (std::holds_alternative<wall_strip>(row.value))
+                        strips.push_back(&row);
+        std::ranges::sort(strips, ordinal_less{}, &topology_record::id);
 
         std::pmr::vector<keyed_record> chains(&memory_);
-        static_assert(sizeof(keyed_record) <= charge::record_lookup);
+        constexpr auto chain_lookup_bytes = 2U * charge::reference;
+        static_assert(sizeof(keyed_record) <= chain_lookup_bytes);
         if (!view_.record_index) {
-            workspace.reserve(2U * strips.size() * charge::record_lookup);
+            workspace.reserve(2U * strips.size() * chain_lookup_bytes);
             chains.reserve(2U * strips.size());
-            for (const auto& row : strips) {
-                chains.push_back({row.strip->lower_chain, nullptr});
-                chains.push_back({row.strip->upper_chain, nullptr});
+            for (const auto* row : strips) {
+                const auto& strip = *std::get_if<wall_strip>(&row->value);
+                chains.push_back({&strip.lower_chain, nullptr});
+                chains.push_back({&strip.upper_chain, nullptr});
             }
-            std::ranges::sort(chains, before, &keyed_record::key);
+            std::ranges::sort(chains, before, reference);
             for (const auto& read : view_.reads)
                 if (present(read))
                     for (const auto& row : read.payload->data().records)
                         if (const auto* chain = std::get_if<boundary_chain>(&row.value))
-                            for (auto& match : std::ranges::equal_range(chains, record_ref{row.id, read.key}, before,
-                                                                        &keyed_record::key))
+                            for (auto& match :
+                                 std::ranges::equal_range(chains, record_ref{row.id, read.key}, before, reference))
                                 match.chain = chain;
         }
         const auto find = [&](record_ref key) -> const boundary_chain* {
@@ -284,24 +283,26 @@ class capture {
                 const auto lookup = view_.record(key);
                 return lookup.record ? std::get_if<boundary_chain>(&lookup.record->value) : nullptr;
             }
-            const auto row = std::ranges::lower_bound(chains, key, before, &keyed_record::key);
-            if (row == chains.end() || compare_record_ref(row->key, key) != 0)
+            const auto row = std::ranges::lower_bound(chains, key, before, reference);
+            if (row == chains.end() || compare_record_ref(reference(*row), key) != 0)
                 return nullptr;
             return row->chain;
         };
         terrain_wall_sources sources(workspace, memory_, strips.size());
-        for (const auto& row : strips) {
-            sources.add(find(row.strip->lower_chain));
-            sources.add(find(row.strip->upper_chain));
+        for (const auto* row : strips) {
+            const auto& strip = *std::get_if<wall_strip>(&row->value);
+            sources.add(find(strip.lower_chain));
+            sources.add(find(strip.upper_chain));
         }
         sources.index();
-        for (const auto& [id, strip] : strips) {
-            const auto* lower = find(strip->lower_chain);
-            const auto* upper = find(strip->upper_chain);
+        for (const auto* row : strips) {
+            const auto& strip = *std::get_if<wall_strip>(&row->value);
+            const auto* lower = find(strip.lower_chain);
+            const auto* upper = find(strip.upper_chain);
             if (!lower || !upper)
-                reject(refusal(reason::reference_missing).record_id(id));
+                reject(refusal(reason::reference_missing).record_id(row->id));
             auto& rows = chunks_.emplace_back();
-            capture_terrain_wall(scope_, view_, id, *strip, *lower, *upper, sources, admission_, rows, memory_);
+            capture_terrain_wall(scope_, view_, row->id, strip, *lower, *upper, sources, admission_, rows, memory_);
         }
         return sources.walks();
     }

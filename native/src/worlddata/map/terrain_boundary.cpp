@@ -111,12 +111,14 @@ std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effect
         reject(unresolved(reference).resolution_status(2));
 
     const auto source = chain.source_patch;
+    const surface_patch* source_patch = nullptr;
     if (source) {
         const auto* surface = view.surface(source->surface_id);
         const auto read = view.patch(*source);
         if (surface == nullptr || read.payload == nullptr || read.status != surface_patch_status::present)
             reject(unresolved(reference));
-        sources.prepare(scope, surface->ground, *read.payload);
+        source_patch = read.payload;
+        sources.prepare(scope, surface->ground, *source_patch);
     }
     std::pmr::vector<exact_point> points(&memory);
     admission.reserve(chain.vertices.size() * membership_byte_sizes::exact_point);
@@ -126,10 +128,10 @@ std::pmr::vector<exact_point> resolve(const fp::FpScope& scope, const map_effect
         if (surface == nullptr)
             reject(unresolved(reference));
         exact_point local;
-        if (source) {
-            if (vertex.height_units || vertex.vertex.surface_id != source->surface_id)
+        if (source_patch != nullptr) {
+            if (vertex.height_units || vertex.vertex.surface_id != source_patch->data().key.surface_id)
                 reject(unresolved(reference));
-            if (const auto point = sources.point(*source, vertex.vertex.address))
+            if (const auto point = sources.point(surface->ground, source_patch->data(), vertex.vertex.address))
                 local = *point;
             else
                 reject(unresolved(reference));
@@ -341,6 +343,8 @@ void terrain_wall_sources::prepare(const fp::FpScope& scope, const ground_surfac
         previous = chain;
         for (const auto& vertex : chain->vertices) {
             const auto address = vertex.vertex.address;
+            if (address.denominator == 1)
+                continue;
             const auto match = prepared.points.lower_bound(address);
             if (match == prepared.points.end() || match->first != address) {
                 prepared.ledger.reserve(requested_row_bytes);
@@ -349,15 +353,39 @@ void terrain_wall_sources::prepare(const fp::FpScope& scope, const ground_surfac
         }
     }
     search_boundary(scope, surface, patch, prepared.ledger, memory_, [&](const ground_vertex& vertex) {
-        const auto row = prepared.points.find(vertex.address);
-        if (row != prepared.points.end())
-            row->second = vertex.exact;
+        if (vertex.address.denominator != 1) {
+            const auto row = prepared.points.find(vertex.address);
+            if (row != prepared.points.end())
+                row->second = vertex.exact;
+        }
     });
     ++walks_;
 }
 
-std::optional<exact_point> terrain_wall_sources::point(patch_key_view patch, lattice_address address) const {
-    const auto row = find(patch);
+std::optional<exact_point> terrain_wall_sources::point(const ground_surface& surface, const surface_patch_view& patch,
+                                                       lattice_address address) const {
+    if (address.denominator == 1) {
+        // The walk already validated every stored corner, including corners beside holes.
+        const auto x =
+            int128{address.x} - signed_product(patch.key.slot_x, slot_cells_per_side) - int128{patch.rectangle.min_x};
+        const auto z =
+            int128{address.z} - signed_product(patch.key.slot_z, slot_cells_per_side) - int128{patch.rectangle.min_z};
+        if (!fits_int64(x) || !fits_int64(z))
+            return std::nullopt;
+        const auto column = low_int64(x);
+        const auto row = low_int64(z);
+        if (column < 0 || column > patch.rectangle.width || row < 0 || row > patch.rectangle.depth)
+            return std::nullopt;
+        const auto height = corner_height(patch, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
+        exact_value units, y;
+        exact_xz xz;
+        require(exact_value::make(height, 1, units));
+        require(frame_metres(surface.frame, units, y));
+        require(frame_world(surface.frame, address, xz));
+        return exact_point{xz.x, y, xz.z};
+    }
+
+    const auto row = find(patch.key);
     if (const auto& prepared = row->prepared) {
         const auto entry = prepared->points.find(address);
         if (entry != prepared->points.end())

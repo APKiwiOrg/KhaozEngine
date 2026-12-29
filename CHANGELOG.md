@@ -32,6 +32,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Tile height brushes and prefab extraction read loaded regions by rows. Smooth reads the surrounding
   heights once per brush and rounds to whole centimetres between passes. Raise measures falloff from
   the local brush centre to preserve the brush's shape at large coordinates.
+- Movement ground capture reads tile layers in bulk and buffers its invariant fingerprint records. A synthetic
+  36-region capture went from 191.36 ms to 62.35 ms on Apple M2 Max with the same fingerprint.
+- Tile collider hashing streams ground mesh data and encodes boxes in a fixed buffer. A synthetic 36-region
+  collider list went from 27.46 ms to 6.88 ms on Apple M2 Max with the same hash.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.

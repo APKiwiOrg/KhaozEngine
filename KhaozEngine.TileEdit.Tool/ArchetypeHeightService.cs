@@ -34,9 +34,6 @@ public sealed class ArchetypeHeightService(TileEditSession session)
         var (root, geometry, archetypes) = session.Read(e =>
         {
             string resolvedKit = session.ResolvePath(kitRoot);
-            if (!Directory.Exists(resolvedKit))
-                throw new DirectoryNotFoundException($"the kit directory {resolvedKit} does not exist.");
-
             var catalogArchetypes = e.Catalogs.Archetypes.Values
                 .OrderBy(a => a.Id, StringComparer.Ordinal)
                 .Select(a => new TileObjectArchetype
@@ -50,6 +47,8 @@ public sealed class ArchetypeHeightService(TileEditSession session)
                 .ToArray();
             return (resolvedKit, new ArchetypeMeshHeights(resolvedKit, session.ModelFileRule), catalogArchetypes);
         });
+        if (!Directory.Exists(root))
+            throw new DirectoryNotFoundException($"the kit directory {root} does not exist.");
 
         var entries = new List<MeasuredArchetypeHeight>(archetypes.Length);
         foreach (TileObjectArchetype a in archetypes)

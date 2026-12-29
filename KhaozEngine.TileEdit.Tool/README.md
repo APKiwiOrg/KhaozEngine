@@ -19,14 +19,16 @@ Installs the `ke-tileedit` command. The tool package includes `khaoz_native` und
 
 Register it as an MCP server. For a source run, build the
 [native library for source runs](../native/README.md#library-for-source-runs) first. Its worlddata domain opens the tile
-world and its gpu domain draws the renders. Replace `/path/to/KhaozEngine` with the absolute path of the checkout and
+world, its render domain reads the models and its gpu domain draws the renders. Replace `/path/to/KhaozEngine` with the absolute path of the checkout and
 `macos-arm64` with the preset of your host.
 
 ```bash
 claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/KhaozEngine/native/out/build/macos-arm64
 ```
 
-To edit without renders, a library with the [worlddata domain](../native/README.md#world-data-domain) is enough.
+A library with the [worlddata domain](../native/README.md#world-data-domain) alone is enough to edit a world that has no
+clearance rules, without renders. Measuring heights and checking clearance read models, and so do validation and save
+in a world with clearance rules. They need the render domain, which brings gpu along, but no graphics device.
 
 Against the packaged tool, once installed globally:
 

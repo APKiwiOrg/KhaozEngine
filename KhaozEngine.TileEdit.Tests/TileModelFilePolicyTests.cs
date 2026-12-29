@@ -29,7 +29,7 @@ public sealed class TileModelFilePolicyTests
         string buffer = route is "parent" or "link" ? temp.Sub("outside/geometry.bin") : Path.Combine(root, "shared", "geometry.bin");
         string reference = route switch
         {
-            "absolute" => buffer.Replace(Path.DirectorySeparatorChar, '/'),
+            "absolute" => "/" + buffer[Path.GetPathRoot(buffer)!.Length..].Replace(Path.DirectorySeparatorChar, '/'),
             "link" => "linked.bin",
             _ => Path.GetRelativePath(kit, buffer).Replace(Path.DirectorySeparatorChar, '/'),
         };
@@ -76,11 +76,11 @@ public sealed class TileModelFilePolicyTests
         string heightError = Assert.IsType<string>(height.Error);
         var issue = Assert.Single(issues);
         Assert.Equal(TileWorldClearance.MeshCode, issue.Code);
-        string refused = Path.GetFileName(reference);
+        string refused = route == "absolute" ? "KHAOZ_GLTF_REASON_EXTERNAL_PATH_ROOTED" : Path.GetFileName(reference);
         foreach (string diagnostic in new[] { heightError, issue.Message })
         {
             Assert.Contains("box.gltf", diagnostic, StringComparison.Ordinal);
-            if (route != "absolute") Assert.Contains(refused, diagnostic, StringComparison.Ordinal);
+            Assert.Contains(refused, diagnostic, StringComparison.Ordinal);
         }
     }
 

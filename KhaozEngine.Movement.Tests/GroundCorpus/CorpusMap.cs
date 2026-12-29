@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
@@ -8,11 +9,13 @@ namespace KhaozEngine.Tests.Movement.GroundCorpus;
 
 internal static class CorpusMap
 {
-    internal static void Write(BinaryWriter writer, GroundNavigation navigation, MoveTuning tuning)
+    internal static void Write(BinaryWriter writer, GroundNavigation navigation, MoveTuning tuning,
+        List<CorpusPrecision.MathField>? mathFields = null)
     {
         var footprint = navigation.Footprint;
         writer.Write(footprint.Radius);
         writer.Write((double)navigation.AgentHeight);
+        MarkMath(writer, mathFields, sizeof(double));
         writer.Write(footprint.SurfaceReach);
         writer.Write((double)tuning.StepHeight);
         writer.Write(footprint.Areas.Required);
@@ -23,7 +26,7 @@ internal static class CorpusMap
         uint areas = WriteColumns(writer, footprint.Columns);
         writer.Write(navigation.Graph.Layers.Count);
         for (int i = 0; i < navigation.Graph.Layers.Count; i++)
-            WriteLayer(writer, navigation.Space.Layers[i], navigation.Graph.Layers[i]);
+            WriteLayer(writer, navigation.Space.Layers[i], navigation.Graph.Layers[i], mathFields);
 
         writer.Write(navigation.Graph.Links.Count);
         var prices = navigation.SupportsPlanningRequests ? navigation.RequestGrid
@@ -74,7 +77,8 @@ internal static class CorpusMap
         return areas;
     }
 
-    private static void WriteLayer(BinaryWriter writer, NavGrid grid, NavTraversalLayer traversal)
+    private static void WriteLayer(BinaryWriter writer, NavGrid grid, NavTraversalLayer traversal,
+        List<CorpusPrecision.MathField>? mathFields)
     {
         writer.Write(grid.Width);
         writer.Write(grid.Height);
@@ -85,9 +89,13 @@ internal static class CorpusMap
         writer.Write(grid.YMin);
         writer.Write(grid.YMax);
         (float sin, float cos) = grid.YawRadians == 0f ? (grid.YawRadians, 1f) : MathF.SinCos(grid.YawRadians);
+        MarkMath(writer, mathFields, sizeof(float));
         writer.Write(cos);
+        MarkMath(writer, mathFields, sizeof(float));
         writer.Write(sin);
+        MarkMath(writer, mathFields, sizeof(double));
         writer.Write(Math.Cos(grid.YawRadians));
+        MarkMath(writer, mathFields, sizeof(double));
         writer.Write(Math.Sin(grid.YawRadians));
         writer.Write(grid.HasSurfaceHeights);
         writer.Write(grid.HasRestingHeights);
@@ -101,6 +109,9 @@ internal static class CorpusMap
                 writer.Write(traversal.ExitMask(x, z));
             }
     }
+
+    private static void MarkMath(BinaryWriter writer, List<CorpusPrecision.MathField>? mathFields, int width)
+        => mathFields?.Add(new(checked((int)writer.BaseStream.Position), width));
 
     private static uint EvidenceAreas(PhysicsNavDescentEvidence evidence)
     {

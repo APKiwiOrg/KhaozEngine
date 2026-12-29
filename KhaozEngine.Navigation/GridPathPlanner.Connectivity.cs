@@ -11,10 +11,14 @@ public sealed partial class GridPathPlanner
     readonly PlannerConnectivity _connectivity;
     int _searchesForTests;
     int _certificatesForTests;
+    long _synchronousExpansionsForTests;
 
     // Counts actual A* entries and certified refusals, independent of the build configuration.
     internal (int Searches, int Certificates) WorkForTests
         => (Volatile.Read(ref _searchesForTests), Volatile.Read(ref _certificatesForTests));
+
+    internal (long Expanded, int Certificates) SynchronousWorkForTests
+        => (Volatile.Read(ref _synchronousExpansionsForTests), Volatile.Read(ref _certificatesForTests));
 
     internal bool SharesConnectivityForTests(GridPathPlanner other) => ReferenceEquals(_connectivity, other._connectivity);
 

@@ -35,10 +35,10 @@ internal readonly record struct CorpusQuestion(QuestionKind Kind, uint Excluded,
         => new(kind, excluded, from, new(GoalKind.Point, to));
 
     internal static CorpusQuestion Path(Vector3 from, CorpusGoal goal, uint excluded = 0, bool walkOnly = false,
-        bool small = false, bool straighten = false, bool slice = false)
+        bool small = false, bool straighten = false, bool slice = false, int? expansionLimit = null)
         => new(QuestionKind.Path, excluded, from, goal, new PathQueryBudget
         {
-            MaxExpandedNodes = small ? 3 : PathQueryBudget.Default.MaxExpandedNodes,
+            MaxExpandedNodes = expansionLimit ?? (small ? 3 : PathQueryBudget.Default.MaxExpandedNodes),
             SnapRadius = PathQueryBudget.Default.SnapRadius,
             WalkOnly = walkOnly,
         }, straighten, slice);

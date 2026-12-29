@@ -143,6 +143,7 @@ public sealed partial class GridPathPlanner
             }
         }
 
+        Interlocked.Add(ref _synchronousExpansionsForTests, expanded);
         if (!ShouldReconstruct(reachedGoal, closestNode, startId)) return NavPath.Unreachable;
         return Reconstruct(scratch, closestNode, reachedGoal, goalPoint, agentRadius);
     }

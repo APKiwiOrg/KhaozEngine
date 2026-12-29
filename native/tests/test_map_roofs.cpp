@@ -5,9 +5,11 @@
 #include "map_trace_environment.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_byte_sizes.hpp"
+#include "worlddata/map/membership_coordinates.hpp"
 #include "worlddata/map/prism_coverage.hpp"
 #include "worlddata/map/prism_coverage_domain.hpp"
 #include "worlddata/map/prism_coverage_fragments.hpp"
+#include "worlddata/map/prism_coverage_partition.hpp"
 #include "worlddata/map/prism_coverage_refinement.hpp"
 #include "worlddata/map/prism_footprint_cells.hpp"
 #include "worlddata/map/prism_peer_ancestors.hpp"
@@ -653,6 +655,20 @@ TEST_SUITE("map_roofs") {
         CHECK(counts.validation_raw_pieces == 4);
     }
 
+    TEST_CASE("a room above a flat parent with a ceiling has no vertical overlap") {
+        const map_space_tests::prepared_roof_fixture fixture(6, "equal-floor");
+        auto& room = map_space_tests::edit_record<map::prism_domain>(fixture.spaces.view, "room-prism");
+        room.lower_y = 4.F;
+        room.upper_y = 5.F;
+        const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+        const auto result = map::roof_evaluation_buffer::prepare(scene, true);
+        CHECK(result.status() == map::roof_prepare_status::invalid);
+        REQUIRE(result.reason());
+        const auto& finding = map::filled(result.reason());
+        CHECK(finding.detail.reason == map::refusal_reason::space_prism_parent_separation_invalid);
+        CHECK(finding.detail.record_id().view() == "room-prism");
+    }
+
     TEST_CASE("the footprint cell cache releases optional rows before a required byte reservation") {
         namespace prism = map::prism_coverage;
         const map_space_tests::prepared_roof_fixture fixture(6);
@@ -673,6 +689,45 @@ TEST_SUITE("map_roofs") {
         CHECK_FALSE(cells.find(footprint, footprint.slot_cells.front()));
         CHECK_FALSE(static_cast<bool>(refusal));
         CHECK(memory.peak() == limit);
+    }
+
+    TEST_CASE("a reused footprint overlaps its kernel reservation with retained pieces") {
+        namespace prism = map::prism_coverage;
+        const khaoz::fp::FpScope scope;
+        const map_space_tests::prepared_roof_fixture fixture(6, "equal-floor");
+        auto view = fixture.spaces.view;
+        view.scope.minimum = {-1e6F, -1e6F};
+        view.scope.maximum = {1e6F, 1e6F};
+        const auto* witness = view.record_witness("footprint");
+        REQUIRE(witness != nullptr);
+        const auto* row = view.record(witness->reference).record;
+        REQUIRE(row != nullptr);
+        const map::topology_record second{"second-footprint", row->value};
+        const map::topology_record third{"third-footprint", row->value};
+        const std::array footprints{row, &second, &third};
+        std::vector<const map::topology_record*> records;
+        for (const auto& read : view.records)
+            if (const auto found = view.record(read.reference); found.record)
+                records.push_back(found.record);
+        const map::membership_space_index spaces(view, records);
+        map::membership_rect extent{};
+        REQUIRE(map::scope_rectangle(view.scope, extent) == map::exact_status::ok);
+        const auto measure = [&](std::span<const map::topology_record* const> cells) {
+            map::membership_byte_refusal bytes;
+            prism::workspace memory(std::size_t{1} << 20U, bytes);
+            map::roof_preparation_counts counts{};
+            map::membership_face_allowance faces(262'144);
+            std::size_t work = 0;
+            prism::occupied_clip_work clips(work);
+            prism::partition partition(scope, view, spaces, memory, counts, faces, clips);
+            partition.build({cells, {}, extent});
+            return std::pair{partition.pieces().size(), memory.peak()};
+        };
+        const auto [two_pieces, two_peak] = measure(std::span(footprints).first(2));
+        const auto [three_pieces, three_peak] = measure(footprints);
+        REQUIRE(two_pieces != 0);
+        CHECK(three_pieces * 2 == two_pieces * 3);
+        CHECK(three_peak > two_peak);
     }
 
     TEST_CASE("prism ring refusals keep the verified phase and authored piece") {

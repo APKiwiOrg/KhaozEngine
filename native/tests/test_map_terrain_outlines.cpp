@@ -451,6 +451,15 @@ TEST_CASE("overlapping seam source lifetimes keep metadata for one checked patch
         CHECK(findings.front().reason == refusal_reason::geometry_vertex_sequence_invalid);
         CHECK(findings.front().surface_id().view() == "b");
         CHECK(findings.front().expected_count() == 3);
+
+        const lattice_vertex corner{"a", {63, 0, 1}}, south{"a", {63, 1, 1}};
+        const std::array adjacent_pairs{vertex_pair{corner, corner}, vertex_pair{a, south}};
+        const surface_seam adjacent{{west_key, corner, a}, {west_key, corner, south}, adjacent_pairs};
+        findings.clear();
+        CHECK_FALSE(validate_terrain_seam(scope, check, "adjacent", adjacent, memory, &findings));
+        REQUIRE(findings.size() == 1);
+        CHECK(findings.front().reason == refusal_reason::surface_seam_position_mismatch);
+        CHECK(findings.front().index() == 1);
     }
     CHECK(memory.live_bytes() == 0);
 }

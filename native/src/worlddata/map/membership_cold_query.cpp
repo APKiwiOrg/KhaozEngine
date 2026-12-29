@@ -5,6 +5,7 @@
 #include "map_text.hpp"
 #include "membership_cold_geometry.hpp"
 #include "membership_patch_geometry.hpp"
+#include "membership_prism.hpp"
 #include "space_geometry.hpp"
 #include "space_links.hpp"
 
@@ -236,20 +237,11 @@ class cold_kernel_input {
     bool prism_contains(std::size_t index) {
         const auto& record = prism(index);
         const auto id = input_.prisms()[index]->id;
-        const bool low_finite = std::isfinite(record.lower_y),
-                   both_finite = low_finite && std::isfinite(record.upper_y);
-        if (!both_finite || record.lower_y >= record.upper_y) {
-            space_refusal failure{both_finite ? refusal_reason::space_prism_separation_invalid
-                                              : refusal_reason::value_nonfinite};
-            failure.detail.record_id(id)
-                .resolution_status(invalid_resolution)
-                .field_path(low_finite ? "UpperY" : "LowerY")
-                .actual_number(static_cast<double>(low_finite ? record.upper_y : record.lower_y));
-            if (both_finite)
-                failure.detail.minimum_number(static_cast<double>(record.lower_y))
-                    .maximum_number(static_cast<double>(record.upper_y));
+        if (auto problem = prism_payload_refusal(id, record)) {
+            space_refusal failure{problem->reason};
+            failure.detail = std::move(*problem);
             failure.space_id = record.space.id;
-            throw membership_cold_failure{invalid, failure};
+            throw membership_cold_failure{invalid, std::move(failure)};
         }
         const auto& rings = input_.prism_rings(fp_, *input_.prisms()[index]);
         if (const auto* error = std::get_if<membership_prepare_failure>(&rings))

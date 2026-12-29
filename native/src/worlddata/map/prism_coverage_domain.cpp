@@ -75,8 +75,8 @@ std::size_t domain_bytes(const prism_domain& prism) { return 4096 + 256 * prism_
 
 void compile_domain(const fp::FpScope& fp, const map_effective_view& view, room_domain& room, arithmetic& math,
                     std::pmr::memory_resource& storage) {
-    if (const auto failure = prism_payload_refusal(room.record->id, *room.prism))
-        reject(*failure);
+    if (auto failure = prism_payload_refusal(room.record->id, *room.prism))
+        reject(failure->space_id(room.prism->space.id));
     const auto& domain = room.prism->footprint;
     const auto cost = prism_vertex_count(domain);
     paint::require_count(static_cast<std::int64_t>(cost), view.scope.limits.inspected_faces, "MaxInspectedFaces");

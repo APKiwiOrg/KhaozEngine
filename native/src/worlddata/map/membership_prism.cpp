@@ -69,7 +69,6 @@ std::optional<refusal> prism_payload_refusal(std::string_view id, const prism_do
     auto finding =
         refusal(both_finite ? refusal_reason::space_prism_separation_invalid : refusal_reason::value_nonfinite)
             .record_id(id)
-            .space_id(prism.space.id)
             .resolution_status(invalid_resolution)
             .field_path(lower_finite ? "UpperY" : "LowerY")
             .actual_number(static_cast<double>(lower_finite ? prism.upper_y : prism.lower_y));

@@ -784,14 +784,14 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.MapRoofs 18 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapRoofs 20 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
     khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
-    khaoz_add_doctest(worlddata.MapPlants 22 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 23 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
-    khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.MapPages 12 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
     khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapPrefabBlocks 9 --test-suite=map_prefab_blocks)
@@ -1247,7 +1247,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped_allocations.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped_allocations.cpp"
         APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapWaterScopedAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapWaterScopedAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_water_scoped_allocations)
     set_tests_properties(worlddata.MapWaterScopedAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapWaterAllocations 2 TARGET khaoz_native_tiles_allocation_tests
@@ -1471,7 +1471,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_instances.cpp")
-    khaoz_add_doctest(worlddata.MapPrefabInstances 3 --test-suite=map_prefab_instances)
+    khaoz_add_doctest(worlddata.MapPrefabInstances 5 --test-suite=map_prefab_instances)
     khaoz_add_doctest(worlddata.MapPrefabInstanceSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_prefab_instance_seeds)
     set_tests_properties(worlddata.MapPrefabInstances worlddata.MapPrefabInstanceSeeds

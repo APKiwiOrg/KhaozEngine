@@ -12,6 +12,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <ostream>
@@ -222,6 +223,68 @@ TEST_CASE("an override hashes only its changed verified prefab child" * doctest:
     CHECK(work.digests_written == 1);
     CHECK(work.forms_written == 1);
     CHECK(work.verdicts_checked == 1);
+}
+
+TEST_CASE("a captured child with its own pose hashes its reconciled form" *
+          doctest::test_suite("map_prefab_instances")) {
+    std::ifstream input("fixtures/map/prefab-instance.tsv");
+    std::string line;
+    while (std::getline(input, line) && !line.starts_with("captured-base\t")) {
+    }
+    REQUIRE(line.starts_with("captured-base\t"));
+    const auto row = columns<5>(line, '\t');
+    const auto parsed = read_map_root(row[2]);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(parsed));
+    const auto& document = *std::get<std::shared_ptr<const map_root>>(parsed);
+    const auto loaded = verify_assets(source(document, row[1], "fixtures/map/prefab-instance-files.json"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(loaded));
+    const auto* loaded_prefab = std::get<std::shared_ptr<const verified_assets>>(loaded)->find_prefab("house");
+    REQUIRE(loaded_prefab != nullptr);
+    auto prefab = prefab_document::borrow_prefab(*loaded_prefab);
+    REQUIRE_FALSE(prefab.materialized_attachments.empty());
+    auto& capture = prefab.materialized_attachments.front();
+    REQUIRE_FALSE(capture.children.empty());
+    const auto& key = capture.children.front().child;
+    const auto child = std::ranges::find_if(prefab.children, [&](const prefab_child& candidate) {
+        return candidate.key.kind == key.kind && candidate.key.key == key.id;
+    });
+    REQUIRE(child != prefab.children.end());
+    child->local_transform.position.x = 0.25F;
+    const auto facts = capture_prefab_definition(prefab);
+    capture.children.front().source_digest = facts.at({key.kind, key.id}).digest;
+    const auto reuse = reuse_prefab_children(prefab, {}, facts);
+    const auto canonical = prefab_document::reconcile(prefab_document::ordered_prefab(prefab), {});
+    const auto cached = prefab_document::reconcile(prefab_document::ordered_prefab(prefab), {}, &reuse);
+    CHECK(cached.source_digests == canonical.source_digests);
+    CHECK(cached.effective_digests == canonical.effective_digests);
+}
+
+TEST_CASE("cached prefab forms admit all authored children against the collection limit" *
+          doctest::test_suite("map_prefab_instances")) {
+    const prefab_transform identity{{0, 0, 0}, 0, 1};
+    const auto light = [&](std::string_view id) -> prefab_child {
+        return {{"Light", id}, prefab_light{1, id, {}, {0, 0, 0}, {1, 1, 1}, 1, 1, false, {}}, identity, {}, "Light"};
+    };
+    prefab_asset asset{1, "pair", {}, {}, {}, {}};
+    asset.children.push_back(light("first"));
+    asset.children.push_back(light("second"));
+    const auto facts = capture_prefab_definition(asset);
+    const auto reuse = reuse_prefab_children(asset, {}, facts);
+    prefab_wire::limits limits;
+    limits.children = 2;
+    REQUIRE_NOTHROW(require_prefab_asset_form(asset, &reuse, limits));
+    limits.children = 1;
+    for (const auto* cached : {static_cast<const prefab_reuse*>(nullptr), &reuse}) {
+        try {
+            require_prefab_asset_form(asset, cached, limits);
+            FAIL("both authored children must be included in the collection limit");
+        } catch (const refusal_error& failure) {
+            CHECK(failure.detail.reason == refusal_reason::work_capacity_exceeded);
+            CHECK(failure.detail.budget().view() == "Aggregate.children");
+            CHECK(failure.detail.actual_count() == 2);
+            CHECK(failure.detail.limit() == 1);
+        }
+    }
 }
 
 TEST_CASE("shared definitions retain the managed failure on a later instance" *

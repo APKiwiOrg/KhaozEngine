@@ -174,6 +174,25 @@ TEST_SUITE("map_pages") {
         }
     }
 
+    TEST_CASE("a partial resident index page does not prove an omitted patch empty") {
+        const std::array<std::string_view, 1> surfaces{"s"};
+        const surface_slot_rect bounds{0, 0, 2, 1};
+        const std::string directory_hash = name(0), index_hash = name(1);
+        surface_index_entry entry{};
+        entry.key = {"s", 0, 0};
+        for (const auto declared : {1, 2}) {
+            CAPTURE(declared);
+            const auto result =
+                surface_storage_index::make({{"s", bounds, directory_hash}}, surfaces,
+                                            {{directory_hash, "s", bounds, {{bounds, index_hash, declared}}}},
+                                            {{index_hash, "s", bounds, {entry}}});
+            REQUIRE(std::holds_alternative<surface_storage_index>(result));
+            const auto& index = std::get<surface_storage_index>(result);
+            CHECK(index.status_of({"s", 1, 0}) ==
+                  (declared == 1 ? surface_patch_status::known_empty : surface_patch_status::unloaded));
+        }
+    }
+
     TEST_CASE("limits account for visits, reads, ranges and metadata independently before the work") {
         surface_page_budget budget(1);
         CHECK_FALSE(budget.before_visit());

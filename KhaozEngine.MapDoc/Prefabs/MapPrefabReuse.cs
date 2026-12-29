@@ -21,6 +21,8 @@ internal sealed class MapPrefabReuse
     {
         _facts = Definitions.GetValue(asset, static asset =>
         {
+            // Definition facts belong to the verified closure rather than the current scene.
+            using var definition = Scene.MapSceneAdmission.Suspend();
             var facts = new Dictionary<MapPrefabChildKey, ChildFact>(asset.Children.Count);
             foreach (var child in asset.Children) facts.Add(child.Key, Capture(child));
             foreach (var row in asset.MaterializedAttachments)

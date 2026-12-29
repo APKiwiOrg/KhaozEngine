@@ -52,6 +52,17 @@ public sealed class MapPrismPeerWorkTests
         Assert.Equal("missing-second", refusal.SpaceId);
     }
 
+    [Theory]
+    [InlineData("exterior", "room-0")]
+    [InlineData("room-0", "exterior")]
+    public void ParentAndChildAreRelatedInEitherCandidateOrder(string first, string second)
+    {
+        var view = MapOccupiedPartitionRefusalTests.View(MapOccupiedPartitionRefusalTests.Scene(1));
+        using var ancestors = new MapPrismPeerAncestors(view, null);
+
+        Assert.True(ancestors.Related(first, second));
+    }
+
     [Fact]
     public void CachedAncestorMatchDefersAliasesPastItsFirstMatch()
     {

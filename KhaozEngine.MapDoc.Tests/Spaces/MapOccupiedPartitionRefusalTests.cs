@@ -77,23 +77,105 @@ public sealed class MapOccupiedPartitionRefusalTests
     }
 
     [Theory]
-    [InlineData(8)]
-    [InlineData(16)]
-    public void CoincidentFootprintsShareRefinementButKeepAllOccupiedPieces(int footprints)
+    [InlineData(8, "lower-tie")]
+    [InlineData(16, "lower-tie")]
+    [InlineData(2, "space")]
+    [InlineData(2, "lower-bound")]
+    [InlineData(2, "upper-bound")]
+    [InlineData(2, "slope")]
+    [InlineData(2, "upper-tie")]
+    [InlineData(2, "above-upper")]
+    [InlineData(2, "triangle")]
+    public void CoincidentFootprintsShareRefinementButKeepAllOccupiedPieces(int footprints, string variant)
     {
         var set = Scene(1);
         var patch = set.Patches.Values.Single();
         var first = patch.Records.OfType<MapSpaceFootprint>().Single();
-        for (int i = 1; i < footprints; i++) patch.Records.Add(first with { Id = $"copy-{i}" });
+        var alternate = first with { Id = "alternate" };
+        switch (variant)
+        {
+            case "space":
+                patch.Records.Add(new MapSpaceDoc("other", MapSpaceKind.Exterior, null, null, [], [], [], []));
+                alternate = alternate with { Space = new("other", patch.Key) };
+                break;
+            case "lower-bound":
+                AddBound("other-floor", MapSurfaceRole.SupportFloor, 0);
+                alternate = alternate with { Lower = new(MapBoundKind.SupportFloor, "other-floor", null) };
+                break;
+            case "upper-bound":
+                AddBound("other-ceiling", MapSurfaceRole.Ceiling, 60);
+                alternate = alternate with { Upper = new(MapBoundKind.Ceiling, "other-ceiling", null) };
+                break;
+            case "slope":
+                new[] { -20, 30, -20, 30 }.CopyTo(patch.Heights, 0);
+                break;
+            case "upper-tie":
+                Array.Fill(patch.Heights, 100);
+                break;
+            case "above-upper":
+                Array.Fill(patch.Heights, 120);
+                break;
+            case "triangle":
+                var prism = patch.Records.OfType<MapPrismDomain>().Single();
+                var corners = new[] { MapLatticeAddress.Corner(0, 0), MapLatticeAddress.Corner(1, 0), MapLatticeAddress.Corner(0, 1) };
+                patch.Records[patch.Records.IndexOf(prism)] = prism with { Footprint = new(prism.Footprint.Frame, [], [new(corners)]) };
+                break;
+        }
+        for (int i = 1; i < footprints - 1; i++) patch.Records.Add(first with { Id = $"copy-{i}" });
+        patch.Records.Add(alternate);
         var view = View(set);
         long before = MapOccupiedFootprintCells.ThreadRefinements;
         long shared = MapOccupiedFloorShare.ThreadSharedPieces;
         var result = Build(view);
         Assert.Equal(MapRefinementStatus.Complete, result.Status);
-        Assert.Equal(2 * footprints, result.Pieces.Count(piece => piece.SpaceId == "exterior"));
-        Assert.Equal(2 * footprints, result.Pieces.Count(piece => piece.SpaceId == "room-0"));
-        Assert.Equal(1, MapOccupiedFootprintCells.ThreadRefinements - before);
-        Assert.Equal(2L * footprints, MapOccupiedFloorShare.ThreadSharedPieces - shared);
+        if (variant == "lower-tie")
+        {
+            Assert.Equal(2 * footprints, result.Pieces.Count(piece => piece.SpaceId == "exterior"));
+            Assert.Equal(2 * footprints, result.Pieces.Count(piece => piece.SpaceId == "room-0"));
+            Assert.Equal(1, MapOccupiedFootprintCells.ThreadRefinements - before);
+            Assert.Equal(2L * footprints, MapOccupiedFloorShare.ThreadSharedPieces - shared);
+        }
+
+        var min = new MapExactXz(new(0, 1), new(0, 1));
+        var max = new MapExactXz(new(1, 1), new(1, 1));
+        var measured = MapOccupiedPartitions.BuildWide(view, min, max, new(), false, meter: new(new()));
+        var carved = MapOccupiedPartitions.BuildWide(view, min, max, new(), true);
+        Assert.Equal(MapRefinementStatus.Complete, measured.Status);
+        Assert.Equal(MapRefinementStatus.Complete, carved.Status);
+        AssertPieces(measured.Pieces, result.Pieces);
+        AssertPieces(carved.Pieces.Where(p => p.SpaceId == "room-0").ToArray(),
+            result.Pieces.Where(p => p.SpaceId == "room-0").ToArray());
+
+        if (variant == "upper-tie")
+            Assert.Contains(MapPrismCoverage.ValidateFindings(view, new()), finding =>
+                finding.Reason == MapDocumentRefusal.SpacePrismParentSeparationInvalid && finding.RecordId == "prism-01");
+
+        void AddBound(string id, MapSurfaceRole role, int height)
+        {
+            var surface = MixedResolutionFixtures.Surface(id, 1, role);
+            var bound = MixedResolutionFixtures.Patch(new(id, 0, 0), 1, 1, (_, _) => height);
+            set.Refs.Add(surface);
+            set.Patches.Add(bound.Key, bound);
+        }
+    }
+
+    static void AssertPieces(IReadOnlyList<MapOccupiedPiece> expected, IReadOnlyList<MapOccupiedPiece> actual)
+    {
+        Assert.Equal(expected.Count, actual.Count);
+        foreach (var (first, second) in expected.Zip(actual))
+        {
+            Assert.Equal(first.SpaceId, second.SpaceId);
+            Assert.Equal(first.FragmentId, second.FragmentId);
+            Assert.Equal(first.AuthoredParent, second.AuthoredParent);
+            Assert.Equal(first.LowerBoundary, second.LowerBoundary);
+            Assert.Equal(first.UpperBoundary, second.UpperBoundary);
+            Assert.Equal(first.LowerPlane, second.LowerPlane);
+            Assert.Equal(first.UpperPlane, second.UpperPlane);
+            Assert.Equal(first.Polygon, second.Polygon);
+            Assert.Equal(first.Path, second.Path);
+            Assert.Equal(first.LowerFaces, second.LowerFaces);
+            Assert.Equal(first.UpperFaces, second.UpperFaces);
+        }
     }
 
     [Fact]

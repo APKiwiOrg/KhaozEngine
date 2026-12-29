@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Surfaces;
 using Xunit;
@@ -40,6 +41,23 @@ public sealed class SeamEdgeRefusalTests
         typed.Clear();
         Assert.Empty(MapSeamValidator.ValidateCornerDependencies(patch, view, typed));
         Assert.Empty(typed);
+    }
+
+    [Fact]
+    public void A_declared_corner_outside_the_edge_does_not_satisfy_a_seam_pair()
+    {
+        var (view, original) = BoundaryFixtures.CoarseFineSeam(2, true, 0);
+        var pairs = original.Pairs.ToArray();
+        var corner = pairs[1].First with { Address = MapLatticeAddress.Corner(0, 0) };
+        pairs[1] = (corner, pairs[1].Second);
+
+        var findings = MapSeamValidator.ValidateFindings(original with { Pairs = pairs }, view);
+
+        var finding = Assert.Single(findings, f => f.Reason == MapDocumentRefusal.SurfaceSeamVertexUndeclared);
+        Assert.Equal(original.Id, finding.RecordId);
+        Assert.Equal(1, finding.Index);
+        Assert.Equal(corner.Address, finding.Address);
+        Assert.Equal(corner.SurfaceId, finding.SurfaceId);
     }
 
     [Theory]

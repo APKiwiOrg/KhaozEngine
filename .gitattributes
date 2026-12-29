@@ -53,6 +53,8 @@ KhaozEngine.Render3D/Shaders/**/programs.json text eol=lf
 
 # Preserve Git blob bytes for native source verification on every platform.
 native/** text=auto eol=lf
+# A row of these tables can end with an empty column, so a tab at the end of a line is data.
+native/tests/fixtures/map/*.tsv -whitespace
 native/third_party/*/** -text
 native/third_party/README.md text eol=lf
 native/third_party/*/files.sha256 text eol=lf

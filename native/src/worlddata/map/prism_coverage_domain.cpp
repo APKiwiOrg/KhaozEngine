@@ -33,8 +33,6 @@ void check_ring_shape(const fp::FpScope& fp, std::span<const exact_xz> points, r
                    .budget("WaterDomainPairChecks")
                    .actual_count(static_cast<std::int64_t>(pairs.charged))
                    .limit(static_cast<std::int64_t>(pairs.limit)));
-    case ring_fault::byte_capacity:
-        throw std::bad_alloc{};
     }
 }
 

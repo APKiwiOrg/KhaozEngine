@@ -1,7 +1,6 @@
 #include "membership_ring.hpp"
 
 #include "bounds_stab_index.hpp"
-#include "membership_byte_sizes.hpp"
 #include "membership_ring_crossing.hpp"
 #include "space_geometry.hpp"
 
@@ -20,10 +19,8 @@ bool within(exact_xz point, exact_xz a, exact_xz b) noexcept {
     return between(point.x, a.x, b.x) && between(point.z, a.z, b.z);
 }
 
-namespace charge = membership_byte_sizes;
-
 ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_charge_callback pairs,
-                      std::pmr::memory_resource& memory, std::size_t bytes, membership_byte_refusal* refusal) {
+                      std::pmr::memory_resource& memory) {
     const auto count = ring.size();
     std::pmr::vector<membership_rect> boxes(count, &memory);
     std::pmr::vector<exact_value> zs(&memory);
@@ -51,13 +48,6 @@ ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
         spans.push_back(ring_stab_index::layout(index_size, {low, high, 0}, places));
     }
     using low_edge = std::pair<std::size_t, std::size_t>;
-    static_assert(sizeof(low_edge) <= 2 * charge::rank);
-    if (refusal != nullptr &&
-        (!reserve_membership_bytes(2 * index_size, charge::ring_node, bytes, refusal) ||
-         !reserve_membership_bytes(places, charge::ring_place, bytes, refusal) ||
-         !reserve_membership_bytes(places + 1, charge::ring_live_edge + charge::tree_links, bytes, refusal) ||
-         !reserve_membership_bytes(count + 1, 2 * charge::rank + charge::tree_links, bytes, refusal)))
-        return ring_fault::byte_capacity;
     ring_stab_index index(zs.size(), memory, places);
     std::pmr::set<low_edge> by_low(&memory);
     auto result = ring_fault::none;
@@ -129,15 +119,14 @@ membership_rect ring_edge_box(exact_xz a, exact_xz b) noexcept {
 }
 
 ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_charge_callback pairs,
-                      std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
+                      std::pmr::memory_resource& scratch) {
     if (const auto fault = corner_fault(scope, ring); fault != ring_fault::none || ring.size() == 3)
         return fault;
     if (ring.size() > 4)
-        return sweep_ring(scope, ring, pairs, scratch, bytes, refusal);
+        return sweep_ring(scope, ring, pairs, scratch);
     alignas(std::max_align_t) std::array<std::byte, 4096> own;
-    auto* upstream = refusal == nullptr ? &scratch : std::pmr::null_memory_resource();
-    std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), upstream);
-    return sweep_ring(scope, ring, pairs, fixed, 0, nullptr);
+    std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), &scratch);
+    return sweep_ring(scope, ring, pairs, fixed);
 }
 
 ring_fault check_admitted_ring(const fp::FpScope& scope, std::span<const exact_xz> ring) {
@@ -151,10 +140,10 @@ ring_fault check_admitted_ring(const fp::FpScope& scope, std::span<const exact_x
 }
 
 ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
-                      std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
+                      std::pmr::memory_resource& scratch) {
     const ring_charge_callback charge{&pairs,
                                       [](void* state) { return static_cast<ring_pair_budget*>(state)->charge(); }};
-    return check_ring(scope, ring, charge, scratch, bytes, refusal);
+    return check_ring(scope, ring, charge, scratch);
 }
 
 } // namespace khaoz::worlddata::map

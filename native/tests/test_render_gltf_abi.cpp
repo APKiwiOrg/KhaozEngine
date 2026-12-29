@@ -135,12 +135,12 @@ TEST_SUITE("RenderGltfAbi") {
         khaoz_gltf_request_counts counts{};
         std::array<khaoz_gltf_request, 4> rows{};
         rows.front().index = KHAOZ_GLTF_NONE;
-        CHECK(khaoz_gltf_requests(model.token, rows.data(), rows.size(), nullptr, 0, &counts, &model.refusal) ==
+        CHECK(khaoz_gltf_requests(model.token, rows.data(), count_of(rows), nullptr, 0, &counts, &model.refusal) ==
               KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         CHECK(rows.front().index == KHAOZ_GLTF_NONE);
         REQUIRE(counts.requests == rows.size());
         std::vector<uint8_t> text(counts.text_bytes);
-        REQUIRE(khaoz_gltf_requests(model.token, rows.data(), rows.size(), text.data(), counts.text_bytes, &counts,
+        REQUIRE(khaoz_gltf_requests(model.token, rows.data(), count_of(rows), text.data(), counts.text_bytes, &counts,
                                     &model.refusal) == KHAOZ_OK);
         const std::array<std::string_view, 4> paths{"z.bin", "../b c.png", "z.png", "a.png"};
         const std::array<std::string_view, 4> uris{"z.bin", "../a/../b%20c.png", "z.png", "a.png"};
@@ -157,11 +157,12 @@ TEST_SUITE("RenderGltfAbi") {
             CHECK(rows[i].levels_up == levels[i]);
         }
         files.front() = {nullptr, 1};
-        CHECK(khaoz_gltf_load(model.token, files.data(), files.size(), &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_gltf_load(model.token, files.data(), count_of(files), &model.refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_ARGUMENT);
         CHECK(khaoz_gltf_load(model.token, nullptr, 0, &model.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         files.front() = external;
-        REQUIRE(khaoz_gltf_load(model.token, files.data(), files.size(), &model.refusal) == KHAOZ_OK);
+        REQUIRE(khaoz_gltf_load(model.token, files.data(), count_of(files), &model.refusal) == KHAOZ_OK);
     }
 
     TEST_CASE("ARefusedLoadKeepsTheRequestsAndCanBeRetried") {
@@ -180,7 +181,7 @@ TEST_SUITE("RenderGltfAbi") {
         khaoz_gltf_request row{};
         khaoz_gltf_request_counts counts{};
         std::array<uint8_t, 24> text{};
-        REQUIRE(khaoz_gltf_requests(model.token, &row, 1, text.data(), text.size(), &counts, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gltf_requests(model.token, &row, 1, text.data(), count_of(text), &counts, nullptr) == KHAOZ_OK);
         CHECK(counts.requests == 1);
         CHECK(row.table == KHAOZ_GLTF_TABLE_BUFFERS);
         CHECK(text_at(text.data(), row.path) == "buffer.bin");
@@ -204,7 +205,7 @@ TEST_SUITE("RenderGltfAbi") {
         CHECK(model.open(file, 0) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(model.refusal.reason == KHAOZ_GLTF_REASON_GLB_BAD_MAGIC);
         REQUIRE(model.open(file, KHAOZ_GLTF_OPEN_FILES) == KHAOZ_OK);
-        REQUIRE(khaoz_gltf_load(model.token, files.data(), files.size(), &model.refusal) == KHAOZ_OK);
+        REQUIRE(khaoz_gltf_load(model.token, files.data(), count_of(files), &model.refusal) == KHAOZ_OK);
         khaoz_gltf_counts counts{};
         REQUIRE(model.build(KHAOZ_GLTF_RIGID_PARTS, counts) == KHAOZ_OK);
         CHECK(counts.indices == 3);
@@ -212,7 +213,7 @@ TEST_SUITE("RenderGltfAbi") {
         khaoz_gltf_surface_counts surfaces{};
         std::array<khaoz_gltf_image, 3> images{};
         khaoz_gltf_material material{};
-        REQUIRE(khaoz_gltf_surfaces(model.token, images.data(), images.size(), &material, 1, &surfaces, nullptr) ==
+        REQUIRE(khaoz_gltf_surfaces(model.token, images.data(), count_of(images), &material, 1, &surfaces, nullptr) ==
                 KHAOZ_OK);
         CHECK(images[0].origin == KHAOZ_GLTF_IMAGE_ORIGIN_VIEW);
         CHECK(images[0].source == KHAOZ_GLTF_IMAGE_SOURCE_OWNED);
@@ -339,11 +340,11 @@ TEST_SUITE("RenderGltfAbi") {
                     khaoz_gltf_file{scenario.override_decodes ? png.data() : dds.data(), dds.size()}};
                 document model;
                 REQUIRE(model.open(file, KHAOZ_GLTF_OPEN_FILES) == KHAOZ_OK);
-                REQUIRE(khaoz_gltf_load(model.token, external.data(), external.size(), nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz_gltf_load(model.token, external.data(), count_of(external), nullptr) == KHAOZ_OK);
                 std::array<khaoz_gltf_image, 2> images{};
                 khaoz_gltf_material material{};
                 khaoz_gltf_surface_counts counts{};
-                REQUIRE(khaoz_gltf_surfaces(model.token, images.data(), images.size(), &material, 1, &counts,
+                REQUIRE(khaoz_gltf_surfaces(model.token, images.data(), count_of(images), &material, 1, &counts,
                                             nullptr) == KHAOZ_OK);
                 CHECK(material.base_color == scenario.expected);
                 CHECK(material.normal == scenario.expected);

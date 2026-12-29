@@ -108,7 +108,8 @@ khaoz_status use_abi(const std::vector<std::byte>& file, khaoz_gltf_refusal& ref
     khaoz_gltf_request_counts requests{};
     khaoz_gltf_request row{};
     std::array<uint8_t, 64> text{};
-    if (const auto status = khaoz_gltf_requests(document.token, &row, 1, text.data(), text.size(), &requests, &refusal);
+    if (const auto status =
+            khaoz_gltf_requests(document.token, &row, 1, text.data(), count_of(text), &requests, &refusal);
         status != KHAOZ_OK)
         return status;
     const std::array<uint8_t, 12> png{0x89, 0x50, 0x4E, 0x47};
@@ -119,7 +120,7 @@ khaoz_status use_abi(const std::vector<std::byte>& file, khaoz_gltf_refusal& ref
     std::array<khaoz_gltf_image, 3> images{};
     khaoz_gltf_material material{};
     if (const auto status =
-            khaoz_gltf_surfaces(document.token, images.data(), images.size(), &material, 1, &surfaces, &refusal);
+            khaoz_gltf_surfaces(document.token, images.data(), count_of(images), &material, 1, &surfaces, &refusal);
         status != KHAOZ_OK)
         return status;
     constexpr uint32_t kinds = uint32_t{KHAOZ_GLTF_SCENE} | KHAOZ_GLTF_GROUPS | KHAOZ_GLTF_RIGID_PARTS |

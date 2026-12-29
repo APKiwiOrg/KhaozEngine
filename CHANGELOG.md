@@ -8,6 +8,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Full tile collision bakes write flags directly to each region plane. On 36 regions the median fell from
+  1.29 ms to 0.23 ms on Apple silicon.
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
   refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.

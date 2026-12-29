@@ -44,7 +44,7 @@ public static class TileCollisionBaker
     {
         var map = new TileCollisionMap(doc.PlaneCount);
         foreach (TileRegion region in doc.Regions.Values)
-            AddRegionWithGround(map, doc, region.Coord, groundBlocked);
+            AddRegionWithGround(map, doc, region.Coord, groundBlocked, privateMap: true);
         foreach (TileRegion region in doc.Regions.Values)
             foreach (TileObject o in region.Objects) ApplyObject(map, catalogs, o);
         return map;
@@ -134,12 +134,15 @@ public static class TileCollisionBaker
     // region without its ground would leave every tile the caller did not ask about reading walkable, which
     // is the wrong direction to be wrong in. Every entry point adds regions through here.
     static void AddRegionWithGround(TileCollisionMap map, TileWorldDocument doc, RegionCoord coord,
-        Func<int, int, int, bool>? groundBlocked = null)
+        Func<int, int, int, bool>? groundBlocked = null, bool privateMap = false)
     {
         map.EnsureRegion(coord);
+        TileRect rect = coord.Rect;
+        ushort[][]? baked = privateMap && groundBlocked is null && RegionCoord.Of(rect.X, rect.Z) == coord
+            ? map.Planes(coord) : null;
         for (int p = 0; p < doc.PlaneCount; p++)
-            if (groundBlocked is null) BakeGround(map, doc, coord.Rect, p);
-            else BakeGround(map, coord.Rect, p, groundBlocked);
+            if (groundBlocked is null) BakeGround(map, doc, rect, p, baked?[p]);
+            else BakeGround(map, rect, p, groundBlocked);
     }
 
     // The rule of a game may write a layer that a later call of it reads, so no layer is held across a call.
@@ -151,7 +154,7 @@ public static class TileCollisionBaker
     }
 
     // The tiles of one region that IsGroundBlocked blocks, out of one held read.
-    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane)
+    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane, ushort[]? baked)
     {
         int farZ = region.Z1, farX = region.X1;
         TilePlaneData? ground = doc.RegionAt(region.X, region.Z)?.Plane(plane);
@@ -159,11 +162,21 @@ public static class TileCollisionBaker
         TileLayer<byte>? settings = ground?.Settings;
         using var materials = underlay is null ? default : underlay.Read();
         using var flags = settings is null ? default : settings.Read();
+        if (underlay is null && baked is not null)
+        {
+            Array.Fill(baked, (ushort)TileCollisionFlags.Blocked);
+            return;
+        }
+        ReadOnlySpan<ushort> materialValues = materials.Values;
+        ReadOnlySpan<byte> flagValues = flags.Values;
         for (int z = region.Z, i = 0; z < farZ; z++)
             for (int x = region.X; x < farX; x++, i++)
-                if (underlay is null || materials.Values[i] == 0 ||
-                    (settings is not null && (flags.Values[i] & (byte)TileSettings.Blocked) != 0))
-                    map.Or(x, z, plane, TileCollisionFlags.Blocked);
+                if (underlay is null || materialValues[i] == 0 ||
+                    (settings is not null && (flagValues[i] & (byte)TileSettings.Blocked) != 0))
+                {
+                    if (baked is null) map.Or(x, z, plane, TileCollisionFlags.Blocked);
+                    else baked[i] = (ushort)TileCollisionFlags.Blocked;
+                }
     }
 
     static bool IsGroundBlocked(TileWorldDocument doc, int x, int z, int plane) =>

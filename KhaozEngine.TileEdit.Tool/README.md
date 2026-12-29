@@ -265,12 +265,12 @@ A changed world on disk reports `WorldChangedOnDisk` with the changed regions wh
 save a copy, or use `world_save(replace: true)` to overwrite it with a fully loaded document. A refused or
 uncertain save keeps pending edits dirty. Retry an uncertain save at the same destination.
 `SavedWithLeftovers` has committed and clears covered dirty marks at home. Run `world_finish_save` to move
-staged region files into place. It counts writer scratch files and leaves them for the next save that commits.
+staged region files into place. It counts scratch files and does not remove them.
 A blocked deletion reports `WorldSaveIoFailed` with `SavedWithLeftovers`, `Region` and `SourceName`. The world
-loads without that region, and the unlisted normal file stays through later saves and recovery. The error names
-only the first file that failed, which can be a staged `.new` file. Never delete a `.new` file, because it can
-be the only copy of a saved region. Delete a normal region file by hand only when `world.json` no longer lists
-its region.
+loads without that region, and the unlisted normal file stays until the region is added again or somebody deletes
+it. The error names only the first file that failed, which can be a staged `.new` file. Never delete a `.new`
+file, because it can be the only copy of a saved region. After `SavedWithLeftovers`, delete a normal region file
+by hand only when `world.json` no longer lists its region. After an uncertain save, retry instead.
 `WorldStaleRegionDeleteFailed` is no longer raised.
 
 **`world_save` refuses a world with any clearance issue** whenever the world declares rules, after the validator

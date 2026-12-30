@@ -1,4 +1,6 @@
+using System.Linq;
 using KhaozEngine.TileWorld;
+using KhaozEngine.TileWorld.Editing;
 using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
@@ -113,5 +115,50 @@ public sealed class TileTouchedRegionTests
         Assert.True(source.Document.DeleteRegion(default));
 
         Assert.Null(source.FindMarker("gate"));
+    }
+
+    [Fact]
+    [Trait("Issue", "2467")]
+    public void ATakenBackUnloadIsNotHeldAgainstALaterUndo()
+    {
+        using var tmp = new TempDir();
+        string home = tmp.Sub("home");
+        var made = TileWorldTestData.FlatWorld(1);
+        long id = made.AddObject("tree", 1, 1, 0, 0).Id;
+        TileWorldFile.Save(made, home);
+        var source = TileWorldSource.Open(home);
+        source.EnsureLoaded(default(RegionCoord));
+        var world = source.Document;
+        using (TileWorldStep.Begin(world)) Assert.True(source.Unload(default));
+
+        var history = new TileEditHistory();
+        history.Execute(world, new RemoveObjectCommand(TileWorldTestData.EditingCatalogs(), id));
+
+        Assert.True(history.Undo(world));
+        Assert.NotNull(world.FindObject(id));
+    }
+
+    [Fact]
+    [Trait("Issue", "2467")]
+    public void ATakenBackLoadStillCountsItsRegionWhenItComesAgain()
+    {
+        using var tmp = new TempDir();
+        string home = tmp.Sub("home");
+        var east = new RegionCoord(1, 0);
+        var made = TileWorldTestData.FlatWorld(1, default, east);
+        long id = made.AddObject("tree", 1, 1, 0, 0).Id;
+        made.GetRegion(east)!.Objects.Add(new() { Id = id, ArchetypeId = "tree", X = TileRegion.Size + 1, Z = 1 });
+        TileWorldFile.Save(made, home);
+        var source = TileWorldSource.Open(home);
+        source.EnsureLoaded(default(RegionCoord));
+        var world = source.Document;
+        using (TileWorldStep.Begin(world)) source.EnsureLoaded(east);
+        source.EnsureLoaded(east);
+
+        var history = new TileEditHistory();
+        history.Execute(world, new RemoveObjectCommand(TileWorldTestData.EditingCatalogs(), id));
+
+        Assert.True(history.Undo(world));
+        Assert.Equal(2, world.AllObjects().Count(item => item.Id == id));
     }
 }

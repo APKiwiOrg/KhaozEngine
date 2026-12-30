@@ -7775,9 +7775,10 @@ Three things turn reuse off, and `Scope` reads them in each pull request and mer
   which has no job. Without any library run there is no cache, so reuse stays allowed.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
   A title that names none turns off both. Only people with write access can set the label.
-- An entry under `native-objects-` that belongs to another ref than `main`. A pull request that changes the workflow
-  can save one, and GitHub restores an entry of the run's own ref or of its base branch before one of `main`. The
-  summary names the ref. Reuse returns when the entry is deleted or GitHub evicts it.
+- An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
+  `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
+  runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or
+  GitHub evicts it.
 
 A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
 its closing. After a real difference, every library run for the same native inputs stays red while the artifact of

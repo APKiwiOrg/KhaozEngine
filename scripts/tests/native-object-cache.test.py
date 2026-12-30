@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.parse import quote
 
 from side_by_side import SideBySide
 from native_object_fixture import RID, SCRIPTS, Fixture
@@ -16,19 +17,21 @@ import native_object_policy as policy
 from native_stage import LIBRARIES, library_path, read_inventory, write_inventory
 
 LINUX = ["linux-x64", "linux-arm64"]
+OWN, BASE = "refs/pull/7/merge", "refs/heads/feature/base#7"
+QUEUE = "refs/heads/gh-readonly-queue/main/pr-7-abc"
 
 
 class SwitchTests(Fixture):
     def setUp(self):
         super().setUp()
         self.publish_library_runs()
-        self.publish_entries("refs/heads/main")
+        self.publish_entries()
 
-    def publish_entries(self, *refs, total=None):
-        """What GitHub lists for the prefix of the object caches, one entry for each ref."""
-        entries = [{"ref": ref, "key": f"native-objects-v1-build-{RID}-hash-{run}"} for run, ref in enumerate(refs)]
-        (self.host / "actions_caches?key=native-objects-&per_page=100").write_text(json.dumps(
-            {"total_count": len(entries) if total is None else total, "actions_caches": entries}))
+    def publish_entries(self, *refs):
+        """What GitHub counts under the prefix of the object caches for each ref, one entry for each one named."""
+        for ref in {OWN, BASE, QUEUE, "refs/heads/main", *refs}:
+            (self.host / (policy.CACHE_ENTRIES + quote(ref)).replace("/", "_")).write_text(
+                json.dumps({"total_count": refs.count(ref)}))
 
     def publish_library_runs(self, *runs, total=None):
         """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
@@ -54,6 +57,7 @@ class SwitchTests(Fixture):
     def switch(self, event="pull_request", issues=None, **environment):
         if issues is not None:
             (self.host / "issues").write_text(json.dumps(issues))
+        environment = {"GITHUB_REF": OWN, "GITHUB_BASE_REF": "main", **environment}
         outputs = self.run_script("switch", GITHUB_EVENT_NAME=event, IMAGE_HASH="abc123", **environment)
         self.assertEqual("abc123", outputs["hash"])
         return json.loads(outputs["reuse"])
@@ -97,21 +101,23 @@ class SwitchTests(Fixture):
                 self.publish_library_runs(*runs)
                 self.assertEqual(expected, self.switch(issues=[]))
 
-    def test_an_entry_that_main_did_not_save_turns_reuse_off(self):
-        main = "refs/heads/main"
-        for case, refs, expected in (
-            ("no entry", [], LINUX),
-            ("of main", [main, main], LINUX),
-            # GitHub looks in the run's own scope before it looks in that of main.
-            ("of a pull request", [main, "refs/pull/7/merge"], []),
-            ("of a branch that others start from", ["refs/heads/feature/7", main], []),
+    def test_an_entry_that_the_run_would_restore_before_that_of_main_turns_reuse_off(self):
+        group = {"event": "merge_group", "GITHUB_REF": QUEUE, "GITHUB_BASE_REF": ""}
+        stacked = {"GITHUB_BASE_REF": BASE.removeprefix("refs/heads/")}
+        for case, ref, environment, expected in (
+            ("of main", "refs/heads/main", {}, LINUX),
+            ("of main, for a pull request on another branch", "refs/heads/main", stacked, LINUX),
+            ("of another pull request", "refs/pull/8/merge", {}, LINUX),
+            ("of a branch the pull request is not based on", BASE, {}, LINUX),
+            ("of this pull request", OWN, {}, []),
+            ("of the branch the pull request is based on", BASE, stacked, []),
+            ("of this merge group", QUEUE, group, []),
         ):
             with self.subTest(case):
                 self.summary.write_text("")
-                self.publish_entries(*refs)
-                self.assertEqual(expected, self.switch(issues=[]))
-                for ref in set(refs) - {main}:
-                    self.assertIn(ref, self.summary.read_text())
+                self.publish_entries(ref)
+                self.assertEqual(expected, self.switch(issues=[], **environment))
+                self.assertEqual(not expected, ref in self.summary.read_text())
 
     def test_a_source_of_the_switch_that_cannot_be_read_compiles_everything(self):
         def jobs_lost():
@@ -122,12 +128,11 @@ class SwitchTests(Fixture):
             ("the runs", lambda: (self.host / policy.LIBRARY_RUNS.replace("/", "_")).unlink()),
             ("its jobs", jobs_lost),
             ("older than the listed runs", lambda: self.publish_library_runs(total=101)),
-            ("the entries", lambda: (self.host / "actions_caches?key=native-objects-&per_page=100").unlink()),
-            ("more entries than listed", lambda: self.publish_entries("refs/heads/main", total=101)),
+            ("the entries", lambda: (self.host / (policy.CACHE_ENTRIES + OWN).replace("/", "_")).unlink()),
         ):
             with self.subTest(case):
                 self.publish_library_runs()
-                self.publish_entries("refs/heads/main")
+                self.publish_entries()
                 spoil()
                 self.assertEqual([], self.switch(issues=[]))
 

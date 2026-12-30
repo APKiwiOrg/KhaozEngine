@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
 from native_object_policy import (CACHE_ENTRIES, LIBRARY_RUNS, LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
@@ -63,11 +64,12 @@ def confirmed_rids():
 
 
 def foreign_refs():
-    """The refs beside main that hold an object cache entry. GitHub restores one of the run's own ref before main's."""
-    listing = RESOLVER["github_object"](CACHE_ENTRIES)
-    if listing["total_count"] > len(listing["actions_caches"]):
-        raise ValueError("There are more object cache entries than listed")
-    return sorted({entry["ref"] for entry in listing["actions_caches"]} - {"refs/heads/main"})
+    """The refs with an object cache entry that GitHub restores in this run before one of main."""
+    refs = {os.environ["GITHUB_REF"]}
+    if base := os.environ.get("GITHUB_BASE_REF"):
+        refs.add(f"refs/heads/{base}")
+    return sorted(ref for ref in refs - {"refs/heads/main"}
+                  if RESOLVER["github_object"](CACHE_ENTRIES + quote(ref))["total_count"])
 
 
 def switch(_args):

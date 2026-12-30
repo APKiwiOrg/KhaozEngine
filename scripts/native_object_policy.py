@@ -13,7 +13,7 @@ FINDING = "native-object-compare"
 RUN_TITLE = "Product CI native library"
 COMPARE_JOB = "Test: native-object-bytes-"
 EQUAL_STEP = "Record a byte-equal library"
-CACHE_ENTRIES = "actions/caches?key=native-objects-&per_page=100"
+CACHE_ENTRIES = "actions/caches?key=native-objects-&per_page=1&ref="
 LIBRARY_RUNS = "actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&per_page=100"
 
 

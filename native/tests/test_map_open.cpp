@@ -1,5 +1,6 @@
 #include "map_open_folder.hpp"
 #include "worlddata/map/content_cell.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/generation_files.hpp"
 #include "worlddata/map/map_tile_storage.hpp"
 #include "worlddata/map/refusal_error.hpp"
@@ -277,7 +278,7 @@ TEST_CASE("a file that is exchanged after the map was opened is damaged and neve
         const auto& failure = *std::get_if<surface_storage_failure>(&exchanged);
         CHECK(failure.status == surface_patch_status::corrupt);
         REQUIRE(failure.detail.has_value());
-        CHECK(failure.detail->reason == refusal_reason::digest_mismatch);
+        CHECK(filled(failure.detail).reason == refusal_reason::digest_mismatch);
         write_bytes(*own, written);
         CHECK(std::holds_alternative<patch_content_cell::content>(files.patch(entry, entries.patches[0])));
     }

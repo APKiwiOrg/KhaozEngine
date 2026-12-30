@@ -253,6 +253,7 @@ class CompareTests(Fixture):
             return None
         record = json.loads(finding.read_text())
         self.assertEqual(record["status"], outputs["status"])
+        self.assertEqual(str(record["partner"]["reused_objects"] if record["partner"] else 0), outputs["reused"])
         self.assertEqual((rid, self.commit), (record["rid"], record["commit"]))
         return record
 

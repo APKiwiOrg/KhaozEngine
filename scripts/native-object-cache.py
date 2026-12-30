@@ -125,6 +125,8 @@ def compare(args):
     args.finding.parent.mkdir(parents=True, exist_ok=True)
     args.finding.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
     output("status", finding["status"])
+    # Only a comparison with a build that reused objects says something about the cache.
+    output("reused", finding["partner"]["reused_objects"] if finding["partner"] else 0)
     return 1 if finding["status"] in ("different", "unreadable") else 0
 
 

@@ -7755,7 +7755,9 @@ GitHub takes it from `main`. A push to `main` that changes `native/` dispatches 
 run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
 two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
 platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last library run whose bytes were equal. A job that fails for any other reason reports no difference.
+since the last good comparison of a library run. A comparison is good when the bytes were equal to those of a
+build that reused objects, since any other says nothing about the cache. A job that fails for any other reason
+reports no difference.
 
 Two things turn reuse off, and `Scope` reads both in each pull request and merge group run.
 

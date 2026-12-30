@@ -170,13 +170,14 @@ class LibraryRunTests(unittest.TestCase):
             if library:
                 self.assertTrue(all(row["runner"].startswith("ubuntu") for row in rows))
 
-    def test_the_step_that_marks_a_good_comparison_runs_for_equal_bytes_only(self):
+    def test_the_step_that_marks_a_good_comparison_runs_for_equal_bytes_beside_reused_objects_only(self):
         for job, rid in zip(COMPARES, policy.LINUX_RIDS):
             self.assertEqual(f"{policy.COMPARE_JOB}{rid}", JOBS[job]["name"])
             mark = step(job, "name", policy.EQUAL_STEP)
-            for status in ("equal", "no-partner", "different"):
-                run = ScopedRun({"steps.compare.outputs.status": status})
-                self.assertEqual(status == "equal", run.holds(run.condition(mark["if"])), status)
+            for status, reused, good in (("equal", "7", True), ("equal", "0", False), ("no-partner", "0", False),
+                                         ("different", "7", False), ("unreadable", "7", False)):
+                run = ScopedRun({"steps.compare.outputs.status": status, "steps.compare.outputs.reused": reused})
+                self.assertEqual(good, run.holds(run.condition(mark["if"])), (status, reused))
 
     def test_it_waits_its_turn_on_its_own_ref_and_never_cancels_a_running_one(self):
         def group(library, run_id, ref):

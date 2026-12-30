@@ -2,14 +2,16 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_producers.h"
 #include "producer_lease.hpp"
+#include "producer_results.hpp"
 #include "tile_interiors.hpp"
 
 #include <cmath>
 #include <cstddef>
-#include <cstring>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -18,6 +20,20 @@ namespace tiles = khaoz::worlddata::tiles;
 using namespace khaoz::render::producers;
 
 constexpr std::int32_t max_cells = 4096;
+
+/// The interiors of one world with the mesh names that the host reads for them.
+struct collected_interiors final : producer_result {
+    std::shared_ptr<const tiles::world_interiors> interiors;
+    roof_mesh_names names;
+    std::vector<khaoz_producers_text_range> ranges;
+    std::u16string text;
+};
+
+struct field_rows final : producer_result {
+    std::unique_ptr<std::uint8_t[]> texels;
+    std::vector<khaoz_producers_interior_issue> issues;
+    std::u16string text;
+};
 
 const char* reason_of(tiles::region_read_refusal_reason reason) noexcept {
     using enum tiles::region_read_refusal_reason;
@@ -84,31 +100,27 @@ khaoz_status read_state(khaoz_worldstore_token lease, const khaoz_tiles_read_con
     return refused(status, refusal);
 }
 
-khaoz_status write_names(khaoz_worldstore_token lease, const khaoz_tiles_read_context& context,
-                         const khaoz_producers_interior_meshes_buffers& targets,
-                         khaoz_producers_interior_meshes_result& result) {
-    std::shared_ptr<const tiles::world_interiors> interiors;
-    if (const auto status = read_interiors(lease, context, interiors); status != KHAOZ_OK)
+khaoz_status collect(khaoz_worldstore_token lease, const khaoz_tiles_read_context& context,
+                     khaoz_producers_interior_meshes_result& result) {
+    const auto rows = std::make_shared<collected_interiors>();
+    if (const auto status = read_interiors(lease, context, rows->interiors); status != KHAOZ_OK)
         return status;
-    const auto names = name_roof_meshes(*interiors);
-    std::vector<khaoz_producers_text_range> ranges;
-    std::u16string text;
-    ranges.reserve(names.names.size());
-    for (const auto& name : names.names) {
-        ranges.push_back({static_cast<std::uint32_t>(text.size()), static_cast<std::uint32_t>(name.size())});
-        text += name;
+    rows->names = name_roof_meshes(*rows->interiors);
+    rows->ranges.reserve(rows->names.names.size());
+    for (const auto& name : rows->names.names) {
+        rows->ranges.push_back(
+            {static_cast<std::uint32_t>(rows->text.size()), static_cast<std::uint32_t>(name.size())});
+        rows->text += name;
     }
-    const khaoz_producers_interior_meshes_result counts{static_cast<std::uint32_t>(ranges.size()),
-                                                        static_cast<std::uint32_t>(text.size())};
-    if (counts.name_count > targets.name_capacity || counts.text_count > targets.text_capacity) {
-        result = counts;
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-    }
-    if (!ranges.empty())
-        std::memcpy(targets.names, ranges.data(), ranges.size() * sizeof(ranges.front()));
-    if (!text.empty())
-        std::memcpy(targets.text, text.data(), text.size() * sizeof(char16_t));
-    result = counts;
+
+    khaoz_producers_interior_meshes_result made{};
+    made.names = rows_of<khaoz_producers_text_range>(rows->ranges);
+    made.text = rows_of<std::uint16_t>(rows->text);
+    made.name_count = static_cast<std::uint32_t>(rows->ranges.size());
+    made.text_count = static_cast<std::uint32_t>(rows->text.size());
+    if (const auto status = keep_result(rows, made.token); status != KHAOZ_OK)
+        return status;
+    result = made;
     return KHAOZ_OK;
 }
 
@@ -133,20 +145,17 @@ bool valid_geometry(const khaoz_producers_tile_interiors_desc& desc) noexcept {
     return true;
 }
 
-bool valid_buffers(const khaoz_producers_tile_interiors_buffers& buffers) noexcept {
-    return buffers.issue_stride == sizeof(khaoz_producers_interior_issue) &&
-           (buffers.texel_capacity == 0 || buffers.texels) && (buffers.issue_capacity == 0 || buffers.issues) &&
-           (buffers.text_capacity == 0 || buffers.text);
-}
-
-khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease,
-                   const khaoz_producers_tile_interiors_desc& desc,
-                   const khaoz_producers_tile_interiors_buffers& targets,
-                   khaoz_producers_tile_interiors_result& result) {
-    std::shared_ptr<const tiles::world_interiors> interiors;
-    if (const auto status = read_interiors(lease, desc.context, interiors); status != KHAOZ_OK)
+khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_producers_token token,
+                   const khaoz_producers_tile_interiors_desc& desc, khaoz_producers_tile_interiors_result& result) {
+    std::shared_ptr<const producer_result> found;
+    if (const auto status = find_result(token, found); status != KHAOZ_OK)
         return status;
-    const auto names = name_roof_meshes(*interiors);
+    const auto collected = std::dynamic_pointer_cast<const collected_interiors>(found);
+    if (!collected) {
+        khaoz::abi::set_last_error("Tile interiors: the token belongs to another producer");
+        return KHAOZ_ERROR_WRONG_KIND;
+    }
+    const auto& names = collected->names;
     if (names.names.size() != desc.mesh_count) {
         khaoz::abi::set_last_error("Tile interiors: the call needs one mesh for each mesh name of the world");
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -167,26 +176,34 @@ khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease
 
     const interior_window window{desc.window_min_x, desc.window_min_z, desc.cell_metres, desc.cells};
     interior_plan plan;
-    if (!plan_interiors(scope, *interiors, names, meshes, window, desc.fused_transforms != 0, plan)) {
+    if (!plan_interiors(scope, *collected->interiors, names, meshes, window, desc.fused_transforms != 0, plan)) {
         khaoz::abi::set_last_error("Tile interiors: the heights of the world have no encoding");
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
     const auto cells = static_cast<std::size_t>(desc.cells);
     const std::size_t bytes = cells * cells * 4;
-    const auto issue_count = static_cast<std::uint32_t>(plan.issues.size());
-    const auto text_count = static_cast<std::uint32_t>(plan.text.size());
-    if (bytes > targets.texel_capacity || issue_count > targets.issue_capacity || text_count > targets.text_capacity) {
-        result = {0.0F, 0.0F, 0, 0, issue_count, text_count};
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-    }
+    const auto rows = std::make_shared<field_rows>();
+    // The raster clears them.
+    rows->texels = std::make_unique_for_overwrite<std::uint8_t[]>(bytes);
     const auto counts = raster_interiors(scope, window, plan.encoding, plan.rooms, plan.room_roofs, plan.roofs,
-                                         std::span(targets.texels, bytes));
-    if (issue_count != 0)
-        std::memcpy(targets.issues, plan.issues.data(), plan.issues.size() * sizeof(plan.issues.front()));
-    if (text_count != 0)
-        std::memcpy(targets.text, plan.text.data(), plan.text.size() * sizeof(char16_t));
-    result = {plan.encoding.base_y,      plan.encoding.step_y, counts.merged_cells,
-              counts.out_of_range_cells, issue_count,          text_count};
+                                         std::span(rows->texels.get(), bytes));
+    rows->issues = std::move(plan.issues);
+    rows->text = std::move(plan.text);
+
+    khaoz_producers_tile_interiors_result made{};
+    made.texels = rows->texels.get();
+    made.issues = rows_of<khaoz_producers_interior_issue>(rows->issues);
+    made.text = rows_of<std::uint16_t>(rows->text);
+    made.texel_bytes = static_cast<std::uint32_t>(bytes);
+    made.issue_count = static_cast<std::uint32_t>(rows->issues.size());
+    made.text_count = static_cast<std::uint32_t>(rows->text.size());
+    made.base_y = plan.encoding.base_y;
+    made.step_y = plan.encoding.step_y;
+    made.merged_cells = counts.merged_cells;
+    made.out_of_range_cells = counts.out_of_range_cells;
+    if (const auto status = keep_result(rows, made.token); status != KHAOZ_OK)
+        return status;
+    result = made;
     return KHAOZ_OK;
 }
 
@@ -205,32 +222,28 @@ khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_generation(khaoz_worldsto
 
 khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_meshes(khaoz_worldstore_token lease,
                                                               const khaoz_tiles_read_context* context,
-                                                              const khaoz_producers_interior_meshes_buffers* buffers,
                                                               khaoz_producers_interior_meshes_result* result) {
-    if (!context || !buffers || !result || (buffers->name_capacity != 0 && !buffers->names) ||
-        (buffers->text_capacity != 0 && !buffers->text))
+    if (!context || !result)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (!current(*context))
         return KHAOZ_ERROR_UNSUPPORTED;
     const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status { return write_names(lease, *context, *buffers, *result); });
+    return khaoz::abi::guard([&]() -> khaoz_status { return collect(lease, *context, *result); });
 }
 
-khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_worldstore_token lease,
+khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_producers_token interiors,
                                                        const khaoz_producers_tile_interiors_desc* desc,
-                                                       const khaoz_producers_tile_interiors_buffers* buffers,
                                                        khaoz_producers_tile_interiors_result* result) {
-    if (!desc || !buffers || !result || desc->byte_size != sizeof(*desc))
+    if (!desc || !result || desc->byte_size != sizeof(*desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (desc->abi_version != khaoz_native_abi_version() || !current(desc->context))
+    if (desc->abi_version != khaoz_native_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
 
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
         const auto settings = *desc;
-        const auto targets = *buffers;
-        if (!valid_window(settings) || !valid_geometry(settings) || !valid_buffers(targets))
+        if (!valid_window(settings) || !valid_geometry(settings))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        return build(scope, lease, settings, targets, *result);
+        return build(scope, interiors, settings, *result);
     });
 }

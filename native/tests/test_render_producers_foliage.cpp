@@ -63,17 +63,24 @@ struct foliage_call {
 } // namespace
 
 TEST_SUITE("RenderProducersFoliage") {
-    TEST_CASE("a short buffer reports the counts it needs and writes nothing else") {
+    TEST_CASE("a short buffer answers the instance count before the layout starts") {
         foliage_call call;
-        call.buffers.patch_capacity = 1;
+        SUBCASE("too few instances") { call.buffers.instance_capacity = 2; }
+        // The layout would need no more than two.
+        SUBCASE("too few patches") { call.buffers.patch_capacity = 2; }
+        // The layout would refuse this one.
+        call.instances[1].rank = 1.0f;
 
         CHECK(call.run() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         CHECK(call.result.instance_count == 3);
-        CHECK(call.result.patch_count == 2);
+        CHECK(call.result.patch_count == 3);
+        CHECK(call.refusal.reason == KHAOZ_PRODUCERS_FOLIAGE_REASON_NONE);
         CHECK(call.wrote_no_output());
 
-        call.buffers.patch_capacity = 2;
-        CHECK(call.run() == KHAOZ_OK);
+        call.instances[1].rank = 0.5f;
+        call.buffers.instance_capacity = call.buffers.patch_capacity = 3;
+        REQUIRE(call.run() == KHAOZ_OK);
+        CHECK(call.result.patch_count == 2);
         CHECK(call.order == std::array<uint32_t, 3>{1, 2, 0});
         CHECK(call.patches[1].first_instance == 2);
     }

@@ -180,7 +180,7 @@ internal sealed class ProfileBuildWitness
     public void Clear() => Builds.Clear();
 }
 
-/// <summary>A meadow world with one HLOD tree per region, streamed through an explicit profile on a paused
+/// <summary>A meadow world with one HLOD tree per region, streamed through a residency profile on a paused
 /// manual dispatcher.</summary>
 internal sealed class ProfileFixture : IDisposable
 {
@@ -204,22 +204,21 @@ internal sealed class ProfileFixture : IDisposable
     public TileRegionResidency Residency { get; }
     public TileWorldDocument Document => Source.Document;
 
-    ProfileFixture(string directory, TileRegionResidencyProfile profile, TileResidencyConfig config,
-                   TileWorldViewOptions? options)
+    ProfileFixture(string directory, TileRegionResidencyProfile profile, TileWorldViewOptions? options)
     {
         Source = TileWorldSource.Open(directory);
         View = CreateView(Scene, Source.Document, Dispatcher, Witness, options ?? new TileWorldViewOptions
         {
             PropLayers = new[] { Trees() },
         });
-        Residency = new TileRegionResidency(Source, View, config, profile);
+        Residency = new TileRegionResidency(Source, View, profile);
     }
 
     /// <summary>The 6 by 5 meadow, primed and settled at <paramref name="focus"/> with radii 4, 10 and 12.</summary>
     public static ProfileFixture PrimedMeadow(TempDir tmp, RegionCoord focus)
     {
-        var fixture = new ProfileFixture(SaveMeadow(tmp), new TileRegionResidencyProfile(4, 10, 12),
-            new TileResidencyConfig(LoadRadius: 10, UnloadRadius: 12, MaxLoadsPerUpdate: int.MaxValue), null);
+        var fixture = new ProfileFixture(SaveMeadow(tmp),
+            new TileRegionResidencyProfile(4, 10, 12, MaxLoadsPerUpdate: int.MaxValue), null);
         fixture.Residency.PrimeAround(TileRenderTestData.CentreOf(focus));
         fixture.Settle(Focus(focus));
         Assert.Equal(RegionsX * RegionsZ, fixture.View.LoadedRegionCount);
@@ -230,8 +229,7 @@ internal sealed class ProfileFixture : IDisposable
     /// <summary>A fixture over any saved world and profile, without priming.</summary>
     public static ProfileFixture Open(string directory, TileRegionResidencyProfile profile,
                                       TileWorldViewOptions? options = null) =>
-        new(directory, profile, new TileResidencyConfig(LoadRadius: 2, UnloadRadius: 3, MaxLoadsPerUpdate: int.MaxValue),
-            options);
+        new(directory, profile, options);
 
     public static TileWorldView CreateView(RecordingTileWorldScene scene, TileWorldDocument document,
                                            ManualTileBuildDispatcher dispatcher, ProfileBuildWitness witness,

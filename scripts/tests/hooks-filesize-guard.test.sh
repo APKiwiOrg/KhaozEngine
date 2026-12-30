@@ -33,6 +33,10 @@ writes() {
   got=$(decision "$1")
   if [ "$got" = ask ]; then pass=$((pass + 1)); else echo "FAIL: write stayed quiet: $1"; fail=$((fail + 1)); fi
 }
+refuses() {
+  got=$(decision "$1")
+  if [ "$got" = deny ]; then pass=$((pass + 1)); else echo "FAIL: unclear command was not refused: $1"; fail=$((fail + 1)); fi
+}
 
 reads 'cat .filesize-baseline'
 reads 'cat .filesize-baseline 2>/dev/null'
@@ -45,9 +49,12 @@ writes 'echo x > ./.filesize-baseline'
 writes "printf '%s\n' x | tee -a .filesize-baseline"
 writes "sed -i '' 's/a/b/' .filesize-baseline"
 writes 'rm .filesize-baseline'
-writes 'python3 -c "open('"'"'.filesize-baseline'"'"', '"'"'w'"'"').write(s)"'
+writes 'echo x >> .filesize-baseline; python3 scripts/report.py'
+refuses 'python3 -c "open('"'"'.filesize-baseline'"'"', '"'"'w'"'"').write(s)"'
 # shellcheck disable=SC2016
-writes 'perl -e '"'"'open(my $f, q{>}, q{.filesize-baseline})'"'"''
+refuses 'perl -e '"'"'open(my $f, q{>}, q{.filesize-baseline})'"'"''
+refuses 'python3 scripts/report.py; cat .filesize-baseline'
+reads 'python3 scripts/report.py'
 
 echo "hooks-filesize-guard.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

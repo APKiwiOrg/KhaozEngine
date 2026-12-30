@@ -42,6 +42,8 @@ python3 -B scripts/tests/vulkan-hardware.test.py
 python3 -B scripts/tests/vulkan-crash-stack.test.py
 CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
 CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
+CC=clang CXX=clang++ python3 -B scripts/tests/native-break-clean.test.py
+CC=clang CXX=clang++ python3 -B scripts/tests/native-break-workspace.test.py
 python3 -B scripts/tests/native-break-csharp.test.py # slow
 python3 -B scripts/tests/native-break-csharp-changes.test.py
 python3 -B scripts/tests/native-break-csharp-refusals.test.py # slow

@@ -13,7 +13,7 @@ namespace khaoz::render {
 
 class program_table {
   public:
-    program_table(gfx::device device, resource_registry& resources, gfx::payload_kind format) noexcept
+    program_table(gfx::device device, resource_registry& resources, gfx::payload_kind format)
         : device_(device), resources_(resources), format_(format) {}
 
     khaoz_status register_programs(const khaoz_render_program_table* table, khaoz_render_program_result* results,

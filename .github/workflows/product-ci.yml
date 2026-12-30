@@ -2291,7 +2291,7 @@ jobs:
           printf 'scripts/%s.py\n' test_native_ci test_native_handoff test_native_abi test_native_abi_bump test_native_build_flags \
             test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_sanitized_build \
             test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
-            test_native_build_tools |
+            test_native_build_tools test_checkpoint_identity |
             xargs -n 1 -P 4 python3 -B
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version
@@ -2301,6 +2301,7 @@ jobs:
               -DPKG_CONFIG_EXECUTABLE=/opt/native-tools/pkg-config-fixture/pkgconf
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --jobs 4
           python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" \
             "--domains=$DOMAINS" --tests
@@ -2357,6 +2358,7 @@ jobs:
           export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
           git config --global --add safe.directory /src
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity
           python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party --part "$PART" |
             xargs -0 -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
           OFFLINE

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.Loader;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
@@ -69,7 +70,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         Assert.NotEqual(beforeModule.Fragment.Hlsl, rebuilt.Fragment.Hlsl);
         var afterManifest = RebuildAfterTouch(familyManifest, afterModule);
 
-        var unchanged = _project.Build();
+        var unchanged = _project.Rebuild();
         Assert.True(unchanged.Exit == 0, unchanged.Output);
         Assert.Equal(afterManifest, File.GetLastWriteTimeUtc(_project.Bundle));
 
@@ -78,7 +79,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         File.Delete(familyManifest);
         try
         {
-            var missing = _project.Build();
+            var missing = _project.Rebuild();
             Assert.True(missing.Exit != 0, missing.Output);
             Assert.Contains(nameof(ShaderBuildFailure.ManifestInvalid), missing.Output);
         }
@@ -121,7 +122,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         File.SetLastWriteTimeUtc(input, previousBuild.AddSeconds(5));
         try
         {
-            var edited = _project.Build();
+            var edited = _project.Rebuild();
             Assert.True(edited.Exit == 0, edited.Output);
             var rebuilt = File.GetLastWriteTimeUtc(_project.Bundle);
             Assert.True(rebuilt > previousBuild, $"The bundle did not rebuild after touching {input}.");
@@ -184,6 +185,9 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
                   "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ]
                 }
                 """);
+            // Three variants cover a plain program, fragment target defines and an imported module.
+            BundleBuildTests.KeepFamilyPrograms(Shaders, "a.one");
+            KeepVariant(Path.Combine(Shaders, "fragmentTargets", "programs.json"), "targeted");
             File.WriteAllText(Path.Combine(Folder, "Marker.cs"), $"namespace {Name};\n\npublic static class Marker\n{{\n}}\n");
             File.WriteAllText(
                 Csproj,
@@ -212,9 +216,21 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
 
         public (int Exit, string Output) FirstBuild { get; }
 
+        private static void KeepVariant(string manifest, string variant)
+        {
+            var root = JsonNode.Parse(File.ReadAllText(manifest))!;
+            var program = root["programs"]!.AsArray().Single()!;
+            var kept = program["variants"]!.AsArray().Single(entry => (string)entry!["name"]! == variant)!.DeepClone();
+            program["variants"] = new JsonArray(kept);
+            File.WriteAllText(manifest, root.ToJsonString());
+        }
+
         public static string SharedStages(string folder) => Path.Combine(folder, "obj", "shared-stages");
 
         public (int Exit, string Output) Build() => Dotnet(Folder, "build", Csproj, "-c", "Release");
+
+        /// <summary>A build after the first one, whose project and dependencies are unchanged.</summary>
+        public (int Exit, string Output) Rebuild() => Dotnet(Folder, "build", Csproj, "-c", "Release", "--no-restore");
 
         public static (int Exit, string Output) Dotnet(string workingDirectory, params string[] args)
         {

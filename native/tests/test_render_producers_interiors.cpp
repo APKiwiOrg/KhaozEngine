@@ -159,6 +159,29 @@ TEST_SUITE("RenderProducersInteriors") {
         CHECK(codes(texels, {20.1F, -1.1F}) == std::array{0U, 0U});
     }
 
+    TEST_CASE("rooms that share cells keep the lowest floor and the highest top, each cell counted once") {
+        const khaoz::fp::FpScope scope;
+        // The window starts beside the lattice, so its cells keep their own edges at 0.1, 0.35 and so on.
+        const interior_window beside{0.1F, 0.1F, 0.25F, 16};
+        const interior_room low{0.0F, 2.2F, 0.0F, 2.2F, 0.0F, 3.0F, 0, 0};
+        const interior_room high{1.0F, 3.0F, 0.0F, 1.2F, 1.5F, 5.0F, 0, 0};
+        const std::array rooms{low, high, low};
+        std::vector<std::uint8_t> texels(std::size_t{16} * 16 * 4);
+        // The codes start at one metre, above the floor of the low room.
+        const auto counts = raster_interiors(scope, beside, {1.0F, 0.01F}, rooms, {}, {}, texels);
+        const auto span_of = [&](std::size_t x, std::size_t z) {
+            const auto at = (z * 16 + x) * 4;
+            return std::array{code_at(texels, at), code_at(texels, at + 2)};
+        };
+        CHECK(span_of(0, 0) == std::array{0U, 200U});
+        CHECK(span_of(4, 0) == std::array{0U, 400U});
+        CHECK(span_of(10, 3) == std::array{50U, 400U});
+        CHECK(span_of(11, 3) == std::array{0U, 0U});
+        CHECK(span_of(7, 7) == std::array{0U, 200U});
+        CHECK(counts.merged_cells == 64);
+        CHECK(counts.out_of_range_cells == 64);
+    }
+
     TEST_CASE("an unreadable roof keeps the ceiling and names why, and heights without a code are refused") {
         const khaoz::fp::FpScope scope;
         world built;

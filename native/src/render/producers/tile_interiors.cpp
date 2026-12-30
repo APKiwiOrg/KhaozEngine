@@ -1,6 +1,5 @@
 #include "tile_interiors.hpp"
 
-#include "../frame_math.hpp"
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
@@ -27,14 +26,14 @@ std::u16string read_text(const tiles::world_interiors& interiors, const tiles::t
     return text;
 }
 
-/// One mesh of the collection, checked once, with the samples that give a roof its highest point.
+/// The samples that give a roof its highest point, or why its mesh has none.
 struct checked_mesh {
-    std::optional<tiles::clearance_mesh> mesh;
     std::optional<tiles::clearance_samples> samples;
     std::uint32_t fault = 0;
 };
 
-checked_mesh check_mesh(const fp::FpScope& scope, const host_mesh& given, float pitch) {
+checked_mesh check_mesh(const fp::FpScope& scope, const host_mesh& given, float pitch,
+                        std::optional<tiles::clearance_mesh>& mesh) {
     checked_mesh checked;
     if (given.indices.empty()) {
         checked.fault = KHAOZ_PRODUCERS_ROOF_NOT_GIVEN;
@@ -45,12 +44,12 @@ checked_mesh check_mesh(const fp::FpScope& scope, const host_mesh& given, float 
         checked.fault = KHAOZ_PRODUCERS_ROOF_REFUSED;
         return checked;
     }
-    checked.mesh = std::move(validated.mesh);
+    mesh = std::move(validated.mesh);
     if (!(pitch >= tiles::min_sample_pitch) || !std::isfinite(pitch)) {
         checked.fault = KHAOZ_PRODUCERS_ROOF_PITCH;
         return checked;
     }
-    auto sampled = tiles::sample_mesh(scope, *checked.mesh, pitch);
+    auto sampled = tiles::sample_mesh(scope, *mesh, pitch);
     if (!sampled.samples) {
         checked.fault = KHAOZ_PRODUCERS_ROOF_TOO_MANY_SAMPLES;
         return checked;
@@ -59,28 +58,17 @@ checked_mesh check_mesh(const fp::FpScope& scope, const host_mesh& given, float 
     return checked;
 }
 
-/// The placement of one roof, summed as Vector3.Transform of the caller's runtime sums it.
-class placement {
-  public:
-    placement(const tiles::world_matrix& matrix, bool fused) noexcept : fused_(fused) {
-        for (std::size_t row = 0; row < 4; ++row)
-            for (std::size_t column = 0; column < 4; ++column)
-                lanes_[row * 4 + column] = matrix.rows[row][column];
-    }
+placed_roof place_roof(const tiles::clearance_mesh& mesh, const tiles::world_matrix& matrix, bool fused) noexcept {
+    placed_roof roof{&mesh, {}, fused};
+    for (std::size_t row = 0; row < 4; ++row)
+        for (std::size_t column = 0; column < 4; ++column)
+            roof.to_world[row * 4 + column] = matrix.rows[row][column];
+    return roof;
+}
 
-    [[nodiscard]] std::array<float, 3> operator()(const tiles::vec3& local) const noexcept {
-        const auto world = render::transform({local.x, local.y, local.z, 1.0F}, lanes_, fused_);
-        return {world[0], world[1], world[2]};
-    }
-
-  private:
-    std::array<float, 16> lanes_{};
-    bool fused_;
-};
-
-bool places_finitely(const tiles::clearance_mesh& mesh, const placement& to_world) noexcept {
-    return std::ranges::all_of(mesh.indices(), [&](std::int32_t index) {
-        const auto world = to_world(mesh.positions()[static_cast<std::size_t>(index)]);
+bool is_finite(const placed_roof& roof) noexcept {
+    return std::ranges::all_of(roof.mesh->indices(), [&](std::int32_t index) {
+        const auto world = roof.place(roof.mesh->positions()[static_cast<std::size_t>(index)]);
         return std::isfinite(world[0]) && std::isfinite(world[1]) && std::isfinite(world[2]);
     });
 }
@@ -151,17 +139,22 @@ bool plan_interiors(const fp::FpScope& scope, const tiles::world_interiors& inte
     const float pitch = window.cell_metres / 2.0F;
     std::vector<checked_mesh> checked;
     checked.reserve(meshes.size());
-    for (const auto& mesh : meshes)
-        checked.push_back(check_mesh(scope, mesh, pitch));
+    plan.meshes.resize(meshes.size());
+    for (std::size_t i = 0; i < meshes.size(); ++i)
+        checked.push_back(check_mesh(scope, meshes[i], pitch, plan.meshes[i]));
 
-    const auto placement_of = [&](std::size_t roof) {
-        return placement(interiors.roofs[roof].local_to_world, fused_transforms);
-    };
     std::vector<std::uint32_t> faults(interiors.roofs.size());
+    plan.roofs.resize(faults.size());
     for (std::size_t i = 0; i < faults.size(); ++i) {
-        const auto& mesh = checked[names.of_roof[i]];
-        faults[i] = mesh.fault;
-        if (mesh.fault == 0 && mesh.mesh && !places_finitely(*mesh.mesh, placement_of(i)))
+        const auto name = names.of_roof[i];
+        faults[i] = checked[name].fault;
+        const auto& mesh = plan.meshes[name];
+        if (faults[i] != 0 || !mesh)
+            continue;
+        const auto roof = place_roof(*mesh, interiors.roofs[i].local_to_world, fused_transforms);
+        if (is_finite(roof))
+            plan.roofs[i] = roof;
+        else
             faults[i] = KHAOZ_PRODUCERS_ROOF_NOT_FINITE;
     }
 
@@ -170,11 +163,10 @@ bool plan_interiors(const fp::FpScope& scope, const tiles::world_interiors& inte
     const auto highest_of = [&](std::size_t roof) {
         auto& known = highest[roof];
         if (!known) {
-            const auto to_world = placement_of(roof);
             float top = -std::numeric_limits<float>::infinity();
             if (const auto& samples = checked[names.of_roof[roof]].samples)
                 for (const auto& sample : samples->points)
-                    top = std::max(top, to_world(sample)[1]);
+                    top = std::max(top, plan.roofs[roof].place(sample)[1]);
             known = top;
         }
         return *known;
@@ -182,7 +174,6 @@ bool plan_interiors(const fp::FpScope& scope, const tiles::world_interiors& inte
     float lowest_floor = std::numeric_limits<float>::infinity();
     float highest_top = -std::numeric_limits<float>::infinity();
     std::vector<khaoz_producers_interior_issue> left_out;
-    std::vector<char> taken(faults.size());
     for (const auto& volume : interiors.volumes) {
         if (const auto reason = broken_reason(volume); reason != 0) {
             left_out.push_back(room_issue(volume, reason));
@@ -206,7 +197,6 @@ bool plan_interiors(const fp::FpScope& scope, const tiles::world_interiors& inte
             top = std::max(top, highest_of(roof));
             if (touches) {
                 plan.room_roofs.push_back(roof);
-                taken[roof] = 1;
                 ++room.roof_count;
             }
         }
@@ -266,19 +256,6 @@ bool plan_interiors(const fp::FpScope& scope, const tiles::world_interiors& inte
         plan.issues.push_back(issue);
     }
     plan.issues.insert(plan.issues.end(), left_out.begin(), left_out.end());
-
-    plan.roofs.resize(faults.size());
-    for (std::size_t i = 0; i < faults.size(); ++i) {
-        const auto& mesh = checked[names.of_roof[i]].mesh;
-        if (taken[i] == 0 || !mesh)
-            continue;
-        const auto to_world = placement_of(i);
-        plan.roofs[i].reserve(mesh->triangle_count());
-        for (std::size_t triangle = 0; triangle < mesh->triangle_count(); ++triangle) {
-            const auto corners = mesh->triangle(triangle);
-            plan.roofs[i].push_back({to_world(corners[0]), to_world(corners[1]), to_world(corners[2])});
-        }
-    }
     return true;
 }
 

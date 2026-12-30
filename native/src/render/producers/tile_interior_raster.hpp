@@ -1,11 +1,12 @@
 #pragma once
 
 #include "common/fp_scope.hpp"
+#include "khaoz/worlddata/tiles_mesh.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace khaoz::render::producers {
 
@@ -23,6 +24,17 @@ struct interior_encoding {
 /// One roof triangle with its three corners in world metres.
 using roof_triangle = std::array<std::array<float, 3>, 3>;
 
+/// A mesh and its placement, summed as Vector3.Transform of the caller's runtime sums it. No mesh is no roof.
+struct placed_roof {
+    const worlddata::tiles::clearance_mesh* mesh = nullptr;
+    std::array<float, 16> to_world{};
+    bool fused = false;
+
+    [[nodiscard]] std::array<float, 3> place(const worlddata::tiles::vec3& local) const noexcept;
+    [[nodiscard]] std::size_t triangle_count() const noexcept { return mesh ? mesh->triangle_count() : 0; }
+    [[nodiscard]] roof_triangle triangle(std::size_t ordinal) const noexcept;
+};
+
 /// A rectangular room in world metres. Its roofs are elements of a shared list of roof numbers.
 struct interior_room {
     float west_x, east_x, north_z, south_z, floor_y, ceiling_y;
@@ -37,11 +49,10 @@ struct interior_raster_counts {
 [[nodiscard]] float window_edge(const fp::FpScope& scope, float minimum, float cell_metres,
                                 std::int32_t offset) noexcept;
 
-/// Writes the texels of InteriorHeightFieldBuilder.Build for rectangular rooms. The texels take cells squared times
-/// four bytes, and nothing is written before every buffer of the call is allocated.
+/// Writes cells squared times four bytes, as InteriorHeightFieldBuilder.Build, once every buffer is allocated.
 [[nodiscard]] interior_raster_counts
 raster_interiors(const fp::FpScope& scope, const interior_window& window, const interior_encoding& encoding,
                  std::span<const interior_room> rooms, std::span<const std::uint32_t> room_roofs,
-                 std::span<const std::vector<roof_triangle>> roofs, std::span<std::uint8_t> texels);
+                 std::span<const placed_roof> roofs, std::span<std::uint8_t> texels);
 
 } // namespace khaoz::render::producers

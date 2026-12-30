@@ -232,12 +232,36 @@ public sealed class TileWorldInteriorCutTests
         Assert.False(rig.View.AppliedInteriorCut!.Contains(new Vector3(10.5f, 1f, -10.5f)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFailedBuildIsTriedAgain(bool capture)
+    {
+        using var rig = new Rig();
+        rig.Meshes.Failure = new InvalidOperationException("source failed");
+        Assert.Throws<InvalidOperationException>(() => rig.Complete());
+        rig.Meshes.Failure = null;
+        // The world has not changed since, so only the failure asks for another build.
+        if (capture) rig.View.SettleInteriorCutForCapture(Vector3.Zero);
+        else
+        {
+            rig.Dirty();
+            rig.Complete();
+        }
+        Assert.True(rig.View.AppliedInteriorCut!.Contains(new Vector3(10.5f, 1f, -10.5f)));
+    }
+
     [Fact]
     public void ABuildReadsTheWorldOfItsRequest()
     {
         using var rig = new Rig();
+        rig.Doc.AddObject("wall", 10, 10, 0, 0);
+        rig.Doc.AddObject("wall", 11, 10, 0, 0);
+        rig.Dirty();
         rig.View.Draw(Vector3.Zero);
         rig.Doc.SetSettings(10, 10, 0, TileSettings.None);
+        // Read live, a diagonal wall would take the tile out of the room.
+        rig.Catalogs.Archetype("wall")!.CollisionKind = TileCollisionKind.Diagonal;
         InteriorTestWorker.Run(rig.Dispatcher);
         rig.View.Draw(Vector3.Zero);
         Assert.True(rig.View.AppliedInteriorCut!.Contains(new Vector3(10.5f, 1f, -10.5f)));

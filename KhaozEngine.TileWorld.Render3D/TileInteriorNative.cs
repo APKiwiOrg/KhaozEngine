@@ -70,8 +70,7 @@ internal static unsafe class TileInteriorNative
         }
     }
 
-    /// <summary>Fills <paramref name="texels"/> with the field of the window. Meshes are the ones of
-    /// <see cref="MeshNames"/> on the same lease, in its order, with null for one that could not be read.</summary>
+    /// <summary>Writes the field from the meshes of <see cref="MeshNames"/>, null for an unreadable one.</summary>
     internal static TileInteriorNativeField Build(TileRendererLease lease, InteriorWindow window,
         IReadOnlyList<ClearanceMesh?> meshes, byte[] texels)
     {

@@ -21,7 +21,8 @@ through the [`producers`](../native/README.md#producers-area) doors, and asks `I
 roof mesh. The number moves with every edit and every loaded region, also when no room changed, so the worker
 compares its field with the applied one and only a different one is published. A moved window
 supersedes a build under way. An edit waits until that build has landed, so a world that is edited in every frame
-shows its cut in steps. `SettleForCapture` does not wait and shows the newest world. Publication sets the scene's
+shows its cut in steps. `SettleForCapture` does not wait and shows the newest world. A build that failed throws from
+`Draw` once and is tried again after the next edit, load or capture. Publication sets the scene's
 field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are
 uncut.
 Replacing `InteriorMeshes` or changing layers clears stale fields. Re-centres retain the previous field
@@ -43,9 +44,9 @@ The field has the texels of `InteriorHeightFieldBuilder.Build` over `TileWorldIn
 
 - Roofs and walls follow the live catalog, as ground does.
 - A room whose ceiling is below its floor, or whose two sides round to one value far from zero, is left out and logs
-  `interior.room`. The managed builder throws.
+  `interior.room`. The managed builder throws when such a room touches the window, and otherwise counts its heights.
 - A roof with a placed triangle that is not finite is unreadable. Its room keeps the ceiling and it logs
-  `interior.roof-mesh`. The managed builder throws.
+  `interior.roof-mesh`. The managed builder throws when a room in the window takes that roof.
 - A world that only the managed collector can read has no cut and logs `interior.managed-only` once. That is a tile
   size outside 0.001 to 1,000 m, a region that lacks a plane or has a short layer, or a roof on a plane that the
   world lacks. A field from before the change is dropped.

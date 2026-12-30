@@ -24,6 +24,7 @@ public sealed partial class TileWorldView
     InteriorWindow? _requestedInteriorWindow;
     TileInteriorState? _requestedInteriorState;
     long _interiorGeneration;
+    long _settledInteriorGeneration;
     bool _interiorInputsDirty = true;
     bool _interiorWindowLogged;
 
@@ -114,8 +115,8 @@ public sealed partial class TileWorldView
         var horizontalFocus = new Vector2(focus.X, focus.Z);
         bool recentre = _requestedInteriorWindow is not { } window || window.CellSize != cellSize ||
             window.Cells != cells || window.NeedsRecentre(horizontalFocus, 64f);
-        bool changed = _interiorInputsDirty &&
-            (newest || !_interiorBuilds.IsTracked(InteriorFieldKey, _interiorGeneration));
+        bool changed = newest ? _interiorInputsDirty || InteriorBuildFailed
+            : _interiorInputsDirty && !_interiorBuilds.IsTracked(InteriorFieldKey, _interiorGeneration);
         if (recentre || changed)
         {
             RequestInteriorBuild(recentre
@@ -126,6 +127,10 @@ public sealed partial class TileWorldView
         _interiorBuilds.Pump(default);
     }
 
+    // The queue forgets a build that failed, so the next mark or capture asks for the same world again.
+    bool InteriorBuildFailed => _settledInteriorGeneration != _interiorGeneration &&
+        !_interiorBuilds.IsTracked(InteriorFieldKey, _interiorGeneration);
+
     // Takes one lease and hands it to a build. It ends here when the world and the window are the ones asked for.
     void RequestInteriorBuild(InteriorWindow window, bool recentre)
     {
@@ -135,7 +140,7 @@ public sealed partial class TileWorldView
         {
             InteriorLeaseTaken?.Invoke(lease);
             TileInteriorState state = TileInteriorNative.State(lease);
-            if (!recentre && state == _requestedInteriorState) return;
+            if (!recentre && state == _requestedInteriorState && !InteriorBuildFailed) return;
             _requestedInteriorWindow = window;
             _requestedInteriorState = state;
             _interiorGeneration++;
@@ -160,6 +165,7 @@ public sealed partial class TileWorldView
     {
         _interiorBuilds.Cancel(InteriorFieldKey);
         if (AppliedInteriorCut is not null) PublishInteriorCut(null);
+        _settledInteriorGeneration = _interiorGeneration;
         ReportInterior("interior.managed-only: the world needs the managed interior collector, so nothing is cut");
     }
 
@@ -174,6 +180,7 @@ public sealed partial class TileWorldView
         if (_disposed || _interiorMeshes is null || _cutArchetypeIds.Count == 0 ||
             result.Generation != _interiorGeneration) return;
         if (result.Payload.Field is { } field) PublishInteriorCut(field);
+        _settledInteriorGeneration = result.Generation;
         foreach (string issue in result.Payload.Issues) ReportInterior(issue);
     }
 

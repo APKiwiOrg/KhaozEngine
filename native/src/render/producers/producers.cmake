@@ -20,7 +20,7 @@ if(BUILD_TESTING)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp")
         set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp"
             TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
-        khaoz_add_doctest(render.Cpu.ProducersInteriors 3 --test-suite=RenderProducersInteriors)
+        khaoz_add_doctest(render.Cpu.ProducersInteriors 4 --test-suite=RenderProducersInteriors)
     endif()
 
     # The stub has its own executable, so every build proves it, with or without the world data.

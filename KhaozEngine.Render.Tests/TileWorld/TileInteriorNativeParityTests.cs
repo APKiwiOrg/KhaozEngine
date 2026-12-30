@@ -18,6 +18,7 @@ public sealed class TileInteriorNativeParityTests
     [InlineData("large-tiles", 1)]
     [InlineData("no-rooms", 0)]
     [InlineData("unreadable", 3)]
+    [InlineData("small-tiles", 1)]
     public void The_native_field_and_its_log_lines_are_the_managed_ones(string name, int lines)
     {
         Scene scene = Build(name);
@@ -158,6 +159,13 @@ public sealed class TileInteriorNativeParityTests
                 meshes.Add(roof.MeshRef!, Pitched(20f, 3f, 0.051f));
                 doc.AddObject("roof_flat", 0, 0, 1, 0);
                 focus = new Vector2(500f, -500f);
+                break;
+            case "small-tiles":
+                // Half a cell is below the finest pitch that a mesh is sampled at, so its roof is unreadable.
+                doc.TileSize = 0.015f;
+                Indoors(doc, 4, 4, 4, 4, 0);
+                doc.AddObject("roof_flat", 4, 4, 1, 0);
+                focus = new Vector2(0.12f, -0.12f);
                 break;
             case "no-rooms":
                 doc.GetOrCreateRegion(default);

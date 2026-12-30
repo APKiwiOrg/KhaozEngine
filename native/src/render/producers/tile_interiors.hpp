@@ -5,8 +5,8 @@
 #include "khaoz/worlddata/tiles_mesh.hpp"
 #include "tile_interior_raster.hpp"
 
-#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -33,14 +33,15 @@ struct interior_plan {
     /// The rooms that touch the window.
     std::vector<interior_room> rooms;
     std::vector<std::uint32_t> room_roofs;
-    /// The triangles of each roof that one of those rooms takes, by roof number.
-    std::vector<std::vector<roof_triangle>> roofs;
+    /// The checked meshes, which the roofs point at.
+    std::vector<std::optional<worlddata::tiles::clearance_mesh>> meshes;
+    /// Every roof of the world by its number, without a mesh when it could not be read.
+    std::vector<placed_roof> roofs;
     std::vector<khaoz_producers_interior_issue> issues;
     std::u16string text;
 };
 
-/// Follows TileWorldInteriors.Collect over the rows of the whole world. False when the heights have no encoding.
-/// Meshes are the ones of name_roof_meshes, in its order.
+/// TileWorldInteriors.Collect over the whole world and the meshes of names. False when the heights have no encoding.
 [[nodiscard]] bool plan_interiors(const fp::FpScope& scope, const worlddata::tiles::world_interiors& interiors,
                                   const roof_mesh_names& names, std::span<const host_mesh> meshes,
                                   const interior_window& window, bool fused_transforms, interior_plan& plan);

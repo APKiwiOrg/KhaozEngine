@@ -1,11 +1,13 @@
 #include "tile_interior_raster.hpp"
 
+#include "../frame_math.hpp"
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <vector>
 
 namespace khaoz::render::producers {
 namespace {
@@ -25,7 +27,7 @@ struct cell_range {
 
 struct ranged_triangle {
     cell_range cells;
-    const roof_triangle* corners;
+    roof_triangle corners;
 };
 
 struct point {
@@ -210,6 +212,16 @@ class composer {
 
 } // namespace
 
+std::array<float, 3> placed_roof::place(const worlddata::tiles::vec3& local) const noexcept {
+    const auto world = render::transform({local.x, local.y, local.z, 1.0F}, to_world, fused);
+    return {world[0], world[1], world[2]};
+}
+
+roof_triangle placed_roof::triangle(std::size_t ordinal) const noexcept {
+    const auto corners = mesh->triangle(ordinal);
+    return {place(corners[0]), place(corners[1]), place(corners[2])};
+}
+
 float window_edge(const fp::FpScope&, float minimum, float cell_metres, std::int32_t offset) noexcept {
     const auto on_lattice = [&](double index) { return static_cast<float>(index * static_cast<double>(cell_metres)); };
     const double index = std::nearbyint(static_cast<double>(minimum) / static_cast<double>(cell_metres));
@@ -221,8 +233,7 @@ float window_edge(const fp::FpScope&, float minimum, float cell_metres, std::int
 
 interior_raster_counts raster_interiors(const fp::FpScope& scope, const interior_window& window,
                                         const interior_encoding& encoding, std::span<const interior_room> rooms,
-                                        std::span<const std::uint32_t> room_roofs,
-                                        std::span<const std::vector<roof_triangle>> roofs,
+                                        std::span<const std::uint32_t> room_roofs, std::span<const placed_roof> roofs,
                                         std::span<std::uint8_t> texels) {
     const axis across(scope, window.min_x, window);
     const axis along(scope, window.min_z, window);
@@ -230,7 +241,7 @@ interior_raster_counts raster_interiors(const fp::FpScope& scope, const interior
     for (const auto& room : rooms) {
         std::size_t triangles = 0;
         for (const auto roof : room_roofs.subspan(room.first_roof, room.roof_count))
-            triangles += roofs[roof].size();
+            triangles += roofs[roof].triangle_count();
         widest = std::max(widest, triangles);
     }
     std::vector<ranged_triangle> reaching;
@@ -251,13 +262,14 @@ interior_raster_counts raster_interiors(const fp::FpScope& scope, const interior
         // Each triangle visits only the cells that its own bounds reach.
         reaching.clear();
         for (const auto roof : room_roofs.subspan(room.first_roof, room.roof_count))
-            for (const auto& corners : roofs[roof]) {
+            for (std::size_t i = 0; i < roofs[roof].triangle_count(); ++i) {
+                const auto corners = roofs[roof].triangle(i);
                 const auto [left, right] = std::minmax({corners[0][0], corners[1][0], corners[2][0]});
                 const auto [near, far] = std::minmax({corners[0][2], corners[1][2], corners[2][2]});
                 const auto xs = across.reached({left, right});
                 const auto zs = along.reached({near, far});
                 if (const auto cells = cell_range{xs.first, xs.end, zs.first, zs.end}.within(covered); !cells.empty())
-                    reaching.push_back({cells, &corners});
+                    reaching.push_back({cells, corners});
             }
         for (std::int32_t first_z = covered.z0; first_z < covered.z1; first_z += slice_cells)
             for (std::int32_t first_x = covered.x0; first_x < covered.x1; first_x += slice_cells) {
@@ -272,7 +284,7 @@ interior_raster_counts raster_interiors(const fp::FpScope& scope, const interior
                     const auto cells = triangle.cells.within(slice);
                     for (std::int32_t z = cells.z0; z < cells.z1; ++z)
                         for (std::int32_t x = cells.x0; x < cells.x1; ++x)
-                            at(x, z) = std::min(at(x, z), lowest_over(*triangle.corners, across.edge(x), along.edge(z),
+                            at(x, z) = std::min(at(x, z), lowest_over(triangle.corners, across.edge(x), along.edge(z),
                                                                       across.edge(x + 1), along.edge(z + 1)));
                 }
                 for (std::int32_t z = slice.z0; z < slice.z1; ++z)

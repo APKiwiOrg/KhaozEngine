@@ -1,0 +1,51 @@
+#include "folder_answers.hpp"
+
+#include "root_surfaces.hpp"
+
+#include <array>
+#include <cstddef>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+constexpr std::array<std::string_view, 18> fault_names{
+    "missing",        "over_limit",   "wrong_length",   "wrong_hash",     "not_a_plain_file",
+    "unreadable",     "cut",          "malformed",      "other_version",  "other_map",
+    "other_owner",    "out_of_range", "number_refused", "newer_revision", "rebuild_needed",
+    "models_changed", "over_budget",  "out_of_memory"};
+static_assert(fault_names.size() == static_cast<std::size_t>(folder_fault::out_of_memory) + 1);
+
+/// Whether another file stands there than the one that the page names, which a merge explains as well as damage.
+bool other_content(folder_fault fault) noexcept {
+    return fault == folder_fault::missing || fault == folder_fault::wrong_length || fault == folder_fault::wrong_hash;
+}
+
+} // namespace
+
+std::string_view fault_name(folder_fault fault) noexcept { return fault_names[static_cast<std::size_t>(fault)]; }
+
+std::string describe(const folder_failure& failure) {
+    auto text = folder_path(failure.file).value_or("a file outside the range of the format");
+    if (failure.line)
+        text.append(":").append(std::to_string(*failure.line));
+    text.append(": ").append(fault_name(failure.fault));
+    if (failure.number)
+        text.append(", number ").append(std::to_string(*failure.number));
+    if (failure.expected)
+        text.append(", expected ")
+            .append(std::to_string(failure.expected->bytes))
+            .append(" bytes with SHA-256 ")
+            .append(hex_text(failure.expected->sha256));
+    if (failure.found_bytes)
+        text.append(", found ").append(std::to_string(*failure.found_bytes)).append(" bytes");
+    if (failure.found_sha256)
+        text.append(" with SHA-256 ").append(hex_text(*failure.found_sha256));
+    text.append(".");
+    if (failure.fault == folder_fault::rebuild_needed)
+        text.append(" Run `rebuild`.");
+    else if (other_content(failure.fault))
+        text.append(" Run `rebuild` if you merged or edited. Otherwise take the file from Git.");
+    return text;
+}
+
+} // namespace khaoz::worlddata::map

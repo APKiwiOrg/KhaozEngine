@@ -242,3 +242,6 @@ worlddata.MapTerrainWindowAllocations
 worlddata.MapRoomDoors
 worlddata.TilesTextHash
 worlddata.MapFolderDigests
+worlddata.MapFolderRead
+worlddata.MapFolderDamage
+worlddata.MapFolderMemory

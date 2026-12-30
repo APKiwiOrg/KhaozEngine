@@ -133,7 +133,8 @@ TEST_CASE("every digest of a map folder gives its written answer" * doctest::tes
     made["kemap/settings/1"] = of_settings;
     made["kemap/world/1"] = of_world;
     made["kemap/walk-settings/1"] = walk_settings_digest(scope, settings);
-    made["kemap/surface-settings/1"] = surface_settings_digest(scope, canonical_items(settings.at("surfaces")).front());
+    made["kemap/surface-settings/1"] =
+        hex_text(surface_settings_digest(scope, canonical_items(settings.at("surfaces")).front()));
     made["kemap/foliage-authored/2"] =
         foliage_authored_digest(scope, of_settings, std::array{placed_digest{{0, 0}, made["kemap/plants/1"]}});
 

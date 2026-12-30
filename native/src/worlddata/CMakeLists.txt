@@ -1862,14 +1862,25 @@ if(BUILD_TESTING)
     endforeach()
 endif()
 
-target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_digests.cpp
-    map/folder_shapes.cpp map/model_digests.cpp map/thing_digests.cpp)
+target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_answers.cpp
+    map/folder_digests.cpp map/folder_lines.cpp map/folder_name_pages.cpp map/folder_names.cpp map/folder_pages.cpp map/folder_settings.cpp
+    map/folder_shapes.cpp map/folder_source.cpp map/map_folder.cpp map/model_digests.cpp map/thing_digests.cpp)
+set_property(SOURCE map/folder_lines.cpp map/folder_name_pages.cpp map/folder_settings.cpp map/map_folder.cpp
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp")
-    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" APPEND PROPERTY COMPILE_OPTIONS
-        ${worlddata_fp_environment_options})
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapFolderDigests 6 --test-suite=map_folder_digests)
-    set_tests_properties(worlddata.MapFolderDigests PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapFolderRead 11 --test-suite=map_folder_read)
+    khaoz_add_doctest(worlddata.MapFolderDamage 8 --test-suite=map_folder_damage)
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp")
+    khaoz_add_doctest(worlddata.MapFolderMemory 6 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_folder_memory)
+    set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderDamage
+        worlddata.MapFolderMemory PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     file(GLOB_RECURSE folder_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10"
         "${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10/*")
     foreach(file IN LISTS folder_files)

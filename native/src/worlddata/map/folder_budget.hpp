@@ -1,0 +1,50 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+
+namespace khaoz::worlddata::map {
+
+/// The bytes that a caller lets a map take. They are charged before the memory is taken.
+class folder_budget {
+  public:
+    explicit folder_budget(std::uint64_t limit = std::numeric_limits<std::uint64_t>::max()) noexcept : limit_(limit) {}
+
+    [[nodiscard]] bool charge(std::uint64_t bytes) noexcept {
+        if (bytes > left())
+            return false;
+        used_ += bytes;
+        peak_ = std::max(peak_, used_);
+        return true;
+    }
+    void release(std::uint64_t bytes) noexcept { used_ -= std::min(bytes, used_); }
+    [[nodiscard]] std::uint64_t used() const noexcept { return used_; }
+    [[nodiscard]] std::uint64_t left() const noexcept { return limit_ - used_; }
+    /// The most that was charged at one time.
+    [[nodiscard]] std::uint64_t peak() const noexcept { return peak_; }
+
+  private:
+    std::uint64_t limit_;
+    std::uint64_t used_ = 0;
+    std::uint64_t peak_ = 0;
+};
+
+/// Gives back what a piece of work has charged, apart from the bytes that it says stay.
+class budget_scope {
+  public:
+    explicit budget_scope(folder_budget& budget) noexcept : budget_(budget), before_(budget.used()) {}
+    budget_scope(const budget_scope&) = delete;
+    budget_scope& operator=(const budget_scope&) = delete;
+    ~budget_scope() { budget_.release(budget_.used() - std::min(budget_.used(), before_ + kept_)); }
+
+    /// The work has charged at least this much.
+    void keep(std::uint64_t bytes) noexcept { kept_ = bytes; }
+
+  private:
+    folder_budget& budget_;
+    std::uint64_t before_;
+    std::uint64_t kept_ = 0;
+};
+
+} // namespace khaoz::worlddata::map

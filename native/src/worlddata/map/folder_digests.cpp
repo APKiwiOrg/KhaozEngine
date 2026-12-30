@@ -350,8 +350,8 @@ std::string walk_settings_digest(const fp::FpScope& scope, const canonical_objec
     });
 }
 
-std::string surface_settings_digest(const fp::FpScope& scope, std::string_view surface) {
-    return full_digest(scope, "kemap/surface-settings/1", [&](form_writer& out) { out.encoded(surface); });
+digest256 surface_settings_digest(const fp::FpScope& scope, std::string_view surface) {
+    return hash_named_list(scope, "kemap/surface-settings/1", [&](form_writer& out) { out.encoded(surface); });
 }
 
 } // namespace khaoz::worlddata::map

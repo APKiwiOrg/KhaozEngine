@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canonical_text.hpp"
+#include "folder_names.hpp"
 #include "folder_rows.hpp"
 
 #include <array>
@@ -25,11 +26,6 @@ inline constexpr std::array<std::string_view, 9> square_kind_names{"ground", "so
 
 /// The digest of each kind as 32 hex digits, or nothing for a kind that the square has no row of.
 using square_digests = std::array<std::optional<std::string>, square_kind_names.size()>;
-
-struct square_place {
-    std::int32_t x;
-    std::int32_t z;
-};
 
 /// A digest that stands at a square or at a region.
 struct placed_digest {
@@ -58,6 +54,6 @@ using paint_floors = std::set<std::string_view>;
 /// The settings of a map without what a new object or another file form changes.
 [[nodiscard]] std::string settings_digest(const fp::FpScope& scope, const canonical_object& settings);
 [[nodiscard]] std::string walk_settings_digest(const fp::FpScope& scope, const canonical_object& settings);
-[[nodiscard]] std::string surface_settings_digest(const fp::FpScope& scope, std::string_view surface);
+[[nodiscard]] digest256 surface_settings_digest(const fp::FpScope& scope, std::string_view surface);
 
 } // namespace khaoz::worlddata::map

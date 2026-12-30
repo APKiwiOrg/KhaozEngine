@@ -156,15 +156,16 @@ sys.exit(int(sys.argv[2]))
     def test_an_object_is_older_than_a_change_of_its_compiler_or_of_a_file_that_it_read(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            name, compiler, header, made = (root / name for name in ("c++", "clang", "a.hpp", "a.o"))
+            name, compiler, header, made, link = (root / name for name in ("c++", "clang", "a.hpp", "a.o", "link.hpp"))
             for path in (compiler, header, made):
                 path.touch()
             name.write_text(f'#!/bin/sh\necho "{compiler}"\n')
             name.chmod(0o755)
+            link.symlink_to("a.hpp")
             entry = {"directory": folder, "file": "a.cpp", "output": "a.o", "arguments": [str(name), "-c", "a.cpp"]}
-            build = SimpleNamespace(readers={made: {header}}, entries={made: entry})
-            for path in (name, compiler, header):
-                changed = path.stat().st_ctime_ns
+            build = SimpleNamespace(readers={made: {header, link}}, entries={made: entry})
+            for path in (name, compiler, header, link):
+                changed = path.lstat().st_ctime_ns
                 for time, late in ((changed - 1, True), (changed, False)):
                     with self.subTest(path.name, late=late):
                         os.utime(made, ns=(time, time))
@@ -274,22 +275,34 @@ class CppRuns(CppFixture):
                 self.assertEqual((status, results), (1, {item["name"]: "no result"}), log)
 
     def test_a_file_that_changed_behind_its_time_cannot_catch_a_fault(self):
-        path = self.tree.root / "native/src/side.hpp"
-        before, times = path.read_text(), path.stat()
-
-        def restore():
-            path.write_text(before)
-            self.tree.tool("cmake", "--build", BUILD)
-            type(self).before = self.tree.state()
-
-        self.addCleanup(restore)
+        before, times = self.side.read_text(), self.side.stat()
+        self.addCleanup(self.build_again)
+        self.addCleanup(self.side.write_text, before)
         for text, outcome in (("#define SIDE 5\n", "no result"), (before, "same code")):
             with self.subTest(text):
-                path.write_text(text)
-                os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+                self.side.write_text(text)
+                os.utime(self.side, ns=(times.st_atime_ns, times.st_mtime_ns))
                 status, results, log = self.run_faults([HARMLESS])
                 self.assertEqual((status, results), (1, {HARMLESS["name"]: outcome}), log)
-                self.assertEqual(str(path) in log, outcome == "no result", log)
+                self.assertEqual(str(self.side) in log, outcome == "no result", log)
+
+    def test_a_link_that_leads_elsewhere_since_the_build_cannot_catch_a_fault(self):
+        def point(folder):
+            self.side.parent.unlink()
+            self.side.parent.symlink_to(folder)
+
+        self.addCleanup(self.build_again)
+        self.addCleanup(point, "none")
+        point("five")
+        status, results, log = self.run_faults([HARMLESS])
+        self.assertEqual((status, results), (1, {HARMLESS["name"]: "no result"}), log)
+
+    def test_a_file_moved_in_while_the_faults_compile_cannot_catch_one(self):
+        self.addCleanup(self.build_again)
+        self.addCleanup(self.side.write_text, self.side.read_text())
+        five = self.tree.root / "native/src/five/side.hpp"
+        status, results, log = self.run_faults([HARMLESS], MOVED_IN=f"{five} {self.side}")
+        self.assertEqual((status, results), (2, {HARMLESS["name"]: "no result"}), log)
 
     def test_a_file_that_an_include_finds_since_the_build_cannot_catch_a_fault(self):
         path = self.tree.root / "native/src/extra.hpp"
@@ -303,7 +316,7 @@ class CppRuns(CppFixture):
                 self.assertEqual((status, results), (1, {HARMLESS["name"]: "no result"}), log)
 
     def test_a_fault_may_change_what_an_object_includes(self):
-        item = fault("side-is-gone", "kept.cpp", '#include "side.hpp"', "#include <stddef.h>\n#define SIDE 1",
+        item = fault("side-is-gone", "kept.cpp", '#include "current/side.hpp"', "#include <stddef.h>\n#define SIDE 1",
                      "rows.kept", own_build=True)
         self.assertEqual(self.run_faults([item])[1], {item["name"]: "caught"})
 

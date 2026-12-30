@@ -1,6 +1,7 @@
 """Build the small native project used by the verdict and lifecycle tests."""
 
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -95,11 +96,12 @@ static int start() { return getpid() > 0 ? 5 : 6; }
 static const int at_start = start();
 int started() { return at_start; }
 """,
-    # Three objects of one archive read this header. Only the largest one can see the other two files.
+    # Three objects of one archive read this header. Only the largest one also reads side.hpp, through the link current.
     "native/src/stored.h": "static inline int stored(int value) { return value * 2; }\n",
-    "native/src/side.hpp": "#define SIDE 0\n",
+    "native/src/none/side.hpp": "#define SIDE 0\n",
+    "native/src/five/side.hpp": "#define SIDE 5\n",
     "native/src/kept.cpp": """#include "stored.h"
-#include "side.hpp"
+#include "current/side.hpp"
 #if __has_include("extra.hpp")
 #include "extra.hpp"
 #endif
@@ -287,10 +289,13 @@ class CppFixture(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="ke-break-cpp-")
         cls.addClassCleanup(scratch.cleanup)
         cls.tree = Tree(scratch.name, SOURCES)
+        cls.side = cls.tree.root / "native/src/current/side.hpp"
+        cls.side.parent.symlink_to("none")
         compiler = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("clang++-18")
         wrapper = cls.tree.scratch / "compiler"
         wrapper.write_text(f"""#!/bin/sh
 if test -n "$CHANGE_SOURCE"; then touch "$CHANGE_SOURCE"; fi
+case "$*" in */own/*kept.cpp*) test -z "$MOVED_IN" || cp -p $MOVED_IN;; esac
 case "$*" in $REFUSED) echo "error: refused" >&2; exit 1;; esac
 exec "{compiler}" "$@" $EXTRA_OPTION
 """)
@@ -307,6 +312,26 @@ exec "{compiler}" "$@" $EXTRA_OPTION
         self.enterContext(patch.object(native_break_cpp, "ROOT", self.tree.root))
         self.enterContext(patch.object(native_break_faults, "ROOT", self.tree.root))
 
+    def build_again(self):
+        """Leave no object that is older than the last change of its files."""
+        self.side.touch()
+        self.tree.tool("cmake", "--build", BUILD)
+        type(self).before = self.tree.state()
+
     def run_faults(self, faults, *arguments, **environment):
         path = self.tree.write_list("list", faults)
         return self.tree.run(path, "--build", self.tree.root / BUILD, *arguments, **environment)
+
+    def check_outcomes(self, cases, **environment):
+        """Run one list with all these faults, compare each outcome and the tree, and return the log."""
+        items = [item for item, _ in cases]
+        names = sorted(item["name"] for item in items)
+        listing = self.run_faults(items, "--list")[2]
+        self.assertEqual(sorted(re.findall(r"([\w-]+) \(", listing)), names)
+        status, results, log = self.run_faults(items, **environment)
+        self.assertEqual((status, sorted(results)), (1, names), log)
+        for item, verdict in cases:
+            with self.subTest(name=item["name"]):
+                self.assertEqual(results.get(item["name"]), verdict, log)
+        self.assertEqual(self.tree.state(), self.before)
+        return log

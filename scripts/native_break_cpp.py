@@ -279,6 +279,7 @@ def build_faults(build, run, faults, jobs, record):
     build.require_readers(changed)
     readers = build.objects_with(changed, build.programs(names))
     clean_side.require_environment([build.entries[path] for path in readers], os.environ)
+    changes = clean_side.last_changes(build, readers)
     original = run / "native"
     original.mkdir()
     copy_outputs(build.folder, original / "build")
@@ -346,6 +347,7 @@ def build_faults(build, run, faults, jobs, record):
                 except subprocess.CalledProcessError as error:
                     record.add(fault.name, "not built", first_error(error.stderr or error.stdout))
     build.require_current()
+    clean_side.require_unchanged(build, readers, changes)
     cases = {name: invocation(build, work, sorted(outside), name) for name in names}
     return {"files": built, "tests": cases}
 

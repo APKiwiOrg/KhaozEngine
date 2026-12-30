@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Check the native fault verdicts and the restored workspace across one list."""
+"""Check the native fault verdicts across one list."""
 
-import re
 import unittest
 
 from native_break_cpp_fixture import FIRST, LAST, SURVIVOR, CppFixture, fault, first_fault
@@ -68,51 +67,11 @@ HARMLESS = [
 
 class CppVerdicts(CppFixture):
     def test_the_whole_list_gets_its_outcomes_and_leaves_the_tree_alone(self):
-        harmless = "return rows[0] == 0 ? 3 : rows[0];"
-        cases = [
-            (first_fault("history", "return rows[1];", "rows.history"), "caught"),
-            (fault("boot", "boot.cpp", "return 7;", "return 8;", "rows.boot"), "caught"),
-            (first_fault("library", harmless, "rows.library", own_build=True), "survived"),
-            (first_fault("private", harmless, "rows.private"), "survived"),
-            (first_fault("outside", harmless, "rows.outside"), "survived"),
-            (first_fault("margin", "for (;;) pause();", "rows.margin", expect="hang"), "unclear"),
-            (first_fault("once", 'if (fopen(getenv("FIRST_TRY"), "wx")) for (;;) pause(); return rows[0];',
-                         "rows.once", expect="hang"), "unclear"),
-            (first_fault("files", harmless, "rows.files"), "survived"),
-            (first_fault("lost", "_exit(3);", "rows.twice"), "unclear"),
-            ({**LAST, "name": "failed-clean", "tests": ["rows.failing"]}, "unclear"),
-            (first_fault("marker", harmless, "rows.marker"), "unclear"),
-            (first_fault("slow", harmless, "rows.slow", expect="hang"), "unclear"),
-            *((first_fault(name, harmless, "rows." + name), "survived")
-              for name in ("switch", "selector", "temporary")),
-            *((first_fault(name, harmless, "rows.exclusive"), "survived") for name in ("exclusive", "busy", "occupied")),
-            *(({**FIRST, "name": name, "own-build": True}, "caught") for name in ("Left", "left")),
-            *((item, "caught") for item in CAUGHT),
-            *HARMLESS,
-        ]
-        events = self.tree.scratch / "history"
-        home = str(self.tree.scratch)
-        items = [item for item, _ in cases]
-        names = sorted(item["name"] for item in items)
-        listing = self.run_faults(items, "--list")[2]
-        self.assertEqual(sorted(re.findall(r"([\w-]+) \(", listing)), names)
-        status, results, log = self.run_faults(items, EVENTS=str(events), HOME=home, ORIGINAL_HOME=home,
-            FIRST_TRY=str(self.tree.scratch / "first"), TMP=home, EXCLUSIVE=str(self.tree.scratch / "resource"))
-        self.assertEqual((status, sorted(results)), (1, names), log)
-        for item, verdict in cases:
-            with self.subTest(name=item["name"]):
-                self.assertEqual(results.get(item["name"]), verdict, log)
-        with self.subTest(folder="outside"):
-            self.assertFalse((self.tree.root / "native/src/rows.log").exists())
-        events = events.read_text().splitlines()
-        self.assertEqual([event[0] for event in events], list("CFCF"))
-        self.assertEqual(len({event[1:] for event in events}), 1)
-        self.assertIn("pass, hang, pass, pass", log)
+        log = self.check_outcomes([*((item, "caught") for item in CAUGHT), *HARMLESS])
         first = next(line for line in log.splitlines() if " first-is-second: " in line)
         last = next(line for line in log.splitlines() if " last-is-before: " in line)
         self.assertIn("rows.last [not run]", first)
         self.assertIn("rows.first [pass, pass, pass, pass] did not fail", last)
-        self.assertEqual(self.tree.state(), self.before)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 
 from native_break_faults import ROOT
@@ -42,20 +43,52 @@ def samples(entries, paths):
 def compiler_files(name):
     """Return the file that a command starts and the compiler behind it, which is another one for Apple's c++."""
     behind = subprocess.run([name, "-print-prog-name=clang"], capture_output=True, text=True).stdout.strip()
-    return {Path(path).resolve() for path in (shutil.which(name), behind) if path and os.path.isabs(path)}
+    return {Path(path) for path in (shutil.which(name), behind) if path and os.path.isabs(path)}
+
+
+def files_behind(build, path):
+    return build.readers.get(path, set()) | compiler_files(own_command(build.entries[path])[0])
+
+
+def last_change(path, known):
+    """Return when the path began to lead to its present text: the last change of the file or of a link on the way.
+
+    A file that is moved in or copied keeps the time that Ninja goes by, but not this one.
+    """
+    if path not in known:
+        status = path.lstat()
+        # A folder changes with every file that is added to it.
+        times = [0 if stat.S_ISDIR(status.st_mode) else status.st_ctime_ns]
+        if path != path.parent:
+            times.append(last_change(path.parent, known))
+        if stat.S_ISLNK(status.st_mode):
+            times.append(last_change(path.parent / path.readlink(), known))
+        known[path] = max(times)
+    return known[path]
+
+
+def last_changes(build, paths):
+    """Map the files behind these objects to their last changes."""
+    known = {}
+    return {file: last_change(file, known) for file in set().union(*(files_behind(build, path) for path in paths))}
 
 
 def later_files(build, paths):
-    """Map each object to the files behind it that changed after it was made.
+    """Map each object to the files behind it that changed after it was made."""
+    changes = last_changes(build, paths)
+    late = {}
+    for path in paths:
+        made = path.stat().st_mtime_ns
+        if files := sorted(file for file in files_behind(build, path) if changes[file] > made):
+            late[path] = files
+    return late
 
-    A file that is moved in or copied keeps the time that Ninja goes by, but not the time of its last change.
-    """
-    behind = {path: build.readers.get(path, set()) | compiler_files(own_command(build.entries[path])[0])
-              for path in paths}
-    changed = {file: file.stat().st_ctime_ns for file in set().union(*behind.values())}
-    made = {path: path.stat().st_mtime_ns for path in paths}
-    return {path: late for path, files in behind.items()
-            if (late := sorted(file for file in files if changed[file] > made[path]))}
+
+def require_unchanged(build, paths, before):
+    """Refuse a change since then, which would be in one side of a fault and not in the other."""
+    now = last_changes(build, paths)
+    if changed := sorted(file for file in now if now[file] != before[file]):
+        raise ValueError(f"{changed[0]} changed while the faults compiled")
 
 
 def advice(build, path):

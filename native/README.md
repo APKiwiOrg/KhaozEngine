@@ -175,9 +175,11 @@ of its files, which leaves cases where the command would give something else now
 objects again without the fault, and ends the run when the bytes differ:
 
 - The smallest object of each kind of command, which is one language, compiler, set of options and precompiled header.
-- Each object that is older than the last change (`ctime`) of a file it read or of its compiler. A file that is moved
-  in or copied with its time looks old to Ninja. The message names the file.
+- Each object that is older than the last change (`ctime`) of a file it read, of its compiler or of a symbolic link on
+  the way to either. A file that is moved in or copied with its time looks old to Ninja. The message names the file.
 - Each object that read other files with the fault than Ninja recorded, as when an include now finds a new file.
+
+A change of one of these files while the faults compile ends the run as well.
 
 It refuses to run while a variable is set that Clang reads for include folders or options and that no command shows,
 such as `CPATH` or `CCC_OVERRIDE_OPTIONS`. `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` count too, unless every command
@@ -199,6 +201,8 @@ Limits on the evidence include the following.
   test cases ran. None of these guarantees that a particular line executed.
 - A library that a program loads at run time by a path in its own code is not linked again. The verdict is `survived`
   although the fault never ran.
+- A folder that was renamed into place after the dev build is not seen when its files are older than the build. Clean
+  the dev build first.
 - A dev build made with a variable that is gone now passes as clean when neither the compiled objects nor the list of
   files that an object read shows it.
 - Fixed ports, external services, absolute paths and processes that escape the test can still share state.

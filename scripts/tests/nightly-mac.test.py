@@ -210,6 +210,11 @@ class ReportTests(unittest.TestCase):
                     self.github.run(51, sha=self.commits[-1], **later)
                     self.report(green=green, GITHUB_RUN_ATTEMPT="2")
                     self.assertEqual(reports, bool(self.github.written))
+        self.github = GitHub()
+        self.tonight(suite="success", rest=None, attempt=2)
+        self.github.run(51, sha=self.commits[-1])
+        self.report(green=True, red_job=True, GITHUB_RUN_ATTEMPT="2")
+        self.assertEqual([], self.github.written)
 
 
 class WorkflowTests(unittest.TestCase):

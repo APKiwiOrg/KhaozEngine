@@ -122,19 +122,21 @@ def report(_args):
     """Returns 1 for a run that is red although each call passed, so that the run itself shows it."""
     run_id, attempt = int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
     head = os.environ["GITHUB_SHA"]
-    if later := later_result(run_id):
-        summarize(f"The later nightly run {url(later['id'])} has a result, so this one changes no issue.")
-        return 0
-    green = os.environ["GREEN"] == "true"
+    calls_passed = os.environ["GREEN"] == "true"
     try:
         listed = suites.jobs(run_id, attempt)
     except UNREADABLE:
-        if green:
+        if calls_passed:
             raise
         listed = None
-    if not green or not suites.passed(suites.complete_suite(NIGHTLY, listed)):
+    green = calls_passed and suites.passed(suites.complete_suite(NIGHTLY, listed))
+    code = int(calls_passed and not green)
+    if later := later_result(run_id):
+        summarize(f"The later nightly run {url(later['id'])} has a result, so this one changes no issue.")
+        return code
+    if not green:
         summarize(report_red(red_body(run_id, attempt, head, listed)))
-        return int(green)
+        return code
     numbers = open_issues()
     for number in numbers:
         suites.gh("issue", "close", str(number), "--repo", suites.repository(), "--reason", "completed", "--comment",

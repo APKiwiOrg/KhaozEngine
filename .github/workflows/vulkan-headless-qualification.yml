@@ -91,7 +91,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           stage=$(python -B scripts/resolve-native-stage.py --hosted-only --single-rid \
-            --gpu-suite-rid win-x64 --gpu-suite-qualification "$RUNNER_TEMP/diagnostic-stage.json")
+            --gpu-suite-rid win-x64 --allow-reused-objects --gpu-suite-qualification "$RUNNER_TEMP/diagnostic-stage.json")
           mkdir -p "$RUNNER_TEMP/qualified" "$RUNNER_TEMP/qualified-symbols"
           cp "$stage/lib/win-x64/"* "$RUNNER_TEMP/qualified/"
           cp "$stage/symbols/win-x64/"* "$RUNNER_TEMP/qualified-symbols/"

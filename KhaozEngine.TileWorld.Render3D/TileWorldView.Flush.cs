@@ -56,6 +56,7 @@ public sealed partial class TileWorldView
             return;
         }
 
+        AskForWorld();
         // A frame of an authored view hands over what needs a proof. What goes to the worker leaves its mark queued while
         // the ground of the last one is still on its way, so a stroke shows in steps instead of starting over each time.
         bool handsOver = GroundSurfaceRequested && _proof is null;
@@ -124,7 +125,8 @@ public sealed partial class TileWorldView
     // its cover once for this drain.
     void SubmitRebuild(RegionCoord region, RegionHandles handles, int plane)
     {
-        if (!_flushSnapshots.TryGetValue(region, out TileWorldDocument? snapshot))
+        TileWorldDocument? snapshot = null;
+        if (GroundSurfaceRequested && !_flushSnapshots.TryGetValue(region, out snapshot))
         {
             snapshot = CaptureGround(region);
             _flushSnapshots.Add(region, snapshot);

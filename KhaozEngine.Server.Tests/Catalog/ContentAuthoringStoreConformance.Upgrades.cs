@@ -231,6 +231,33 @@ public abstract partial class ContentAuthoringStoreConformance
         Assert.Single(await UpgradeAuditAsync(store));
     }
 
+    /// <summary>Two connections that open an upgrade's draft at the same time leave one draft and one refusal, never a deadlock or a mixed draft.</summary>
+    [Fact]
+    public virtual async Task TwoOpenersOfOneUpgradeDraftLeaveOneDraftAndOneRefusal()
+    {
+        IContentAuthoringStore store = await OpenAsync();
+        IContentAuthoringStore other = SecondConnection(store);
+
+        Exception?[] outcomes = await Task.WhenAll(TryOpenAsync(store, "two"), TryOpenAsync(other, "three"));
+
+        ContentAuthoringException refused = Assert.IsType<ContentAuthoringException>(Assert.Single(outcomes, failure => failure is not null));
+        Assert.Equal(ContentAuthoringRefusal.DraftOpen, refused.Refusal);
+        ContentEdit only = Assert.Single((await DraftAsync(store)).Changes.Edits);
+        Assert.Equal(outcomes[0] is null ? "two" : "three", only.Key.ToString());
+
+        static Task<Exception?> TryOpenAsync(IContentAuthoringStore opener, string key)
+            => Task.Run(() => Record.ExceptionAsync(() => Ledger(opener).OpenUpgradeDraftAsync(
+                new ContentUpgradeStamp(key, 1),
+                new ContentAuthoringChanges([ContentEdit.Add(Thing, new ContentKey(key), CatalogFixtures.Fields(1))], []),
+                0,
+                CatalogFixtures.Actor,
+                CatalogFixtures.Operator,
+                key)));
+    }
+
+    /// <summary>The same database through a connection of its own, or the store itself where every call has one.</summary>
+    protected virtual IContentAuthoringStore SecondConnection(IContentAuthoringStore store) => store;
+
     /// <summary>A publish request carrying an upgrade stamp, which is the only way an applied row is written.</summary>
     /// <param name="expectedBaseVersion">The base version the caller believes it is publishing onto.</param>
     /// <param name="upgradeId">The upgrade's stable id.</param>

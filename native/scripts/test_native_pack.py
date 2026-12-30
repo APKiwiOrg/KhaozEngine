@@ -93,6 +93,7 @@ def fixture(stage, repo=ROOT, *, domains=None):
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
             "abi": abi, "domains": domains.copy(), "source": source.copy(), "runtime": facts, "notice_inputs": [],
+            "reused_objects": 0,
             "toolchain": {**toolchain, "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
         }

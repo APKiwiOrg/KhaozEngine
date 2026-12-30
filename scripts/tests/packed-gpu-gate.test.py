@@ -21,15 +21,15 @@ from packed_gpu_gate import collect, required_rows
 from packed_gpu_gate_campaign import Campaign, KIT
 import packed_gpu_gate_samples as samples
 from packed_gpu_refusals import refusal
-from packed_gpu_gate_distribution import cell, showcase, vulkan_pair
+from packed_gpu_gate_distribution import cell, minimum, showcase, stage_proof, vulkan_pair
 from packed_gpu_gate_host import RESOLVER, pages as pages_of_run
 from packed_gpu_gate_cells import cells, opened, player, probes, write
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json, sha256
 from packed_gpu_gate_cocoa import callback, observation
 from packed_gpu_gate_physical import COCOA, Physical, cocoa_captures
-from packed_gpu_gate_suites import portability, vulkan
+from packed_gpu_gate_suites import metal, portability, vulkan
 import packed_gpu_window
-from native_stage import abi_version
+from native_stage import StageRefusal, abi_version
 from test_compare_receipts import on_profile, receipt as vulkan_receipt, run_record
 from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
 
@@ -162,6 +162,84 @@ class ReceiptTests(unittest.TestCase):
             item["digest"] = "sha256:" + sha256(path)
             with patch.multiple(packed_gpu_gate, **self.other_routes):
                 return campaign.finish(self.runs)
+
+    def test_gate_three_requires_fresh_objects_in_each_stage_record(self):
+        campaign = self.campaign
+        identity = dict(campaign.identity, producer=campaign.producer)
+        folder = campaign.root
+        mac_stage = folder / "metal-packed-macos-15" / "metal-packed-macos-15"
+        profile = "linux-arm64-x11"
+        wsi = folder / "vulkan-window-system-probe" / "vulkan-wsi-linux-arm64"
+        row = next(row for row in self.rows if row.route == "vulkan-window-system-probe" and row.name == profile)
+        native_package = next(item for item in read_json(campaign.feed_dir / "manifest.json")["packages"]
+                              if item["id"] == "KhaozEngine.Native")
+        sizes = dict(package=native_package, entries={"THIRD-PARTY-NOTICES.txt": {
+            "sha256": sha256(mac_stage / "THIRD-PARTY-NOTICES.txt")}})
+        cases = [
+            ("osx-arm64", folder / "all" / "metal-suite-native-osx-arm64", "qualification.json",
+             lambda directory: stage_proof(directory, identity, "osx-arm64")),
+            ("linux-arm64", folder / "vulkan-headless-linux-arm64" / "vulkan-headless-native-linux-arm64",
+             "qualification.json", lambda directory: stage_proof(directory, identity, "linux-arm64")),
+            ("win-x64", folder / "vulkan-headless-windows" / "vulkan-headless-native-win-x64",
+             "qualification.json", lambda directory: stage_proof(directory, identity, "win-x64")),
+            ("win-x64", folder / "desktop-packed" / "vulkan-headless-native-win-x64",
+             "qualification.json", lambda directory: stage_proof(directory, identity, "win-x64")),
+            ("osx-arm64", mac_stage, "qualification.json", lambda directory: minimum(
+                SimpleNamespace(get=lambda *_: directory), identity, sizes)),
+            ("linux-arm64", wsi, "profile-stage.json", lambda directory: vulkan_pair(row, directory, identity)),
+        ]
+        for index, (rid, original, name, validate) in enumerate(cases):
+            with self.subTest(archive=original.relative_to(folder)):
+                validate(original)
+                directory = self.root / str(index)
+                shutil.copytree(original, directory)
+                path = directory / name
+                stage = dict(read_json(path), reused_objects=2)
+                for count in (2, None):
+                    with self.subTest(count=count):
+                        if count is None:
+                            stage.pop("reused_objects")
+                        write(path, stage)
+                        if name == "profile-stage.json":
+                            expected = directory / f"profile-{profile}-expected.json"
+                            write(expected, dict(read_json(expected), stage=stage))
+                        with self.assertRaises(StageRefusal) as caught:
+                            validate(directory)
+                        self.assertEqual("KHAOZ_STAGE_REUSED_OBJECTS", caught.exception.reason)
+                        self.assertEqual({"rid": rid, "actual": count}, caught.exception.identifiers)
+
+    def test_gate_three_requires_fresh_objects_in_metal_candidate_receipts(self):
+        row = next(row for row in self.rows if row.key == "all/metal/candidate/rest")
+        stage = self.campaign.stage("osx-arm64")
+        directory = self.root / "metal"
+        shutil.copytree(self.campaign.root / "all" / "metal-suite-candidate-rest", directory)
+        receipt = directory / "metal-suite.json"
+        report = read_json(receipt)
+        metal(directory, row, "rest", stage)
+        for count in (2, None):
+            with self.subTest(count=count):
+                report["native"]["reused_objects"] = count
+                if count is None:
+                    del report["native"]["reused_objects"]
+                write(receipt, report)
+                with self.assertRaises(StageRefusal) as caught:
+                    metal(directory, row, "rest", stage)
+                self.assertEqual("KHAOZ_STAGE_REUSED_OBJECTS", caught.exception.reason)
+                self.assertEqual({"rid": "osx-arm64", "actual": count}, caught.exception.identifiers)
+
+    def test_gate_three_requires_fresh_objects_in_the_packed_golden_stage_copy(self):
+        for count in (2, None):
+            with self.subTest(count=count):
+                def change(directory):
+                    path = directory / "stage.json"
+                    record = dict(read_json(path), reused_objects=count)
+                    if count is None:
+                        del record["reused_objects"]
+                    write(path, record)
+
+                result = self.replay_archive("windows-packed-vulkan-inputs", change)
+                self.assertEqual("refused", result["outcome"])
+                self.assertEqual("KHAOZ_STAGE_REUSED_OBJECTS", result["gaps"]["desktop-packed/goldens"])
 
     def test_an_inventory_with_a_repeated_row_or_a_falling_count_is_refused(self):
         rows = [dict(id=number) for number in range(102)]
@@ -778,6 +856,7 @@ class ReceiptTests(unittest.TestCase):
                 for host, _ in STOCK_AND_OTHER for provider in ("managed", "cpp")}
         expected = run_record(rows["silk", "cpp"])
         stage = expected["stage"]
+        stage["reused_objects"] = 0
         rid = stage["rid"]
         producer = dict(stage["producer"], branch="feature/offline",
                         rid_artifacts={rid: stage["producer"]["rid_artifacts"]["khaoz-native-stage-" + rid]})

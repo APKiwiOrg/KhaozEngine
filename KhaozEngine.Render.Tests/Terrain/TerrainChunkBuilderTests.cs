@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
 using KhaozEngine.Terrain;
 using Xunit;
 
@@ -25,13 +28,18 @@ namespace KhaozEngine.Tests.Terrain
             Assert.True(near.SurfaceVertexCount > far.SurfaceVertexCount);
         }
 
-        [Fact]
-        public void Mesh_vertex_heights_equal_the_field()
+        [Theory]
+        [InlineData(-30f, false)] // no whole number of chunk sizes, so the managed loop
+        [InlineData(0f, false)]
+        [InlineData(0f, true)] // a host's own feature, so the managed loop
+        public void Mesh_vertex_heights_equal_the_field(float origin, bool ownFeature)
         {
             // Vertices are CHUNK-LOCAL in X/Z since the chunk-local bake, so the field is sampled at the vertex
             // plus the region origin. Y stays absolute world height.
-            var field = Field();
-            TerrainChunkRegion region = Region();
+            TerrainConfig config = TerrainPresets.Clearing();
+            if (ownFeature) config.Features = [.. config.Features ?? [], new EastStep()];
+            var field = new TerrainField(config);
+            var region = new TerrainChunkRegion { OriginX = origin, OriginZ = origin, Size = 60f };
             var chunk = TerrainChunkBuilder.Build(field, region, lod: 1);
             Assert.True(chunk.SurfaceVertexCount > 0);
             for (int i = 0; i < chunk.SurfaceVertexCount; i++)
@@ -182,5 +190,113 @@ namespace KhaozEngine.Tests.Terrain
                 Assert.Equal(pa.Y, pb.Y, 4);
             }
         }
+
+        public static TheoryData<string, bool> ParityCases()
+        {
+            var rows = new TheoryData<string, bool>();
+            foreach (string name in new[] { "tier 0", "tier 1", "tier 2", "tier 3", "tier 4", "biome border", "sculpted",
+                         "snow line", "steep wall", "water level", "far from origin", "resolution 1", "odd cell size" })
+            {
+                rows.Add(name, false);
+                rows.Add(name, true);
+            }
+            return rows;
+        }
+
+        [Theory]
+        [MemberData(nameof(ParityCases))]
+        public void The_native_chunk_is_the_managed_chunk_bit_for_bit(string name, bool withRule)
+        {
+            (TerrainField field, TerrainChunkRegion region, int lod, TerrainLodConfig lods, float snowLine,
+                Func<TerrainChunkMesh, bool> reaches) = Parity(name);
+            float skirt = lods.SkirtDepthFor(lod, region.Size);
+            var managedSeen = new List<TerrainSplatContext>();
+            var nativeSeen = new List<TerrainSplatContext>();
+
+            TerrainChunkMesh managed = TerrainChunkBuilder.BuildManaged(field, region, lod, lods.ResolutionFor(lod), skirt,
+                snowLine, withRule ? HostRule(managedSeen) : null);
+            TerrainChunkMesh native = TerrainChunkBuilder.BuildForUpload(field, region, lod, lods, skirt, snowLine,
+                withRule ? HostRule(nativeSeen) : null, splatMesh: true);
+
+            Assert.True(reaches(managed), "the case does not reach what it is named for");
+            Assert.NotNull(native.SplatMesh); // only the native route makes one
+            AssertSameBits(managed, native);
+            Assert.Equal(Bytes(TerrainSplatPacking.PackedMesh(managed).Vertices),
+                Bytes(TerrainSplatPacking.PackedMesh(native).Vertices));
+            Assert.Equal(managedSeen, nativeSeen);
+        }
+
+        sealed class EastStep : ITerrainFeature
+        {
+            public float Apply(float x, float z, float h) => x > 20f ? h + 3f : h;
+        }
+
+        static (TerrainField, TerrainChunkRegion, int, TerrainLodConfig, float, Func<TerrainChunkMesh, bool>) Parity(string name)
+        {
+            static TerrainChunkRegion At(int x, int z, float size = 60f) => ChunkGrid.RegionOf(new ChunkCoord(x, z), size);
+            static bool Any(TerrainChunkMesh m, Func<TerrainSplatWeights, bool> test) => m.Splat.Any(test);
+
+            TerrainLodConfig lods = TerrainLodConfig.Default;
+            var field = Field();
+            Func<TerrainChunkMesh, bool> always = static m => m.SurfaceVertexCount > 0;
+            switch (name)
+            {
+                case "biome border":
+                    return (field, At(0, 0), 1, lods, 60f,
+                        m => field.SampleBiome(0f, m.Region.OriginZ) != field.SampleBiome(0f, m.Region.OriginZ + m.Region.Size));
+                case "sculpted":
+                    var sculpt = new TerrainSculpt(1.5f, [new TerrainSculptTile(0, 0, SculptDeltas())]);
+                    return (new TerrainField(TerrainPresets.Clearing(), sculpt), At(0, 0), 0, lods, 60f,
+                        m => m.Mesh.Vertices.Any(v => v.Position.Y != field.SampleHeight(v.Position.X, v.Position.Z)));
+                case "snow line":
+                    return (field, At(0, 0), 1, lods, 20f, m => Any(m, w => w.Snow > 0f) && Any(m, w => w.Snow == 0f));
+                case "steep wall":
+                    TerrainConfig walled = TerrainPresets.BoundedClearing();
+                    return (new TerrainField(walled), At(0, 0), 0, lods, 60f, m => Any(m, w => w.Rock > 0f));
+                case "water level":
+                    return (field, At(-1, -1, 30f), 1, lods, 60f, m => Any(m, w => w.Sand > 0f));
+                case "far from origin":
+                    return (field, At(1667, -1667), 1, lods, 60f, always);
+                case "resolution 1":
+                    return (field, At(-1, 0), 0, new TerrainLodConfig(new TerrainLodTier(1, float.PositiveInfinity)), 60f, always);
+                case "odd cell size":
+                    return (field, At(-4, 9, 7.3f), 2, lods, 60f, always);
+                default:
+                    int tier = name[^1] - '0';
+                    return (field, At(-1, -1), tier, lods, 60f, always);
+            }
+        }
+
+        // Uneven ground with a cliff, so the sculpt changes heights, normals and the mix.
+        static float[] SculptDeltas()
+        {
+            var deltas = new float[TerrainSculpt.TileSize * TerrainSculpt.TileSize];
+            for (int i = 0; i < deltas.Length; i++)
+                deltas[i] = i % 7 * 0.31f + (i % TerrainSculpt.TileSize >= 12 ? 9f : 0f);
+            return deltas;
+        }
+
+        static Func<TerrainSplatContext, TerrainSplatWeights> HostRule(List<TerrainSplatContext> seen) => context =>
+        {
+            seen.Add(context);
+            TerrainSplatWeights w = context.Default;
+            if (context.Height < 3f) w.Sand += 0.25f;
+            if (context.Biome == BiomeId.Mountains) w.Dirt += context.Slope01;
+            w.Rock += MathF.Abs(context.WorldX - context.WorldZ) % 1f * 0.1f;
+            return w.Normalized();
+        };
+
+        static void AssertSameBits(TerrainChunkMesh expected, TerrainChunkMesh actual)
+        {
+            Assert.Equal(Bytes(expected.Mesh.Vertices), Bytes(actual.Mesh.Vertices));
+            Assert.Equal(Bytes(expected.Splat), Bytes(actual.Splat));
+            Assert.Equal(expected.Mesh.Indices32, actual.Mesh.Indices32);
+            Assert.Equal(Bytes([expected.Bounds]), Bytes([actual.Bounds]));
+            Assert.Equal(expected.SurfaceVertexCount, actual.SurfaceVertexCount);
+            Assert.Equal(expected.Lod, actual.Lod);
+            Assert.Equal(expected.Region, actual.Region);
+        }
+
+        static byte[] Bytes<T>(T[] values) where T : unmanaged => MemoryMarshal.AsBytes(values.AsSpan()).ToArray();
     }
 }

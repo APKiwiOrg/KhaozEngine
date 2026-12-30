@@ -4,15 +4,14 @@ using System.Collections.Generic;
 namespace KhaozEngine.Catalog.Authoring;
 
 /// <summary>
-/// The TEXT half of an upgrade run's draft proofs: whether a complete draft holds exactly a plan's text intents
-/// and the language introductions those intents cause, and whether every text intent and introduction it
-/// holds came from a plan the run computed.
+/// The TEXT half of an upgrade run's draft proof: whether a complete draft holds exactly a plan's text intents
+/// and the language introductions those intents cause.
 /// <para>
 /// <b>Introductions are sticky and they are compared.</b> A Set introduces its language when the baseline does
 /// not declare it, and replacing that Set with a Remove keeps the introduction. So the introductions a plan
 /// causes are exactly the canonical languages of its Sets that the baseline does not declare, and a draft
 /// carrying any other introduction holds a change nobody planned: a rival's translation, kept or removed. Such
-/// a draft is neither published as the plan nor discarded as known work.
+/// a draft is not published as the plan.
 /// </para>
 /// </summary>
 internal static class ContentUpgradeTextMatch
@@ -43,67 +42,6 @@ internal static class ContentUpgradeTextMatch
         return ContentUpgradeDraftMatch.RowsArePlan(draft.Changes.Edits, rows)
             && SameTextEdits(held.Edits, text)
             && SameLanguages(held.Introductions, Introduced(text, baselineText));
-    }
-
-    /// <summary>The complete known-work proof, which <see cref="ContentUpgradeDraftMatch"/> exposes.</summary>
-    public static bool IsKnownWork(
-        ContentDraft draft,
-        IReadOnlyList<ContentEdit> knownRows,
-        IReadOnlyList<ContentTextEdit> knownText)
-    {
-        if (draft.TextState is not ContentDraftTextState held
-            || !ContentUpgradeDraftMatch.RowsAreKnown(draft.Changes.Edits, knownRows))
-        {
-            return false;
-        }
-
-        foreach (ContentTextEdit edit in held.Edits)
-        {
-            if (!Contains(knownText, edit))
-            {
-                return false;
-            }
-        }
-
-        var setLanguages = new HashSet<string>(StringComparer.Ordinal);
-        foreach (ContentTextEdit edit in knownText)
-        {
-            if (edit.Operation == ContentTextEditOperation.Set)
-            {
-                setLanguages.Add(edit.Target.Language);
-            }
-        }
-
-        foreach (ContentTextLanguageDeclaration introduction in held.Introductions)
-        {
-            // A known Set introduces its language under its canonical spelling and nothing else.
-            if (!setLanguages.Contains(introduction.Language)
-                || !string.Equals(introduction.WireTag, introduction.Language, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>Whether any text intent the draft holds is one of the known ones.</summary>
-    public static bool HoldsKnownText(ContentDraft draft, IReadOnlyList<ContentTextEdit> knownText)
-    {
-        if (draft.TextState is not ContentDraftTextState held)
-        {
-            return false;
-        }
-
-        foreach (ContentTextEdit edit in held.Edits)
-        {
-            if (Contains(knownText, edit))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>The canonical languages a plan's Sets introduce against the baseline's declarations.</summary>
@@ -173,18 +111,5 @@ internal static class ContentUpgradeTextMatch
         }
 
         return true;
-    }
-
-    static bool Contains(IReadOnlyList<ContentTextEdit> list, ContentTextEdit edit)
-    {
-        foreach (ContentTextEdit candidate in list)
-        {
-            if (candidate.Equals(edit))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

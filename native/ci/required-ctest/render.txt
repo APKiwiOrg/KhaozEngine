@@ -38,6 +38,8 @@ render.Cpu.Water
 render.Cpu.InteriorCut
 render.Cpu.Foliage
 render.Cpu.FoliageShadows
+render.Cpu.ProducersFoliage
+render.Cpu.ProducersGroundCover
 render.Cpu.Animation
 render.Cpu.GltfAbi
 render.Cpu.GltfAccessors
@@ -61,3 +63,7 @@ render.Cpu.GltfSkinBudget
 render.Cpu.GltfSkinParity
 render.Cpu.GltfSkinRepositoryModels
 render.Cpu.GltfSkinned
+render.Cpu.ProducersInteriors
+render.Cpu.ProducersTerrain
+render.Cpu.ProducersTileGround
+render.Cpu.ProducersUnsupported

@@ -286,8 +286,8 @@ public enum ContentAuthoringRefusal
 
     // Text route admission and exact-version export.
 
-    /// <summary>Refuses a row-only or companion import while a draft holds work. Carries <c>MemberName</c>,
-    /// <c>RowEditCount</c>, <c>TextEditCount</c> and <c>LanguageIntroductionCount</c>.</summary>
+    /// <summary>Refuses an import while a draft holds work, and an upgrade's own draft while any draft is open. Carries
+    /// <c>MemberName</c>, <c>RowEditCount</c>, <c>TextEditCount</c> and <c>LanguageIntroductionCount</c>.</summary>
     DraftOpen,
 
     /// <summary>Refuses a bundle text target without a carried row. Carries <c>Type</c>, <c>Id</c> 0,
@@ -499,6 +499,7 @@ public enum ContentAuthoringRefusal
     /// Carries <c>Type</c>, <c>Id</c> and <c>FamilyId</c>.</summary>
     FamilyCarriedCursorUnsupported,
 
-    /// <summary>Refuses a row-only commit whose draft is no longer the one its publish froze. Carries ExpectedBaseVersion.</summary>
+    /// <summary>Refuses a publish whose draft is not the one its caller compared, or a row-only commit whose
+    /// draft is no longer the one its publish froze. Carries ExpectedBaseVersion.</summary>
     FrozenDraftChanged,
 }

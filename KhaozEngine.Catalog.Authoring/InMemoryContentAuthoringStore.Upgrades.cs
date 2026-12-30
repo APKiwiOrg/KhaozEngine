@@ -70,6 +70,49 @@ public sealed partial class InMemoryContentAuthoringStore : IContentUpgradeLedge
         }
     }
 
+    /// <inheritdoc />
+    public Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stamp);
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(operatorId);
+        ArgumentNullException.ThrowIfNull(note);
+
+        for (int i = 0; i < changes.RowEdits.Count; i++)
+        {
+            CheckAgainstSchema(changes.RowEdits[i], i);
+        }
+
+        lock (_gate)
+        {
+            if (_draft is ContentDraft open)
+            {
+                throw ContentBundleTextCompatibility.DraftOpen(open, nameof(OpenUpgradeDraftAsync));
+            }
+
+            if (_activeVersion != expectedVersion)
+            {
+                throw Moved(expectedVersion, _activeVersion, FormattableString.Invariant(
+                    $"The upgrade was planned on version {expectedVersion} and the store stands at {_activeVersion}. Nothing was written. Plan it again on the active version."));
+            }
+
+            if (_upgrades.ContainsKey(stamp.Id))
+            {
+                throw AlreadyRecorded(stamp.Id);
+            }
+
+            return Task.FromResult(ApplyChangesLocked(changes, actor, operatorId, note));
+        }
+    }
+
     /// <summary>
     /// The applied row of a publish, rendered with its audit entry and NOT yet added, or null when the
     /// request carries no upgrade. The caller already holds the gate and adds the record in its tail.
@@ -153,7 +196,7 @@ public sealed partial class InMemoryContentAuthoringStore : IContentUpgradeLedge
         => new(
             ContentAuthoringRefusal.UpgradeAlreadyRecorded,
             FormattableString.Invariant(
-                $"The content upgrade ledger already holds '{upgradeId}', so this publish was refused whole and nothing was written. Re-read the ledger: another runner applied it."),
+                $"The content upgrade ledger already holds '{upgradeId}', so this call was refused whole and nothing was written. Re-read the ledger: another runner applied it."),
             default,
             0,
             ContentAuthoringException.UpgradeAlreadyRecordedReason)

@@ -28,7 +28,8 @@ def stage_hosts(source, checkout, rid):
 def qualification(rid, inventory, consumer, producer):
     asset = inventory["library"]
     return {"rid": rid, "abi": inventory["abi"], "sha256": asset["sha256"], "size": asset["size"],
-            "consumer_source": consumer, "producer_source": inventory["source"], "producer": producer}
+            "reused_objects": inventory.get("reused_objects"), "consumer_source": consumer,
+            "producer_source": inventory["source"], "producer": producer}
 
 
 def check_qualification(record, source, library, rid):

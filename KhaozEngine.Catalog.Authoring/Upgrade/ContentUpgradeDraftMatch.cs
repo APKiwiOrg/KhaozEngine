@@ -4,29 +4,24 @@ using System.Collections.Generic;
 namespace KhaozEngine.Catalog.Authoring;
 
 /// <summary>
-/// The two proofs an upgrade run has about an open draft:
-/// <see cref="IsPlan(ContentDraft, IReadOnlyList{ContentEdit})"/>, which is EXACTLY one definition's change
-/// set and is what a run needs before it PUBLISHES a draft it did not write in this attempt, and
-/// <see cref="IsKnownWork(ContentDraft, IReadOnlyList{ContentEdit})"/>, which is every held edit belonging to
-/// some plan the run computed and is what it needs before it DISCARDS one. They are public because they are
-/// the comparisons every data-loss path turns on.
+/// The proof that an open draft is EXACTLY one definition's change set, which is what an upgrade run needs before
+/// it publishes a draft another run opened. It is public because a console or a guard asks the same question.
 /// <para>
 /// <b>An actor and a note are not proof.</b> Both stores KEEP the standing note when a writer passes an
 /// empty one, and no store rewrites the identity that opened a draft, so an operator who adds edits to an
 /// interrupted run's draft without a note leaves it carrying the runner's actor and the runner's note. A
-/// run that trusted those two would discard work nobody published.
+/// run that trusted those two would publish work nobody reviewed.
 /// </para>
 /// <para>
-/// <b>The row-list overloads are ROW-ONLY, so a draft holding text or a language introduction never passes
-/// either.</b> A row comparison cannot establish who owns a translation, and passing it would let a run
-/// publish or discard another writer's text. A draft whose text state is null came from a row-only route,
-/// and the store's own legacy gates refuse to publish or discard text it actually holds. Such a draft is
-/// never known EMPTY either, because its empty row list says nothing about the text behind it.
+/// <b>The row-list overload is ROW-ONLY, so a draft holding text or a language introduction never passes it.</b>
+/// A row comparison cannot establish who owns a translation, and passing it would let a run publish another
+/// writer's text. A draft whose text state is null came from a row-only route, and the store's own legacy gates
+/// refuse to publish text it actually holds.
 /// </para>
 /// <para>
-/// <b>The complete overloads</b> take a plan's text intents too. They pass only a complete draft, and they
-/// compare its text intents and language introductions as well as its rows, so a plan that authors text
-/// is proved over everything it would publish or discard.
+/// <b>The complete overload</b> takes a plan's text intents too. It passes only a complete draft, and it
+/// compares its text intents and language introductions as well as its rows, so a plan that authors text
+/// is proved over everything it would publish.
 /// </para>
 /// <para>
 /// <b>The comparison is order independent.</b> A draft is rebuilt from a stored edit table, and while both
@@ -75,45 +70,6 @@ public static class ContentUpgradeDraftMatch
     }
 
     /// <summary>
-    /// The COMPLETE known-work proof: the draft is complete, every row edit it holds is known, every text intent
-    /// it holds is one of the known text intents, and every language it introduces is the canonical language of
-    /// a known Set. Another operator's translation or introduction fails it, so it is never discarded.
-    /// </summary>
-    /// <param name="draft">The open draft as the store handed it back.</param>
-    /// <param name="knownRows">Every row edit of every plan the run computed.</param>
-    /// <param name="knownText">Every text intent of every plan the run computed.</param>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static bool IsKnownWork(
-        ContentDraft draft,
-        IReadOnlyList<ContentEdit> knownRows,
-        IReadOnlyList<ContentTextEdit> knownText)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentNullException.ThrowIfNull(knownRows);
-        ArgumentNullException.ThrowIfNull(knownText);
-        return ContentUpgradeTextMatch.IsKnownWork(draft, knownRows, knownText);
-    }
-
-    /// <summary>
-    /// Whether ANY row edit or text intent the draft holds came from the known sets. Like the row-only overload
-    /// it proves nothing on its own and only decides who is asked to resolve a draft.
-    /// </summary>
-    /// <param name="draft">The open draft as the store handed it back.</param>
-    /// <param name="knownRows">Every row edit of every plan the run computed.</param>
-    /// <param name="knownText">Every text intent of every plan the run computed.</param>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static bool HoldsKnownWork(
-        ContentDraft draft,
-        IReadOnlyList<ContentEdit> knownRows,
-        IReadOnlyList<ContentTextEdit> knownText)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentNullException.ThrowIfNull(knownRows);
-        ArgumentNullException.ThrowIfNull(knownText);
-        return HoldsKnownWork(draft, knownRows) || ContentUpgradeTextMatch.HoldsKnownText(draft, knownText);
-    }
-
-    /// <summary>
     /// Whether one row edit list is EXACTLY another, order independent, one held edit per planned target with
     /// the same payload. Text is not looked at, which is the caller's half of the proof.
     /// </summary>
@@ -146,135 +102,6 @@ public static class ContentUpgradeDraftMatch
         }
 
         return true;
-    }
-
-    /// <summary>
-    /// Whether EVERY edit the draft holds is one of the supplied known edits: the same target under the same
-    /// type, operation, definition id and key, and the same payload. It is a SUBSET question rather than an
-    /// equality one, which is what tells a draft two runs' change sets merged into apart from a draft an
-    /// operator added to.
-    /// <para>
-    /// <b>This is a discard proof and never a publish one.</b> A draft that is a subset of known work holds
-    /// nothing nobody planned, so losing it costs a replan and no content. It says nothing about the draft
-    /// being a complete change set, so nothing may be published out of it: that still takes
-    /// <see cref="IsPlan(ContentDraft, IReadOnlyList{ContentEdit})"/>.
-    /// </para>
-    /// <para>
-    /// <b>An EMPTY complete draft passes.</b> Nothing held is nothing to lose, and a run that refused to clear
-    /// one would stand off against a draft that cannot move until an operator resolves it by hand. An empty
-    /// draft a row-only route built does not pass, because the backend may hold text behind it.
-    /// </para>
-    /// <para>
-    /// <b>Duplicates are handled from both sides.</b> One target twice in the DRAFT fails, because no plan
-    /// produces a change set like that and a store that returned one is not reproducing planned work. The
-    /// same target several times in the KNOWN set is ordinary, because two definitions may touch one row
-    /// differently, and a held edit matching any one of them is planned work.
-    /// </para>
-    /// </summary>
-    /// <param name="draft">The open draft as the store handed it back.</param>
-    /// <param name="known">Every edit of every plan the run computed, in any order and with repeats allowed.</param>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static bool IsKnownWork(ContentDraft draft, IReadOnlyList<ContentEdit> known)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentNullException.ThrowIfNull(known);
-
-        // A draft a row-only route built says nothing about the text a backend may hold, so it may not be
-        // claimed known EMPTY, and a draft holding text is never a row proof's to claim at all.
-        if (ContentTextCompatibility.HoldsText(draft) || (draft.TextState is null && draft.Changes.Count == 0))
-        {
-            return false;
-        }
-
-        return RowsAreKnown(draft.Changes.Edits, known);
-    }
-
-    /// <summary>Whether every held row edit is a known one, each target once. An empty list passes.</summary>
-    internal static bool RowsAreKnown(IReadOnlyList<ContentEdit> held, IReadOnlyList<ContentEdit> known)
-    {
-        if (held.Count == 0)
-        {
-            return true;
-        }
-
-        Dictionary<ContentUpgradeEditIdentity, List<ContentEdit>> byTarget = Index(known);
-        var seen = new HashSet<ContentUpgradeEditIdentity>(held.Count);
-        for (int i = 0; i < held.Count; i++)
-        {
-            if (!seen.Add(IdentityOf(held[i])) || !IsKnown(byTarget, held[i]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Whether ANY edit the draft holds came from the known set. It is the other side of
-    /// <see cref="IsKnownWork(ContentDraft, IReadOnlyList{ContentEdit})"/> and it proves nothing on its own: it
-    /// tells a draft a run's own write merged into apart from one that is another writer's whole, which decides
-    /// who is asked to resolve it, and it never decides whether anything may be destroyed.
-    /// </summary>
-    /// <param name="draft">The open draft as the store handed it back.</param>
-    /// <param name="known">Every edit of every plan the run computed, in any order and with repeats allowed.</param>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static bool HoldsKnownWork(ContentDraft draft, IReadOnlyList<ContentEdit> known)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentNullException.ThrowIfNull(known);
-
-        IReadOnlyList<ContentEdit> held = draft.Changes.Edits;
-        Dictionary<ContentUpgradeEditIdentity, List<ContentEdit>> byTarget = Index(known);
-        for (int i = 0; i < held.Count; i++)
-        {
-            if (IsKnown(byTarget, held[i]))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The known edits by the row they act on, with several per row allowed.</summary>
-    static Dictionary<ContentUpgradeEditIdentity, List<ContentEdit>> Index(IReadOnlyList<ContentEdit> known)
-    {
-        var byTarget = new Dictionary<ContentUpgradeEditIdentity, List<ContentEdit>>(known.Count);
-        for (int i = 0; i < known.Count; i++)
-        {
-            ContentUpgradeEditIdentity identity = IdentityOf(known[i]);
-            if (!byTarget.TryGetValue(identity, out List<ContentEdit>? candidates))
-            {
-                candidates = [];
-                byTarget[identity] = candidates;
-            }
-
-            candidates.Add(known[i]);
-        }
-
-        return byTarget;
-    }
-
-    /// <summary>Whether any known edit of the held edit's row carries the held edit's payload too.</summary>
-    static bool IsKnown(
-        Dictionary<ContentUpgradeEditIdentity, List<ContentEdit>> byTarget,
-        ContentEdit held)
-    {
-        if (!byTarget.TryGetValue(IdentityOf(held), out List<ContentEdit>? planned))
-        {
-            return false;
-        }
-
-        for (int i = 0; i < planned.Count; i++)
-        {
-            if (SamePayload(planned[i], held))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

@@ -13,6 +13,18 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   stay crack-free), a per-vertex splat-weight array (grass/dirt/rock/sand/snow), a vertex-colour ramp of those
   weights, and an AABB (`TerrainChunkBounds`) for culling. CPU only, no GPU device. The `lodConfig` overload
   resolves the tier's resolution through a custom table; the plain overload uses `TerrainLodConfig.Default`.
+  - **One native call per chunk.** The [terrain chunk producer](../native/README.md#producers-area) samples one
+    version of the field and makes the whole mesh, bit for bit what the managed loop makes. A `splatRule` still runs
+    in C#, after the call, once per surface vertex in row order. Without a rule no managed loop visits a vertex.
+    Two cases stay on the managed loop and are chosen before any work: a field that needs managed sampling (a
+    host's own `ITerrainFeature`, or a sculpt tile without deltas) and a region that is not one cell of its own
+    size, with `OriginX` and `OriginZ` exactly `cell * Size` in `float`. `ChunkGrid.RegionOf` always is one.
+  - **Nothing keeps samples.** The native call owns the `chunk_sample_cache` it reads through and drops it before
+    it returns, so a long walk holds no sample of a chunk that is gone.
+  - **`Scene3DChunkSink` with a splat material** gets the packed splat vertices from the same call, so the upload
+    on the frame thread copies no mesh. A chunk from the public `Build` still packs in
+    `TerrainSplatPacking.PackedMesh` at upload time, because its `Splat` and vertex arrays are public and a host may
+    edit them first.
   - **`skirtDepth`** defaults to a flat 0.3 m, which is only right for the densest tier. The slit a skirt hides is
     the coarse neighbour's, bounded by how far the field departs from that side's chord across ONE of its cells, so
     it grows with the tier: on the default table's far tiers a 0.3 m skirt leaves daylight at the seam (issue #100).

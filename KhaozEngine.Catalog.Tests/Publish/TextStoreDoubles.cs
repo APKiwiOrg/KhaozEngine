@@ -238,6 +238,9 @@ internal sealed class TextStoreDouble(InMemoryContentAuthoringStore inner) : Row
     /// <summary>When set, answers the exact-version text instead of the reference store.</summary>
     public Func<int, ContentVersionTextSnapshot>? TextOverride { get; set; }
 
+    /// <summary>Runs once, right before the next complete freeze reaches the store.</summary>
+    public Func<Task>? BeforeFreeze { get; set; }
+
     /// <summary>When true, every exact-version text read refuses as unknown provenance.</summary>
     public bool ProvenanceUnknown { get; set; }
 
@@ -250,10 +253,13 @@ internal sealed class TextStoreDouble(InMemoryContentAuthoringStore inner) : Row
     }
 
     /// <inheritdoc />
-    public Task<ContentTextPublishSnapshot> FreezeChangesAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
+    public async Task<ContentTextPublishSnapshot> FreezeChangesAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
     {
         Record(nameof(FreezeChangesAsync));
-        return Text.FreezeChangesAsync(expectedBaseVersion, cancellationToken);
+        Func<Task>? before = BeforeFreeze;
+        BeforeFreeze = null;
+        await (before?.Invoke() ?? Task.CompletedTask).ConfigureAwait(false);
+        return await Text.FreezeChangesAsync(expectedBaseVersion, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -102,6 +102,8 @@ with `ReturnCode` and `RequiredMigration`. The same rule covers create, migratio
 
 Schema version 2 adds `catalog_content_upgrade`, the content upgrade ledger behind `IContentUpgradeLedger`. An
 applied ledger row is written inside the publish commit, so a duplicate upgrade id refuses the whole publish.
+`OpenUpgradeDraftAsync` locks the place of the draft row before it checks anything, so of two openers one waits and is
+refused with `draft-open`.
 
 Schema version 3 gives every catalog table a row creation time and every table whose rows change an update time,
 as nullable `datetimeoffset(7)` columns named `created_at_utc` and `updated_at_utc`. A column that already is the
@@ -326,6 +328,10 @@ row, the draft delete, and the active pointer LAST. The pack's version pointer i
 statements and before the commit, so only the publisher that won the version writes it. A crash at any moment
 leaves either the old version or the new one and never a torn one. Inside that transaction the commit RE-READS the highest published version and
 refuses a plan whose base moved, with reason `base-version-moved`.
+
+`GetOpenDraftAsync` runs outside a transaction. It reads the draft's row again after the edits and starts over when the
+row changed or went, so a draft that another session just removed never comes back without its edits. A lock held from
+the row to the edits would deadlock with a commit, which deletes the edits first.
 
 Serializable covers step 10 alone, so what holds the DRAFT across steps 1 to 10 is a durable marker instead:
 step 1 writes `catalog_draft.frozen_for_base_version`, and `ApplyEditsAsync` and `DiscardDraftAsync` refuse

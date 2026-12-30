@@ -260,8 +260,6 @@ class Campaign:
             for provider in ["control", "candidate"]:
                 leg = backend + "-" + provider
                 for scope in scopes:
-                    if leg == "metal-native-candidate" and scope == "projects-1":
-                        continue
                     steps = ["Run test suite","Record the shard report"]
                     job = f"{os} / {leg} / {scope}"
                     uploads = []

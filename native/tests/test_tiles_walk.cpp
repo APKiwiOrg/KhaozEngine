@@ -76,13 +76,13 @@ test::region_draft ending_early(region_coord coord, std::vector<region_object> o
 }
 
 khaoz_tiles_height_request height_at(float world_x, float world_z, std::int32_t plane = 0) {
-    return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_height_request)), KHAOZ_NATIVE_ABI_VERSION, world_x, world_z,
-            plane};
+    return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_height_request)), khaoz_native_abi_version(), world_x,
+            world_z, plane};
 }
 
 khaoz_tiles_ray_request ray_from(const vec3& origin, const vec3& direction, std::int32_t plane = 0) {
     return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_ray_request)),
-            KHAOZ_NATIVE_ABI_VERSION,
+            khaoz_native_abi_version(),
             plane,
             {origin.x, origin.y, origin.z},
             {direction.x, direction.y, direction.z},

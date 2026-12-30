@@ -55,7 +55,9 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
                 throw new MapFoliageRefusal(MapFoliageStatus.Unavailable, Work(), "clearance read reach lies outside the chunk acquisition");
             Part("context-reach|" + BitConverter.DoubleToInt64Bits(reach).ToString(CultureInfo.InvariantCulture));
         }
-        var grids = floors.Select(s => Grid(s, min, max)).ToArray();
+        MapFoliageSupportGrid[] grids;
+        using (var worldPaint = MapPaintSourceCache.Begin())
+            grids = floors.Select(s => Grid(s, min, max, worldPaint)).ToArray();
         _support = MapSupportPreparation.PrepareFoliage(view,
             limits.ChargePreparation is null && MapFoliageEvaluationWork.Current is not { EveryPrismForTests: true }, membership);
         // A Surface binding owns every present cell of its surface, a logical fallback cell through its compatibility tag.
@@ -152,9 +154,10 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         throw new MapFoliageRefusal(mapped, Work(), view.Detail ?? "incomplete chunk acquisition");
     }
 
-    internal MapFoliageSupportGrid GridForTests(MapSurfaceRef surface, MapExactXz min, MapExactXz max) => Grid(surface, min, max);
+    internal MapFoliageSupportGrid GridForTests(MapSurfaceRef surface, MapExactXz min, MapExactXz max) => Grid(surface, min, max, null);
 
-    MapFoliageSupportGrid Grid(MapSurfaceRef surface, MapExactXz min, MapExactXz max)
+    MapFoliageSupportGrid Grid(MapSurfaceRef surface, MapExactXz min, MapExactXz max,
+        MapPaintSourceCache? worldPaint)
     {
         var grid = new MapFoliageSupportGrid(surface, Kernel(surface));
         MapCellRect range = MapEffectiveGeometry.CellRange(view, surface.Id, min, max);
@@ -212,7 +215,7 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
             _faces += count;
             MapCompiledPatch local = MapFoliageTriangles.Compile(validated, mask, (int)count);
             _logical.Add(key, (local, mask));
-            local = MapFoliageMaterials.ApplyWorldPaint(view, local, MapFoliageMaterials.WorldPaint(view, surface.Id));
+            local = MapFoliageMaterials.ApplyWorldPaint(view, local, MapFoliageMaterials.WorldPaint(view, surface.Id), worldPaint);
             var faces = new MapFoliagePatchFaces(MapEffectiveGeometry.TransformPatch(view, local));
             foreach (var (x, z) in cells)
             {

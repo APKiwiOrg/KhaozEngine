@@ -1,0 +1,429 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [
+    {
+      "id": "roof",
+      "kind": "cosmetic",
+      "x": 1,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "1",
+      "assetId": "branch"
+    }
+  ],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [
+      {
+        "id": "group-0",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-1",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-10",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-11",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-12",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-13",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-14",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-15",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-16",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-17",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-18",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-19",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-2",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-20",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-21",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-22",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-23",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-24",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-25",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-26",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-27",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-28",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-29",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-3",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-30",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-31",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-4",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-5",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-6",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-7",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-8",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      },
+      {
+        "id": "group-9",
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ]
+      }
+    ],
+    "lights": [],
+    "markers": [],
+    "roofs": [
+      {
+        "scope": "World",
+        "kind": "Placement",
+        "id": "roof"
+      }
+    ],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "storey",
+        "name": "Storey",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "12879ebcd0afef54a3ab5e6d28cf6209845ecd7a103fd84da1a0693d6a4bc4b7"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"prism","id":"prism","payloadVersion":1,"space":{"id":"room","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"parent":{"id":"outside","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"instanceId":"","storeyId":"storey","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"0","minZ":"0","maxX":"1","maxZ":"1"}],"rings":[]},"lowerY":0,"upperY":2},{"type":"space","id":"room","kind":2,"parent":{"id":"outside","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

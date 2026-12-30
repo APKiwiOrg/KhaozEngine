@@ -171,8 +171,12 @@ internal static class MapSurfaceTiledStore
             }
         }
         var result = new MapSurfaceStorageIndex(directories, refs);
-        foreach (var d in directoryPages) result.DirectoryPages.Add(d.Key, d.Value);
-        foreach (MapIndexPageRef page in directoryPages.Values.SelectMany(p => p)) result.AddIndex(page, indexPages[page.Sha256]);
+        foreach (var dir in directories)
+        {
+            var pages = directoryPages[dir.Sha256];
+            result.AddDirectory(dir, pages);
+            foreach (var page in pages) result.AddIndex(dir.SurfaceId, page, indexPages[page.Sha256]);
+        }
         return result;
     }
     static MapSlotRect Block(long x, long z, int size)
@@ -215,8 +219,12 @@ internal static class MapSurfaceTiledStore
             dirs.Add(dir with { Sha256 = hash }); dp.Add(hash, Array.AsReadOnly(pages.ToArray()));
         }
         var result = new MapSurfaceStorageIndex(dirs, refs);
-        foreach (var page in dp) result.DirectoryPages.Add(page.Key, page.Value);
-        foreach (MapIndexPageRef page in dp.Values.SelectMany(p => p)) result.AddIndex(page, ip[page.Sha256]);
+        foreach (var dir in dirs)
+        {
+            var pages = dp[dir.Sha256];
+            result.AddDirectory(dir, pages);
+            foreach (var page in pages) result.AddIndex(dir.SurfaceId, page, ip[page.Sha256]);
+        }
         return result;
     }
     static bool Equivalent(MapSurfaceIndexEntry a, MapSurfaceIndexEntry b) => a.Key == b.Key && a.Cells == b.Cells &&
@@ -234,7 +242,7 @@ internal static class MapSurfaceTiledStore
             foreach (MapIndexPageRef page in all.DirectoryPages[dir.Sha256])
                 if (old.ReadIndexPages.Any(p => p.Covers == page.Covers && old.DirectoryPages.Values.SelectMany(v => v)
                     .Any(v => v.Sha256 == p.Sha256 && old.IndexPages[p.Sha256].Any(e => e.Key.SurfaceId == dir.SurfaceId))))
-                    result.AddIndex(page, Array.AsReadOnly(all.IndexPages[page.Sha256].Select(e => e with { Loaded = set.Patches.ContainsKey(e.Key) }).ToArray()));
+                    result.AddIndex(dir.SurfaceId, page, Array.AsReadOnly(all.IndexPages[page.Sha256].Select(e => e with { Loaded = set.Patches.ContainsKey(e.Key) }).ToArray()));
         }
         return result;
     }
@@ -246,7 +254,7 @@ internal static class MapSurfaceTiledStore
             var pages = MapSurfacePages.DecodeDirectory(MapSurfaceStorageLayout.Read(root, 'd', dir.Sha256), dir);
             result.AddDirectory(dir, pages);
             foreach (MapIndexPageRef page in pages)
-                result.AddIndex(page, MapSurfacePages.DecodeIndex(MapSurfaceStorageLayout.Read(root, 'i', page.Sha256), dir.SurfaceId, page));
+                result.AddIndex(dir.SurfaceId, page, MapSurfacePages.DecodeIndex(MapSurfaceStorageLayout.Read(root, 'i', page.Sha256), dir.SurfaceId, page));
         }
         return result;
     }

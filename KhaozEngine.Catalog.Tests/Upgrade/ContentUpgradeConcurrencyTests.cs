@@ -11,43 +11,15 @@ using Xunit;
 namespace KhaozEngine.Tests.Catalog.Upgrade;
 
 /// <summary>
-/// Two runners against ONE catalog at the same time, which is the deploy that ran twice and the two replicas
-/// that booted together.
-/// <para>
-/// <b>The guarantee is one published version per definition, whoever wins.</b> The ledger's primary key is
-/// what enforces it: the loser's commit is refused whole, it reads the ledger rather than assuming, and it
-/// adopts the winner's result. A failure path that left a draft behind would wedge the catalog for the next
-/// run, so that is asserted too.
-/// </para>
-/// <para>
-/// <b>It loops</b>, because a race that only shows one time in ten is the one that reaches production. One
-/// pass proves nothing about interleaving.
-/// </para>
-/// <para>
-/// Both runners share ONE store instance, which is the shape a host really has: a process opens its catalog
-/// once. The publishes still interleave, because a publish writes its whole pack outside any connection
-/// lease and the runners' plans, draft writes and commits are separate calls.
-/// </para>
+/// Two live runners on ONE SQLite catalog, free to interleave as they like. This is what found the stale freeze. The named
+/// interleavings are forced one by one, on every store, in <c>ContentAuthoringStoreConformance.TwoRunners</c>.
 /// </summary>
 public sealed class ContentUpgradeConcurrencyTests
 {
-    /// <summary>How many times the race is run. Twenty is enough for an interleaving to show at least once.</summary>
-    const int Iterations = 20;
+    /// <summary>A few passes. The outcome may not depend on timing, so more of them would prove nothing further.</summary>
+    const int Iterations = 3;
 
-    /// <summary>The in-memory reference store, which is the fastest interleaving available.</summary>
-    [Fact]
-    public async Task TwoRunnersOnOneInMemoryCatalogPublishEachUpgradeExactlyOnce()
-    {
-        for (int iteration = 0; iteration < Iterations; iteration++)
-        {
-            using var harness = new UpgradeHarness();
-            await harness.SeedOlderCatalogAsync();
-
-            await RaceAsync(harness.Store, harness.Registry, SetFor(harness.Registry), iteration);
-        }
-    }
-
-    /// <summary>The same race on a real SQLite FILE, where a publish also writes a pack to disk.</summary>
+    /// <summary>Two applies on a real SQLite FILE, where a publish also writes a pack to disk.</summary>
     [Fact]
     public async Task TwoRunnersOnOneSqliteCatalogPublishEachUpgradeExactlyOnce()
     {

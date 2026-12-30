@@ -1,12 +1,18 @@
 #include "plant_clearance.hpp"
 
+#include "answer_errors.hpp"
 #include "map_text.hpp"
 #include "map_write.hpp"
 #include "member_name.hpp"
+#include "plant_dependencies.hpp"
 #include "plant_raster.hpp"
+#include "refusal_error.hpp"
+#include "scene_capture_checks.hpp"
+#include "scene_foliage_kernel.hpp"
 #include "worlddata/math/portable_math.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -130,6 +136,24 @@ bool in_bounds(float x, float z, double min_x, double min_z, double max_x, doubl
 
 struct plant_clearance::builder {
     plant_clearance& into;
+    const fp::FpScope& scope;
+    plant_work& work;
+    std::map<scene_dependency_key, plant_owner, scene_key_less> seats{};
+
+    [[nodiscard]] plant_owner seat(scene_dependency_key key, const plant_owner& fallback) {
+        const auto& chunk = *into.chunk_;
+        if (chunk.kernel == nullptr)
+            return fallback;
+        const auto found = seats.find(key);
+        if (found != seats.end())
+            return found->second;
+        const auto selected = chunk.kernel->owner_for(scope, *chunk.layer, key, chunk.limits, work, chunk.dependencies);
+        if (!selected)
+            return {fallback.pose, {}, plant_status::missing_support};
+        if (selected->refused == plant_status::complete)
+            seats.emplace(key, *selected);
+        return *selected;
+    }
 
     [[nodiscard]] plant_status add(const plant_owner& owner, clearance_kind kind, const foliage::rect& footprint,
                                    const foliage::binding* target) {
@@ -167,21 +191,30 @@ struct plant_clearance::builder {
         return plant_status::complete;
     }
 
-    [[nodiscard]] plant_status rules() {
+    [[nodiscard]] plant_status rules(const bounds& read) {
         const auto& chunk = *into.chunk_;
         const auto& layer = *chunk.layer;
-        if (chunk.blocker_candidates > chunk.limits.rule_candidates)
+        foliage_placements rows;
+        if (chunk.kernel != nullptr)
+            rows = chunk.kernel->placements_in({read.min_x, read.min_z, read.max_x, read.max_z});
+        const auto inspected =
+            chunk.kernel != nullptr ? static_cast<std::int64_t>(rows.candidates) : chunk.blocker_candidates;
+        if (inspected > chunk.limits.rule_candidates) {
+            work.rule_candidates = inspected;
             return plant_status::capacity_exceeded;
-        const auto ordered = stable_row_order(std::span(layer.rules), [](const auto& a, const auto& b) {
-            const auto asset = ordinal_compare(a.asset_id, b.asset_id);
-            return asset == 0 ? ordinal_compare(a.id, b.id) : asset;
-        });
-        std::int64_t candidates = 0;
-        for (const auto& blocker : chunk.blockers) {
-            const auto matching = std::ranges::equal_range(ordered, blocker.asset_id, ordinal_less{},
-                                                           [](const auto* rule) { return rule->asset_id; });
-            for (const auto* rule : matching) {
-                if (++candidates > chunk.limits.rule_candidates)
+        }
+        const auto blockers = chunk.kernel != nullptr ? std::span<const plant_blocker>(rows.blockers) : chunk.blockers;
+        std::map<std::string_view, std::vector<const foliage::rule*>, ordinal_less> rules_by_asset;
+        const auto ordered = stable_row_order(std::span(layer.rules),
+                                              [](const auto& a, const auto& b) { return ordinal_compare(a.id, b.id); });
+        for (const auto* rule : ordered)
+            rules_by_asset[rule->asset_id].push_back(rule);
+        for (const auto& blocker : blockers) {
+            const auto rules = rules_by_asset.find(blocker.asset_id);
+            if (rules == rules_by_asset.end())
+                continue;
+            for (const auto* rule : rules->second) {
+                if (++work.rule_candidates > chunk.limits.rule_candidates)
                     return plant_status::capacity_exceeded;
                 if (!enabled(layer, rule->kind))
                     continue;
@@ -189,19 +222,74 @@ struct plant_clearance::builder {
                         return same_member_name(tag, *rule->placement_tag);
                     }))
                     continue;
-                if (const auto status = add(blocker.owner, rule->kind, rule->footprint, nullptr);
+                const auto owner = seat({"Placement", blocker.id}, blocker.owner);
+                if (const auto status = add(owner, rule->kind, rule->footprint, nullptr);
                     status != plant_status::complete)
                     return status;
+                if (auto* parts = chunk.dependencies) {
+                    parts->add("rule", utf16_length(blocker.id), blocker.id, rule->id, rule->asset_id,
+                               rule->placement_tag.value_or(""),
+                               foliage::clearance_names[static_cast<std::size_t>(rule->kind)],
+                               plant_footprint_part(rule->footprint));
+                    describe_plant_pose(*parts, "clearance-owner", "Placement", blocker.id, owner.pose);
+                }
             }
         }
         return plant_status::complete;
+    }
+
+    void describe(std::span<const foliage::compatibility_ordinal* const> ordinals) const {
+        auto* parts = into.chunk_->dependencies;
+        if (parts == nullptr)
+            return;
+        const auto& layer = *into.chunk_->layer;
+        if (!into.entries_.empty() || !into.doors_.empty()) {
+            std::set<std::string_view, ordinal_less> consulted;
+            for (const auto& row : into.entries_)
+                consulted.insert(row.seated);
+            for (const auto& door : into.doors_)
+                consulted.insert(door.seated);
+            for (const auto& grid : into.ground_->grids_)
+                if (!grid.rows.empty() && grid.meets_binding_band(scope, layer.support))
+                    consulted.insert(grid.surface->ground.id);
+            for (const auto id : consulted) {
+                const auto ordinal = ordinal_of(ordinals, id);
+                parts->add("ordinal", id, ordinal ? std::to_string(*ordinal) : "absent");
+            }
+        }
+        parts->add("clearance", layer.exclude_indoors ? "True" : "False",
+                   layer.exclude_solid_objects ? "True" : "False", std::bit_cast<std::int32_t>(layer.door_clearance),
+                   std::bit_cast<std::int32_t>(layer.edge_fade));
     }
 
     /// The layer's masks whose proxy meets the read rectangle, by id.
     [[nodiscard]] plant_status masks(const bounds& read) {
         const auto& chunk = *into.chunk_;
         const auto& layer = *chunk.layer;
-        if (chunk.masks_inspected > chunk.limits.mask_candidates)
+        if (chunk.kernel != nullptr) {
+            auto nearby = chunk.kernel->masks_in(layer, {read.min_x, read.min_z, read.max_x, read.max_z});
+            work.mask_candidates = static_cast<std::int64_t>(nearby.candidates);
+            if (work.mask_candidates > chunk.limits.mask_candidates)
+                return plant_status::capacity_exceeded;
+            for (const auto& [mask, raw] : nearby.rows) {
+                if (!enabled(layer, mask->kind))
+                    continue;
+                const auto kind = foliage::child_names[static_cast<std::size_t>(mask->owner.kind)];
+                const auto owner = seat({kind, mask->owner.id}, raw);
+                if (const auto status = add(owner, mask->kind, mask->footprint, &mask->support);
+                    status != plant_status::complete)
+                    return status;
+                if (auto* parts = chunk.dependencies) {
+                    parts->add("mask", mask->id, kind, mask->owner.id,
+                               foliage::clearance_names[static_cast<std::size_t>(mask->kind)],
+                               plant_footprint_part(mask->footprint), plant_binding_digest(scope, mask->support));
+                    describe_plant_pose(*parts, "clearance-owner", kind, mask->owner.id, owner.pose);
+                }
+            }
+            return plant_status::complete;
+        }
+        work.mask_candidates = chunk.masks_inspected;
+        if (work.mask_candidates > chunk.limits.mask_candidates)
             return plant_status::capacity_exceeded;
         struct owned_mask {
             const foliage::mask* mask;
@@ -239,11 +327,13 @@ struct plant_clearance::builder {
 
 std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::FpScope& scope,
                                                                       const plant_ground& ground,
-                                                                      plant_clearance_options options) noexcept try {
+                                                                      plant_clearance_options options,
+                                                                      plant_work* work) noexcept try {
     const auto& chunk = *ground.chunk_;
     const auto& layer = *chunk.layer;
-    if (chunk.mask_owners.size() != layer.masks.size() ||
-        std::cmp_greater(chunk.blockers.size(), chunk.blocker_candidates) || chunk.masks_inspected < 0)
+    if (chunk.kernel == nullptr &&
+        (chunk.mask_owners.size() != layer.masks.size() ||
+         std::cmp_greater(chunk.blockers.size(), chunk.blocker_candidates) || chunk.masks_inspected < 0))
         return plant_status::invalid;
     plant_read_reach padding;
     for (const auto& grid : ground.grids_)
@@ -260,8 +350,9 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
                       outward(static_cast<double>(static_cast<float>(rectangle->max_z)) + reach, false)};
 
     plant_clearance made(ground, options);
-    builder build{made};
-    if (const auto status = build.rules(); status != plant_status::complete)
+    plant_work unused;
+    builder build{made, scope, work != nullptr ? *work : unused};
+    if (const auto status = build.rules(read); status != plant_status::complete)
         return status;
     if (const auto status = build.masks(read); status != plant_status::complete)
         return status;
@@ -285,10 +376,15 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
         made.grids_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)
             made.grids_.push_back({ordinal_of(ordinals, grid.surface->ground.id)});
+        build.describe(ordinals);
+    } else {
+        build.describe({});
     }
     const auto visit_order = [](const entry& row) { return std::tie(row.level, row.rank); };
     std::ranges::sort(made.entries_, {}, visit_order);
     std::ranges::sort(made.doors_, {}, visit_order);
+    if (std::ranges::any_of(made.doors_, [](const entry& row) { return row.target != nullptr; }))
+        made.target_door_search_cost_ = plant_clearance_work::search_cost(made.doors_.size());
     made.prepare_doors();
     if (layer.edge_fade > 0 && options.cache_answers) {
         made.cardinals_.reserve(ground.grids_.size());
@@ -298,6 +394,28 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
     }
     made.prepare_cell_answers();
     return made;
+} catch (const limit_reached&) {
+    return plant_status::capacity_exceeded;
+} catch (const not_exact&) {
+    return plant_status::not_representable;
+} catch (const scene_refused& error) {
+    if (error.status == scene_status::out_of_memory)
+        return plant_allocation_failure();
+    if (error.status == scene_status::capacity_exceeded)
+        return plant_status::capacity_exceeded;
+    return error.status == scene_status::not_representable ? plant_status::not_representable
+                                                           : plant_status::unavailable;
+} catch (const refusal_error& error) {
+    switch (scene_classify(error.detail)) {
+    case scene_status::out_of_memory:
+        return plant_allocation_failure();
+    case scene_status::capacity_exceeded:
+        return plant_status::capacity_exceeded;
+    case scene_status::not_representable:
+        return plant_status::not_representable;
+    default:
+        return plant_status::unavailable;
+    }
 } catch (const std::bad_alloc&) {
     return plant_allocation_failure();
 } catch (const std::length_error&) {
@@ -344,8 +462,9 @@ void plant_clearance::prepare_cell_answers() {
 }
 
 plant_clearance::tile plant_clearance::own_tile_reason(const fp::FpScope& scope, const plant_surface_point& point,
-                                                       float x, float z, std::optional<std::int32_t>& ordinal) const {
-    const auto exact = [&] { return tile_reason(scope, point, x, z, &ordinal); };
+                                                       float x, float z, std::optional<std::int32_t>& ordinal,
+                                                       plant_clearance_work& work) const {
+    const auto exact = [&] { return tile_reason(scope, point, x, z, work, &ordinal); };
     if (!own_answers_ || !point.face)
         return exact();
     const auto grid = std::ranges::find_if(
@@ -370,9 +489,15 @@ plant_clearance::tile plant_clearance::own_tile_reason(const fp::FpScope& scope,
     return found;
 }
 
+struct plant_clearance::door_target {
+    const foliage::binding* binding = nullptr;
+    plant_target answer;
+};
+
 std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& scope, const entry& of,
                                                           const plant_surface_point& point,
-                                                          std::optional<std::int32_t> sample, float x, float z) const {
+                                                          std::optional<std::int32_t> sample, float x, float z,
+                                                          plant_clearance_work& work, door_target* kept) const {
     if (!point.owner)
         return false;
     // MapFoliageApplicability, the compatibility of an owner's surface with the sample's.
@@ -385,6 +510,12 @@ std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& sco
         return false;
     if (of.target == nullptr)
         return true;
+    work.take(plant_clearance_work::target_cost);
+    const auto binding_key = [](const foliage::binding& binding) {
+        return std::tie(binding.kind, binding.id, binding.reference_y, binding.search_below, binding.search_above);
+    };
+    if (kept != nullptr && kept->binding != nullptr && binding_key(*kept->binding) == binding_key(*of.target))
+        return kept->answer.surface == point.owner;
     exact_xz at;
     if (exact_value::from_single(x, at.x) != exact_status::ok || exact_value::from_single(z, at.z) != exact_status::ok)
         return plant_status::not_representable;
@@ -393,11 +524,14 @@ std::variant<bool, plant_status> plant_clearance::applies(const fp::FpScope& sco
     const auto target = ground_->space_.target(scope, *of.target, at);
     if (target.status != plant_status::complete)
         return target.status;
+    if (kept != nullptr)
+        *kept = {of.target, target};
     return target.surface == point.owner;
 }
 
 plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, const plant_surface_point& point, float x,
-                                                   float z, std::optional<std::int32_t>* accepted_ordinal) const {
+                                                   float z, plant_clearance_work& work,
+                                                   std::optional<std::int32_t>* accepted_ordinal) const {
     if (point.status != plant_status::complete)
         return point.status;
     if (point.reason != plant_reason::accepted)
@@ -426,12 +560,15 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
     if (accepted_ordinal != nullptr)
         *accepted_ordinal = ordinal;
     auto reason = plant_reason::accepted;
+    if (!entries_.empty())
+        work.take(plant_clearance_work::search_cost(entries_.size()));
     for (const auto& of : entries_) {
         if (options_.mask_candidates != nullptr)
             options_.mask_candidates->fetch_add(1, std::memory_order_relaxed);
         if (!in_bounds(centre_x, centre_z, of.min_x, of.min_z, of.max_x, of.max_z))
             continue;
-        const auto applied = applies(scope, of, point, ordinal, centre_x, centre_z);
+        work.take(1);
+        const auto applied = applies(scope, of, point, ordinal, centre_x, centre_z, work);
         if (const auto* status = std::get_if<plant_status>(&applied))
             return *status;
         if (!*std::get_if<bool>(&applied))
@@ -462,7 +599,8 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
 }
 
 std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope, const plant_surface_point& point,
-                                                        float x, float z, plant_worker& worker) const {
+                                                        float x, float z, plant_worker& worker,
+                                                        plant_clearance_work& work) const {
     const float fade = chunk_->layer->edge_fade;
     if (fade <= 0 || !point.face)
         return 1.0F;
@@ -503,7 +641,7 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
             else {
                 const auto [centre_x, centre_z] = *std::get_if<float_xz>(&centre);
                 const auto neighbour = ground_->decide(scope, {centre_x, centre_z}, 1.0F, worker);
-                found = tile_reason(scope, neighbour, centre_x, centre_z);
+                found = tile_reason(scope, neighbour, centre_x, centre_z, work);
             }
             if (const auto* status = std::get_if<plant_status>(&found)) {
                 // A missing allocation also reports capacity exceeded. The next sample may succeed.
@@ -524,25 +662,24 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
     return std::clamp(factor, 0.0F, 1.0F);
 }
 
+plant_door_bounds plant_clearance::door_bounds(const entry& door) noexcept {
+    const bounds original{door.min_x, door.min_z, door.max_x, door.max_z};
+    if (door.target != nullptr)
+        return original;
+
+    // Include float subtraction and distance rounding before clipping to the original proxy.
+    const double radius = door.door_radius;
+    const auto reach = radius + std::max(1e-3, radius * 1e-6);
+    const auto clipped = original.intersected(
+        {door.centre_x - reach, door.centre_z - reach, door.centre_x + reach, door.centre_z + reach});
+    return clipped.min_x <= clipped.max_x && clipped.min_z <= clipped.max_z ? clipped : original;
+}
+
 void plant_clearance::prepare_doors() {
     if (!options_.cache_answers || doors_.empty())
         return;
-    const auto indexed_bounds = [&](std::size_t i) {
-        const auto& door = doors_[i];
-        const bounds original{door.min_x, door.min_z, door.max_x, door.max_z};
-        if (door.target != nullptr)
-            return original;
-
-        // Include float subtraction and distance rounding before clipping to the original proxy.
-        const double radius = door.door_radius;
-        const auto reach = radius + std::max(1e-3, radius * 1e-6);
-        const bounds clipped{
-            std::max(original.min_x, door.centre_x - reach), std::max(original.min_z, door.centre_z - reach),
-            std::min(original.max_x, door.centre_x + reach), std::min(original.max_z, door.centre_z + reach)};
-        return clipped.min_x <= clipped.max_x && clipped.min_z <= clipped.max_z ? clipped : original;
-    };
     try {
-        door_index_.emplace(doors_.size(), indexed_bounds);
+        door_index_.emplace(doors_.size(), [&](std::size_t i) { return door_bounds(doors_[i]); });
     } catch (const std::bad_alloc&) {
         door_index_.reset();
     } catch (const std::length_error&) {
@@ -551,14 +688,23 @@ void plant_clearance::prepare_doors() {
 }
 
 plant_clearance::tile plant_clearance::door_reason(const fp::FpScope& scope, const plant_surface_point& point, float x,
-                                                   float z, std::optional<std::int32_t> ordinal,
-                                                   plant_worker& worker) const {
+                                                   float z, std::optional<std::int32_t> ordinal, plant_worker& worker,
+                                                   plant_clearance_work& work) const {
+    const bool targeted = target_door_search_cost_ != 0;
+    work.take(target_door_search_cost_);
+    door_target kept{};
+    auto* target = options_.cache_answers && chunk_->admission == nullptr ? &kept : nullptr;
     const auto visit = [&](const entry& door) -> tile {
         if (options_.door_candidates != nullptr)
             options_.door_candidates->fetch_add(1, std::memory_order_relaxed);
-        if (!in_bounds(x, z, door.min_x, door.min_z, door.max_x, door.max_z))
+        if (targeted) {
+            if (!door_bounds(door).contains(x, z))
+                return plant_reason::accepted;
+            work.take(1);
+        } else if (!in_bounds(x, z, door.min_x, door.min_z, door.max_x, door.max_z)) {
             return plant_reason::accepted;
-        const auto applied = applies(scope, door, point, ordinal, x, z);
+        }
+        const auto applied = applies(scope, door, point, ordinal, x, z, work, target);
         if (const auto* status = std::get_if<plant_status>(&applied))
             return *status;
         const float dx = x - door.centre_x, dz = z - door.centre_z;
@@ -587,7 +733,8 @@ plant_clearance::tile plant_clearance::door_reason(const fp::FpScope& scope, con
 }
 
 plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,
-                                              float z, plant_worker& worker) const noexcept try {
+                                              float z, plant_worker& worker,
+                                              plant_clearance_work* budget) const noexcept try {
     if (point.status != plant_status::complete)
         return plant_refused({point.status, point.refusal});
     if (point.reason != plant_reason::accepted)
@@ -598,27 +745,31 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
         result.density = 0;
         return result;
     };
+    plant_clearance_work direct;
+    auto& work = budget == nullptr ? direct : *budget;
     std::optional<std::int32_t> ordinal;
     if (worker.cell_metrics != nullptr && options_.cache_answers && !entries_.empty() && !own_answers_)
         ++worker.cell_metrics->uncached_clearance_queries;
-    const auto reason = own_tile_reason(scope, point, x, z, ordinal);
+    const auto reason = own_tile_reason(scope, point, x, z, ordinal, work);
     if (const auto* status = std::get_if<plant_status>(&reason))
         return plant_refused(*status);
     const auto clearance_reason = *std::get_if<plant_reason>(&reason);
     if (clearance_reason != plant_reason::accepted)
         return reject(clearance_reason);
-    const auto door = door_reason(scope, point, x, z, ordinal, worker);
+    const auto door = door_reason(scope, point, x, z, ordinal, worker, work);
     if (const auto* status = std::get_if<plant_status>(&door))
         return plant_refused(*status);
     if (*std::get_if<plant_reason>(&door) == plant_reason::door)
         return reject(plant_reason::door);
-    const auto factor = edge(scope, point, x, z, worker);
+    const auto factor = edge(scope, point, x, z, worker, work);
     if (const auto* status = std::get_if<plant_status>(&factor))
         return plant_refused(*status);
     const float faded = *std::get_if<float>(&factor);
     result.reason = faded <= 0 ? plant_reason::edge_zero : plant_reason::accepted;
     result.density = std::clamp(point.density * faded, 0.0F, 1.0F);
     return result;
+} catch (const plant_clearance_exhausted&) {
+    return plant_refused({plant_status::capacity_exceeded, refusal_reason::work_capacity_exceeded});
 } catch (const std::bad_alloc&) {
     return plant_refused(plant_allocation_failure());
 } catch (const std::length_error&) {

@@ -196,13 +196,14 @@ public interface IContentAuthoringStore : IContentVersionDirectory, IContentVers
     /// written under the store's own transaction is the only thing that can span all ten steps.
     /// </para>
     /// <para>
-    /// It OVERWRITES whatever marker was there. A marker left by a publish that died is not a reason to
-    /// refuse the next one, since the publish is exactly what an operator does to recover.
+    /// It takes over a marker of the same version. One left by a publish that died is not a reason to refuse the
+    /// next one, since the publish is exactly what an operator does to recover. A base version that is not the
+    /// active one is refused and leaves the marker alone, because it can belong to a later publisher.
     /// </para>
     /// </summary>
     /// <param name="baseVersion">The version the publish is standing on, which is the active version at step 1.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <exception cref="ContentAuthoringException">No draft is open, so there is nothing to freeze.</exception>
+    /// <exception cref="ContentAuthoringException">No draft is open, or <paramref name="baseVersion"/> is not the active version.</exception>
     Task FreezeDraftAsync(int baseVersion, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -272,7 +273,7 @@ public interface IContentAuthoringStore : IContentVersionDirectory, IContentVers
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The version row the transaction inserted.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ContentAuthoringException">The plan did not validate, or the highest published version moved under it.</exception>
+    /// <exception cref="ContentAuthoringException">The plan did not validate, the highest published version moved under it, or the open draft is not the one the plan froze.</exception>
     Task<ContentVersionRecord> CommitPublishAsync(
         ContentPublishPlan plan,
         ContentPublishRequest request,

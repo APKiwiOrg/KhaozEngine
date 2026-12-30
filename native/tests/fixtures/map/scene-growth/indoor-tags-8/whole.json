@@ -1,0 +1,96 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "indoorSpan": {
+        "id": "indoor",
+        "parentSpace": {
+          "id": "outside",
+          "anchor": {
+            "surfaceId": "floor",
+            "slotX": "0",
+            "slotZ": "0"
+          }
+        },
+        "lowerOffsetUnits": 0,
+        "upperOffsetUnits": 100,
+        "domainTags": [
+          "tag-0",
+          "tag-1",
+          "tag-2",
+          "tag-3",
+          "tag-4",
+          "tag-5",
+          "tag-6",
+          "tag-7"
+        ]
+      },
+      "semanticSha256": "06408b2ac3a7628494fa6d00849d95b1639d12c9a685073d978440ae682c72c1"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "storey-0",
+        "name": "Storey 0",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-1",
+        "name": "Storey 1",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-2",
+        "name": "Storey 2",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-3",
+        "name": "Storey 3",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-4",
+        "name": "Storey 4",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-5",
+        "name": "Storey 5",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-6",
+        "name": "Storey 6",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-7",
+        "name": "Storey 7",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

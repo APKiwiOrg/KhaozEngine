@@ -45,7 +45,7 @@ public sealed record MapFoliageSample
 }
 
 /// <summary>Only Complete exposes samples and a dependency digest. Observer rows are provisional until completion.</summary>
-public sealed record MapFoliageSampleBatch
+public record MapFoliageSampleBatch
 {
     public MapFoliageSampleBatch(string LayerId, MapFoliageChunkKey Chunk, MapFoliageStatus Status, string DependencyDigest,
         IReadOnlyList<MapFoliageSample> Samples, MapFoliageWork Work)
@@ -60,6 +60,19 @@ public sealed record MapFoliageSampleBatch
     public string DependencyDigest { get; }
     public IReadOnlyList<MapFoliageSample> Samples { get; }
     public MapFoliageWork Work { get; }
+    /// <summary>The clearance budget and first refused unit when clearance work exceeds its allowance.</summary>
+    public Scene.MapSceneCapacity? Capacity => (this as RefusedBatch)?.Detail;
+
+    internal static MapFoliageSampleBatch CapacityRefused(string layerId, MapFoliageChunkKey chunk,
+        MapFoliageWork work, Scene.MapSceneCapacity capacity) => new RefusedBatch(layerId, chunk, work, capacity);
+
+    sealed record RefusedBatch : MapFoliageSampleBatch
+    {
+        internal RefusedBatch(string layerId, MapFoliageChunkKey chunk, MapFoliageWork work, Scene.MapSceneCapacity capacity)
+            : base(layerId, chunk, MapFoliageStatus.CapacityExceeded, "", [], work) => Detail = capacity;
+
+        internal Scene.MapSceneCapacity Detail { get; }
+    }
 }
 
 public sealed record MapFoliageDecision(MapFoliageAddress Address, string? OccupiedSpaceId, MapFoliageReason Reason,
@@ -79,4 +92,6 @@ public sealed record MapFoliageQueryResult
     public MapFoliageStatus Status { get; }
     public IReadOnlyList<MapFoliageSampleBatch> Batches { get; }
     public MapFoliageWork Work { get; }
+    /// <summary>The clearance budget and first refused unit when clearance work exceeds its allowance.</summary>
+    public Scene.MapSceneCapacity? Capacity { get; internal init; }
 }

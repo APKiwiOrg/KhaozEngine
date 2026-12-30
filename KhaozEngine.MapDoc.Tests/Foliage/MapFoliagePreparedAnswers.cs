@@ -78,7 +78,11 @@ internal static class MapFoliagePreparedAnswers
             MapFoliageChunkKey key, RectArea clip, long allowance, bool exact, int pressureAfter = -1)
         {
             var inputs = stored is null ? context : Capture();
-            var work = new MapFoliageEvaluationWork { EveryPrismForTests = exact, EveryNeighbourForTests = exact, EveryCellForTests = exact };
+            var work = new MapFoliageEvaluationWork
+            {
+                EveryPrismForTests = exact, EveryNeighbourForTests = exact, EveryCellForTests = exact,
+                EveryPaintPatchForTests = exact,
+            };
             using var observation = work.ObserveForTests();
             var admission = new MapSceneAdmission(new(MaxPreparedBytes: allowance));
             using var active = admission.Enter();

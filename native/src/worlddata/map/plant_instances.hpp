@@ -43,10 +43,18 @@ struct plant_decision {
     const plant_instance* instance;
 };
 
+class plant_retention;
+class scene_plant_input;
+
 struct plant_instance_options {
     bool cache_cells = true;
     plant_cell_metrics* cell_metrics = nullptr;
+    plant_work* work = nullptr;
+    scene_plant_input* inputs = nullptr;
+    plant_retention* retention = nullptr;
+    std::optional<plant_rect> clip{};
     bool cache_clearance = true;
+    plant_clearance_work* clearance_work = nullptr;
 };
 
 /// Tests the affine instance basis with the managed Matrix4x4.Decompose acceptance rule.

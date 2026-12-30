@@ -138,6 +138,19 @@ template <typename T> bool omit_dto_member(const T& value, omit_member omit) {
         return false;
 }
 
+template <typename T> void write_dto(form_writer& out, const T& value);
+
+template <typename T>
+void append_dto_members(form_writer& out, const T& value, std::vector<form_writer::member>& members) {
+    each_field(dto<T>::fields, [&](const auto& field) {
+        const auto& child = value.*field.value;
+        if (!omit_dto_member(child, field.omit))
+            members.push_back({field.name, [&out, &field, &child] {
+                                   field.write_value != nullptr ? field.write_value(out, child) : write_dto(out, child);
+                               }});
+    });
+}
+
 template <typename T> void write_dto(form_writer& out, const T& value) {
     if constexpr (requires { converter<T>::write(out, value); }) {
         converter<T>::write(out, value);
@@ -161,14 +174,7 @@ template <typename T> void write_dto(form_writer& out, const T& value) {
             dto<T>::before_write(out);
         std::vector<form_writer::member> members;
         members.reserve(std::tuple_size_v<decltype(dto<T>::fields)>);
-        each_field(dto<T>::fields, [&](const auto& field) {
-            const auto& child = value.*field.value;
-            if (!omit_dto_member(child, field.omit))
-                members.push_back({field.name, [&out, &field, &child] {
-                                       field.write_value != nullptr ? field.write_value(out, child)
-                                                                    : write_dto(out, child);
-                                   }});
-        });
+        append_dto_members(out, value, members);
         out.object(std::move(members));
     }
 }

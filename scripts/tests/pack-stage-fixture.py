@@ -27,9 +27,9 @@ def copy_validation(repo):
         "native_source.py", "native_stage.py", "native_sub_builds.py",
     ):
         shutil.copy2(NATIVE_SCRIPTS / name, scripts)
-    header = repo / "native/include/khaoz/khaoz_core.h"
+    header = repo / "native/include/khaoz/khaoz_abi_version.h"
     header.parent.mkdir(parents=True)
-    shutil.copy2(ROOT / "native/include/khaoz/khaoz_core.h", header)
+    shutil.copy2(ROOT / "native/include/khaoz/khaoz_abi_version.h", header)
     shutil.copy2(ROOT / "native/areas.txt", repo / "native/areas.txt")
     shutil.copytree(ROOT / "native/notices", repo / "native/notices")
     recipe = repo / "native/ci/build-recipe.json"
@@ -48,6 +48,11 @@ def write_stage(repo, stage, fault=""):
     if "physics" in domains:
         for entry in entries.values():
             entry["notice_inputs"].append("third_party/jolt/Jolt/Jolt.h")
+    damage_stage(stage, entries, fault)
+    (stage / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
+
+
+def damage_stage(stage, entries, fault):
     rid = "linux-arm64"
     if fault == "missing-rid":
         del entries[rid]
@@ -69,7 +74,18 @@ def write_stage(repo, stage, fault=""):
         for entry in entries.values():
             entry["source"]["native_inputs"] = "0" * 40
     write_inventory(stage, entries)
-    (stage / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
+
+
+def write_stage_set(repo, stage, faults):
+    write_stage(repo, stage)
+    for fault in faults:
+        broken = stage.with_name(fault)
+        shutil.copytree(stage, broken)
+        entries = read_inventory(broken)
+        damage_stage(broken, entries, fault)
+        if fault == "missing-rid":
+            domains = next(iter(entries.values()))["domains"]
+            (broken / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
 
 
 def publish_stage(host, run_id, stage, commit, *, checkout=None, event="push", branch="main"):
@@ -87,13 +103,16 @@ def publish_stage(host, run_id, stage, commit, *, checkout=None, event="push", b
 
     inventory = read_inventory(stage)
     names = {"Package: native": ("khaoz-native-package", None),
-             **{f"Build: native-{rid}": (f"khaoz-native-stage-{rid}", rid) for rid in LIBRARIES}}
+             **{f"Build: native-{rid}": (f"khaoz-native-stage-{rid}", rid) for rid in LIBRARIES},
+             **{f"Test: native-worlddata-{rid}": (None, rid) for rid in ("linux-x64", "linux-arm64", "win-x64")}}
     jobs = []
     for job_id, (job, (name, rid)) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
         steps = [dict(number=i, name=step, status="completed", conclusion="success")
                  for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
         jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=commit,
                          status="completed", conclusion="success", steps=steps))
+        if name is None:
+            continue
         artifact_id = job_id + 100
         archive = api(f"actions/artifacts/{artifact_id}/zip")
         with ZipFile(archive, "w") as zip_file:
@@ -126,6 +145,9 @@ if __name__ == "__main__":
     elif command == "publish":
         run_id, stage, commit = args
         publish_stage(Path(path), int(run_id), Path(stage), commit)
+    elif command == "stage-set":
+        stage, *faults = args
+        write_stage_set(Path(path), Path(stage), faults)
     else:
         stage, *fault = args
         write_stage(Path(path), Path(stage), *fault)

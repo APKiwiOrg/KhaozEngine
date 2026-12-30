@@ -36,15 +36,6 @@ std::string path_text(const std::filesystem::path& path) {
     return {utf8.begin(), utf8.end()};
 }
 
-refusal pinned_unavailable(map_tile_coord coord, std::string_view digest, surface_patch_status status) noexcept {
-    return refusal(reason::pinned_content_unavailable)
-        .patch_status(static_cast<std::uint8_t>(status))
-        .tile_x(coord.x)
-        .tile_z(coord.z)
-        .expected_hash(digest)
-        .subject_kind("tile");
-}
-
 refusal pinned_corrupt(refusal detail, std::string_view digest) noexcept {
     if (detail.reason == reason::out_of_memory)
         return detail;
@@ -56,7 +47,7 @@ refusal read_failure(const surface_storage_failure& error, map_tile_coord coord,
     if (error.detail && error.detail->reason == reason::out_of_memory)
         return *error.detail;
     if (mode == map_tile_read_mode::pinned && !error.detail)
-        return pinned_unavailable(coord, digest, error.status);
+        return pinned_tile_unavailable(coord, digest, error.status);
 
     auto detail = error.detail.value_or(refusal(reason::document_tile_read_failed));
     detail.source_name(directory).path(path).expected_hash(digest).tile_x(coord.x).tile_z(coord.z);
@@ -90,7 +81,7 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
         // PinnedTile wraps unreadable DTO text before a converter can attach a document refusal.
         if (pinned && error->reason == reason::schema_malformed && !error->has(refusal_field::field_path) &&
             !error->has(refusal_field::line_number))
-            return map_tile_failure{pinned_unavailable(coord, digest, surface_patch_status::corrupt), {}};
+            return map_tile_failure{pinned_tile_unavailable(coord, digest, surface_patch_status::corrupt), {}};
         const auto detail = pinned ? pinned_corrupt(*error, digest) : *error;
         return map_tile_failure{detail, {}};
     }
@@ -101,7 +92,7 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
             const auto* error = std::get_if<refusal>(&hashed);
             const auto detail = error->reason == reason::out_of_memory
                                     ? *error
-                                    : pinned_unavailable(coord, digest, surface_patch_status::corrupt);
+                                    : pinned_tile_unavailable(coord, digest, surface_patch_status::corrupt);
             return map_tile_failure{detail, {}};
         }
         if (*actual != digest)
@@ -133,7 +124,7 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
 
 map_tile_path_result map_tile_path(std::string_view directory, map_tile_coord coord, std::string_view digest) noexcept {
     if (validate_surface_digest(digest))
-        return pinned_unavailable(coord, digest, surface_patch_status::corrupt);
+        return pinned_tile_unavailable(coord, digest, surface_patch_status::corrupt);
     if (directory.find('\0') != std::string_view::npos || !abi::valid_utf8(directory))
         return refusal(reason::document_tile_read_failed)
             .source_name(directory)
@@ -154,6 +145,15 @@ map_tile_path_result map_tile_path(std::string_view directory, map_tile_coord co
             .tile_z(coord.z)
             .expected_hash(digest);
     }
+}
+
+refusal pinned_tile_unavailable(map_tile_coord coord, std::string_view digest, surface_patch_status status) noexcept {
+    return refusal(reason::pinned_content_unavailable)
+        .patch_status(static_cast<std::uint8_t>(status))
+        .tile_x(coord.x)
+        .tile_z(coord.z)
+        .expected_hash(digest)
+        .subject_kind("tile");
 }
 
 map_tile_storage_result read_map_tile(std::string_view directory, map_tile_coord coord, std::string_view digest,

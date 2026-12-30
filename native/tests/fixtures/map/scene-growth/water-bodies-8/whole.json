@@ -1,0 +1,396 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "6ebc7b881f85355aa0aae99dc79bd45a55b101e85315195e5513495bbeb2098b"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "water": {
+    "media": [
+      {
+        "key": "fresh",
+        "kind": "Water",
+        "wadeSpeedScale": 1
+      }
+    ],
+    "bodies": [
+      {
+        "id": "body-0",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "0",
+              "minZ": "0",
+              "maxX": "1",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-1",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "1",
+              "minZ": "0",
+              "maxX": "2",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-2",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "2",
+              "minZ": "0",
+              "maxX": "3",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-3",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "3",
+              "minZ": "0",
+              "maxX": "4",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-4",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "4",
+              "minZ": "0",
+              "maxX": "5",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-5",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "5",
+              "minZ": "0",
+              "maxX": "6",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-6",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "6",
+              "minZ": "0",
+              "maxX": "7",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "body-7",
+        "surfaceY": 1,
+        "medium": "fresh",
+        "renderMaterial": "water-material",
+        "domain": {
+          "frame": {
+            "cellUnitMetres": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "heightUnitMetres": {
+              "numerator": 1,
+              "denominator": 100
+            },
+            "rowDirection": "NegativeZ",
+            "datum": "WorldY0"
+          },
+          "rects": [
+            {
+              "minX": "7",
+              "minZ": "0",
+              "maxX": "8",
+              "maxZ": "1"
+            }
+          ],
+          "rings": []
+        },
+        "covers": [
+          {
+            "id": "outside",
+            "anchor": {
+              "surfaceId": "floor",
+              "slotX": "0",
+              "slotZ": "0"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "5eaabd7c0abc46ff8fe57aeec8c38b7d749ba856c7e35da3980f0fc0d5102d48",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

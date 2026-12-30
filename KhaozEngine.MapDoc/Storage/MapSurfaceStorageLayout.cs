@@ -16,10 +16,13 @@ internal static class MapSurfaceStorageLayout
             throw new MapDocumentException(MapDocumentRefusal.DigestMalformed, "invalid surface storage SHA-256 name")
             { ActualHash = digest, FieldPath = "sha256" };
     }
-    internal static string PathOf(string root, char kind, string digest)
+    internal static string PathOf(string root, char kind, string digest) =>
+        Path.Combine(root, RelativePathOf(kind, digest));
+
+    static string RelativePathOf(char kind, string digest)
     {
         RequireDigest(digest);
-        string dir = Path.Combine(root, "tiles", "surfaces", kind.ToString());
+        string dir = Path.Combine("tiles", "surfaces", kind.ToString());
         return kind switch
         {
             'p' => Path.Combine(dir, digest[..2], digest + ".json"),
@@ -29,8 +32,9 @@ internal static class MapSurfaceStorageLayout
     }
     internal static byte[] Read(string root, char kind, string digest, MapPayloadReadStamps? stamps = null)
     {
-        string path = PathOf(root, kind, digest);
-        stamps?.Record(path);
+        string relativePath = RelativePathOf(kind, digest);
+        string path = Path.Combine(root, relativePath);
+        stamps?.Record(root, relativePath, path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         long byteCount = stream.Length;
         if (byteCount is < 1 or > MaxPageBytes) throw ByteLimit(byteCount);

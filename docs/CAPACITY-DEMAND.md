@@ -44,7 +44,14 @@ have friend access to them, so no caller can attach
 provenance to an engine-held record or change another collector's stream. A gate passes the derived object as
 `allowanceSource`. An origin's `Scale` converts one derived unit into its own units, so a gate demand `d` is
 reported as `Consumed + Scale * d`. Provenance is recorded only while an observer is subscribed, so subscribe
-before the build you measure. The engine's derived allowances are:
+before the build you measure. The fixed `MaxFoliageClearanceWork` allowance is 1,048,576 cumulative units per foliage evaluation call.
+In a cold mask search or a door search with targeted doors, the query charges 1 plus the number of prepared
+rows divided by 64, rounded down. Each reached row whose bounds meet the tested point costs one unit.
+Each compatible target lookup costs 32 units, including a lookup answered by the previous result at that point.
+Rows after a blocking answer make no charge. Area queries share this allowance across chunks.
+A refusal reports the first unit beyond the allowance.
+
+The engine's derived allowances are:
 
 - A foliage input's query cap intersects the scope's `MapQueryLimits` and its refinement field by field.
   Both profiles report at every query and refinement gate unless they hold the same value.
@@ -73,6 +80,7 @@ before the build you measure. The engine's derived allowances are:
 - A selected asset set's later pieces report the admitted parts and bytes against `MaxParts` and
   `MaxDecodedBytes`. Refusals use the selected-set allowance identity.
 - A metadata token window clamped to one array reports `MaxMetadataBytes` and `Int32.MaxValue`.
+- The capture rule index and per-placement tag and match scratch are outside `MaxMetadataBytes`.
 - Instance and chunk retention minima report `MaxSamples` and `MaxQuerySamples` separately.
 
 The support grid's cell ceiling is `4 * MaxFaces + 64`, so a grid of `cells` needs
@@ -106,11 +114,15 @@ candidate sweep and exact intersections use the same cumulative `MaxPairChecks` 
 `MaxPrismPeerChecks` charges each distinct overlapping peer pair before checking whether
 the owners are the same or one is an ancestor. A separate charge to `MaxPairChecks` applies
 only when the pair reaches an exact comparison. The peer pass admits the ancestry table
-as workspace and resolves each owner chain on first use.
+as workspace and resolves each owner chain on first use. Native and managed
+coverage check the second owner's ancestry before the first owner's ancestry.
 
 `MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
 overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
-count during the cut. This is cumulative across a strict room coverage pass.
+count during the cut. This is cumulative across a strict room coverage pass. Native strict roof
+preparation reports this same work refusal when its fragment pass reaches the ceiling. Equal canonical
+footprint cells can share refinement while each authored occurrence retains its original
+piece checks. An optional refinement cache lives only through the footprint pass.
 
 `MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
 half-plane pass of a polygon intersection or difference. The charge applies when the starting subject
@@ -118,6 +130,7 @@ corner count times the cutter edge count exceeds 128. One pair check covers cuts
 product. Strict coverage shares this counter with its occupied partition. Occupied water has one counter
 for each occupied partition it builds. Uncovered-fragment subtraction has its own
 `MaxPrismFragmentWork` charge.
+Native strict roof and occupied water return typed clip-budget refusals.
 
 | Limit | Evaluated sites |
 | --- | --- |
@@ -147,6 +160,9 @@ for each occupied partition it builds. Uncovered-fragment subtraction has its ow
 | `MaxFaces` | `MapBoundFaceContext (foliage origin)`, `MapFoliageSupportBuilder` |
 | `MaxFacesPerPatch` | `MapBoundFaceContext`, `MapSpaceMembershipScratch`, `MapSurfaceCompiler` |
 | `MaxFootprintCells` | `MapWaterWorkBudget` |
+| `MaxFoliageClearanceWork` | `MapFoliageClearanceWork` |
+| `MaxFoliageOwnerWork` | `MapFoliageWindowMetadata` |
+| `MaxFoliageRuleChecks` | `MapFoliageCaptureRules` |
 | `MaxGeometryElements` | `MapPrefabPreflight` |
 | `MaxImageBufferPixels` | `GltfDecodeAdmission`, `ImageRgba`, `MapRenderMaterials` |
 | `MaxImagePixels` | `GltfDecodeAdmission`, `ImageRgba`, `MapRenderMaterials` |
@@ -299,6 +315,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Foliage/MapFoliageContextPreflight.cs | `"MapFoliageContextPreflight.SourceCharge"` | `nameof(MapFoliageContextLimits.MaxSourceUtf8Bytes)` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDependents.cs | `"MapFoliageDependents.MaxPreparedSides"` | `"MaxPreparedSides"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDependents.cs | `"MapFoliageDependents.MaxScannedBatches"` | `"MaxScannedBatches"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageClearanceWork.cs | `"MapFoliageClearanceWork.Take"` | `Name` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.1"` | `"MaxChangeRows"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.2"` | `"MaxChangeRows"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.3"` | `"MaxChangeRows"` |
@@ -322,6 +339,8 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Foliage/MapFoliageSupportBuilder.cs | `"MapFoliageSupportBuilder.MaxFaces.1"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageSupportBuilder.cs | `"MapFoliageSupportBuilder.MaxFaces.2"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageWindowCapture.cs | `"MapFoliageWindowCapture.MaxChunkDescriptors.1"` | `"MaxChunkDescriptors"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageCaptureRules.cs | `"MapFoliageCaptureRules.MaxFoliageRuleChecks.1"` | `"MaxFoliageRuleChecks"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageWindowMetadata.Owners.cs | `"MapFoliageWindowMetadata.MaxFoliageOwnerWork.1"` | `"MaxFoliageOwnerWork"` |
 | KhaozEngine.MapDoc/Interiors/MapRoofEvaluationBuffer.cs | `"MapRoofEvaluationBuffer.Bytes"` | `"MaxPreparedBytes"` |
 | KhaozEngine.MapDoc/Interiors/MapRoofEvaluationBuffer.cs | `"MapRoofEvaluationBuffer.Faces"` | `"MaxPreparedFaces"` |
 | KhaozEngine.MapDoc/Prefabs/MapPrefabPreflight.cs | `"MapPrefabPreflight.MaxBindings.1"` | `"MaxBindings"` |

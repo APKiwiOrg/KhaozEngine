@@ -33,6 +33,8 @@ def main():
                         help="the evidence for a merge, on the ordinary preset and a tree without uncommitted files")
     parser.add_argument("--skip", type=names, default=[], metavar="GROUPS",
                         help=f"leave out groups of steps, and say so: {', '.join(GROUPS)}")
+    parser.add_argument("--go-on", default="", metavar="REASON",
+                        help="start the tests even when a check, a guard or lint fails, and keep the reason with the verdict")
     parser.add_argument("--no-receipts", action="store_true", help="run every step, as a CI environment always does")
     parser.add_argument("--list", action="store_true", help="print the steps a run would take and why, and run nothing")
     parser.add_argument("--jobs", type=int, default=8, help="compile jobs of the native build")
@@ -47,7 +49,8 @@ def main():
             signal.signal(signal.SIGINT, lambda *_: os._exit(130))
             return run_planned_part(ROOT, args.part, args.plan)
         return (list_steps if args.list else run_gate)(ROOT, Options(
-            base=args.base, final=args.final, skip=args.skip, receipts=not args.no_receipts, jobs=args.jobs))
+            base=args.base, final=args.final, skip=args.skip, receipts=not args.no_receipts, jobs=args.jobs,
+            go_on=args.go_on))
     except GateError as error:
         print(f"native-gate: {error}", file=sys.stderr)
         return 2

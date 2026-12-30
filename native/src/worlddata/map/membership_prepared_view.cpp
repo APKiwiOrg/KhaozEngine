@@ -176,7 +176,7 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
 
 std::variant<membership_prepared_view, membership_prepare_failure>
 membership_preparation::finish(const fp::FpScope& scope, membership_face_allowance* faces,
-                               membership_geometry_counts* counts) && {
+                               membership_geometry_counts* counts, std::size_t* remaining_bytes) && {
     if (inventory_.query_refusal) {
         const auto rooms = unresolved_rooms(spaces_, records());
         membership_prepared_view result(*source_, std::move(records_), std::move(spaces_), {});
@@ -184,6 +184,8 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         result.parts_or_prism_count_ = inventory_.prisms;
         result.prism_vertices_ = inventory_.prism_vertices;
         result.room_failure_ = rooms;
+        if (remaining_bytes != nullptr)
+            *remaining_bytes = limits_.bytes;
         return result;
     }
 
@@ -199,8 +201,9 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
     indexed_view = result.indexed_view();
     const auto witness_order = result.records_.witness_order();
     auto available = result.cells_.remaining();
-    if (!reserve_membership_bytes(witness_order.size(), membership_byte_sizes::rank, available.bytes,
-                                  available.byte_refusal))
+    available.byte_refusal = limits_.byte_refusal;
+    const auto ordered_bytes = witness_order.size() * membership_byte_sizes::rank;
+    if (!reserve_membership_bytes(ordered_bytes, 1, available.bytes, available.byte_refusal))
         return capacity;
     std::vector<const topology_record*> ordered(witness_order.begin(), witness_order.end());
     std::ranges::sort(ordered, ordinal_less{}, &topology_record::id);
@@ -267,6 +270,12 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
     result.parts_or_prism_count_ = inventory_.parts;
     result.prism_vertices_ = inventory_.prism_vertices;
     result.room_failure_ = unresolved_rooms(result.spaces_, witness_order);
+    if (available.byte_refusal != nullptr && available.byte_refusal->tracks_scene()) {
+        available.bytes += demands_.retained_bytes();
+        demands_ = {};
+    }
+    if (remaining_bytes != nullptr)
+        *remaining_bytes = available.bytes + ordered_bytes;
     return result;
 }
 

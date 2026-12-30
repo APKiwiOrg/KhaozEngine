@@ -95,6 +95,8 @@ internal static class MapPrefabEditPreparation
     {
         var reconciled = MapPrefabMaterializationOverrides.Reconcile(assets.GetPrefab(instance.ResourceId), instance.Overrides);
         var explicitChildren = reconciled.LiveAsset.Children;
+        MapPrefabImplicitChildren.Require(reconciled.EffectiveAsset.Id, assets, explicitChildren,
+            reconciled.EffectiveAsset.MaterializedAttachments, MapPrefabJson.Limits.MaxChildren);
         var owners = new Dictionary<MapPrefabChildKey, MapPrefabChildKey>();
         // F-R8. Enumerated children take their owner's pose, exactly as expansion does, before the combined asset is
         // validated and remapped. Explicit records anchored on a posed owner's implicit floor then keep their valid pose.

@@ -192,9 +192,9 @@ public sealed partial class SqlServerContentAuthoringStore
             await InsertAppliedUpgradeAsync(scope, request, plan.VersionNumber, cancellationToken).ConfigureAwait(false);
         }
 
-        // 7. The draft, scoped to the rows and text this plan FROZE. The freeze is what makes that the whole
-        // draft, so anything else here survives rather than being deleted unpublished.
-        await DeleteFrozenEditsAsync(writes, plan, text.PublishedText, at, cancellationToken).ConfigureAwait(false);
+        // 7. The draft. The commit confirmed that it is the one this plan froze, so nothing unpublished goes
+        // with it.
+        await DeleteDraftAsync(writes, cancellationToken).ConfigureAwait(false);
 
         // 8. The active pointer, LAST. It moves for the NEXT boot: a running server keeps serving the version
         // it loaded.

@@ -124,7 +124,7 @@ void set_config(khaoz_worldstore_token token, const trace_input& input) {
     const khaoz_terrain_feature ridge{KHAOZ_TERRAIN_RIDGE, {.ridge = {0, 0, 3, 4, 3, 2, 0, 0}}};
     khaoz_terrain_config_desc desc{};
     desc.byte_size = sizeof(desc);
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     desc.seed = input.seed;
     desc.detail_octaves = 4;
     desc.water_level = -3;
@@ -147,7 +147,7 @@ void load_sculpt(khaoz_worldstore_token token, const trace_input& input) {
     tiles[1].deltas[0] = input.east;
     khaoz_terrain_sculpt_patch_desc patch{};
     patch.byte_size = sizeof(patch);
-    patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    patch.abi_version = khaoz_native_abi_version();
     patch.cell_size = 0.5f;
     patch.upserts = tiles.data();
     patch.upsert_count = static_cast<uint32_t>(tiles.size());
@@ -160,7 +160,7 @@ void edit_sculpt(khaoz_worldstore_token token, const trace_input& input) {
     tile.deltas[0] = input.edited_east;
     khaoz_terrain_sculpt_patch_desc patch{};
     patch.byte_size = sizeof(patch);
-    patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    patch.abi_version = khaoz_native_abi_version();
     patch.cell_size = 0.5f;
     patch.removals = &removal;
     patch.removal_count = 1;
@@ -191,7 +191,7 @@ void sample_ground(trace_rows& trace, khaoz_worldstore_token token, const trace_
 void raycast(trace_rows& trace, khaoz_worldstore_token token, const trace_input& input) {
     khaoz_terrain_ray_desc ray{};
     ray.byte_size = sizeof(ray);
-    ray.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    ray.abi_version = khaoz_native_abi_version();
     ray.origin = {input.x, input.ray_origin_y, input.z};
     ray.direction = {0.125f, -1, 0.0625f};
     ray.max_distance = input.ray_distance;
@@ -208,7 +208,7 @@ void scatter(trace_rows& trace, khaoz_worldstore_token token, const trace_input&
     const std::array rules{khaoz_terrain_biome_rule{1, {}, 1, 0, 2}, khaoz_terrain_biome_rule{0, {}, 1, 0, 2}};
     khaoz_terrain_scatter_desc desc{};
     desc.byte_size = sizeof(desc);
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     desc.seed = input.seed;
     desc.cell_size = 2;
     desc.jitter = 0.25f;
@@ -255,7 +255,7 @@ void cover(trace_rows& trace, const trace_input& input) {
     const std::array weights{3.0f, 1.0f};
     khaoz_terrain_cover_desc desc{};
     desc.byte_size = sizeof(desc);
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     desc.scale_min = 0.5f;
     desc.scale_max = 2;
     desc.root_offset = 0.25f;

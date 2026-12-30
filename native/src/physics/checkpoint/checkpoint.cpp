@@ -1,3 +1,4 @@
+#include "abi/abi_version.hpp"
 #include "checkpoint_archive.hpp"
 #include "checkpoint_build.hpp"
 #include "common/fp_scope.hpp"
@@ -95,7 +96,7 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
     const fp::FpScope fp;
     try {
         CheckpointReader reader(payload);
-        khaoz_world_desc desc{sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {}, 0, 0, 0, 0, 0};
+        khaoz_world_desc desc{sizeof(khaoz_world_desc), current_abi_version(), {}, 0, 0, 0, 0, 0};
         descriptor(reader, desc);
         uint32_t source;
         reader(source);

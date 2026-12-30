@@ -35,16 +35,16 @@
 # This file is per-repo and is NOT part of the verbatim template layer.
 
 798 CHANGELOG.md
-258 docs/USING-KHAOZENGINE.md
+252 docs/USING-KHAOZENGINE.md
 26 KhaozEngine.NetWorld/README.md
 21 KhaozEngine.Updates/README.md
-20 docs/SECURITY-BASELINE.md
-16 KhaozEngine.Windowing/README.md
+19 docs/SECURITY-BASELINE.md
 16 KhaozEngine.Gui/README.md
-15 KhaozEngine.Render3D/README.md
-15 KhaozEngine.Render3D/README.md
+14 KhaozEngine.Render3D/README.md
+14 KhaozEngine.Render3D/README.md
 14 KhaozEngine.Game.Render3D/README.md
 13 docs/UPDATER.md
+13 KhaozEngine.Windowing/README.md
 9 KhaozEngine.Netcode/README.md
 8 KhaozEngine.Benchmarks/README.md
 8 KhaozEngine.App/README.md
@@ -65,7 +65,6 @@
 4 KhaozEngine.Terrain.Render3D/README.md
 4 KhaozEngine.Platform/README.md
 4 KhaozEngine.Objectives/README.md
-4 KhaozEngine.Gpu/README.md
 4 KhaozEngine.Game/README.md
 4 KhaozEngine.Audio/README.md
 3 docs/design/GUI-DRAG-AND-DROP-DESIGN-2026-07-28.md
@@ -75,6 +74,7 @@
 3 KhaozEngine.MapEdit.Tool/README.md
 3 KhaozEngine.MapDoc/README.md
 3 KhaozEngine.Localization.TestKit/README.md
+3 KhaozEngine.Gpu/README.md
 3 KhaozEngine.Collision/README.md
 2 tools/PixelLabSheetAssembler/README.md
 2 docs/design/MAP-EDITOR-DESIGN.md

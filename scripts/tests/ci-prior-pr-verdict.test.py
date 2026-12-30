@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,7 +161,7 @@ print(json.dumps(pages))
             if group is not None:
                 event = home / 'event.json'
                 event.write_text(json.dumps(dict(action='checks_requested', merge_group=dict(
-                    head_ref=group.get('head_ref', QUEUE_REF), head_sha=GROUP_HEAD, base_sha=BASE))))
+                    head_ref=group.get('head_ref', QUEUE_REF), head_sha=group['head'], base_sha=group['base']))))
                 if group.get('step'):
                     text = (ROOT / '.github/workflows' / workflow).read_text()
                     marker = '      - name: Look up the PR run that passed this tree\n'
@@ -187,7 +188,7 @@ print(json.dumps(pages))
                 if workflow == WORKFLOW:
                     arguments += ['--product-test-parts', json.dumps(group['parts'])]
                 return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments, *options],
-                                      cwd=ROOT, env=dict(env, PR_BASE='', GITHUB_SHA=''),
+                                      cwd=group['checkout'], env=dict(env, PR_BASE='', GITHUB_SHA=''),
                                       capture_output=True, text=True, check=False)
             return subprocess.run([sys.executable, '-B', str(SCRIPT), str(PR), HEAD, str(CURRENT), *options],
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
@@ -195,22 +196,22 @@ print(json.dumps(pages))
     def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
                      checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False,
                      scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render',
-                     parts=(1,)):
+                     parts=(1,), checkout=ROOT, base=BASE, head=GROUP_HEAD, merge=MERGE):
         name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
         if jobs is None:
             jobs = {(10, 1): product_jobs(10, parts=parts) if workflow == WORKFLOW
                     else [scope(10), verdict(10, 'success', name=name)]}
         scope_ids = [entry['id'] for entries in jobs.values() for entry in entries if entry['name'] == 'Scope']
         api = {f'pulls/{PR}': dict(number=PR, head=dict(sha=HEAD, repo=pull_head), base=dict(repo=REPOSITORY)),
-               f'git/commits/{GROUP_HEAD}': commit(GROUP_HEAD, TREE),
-               f'git/commits/{MERGE}': commit(MERGE, checkout_tree)}
+               f'git/commits/{head}': commit(head, TREE),
+               f'git/commits/{merge}': commit(merge, checkout_tree)}
         return self.lookup(runs if runs is not None else [run(10, workflow=workflow)], jobs, workflow=workflow,
-                           logs={scope_id: checkout_log(MERGE) for scope_id in scope_ids}, unavailable=unavailable,
+                           logs={scope_id: checkout_log(merge) for scope_id in scope_ids}, unavailable=unavailable,
                            after_jobs=after_jobs,
-                           group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step,
+                           group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step, checkout=checkout, base=base, head=head,
                                       scope_full=scope_full, scope_reason=scope_reason, parts=parts))
 
-    def test_merge_group_reuses_a_same_repository_run_of_the_same_tree_and_base(self):
+    def test_merge_group_reuses_a_same_repository_run_of_the_same_tree(self):
         workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
         for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), dict(parts=())),
                                         (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full,
@@ -246,7 +247,7 @@ print(json.dumps(pages))
                                                                             step=PRODUCT_SCOPE_STEP))}), 2),
                 ('missing Scope', dict(jobs={(10, 1): without('Scope')}), 2),
                 ('tree mismatch with matching parents', dict(checkout_tree=OTHER_TREE), 2),
-                ('base mismatch', dict(runs=[run(10, base='f' * 40)]), 2),
+                ('base that the checkout does not have', dict(runs=[run(10, base='f' * 40)]), 3),
                 ('held GPU route', dict(jobs={(10, 1): [*held_gpu, job(10, 'GPU', 'skipped')]}), 2),
                 ('failed GPU route', dict(jobs={(10, 1): replaced(
                     'GPU Metal / macos-26 / metal-native', job(10, 'GPU Metal / macos-26 / metal-native', 'failure'))}), 2),
@@ -273,6 +274,68 @@ print(json.dumps(pages))
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertEqual(result.stdout, '')
                 self.assertNotIn('::error', result.stderr)
+
+    def test_a_stacked_pull_request_lands_on_its_own_run_but_not_on_the_abi_number_below_it(self):
+        guard, number, notes = 'native/scripts/check-native-abi-bump.py', 'native/include/khaoz/khaoz_abi_version.h', 'docs/notes.txt'
+        steps = (ROOT / '.github/workflows/product-ci.yml').read_text().split('\n  base-checks:\n', 1)[1].split('\n\n  ', 1)[0]
+        check = textwrap.dedent(steps.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, LINUX_BASE='',
+                               **{f'GIT_{who}_{what}': 'test@example.invalid' for who in ('AUTHOR', 'COMMITTER') for what in ('NAME', 'EMAIL')})
+
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=root, env=environment, check=True, input='', capture_output=True, text=True).stdout.strip()
+
+            def change(start, files):
+                git('checkout', '-q', '--detach', start)
+                for path, text in files.items():
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(text)
+                git('add', '--all')
+                git('commit', '-q', '-m', 'change')
+                return git('rev-parse', 'HEAD')
+
+            def merge(base, head):
+                git('checkout', '-q', '--detach', base)
+                git('merge', '-q', '--no-ff', '-m', 'merge', head)
+                return git('rev-parse', 'HEAD')
+
+            def abi(version):
+                return f'#define KHAOZ_NATIVE_ABI_VERSION {version}u\n'
+
+            def bump_check(commit):
+                git('checkout', '-q', '--detach', commit)
+                return subprocess.run(['bash', '-e', '-c', check], cwd=root, env=environment, capture_output=True, text=True)
+
+            git('init', '-q')
+            (root / '.git/info/exclude').write_text('__pycache__/\n')
+            old_main = change(git('commit-tree', git('mktree'), '-m', 'empty'), {guard: (ROOT / guard).read_text(), number: abi(57), notes: 'old'})
+            below = change(old_main, {number: abi(58), 'native/include/khaoz/below.h': '', notes: 'new'})
+            main = merge(old_main, below)
+            copy = git('commit-tree', f'{main}^{{tree}}', '-p', old_main, '-m', 'the same files on another branch')
+            above = {'native/include/khaoz/above.h': ''}
+            numbered, forgotten = change(below, {**above, number: abi(59)}), change(below, above)
+            takes_back = change(numbered, {notes: 'old'})
+            for case, head, base, reported, status, bumped in (
+                    ('its run started before the landing below it', numbered, old_main, old_main, 0, True),
+                    ('its base was the branch below it', numbered, below, below, 0, True),
+                    ('GitHub reports the new main as its base', numbered, old_main, main, 0, True),
+                    ('it forgot its own number', forgotten, old_main, old_main, 0, False),
+                    ('it takes a file back to the old main', takes_back, old_main, old_main, 2, True),
+                    ('it does that and GitHub reports the new main', takes_back, old_main, main, 2, True),
+                    ('it does that and only its scope saw the old main', takes_back, main, old_main, 2, True),
+                    ('its base has the files of main but never landed', numbered, copy, copy, 2, True)):
+                with self.subTest(case=case):
+                    landing = merge(main, head)
+                    tested = merge(base, head) if base != copy else git(
+                        'commit-tree', f'{landing}^{{tree}}', '-p', copy, '-p', head, '-m', 'merge')
+                    result = self.group_lookup(
+                        runs=[run(10, base=reported)], checkout=root, base=main, head=landing, merge=tested,
+                        head_ref=f'refs/heads/gh-readonly-queue/main/pr-{PR}-{main}')
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                    self.assertEqual(bump_check(landing).returncode, 0 if bumped else 1)
+            self.assertEqual(bump_check(merge(old_main, forgotten)).returncode, 0, 'the run of the pull request finds the missing number')
 
     def test_standalone_merge_group_scope_skips_selection_only_for_a_vouching_run(self):
         url = f'https://github.com/{REPO}/actions/runs/10/attempts/1'

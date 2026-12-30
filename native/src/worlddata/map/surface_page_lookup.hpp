@@ -2,6 +2,7 @@
 
 #include "surface_pages.hpp"
 
+#include <cstddef>
 #include <functional>
 #include <map>
 
@@ -15,7 +16,7 @@ class surface_page_budget {
         return 1 + 4LL * max_surface_page_entries * limit;
     }
 
-    [[nodiscard]] std::optional<refusal> before_metadata() noexcept;
+    [[nodiscard]] std::optional<refusal> before_metadata(std::size_t count = 1) noexcept;
     [[nodiscard]] std::optional<refusal> before_visit() noexcept;
     [[nodiscard]] std::optional<refusal> before_range() noexcept;
     [[nodiscard]] std::optional<refusal> before_read() noexcept;
@@ -54,7 +55,8 @@ class page_lookup {
         bool leaf;
     };
 
-    std::size_t build_node(std::span<const directory_page_ref> refs, std::span<std::size_t> order, bool by_x);
+    std::size_t build_node(std::span<const directory_page_ref> refs, std::span<std::size_t> order, bool by_x,
+                           std::size_t& next_node);
     [[nodiscard]] std::optional<refusal> visit(std::span<const directory_page_ref> refs, std::size_t index,
                                                surface_slot_rect slots, surface_page_budget* budget,
                                                const covering_surface_page& visitor) const;

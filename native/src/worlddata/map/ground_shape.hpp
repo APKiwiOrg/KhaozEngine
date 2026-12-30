@@ -110,6 +110,8 @@ struct ground_compile_storage {
     std::size_t limit;
     std::size_t requested = 0;
     std::size_t retained = 0;
+    void* owner = nullptr;
+    bool (*admit)(void*, std::size_t) noexcept = nullptr;
 };
 
 struct ground_compile {

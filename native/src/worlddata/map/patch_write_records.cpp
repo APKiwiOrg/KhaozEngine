@@ -1,5 +1,6 @@
 #include "patch_checks.hpp"
 #include "patch_write.hpp"
+#include "topology_order.hpp"
 
 #include "water_write.hpp"
 
@@ -58,6 +59,8 @@ int vertex_order(const lattice_vertex& a, const lattice_vertex& b) noexcept {
     return address_order(a.address, b.address);
 }
 
+} // namespace
+
 int pair_order(const vertex_pair& a, const vertex_pair& b) noexcept {
     if (const auto order = vertex_order(a.first, b.first); order != 0)
         return order;
@@ -75,6 +78,8 @@ int boundary_order(const boundary_ref& a, const boundary_ref& b) noexcept {
         return order;
     return compare(a.side, b.side);
 }
+
+namespace {
 
 template <auto Largest>
 std::uint32_t enum_number(std::string_view field, decltype(Largest) input, std::string_view type_name) {

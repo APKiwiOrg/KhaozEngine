@@ -91,6 +91,4 @@ fresh; row KhaozEngine.Core KhaozEngine.Core; check second_row_fails 1 'KhaozEng
 fresh; printf 'Pulls in:\n\n- `KhaozEngine.Core.Extra`\n' > "$tree/KhaozEngine.Server/README.md"
 check umbrella_without_its_member_fails 1 'FAIL  KhaozEngine.Server/README.md'
 
-echo ""
-echo "passed: $pass   failed: $fail"
-[ "$fail" -eq 0 ]
+groups_summary

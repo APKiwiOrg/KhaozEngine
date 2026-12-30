@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading;
 using KhaozEngine.Locomotion;
@@ -92,27 +91,18 @@ internal sealed class TileWaterConvexShape
     }
 
     internal TileWaterConvexShape(Plane[] planes, TileWaterBedSeam? bedSeam = null,
-        TileWaterConvexShape? projectionParent = null)
+        TileWaterConvexShape? projectionParent = null, TileWaterSharedLists? lists = null)
     {
         _planes = planes;
         _bedSeam = bedSeam;
-        var bases = new List<Basis> { new(-1) };
-        for (int a = 0; a < planes.Length; a++)
-        {
-            if (!TileWaterLinearRank.Independent(planes, a, -1, -1)) continue;
-            bases.Add(new(a));
-            for (int b = a + 1; b < planes.Length; b++)
-            {
-                if (!TileWaterLinearRank.Independent(planes, a, b, -1)) continue;
-                bases.Add(new(a, b));
-                for (int c = b + 1; c < planes.Length; c++)
-                    if (TileWaterLinearRank.Independent(planes, a, b, c)) bases.Add(new(a, b, c));
-            }
-        }
-        _bases = bases.ToArray();
+        int capacity = TileWaterPlaneSets.Capacity(planes.Length);
+        Span<Basis> bases = planes.Length <= TileWaterPreparedQuery.MaxPlanes
+            ? stackalloc Basis[capacity] : new Basis[capacity];
+        bases = bases[..TileWaterPlaneSets.Fill(planes, projectionParent, bases)];
+        _bases = lists?.ShapeSets.Share(bases) ?? bases.ToArray();
         if (projectionParent is not null)
         {
-            _projectionBasisMap = TileWaterProjectionMap.Build(projectionParent, _planes, _bases);
+            _projectionBasisMap = TileWaterProjectionMap.Build(projectionParent, _planes, _bases, lists);
             if (_projectionBasisMap is not null) ProjectionParent = projectionParent;
         }
     }

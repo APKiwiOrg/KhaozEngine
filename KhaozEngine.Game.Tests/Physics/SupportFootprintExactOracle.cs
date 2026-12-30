@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Physics;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 using V = KhaozEngine.Tests.Physics.InstalledPoseOracle.V;
@@ -27,8 +28,10 @@ internal static class SupportFootprintExactOracle
         public static Bounds operator -(Bounds a, Bounds b) => a + -b;
         public static Bounds operator *(Bounds a, Bounds b)
         {
-            R[] products = [a.Lower * b.Lower, a.Lower * b.Upper, a.Upper * b.Lower, a.Upper * b.Upper];
-            return new(products.Aggregate(Min), products.Aggregate(Max));
+            R lowerLower = a.Lower * b.Lower, lowerUpper = a.Lower * b.Upper;
+            R upperLower = a.Upper * b.Lower, upperUpper = a.Upper * b.Upper;
+            return new(Min(Min(lowerLower, lowerUpper), Min(upperLower, upperUpper)),
+                Max(Max(lowerLower, lowerUpper), Max(upperLower, upperUpper)));
         }
         public static Bounds operator /(Bounds a, Bounds b)
         {
@@ -82,25 +85,40 @@ internal static class SupportFootprintExactOracle
         (Bounds)vertex.X + (Bounds)edge.X * t, (Bounds)vertex.Y + (Bounds)edge.Y * t,
         (Bounds)vertex.Z + (Bounds)edge.Z * t);
 
+    [InlineArray(2)]
+    struct EdgeRoots
+    {
+        Bounds _first;
+    }
+
     internal static IReadOnlyList<Bounds> EdgeCircleRoots(V vertex, V edge, V axis, R radius)
     {
-        R a = SquareXZ(edge), b = DotXZ(vertex - axis, edge);
-        if (a == R.Zero) return [];
-        R discriminant = b.Square() - a * (SquareXZ(vertex - axis) - radius.Square());
-        if (discriminant < R.Zero) return [];
-        var roots = new List<Bounds>();
-        foreach (int sign in new[] { -1, 1 })
+        EdgeRoots roots = default;
+        int count = CollectEdgeCircleRoots(vertex, edge, axis, radius.Square(), roots);
+        return roots[..count].ToArray();
+    }
+
+    static int CollectEdgeCircleRoots(V vertex, V edge, V axis, R radiusSquared, Span<Bounds> roots)
+    {
+        V offset = vertex - axis;
+        R a = SquareXZ(edge), b = DotXZ(offset, edge);
+        if (a == R.Zero) return 0;
+        R discriminant = b.Square() - a * (SquareXZ(offset) - radiusSquared);
+        if (discriminant < R.Zero) return 0;
+        int count = 0;
+        for (int sign = -1; sign <= 1; sign += 2)
         {
             R direction = new(sign, 1);
-            if (Radical(-b, direction, discriminant) < 0 || Radical(a + b, -direction, discriminant) < 0) continue;
-            Bounds t = ((Bounds)(-b) + (Bounds)direction * Bounds.Root(discriminant)) / (Bounds)a;
+            int fromStart = Radical(-b, direction, discriminant);
+            if (fromStart < 0) continue;
+            int fromEnd = Radical(a + b, -direction, discriminant);
+            if (fromEnd < 0) continue;
             // Algebraic equality belongs to the closed edge, independent of root enclosure rounding.
-            if (Radical(-b, direction, discriminant) == 0) t = Bounds.Exact(R.Zero);
-            if (Radical(a + b, -direction, discriminant) == 0) t = Bounds.Exact(R.One);
-            roots.Add(t);
+            roots[count++] = fromEnd == 0 ? Bounds.Exact(R.One) : fromStart == 0 ? Bounds.Exact(R.Zero)
+                : ((Bounds)(-b) + (Bounds)direction * Bounds.Root(discriminant)) / (Bounds)a;
             if (discriminant == R.Zero) break;
         }
-        return roots;
+        return count;
     }
 
     static bool Inside(V[] vertices, V normal, V axis, V direction, R radius, R squared)
@@ -119,18 +137,24 @@ internal static class SupportFootprintExactOracle
     {
         V[] vertices = Vertices(face);
         V normal = Normal(vertices), axis = new(R.From(x), R.Zero, R.From(z));
-        var candidates = new List<Point>();
+        R radiusSquared = radius.Square();
+        EdgeRoots roots = default;
+        Bounds minimum = default, maximum = default;
+        Point witness = default;
+        double witnessHeight = default;
+        bool hasPoint = false;
         foreach (V vertex in vertices)
-            if (SquareXZ(vertex - axis) <= radius.Square()) candidates.Add(Point.Exact(vertex));
+            if (SquareXZ(vertex - axis) <= radiusSquared) Add(Point.Exact(vertex));
         for (int i = 0; i < vertices.Length; i++)
         {
             V edge = vertices[(i + 1) % vertices.Length] - vertices[i];
-            foreach (Bounds t in EdgeCircleRoots(vertices[i], edge, axis, radius)) candidates.Add(Along(vertices[i], edge, t));
+            int count = CollectEdgeCircleRoots(vertices[i], edge, axis, radiusSquared, roots);
+            for (int j = 0; j < count; j++) Add(Along(vertices[i], edge, roots[j]));
         }
         if (normal.Y != R.Zero)
         {
             if (Inside(vertices, normal, axis, V.Zero, radius, R.One))
-                candidates.Add(Point.Exact(new(axis.X, Plane(vertices[0], normal, axis.X, axis.Z), axis.Z)));
+                Add(Point.Exact(new(axis.X, Plane(vertices[0], normal, axis.X, axis.Z), axis.Z)));
             V direction = new(-normal.X * new R(Sign(normal.Y), 1), R.Zero, -normal.Z * new R(Sign(normal.Y), 1));
             R squared = SquareXZ(direction);
             if (squared > R.Zero)
@@ -142,13 +166,24 @@ internal static class SupportFootprintExactOracle
                     Bounds px = (Bounds)axis.X + (Bounds)d.X * scale, pz = (Bounds)axis.Z + (Bounds)d.Z * scale;
                     Bounds py = (Bounds)vertices[0].Y + ((Bounds)normal.X * ((Bounds)vertices[0].X - px) +
                         (Bounds)normal.Z * ((Bounds)vertices[0].Z - pz)) / (Bounds)normal.Y;
-                    candidates.Add(new(px, py, pz));
+                    Add(new(px, py, pz));
                 }
         }
-        if (candidates.Count == 0) return null;
-        Point witness = candidates.MaxBy(p => p.Y.Middle);
-        return new(new(candidates.Select(p => p.Y.Lower).Aggregate(Min), candidates.Select(p => p.Y.Upper).Aggregate(Min)),
-            new(candidates.Select(p => p.Y.Lower).Aggregate(Max), candidates.Select(p => p.Y.Upper).Aggregate(Max)), witness);
+        return hasPoint ? new Extrema(minimum, maximum, witness) : null;
+
+        void Add(in Point candidate)
+        {
+            Bounds height = candidate.Y;
+            double middle = height.Middle;
+            if (!hasPoint || middle.CompareTo(witnessHeight) > 0)
+            {
+                witness = candidate;
+                witnessHeight = middle;
+            }
+            minimum = hasPoint ? new(Min(minimum.Lower, height.Lower), Min(minimum.Upper, height.Upper)) : height;
+            maximum = hasPoint ? new(Max(maximum.Lower, height.Lower), Max(maximum.Upper, height.Upper)) : height;
+            hasPoint = true;
+        }
     }
 
     internal static Bounds? Contact(OracleFace face, in SupportFootprintProposal proposal)
@@ -158,11 +193,13 @@ internal static class SupportFootprintExactOracle
         if (normal.Y <= R.Zero) return null;
         V axis = new(R.From(proposal.Start.Position.X), R.Zero, R.From(proposal.Start.Position.Z));
         R radius = R.From(proposal.Probe.Radius);
-        var candidates = new List<Bounds>();
+        R radiusSquared = radius.Square();
+        EdgeRoots roots = default;
+        Bounds? maximum = null;
         foreach (V vertex in vertices)
         {
-            R squared = radius.Square() - SquareXZ(vertex - axis);
-            if (squared >= R.Zero) candidates.Add((Bounds)vertex.Y + Bounds.Root(squared) - (Bounds)radius);
+            R squared = radiusSquared - SquareXZ(vertex - axis);
+            if (squared >= R.Zero) Add((Bounds)vertex.Y + Bounds.Root(squared) - (Bounds)radius);
         }
         for (int i = 0; i < vertices.Length; i++)
         {
@@ -170,21 +207,23 @@ internal static class SupportFootprintExactOracle
             R a = SquareXZ(edge);
             if (a == R.Zero) continue;
             R b = DotXZ(vertex - axis, edge), cross = (vertex.X - axis.X) * edge.Z - (vertex.Z - axis.Z) * edge.X;
-            R k = radius.Square() - cross.Square() / a;
+            R k = radiusSquared - cross.Square() / a;
             if (k < R.Zero) continue;
-            foreach (Bounds root in EdgeCircleRoots(vertex, edge, axis, radius))
-                candidates.Add(Along(vertex, edge, root).Y - (Bounds)radius);
+            int count = CollectEdgeCircleRoots(vertex, edge, axis, radiusSquared, roots);
+            for (int j = 0; j < count; j++) Add(Along(vertex, edge, roots[j]).Y - (Bounds)radius);
             R d = k / (a * (a + edge.Y.Square())), centre = -b / a;
             if (Radical(centre, edge.Y, d) < 0 || Radical(R.One - centre, -edge.Y, d) < 0) continue;
             // The stationary edge height simplifies without evaluating its correlated horizontal squares.
-            candidates.Add((Bounds)(vertex.Y + edge.Y * centre - radius) + Bounds.Root(k * (a + edge.Y.Square()) / a));
+            Add((Bounds)(vertex.Y + edge.Y * centre - radius) + Bounds.Root(k * (a + edge.Y.Square()) / a));
         }
         R lengthSquared = normal.LengthSquared;
         V direction = new(-normal.X, R.Zero, -normal.Z);
         if (Inside(vertices, normal, axis, direction, radius, lengthSquared))
-            candidates.Add((Bounds)(Plane(vertices[0], normal, axis.X, axis.Z) - radius) +
+            Add((Bounds)(Plane(vertices[0], normal, axis.X, axis.Z) - radius) +
                 (Bounds)radius * Bounds.Root(lengthSquared) / (Bounds)normal.Y);
-        return candidates.Count == 0 ? null : new(candidates.Select(p => p.Lower).Aggregate(Max),
-            candidates.Select(p => p.Upper).Aggregate(Max));
+        return maximum;
+
+        void Add(in Bounds height) => maximum = maximum is { } previous
+            ? new(Max(previous.Lower, height.Lower), Max(previous.Upper, height.Upper)) : height;
     }
 }

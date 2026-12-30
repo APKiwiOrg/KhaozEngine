@@ -213,7 +213,7 @@ public partial class SupportFootprintTests
         Assert.Equal(0, bytes);
     }
 
-    static void CheckTiltedMember(SupportFootprintMember member, FootprintOracleMember reference,
+    internal static void CheckTiltedMember(SupportFootprintMember member, FootprintOracleMember reference,
         SupportFootprintCurvedProofOracle.InstalledPart source, in SupportFootprintRequest request)
     {
         Assert.Equal(reference.ElementId, member.ElementId);

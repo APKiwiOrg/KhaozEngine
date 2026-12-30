@@ -65,6 +65,66 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_producers_terrain_chunk_result.reserved0),
                  nameof(khaoz_producers_terrain_chunk_result.bounds_min),
                  nameof(khaoz_producers_terrain_chunk_result.bounds_max)]);
+            CheckNativeLayout<khaoz_producers_foliage_mesh>(native, ref member,
+                [nameof(khaoz_producers_foliage_mesh.order),
+                 nameof(khaoz_producers_foliage_mesh.index),
+                 nameof(khaoz_producers_foliage_mesh.generation),
+                 nameof(khaoz_producers_foliage_mesh.bounds_min),
+                 nameof(khaoz_producers_foliage_mesh.bounds_max),
+                 nameof(khaoz_producers_foliage_mesh.alpha_cutoff),
+                 nameof(khaoz_producers_foliage_mesh.state)]);
+            CheckNativeLayout<khaoz_producers_foliage_instance>(native, ref member,
+                [nameof(khaoz_producers_foliage_instance.transform),
+                 nameof(khaoz_producers_foliage_instance.motion),
+                 nameof(khaoz_producers_foliage_instance.rank),
+                 nameof(khaoz_producers_foliage_instance.mesh),
+                 nameof(khaoz_producers_foliage_instance.casts_shadows),
+                 nameof(khaoz_producers_foliage_instance.reserved0)]);
+            CheckNativeLayout<khaoz_producers_foliage_packed>(native, ref member,
+                [nameof(khaoz_producers_foliage_packed.model),
+                 nameof(khaoz_producers_foliage_packed.parameters),
+                 nameof(khaoz_producers_foliage_packed.motion)]);
+            CheckNativeLayout<khaoz_producers_foliage_patch>(native, ref member,
+                [nameof(khaoz_producers_foliage_patch.mesh),
+                 nameof(khaoz_producers_foliage_patch.first_instance),
+                 nameof(khaoz_producers_foliage_patch.instance_count),
+                 nameof(khaoz_producers_foliage_patch.flags),
+                 nameof(khaoz_producers_foliage_patch.bounds_min),
+                 nameof(khaoz_producers_foliage_patch.bounds_max),
+                 nameof(khaoz_producers_foliage_patch.root_min),
+                 nameof(khaoz_producers_foliage_patch.root_max),
+                 nameof(khaoz_producers_foliage_patch.max_height),
+                 nameof(khaoz_producers_foliage_patch.lean_height),
+                 nameof(khaoz_producers_foliage_patch.shiver_height),
+                 nameof(khaoz_producers_foliage_patch.wind_scale_height)]);
+            CheckNativeLayout<khaoz_producers_foliage_desc>(native, ref member,
+                [nameof(khaoz_producers_foliage_desc.byte_size),
+                 nameof(khaoz_producers_foliage_desc.abi_version),
+                 nameof(khaoz_producers_foliage_desc.anchor_x),
+                 nameof(khaoz_producers_foliage_desc.anchor_z),
+                 nameof(khaoz_producers_foliage_desc.patch_size),
+                 nameof(khaoz_producers_foliage_desc.instance_count),
+                 nameof(khaoz_producers_foliage_desc.instance_stride),
+                 nameof(khaoz_producers_foliage_desc.mesh_count),
+                 nameof(khaoz_producers_foliage_desc.mesh_stride),
+                 nameof(khaoz_producers_foliage_desc.reserved0),
+                 nameof(khaoz_producers_foliage_desc.instances),
+                 nameof(khaoz_producers_foliage_desc.meshes),
+                 nameof(khaoz_producers_foliage_desc.roots)]);
+            CheckNativeLayout<khaoz_producers_foliage_buffers>(native, ref member,
+                [nameof(khaoz_producers_foliage_buffers.packed),
+                 nameof(khaoz_producers_foliage_buffers.input_order),
+                 nameof(khaoz_producers_foliage_buffers.patches),
+                 nameof(khaoz_producers_foliage_buffers.instance_capacity),
+                 nameof(khaoz_producers_foliage_buffers.patch_capacity),
+                 nameof(khaoz_producers_foliage_buffers.instance_stride),
+                 nameof(khaoz_producers_foliage_buffers.patch_stride)]);
+            CheckNativeLayout<khaoz_producers_foliage_result>(native, ref member,
+                [nameof(khaoz_producers_foliage_result.instance_count),
+                 nameof(khaoz_producers_foliage_result.patch_count)]);
+            CheckNativeLayout<khaoz_producers_foliage_refusal>(native, ref member,
+                [nameof(khaoz_producers_foliage_refusal.reason),
+                 nameof(khaoz_producers_foliage_refusal.instance)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

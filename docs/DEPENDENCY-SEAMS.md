@@ -1237,7 +1237,8 @@ friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and 
 routines through their existing MapDoc friend access.
 Native also grants friend access to `KhaozEngine.Terrain.Render3D` and `KhaozEngine.TileWorld.Render3D` for the
 [`producers`](../native/README.md#producers-area) doors, which make drawable data from a leased version. Both reach
-Native through their Terrain and TileWorld edges, so no package edge is new.
+Native through their Terrain and TileWorld edges, so no package edge is new. `KhaozEngine.Render3D` uses the foliage
+layout door of the same area through its existing Native reference.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
 strokes, and Terrain for public sampling parity.

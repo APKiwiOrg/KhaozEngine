@@ -2677,23 +2677,33 @@ It reports a skip when the root has none. Hosted checks require it to pass.
 
 ### Producers area
 
-A producer makes drawable data from one leased world data version, so that a chunk takes one native call instead of
-several per vertex. The sources are in [`src/render/producers`](src/render/producers) and belong to the `render`
-domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A producer
-reads the world through the C++ headers in `khaoz/worlddata` and compiles only when `worlddata` is selected too. A
-render library without it still exports every door, and each answers `KHAOZ_ERROR_UNSUPPORTED` and writes nothing.
-`render.Cpu.ProducersUnsupported` proves that in every build.
+A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of
+several per vertex or instance. The sources are in [`src/render/producers`](src/render/producers) and belong to the
+`render` domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A
+producer that reads the world does so through the C++ headers in `khaoz/worlddata` and compiles only when
+`worlddata` is selected too. A render library without it still exports every door, and each of those answers
+`KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
+that reads no world data works in every render library.
 
-A door takes a lease token and a sized, versioned descriptor. It takes its own share of the leased version, so the
-caller may release the lease once the call returns. All pointers, counts and strides are checked before use and no
+Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
 exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
-the buffers need. A door may run on any thread.
+the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
+the leased version, so the caller may release the lease once the call returns.
 
 `khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
 and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
 `TerrainChunkBuilder`. The ramp colours and the biome tilts come from the descriptor, so their one source stays in C#.
 A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
 mesh that was made from it.
+
+`khaoz_producers_foliage_patches` reads no world data. It sorts foliage instances into square cells and into one patch
+per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
+instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
+refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
+order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
+patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
+add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
+around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
 
 ## Audio and image domains
 

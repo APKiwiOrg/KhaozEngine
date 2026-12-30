@@ -8,7 +8,15 @@ else()
 endif()
 target_sources(khaoz_render_objects PRIVATE ${producer_sources})
 
+# Foliage layout reads no world data, so every render library answers it.
+set(foliage_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp)
+set_source_files_properties(${foliage_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+target_sources(khaoz_render_objects PRIVATE ${foliage_sources})
+
 if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_foliage.cpp")
+    khaoz_add_doctest(render.Cpu.ProducersFoliage 3 --test-suite=RenderProducersFoliage)
+
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp")
         khaoz_add_doctest(render.Cpu.ProducersTerrain 2 --test-suite=RenderProducersTerrain)

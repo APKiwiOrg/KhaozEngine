@@ -22,7 +22,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_foliage.cpp")
     khaoz_add_doctest(render.Cpu.ProducersFoliage 4 --test-suite=RenderProducersFoliage)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_props.cpp")
-    khaoz_add_doctest(render.Cpu.ProducersProps 6 --test-suite=RenderProducersProps)
+    khaoz_add_doctest(render.Cpu.ProducersProps 7 --test-suite=RenderProducersProps)
 
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp"

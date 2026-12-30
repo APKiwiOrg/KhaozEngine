@@ -49,6 +49,8 @@ public sealed class PropClusterNativeParityTests
             Assert.Equal(expected.Indices32, upload.Streams.Indices);
         }
         AssertSame(SceneUploadPublication.From(expected), upload.Publication);
+        Assert.Equal(CoverageUploadEvidence.Hash(Array.ConvertAll(expected.Vertices, vertex => vertex.Position), expected.Indices32),
+            upload.Publication.Coverage.Fingerprint);
 
         Assert.Same(actual.Mesh, actual.Mesh);
         AssertSame(expected.Vertices, actual.Mesh.Vertices);
@@ -178,7 +180,6 @@ public sealed class PropClusterNativeParityTests
         Assert.Equal(expected.IndexCount, actual.IndexCount);
         Assert.Equal(expected.IndexFormat, actual.IndexFormat);
         Assert.Equal(expected.OpaqueFoliage, actual.OpaqueFoliage);
-        Assert.Equal(expected.Coverage.Fingerprint, actual.Coverage.Fingerprint);
         Assert.Equal(expected.Coverage.FinitePositionSinkInputs, actual.Coverage.FinitePositionSinkInputs);
         foreach ((MeshBounds want, MeshBounds got) in new[]
             { (expected.Bounds, actual.Bounds), (expected.Coverage.Bounds, actual.Coverage.Bounds) })

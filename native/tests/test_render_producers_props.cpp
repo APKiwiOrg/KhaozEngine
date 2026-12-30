@@ -108,6 +108,20 @@ TEST_CASE("placed props become one mesh in world space") {
     check_at(&call.outlines[12], {1, 0, 0});
 }
 
+TEST_CASE("a product is rounded before it is added, so no processor fuses a sum") {
+    // The square of this step above one needs more bits than a float has. Fused, its last bit would be left over.
+    constexpr float step = 1.0F + std::numeric_limits<float>::epsilon();
+    constexpr float rounded = 1.0F + 2.0F * std::numeric_limits<float>::epsilon();
+    prop_call call;
+    call.source[1] = corner({step, step}, 0);
+    call.placements[0] = {{-rounded, -rounded, 0.0F}, step, 0.0F, 0};
+    call.desc.placement_count = 1;
+    REQUIRE(call.run() == KHAOZ_OK);
+
+    CHECK(call.vertices[1].position[0] == 0.0F);
+    CHECK(call.vertices[1].position[1] == 0.0F);
+}
+
 TEST_CASE("a cell turns its vertices into their mean and keeps the order of its first one") {
     prop_call call;
     call.placements[1] = {{10.5F, 0.0F, 0.25F}, 1.0F, 0.0F, 0};
@@ -141,9 +155,11 @@ TEST_CASE("cells at the ends of the number range and positions that are no numbe
 
 TEST_CASE("a mesh without a vertex leaves its placement out") {
     prop_call call;
+    call.meshes[1] = {nullptr, call.corners.data(), 0, 3};
     call.placements[0].mesh = 1;
     REQUIRE(call.run() == KHAOZ_OK);
     CHECK(call.result.vertex_count == 3);
+    CHECK(call.result.index_count == 3);
     check_at(call.vertices[1].position, {0, 4, -2});
 
     call.placements[1].mesh = 1;

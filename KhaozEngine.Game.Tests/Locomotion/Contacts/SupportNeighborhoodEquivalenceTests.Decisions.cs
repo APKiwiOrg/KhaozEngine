@@ -16,12 +16,28 @@ public partial class SupportNeighborhoodEquivalenceTests
         AssertFrozenIds("support-bepu-refusal-ids.txt", baseline.Values.Where(row => row.Refusal is not null)
             .Select(row => row.Row).ToList(), 26);
         var mismatches = new List<string>();
+        var failures = new List<string>();
+        var scenes = new HashSet<string>();
+        int checkedRows = 0;
+        double maximumDisplacement = 0;
+        string? maximumScene = null;
         var anchors = new SupportEquivalenceQueryAnchors();
         anchors.GenerateScenes((q, scene, lease) =>
         {
             var frozen = baseline[q.Row];
             var geometry = scene.Represented(lease);
+            if (scenes.Add(q.SceneDigest))
+            {
+                double displacement = geometry.Displacement(scene.Oracle);
+                if (displacement > maximumDisplacement) (maximumDisplacement, maximumScene) = (displacement, q.Row);
+            }
+
             var actual = SupportEquivalenceFields.Read(q, scene.Receiver, lease, scene.CandidateHandle, geometry: geometry);
+            checkedRows++;
+            if (actual.NumericFailure is { } failure) failures.Add($"{q.Row} {failure}");
+            // One failed audit fails the test, so from then on the walk only names the other rows that fail theirs.
+            if (failures.Count > 0) return;
+
             var observed = Decisions(actual).ToArray();
             bool unprovedAddress = frozen.Decisions.Concat(observed)
                 .Any(field => field.Class == "identity" && field.Bits == "FFFFFFFF");
@@ -42,37 +58,11 @@ public partial class SupportNeighborhoodEquivalenceTests
             Assert.Null(audit.NumericFailure);
         });
         anchors.Complete();
-        AssertFrozenIds("support-bepu-refusal-ids.txt", mismatches, 26);
-    }
-
-    [Fact, Trait("Category", "NativePhysics")]
-    public void FrozenSupportNumericEnclosuresCoverEachRepresentedGeometry()
-    {
-        var failures = new List<string>();
-        var anchors = new SupportEquivalenceQueryAnchors();
-        var scenes = new HashSet<string>();
-        int checkedRows = 0;
-        double maximumDisplacement = 0;
-        string? maximumScene = null;
-        anchors.GenerateScenes((q, scene, lease) =>
-        {
-            var geometry = scene.Represented(lease);
-            if (scenes.Add(q.SceneDigest))
-            {
-                double displacement = geometry.Displacement(scene.Oracle);
-                if (displacement > maximumDisplacement) (maximumDisplacement, maximumScene) = (displacement, q.Row);
-            }
-
-            var audit = SupportDecisionOracle.Check(q, geometry, scene.Receiver, lease,
-                scene.CandidateHandle ?? new(0), geometry.IsMesh);
-            checkedRows++;
-            if (audit.NumericFailure is { } failure) failures.Add($"{q.Row} {failure}");
-        });
-        anchors.Complete();
         Assert.Equal(1952, checkedRows);
         output.WriteLine($"{checkedRows} represented numeric rows checked, {failures.Count} failed. " +
             $"Authored displacement over {scenes.Count} scenes: {maximumDisplacement:E9} m ({maximumScene}).");
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(64)));
+        AssertFrozenIds("support-bepu-refusal-ids.txt", mismatches, 26);
     }
 
     private static IEnumerable<SupportEquivalenceFields.Field> Decisions(SupportEquivalenceFields.Row row) =>

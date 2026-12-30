@@ -16,7 +16,8 @@ target_sources(khaoz_render_objects PRIVATE ${producer_sources})
 set(worldless_producer_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp
     producers/prop_cluster.cpp producers/prop_cluster_abi.cpp)
 set_source_files_properties(${worldless_producer_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
-target_sources(khaoz_render_objects PRIVATE ${worldless_producer_sources} producers/outline_normals.cpp)
+target_sources(khaoz_render_objects PRIVATE ${worldless_producer_sources} producers/outline_normals.cpp
+    producers/producer_results.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_foliage.cpp")
@@ -40,7 +41,7 @@ if(BUILD_TESTING)
         target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_render_producer_tests>)
         khaoz_add_doctest(render.Cpu.ProducersInteriors 4 --test-suite=RenderProducersInteriors)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_ground_cover.cpp")
-        khaoz_add_doctest(render.Cpu.ProducersGroundCover 4 --test-suite=RenderProducersGroundCover)
+        khaoz_add_doctest(render.Cpu.ProducersGroundCover 5 --test-suite=RenderProducersGroundCover)
     endif()
 
     # The stub has its own executable, so every build proves it, with or without the world data.

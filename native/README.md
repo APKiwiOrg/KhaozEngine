@@ -399,7 +399,8 @@ descriptor asks `khaoz_native_abi_version()`. Error codes carry the stable failu
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
 fallback for invalid UTF-8. C++ status-returning entry points use the ABI guard to translate
 exceptions. Domain APIs use sized, versioned descriptors and checked opaque handles owned by the
-native allocator. Core queries initialize no domain state.
+native allocator. Core queries initialize no domain state. A call that answers "too small" has either
+not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
 
 Changes to the public headers, export lists or area manifest require `KHAOZ_NATIVE_ABI_VERSION` to
 rise above the base. Product CI compares each pull request and merge group commit with the commit it
@@ -2689,10 +2690,26 @@ producer that reads the world does so through the C++ headers in `khaoz/worlddat
 `KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
 that reads no world data works in every render library.
 
-Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
-exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
-the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
-the leased version, so the caller may release the lease once the call returns.
+Every door takes a sized, versioned descriptor or read context. All pointers, counts and strides are checked before
+use and no exception leaves a call. A door may run on any thread. A door that reads the world takes a lease token and
+its own share of the leased version, so the caller may release the lease once the call returns.
+
+No door does work that it throws away. The size of a result is known only when it is made, so a caller that brought
+the buffers would guess, and a wrong guess would cost the whole calculation again. There are two kinds of door:
+
+| Door | Result |
+| --- | --- |
+| `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`, `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors`, `khaoz_producers_prop_cluster` | A `khaoz_producers_token`, the counts and pointers to the finished rows |
+| `khaoz_producers_terrain_chunk`, `khaoz_producers_foliage_patches` | Written into the caller's buffers, whose size follows from the descriptor and is checked before the work |
+
+The rows of a token stay readable and unchanged until `khaoz_producers_release`, which every render library exports.
+Threads may hold any number of results side by side. A token holds the finished rows and never the lease or a version,
+so an old world does not stay in memory with it. `KHAOZ_OK` always comes with a token, also for a result without rows.
+The one exception is a call that only asks and makes no result. A refusal writes nothing and hands out no token, except
+that a short buffer writes the counts it needs. An ended or repeated token answers `KHAOZ_ERROR_STALE_HANDLE` and a
+token of another area `KHAOZ_ERROR_WRONG_KIND`, as in [`worldstore_tokens.hpp`](src/abi/worldstore_tokens.hpp), whose
+table [`producer_results.cpp`](src/render/producers/producer_results.cpp) uses. In C# `NativeProducerResult` of
+`KhaozEngine.Render3D` ends the token with its scope. Its callers copy the rows once into the arrays they keep.
 
 `khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
 and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
@@ -2711,33 +2728,33 @@ processors that can and not on others, so the library computes both and keeps th
 therefore be a few units in the last place wider than the managed one and never narrower.
 
 `khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
-mesh, thins it when a cell is given and returns what the upload copies: the vertices, their outline normals and the
+mesh, thins it when a cell is given and hands over what the upload copies: the vertices, their outline normals and the
 indices in their final width, with the bounds, a flag that every first attribute component is finite and the number of
 corners that named a missing vertex. The rules are those of `PropHlod`, with one difference. No sum fuses, so every
 system gives the same mesh, while `Vector3.Transform` fuses on processors that can. A vertex can therefore differ from
 `PropHlod` by its last bits, and one that lies on the border of a cell can join the next cell. The turn is that of
-`PortableTurn`. A caller sizes its buffers by the source counts, or guesses for a thinned cluster and calls again with
-the counts that a short buffer reports. A cell is looked up in a fixed number of probes and then in a tree, and one
-pass over the merged vertices is all that a thinning does. `render.Cpu.ProducersProps` runs both paths on props built
-by hand. The tile ground and the merged props share [`outline_normals.cpp`](src/render/producers/outline_normals.cpp).
+`PortableTurn`. A cell is looked up in a fixed number of probes and then in a tree, and one pass over the merged
+vertices is all that a thinning does. `render.Cpu.ProducersProps` runs both paths on props built by hand. The tile
+ground and the merged props share [`outline_normals.cpp`](src/render/producers/outline_normals.cpp).
 
 `khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
 `height` and `materials` channels, with the same bits as the managed rules that the test reference of
 `TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the
 region on the other side for the material and jitter of its far corners, and the channel reads nothing there. The host keeps the material slot map and passes it as a table sorted by material, so a
-material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+material without a row is refused. Besides the mesh in triangle order the call hands over what the upload copies: the
 vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
 mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
-replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
-then in a tree, so no set of positions makes it quadratic.
+replays. The merge looks a vertex up in a fixed number of probes and then in a tree, so no set of positions makes it
+quadratic.
 
 The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
 as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
-[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
-`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
-geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
-needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
-call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls.
+`khaoz_producers_tile_interiors_meshes` builds the interiors and names the mesh keys, and its token keeps both.
+`khaoz_producers_tile_interiors` takes that token and the geometry of the meshes, so the interiors of a world are built
+once for each build. It refuses another number of meshes than names. `khaoz_producers_tile_interiors_generation`
+builds nothing and is what a frame asks first. A world that needs the managed collector is an answer of that call and
+not a refusal. A mesh is checked and sampled once per call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
 fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
 triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
 [package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
@@ -2748,7 +2765,7 @@ triangle visits only the cells of its own bounds. Where the result differs from 
 UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
 last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
 outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
-`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without building anything.
 
 ## Audio and image domains
 

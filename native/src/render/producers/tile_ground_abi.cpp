@@ -3,15 +3,16 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_producers.h"
 #include "producer_lease.hpp"
+#include "producer_results.hpp"
 #include "tile_ground_mesher.hpp"
 #include "tile_ground_source.hpp"
 #include "tile_ground_streams.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -33,18 +34,16 @@ static_assert(ground_range_flag::drawn == KHAOZ_PRODUCERS_RANGE_DRAWN &&
 
 constexpr std::uint32_t known_flags = KHAOZ_PRODUCERS_TILE_GROUND_COARSE | KHAOZ_PRODUCERS_TILE_GROUND_SMOOTH_NORMALS;
 
+struct ground_rows final : producer_result {
+    ground_mesh mesh;
+    ground_streams streams;
+};
+
 bool valid_desc(const khaoz_producers_tile_ground_desc& desc) noexcept {
     return (desc.flags & ~known_flags) == 0 && desc.reserved0 == 0 && desc.jitter_amplitude >= 0.0F &&
            desc.jitter_amplitude < 1.0F && std::isfinite(desc.feather_width_metres) &&
            desc.feather_width_metres > 0.0F && (desc.slot_count == 0 || desc.slots) &&
            desc.slot_count <= std::uint32_t{std::numeric_limits<std::uint16_t>::max()} + 1;
-}
-
-bool valid_buffers(const khaoz_producers_tile_ground_buffers& buffers) noexcept {
-    const bool vertices = buffers.vertices && buffers.merged_vertices && buffers.outline_normals && buffers.indices;
-    return buffers.vertex_stride == sizeof(khaoz_producers_model_vertex) &&
-           buffers.range_stride == sizeof(khaoz_producers_ground_range) && (buffers.vertex_capacity == 0 || vertices) &&
-           (buffers.range_capacity == 0 || buffers.ranges);
 }
 
 const char* reason_of(tiles::region_read_refusal_reason reason) noexcept {
@@ -73,15 +72,8 @@ const char* reason_of(tiles::region_read_refusal_reason reason) noexcept {
     return "Tile ground: the region could not be read";
 }
 
-template <class From, class To> void copy_rows(const std::vector<From>& rows, To* into) noexcept {
-    static_assert(sizeof(From) == sizeof(To));
-    if (!rows.empty())
-        std::memcpy(into, rows.data(), rows.size() * sizeof(From));
-}
-
 khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease,
-                   const khaoz_producers_tile_ground_desc& desc, const khaoz_producers_tile_ground_buffers& targets,
-                   khaoz_producers_tile_ground_result& result) {
+                   const khaoz_producers_tile_ground_desc& desc, khaoz_producers_tile_ground_result& result) {
     std::vector<material_slot> slots;
     slots.reserve(desc.slot_count);
     for (const auto& slot : std::span(desc.slots, desc.slot_count)) {
@@ -118,7 +110,8 @@ khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease
     const tile_ground_settings settings{(desc.flags & KHAOZ_PRODUCERS_TILE_GROUND_COARSE) != 0,
                                         (desc.flags & KHAOZ_PRODUCERS_TILE_GROUND_SMOOTH_NORMALS) != 0,
                                         desc.jitter_amplitude, desc.feather_width_metres, slots};
-    ground_mesh mesh;
+    const auto rows = std::make_shared<ground_rows>();
+    auto& mesh = rows->mesh;
     try {
         tile_ground_source source(scope, *products.ground, *products.height, *products.materials, settings, desc.plane);
         mesh = mesh_tile_ground(scope, source);
@@ -129,24 +122,22 @@ khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease
     }
     if (mesh.vertices.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
         return KHAOZ_ERROR_OUT_OF_MEMORY;
-    khaoz_producers_tile_ground_result counts{static_cast<std::uint32_t>(mesh.vertices.size()), 0,
-                                              static_cast<std::uint32_t>(mesh.ranges.size()), 0};
-    if (counts.vertex_count > targets.vertex_capacity || counts.range_count > targets.range_capacity) {
-        result = counts;
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-    }
-    ground_streams streams;
+    auto& streams = rows->streams;
     if (const auto status = prepare_ground_streams(scope, mesh.vertices, streams); status != KHAOZ_OK)
         return status;
-    counts.merged_count = static_cast<std::uint32_t>(streams.vertices.size());
-    copy_rows(mesh.vertices, targets.vertices);
-    copy_rows(streams.vertices, targets.merged_vertices);
-    if (!streams.outline_normals.empty())
-        std::memcpy(targets.outline_normals, streams.outline_normals.data(),
-                    streams.outline_normals.size() * sizeof(xyz));
-    copy_rows(streams.indices, targets.indices);
-    copy_rows(mesh.ranges, targets.ranges);
-    result = counts;
+
+    khaoz_producers_tile_ground_result made{};
+    made.vertices = rows_of<khaoz_producers_model_vertex>(mesh.vertices);
+    made.merged_vertices = rows_of<khaoz_producers_model_vertex>(streams.vertices);
+    made.outline_normals = rows_of<float>(streams.outline_normals);
+    made.indices = rows_of<std::uint32_t>(streams.indices);
+    made.ranges = rows_of<khaoz_producers_ground_range>(mesh.ranges);
+    made.vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
+    made.merged_count = static_cast<std::uint32_t>(streams.vertices.size());
+    made.range_count = static_cast<std::uint32_t>(mesh.ranges.size());
+    if (const auto status = keep_result(rows, made.token); status != KHAOZ_OK)
+        return status;
+    result = made;
     return KHAOZ_OK;
 }
 
@@ -154,9 +145,8 @@ khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease
 
 khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token lease,
                                                     const khaoz_producers_tile_ground_desc* desc,
-                                                    const khaoz_producers_tile_ground_buffers* buffers,
                                                     khaoz_producers_tile_ground_result* result) {
-    if (!desc || !buffers || !result || desc->byte_size != sizeof(*desc))
+    if (!desc || !result || desc->byte_size != sizeof(*desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (desc->abi_version != khaoz::current_abi_version() || desc->context.byte_size != sizeof(desc->context) ||
         desc->context.abi_version != khaoz::current_abi_version())
@@ -165,9 +155,8 @@ khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token lease
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
         const auto settings = *desc;
-        const auto targets = *buffers;
-        if (!valid_desc(settings) || !valid_buffers(targets))
+        if (!valid_desc(settings))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        return build(scope, lease, settings, targets, *result);
+        return build(scope, lease, settings, *result);
     });
 }

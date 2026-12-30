@@ -120,7 +120,7 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, map& owner, layer& d
             if (src.clearance[i] == 0) {
                 if (accepted && baked)
                     return false;
-                // A start can round into this cell, and the managed search then leaves it by its exits.
+                // A start can round into this cell, and the search then leaves it by its exits.
                 if (exits != 0)
                     page_for(owner, dst, x, z).cells[page::offset(x, z)].exits = exits;
                 continue;

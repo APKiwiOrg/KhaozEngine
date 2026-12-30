@@ -27,7 +27,7 @@ void ground_search::begin(const view& selected, const search_request& request) {
         refuse(search_state::unsupported_frame);
         return;
     }
-    // Without a footprint nothing else judges a point, and the managed grid names a cell for any of them.
+    // Without a footprint nothing else judges a point, and a grid names a cell for any of them.
     if (baked_ && !finite(request.start)) {
         refuse(search_state::invalid_start);
         return;

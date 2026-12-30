@@ -7,9 +7,9 @@
 
 namespace khaoz::worlddata::nav {
 
-// The work kinds of a whole route: the managed search phases, then the endpoint and segment operations, then
+// The work kinds of a whole route: the counted search phases, then the endpoint and segment operations, then
 // straightening. The sight and the pull of a plain map have no kind.
-inline constexpr std::size_t endpoint_work = managed_phases;
+inline constexpr std::size_t endpoint_work = counted_phases;
 inline constexpr std::size_t straightening_work = endpoint_work + static_cast<std::size_t>(operation::done);
 inline constexpr std::size_t route_work_kinds =
     straightening_work + static_cast<std::size_t>(straighten_operation::segment);

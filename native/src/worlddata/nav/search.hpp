@@ -9,7 +9,8 @@
 
 namespace khaoz::worlddata::nav {
 
-// The phases up to copy are the managed work kinds in their order. The others only a point question of a plain map has.
+// The phases up to copy are counted by kind, in the order of the recorded answers. Only a point question of a plain map
+// has the others.
 enum class search_phase : uint8_t {
     layer,
     snap,
@@ -34,7 +35,7 @@ enum class search_phase : uint8_t {
     pull_cell,
     done
 };
-inline constexpr std::size_t managed_phases = static_cast<std::size_t>(search_phase::copy) + 1;
+inline constexpr std::size_t counted_phases = static_cast<std::size_t>(search_phase::copy) + 1;
 
 enum class search_status : uint8_t { complete, partial, unreachable };
 enum class search_state : uint8_t { ready, work_limit, unsupported_frame, invalid_goal, invalid_start };
@@ -61,7 +62,7 @@ struct search_result {
     std::span<const raw_waypoint> route;
 };
 
-using search_work = std::array<uint64_t, managed_phases>;
+using search_work = std::array<uint64_t, counted_phases>;
 
 class ground_search {
   public:

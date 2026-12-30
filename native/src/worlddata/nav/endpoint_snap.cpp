@@ -4,65 +4,36 @@
 #include <cmath>
 
 namespace khaoz::worlddata::nav {
-namespace {
-
-constexpr int64_t lowest = std::numeric_limits<int32_t>::lowest();
-constexpr int64_t highest = std::numeric_limits<int32_t>::max();
-// The units of more rings than this would not fit into 64 bits.
-constexpr int64_t most_rings = 0x4000'0000;
-
-// The cells of a ring and of all rings inside it.
-uint64_t cells_to(int64_t ring) noexcept {
-    const auto side = static_cast<uint64_t>(2 * ring + 1);
-    return side * side;
-}
-
-} // namespace
 
 endpoint_snap::endpoint_snap(const layer& grid, ground_point point, snap_reach reach) noexcept
     : grid_(&grid), point_(point), radius_(reach.radius), query_x_(grid.managed_cell_of(point.x, point.z).x),
       query_z_(grid.managed_cell_of(point.x, point.z).z),
-      last_ring_(std::min({int64_t{managed_int(std::ceil(reach.distance / grid.grid.cell_size))}, most_rings,
-                           std::min(query_x_, query_z_) - lowest, highest - std::max(query_x_, query_z_)})) {
+      last_ring_(managed_int(std::ceil(reach.distance / grid.grid.cell_size))) {
     const int64_t right = grid.grid.width - 1;
     const int64_t bottom = grid.grid.height - 1;
-    far_ring_ = std::max({query_x_, right - query_x_, query_z_, bottom - query_z_});
-    if (last_ring_ < 0) {
-        ended_ = true;
-        return;
-    }
-    const auto near_ring = std::max({int64_t{0}, -query_x_, query_x_ - right, -query_z_, query_z_ - bottom});
-    if (near_ring != 0)
-        missed_ = cells_to(std::min(near_ring - 1, last_ring_));
-    ended_ = near_ring > last_ring_;
-    enter(near_ring);
-}
-
-void endpoint_snap::enter(int64_t ring) noexcept {
-    ring_ = ring;
-    x_ = query_x_ - ring;
-    z_ = query_z_ - ring;
-}
-
-uint64_t endpoint_snap::miss(uint64_t cells) noexcept {
-    const auto taken = std::min(cells, missed_);
-    missed_ -= taken;
-    return taken;
+    // Rings nearer than the grid or beyond its farthest cell hold none of its cells.
+    const auto first = std::max({int64_t{0}, -query_x_, query_x_ - right, -query_z_, query_z_ - bottom});
+    // A ring ends the snap where its cells leave the range of an int.
+    constexpr int64_t lowest = std::numeric_limits<int32_t>::lowest();
+    constexpr int64_t highest = std::numeric_limits<int32_t>::max() - 1;
+    last_ring_ = std::min({last_ring_, std::max({query_x_, right - query_x_, query_z_, bottom - query_z_}),
+                           std::min(query_x_, query_z_) - lowest, highest - std::max(query_x_, query_z_)});
+    done_ = first > last_ring_;
+    if (!done_)
+        enter(first);
 }
 
 uint64_t endpoint_snap::step(uint64_t cells) noexcept {
-    auto taken = miss(cells);
-    while (!ended_ && taken < cells) {
+    uint64_t taken = 0;
+    while (!done_ && taken < cells) {
         test();
         advance();
         ++taken;
     }
-    return taken + miss(cells - taken);
+    return taken;
 }
 
 void endpoint_snap::test() noexcept {
-    if (x_ < 0 || x_ >= grid_->grid.width || z_ < 0 || z_ >= grid_->grid.height)
-        return;
     const auto x = static_cast<int>(x_);
     const auto z = static_cast<int>(z_);
     if (!grid_->cell(x, z).passable(grid_->grid.cell_size, radius_))
@@ -78,27 +49,38 @@ void endpoint_snap::test() noexcept {
     }
 }
 
+void endpoint_snap::enter(int64_t ring) noexcept {
+    ring_ = ring;
+    x_ = query_x_ - ring;
+    z_ = std::max(int64_t{0}, query_z_ - ring);
+    done_ = !settle();
+}
+
 void endpoint_snap::advance() noexcept {
-    const auto right = query_x_ + ring_;
-    const auto bottom = query_z_ + ring_;
-    if (x_ < right) {
-        // Only the outer two cells of an inner row lie on this ring.
-        x_ = z_ == query_z_ - ring_ || z_ == bottom ? x_ + 1 : right;
+    const bool edge = z_ == query_z_ - ring_ || z_ == query_z_ + ring_;
+    // Only the outer two cells of an inner row lie on this ring.
+    x_ = edge || x_ == query_x_ + ring_ ? x_ + 1 : query_x_ + ring_;
+    if (settle())
         return;
-    }
-    if (z_ < bottom) {
-        ++z_;
-        x_ = query_x_ - ring_;
-        return;
-    }
-    ended_ = found_ || ring_ == last_ring_ || ring_ >= far_ring_;
-    // The managed loop refuses even a winner on a ring that ends at the last int.
-    if (right == highest || bottom == highest)
-        found_ = false;
-    if (!ended_)
+    if (found_ || ring_ == last_ring_)
+        done_ = true;
+    else
         enter(ring_ + 1);
-    else if (!found_)
-        missed_ = cells_to(last_ring_) - cells_to(ring_);
+}
+
+// Moves on to the next cell of the ring that lies in the grid.
+bool endpoint_snap::settle() noexcept {
+    const auto left = query_x_ - ring_;
+    const auto right = query_x_ + ring_;
+    const auto top = query_z_ - ring_;
+    const auto bottom = query_z_ + ring_;
+    for (; z_ <= std::min(bottom, int64_t{grid_->grid.height} - 1); ++z_, x_ = left) {
+        if (x_ < 0)
+            x_ = z_ == top || z_ == bottom ? 0 : right;
+        if (x_ >= 0 && x_ <= std::min(right, int64_t{grid_->grid.width} - 1))
+            return true;
+    }
+    return false;
 }
 
 } // namespace khaoz::worlddata::nav

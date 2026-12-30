@@ -8,6 +8,9 @@ namespace KhaozEngine.Navigation;
 /// <summary>Grids in the native form, in unmanaged copies that live for one create call.</summary>
 internal sealed unsafe class NavNativeLayers : IDisposable
 {
+    // A native page is a square of cells, each with its state and its label.
+    private const int PageSide = 64, PageCellBytes = 20;
+
     private readonly List<nint> _blocks = [];
 
     /// <summary>Copies the grids, with the decisions of a graph when there is one.</summary>
@@ -22,12 +25,13 @@ internal sealed unsafe class NavNativeLayers : IDisposable
 
     internal int Count { get; }
 
-    /// <summary>The size of the copies, which is about what the native map keeps of them.</summary>
+    /// <summary>About what the native map keeps of the grids.</summary>
     internal long Bytes { get; private set; }
 
     private khaoz_nav_layer Layer(NavGrid grid, NavTraversalLayer? decisions)
     {
         int cells = grid.Width * grid.Height;
+        Bytes += Pages(grid.Width) * Pages(grid.Height) * PageSide * PageSide * PageCellBytes;
         var clearance = Allocate<ushort>(cells);
         ReadOnlySpan<byte> stored = grid.Clearance;
         for (int i = 0; i < cells; i++) clearance[i] = stored[i];
@@ -54,11 +58,12 @@ internal sealed unsafe class NavNativeLayers : IDisposable
         };
     }
 
+    private static long Pages(int side) => (side - 1) / PageSide + 1;
+
     private T* Allocate<T>(int count) where T : unmanaged
     {
         var block = (T*)NativeMemory.AllocZeroed((nuint)count, (nuint)sizeof(T));
         _blocks.Add((nint)block);
-        Bytes += (long)count * sizeof(T);
         return block;
     }
 

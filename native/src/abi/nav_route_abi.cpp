@@ -78,7 +78,7 @@ search_goal read_goal(const khaoz_nav_goal& source) noexcept {
     return goal;
 }
 
-// Without columns the managed rule holds for every region: heights on all layers, and a square that bounds the goal.
+// Without columns every region needs heights on all layers and a square that bounds the goal.
 bool valid_region(const map& owner, const khaoz_nav_goal& goal) noexcept {
     return finite(goal.anchor) && std::isfinite(goal.extent) && goal.extent >= 0.0F &&
            std::ranges::all_of(owner.layers, &layer::has_surfaces);

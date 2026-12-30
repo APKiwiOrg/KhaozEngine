@@ -29,7 +29,7 @@ std::string environment(const char* name) {
 #endif
 }
 
-// One line per managed query: distance, start, goal, then the status, waypoint count and hash of both views.
+// One line per recorded query: distance, start, goal, then the status, waypoint count and hash of both views.
 struct pair_case {
     int metres;
     khaoz_nav_vector from, to;

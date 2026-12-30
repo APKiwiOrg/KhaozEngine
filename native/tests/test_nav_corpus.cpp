@@ -161,7 +161,7 @@ void check_planes(khaoz_worldstore_token token, uint32_t areas) {
 
 TEST_SUITE("nav_corpus") {
 
-    TEST_CASE("the managed ground corpus agrees with native footprint and directed segment checks") {
+    TEST_CASE("the recorded ground corpus agrees with native footprint and directed segment checks") {
         const auto folder = environment("KHAOZ_GROUND_CORPUS_SETS");
         std::size_t tested = 0;
         std::size_t sets = 0;

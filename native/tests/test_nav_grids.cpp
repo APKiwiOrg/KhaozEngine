@@ -106,26 +106,27 @@ TEST_SUITE("nav_grids") {
         CHECK_FALSE(world.start({-50.5F, 0.0F, 1.5F}, 50.0F).found);
     }
 
-    TEST_CASE("a snap pays for the rings that miss the grid") {
+    TEST_CASE("a snap looks at each cell of the grid once at most, however far it may go") {
         grid_map map;
         map.add(3, 3);
         for (int z = 0; z < 3; ++z)
             for (int x = 0; x < 3; ++x)
                 map.close(x, z);
         const grid_world world(map);
+        const auto infinity = std::numeric_limits<float>::infinity();
         const khaoz_nav_vector middle{1.5F, 0.0F, 1.5F};
-        CHECK_FALSE(world.start(middle, std::numeric_limits<float>::infinity()).found);
-        const auto cost = [&](khaoz_nav_vector from, float snap_radius) {
+        const khaoz_nav_vector beside{-20.5F, 0.0F, 9.5F};
+        const auto cells = [&](khaoz_nav_vector from, float snap_radius) {
             const auto answer = ask(world.to(from, middle, {snap_radius})).answer;
             CHECK(answer.status == unreachable);
-            return answer.work_spent;
+            return answer.work_spent / 2;
         };
-        const auto cells = [](uint64_t rings) { return (2 * rings + 1) * (2 * rings + 1); };
-        for (const uint64_t rings : {0U, 1U, 2U, 40'000U}) {
-            CAPTURE(rings);
-            CHECK(cost(middle, static_cast<float>(rings)) == 2 * cells(rings));
-            CHECK(cost({-20.5F, 0.0F, 9.5F}, static_cast<float>(rings)) == 2 * cells(rings));
-        }
+        CHECK(cells(middle, 0.0F) == 1);
+        CHECK(cells(middle, 1.0F) == 9);
+        CHECK(cells(middle, infinity) == 9);
+        CHECK(cells(beside, 20.0F) == 0);
+        CHECK(cells(beside, 21.0F) == 3);
+        CHECK(cells(beside, infinity) == 9);
     }
 
     TEST_CASE("a goal in sight is one waypoint without a search and keeps its place only in its own cell") {
@@ -420,7 +421,7 @@ TEST_SUITE("nav_grids") {
         map.close(1, 0);
         map.close(2, 0);
         map.close(2, 1);
-        // Cells (0, 0) and (1, 1) touch at a closed corner. Nothing walks there, but the managed labels join them.
+        // Cells (0, 0) and (1, 1) touch at a closed corner. Nothing walks there, but the labels join them.
         const auto answer = ask(grid_world(map).to({0.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}));
         CHECK(answer.answer.status == unreachable);
         CHECK(answer.answer.certified == 0);

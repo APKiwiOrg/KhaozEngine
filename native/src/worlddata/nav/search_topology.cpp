@@ -72,7 +72,7 @@ uint32_t target_id(const layer& grid, node cell) noexcept {
     return page_cell(*grid.page_at(cell.x, cell.z), page::offset(cell.x, cell.z));
 }
 
-// A plain grid joins diagonal neighbours even where a corner is closed, like the managed labels.
+// A plain grid joins diagonal neighbours even where a corner is closed, which can only miss a short cut.
 unsigned joining_exits(const layer& grid, node from, const cell_state& cell) noexcept {
     if (!grid.plain)
         return cell.exits;

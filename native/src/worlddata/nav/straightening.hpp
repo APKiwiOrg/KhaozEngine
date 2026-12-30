@@ -5,7 +5,7 @@
 
 namespace khaoz::worlddata::nav {
 
-// The order is that of the managed work kinds up to the guard, which is charged by its own operations.
+// The order is that of the recorded work kinds up to the guard, which is charged by its own operations.
 enum class straighten_operation : uint8_t {
     validate_feet,
     candidate,

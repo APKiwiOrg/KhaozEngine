@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
-using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Movement;
 
@@ -26,7 +25,7 @@ public sealed partial class GroundNavigation
         feet.Clear();
         NavGrid grid = Space.Layers[0];
         // The centre of the point's own cell always lies within one cell of the point.
-        khaoz_nav_cell[] rented = ListCells(centre, MathF.Max(halfExtent, grid.CellSize), out int count);
+        khaoz_nav_cell[] rented = NativeView.RentCells(centre, MathF.Max(halfExtent, grid.CellSize), out int count);
         try
         {
             Span<khaoz_nav_cell> cells = rented.AsSpan(0, count);
@@ -53,28 +52,4 @@ public sealed partial class GroundNavigation
 
     private static bool InSquare(in khaoz_nav_vector feet, Vector3 centre, float halfExtent)
         => Math.Abs((double)feet.x - centre.X) <= halfExtent && Math.Abs((double)feet.z - centre.Z) <= halfExtent;
-
-    private unsafe khaoz_nav_cell[] ListCells(Vector3 centre, float halfExtent, out int count)
-    {
-        NavNativeHandle view = NativeView;
-        var anchor = new khaoz_nav_vector { x = centre.X, y = centre.Y, z = centre.Z };
-        khaoz_nav_cell[] cells = ArrayPool<khaoz_nav_cell>.Shared.Rent(64);
-        while (true)
-        {
-            uint needed = 0;
-            int status;
-            fixed (khaoz_nav_cell* first = cells)
-                status = khaoz_nav_list_cells(view.Token, anchor, halfExtent, first, (uint)cells.Length, &needed);
-            GC.KeepAlive(view);
-            if (status == (int)khaoz_status_code.KHAOZ_OK)
-            {
-                count = (int)needed;
-                return cells;
-            }
-            ArrayPool<khaoz_nav_cell>.Shared.Return(cells);
-            if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-                NavNativeStatus.ThrowIfFailed(status, "stand");
-            cells = ArrayPool<khaoz_nav_cell>.Shared.Rent(checked((int)needed));
-        }
-    }
 }

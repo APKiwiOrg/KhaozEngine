@@ -65,7 +65,7 @@ std::optional<node> ground_search::guarded_cell(khaoz_nav_vector point, int32_t 
     return node{layer_id, resolved.x, resolved.z};
 }
 
-// The managed search numbers the cells of all layers in one row, so a cell outside its grid names another one.
+// The cells of all layers are numbered in one row, so a cell outside its grid names another one.
 std::optional<node> ground_search::indexed_cell(node cell) const noexcept {
     const auto& layers = view_.owner->layers;
     const auto index = static_cast<int32_t>(

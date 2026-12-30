@@ -47,8 +47,8 @@ double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     return dx * dx + dy * dy + dz * dz;
 }
 
-// The managed minimum gives NaN when either side is NaN.
-double managed_min(double a, double b) noexcept { return std::isnan(a) || std::isnan(b) ? a + b : std::min(a, b); }
+// NaN when either side is NaN, which std::min leaves to the order of its arguments.
+double min_or_nan(double a, double b) noexcept { return std::isnan(a) || std::isnan(b) ? a + b : std::min(a, b); }
 
 } // namespace
 
@@ -122,7 +122,7 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
         }
         const auto units = weight * operations;
         spent += units;
-        if (work && index < managed_phases)
+        if (work && index < counted_phases)
             (*work)[index] += units;
     }
     return spent - spent_before;
@@ -191,7 +191,7 @@ uint64_t ground_search::compare_progress(uint64_t most) {
     const auto end = progress_index_ + static_cast<std::size_t>(operations);
     if (nan_progress_)
         for (auto i = progress_index_; i < end; ++i)
-            progress_ = managed_min(progress_, distance_squared(progress_feet_, members[i].feet));
+            progress_ = min_or_nan(progress_, distance_squared(progress_feet_, members[i].feet));
     else
         for (auto i = progress_index_; i < end; ++i)
             progress_ = std::min(progress_, distance_squared(progress_feet_, members[i].feet));

@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Maintain the native object caches after a library run, from main and with write rights.
+
+The findings come from another run, so they are read as data and checked field by field.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, LINUX_RIDS, RUN_TITLE, SWITCH_LABEL,
+                                  cache_prefix, names)
+
+KEPT_ENTRIES = 2
+STATUSES = ("equal", "different", "no-partner")
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def gh(*args):
+    return subprocess.run(["gh", *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def repository():
+    return os.environ["GITHUB_REPOSITORY"]
+
+
+def api(path, *options):
+    text = gh("api", *options, f"repos/{repository()}/{path}")
+    return json.loads(text) if text.strip() else None
+
+
+def run_url(run):
+    return f"https://github.com/{repository()}/actions/runs/{run}"
+
+
+def checked_finding(path, rid, head):
+    if path.stat().st_size > 64 * 1024:
+        raise ValueError(f"The {rid} finding is too large")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if set(record) != {"rid", "status", "commit", "differences", "partner"}:
+        raise ValueError(f"The {rid} finding has unexpected fields")
+    if record["rid"] != rid or record["commit"] != head or record["status"] not in STATUSES:
+        raise ValueError(f"The {rid} finding does not describe the {rid} library of {head}")
+    asset = re.compile(rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+")
+    differences = record["differences"]
+    if (not isinstance(differences, list) or len(differences) > 32 or bool(differences) != (record["status"] == "different")
+            or not all(isinstance(name, str) and asset.fullmatch(name) and ".." not in name for name in differences)):
+        raise ValueError(f"The {rid} finding does not list the files of {rid}")
+    partner = record["partner"]
+    if partner is not None or record["status"] != "no-partner":
+        if (set(partner or ()) != {"run", "attempt", "commit", "reused_objects"}
+                or any(type(partner[key]) is not int or partner[key] < 0 for key in ("run", "attempt", "reused_objects"))
+                or not SHA.fullmatch(str(partner["commit"]))):
+            raise ValueError(f"The {rid} finding names no valid partner")
+    return record
+
+
+def read_findings(folder, head, problems):
+    findings = {}
+    for rid in LINUX_RIDS:
+        for path in folder.rglob(f"{FINDING}-{rid}.json"):
+            try:
+                findings[rid] = checked_finding(path, rid, head)
+            except (OSError, ValueError, TypeError) as error:
+                problems.append(str(error))
+    return findings
+
+
+def trim_caches(differing, problems):
+    """Keep the two newest entries of each prefix, and none of a platform whose library differed."""
+    for job in CACHE_JOBS:
+        for rid in LINUX_RIDS:
+            prefix = cache_prefix(job, rid)
+            try:
+                listed = api(f"actions/caches?key={prefix}&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100")
+                entries = [entry for entry in listed["actions_caches"] if entry["key"].startswith(prefix)]
+                for entry in entries[0 if rid in differing else KEPT_ENTRIES:]:
+                    api(f"actions/caches/{int(entry['id'])}", "-X", "DELETE")
+            except (subprocess.CalledProcessError, ValueError, TypeError, KeyError) as error:
+                problems.append(f"Could not trim the caches of {prefix}: {error}")
+
+
+def last_equal_commit(rid, run_id):
+    """The commit of the newest earlier library run whose byte check of this platform found equal libraries."""
+    runs = api("actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=50")
+    for run in sorted(runs["workflow_runs"], key=lambda run: run["id"], reverse=True):
+        if run["id"] >= run_id or run["display_title"] != RUN_TITLE or not SHA.fullmatch(run["head_sha"]):
+            continue
+        for job in api(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]:
+            if job["name"] == f"{COMPARE_JOB}{rid}" and any(
+                    step["name"] == EQUAL_STEP and step["conclusion"] == "success" for step in job["steps"]):
+                return run["head_sha"]
+    return None
+
+
+def landings(good, head):
+    """The commits of main after the good one, with their pull request numbers. Subjects are text from outside."""
+    log = subprocess.check_output(["git", "log", "--first-parent", "--format=%H%x09%s", f"{good}..{head}"], text=True)
+    lines = []
+    for commit, _, subject in (row.partition("\t") for row in log.splitlines()[:100]):
+        numbers = " ".join(f"#{number}" for number in re.findall(r"#([0-9]{1,7})\b", subject))
+        lines.append(f"- {commit[:10]} {numbers}".rstrip())
+    return lines
+
+
+def switch_body(rid, finding, run_id):
+    partner = finding["partner"]
+    lines = [
+        f"The byte check of {run_url(run_id)} found that `{rid}` files built from nothing differ from those of "
+        f"{run_url(partner['run'])}, which reused {partner['reused_objects']} objects.",
+        "", "Differing files", "", *(f"- `{name}`" for name in finding["differences"]), "",
+        f"Builds of {rid} now compile every object. Close this issue when the difference is explained.", "",
+    ]
+    good = last_equal_commit(rid, run_id)
+    if good is None:
+        return "\n".join([*lines, "No earlier byte-equal library run is known."]) + "\n"
+    return "\n".join([*lines, f"Landings since the byte-equal library of {good[:10]}", "",
+                      *landings(good, finding["commit"])]) + "\n"
+
+
+def open_switch(rid, finding, run_id):
+    with tempfile.TemporaryDirectory() as temp:
+        body = Path(temp) / "body.md"
+        body.write_text(switch_body(rid, finding, run_id), encoding="utf-8")
+        for issue in api(f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"):
+            if "pull_request" not in issue and names(issue["title"], rid):
+                gh("issue", "comment", str(int(issue["number"])), "--repo", repository(), "--body-file", str(body))
+                return
+        gh("label", "create", SWITCH_LABEL, "--repo", repository(), "--color", "b60205", "--force",
+           "--description", "Open issues turn off the reuse of native objects")
+        gh("issue", "create", "--repo", repository(), "--title",
+           f"Native object cache off for {rid} after a byte difference", "--label", SWITCH_LABEL,
+           "--label", "kind/backlog", "--label", "confidence/verified", "--body-file", str(body))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("findings", type=Path)
+    args = parser.parse_args()
+    run_id = int(os.environ["LIBRARY_RUN_ID"])
+    head = os.environ["LIBRARY_HEAD_SHA"]
+    problems = []
+    findings = read_findings(args.findings, head, problems) if args.findings.is_dir() else {}
+    differing = {rid: finding for rid, finding in findings.items() if finding["status"] == "different"}
+    # The caches go first, so a switch that cannot be opened still leaves nothing to reuse.
+    trim_caches(differing, problems)
+    for rid, finding in differing.items():
+        try:
+            open_switch(rid, finding, run_id)
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
+            problems.append(f"Could not open the switch of {rid}: {error}")
+    for problem in problems:
+        print(f"native-object-report: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

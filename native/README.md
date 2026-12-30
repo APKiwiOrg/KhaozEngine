@@ -7741,6 +7741,13 @@ that name passed in the run and attempt that made the stage. Without such a stag
 Library runs share the concurrency group `product-ci-native-library`. A running one is never cancelled, and
 a newer one replaces a waiting one, since it contains the older sources.
 
+[`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
+run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
+two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
+platform and opens the switch issue, or comments on the open one, with the differing files and every landing
+since the last library run whose bytes were equal. A job that fails for any other reason reports no difference.
+
 An open issue with the label `native-object-cache-off` turns reuse off for the platforms its title names,
 such as `linux-x64`. A title that names none turns off both. Only people with write access can set the
 label. `Scope` reads it in each run, and a run that cannot read it compiles everything. Closing the issue

@@ -244,5 +244,45 @@ class ResolverContractTests(unittest.TestCase):
             self.assertEqual([], named, job)
 
 
+class MaintenanceWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = Document("native-library.yml", (ROOT / ".github/workflows/native-library.yml").read_text(
+            encoding="utf-8")).read()
+
+    def holds(self, job, values):
+        run = ScopedRun({"github.repository": "APKiwiOrg/KhaozEngine", **values})
+        return run.holds(run.condition(self.workflow["jobs"][job]["if"]))
+
+    def test_only_a_library_run_on_main_of_this_repository_is_maintained(self):
+        library = {"github.event_name": "workflow_run",
+                   "github.event.workflow_run.event": "workflow_dispatch",
+                   "github.event.workflow_run.head_branch": "main",
+                   "github.event.workflow_run.head_repository.full_name": "APKiwiOrg/KhaozEngine",
+                   "github.event.workflow_run.display_title": policy.RUN_TITLE}
+        self.assertTrue(self.holds("maintain", library))
+        self.assertFalse(self.holds("dispatch", library))
+        for name, value in (("event", "pull_request"), ("head_branch", "feature/x"),
+                            ("head_repository.full_name", "fork/KhaozEngine"), ("display_title", "Product CI")):
+            with self.subTest(name):
+                self.assertFalse(self.holds("maintain", {**library, f"github.event.workflow_run.{name}": value}))
+        self.assertEqual(policy.RUN_TITLE, ScopedRun({"inputs.native-library": True}).text(PRODUCT["run-name"]))
+        self.assertEqual("", ScopedRun({}).text(PRODUCT["run-name"]))
+
+    def test_a_native_landing_dispatches_with_no_more_than_actions_write(self):
+        triggers = self.workflow["on"]
+        self.assertEqual(["main"], triggers["push"]["branches"])
+        self.assertEqual(["native/**"], triggers["push"]["paths"])
+        self.assertEqual([PRODUCT["name"]], triggers["workflow_run"]["workflows"])
+        self.assertTrue(self.holds("dispatch", {"github.event_name": "push"}))
+        self.assertFalse(self.holds("maintain", {"github.event_name": "push"}))
+        group = self.workflow["concurrency"]["group"]
+        groups = {ScopedRun({"github.event.workflow_run.id": run}).text(group) for run in (900, 901, None)}
+        self.assertEqual(3, len(groups))
+        self.assertFalse(self.workflow["concurrency"]["cancel-in-progress"])
+        jobs = self.workflow["jobs"]
+        self.assertEqual({"actions": "write"}, jobs["dispatch"]["permissions"])
+        self.assertEqual({"contents": "read", "actions": "write", "issues": "write"}, jobs["maintain"]["permissions"])
+
+
 if __name__ == "__main__":
     unittest.main()

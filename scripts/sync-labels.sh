@@ -57,6 +57,7 @@ priority/low|ededed|Nice-to-have, speculative, or deferred: pull-gated, possible
 parity|f9d0c4|Parity finding from an audit, sweep, or decline: adopt candidate, fit-failure pair, or engine gap.
 ci/product-only|bfdadc|Skip GPU and tooling workflows on held pull requests. Product CI runs normally.
 ci/gpu-by-dispatch|bfdadc|Skip the pull request GPU run when a landing gate dispatches it separately.
+native-object-cache-off|b60205|Open issues turn off the reuse of native objects. The title names the platforms.
 '
 
 printf 'sync-labels: %s\n' "$repo"

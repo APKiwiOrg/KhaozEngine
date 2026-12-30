@@ -50,6 +50,12 @@ The four-RID inventory binds each runtime and its symbols to source provenance, 
 and SHA-256. Packing validates the inventory, binary architecture and expected runtime paths before
 publishing the package.
 
+Whoever has write access to this repository is trusted with its native libraries, because that person can
+already change every source and script a library comes from. Pull requests from forks and outsiders are not:
+GitHub gives their runs a read-only token, they cannot set a label and they cannot write a cache that `main`
+reads, so they cannot fill the [native object cache](../native/README.md#object-cache-of-product-ci) or open or
+close its switch.
+
 Artifact reuse requires a matching verified stage. Pull request reuse requires a head from this
 repository, the selected attempt's verified checkout and producer-logged artifact IDs and SHA-256.
 The Linux GPU gate installs lavapipe and its validation layer from version-pinned packages and

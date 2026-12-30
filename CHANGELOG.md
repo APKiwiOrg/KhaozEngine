@@ -38,7 +38,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `GridPathPlanner` refuses a grid whose cell size or origin is not finite, and a link of an unknown `NavLinkKind`, with
   `ArgumentException`. Before, it accepted them.
 - Fixed: a query without a traversal graph and with a very large `PathQueryBudget.SnapRadius`, no open cell near, took time
-  with the cube of the radius, and an infinite radius never came back. Only the rings that touch the grid are looked at.
+  with the cube of the radius, and an infinite radius never came back. A snap looks only at cells of the grid, and a
+  planning request pays only for those, so near or beyond the edge its route can be ready a call earlier.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.

@@ -419,6 +419,7 @@ not finite.
 A region request spreads one query over calls with a search leased from a pool. Advances charge whole operations in
 order and publish the complete result with the final paid operation. A query that needs no paid operation publishes on
 its first advance with a lease. That first advance also asks a goal function for all its cells, outside the quota.
+A snap of an endpoint pays for the cells of the grid that it looks at, and nothing for its rings outside.
 The pool validates each query against its declared limits, keeps waiting requests in order and frees the slot when a
 request completes, is cancelled or is disposed. Movement's ground profiles have pools of their own under the same rules.
 

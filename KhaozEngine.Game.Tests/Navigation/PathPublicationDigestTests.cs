@@ -10,8 +10,8 @@ public sealed class PathPublicationDigestTests
 {
     [Theory]
     [InlineData(0, "6D5B11075786EB44/041369EF5D05D565")]
-    [InlineData(1, "6D5B11075786EB44/97A8AD6C6CF352FC")]
-    [InlineData(2, "6D5B11075786EB44/C60250AD301901BE")]
+    [InlineData(1, "6D5B11075786EB44/2DA2EB238E9463A5")]
+    [InlineData(2, "6D5B11075786EB44/4B4E36295B7DA0C7")]
     public void SeededSearchPublishesIdenticalRouteBitsAndCalls(int schedule, string expected)
     {
         var digest = new PathPublicationDigest();

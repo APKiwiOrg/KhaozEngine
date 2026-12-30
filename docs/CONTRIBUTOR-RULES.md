@@ -508,7 +508,8 @@ selection is a quick look, since a test can reach a script through another scrip
 
 A process start is costly on a Mac, so a script test with many cases that share no state runs them up to four at a
 time through [`case-groups.sh`](../scripts/tests/case-groups.sh), which prints them in the order they started. A group
-sets up everything it reads, since it sees nothing that another group made.
+sets up everything it reads, since it sees nothing that another group made. A test that uses it ends with
+`groups_summary`, and a group that makes no check fails unless it calls `skip`.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The

@@ -249,7 +249,7 @@ odd_names_staged() {
     if [ "$guard" = prose ]; then each "$NAMES" reports; fi
   done
 }
-group section odd_names_staged
+if tests prose || tests dashes; then group section odd_names_staged; fi
 
 staged_while_a_guard_runs() {
   echo "== a file that is staged while a guard runs =="
@@ -283,7 +283,7 @@ group section name_with_a_newline
 unreadable_file() {
   echo "== a changed file that cannot be read =="
   fresh; clean locked; commit; dirty locked; chmod 000 locked.md locked.cs
-  if [ -r locked.md ]; then echo "  skip  this account reads every file"
+  if [ -r locked.md ]; then skip "this account reads every file"
   else
     for guard in $GUARDS; do run "$guard"; exits "${guard}_does_not_pass_an_unreadable_file" 2 "$guard"; done
   fi
@@ -449,6 +449,4 @@ for guard in $GUARDS; do
   else bad "${guard}_update_that_failed_kept_every_entry" "$baseline"; fi
 done
 
-echo ""
-echo "passed: $pass   failed: $fail"
-[ "$fail" -eq 0 ]
+groups_summary

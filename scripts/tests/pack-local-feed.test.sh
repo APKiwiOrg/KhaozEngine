@@ -850,6 +850,4 @@ fi
 
 groups_wait
 
-echo ""
-echo "passed: $pass   failed: $fail"
-[ "$fail" -eq 0 ]
+groups_summary

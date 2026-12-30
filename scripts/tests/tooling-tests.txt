@@ -58,3 +58,4 @@ python3 -B scripts/tests/ci-product-trx.test.py
 python3 -B scripts/tests/tests-without-a-run.test.py
 python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
 python3 -B scripts/tests/run-script-tests.test.py
+python3 -B scripts/tests/case-groups.test.py

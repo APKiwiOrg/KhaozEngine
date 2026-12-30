@@ -25,6 +25,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
     [InlineData("rooms")]
     [InlineData("shore")]
     [InlineData("stacked")]
+    [InlineData("yard")]
     public void Shipped_scene_windows(string name)
     {
         string folder = Path.Combine(MapScenesStorage.Fixtures, name);
@@ -71,6 +72,9 @@ public sealed partial class MapSceneAcquisitionTraceTests
                 yield return (channel.ToString(), local with { Channels = channel });
         yield return ("height", local with { Surfaces = local.Surfaces with { MinY = 0, MaxY = 3 } });
         yield return ("rooms", local with { Surfaces = local.Surfaces with { SpaceIds = ["outside", "west/room", "east/room"] } });
+        if (map != "yard") yield break;
+        yield return ("moved-pool", MapScenesWindow.MovedPool);
+        yield return ("pool-before-move", MapScenesWindow.PoolBeforeMove);
     }
 
     static MapSceneScope Scope(float x, float z, float endX, float endZ) =>

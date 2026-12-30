@@ -66,7 +66,7 @@ public sealed class MapScenesTests(ITestOutputHelper output)
                 Assert.True(saved.AsSpan().SequenceEqual(rebuilt), $"Public fixture changed at {path}.");
             }
             long bytes = files.Sum(path => new FileInfo(Path.Combine(MapScenesStorage.Fixtures, path)).Length);
-            Assert.True(bytes < 300_000, $"Public fixture files total {bytes} bytes.");
+            Assert.True(bytes < 600_000, $"Public fixture files total {bytes} bytes.");
         }
         finally { temporary.Delete(recursive: true); }
     }

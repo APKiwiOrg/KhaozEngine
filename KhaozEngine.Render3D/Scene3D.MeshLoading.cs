@@ -10,11 +10,12 @@ namespace KhaozEngine.Render3D
         // cutoutAlbedo is the MASK mesh's albedo texture (issue #15). With a positive alphaCutoff it gets a shadow
         // cutout set, so the depth pass alpha-tests this mesh the way the colour pass does. Without either, none is
         // built and the mesh keeps the depth-only shadow pipeline.
-        MeshHandle LoadMeshInternal(GltfMesh mesh, IGpuResourceSet? material,
+        // The mesh is null only when its upload is prepared.
+        MeshHandle LoadMeshInternal(GltfMesh? mesh, IGpuResourceSet? material,
             IGpuResourceSet? outlineMaterial = null, int splatMaterial = -1,
             float alphaCutoff = 0f, int tileGroundMaterial = -1, Vector3[]? outlineNormals = null,
             IGpuTexture? cutoutAlbedo = null, TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
-            SurfaceMaps nativeMaps = default, PreparedGroundUpload? prepared = null)
+            SurfaceMaps nativeMaps = default, PreparedMeshUpload? prepared = null)
         {
             var f = _gd.Factory;
             IGpuBuffer? vb = null, outlineNormalVb = null, ib = null;
@@ -23,8 +24,8 @@ namespace KhaozEngine.Render3D
             {
                 if (alphaCutoff > 0f && cutoutAlbedo is not null)
                     shadowCutout = _model.ShadowMap.CreateCutoutMaterialSet(cutoutAlbedo);
-                GroundUploadStreams upload = prepared?.Streams ?? PrepareStreams(mesh, tileGroundMaterial >= 0, outlineNormals);
-                var narrowed = prepared is null ? NarrowIndices(upload.Indices, mesh.IndexFormat) : prepared.Indices16;
+                prepared ??= Prepare(mesh!, tileGroundMaterial >= 0, outlineNormals);
+                GroundUploadStreams upload = prepared.Streams;
                 if (_nativeRenderer is null)
                 {
                     vb = f.CreateBuffer(new GpuBufferDescription(
@@ -33,14 +34,14 @@ namespace KhaozEngine.Render3D
                     outlineNormalVb = f.CreateBuffer(new GpuBufferDescription(
                         (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
                     _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
-                    ib = CreateIndexBuffer(upload.Indices, narrowed);
+                    ib = CreateIndexBuffer(upload.Indices, prepared.Indices16);
                 }
                 GroundSlot? ground = splatMaterial >= 0 ? new(splatMaterial, Splat: true)
                     : tileGroundMaterial >= 0 ? new(tileGroundMaterial, Splat: false) : null;
-                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps,
-                    NativeResourceGap.None, ground, tileGroundProgram);
+                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, prepared.Indices16,
+                    prepared.Publication.IndexFormat, nativeMaps, NativeResourceGap.None, ground, tileGroundProgram);
 
-                return PublishMesh(prepared?.Publication ?? SceneUploadPublication.From(mesh), vb, outlineNormalVb, ib, material, outlineMaterial,
+                return PublishMesh(prepared.Publication, vb, outlineNormalVb, ib, material, outlineMaterial,
                     splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, tileGroundProgram: tileGroundProgram,
                     nativeUpload: nativeUpload);
             }
@@ -56,19 +57,17 @@ namespace KhaozEngine.Render3D
             }
         }
 
-        static GroundUploadStreams PrepareStreams(GltfMesh mesh, bool tileGround, Vector3[]? outlineNormals)
+        static PreparedMeshUpload Prepare(GltfMesh mesh, bool tileGround, Vector3[]? outlineNormals)
         {
+            if (!tileGround) return PreparedMeshUpload.From(mesh, outlineNormals);
             outlineNormals ??= OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32);
-            return tileGround
-                ? ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32)
-                : new(mesh.Vertices, outlineNormals, mesh.Indices32);
+            GroundUploadStreams streams = ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32);
+            return new PreparedMeshUpload(streams, PreparedMeshUpload.Narrow(streams.Indices, mesh.IndexFormat),
+                SceneUploadPublication.From(mesh));
         }
 
-        static ushort[]? NarrowIndices(uint[] indices, GpuIndexFormat format) =>
-            format == GpuIndexFormat.UInt32 ? null : MeshIndices.Narrow(indices);
-
         IGpuBuffer CreateIndexBuffer(uint[] indices, GpuIndexFormat format) =>
-            CreateIndexBuffer(indices, NarrowIndices(indices, format));
+            CreateIndexBuffer(indices, PreparedMeshUpload.Narrow(indices, format));
 
         IGpuBuffer CreateIndexBuffer(uint[] indices, ushort[]? narrowed) => narrowed is null
             ? UploadGeometryBuffer(indices, sizeof(uint), GpuBufferUsage.IndexBuffer)

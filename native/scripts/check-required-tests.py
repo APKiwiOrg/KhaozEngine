@@ -464,6 +464,8 @@ PROP_CASES = {
 } | {
     PROP_CLASS + f'PropFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("glowing panel", "glow that blooms", "welded facets")
+} | {
+    PROP_CLASS + f"AnAppliedClusterDrawsWhatItsMergedMeshDraws(kind: {kind})" for kind in ("Managed", "Native")
 }
 INTERIOR_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererInteriorCutTests."
 INTERIOR_CASES = {

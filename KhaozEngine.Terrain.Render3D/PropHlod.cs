@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Terrain
@@ -44,7 +45,7 @@ namespace KhaozEngine.Terrain
                                      IReadOnlyDictionary<string, GltfMesh> sourceMeshes)
             => MergeMeasured(placements, sourceMeshes, out _);
 
-        /// <summary>The live containment merge plus its exact count of malformed source corners.</summary>
+        /// <summary>The containment merge plus its exact count of malformed source corners.</summary>
         internal static GltfMesh MergeMeasured(IReadOnlyList<PropPlacement> placements,
                                                IReadOnlyDictionary<string, GltfMesh> sourceMeshes,
                                                out long malformedCornersDropped)
@@ -81,7 +82,7 @@ namespace KhaozEngine.Terrain
                 if (p == selectedPlacementIndex) selectedIndexStart = ii;
                 if (!Usable(sourceMeshes, pl.Id, out GltfMesh? mesh)) continue;
 
-                Matrix4x4 rot = Matrix4x4.CreateRotationY(pl.Yaw);
+                Matrix4x4 rot = PortableTurn.Matrix(pl.Yaw);
                 Matrix4x4 world = Matrix4x4.CreateScale(pl.Scale) * rot * Matrix4x4.CreateTranslation(pl.X, pl.Y, pl.Z);
                 uint baseIndex = (uint)vi;
                 ModelVertex[] mv = mesh.Vertices;
@@ -290,7 +291,7 @@ namespace KhaozEngine.Terrain
             return Compact(merged.Vertices, selectedIndices);
         }
 
-        /// <summary>The live containment build plus its exact count of malformed source corners.</summary>
+        /// <summary>The containment build plus its exact count of malformed source corners.</summary>
         internal static GltfMesh BuildMergedMeshMeasured(IReadOnlyList<PropPlacement> placements,
                                                          IReadOnlyDictionary<string, GltfMesh> sourceMeshes,
                                                          float weldCellSize, out long malformedCornersDropped)

@@ -11,7 +11,7 @@ namespace KhaozEngine.Terrain
     /// <see cref="ColliderShape"/> by id (falling back to <c>defaultShape</c>, or skipping the placement when
     /// neither resolves) and places it at the instance's (x, z), scaled by <see cref="PropPlacement.Scale"/> and
     /// rotated by <see cref="PropPlacement.Yaw"/>. Because the scatter is coordinate-hash deterministic and
-    /// per-area, the colliders line up exactly with the rendered props and a tiled build equals a whole-area
+    /// per-area, the colliders line up with the rendered props and a tiled build equals a whole-area
     /// build (streaming-consistent).
     /// </summary>
     public static class PropColliders

@@ -15,9 +15,12 @@ namespace KhaozEngine.Terrain
         /// <summary>Original render placements retained for draw filtering even when the active individual batch
         /// is empty, as it is for a render-only decor chunk.</summary>
         internal IReadOnlyList<PropPlacement> FilterPlacementBatch { get; }
-        public GltfMesh? MergedMesh { get; }
+        /// <summary>The merged mesh, or null when the cluster has no triangle or was not merged. It is made from the
+        /// upload streams when it is first read, so a host that only applies the build never pays for it.</summary>
+        public GltfMesh? MergedMesh => Merged?.Mesh;
         public bool Succeeded => Failure is null;
 
+        internal PropClusterMesh? Merged { get; }
         internal bool ReusesCurrent { get; }
         internal bool PreservesFilterPlacementBatch { get; }
         internal bool CountsHlod { get; }
@@ -25,16 +28,16 @@ namespace KhaozEngine.Terrain
         internal long Epoch { get; }
 
         internal PropClusterCpuBuild(PropClusterKey key, long generation, RectArea area, PropLayer layer,
-                                     IReadOnlyList<PropPlacement> placements, GltfMesh? mergedMesh,
+                                     IReadOnlyList<PropPlacement> placements, PropClusterMesh? merged,
                                      bool reusesCurrent, bool countsHlod, Exception? failure, long epoch)
-            : this(key, generation, area, layer, placements, placements, mergedMesh, reusesCurrent,
+            : this(key, generation, area, layer, placements, placements, merged, reusesCurrent,
                 countsHlod, failure, epoch, preservesFilterPlacementBatch: false)
         {
         }
 
         PropClusterCpuBuild(PropClusterKey key, long generation, RectArea area, PropLayer layer,
                             IReadOnlyList<PropPlacement> placements,
-                            IReadOnlyList<PropPlacement> filterPlacements, GltfMesh? mergedMesh,
+                            IReadOnlyList<PropPlacement> filterPlacements, PropClusterMesh? merged,
                             bool reusesCurrent, bool countsHlod, Exception? failure, long epoch,
                             bool preservesFilterPlacementBatch)
         {
@@ -44,7 +47,7 @@ namespace KhaozEngine.Terrain
             Layer = layer;
             PlacementBatch = placements;
             FilterPlacementBatch = filterPlacements;
-            MergedMesh = mergedMesh;
+            Merged = merged;
             ReusesCurrent = reusesCurrent;
             PreservesFilterPlacementBatch = preservesFilterPlacementBatch;
             CountsHlod = countsHlod;
@@ -54,7 +57,7 @@ namespace KhaozEngine.Terrain
 
         internal PropClusterCpuBuild WithPlacementBatch(IReadOnlyList<PropPlacement> placements,
             bool preserveFilterPlacementBatch = false) =>
-            new(Key, Generation, Area, Layer, placements, FilterPlacementBatch, MergedMesh, ReusesCurrent,
+            new(Key, Generation, Area, Layer, placements, FilterPlacementBatch, Merged, ReusesCurrent,
                 CountsHlod, Failure, Epoch, preserveFilterPlacementBatch);
     }
 }

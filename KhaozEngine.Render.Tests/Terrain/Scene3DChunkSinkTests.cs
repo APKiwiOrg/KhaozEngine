@@ -587,8 +587,8 @@ namespace KhaozEngine.Tests.Terrain
             var sink = new Scene3DChunkSink(scene: null!, field, new[] { layer }, chunkSize: 60f);
             var coord = new ChunkCoord(0, 0);
 
-            GltfMesh a = ((Scene3DChunkSink.CpuBuild)sink.BuildCpu(coord, lod: 0)).HlodMeshes![0]!;
-            GltfMesh b = ((Scene3DChunkSink.CpuBuild)sink.BuildCpu(coord, lod: 0)).HlodMeshes![0]!;
+            GltfMesh a = ((Scene3DChunkSink.CpuBuild)sink.BuildCpu(coord, lod: 0)).HlodMeshes![0]!.Mesh;
+            GltfMesh b = ((Scene3DChunkSink.CpuBuild)sink.BuildCpu(coord, lod: 0)).HlodMeshes![0]!.Mesh;
 
             Assert.NotEmpty(a.Vertices);
             Assert.NotEmpty(a.Indices32);

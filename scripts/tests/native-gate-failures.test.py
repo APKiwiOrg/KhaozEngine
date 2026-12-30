@@ -75,7 +75,7 @@ class Failures(GateCase):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
         self.fixture.commit("branch")
         run = self.fixture.gate(*without("guards", "managed"))
-        self.assertEqual((run.states("failed") | run.states("not run"), run.summary["base"]), (set(), start), run.output)
+        self.assertEqual((run.states("failed") | run.states("not run"), run.summary.get("base")), (set(), start), run.output)
         self.assertIn("Plain.Tests ordinary", run.states("passed"))
         self.assertNotEqual(self.fixture.git("rev-parse", "base"), start)
 

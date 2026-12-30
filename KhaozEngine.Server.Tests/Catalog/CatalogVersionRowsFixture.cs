@@ -43,7 +43,7 @@ internal sealed class CatalogVersionRowsFixture : IDisposable
         int at = await store.GetActiveVersionAsync();
         await store.ApplyEditsAsync(edits, CatalogFixtures.Actor, CatalogFixtures.Operator, "version rows fixture");
         await store.PublishAsync(new ContentPublishRequest(
-            CatalogFixtures.Actor, CatalogFixtures.Operator, "version rows fixture", at));
+            CatalogFixtures.Actor, CatalogFixtures.Operator, "version rows fixture", at) { ExpectedDraftHash = null });
     }
 
     public static ContentKey Key(string type, int id)

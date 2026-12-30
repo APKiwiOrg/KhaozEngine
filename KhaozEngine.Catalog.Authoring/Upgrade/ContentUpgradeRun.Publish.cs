@@ -68,7 +68,7 @@ sealed partial class ContentUpgradeRun
                     minimumClientBuild)
                 {
                     Upgrade = definition.Stamp,
-                    ExpectedDraft = own,
+                    ExpectedDraftHash = own.Hash,
                 },
                 CancellationToken).ConfigureAwait(false);
             RecordPublished(published.VersionNumber);

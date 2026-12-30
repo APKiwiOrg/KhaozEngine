@@ -31,16 +31,17 @@ public sealed partial class Scene3D
     void BeginPacketSkinMotion()
     {
         _missedSkins = null;
-        var items = _skinnedInstances.Items;
-        if (_motionAtBegin && _skinnedMotionRows.HasActive && items.Count != _deliveredSkinCount)
+        using var queue = _skinnedInstances.Read();
+        var rows = queue.Rows;
+        if (_motionAtBegin && _skinnedMotionRows.HasActive && rows.Length != _deliveredSkinCount)
         {
             var bones = _missedBones ??= new();
             bones.Clear();
             var missed = _missedSkinStream ??= new();
             missed.Begin(bones);
-            for (int i = _skinnedMotionRows.FirstActive; i < items.Count; i++)
+            for (int i = _skinnedMotionRows.FirstActive; i < rows.Length; i++)
             {
-                var draw = items[i];
+                ref readonly var draw = ref rows[i];
                 if (!LeavesSkinPose(i, in draw)) continue;
                 var pose = CollectionsMarshal.AsSpan(_boneMatrices).Slice(i * SkinningMath.MaxBonesPerDraw, _keyedSkinBones[i]);
                 missed.Add(in draw, bones.Count, pose.Length, mainPassCulled: false, skipMotionWrite: false);
@@ -58,15 +59,16 @@ public sealed partial class Scene3D
 
     NativeSkinStream? CapturePacketSkins()
     {
-        var items = _skinnedInstances.Items;
-        if (items.Count == 0) return null;
+        using var queue = _skinnedInstances.Read();
+        var rows = queue.Rows;
+        if (rows.IsEmpty) return null;
         var skins = _packetSkins ??= new();
         skins.Begin(_boneMatrices);
         FrustumPlanes frustum = FrustumCulling ? FrustumPlanes.Extract(_currentFrameView.AbsoluteViewProjection) : default;
         var inactive = TemporalActive || _skinnedMotionRows.HasActive ? _skinnedMotionRows.Inactive : default;
-        for (int i = 0; i < items.Count; i++)
+        for (int i = 0; i < rows.Length; i++)
         {
-            var draw = items[i];
+            ref readonly var draw = ref rows[i];
             if (!_skinnedSlots.IsValid(draw.Mesh.Index, draw.Mesh.Generation) ||
                 _skinnedMeshes[draw.Mesh.Index] is not { } mesh)
             {

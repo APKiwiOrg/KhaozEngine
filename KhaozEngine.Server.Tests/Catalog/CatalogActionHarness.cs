@@ -199,6 +199,18 @@ internal sealed class CatalogActionHarness : IDisposable
         => string.Join(" | ", body.GetProperty("findings").EnumerateArray()
             .Select(static finding => finding.GetProperty("message").GetString()!));
 
+    /// <summary>A publish body that names the draft the way the dry run reports it now.</summary>
+    /// <param name="expectedBaseVersion">The base version the request expects.</param>
+    /// <param name="more">Further members, each with its leading comma.</param>
+    public Task<string> PublishBodyAsync(int expectedBaseVersion, string more = "") => PublishBodyAsync(Admin, expectedBaseVersion, more);
+
+    /// <summary>The same through any surface.</summary>
+    public static async Task<string> PublishBodyAsync(ServerAdmin admin, int expectedBaseVersion, string more = "")
+    {
+        JsonElement review = Wire(await DispatchAsync(admin, "catalog-validate", null));
+        return $$"""{ "expectedBaseVersion": {{expectedBaseVersion}}, "expectedDraftHash": "{{review.GetProperty("draftHash").GetString()}}"{{more}} }""";
+    }
+
     /// <summary>Publishes the rows one or more adds describe, and answers the version it published.</summary>
     /// <param name="edits">The edits.</param>
     public async Task<int> PublishAsync(params ContentEdit[] edits)
@@ -206,7 +218,7 @@ internal sealed class CatalogActionHarness : IDisposable
         int baseVersion = await Store.GetActiveVersionAsync();
         await Store.ApplyEditsAsync(edits, CatalogAdminActions.Actor, Operator, "fixture");
         ContentPublishResult result = await Store.PublishAsync(
-            new ContentPublishRequest(CatalogAdminActions.Actor, Operator, "fixture", baseVersion));
+            new ContentPublishRequest(CatalogAdminActions.Actor, Operator, "fixture", baseVersion) { ExpectedDraftHash = null });
         return result.VersionNumber;
     }
 

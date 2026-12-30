@@ -21,7 +21,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void SingleMesh_OneRun_FlatArrayMatchesInput()
         {
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(0, 1f, Color.White),
                 Inst(0, 2f, new Color(1f, 0f, 0f, 1f)),
@@ -45,7 +45,7 @@ namespace KhaozEngine.Tests.Render3D
         public void InterleavedMeshes_BucketedContiguously_FirstSeenOrder()
         {
             // Submission order: mesh 5, 2, 5, 2, 5 -> two runs in first-seen order (5 then 2), each contiguous.
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(5, 10f, Color.White),
                 Inst(2, 20f, Color.White),
@@ -80,7 +80,7 @@ namespace KhaozEngine.Tests.Render3D
         public void MapsMaterial_Onto_EmissiveAndSpecParams()
         {
             var glow = new Color(0.8f, 0.2f, 0.1f, 1f);
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 new(new MeshHandle(0), Matrix4x4.Identity, Color.White, new Material(glow, 0.7f, 64f)),
             };
@@ -103,7 +103,7 @@ namespace KhaozEngine.Tests.Render3D
             // to the pre-dissolve packing).
             var glow = new Color(0.8f, 0.2f, 0.1f, 1f);
             var edge = new Color(0f, 1f, 0.5f, 1f);
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 new(new MeshHandle(0), Matrix4x4.Identity, Color.White, new Material(glow, 0.7f, 64f), 0.5f, 0.15f, edge),
                 new(new MeshHandle(0), Matrix4x4.Identity, Color.White, new Material(glow, 0.7f, 64f)),
@@ -126,7 +126,7 @@ namespace KhaozEngine.Tests.Render3D
         public void ApplyAlphaCutoffs_WritesMaskCutoffIntoSpecParamsZ_PerRun_LeavesOpaqueUntouched()
         {
             // Two runs: mesh 5 is MASK (cutoff 0.3), mesh 2 is OPAQUE (cutoff 0). Interleaved -> contiguous runs.
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 new(new MeshHandle(5), Matrix4x4.Identity, Color.White, new Material(Color.Transparent, 0.5f, 40f)),
                 new(new MeshHandle(2), Matrix4x4.Identity, Color.White, new Material(Color.Transparent, 0.5f, 40f)),
@@ -150,7 +150,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void ApplyAlphaCutoffs_AllOpaque_IsNoOp()
         {
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(0, 1f, Color.White),
                 Inst(0, 2f, Color.White),
@@ -171,7 +171,7 @@ namespace KhaozEngine.Tests.Render3D
             var data = new List<ModelRenderer.InstanceData> { default, default };
             var runs = new List<Scene3D.MeshRun> { new(9, 0, 1) };
 
-            Scene3D.GroupInstances(new List<SceneInstances.Instance>(), data, runs);
+            Scene3D.GroupInstances([], data, runs);
 
             Assert.Empty(data);
             Assert.Empty(runs);
@@ -183,11 +183,11 @@ namespace KhaozEngine.Tests.Render3D
             var data = new List<ModelRenderer.InstanceData>();
             var runs = new List<Scene3D.MeshRun>();
 
-            var first = new List<SceneInstances.Instance> { Inst(1, 0f, Color.White), Inst(1, 0f, Color.White) };
+            var first = new SceneInstances.Instance[] { Inst(1, 0f, Color.White), Inst(1, 0f, Color.White) };
             Scene3D.GroupInstances(first, data, runs);
             Assert.Equal(2, data.Count);
 
-            var second = new List<SceneInstances.Instance> { Inst(7, 0f, Color.White) };
+            var second = new SceneInstances.Instance[] { Inst(7, 0f, Color.White) };
             Scene3D.GroupInstances(second, data, runs);
 
             Assert.Single(data);
@@ -204,7 +204,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void ReusedMeshRunIndex_ProducesTheSameGroupingAsTheDefaultOverload()
         {
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(5, 10f, Color.White),
                 Inst(2, 20f, Color.White),
@@ -243,11 +243,11 @@ namespace KhaozEngine.Tests.Render3D
             var runs = new List<Scene3D.MeshRun>();
             var scratch = new Dictionary<(int, int), int>();
 
-            var frame1 = new List<SceneInstances.Instance> { Inst(1, 0f, Color.White), Inst(1, 0f, Color.White), Inst(3, 0f, Color.White) };
+            var frame1 = new SceneInstances.Instance[] { Inst(1, 0f, Color.White), Inst(1, 0f, Color.White), Inst(3, 0f, Color.White) };
             Scene3D.GroupInstances(frame1, data, runs, scratch);
             Assert.Equal(2, runs.Count);
 
-            var frame2 = new List<SceneInstances.Instance> { Inst(7, 0f, Color.White) };
+            var frame2 = new SceneInstances.Instance[] { Inst(7, 0f, Color.White) };
             Scene3D.GroupInstances(frame2, data, runs, scratch);
 
             Assert.Single(data);
@@ -261,7 +261,7 @@ namespace KhaozEngine.Tests.Render3D
             // A freed-and-reused mesh slot occupied by two different generations queued in the SAME frame (a stale
             // handle lingering alongside its slot's new occupant) must group into two separate runs, never merge -
             // the dictionary key is (Index, Generation), not Index alone.
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 new(new MeshHandle(3, 1), Matrix4x4.CreateTranslation(1f, 0, 0), Color.White),
                 new(new MeshHandle(3, 2), Matrix4x4.CreateTranslation(2f, 0, 0), Color.White),

@@ -30,7 +30,7 @@ public sealed class CatalogConsumerPublishPolicyTests
         JsonElement preview = await harness.OkAsync("catalog-validate", "{" + extra.TrimStart(',', ' ') + "}");
         Assert.False(preview.GetProperty("valid").GetBoolean());
         AssertFinding(preview, id);
-        JsonElement refused = await harness.RefusedAsync("catalog-publish", "{\"expectedBaseVersion\":1" + extra + "}");
+        JsonElement refused = await harness.RefusedAsync("catalog-publish", await harness.PublishBodyAsync(1, extra));
         Assert.Equal(ContentAuthoringException.CandidateInvalidReason, refused.GetProperty("reason").GetString());
         AssertFinding(refused, id);
         Assert.Equal(1, await harness.Store.GetActiveVersionAsync());
@@ -47,11 +47,15 @@ public sealed class CatalogConsumerPublishPolicyTests
             { "edits": [{ "op": "update", "typeKey": "thing", "id": {{id}}, "fields": { "stackable": true } }] }
             """);
         Assert.True((await harness.OkAsync("catalog-validate", null)).GetProperty("valid").GetBoolean());
+        string reviewed = await harness.PublishBodyAsync(1);
         await harness.OkAsync("catalog-edit", $$"""
             { "edits": [{ "op": "update", "typeKey": "thing", "id": {{id}}, "fields": { "value": 4500 } }] }
             """);
 
-        AssertFinding(await harness.RefusedAsync("catalog-publish", """{ "expectedBaseVersion": 1 }"""), id);
+        Assert.Equal(
+            ContentAuthoringException.FrozenDraftChangedReason,
+            (await harness.ConflictAsync("catalog-publish", reviewed)).GetProperty("reason").GetString());
+        AssertFinding(await harness.RefusedAsync("catalog-publish", await harness.PublishBodyAsync(1)), id);
     }
 
     [Fact]

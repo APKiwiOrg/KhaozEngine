@@ -88,7 +88,7 @@ internal static class SqlServerTextFixtures
         => (await store.ListAuditAsync(default, 0, 0, 500)).Count;
 
     public static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "text publish", expectedBaseVersion);
+        => new(Actor, Operator, "text publish", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>A row-only update of the sword's value, published onto the active version.</summary>
     public static async Task RepriceAndPublishAsync(IContentAuthoringStore store, int value)

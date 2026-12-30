@@ -41,7 +41,7 @@ public sealed partial class SqlServerContentAuthoringStore
     {
         ArgumentOutOfRangeException.ThrowIfNegative(baseVersion);
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 ContentDraftFreezeRefusals.RequireActiveBase(
@@ -118,8 +118,15 @@ public sealed partial class SqlServerContentAuthoringStore
     /// it, and the publish is what needs it repaired.
     /// </summary>
     /// <param name="cancellationToken">Cancels the statement.</param>
-    Task ClearStaleFreezeAsync(CancellationToken cancellationToken)
-        => WriteAsync(
+    async Task ClearStaleFreezeAsync(CancellationToken cancellationToken)
+    {
+        // An update waits for a running commit even when it has nothing to change, and a dry run should not wait.
+        if (!await ReadAsync(HoldsStaleFreezeAsync, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await WriteAsync(
             async (scope, token) =>
             {
                 await using SqlCommand command = Command(
@@ -134,7 +141,20 @@ public sealed partial class SqlServerContentAuthoringStore
                 BindTime(command, "@now", _clock());
                 await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    static async Task<bool> HoldsStaleFreezeAsync(SqlServerCatalogScope scope, CancellationToken cancellationToken)
+    {
+        await using SqlCommand command = Command(
+            scope,
+            """
+            SELECT 1 FROM dbo.catalog_draft
+            WHERE draft_key = 1
+              AND frozen_for_base_version <> (SELECT active_version FROM dbo.catalog_metadata WHERE metadata_key = 1);
+            """);
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null;
+    }
 
     /// <summary>
     /// The refusal every draft write runs first, inside the caller's own Serializable transaction, so the

@@ -355,6 +355,7 @@ public class SqliteCatalogSchemaMigrationTests
         ContentAuthoringException refused = await Assert.ThrowsAsync<ContentAuthoringException>(() => store.PublishAsync(
             new ContentPublishRequest(Actor, Operator, "the upgrade", 2)
             {
+                ExpectedDraftHash = null,
                 Upgrade = new ContentUpgradeStamp(UpgradeId, 1),
             }));
 

@@ -44,7 +44,7 @@ public sealed class ExpectedDraftWrapperTests
         ContentPublishRequest request = PublishFixtures.Request(0);
 
         ContentAuthoringException refused = await Assert.ThrowsAsync<ContentAuthoringException>(
-            () => commit.PublishAsync(request with { ExpectedDraft = compared }));
+            () => commit.PublishAsync(request with { ExpectedDraftHash = compared.Hash }));
 
         Assert.Equal(ContentAuthoringRefusal.FrozenDraftChanged, refused.Refusal);
         Assert.Equal(0, refused.ExpectedBaseVersion);
@@ -52,7 +52,7 @@ public sealed class ExpectedDraftWrapperTests
         ContentDraft standing = (await inner.GetOpenDraftAsync())!;
         Assert.Equal(2, standing.EditCount);
         Assert.False(standing.IsFrozen);
-        Assert.Equal(1, (await commit.PublishAsync(request with { ExpectedDraft = standing })).VersionNumber);
+        Assert.Equal(1, (await commit.PublishAsync(request with { ExpectedDraftHash = standing.Hash })).VersionNumber);
     }
 
     /// <summary>Text that joined the compared rows is a changed draft, not a route that cannot carry it.</summary>
@@ -67,7 +67,7 @@ public sealed class ExpectedDraftWrapperTests
         var commit = new ContentPublishCommit(wrapper, inner.PackStore!, new ContentPublisher(wrapper, inner, TextRegistry()));
 
         ContentAuthoringException refused = await Assert.ThrowsAsync<ContentAuthoringException>(
-            () => commit.PublishAsync(TextAuthoringFixtures.Request(0) with { ExpectedDraft = compared }));
+            () => commit.PublishAsync(TextAuthoringFixtures.Request(0) with { ExpectedDraftHash = compared.Hash }));
 
         Assert.Equal(ContentAuthoringRefusal.FrozenDraftChanged, refused.Refusal);
         Assert.False((await inner.GetOpenDraftAsync())!.IsFrozen);

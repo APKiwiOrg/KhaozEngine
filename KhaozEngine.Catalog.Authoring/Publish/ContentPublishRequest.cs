@@ -36,10 +36,6 @@ public sealed record ContentPublishRequest(
     /// The content upgrade this publish is applying, or null for an ordinary publish. When it is set, the
     /// commit writes the <c>applied</c> ledger row inside its ONE transaction, so the version and its history
     /// entry land together, and a second publish of the same upgrade id fails the commit with nothing changed.
-    /// <para>
-    /// <b>A property and not a positional parameter</b>, deliberately: every existing caller stays source and
-    /// binary compatible, and a publish that knows nothing about upgrades says nothing about them.
-    /// </para>
     /// </summary>
     public ContentUpgradeStamp? Upgrade { get; init; }
 
@@ -50,8 +46,8 @@ public sealed record ContentPublishRequest(
     [System.Text.Json.Serialization.JsonIgnore]
     public IContentPublishPolicy? PublishPolicy { get; init; }
 
-    /// <summary>The draft the caller compared, or null when it compared none. The store's freeze refuses any other.</summary>
-    internal ContentDraft? ExpectedDraft { get; init; }
+    /// <summary>The <see cref="ContentDraft.Hash"/> of the draft that was reviewed, or null to publish whichever draft stands. The store's freeze refuses any other draft.</summary>
+    public required string? ExpectedDraftHash { get; init; }
 }
 
 /// <summary>

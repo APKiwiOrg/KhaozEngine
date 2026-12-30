@@ -6651,11 +6651,9 @@ pays for it. A version that fails is looked at again by every read.
 
 ##### From the rows to an interior cut
 
-These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. Line
-numbers are those of [TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is
-named. Today's view first [rebuilds the catalog from JSON](../KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs),
-which finds an archetype by the id in its record and refuses an invalid footprint. The two differ only after a live edit
-of such a record.
+These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
+view's [producer](#producers-area) follows them. Line numbers are those of
+[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
 
 1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
@@ -6686,9 +6684,8 @@ of such a record.
    distant roof hides a near one.
 
 `Collect` runs again when the window moves or the generation changes. The generation follows every region block, so
-any edit and any region that loads changes it. Today's view compares a digest of the interior inputs first ([lines 111
-and 128 to 144](../KhaozEngine.TileWorld.Render3D/TileWorldView.InteriorCut.cs)). Here a reader compares the tables,
-the cell size and the text of the new product with those it holds and keeps its field when they are equal.
+any edit and any region that loads changes it. A reader therefore compares what it makes with what it holds, and
+keeps its field when they are equal.
 
 #### Indoor fill
 

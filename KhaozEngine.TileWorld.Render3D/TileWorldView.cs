@@ -225,7 +225,8 @@ public sealed partial class TileWorldView : IDisposable
         RememberInteriorLayers(validatedPropLayers);
         _interiorBuilds = new TileWorldBuildQueue<TileInteriorBuildInput, TileInteriorBuildOutput>(
             BuildInteriorCpu, ApplyInteriorBuild,
-            (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher);
+            (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher,
+            input => input.Lease.Dispose());
         _profileBuilds = new TileWorldBuildQueue<TileProfileBuildInput, TileProfileBuildOutput>(
             BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher, ReleaseProfileInput);
 

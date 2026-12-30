@@ -1238,6 +1238,9 @@ routines through their existing MapDoc friend access.
 Native also grants friend access to `KhaozEngine.Terrain.Render3D` and `KhaozEngine.TileWorld.Render3D` for the
 [`producers`](../native/README.md#producers-area) doors, which make drawable data from a leased version. Both reach
 Native through their Terrain and TileWorld edges, so no package edge is new.
+`KhaozEngine.Primitives` grants friend access to `KhaozEngine.TileWorld.Render3D`, which builds an
+`InteriorHeightField` around the texels of the interior producer and reports a refused sample pitch in the words of
+the managed sampler.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
 strokes, and Terrain for public sampling parity.

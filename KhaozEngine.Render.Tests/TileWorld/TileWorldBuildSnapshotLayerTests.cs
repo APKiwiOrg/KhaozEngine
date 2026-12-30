@@ -1,6 +1,4 @@
 using System;
-using System.Numerics;
-using KhaozEngine.Primitives;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -10,10 +8,8 @@ namespace KhaozEngine.Tests.TileWorld;
 [Collection("AllocSensitive")]
 public sealed class TileWorldBuildSnapshotLayerTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABuildSnapshotSharesItsLayersUntilTheWorldIsWritten(bool interiors)
+    [Fact]
+    public void ABuildSnapshotSharesItsLayersUntilTheWorldIsWritten()
     {
         var (document, _) = TileCoverTestWorld.Create();
         int x = TileCoverTestWorld.Region.OriginX, z = TileCoverTestWorld.Region.OriginZ;
@@ -26,9 +22,7 @@ public sealed class TileWorldBuildSnapshotLayerTests
 
         var before = TileNativeBlock.UsageForTests();
         Assert.True(before.Buffers >= 36);
-        TileWorldDocument snapshot = interiors
-            ? TileWorldBuildSnapshot.CaptureInteriors(document, InteriorWindow.Centred(Vector2.Zero, 0.25f, 2048))
-            : TileWorldBuildSnapshot.CaptureGround(document, TileCoverTestWorld.Region);
+        TileWorldDocument snapshot = TileWorldBuildSnapshot.CaptureGround(document, TileCoverTestWorld.Region);
         Assert.Equal(before, TileNativeBlock.UsageForTests());
 
         // One height layer gets a buffer of its own. The snapshot keeps the one that both had.

@@ -15,9 +15,14 @@ Set `TilePropLayerDefinition.CutInsideInteriors = true` only for static rigid la
 `TileWorldViewOptions.InteriorMeshes` a dedicated `ITileMeshGeometry`. The constructor seeds the view's
 `InteriorMeshes` from it. A `GltfTileMeshGeometry` reader is single-threaded, so do not share it with another
 view, capture, job or view-thread read. No reader or no opted-in layer means no cut.
-The view snapshots mutable inputs, collects and rasterizes on one background worker, and pumps the newest
-result at `Draw(focus)`. A newer queued request supersedes an older generation. Publication sets the scene's
-field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are uncut.
+After an edit, a load, an unload or a window move, the scene thread takes a lease of the published world and reads
+one generation number. One background worker then makes the field in the native library from that version,
+through the [`producers`](../native/README.md#producers-area) doors, and asks `InteriorMeshes` again for every
+roof mesh. The number moves with every edit and every loaded region, also when no room changed, so the worker
+compares its field with the applied one and only a different one is published. A newer request supersedes an
+older generation, so under an edit in every frame the cut follows once the edits pause. Publication sets the
+scene's field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are
+uncut.
 Replacing `InteriorMeshes` or changing layers clears stale fields. Re-centres retain the previous field
 until replacement.
 
@@ -32,6 +37,17 @@ The window covers 512 m, snapped to the cell lattice, and re-centres after 64 m 
 Cells are at most 25 cm and divide `TileSize`. A 4096-cell cap logs `interior.window` once if it reduces coverage.
 `TileWorldViewOptions.Log` receives each source issue once, including wall, roof and `interior.step` diagnostics.
 `ITileWorldScene.SetInteriorCut` defaults to a no-op, with forwarding in `Scene3DTileWorldScene`.
+
+The field has the texels of `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, except for these:
+
+- Roofs and walls follow the live catalog, as ground does.
+- A room whose ceiling is below its floor, or whose two sides round to one value far from zero, is left out and logs
+  `interior.room`. The managed builder throws.
+- A roof with a placed triangle that is not finite is unreadable. Its room keeps the ceiling and it logs
+  `interior.roof-mesh`. The managed builder throws.
+- A world that only the managed collector can read has no cut and logs `interior.managed-only` once. That is a tile
+  size outside 0.001 to 1,000 m, a region that lacks a plane or has a short layer, or a roof on a plane that the
+  world lacks. A field from before the change is dropped.
 
 The internal `CutArchetypeIds` is the union of opted-in layer archetypes, refreshed when `PropLayers` change.
 It drives object picks, walk-surface point rejection, camera probes and individual highlights. Full and authored

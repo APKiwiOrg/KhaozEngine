@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Primitives;
@@ -14,33 +15,35 @@ public sealed class TileWorldInteriorCutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void RelevantEditsQueueOneBuild(bool profileManaged)
+    public void OnlyAnEditThatChangesTheFieldPublishesOne(bool profileManaged)
     {
         using var rig = new Rig(profileManaged);
         rig.Complete();
-        int builds = rig.Builds;
+        int builds = rig.Builds, publications = rig.Scene.InteriorPublications.Count;
+        InteriorHeightField field = Assert.IsType<InteriorHeightField>(rig.View.AppliedInteriorCut);
         rig.Doc.AddObject("tree", 20, 20, 0, 0);
         rig.Doc.SetUnderlay(10, 10, 0, 2);
         rig.Dirty();
+        rig.Dirty();
         rig.Complete();
-        Assert.Equal(builds, rig.Builds);
+        Assert.Equal(++builds, rig.Builds);
+        Assert.Equal(publications, rig.Scene.InteriorPublications.Count);
+        Assert.Same(field, rig.View.AppliedInteriorCut);
+
         rig.Doc.SetSettings(11, 10, 0, TileSettings.Indoors);
         rig.Dirty();
+        rig.Complete();
+        Assert.Equal(++publications, rig.Scene.InteriorPublications.Count);
+        rig.Doc.AddObject("diag_wall", 10, 10, 0, 0);
         rig.Dirty();
         rig.Complete();
-        Assert.Equal(++builds, rig.Builds);
-        rig.Doc.AddObject("wall", 10, 10, 0, 0);
+        Assert.Equal(++publications, rig.Scene.InteriorPublications.Count);
+        for (int z = 10; z <= 11; z++)
+            for (int x = 11; x <= 12; x++) rig.Doc.SetCornerHeightCm(x, z, 0, -1);
         rig.Dirty();
         rig.Complete();
-        Assert.Equal(++builds, rig.Builds);
-        rig.Catalogs.Archetype("roof_flat")!.YawOffsetDegrees = 5f;
-        rig.Dirty();
-        rig.Complete();
-        Assert.Equal(++builds, rig.Builds);
-        rig.Doc.SetCornerHeightCm(10, 10, 0, -10);
-        rig.Dirty();
-        rig.Complete();
-        Assert.Equal(++builds, rig.Builds);
+        Assert.Equal(++publications, rig.Scene.InteriorPublications.Count);
+        Assert.Equal(-0.01f, rig.View.AppliedInteriorCut!.BaseY);
     }
 
     [Fact]
@@ -174,21 +177,97 @@ public sealed class TileWorldInteriorCutTests
     }
 
     [Fact]
-    public void AdjacentCornerAndWallDependenciesInvalidateTheField()
+    public void AdjacentCornerAndWallDependenciesChangeTheField()
     {
         using var rig = new Rig();
-        rig.Doc.SetSettings(63, 10, 0, TileSettings.Indoors);
         rig.Doc.GetOrCreateRegion(new RegionCoord(1, 0));
+        rig.Doc.SetSettings(63, 10, 0, TileSettings.Indoors);
+        rig.Doc.AddObject("wall", 63, 10, 0, 0);
         rig.Complete();
-        int builds = rig.Builds;
-        rig.Doc.SetCornerHeightCm(64, 10, 0, 100);
-        rig.View.MarkDirty(new RegionCoord(1, 0), 0);
-        rig.Complete();
-        Assert.Equal(++builds, rig.Builds);
+        InteriorHeightField walled = rig.View.AppliedInteriorCut!;
         rig.Doc.AddObject("wall", 64, 10, 0, 0);
         rig.View.MarkDirty(new RegionCoord(1, 0), 0);
         rig.Complete();
-        Assert.Equal(++builds, rig.Builds);
+        InteriorHeightField closed = rig.View.AppliedInteriorCut!;
+        Assert.NotSame(walled, closed);
+        Assert.True(closed.Contains(new Vector3(63.5f, 1f, -10.5f)));
+        Assert.False(walled.Contains(new Vector3(63.5f, 1f, -10.5f)));
+        rig.Doc.SetCornerHeightCm(64, 10, 0, -100);
+        rig.View.MarkDirty(new RegionCoord(1, 0), 0);
+        rig.Complete();
+        Assert.True(rig.View.AppliedInteriorCut!.Contains(new Vector3(63.5f, -0.5f, -10.5f)));
+    }
+
+    [Fact]
+    public void ABuildReadsTheWorldOfItsRequest()
+    {
+        using var rig = new Rig();
+        rig.View.Draw(Vector3.Zero);
+        rig.Doc.SetSettings(10, 10, 0, TileSettings.None);
+        InteriorTestWorker.Run(rig.Dispatcher);
+        rig.View.Draw(Vector3.Zero);
+        Assert.True(rig.View.AppliedInteriorCut!.Contains(new Vector3(10.5f, 1f, -10.5f)));
+        rig.Dirty();
+        rig.Complete();
+        Assert.False(rig.View.AppliedInteriorCut!.Contains(new Vector3(10.5f, 1f, -10.5f)));
+    }
+
+    [Theory]
+    [InlineData("built")]
+    [InlineData("replaced")]
+    [InlineData("layers")]
+    [InlineData("disposed")]
+    [InlineData("throws")]
+    [InlineData("unchanged")]
+    public void EveryInteriorLeaseEnds(string how)
+    {
+        using var rig = new Rig();
+        var leases = new List<TileRendererLease>();
+        rig.View.InteriorLeaseTaken = leases.Add;
+        if (how == "throws") rig.View.InteriorMeshes = new ThrowingMeshes();
+        rig.View.Draw(Vector3.Zero);
+        // Held until the build that owns it can no longer run.
+        Assert.NotEqual(0UL, Assert.Single(leases).Token);
+
+        if (how == "replaced") rig.View.Draw(new Vector3(64f, 0f, 0f));
+        if (how == "layers") rig.Options.PropLayers = [];
+        if (how == "layers") rig.View.Draw(Vector3.Zero);
+        if (how == "disposed") rig.View.Dispose();
+        InteriorTestWorker.Run(rig.Dispatcher);
+        if (how == "throws") Assert.Throws<InvalidOperationException>(() => rig.View.Draw(Vector3.Zero));
+        if (how == "replaced") rig.Complete(new Vector3(64f, 0f, 0f));
+        if (how == "unchanged")
+        {
+            rig.View.Draw(Vector3.Zero);
+            int builds = rig.Builds;
+            // A mark without an edit keeps the number, so the frame only takes and ends a lease.
+            rig.Dirty();
+            rig.Complete();
+            Assert.Equal(2, leases.Count);
+            Assert.Equal(builds, rig.Builds);
+        }
+
+        Assert.All(leases, lease => Assert.Throws<ObjectDisposedException>(() => lease.Token));
+    }
+
+    [Fact]
+    public void AWorldThatNeedsTheManagedCollectorDropsTheFieldAndSaysSoOnce()
+    {
+        using var rig = new Rig();
+        rig.Complete();
+        Assert.NotNull(rig.View.AppliedInteriorCut);
+        rig.Doc.TileSize = 2000f;
+        rig.Dirty();
+        rig.Complete();
+        Assert.Null(rig.View.AppliedInteriorCut);
+        Assert.Null(rig.Scene.InteriorCut);
+        rig.View.Draw(new Vector3(64f, 0f, 0f));
+        rig.Complete(new Vector3(64f, 0f, 0f));
+        Assert.Single(rig.Logs, line => line.StartsWith("interior.managed-only:", StringComparison.Ordinal));
+        rig.Doc.TileSize = 1f;
+        rig.Dirty();
+        rig.Complete();
+        Assert.NotNull(rig.View.AppliedInteriorCut);
     }
 
     [Fact]
@@ -240,25 +319,6 @@ public sealed class TileWorldInteriorCutTests
     }
 
     [Fact]
-    public void SnapshotDetachesMutableInputsAndKeepsRoofsWhoseAnchorsAreOutside()
-    {
-        using var rig = new Rig();
-        rig.Catalogs.Archetype("roof_flat")!.SizeX = 64;
-        TileObject roof = rig.Doc.AllObjects().Single();
-        rig.Doc.GetOrCreateRegion(RegionCoord.Of(-270, 10));
-        rig.Doc.MoveObject(roof.Id, -270, 10, 1);
-        InteriorWindow window = InteriorWindow.Centred(Vector2.Zero, 0.25f, 2048);
-        TileWorldDocument doc = TileWorldBuildSnapshot.CaptureInteriors(rig.Doc, window);
-        TileWorldCatalogs catalogs = TileWorldBuildSnapshot.CaptureInteriorCatalogs(rig.Catalogs);
-        roof.Rotation = 2;
-        rig.Catalogs.Archetype("roof_flat")!.SizeX = 1;
-        rig.Doc.SetSettings(10, 10, 0, TileSettings.None);
-        Assert.Equal(0, Assert.Single(doc.AllObjects()).Rotation);
-        Assert.Equal(64, catalogs.Archetype("roof_flat")!.SizeX);
-        Assert.Equal(TileSettings.Indoors, doc.GetSettings(10, 10, 0));
-    }
-
-    [Fact]
     public void SceneAdapterPublishesTheExactField()
     {
         using var scene = new MotionTestScene();
@@ -279,6 +339,12 @@ public sealed class TileWorldInteriorCutTests
         LodDistance = 64f,
         CutInsideInteriors = true,
     };
+
+    sealed class ThrowingMeshes : ITileMeshGeometry
+    {
+        public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh,
+            [NotNullWhen(false)] out string? error) => throw new InvalidOperationException("source failed");
+    }
 
     sealed class Rig : IDisposable
     {

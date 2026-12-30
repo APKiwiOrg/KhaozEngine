@@ -142,7 +142,7 @@ def files():
     """The text of every file the fixture writes itself."""
     texts = {
         ".gitignore": "bin/\nobj/\n/native/out/\n/local-feed/\n",
-        ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n", 
+        ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n",
         ".github/workflows/product-ci.yml": "jobs:\n  printf 'scripts/%s.py\\n' test_lists \\\n    test_native_handoff |\n",
         "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".prose-baseline": "# prose\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
         "test-shared/ManagedImageCodec.runsettings": "<RunSettings />\n",

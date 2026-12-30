@@ -759,8 +759,8 @@ commit. It restores, builds, packs and publishes, skips the full test, determini
 jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
 manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
-`python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in about a minute
-on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
+`python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in one to two
+minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
 `Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
 a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
 Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file

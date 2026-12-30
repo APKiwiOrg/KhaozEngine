@@ -7834,8 +7834,8 @@ The end of a library run wakes nothing, because the token of a workflow started 
 such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
 request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
 library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
-one it is done with. It takes the oldest one after the last mark, and ends there when none is due. One job works
-at a time.
+one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
+library run counts only while no newer one is done. One job works at a time.
 
 It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
 entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from

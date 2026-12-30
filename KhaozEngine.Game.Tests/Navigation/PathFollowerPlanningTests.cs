@@ -3,8 +3,7 @@ using System.Numerics;
 using KhaozEngine.Navigation;
 using Xunit;
 using static KhaozEngine.Tests.Navigation.DisconnectedPlannerFixture;
-using static KhaozEngine.Tests.Navigation.GridPathPlannerDisconnectedProgressTests;
-using static KhaozEngine.Tests.Navigation.GridSearchRequestFixtures;
+using static KhaozEngine.Tests.Navigation.GridPathRequestFixtures;
 
 namespace KhaozEngine.Tests.Navigation;
 
@@ -87,12 +86,12 @@ public sealed partial class PathFollowerPlanningTests
     }
 
     [Theory]
-    [InlineData(0.5f, 0f, true)]
-    [InlineData(0.625f, -0f, true)]
-    [InlineData(1.5f, 0f, false)]
-    [InlineData(0.5f, 4f, false)]
-    [InlineData(-5f, 0f, false)]
-    public void AdoptionUsesTheFrozenStartNode(float x, float y, bool adopt)
+    [InlineData(0.5f, 0f, PathFollowState.Following)]
+    [InlineData(0.625f, -0f, PathFollowState.Following)]
+    [InlineData(1.5f, 0f, PathFollowState.WaitingForPath)]
+    [InlineData(0.5f, 4f, PathFollowState.WaitingForPath)]
+    [InlineData(-5f, 0f, PathFollowState.Unreachable)]
+    public void AdoptionUsesTheFrozenStartNode(float x, float y, PathFollowState expected)
     {
         var space = new NavSpace([Grid(3, 1, (_, _) => true), Grid(3, 1, (_, _) => true, 4f)]);
         var planner = new GridPathPlanner(space);
@@ -104,8 +103,16 @@ public sealed partial class PathFollowerPlanningTests
         for (int call = 1; call <= slices; call++)
             Waiting(follower, follower.Tick(Start, goal, 0f, 0f));
         var result = follower.Tick(new(x, y, 0.5f), goal, 0f, 0f);
-        if (adopt)
+        if (expected == PathFollowState.Following)
             AssertPartial(follower, result);
+        else if (expected == PathFollowState.Unreachable)
+        {
+            Assert.Equal(expected, result.State);
+            Assert.Null(follower.ActivePath);
+            using var next = Incremental(planner).BeginPath(Start, goal, 0f, Budget(2), pool);
+            next.Advance(new(1));
+            Assert.Equal(0, pool.Waits);
+        }
         else
         {
             Waiting(follower, result);

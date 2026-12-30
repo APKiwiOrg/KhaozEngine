@@ -119,8 +119,10 @@ class scene_discovery {
             scope.surfaces.space_ids = space_ids;
         }
         result_.scope_digest = scene_scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
-        scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-        attest_scene_manifest(map, capture_.lease(), manifest);
+        if (!foliage || !foliage->manifest_checked) {
+            scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
+            attest_scene_manifest(map, capture_.lease(), manifest);
+        }
         if (foliage)
             for (const auto name : foliage->owners)
                 add_key(name);
@@ -302,12 +304,16 @@ class scene_discovery {
                 add_key(dependency);
         const auto bytes = 512U * owner.resources.size();
         auto source_bytes = foliage_work_.source_bytes;
+        if (shared_)
+            shared_->require_source(bytes);
         if (limits_.foliage)
             before_foliage("MaxSourceUtf8Bytes", source_bytes, bytes, limits_.foliage->source_bytes);
         else
             source_bytes += bytes;
         reserve(bytes);
         foliage_work_.source_bytes = source_bytes;
+        if (shared_)
+            shared_->record_source(bytes);
         ++result_.payload_reads;
         for (const auto& attachment : owner.attachments)
             for (const auto& child : attachment.children) {

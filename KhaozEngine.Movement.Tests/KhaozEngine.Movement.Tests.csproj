@@ -29,10 +29,16 @@
     <Compile Include="../KhaozEngine.Game.Tests/Locomotion/Contacts/LocomotionStateBits.cs" Link="Fixtures/LocomotionStateBits.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../KhaozEngine.Game.Tests/Navigation/Reference/*.cs" LinkBase="Reference" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="GroundCorpus/Sets/*.kenc" LogicalName="GroundCorpus.%(Filename)%(Extension)" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />

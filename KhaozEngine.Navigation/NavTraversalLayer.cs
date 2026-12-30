@@ -36,6 +36,10 @@ public sealed class NavTraversalLayer
         _exits = exits.ToArray();
     }
 
+    internal ReadOnlySpan<bool> AcceptedNodes => _acceptedNodes;
+
+    internal ReadOnlySpan<byte> ExitMasks => _exits;
+
     /// <summary>Whether the profile accepted this cell. False outside the layer.</summary>
     public bool IsAccepted(int x, int z) => InBounds(x, z) && _acceptedNodes[z * Width + x];
 

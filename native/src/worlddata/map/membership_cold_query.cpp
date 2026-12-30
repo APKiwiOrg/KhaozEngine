@@ -556,7 +556,8 @@ void identify_cold_part(const membership_cold_view& view, membership_occupied_pa
 void query_cold_membership(const membership_cold_view& input, membership_frame_point presentation,
                            std::optional<exact_point> exact, std::span<const membership_bound_request> extra,
                            const membership_bound_context* shared, bool column, bool point_budget,
-                           membership_cold_scratch& scratch, membership_cold_result& into) {
+                           membership_cold_scratch& scratch, membership_cold_result& into,
+                           membership_context_preparation preparation) {
     const auto& view = input.source();
     const fp::FpScope fp;
     if (exact)
@@ -628,7 +629,8 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             if (plan.pending)
                 throw *plan.pending;
             into.prepared.emplace(cold_value(membership_bound_context::prepare(
-                view, plan.demands, {point_context_patches(budgets), remaining}, std::move(plan.validated))));
+                view, plan.demands, {point_context_patches(budgets), remaining, nullptr, false, preparation},
+                std::move(plan.validated))));
         } else if (point_budget) {
             if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, scratch.tally))
                 throw *failure;
@@ -685,10 +687,12 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
 membership_cold_result query_cold_membership(const membership_cold_view& input, membership_frame_point presentation,
                                              std::optional<exact_point> exact,
                                              std::span<const membership_bound_request> extra,
-                                             const membership_bound_context* shared, bool column, bool point_budget) {
+                                             const membership_bound_context* shared, bool column, bool point_budget,
+                                             membership_context_preparation preparation) {
     membership_cold_scratch scratch;
     membership_cold_result result;
-    query_cold_membership(input, presentation, exact, extra, shared, column, point_budget, scratch, result);
+    query_cold_membership(input, presentation, exact, extra, shared, column, point_budget, scratch, result,
+                          preparation);
     return result;
 }
 

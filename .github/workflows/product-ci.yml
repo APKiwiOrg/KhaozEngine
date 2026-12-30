@@ -435,20 +435,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - name: 'Test: conventions'
-        run: |
-          test -f .prose-baseline
-          test -f .filesize-baseline
-          sh scripts/check-dashes.sh --tree
-          sh scripts/check-prose.sh --tree
-          sh scripts/check-home-paths.sh --tree
-          sh scripts/check-file-size.sh --tree
-          sh scripts/check-agent-instructions.sh --tree
-          sh scripts/check-scratch.sh --tree
-          sh scripts/check-fp-control-tests.sh --tree
-          python3 -B scripts/check-managed-renderer-tests.py
-          python3 -B scripts/check-vulkan-skips.py
-          python3 -B scripts/check-required-test-names.py
-          bash scripts/check-doc-versions.sh
+        run: python3 -B scripts/check_conventions.py
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'

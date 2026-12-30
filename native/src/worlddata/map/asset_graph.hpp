@@ -18,15 +18,19 @@ class asset_request_draft;
 class verified_asset_resource {
   public:
     [[nodiscard]] const asset_resource& declaration() const noexcept { return declaration_; }
-    [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return bytes_; }
+    /// The verified length of the resource, whether or not its payload is held.
+    [[nodiscard]] std::size_t byte_count() const noexcept { return byte_count_; }
+    /// Empty for a kind that nothing decodes after the digest check.
+    [[nodiscard]] std::span<const std::byte> payload() const noexcept { return payload_; }
 
   private:
     friend class asset_request_draft;
     asset_resource declaration_;
-    std::vector<std::byte> bytes_;
+    std::vector<std::byte> payload_;
+    std::size_t byte_count_ = 0;
 };
 
-/// Verified byte snapshots and manifest declarations, before typed payload expansion.
+/// Verified resources and manifest declarations, before typed payload expansion.
 class asset_graph {
   public:
     [[nodiscard]] std::string_view hash() const noexcept { return hash_; }

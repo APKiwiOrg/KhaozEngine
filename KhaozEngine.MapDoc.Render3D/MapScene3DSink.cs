@@ -32,21 +32,9 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
     }
     public SceneUploadCapacity MeasureUploadCapacity(MapPreparedResource resource) =>
         _scene.MeasureResourceUploadCapacity(Input(resource, capacityOnly: true));
-    public IMapRenderUpload BeginUpload(MapPreparedResource resource, ISceneUploadReservation reservation)
-    {
-        var data = UploadInput(resource);
-        return new Upload(this, resource, _scene.PrepareResourceUpload(data, reservation));
-    }
-    internal SceneUploadDescription UploadInput(MapPreparedResource resource)
-    {
-        var input = Input(resource);
-        // Measurement borrows synchronously. BeginUpload has its full reservation before detaching these inputs.
-        return input.Foliage is { } foliage ? input with
-        {
-            Foliage = foliage with
-            { Transforms = foliage.Transforms.ToArray(), Ranks = foliage.Ranks.ToArray(), ModelIndices = foliage.ModelIndices.ToArray() }
-        } : input;
-    }
+    // Plant rows stay in their owner's memory. The renderer has packed them when this returns.
+    public IMapRenderUpload BeginUpload(MapPreparedResource resource, ISceneUploadReservation reservation) =>
+        new Upload(this, resource, _scene.PrepareBorrowedResourceUpload(Input(resource), reservation));
     SceneUploadDescription Input(MapPreparedResource resource, bool capacityOnly = false)
     {
         switch (resource.Payload)

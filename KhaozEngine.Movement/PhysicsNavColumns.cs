@@ -51,6 +51,10 @@ internal sealed class PhysicsNavColumns : INavColumnProvider
     internal int Height { get; }
     internal int SurfaceCount => _surfaces.Length;
 
+    /// <summary>The column prefixes and surface rows in canonical Z/X order.</summary>
+    internal ReadOnlySpan<int> Starts => _starts;
+    internal ReadOnlySpan<PhysicsNavSurface> Surfaces => _surfaces;
+
     /// <summary>Sampled water surfaces, at most one per column, in ascending cell order. Empty unless the capture
     /// sampled water.</summary>
     internal ReadOnlySpan<PhysicsNavWater> Water => _water;

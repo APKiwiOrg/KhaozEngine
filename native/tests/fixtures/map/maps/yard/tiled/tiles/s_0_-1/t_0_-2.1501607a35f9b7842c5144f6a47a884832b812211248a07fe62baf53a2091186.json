@@ -1,0 +1,20 @@
+{
+  "$schema": "../../mapdoc.tile.schema.json",
+  "placements": [
+    {
+      "id": "bath/roof",
+      "kind": "roof",
+      "x": 4.983205,
+      "z": -22.338661,
+      "y": 2.65,
+      "yaw": 0.371,
+      "scale": 0.8,
+      "tags": [],
+      "numericId": "113",
+      "assetId": "roof"
+    }
+  ],
+  "spawns": [],
+  "playerSpawns": [],
+  "sculpt": []
+}

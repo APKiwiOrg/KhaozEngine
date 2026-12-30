@@ -104,6 +104,7 @@ struct sealed_effective_context::backing {
     std::vector<std::string> surface_hashes;
     std::vector<space_storey> storeys;
     std::vector<const water_body*> water;
+    std::vector<std::vector<std::string_view>> domain_tags;
     std::span<const effective_authored_patch> authored_patches;
     sha256_stream digest_prefix;
 };
@@ -118,12 +119,9 @@ std::span<const effective_authored_patch> sealed_effective_context::authored_pat
     return geometry_->authored_patches;
 }
 
-std::size_t sealed_effective_context::geometry_rows() const noexcept {
-    return retained_geometry_rows(*geometry_->payloads);
-}
-
-std::size_t sealed_effective_context::supplemented_patches() const noexcept {
-    return geometry_->patches.supplemented.size();
+std::uint64_t sealed_effective_context::geometry_bytes() const noexcept {
+    return retained_geometry_bytes(*geometry_->payloads) + geometry_->patches.row_bytes() +
+           sizeof(std::vector<std::string_view>) * geometry_->domain_tags.capacity();
 }
 
 struct effective_context_draft {
@@ -140,8 +138,10 @@ struct effective_context_draft {
             result.pose = surface_pose(pose->second);
         if (row.indoor_span) {
             const auto& span = *row.indoor_span;
-            result.indoor = space_indoor_span{span.id, span.parent_space, span.lower_offset_units,
-                                              span.upper_offset_units, span.domain_tags};
+            result.indoor =
+                space_indoor_span{span.id, span.parent_space, span.lower_offset_units, span.upper_offset_units, {}};
+            if (!span.domain_tags.empty())
+                result.indoor->domain_tags = kept.domain_tags.emplace_back(span.domain_tags);
         }
         output.surfaces_.push_back(result);
     }

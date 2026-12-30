@@ -160,7 +160,8 @@ public sealed class MapSceneSource
                         t.Kind == MapPrefabChildKind.Marker && t.OwnerId == marker.Id)?.Transform ?? new(0, 0, 0, 0, 1)),
                         new MapPrefabMarkerChild(new(MapPrefabChildKind.Marker, marker.Id), marker));
                 foreach (var body in input.Water?.Bodies ?? [])
-                    AddRow(new("WaterBody", body.Id), MapSceneResourceBounds.Domain(body.Domain, new(0, 0, 0, 0, 1)),
+                    AddRow(new("WaterBody", body.Id), MapSceneResourceBounds.Domain(body.Domain, input.NativeResourceTransforms?.FirstOrDefault(t =>
+                        t.Kind == MapPrefabChildKind.WaterBody && t.OwnerId == body.Id)?.Transform ?? new(0, 0, 0, 0, 1)),
                         new MapPrefabWaterChild(new(MapPrefabChildKind.WaterBody, body.Id), body));
                 foreach (var link in input.BuildingIntent?.RoofLinks ?? []) AddRow(new("RoofLink", link.Id), null, new MapPrefabRoofChild(new(MapPrefabChildKind.RoofLink, link.Id), link));
                 foreach (var group in input.BuildingIntent?.RoofGroups ?? []) AddRow(new("RoofGroup", group.Id), null, new MapPrefabRoofGroupChild(new(MapPrefabChildKind.RoofGroup, group.Id), group));
@@ -225,7 +226,8 @@ public sealed class MapSceneSource
             foreach (var body in root.Water?.Bodies ?? [])
             {
                 var water = MapSceneWaterCapture.Copy(root.Water!, body, scan);
-                AddOwner("WaterBody:" + body.Id, default, Empty() with { Water = water }, prepaidWater: true);
+                AddOwner("WaterBody:" + body.Id, default, Empty() with
+                { Water = water, NativeResourceTransforms = transformsByKey[(MapPrefabChildKind.WaterBody, body.Id)].ToArray() }, prepaidWater: true);
             }
             foreach (var reach in externalLights)
             {

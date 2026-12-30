@@ -1,11 +1,13 @@
 """Plan a gate, run its parts and say what became of every step."""
 
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 import shutil
 import time
 
 from .gate import STATE, Gate, Options
+from .include_check import OPEN, RED, ask
 from .jobs import choose_runner
 from .locks import run_lock
 from .parts import read_results, receipt_path, run_part
@@ -18,7 +20,9 @@ from .tree import GateError
 MOST_SLICES = 20
 LISTED = 12
 CUT_SHORT = "its part ended before it was done"
-PASSED, FAILED, IN_PART = 0, 1, 3
+PASSED, FAILED, IN_PART, INCLUDES_OPEN = 0, 1, 3, 4
+VERDICTS = {PASSED: "passed", FAILED: "FAILED", IN_PART: "passed in part, which is not evidence",
+            INCLUDES_OPEN: "passed here with an open include check, which is not evidence"}
 
 
 class Summary:
@@ -30,6 +34,7 @@ class Summary:
         self.rows = []
         self.interrupted_parts = set()
         self.plan = Plan()
+        self.includes = None
 
     def add(self, part, step, result):
         self.rows.append({"part": part, "step": step, **result})
@@ -43,9 +48,12 @@ class Summary:
 
     @property
     def code(self):
-        if not all(row["state"] in ("passed", "unchanged") for row in self.rows):
+        includes = self.includes.state if self.includes else None
+        if includes == RED or not all(row["state"] in ("passed", "unchanged") for row in self.rows):
             return FAILED
-        return IN_PART if self.plan.notes.partial else PASSED
+        if self.plan.notes.partial:
+            return IN_PART
+        return INCLUDES_OPEN if includes == OPEN else PASSED
 
     def notes(self):
         notes = self.plan.notes
@@ -54,7 +62,8 @@ class Summary:
                 "selected script test classes": notes.script_classes,
                 "left out of this run": notes.partial, "left to --final": notes.later,
                 "left to Product CI": [*notes.hosted, *(f"{name}: all its tests were skipped here" for name in skipped)],
-                "read by the dev presets alone, so neither this run nor Product CI builds them": notes.dev_only,
+                "precompiled headers, which this run builds and no job of Product CI does": notes.only_here,
+                "precompiled headers, which neither this run nor Product CI builds": notes.by_nobody,
                 "to start by hand, one after the other because a new run on a branch cancels the last": notes.by_hand}
 
     def show(self, elapsed):
@@ -68,7 +77,7 @@ class Summary:
                 print(f"  and {len(rows) - len(shown)} more, all in {gate.run.relative_to(gate.root)}/summary.json")
         self.show_notes()
         kind = "final" if gate.options.final else "working"
-        verdict = {PASSED: "passed", FAILED: "FAILED", IN_PART: "passed in part, which is not evidence"}[self.code]
+        verdict = VERDICTS[self.code]
         if tolerated := sum((row.get("data") or {}).get("known failures", 0) for row in self.rows):
             verdict += f", {tolerated} known failures"
         if self.plan.notes.by_hand and self.code != FAILED:
@@ -77,6 +86,10 @@ class Summary:
             verdict += f". The tests did not wait for the checks, because {gate.options.go_on}"
         print(f"\nnative-gate: {verdict}. {kind.capitalize()} run of {len(self.rows)} steps at {self.head[:12]} against "
               f"{gate.fork[:12]} on preset {gate.preset} in {elapsed:.0f}s")
+        if self.includes:
+            print(f"Include check: {self.includes.state}. {self.includes.text}. {self.includes.address}".rstrip())
+        if self.code == INCLUDES_OPEN and gate.receipts.enabled:
+            print("Run --final again once that job is green. It takes the steps that passed here from their receipts")
         if gate.options.final and self.plan.notes.by_hand:
             print("A hosted GPU run started by hand needs the entire Product CI run for the same commit to pass because the managed "
                   "jobs have no build of their own and the native jobs otherwise build with the runner's GCC 13.")
@@ -157,9 +170,14 @@ def run_gate(root, options):
         gate = _open(root, options, name)
         _drop_old_runs(gate)
         summary = Summary(gate)
+        print(f"native-gate: {summary.head[:12]} against {gate.fork[:12]}. That commit stays the base of this run, "
+              f"also when {options.base} moves on", flush=True)
         _run(gate, choose_runner(gate.root, gate.ci), summary)
-        write_json(gate.run / "summary.json", {"code": summary.code, "options": vars(options), "base": gate.fork,
-                                               "head": summary.head, "steps": summary.rows, **summary.notes()})
+        if summary.plan.notes.include_check:
+            summary.includes = ask(gate.rid, summary.head, gate.tree.git("rev-parse", f"{summary.head}:native").decode().strip())
+        write_json(gate.run / "summary.json", {
+            "code": summary.code, "options": vars(options), "base": gate.fork, "head": summary.head, "steps": summary.rows,
+            "include check": asdict(summary.includes) if summary.includes else None, **summary.notes()})
         summary.show(time.monotonic() - started)
         return summary.code
 
@@ -220,7 +238,8 @@ def _build_native(gate, runner, summary):
 
 def _write_plan(gate, parts):
     path = gate.run / "plan.json"
-    write_json(path, {"options": vars(gate.options), "run": gate.run.name, "base": gate.fork, "built": gate.built,
+    # The branch or commit named by --base can move on while the parts run.
+    write_json(path, {"options": {**vars(gate.options), "base": gate.fork}, "run": gate.run.name, "built": gate.built,
                       "parts": {part.name: part.describe() for part in parts}})
     return path
 
@@ -294,8 +313,6 @@ def run_planned_part(root, name, plan_path):
     if not plan or name not in plan["parts"]:
         raise GateError(f"{plan_path} has no part {name}")
     gate = Gate(root, Options(**plan["options"]), plan["run"], refresh=False)
-    if gate.fork != plan["base"]:
-        raise GateError(f"The base moved from {plan['base'][:12]} to {gate.fork[:12]}. Run the gate again")
     if plan["built"]:
         gate.trust_build(plan["built"])
     return PASSED if run_part(gate, name, plan["parts"][name], make_step) else FAILED

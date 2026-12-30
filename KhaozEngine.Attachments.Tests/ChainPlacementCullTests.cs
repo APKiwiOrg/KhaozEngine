@@ -198,7 +198,7 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
         var capsules = new ColliderCapsule[layeredSweep ? 1 : RestCapsules.Length];
         var simulation = new ChainSimulation(rig, capsules.Length);
         var motion = new ChainShownMotionCheck(simulation);
-        int samples = layeredSweep ? 114 : (int)(Steps / MotionStepScale);
+        int samples = layeredSweep ? SweepSteps : (int)(Steps / MotionStepScale);
         Assert.Equal(layeredSweep ? 6 : 42, rig.JointCount);
         var anchors = new Matrix4x4[rig.AnchorCount];
 
@@ -207,7 +207,7 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
             Matrix4x4 wearer;
             if (layeredSweep)
             {
-                float z = float.Lerp(-0.16f, 0.12f, Math.Min(frame, 112) / 112f);
+                float z = SweepDepth(frame);
                 wearer = anchors[0] = Matrix4x4.Identity;
                 anchors[1] = SweepLower(z);
                 capsules[0] = SweepSolid(z);

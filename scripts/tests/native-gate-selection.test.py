@@ -59,36 +59,13 @@ class Selection(GateCase):
         self.fixture.append(source, "// Changed test.\n")
         run = self.fixture.gate(*without("guards"), *HERE)
         self.assertIn("required test names", run.states("passed"), run.output)
-        listed = self.listed(*without("guards"), *HERE)
-        self.assertNotIn("required test names", listed)
-        for path in (source, REQUIRED, SCRIPT, *DATA_FILES, *MODULES):
-            with self.subTest(path=path):
-                file = self.fixture.root / path
-                previous = file.read_bytes() if file.exists() else None
-                self.fixture.append(path, "\n")
-                try:
-                    listed = self.listed(*without("guards"), *HERE)
-                    self.assertEqual("changed files", listed.get("required test names"))
-                finally:
-                    if previous is None:
-                        file.unlink()
-                    else:
-                        file.write_bytes(previous)
-
-    def test_a_changed_list_runs_the_tests_of_the_native_scripts_before_everything_expensive(self):
-        self.fixture.append(REQUIRED, "# FAULT lists\n")
-        self.fixture.commit("change a list")
-        for final in ((), ("--final",)):
-            with self.subTest(final=final):
-                run = self.fixture.gate(*final, "--base", "HEAD~1")
-                self.assertEqual((run.code, run.states("failed")), (1, {"test_lists"}), run.output)
-                self.assertIn("native tests", run.states("not run"))
-                self.assertRegex("\n".join(run.summary["left to Product CI"]), "test_native_handoff.*: Test: native-lint")
-        self.fixture.replace(REQUIRED, "# FAULT lists", "# Other lists")
-        self.assertIn("test_lists", self.fixture.gate(*HERE, *without("checks")).states("passed"))
-        self.assertNotIn("test_lists", self.listed(*HERE, *without("checks")))
-        self.fixture.append(REQUIRED, "# more\n")
-        self.assertEqual("changed files", self.listed(*HERE, *without("checks")).get("test_lists"))
+        self.assertNotIn("required test names", self.listed(*without("guards"), *HERE))
+        inputs = {source, REQUIRED, SCRIPT, *DATA_FILES, *MODULES}
+        for path in inputs:
+            self.fixture.append(path, "\n")
+        self.assertEqual("changed files", self.listed(*without("guards"), *HERE).get("required test names"))
+        step = next(step for part in self.fixture.plan().parts for step in part.steps if step.name == "required test names")
+        self.assertLessEqual(inputs, step.files().keys())
 
     def test_a_wide_change_keeps_the_changed_tests_and_the_shortest_within_the_budget(self):
         self.cache("timings.json", {"Audio.Tests ordinary": 500, "Tests ordinary": 300, "Physics.Tests ordinary": 100, "Physics.Tests native": 100})

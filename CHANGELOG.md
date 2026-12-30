@@ -1143,6 +1143,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   with `ContentAuthoringRefusal.FrozenDraftChanged`, before it writes anything.
   [#2489](https://github.com/APKiwiOrg/KhaozEngine/issues/2489)
 - A failed catalog publish repeats the release of its draft freeze after a deadlock. The draft used to stay frozen then.
+- `GetOpenDraftAsync` of the SQLite and SQL Server catalog stores never returns a draft without its edits because
+  another connection removed it during the read. An upgrade run could stop with `KECU0004` over a draft that another run
+  had just discarded. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
 - **Breaking.** `IContentUpgradeLedger` has a new required member, `OpenUpgradeDraftAsync`. An upgrade run opens its
   draft with it instead of `ApplyEditsAsync`, in one transaction that refuses while any draft is open, when the active
   version moved and when the ledger holds the upgrade. A store or wrapper that keeps an upgrade ledger has to implement

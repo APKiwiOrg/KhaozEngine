@@ -303,6 +303,9 @@ Because the store leases its connection per call rather than holding a lock acro
 transaction RE-READS the highest published version and refuses a plan whose base moved underneath it, with
 reason `base-version-moved`. Two consoles cannot both publish the same draft.
 
+`GetOpenDraftAsync` reads the draft in one read transaction, so a draft that another connection removes at the same time
+comes back whole or not at all.
+
 What the re-read does NOT cover is the draft changing under a plan that already read it, so step 1 marks it
 frozen in `catalog_draft.frozen_for_base_version` and `ApplyEditsAsync` and `DiscardDraftAsync` refuse while
 the marker stands, with reason `publish-in-progress`. It is a durable column rather than the row lock spec

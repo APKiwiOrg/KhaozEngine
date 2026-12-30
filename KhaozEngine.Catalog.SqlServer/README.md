@@ -329,6 +329,10 @@ statements and before the commit, so only the publisher that won the version wri
 leaves either the old version or the new one and never a torn one. Inside that transaction the commit RE-READS the highest published version and
 refuses a plan whose base moved, with reason `base-version-moved`.
 
+`GetOpenDraftAsync` runs outside a transaction. It reads the draft's row again after the edits and starts over when the
+row changed or went, so a draft that another session just removed never comes back without its edits. A lock held from
+the row to the edits would deadlock with a commit, which deletes the edits first.
+
 Serializable covers step 10 alone, so what holds the DRAFT across steps 1 to 10 is a durable marker instead:
 step 1 writes `catalog_draft.frozen_for_base_version`, and `ApplyEditsAsync` and `DiscardDraftAsync` refuse
 while it stands, with reason `publish-in-progress`. The publish clears it on every exit path but one, a failed

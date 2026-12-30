@@ -2710,6 +2710,7 @@ that a short buffer writes the counts it needs. An ended or repeated token answe
 token of another area `KHAOZ_ERROR_WRONG_KIND`, as in [`worldstore_tokens.hpp`](src/abi/worldstore_tokens.hpp), whose
 table [`producer_results.cpp`](src/render/producers/producer_results.cpp) uses. In C# `NativeProducerResult` of
 `KhaozEngine.Render3D` ends the token with its scope. Its callers copy the rows once into the arrays they keep.
+`render.Cpu.ProducersMemory` makes each allocation of these calls fail in turn and finds no token and no memory left.
 
 `khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
 and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of

@@ -13,6 +13,7 @@
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/MovementOracle.Rules.cs" Link="Frozen/MovementOracle.Rules.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/PathOracle.Search.cs" Link="Frozen/PathOracle.Search.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/TileReachScenes.cs" Link="Frozen/TileReachScenes.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/TileReachComparison.cs" Link="Frozen/TileReachComparison.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

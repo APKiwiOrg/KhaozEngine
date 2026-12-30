@@ -424,6 +424,9 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+The source check also reads the token kinds in `src/abi/worldstore_tokens.hpp`. A token opens the table whose number
+it carries, so each kind needs a number that no other kind has, and bits 36 to 39 must differ from the physics kinds.
+
 ## GPU domain
 
 Product CI builds the `gpu` domain into all four desktop RIDs. This package ships the C++ Vulkan

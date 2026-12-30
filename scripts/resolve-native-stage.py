@@ -647,7 +647,7 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
-                 allow_reused_objects=False, candidates=None):
+                 allow_reused_objects=False, candidates=None, tree=None):
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
@@ -670,7 +670,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
                 if match is None:
                     continue
                 inventory, origin = match
-                if gpu_product_run and origin != source:
+                if gpu_product_run and origin != source or tree and origin["tree"] != tree:
                     continue
                 if rid is None:
                     stage = scratch / "verified"

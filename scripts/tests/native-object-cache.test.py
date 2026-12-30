@@ -215,13 +215,56 @@ class TakeOverTests(Fixture):
         outputs = self.run_script("takeover", str(destination))
         return json.loads(outputs["rids"]), json.loads(outputs["producers"]), destination
 
-    def test_a_fresh_stage_of_this_commit_is_taken_over(self):
-        self.publish(self.stage("landing", reused=5), run_id=42)
+    def verify(self, stage, rid, producers, code=0):
+        self.run_script("verify-takeover", "--rid", rid, "--producers", json.dumps(producers), str(stage), code=code)
+
+    def another_tree(self):
+        """A commit after a change outside native/, so the native inputs stay and the tree does not."""
+        (self.repo / "notes.md").write_text("notes")
+        self.git("add", "notes.md")
+        self.git("commit", "-qm", "Docs")
+
+    def test_a_stage_of_the_same_tree_is_taken_over_into_the_package_of_this_commit(self):
+        self.publish_pull_request(self.stage("landing", reused=5), run_id=42)
         rids, producers, destination = self.take_over()
         self.assertEqual(["osx-arm64", "win-x64"], rids)
         self.assertEqual({rid: {"run": 42, "attempt": 1} for rid in rids}, producers)
+        parts = self.temp / "parts"
+        fresh = self.stage("fresh")
+        for rid in LIBRARIES:
+            if rid in rids:
+                self.verify(destination / rid, rid, producers)
+            source = destination / rid if rid in rids else self.part(fresh, rid)
+            shutil.copytree(source, parts / f"khaoz-native-stage-{rid}")
+        merged = self.temp / "merged"
+        subprocess.run([sys.executable, "-B", "native/scripts/check-stage.py", str(merged), "--merge-parts",
+                        str(parts), "--domains=" + ";".join(read_inventory(fresh)[RID]["domains"])],
+                       cwd=self.repo, check=True, capture_output=True, env=self.env)
+        entries = read_inventory(merged)
+        self.assertEqual({self.commit}, {entry["source"]["commit"] for entry in entries.values()})
         for rid in rids:
-            self.run_script("verify-takeover", "--rid", rid, str(destination / rid))
+            origin = entries[rid]["taken_over"]
+            self.assertEqual((42, 1), (origin["run"], origin["attempt"]))
+            self.assertNotEqual(self.commit, origin["commit"])
+        self.run_script("world-data", "--rid", "win-x64", "--producers", json.dumps(producers))
+
+    def test_a_stage_of_another_tree_with_the_same_native_inputs_is_built_again(self):
+        stage = self.stage("landing")
+        self.publish(stage, run_id=42)
+        self.another_tree()
+        self.assertEqual([], self.take_over()[0])
+        self.verify(self.part(stage, "win-x64"), "win-x64", {"win-x64": {"run": 42, "attempt": 1}}, code=1)
+
+    def test_a_newer_stage_of_another_tree_does_not_hide_one_that_fits(self):
+        fitting = self.stage("fitting")
+        first = self.commit
+        self.another_tree()
+        self.commit = self.git("rev-parse", "HEAD")
+        self.publish(self.stage("other"), run_id=42, day=3)
+        self.git("revert", "--no-edit", self.commit)
+        self.publish(fitting, run_id=40, commit=first, day=1)
+        rids, producers, _ = self.take_over()
+        self.assertEqual({"osx-arm64": 40, "win-x64": 40}, {rid: producers[rid]["run"] for rid in rids})
 
     def test_a_stage_with_reused_objects_is_built_again(self):
         stage = self.stage("reused")
@@ -231,11 +274,6 @@ class TakeOverTests(Fixture):
         self.publish(stage, run_id=42)
         self.assertEqual(["win-x64"], self.take_over()[0])
 
-    def test_a_stage_of_an_earlier_commit_with_the_same_native_inputs_is_built_again(self):
-        self.publish(self.stage("landing"), run_id=42)
-        self.git("commit", "-qm", "Docs", "--allow-empty")
-        self.assertEqual([], self.take_over()[0])
-
     def test_no_stage_builds_both(self):
         self.assertEqual([], self.take_over()[0])
 
@@ -243,7 +281,7 @@ class TakeOverTests(Fixture):
         jobs = self.publish(self.stage("landing"), run_id=42)
         listing = self.host / "actions_runs_42_attempts_1_jobs?per_page=100"
         recorded = json.loads(listing.read_text())
-        args = ("world-data", "--rid", "win-x64", "--run", "42", "--attempt", "1")
+        args = ("world-data", "--rid", "win-x64", "--producers", '{"win-x64": {"run": 42, "attempt": 1}}')
         self.run_script(*args)
         world_data = next(job for job in recorded["jobs"] if job["id"] == jobs["Test: native-worlddata-win-x64"])
         for case, changes in (("failed", {"conclusion": "failure"}), ("skipped", {"conclusion": "skipped"}),

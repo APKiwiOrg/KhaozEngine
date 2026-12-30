@@ -35,6 +35,7 @@ public sealed class TileEditAdmissionTests
         string path = temp.Sub("world");
         editor.Execute(Block());
         var originalRebuilds = new List<TileDirtyRect>(editor.PendingRebuilds);
+        TileVersion? shown = null;
         var nested = new SnapshotRectCommand("Try operation", Tile, [0], d =>
         {
             Action forbidden = operation switch
@@ -54,7 +55,10 @@ public sealed class TileEditAdmissionTests
                 _ => throw new ArgumentOutOfRangeException(nameof(operation)),
             };
 
+            shown = native.Shown;
+            Assert.NotNull(shown);
             Assert.Equal(TileWorldRefusal.StepRunning, Assert.Throws<TileWorldException>(forbidden).Reason);
+            Assert.Same(shown, native.Shown);
             Assert.Equal(originalRebuilds, editor.PendingRebuilds);
             d.SetUnderlay(4, 4, 0, 2);
         });
@@ -64,7 +68,8 @@ public sealed class TileEditAdmissionTests
         Assert.Equal(2, editor.History.UndoDepth);
         Assert.Equal((ushort)2, doc.GetUnderlay(4, 4, 0));
         Assert.True(editor.Collision.HasRegion(default));
-        Assert.Null(native.Shown);
+        Assert.NotSame(shown, native.Shown);
+        Assert.Equal(doc.Now, native.Shown?.At);
         Assert.False(Directory.Exists(path));
     }
 

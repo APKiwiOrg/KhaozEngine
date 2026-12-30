@@ -1234,9 +1234,9 @@ uses the same alphabet, padding and whitespace rules as `Convert.FromBase64Strin
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the
 memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_block_create` and `khaoz_tiles_block_release`.
-The internal native versions of its documents and mirrors of its collision maps also call the `worldstore` and `tiles`
-exports, and so do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
-and no TileWorld read, bake, search or check routes through them yet.
+Its collision map, bakes, moves and path searches, its saves and the native versions of its documents call the
+`worldstore` and `tiles` exports. Only comparison tests reach the internal adapter for the clearance check and the flag map
+copies of `khaoz_tiles_patch_collision_map`.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 MapDoc reaches the native worldmath routines through Terrain's existing Native reference. Native grants MapDoc
 friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and MapDoc.Physics use the shared yaw

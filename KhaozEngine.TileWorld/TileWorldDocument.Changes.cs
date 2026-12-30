@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -21,7 +22,11 @@ public sealed partial class TileWorldDocument
     /// <summary>The time of this world, which goes up at each change that counts.</summary>
     internal ulong Now { get; private set; }
 
-    internal TileNativeWorld? Native { get; set; }
+    private TileNativeWorld? _native;
+    internal TileNativeWorld? Native => Volatile.Read(ref _native);
+
+    /// <summary>The native counterpart, the same one for every thread that asks first.</summary>
+    internal TileNativeWorld NativeCounterpart() => Native ?? LazyInitializer.EnsureInitialized(ref _native, () => new(this));
     internal TileSaveState SaveState { get; set; } = TileSaveState.Empty;
     internal TileSavedContent? SavedContent
     {

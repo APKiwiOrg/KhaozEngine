@@ -49,7 +49,25 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
   - A held jump into a sheer face 2.35 to 0.40 ms on a box and 1.46 to 0.23 ms on a mesh
   - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
-- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
+- The collision of a tile world is decided in C++ alone. `TileCollisionMap`, `TileCollision`, `TilePathfinder`,
+  `TileReach`, `TileInteractionReach` and `TileCollisionBaker` keep their names, parameters and answers and call
+  `khaoz_native`. So a process that only asks a collision map loads that library too.
+- **Breaking.** `TileCollisionBaker.Bake` and `Rebake` refuse a region with another plane count than its document with
+  `RegionPlaneCountMismatch`, and `Rebake` refuses a map with another plane count with `CollisionPlaneCountMismatch`. Set
+  `PlaneCount` before you add regions, and bake a new map after you change it.
+- A refused `TileCollisionBaker.Rebake` leaves the map as it was.
+- A collision bake takes a version of the document. Several threads may still bake one document, but not while another one
+  writes or saves it. A baked document keeps a native version of itself, about 6 MB at 4,096 regions with one plane.
+- **Breaking.** A changed foliage layer no longer lists every loaded region in `TileEditingDocument.PendingRebuilds`. It is
+  one entry over the tiles that its raster covers, with the id of the layer in `TileDirtyRect.FoliageLayerId`, or two entries
+  when the layer changed its plane. Collision is not rebaked for it. A listener that grew plants again for every area reads
+  `FoliageLayerId` and grows only that layer. A listener that hands each rect to `TileWorldView.MarkDirty` needs no change.
+- An edit, its undo, a dirty check and a marker lookup of a tile world cost the same however many regions are loaded. One
+  painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
+  tile size or plane height.
+- A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
+- **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
+  only.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
@@ -342,7 +360,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
-  each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+  each answer against the managed or the frozen one across edits, saves and reloads. The public methods for collision,
+  moves, paths and reach call it, the others stay managed.
 - **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 128 MiB each. A
   one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576 placements, spawns,
   player spawns and sculpt tiles together. A one-file map or a `map.json` of an older format version can have 48 MiB.

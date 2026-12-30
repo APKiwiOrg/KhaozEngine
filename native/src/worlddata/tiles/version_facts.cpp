@@ -192,19 +192,13 @@ std::optional<block_key> find_mismatch(const version& snapshot) {
 bool is_bounded_tile(float metres) noexcept { return metres >= smallest_tile && metres <= largest_tile; }
 
 bool holds_stray(const region_block& body) noexcept {
-    for (std::size_t slot = 0; slot < object_count(body); ++slot)
-        if (const auto held = object_in(body, slot)) {
-            const auto object = borrowed(held);
-            if (region_of(object.x, object.z) != body.coord)
-                return true;
-        }
-    return false;
+    return std::ranges::any_of(body.objects,
+                               [&](const auto& object) { return region_of(object.x, object.z) != body.coord; });
 }
 
 std::uint32_t handover_candidates(const region_block& body) noexcept {
     std::uint32_t candidates = 0;
-    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
-        const auto object = borrowed(object_in(body, slot));
+    for (const auto& object : body.objects) {
         if (region_of(object.x, object.z) != body.coord)
             candidates |= stray_candidate;
         if (static_cast<std::uint32_t>(object.plane) >= body.planes.size())

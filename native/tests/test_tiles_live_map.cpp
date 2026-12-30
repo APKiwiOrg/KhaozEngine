@@ -273,4 +273,90 @@ TEST_SUITE("tiles_live_map") {
         CHECK(can_stand(map, origin) == 1);
         CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
     }
+
+    TEST_CASE("A rebake hands over only the flags that end up different") {
+        map_owner map;
+        region_owner kept, dropped;
+        const std::array add{khaoz_tiles_map_region_block{{0, 0}, kept.token},
+                             khaoz_tiles_map_region_block{{1, 0}, dropped.token}};
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, add.data(), static_cast<std::uint32_t>(add.size())) == KHAOZ_OK);
+        const std::span kept_flags(static_cast<std::uint16_t*>(kept.data), plane_tiles);
+        const std::span dropped_flags(static_cast<std::uint16_t*>(dropped.data), plane_tiles);
+        // The solid stands on the last tile of its region and on the first one of a region that the world has not.
+        khaoz::test::product_document document;
+        const auto world = document.publish(khaoz::test::world_of(
+            {khaoz::test::with_objects(khaoz::test::soil({0, 0}), {khaoz::test::oak({63, 0, 0})})}));
+        khaoz_tiles_map_bake_edit edit{};
+        const auto rebake = [&](std::span<const khaoz_tiles_map_rebake_area> areas) {
+            khaoz_tiles_product_outcome outcome{};
+            khaoz_tiles_refusal refusal{};
+            REQUIRE(khaoz_tiles_map_rebake(world.lease.token, &world.context, map.token, areas.data(),
+                                           static_cast<std::uint32_t>(areas.size()), &edit, &outcome,
+                                           &refusal) == KHAOZ_OK);
+            CHECK(khaoz::test::all_zero(outcome));
+        };
+
+        // The first area marks both tiles, and the second one takes the other region away with its mark. The flag that
+        // a game set goes with the cleared ground, so the solid joins the cleared tile and not the stored one.
+        constexpr std::uint16_t of_a_game = 0x4000;
+        kept_flags[63] = of_a_game;
+        const std::array both{khaoz_tiles_map_rebake_area{{61, 0, 2, 1}, 0},
+                              khaoz_tiles_map_rebake_area{{66, 0, 1, 1}, 0}};
+        rebake(both);
+        REQUIRE(edit.token != 0);
+        CHECK(edit.region_count == 1);
+        CHECK(edit.changed_count == 2);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(kept_flags[63] == blocked_flags);
+        CHECK(dropped_flags[0] == 0);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(kept_flags[63] == of_a_game);
+        CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
+
+        // The ground clears each tile and the solid blocks it again, which leaves nothing to hand over.
+        const std::array near{both.front()};
+        rebake(near);
+        REQUIRE(edit.token != 0);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
+        CHECK(dropped_flags[0] == blocked_flags);
+        rebake(near);
+        CHECK(edit.token == 0);
+        CHECK(edit.changed_count == 0);
+    }
+
+    TEST_CASE("A rebake asks an object for its tiles only when its anchor can reach the area or an edge does not fit") {
+        map_owner map;
+        region_owner region;
+        const std::array add{khaoz_tiles_map_region_block{{0, 0}, region.token}};
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, add.data(), 1) == KHAOZ_OK);
+        const std::span flags(static_cast<std::uint16_t*>(region.data), plane_tiles);
+        khaoz::test::product_document document;
+        const auto rebake = [&](khaoz::worlddata::tiles::tile_coord oak, khaoz_tiles_map_bake_edit& edit) {
+            const auto world = document.publish(
+                khaoz::test::world_of({khaoz::test::with_objects(khaoz::test::soil({0, 0}), {khaoz::test::oak(oak)})}));
+            const khaoz_tiles_map_rebake_area area{{22, 20, 1, 1}, 0};
+            khaoz_tiles_product_outcome outcome{};
+            khaoz_tiles_refusal refusal{};
+            REQUIRE(khaoz_tiles_map_rebake(world.lease.token, &world.context, map.token, &area, 1, &edit, &outcome,
+                                           &refusal) == KHAOZ_OK);
+            return outcome.kind;
+        };
+
+        // The solid covers 20 and 21. Only 21 is cleared, by an area that leaves the anchor outside.
+        khaoz_tiles_map_bake_edit edit{};
+        CHECK(rebake({20, 20, 0}, edit) == KHAOZ_TILES_OUTCOME_NONE);
+        REQUIRE(edit.token != 0);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
+        CHECK(flags[20 * region_edge + 21] == blocked_flags);
+
+        for (const auto [x, z] : {std::pair{INT32_MAX, 9}, std::pair{INT32_MAX - 2, 9}, std::pair{INT32_MIN, 9},
+                                  std::pair{9, INT32_MAX}, std::pair{9, INT32_MIN}}) {
+            CAPTURE(x);
+            CAPTURE(z);
+            CHECK(rebake({x, z, 0}, edit) == KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);
+            CHECK(edit.token == 0);
+        }
+    }
 }

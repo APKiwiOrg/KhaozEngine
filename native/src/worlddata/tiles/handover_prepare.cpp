@@ -180,6 +180,12 @@ void stage_order(document& owner, const version& base, const std::vector<region_
         next.append(coord, generation, rank++);
 }
 
+std::uint32_t candidates_of(const version& base, const region_block* old, block_key key, const region_block& next) {
+    if (old && old->planes.size() == next.planes.size() && old->objects.is_same(next.objects))
+        return base.candidates(key);
+    return handover_candidates(next);
+}
+
 void stage_regions(document& owner, const version& base, std::vector<region_change>& changes) {
     std::vector<stray_region_change> replacements;
     replacements.reserve(changes.size());
@@ -190,7 +196,7 @@ void stage_regions(document& owner, const version& base, std::vector<region_chan
         if (change.body && !same_blocks(old, *change.body)) {
             auto& replacement = owner.draft<region_block>(key, change.cause);
             replacement = std::move(*change.body);
-            owner.set_draft_candidates(key, handover_candidates(replacement));
+            owner.set_draft_candidates(key, candidates_of(base, old, key, replacement));
             replacements.push_back({change.coord, &replacement, change.cause});
         } else if (!change.body && old) {
             owner.remove(key, change.cause);

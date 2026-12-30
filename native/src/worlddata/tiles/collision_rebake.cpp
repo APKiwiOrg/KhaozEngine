@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -289,9 +290,46 @@ bool touches_dirty(const dirty_masks& masks, const tile_rect& reach, std::int32_
     });
 }
 
+/// The flags of one region and plane that will differ from the live ones. Only a cell with a set bit has a value.
+class pending_plane {
+  public:
+    [[nodiscard]] bool holds(std::size_t cell) const noexcept { return (rows_[cell / region_edge] & bit(cell)) != 0; }
+    [[nodiscard]] std::uint16_t at(std::size_t cell) const noexcept { return flags_[cell]; }
+
+    void set(std::size_t cell, std::uint16_t bits) noexcept {
+        flags_[cell] = bits;
+        rows_[cell / region_edge] |= bit(cell);
+    }
+
+    void drop(std::size_t cell) noexcept { rows_[cell / region_edge] &= ~bit(cell); }
+
+    [[nodiscard]] std::size_t count() const noexcept {
+        std::size_t cells = 0;
+        for (const auto row : rows_)
+            cells += static_cast<std::size_t>(std::popcount(row));
+        return cells;
+    }
+
+    void append_to(std::vector<live_flag_change>& changes, std::uint16_t* live) const {
+        for (std::size_t z = 0; z < rows_.size(); ++z)
+            for (auto bits = rows_[z]; bits != 0; bits &= bits - 1) {
+                const auto cell = z * region_edge + static_cast<std::size_t>(std::countr_zero(bits));
+                changes.push_back({live + cell, flags_[cell]});
+            }
+    }
+
+  private:
+    static std::uint64_t bit(std::size_t cell) noexcept { return std::uint64_t{1} << (cell % region_edge); }
+
+    // Not cleared, so that one changed tile does not pay for the whole plane.
+    std::array<std::uint16_t, plane_tiles> flags_;
+    row_masks rows_{};
+};
+
 struct local_region_edit {
     std::shared_ptr<native_block> added;
-    std::unordered_map<std::size_t, std::uint16_t> pending;
+    /// By plane, and empty until a flag of the region changes.
+    std::vector<std::unique_ptr<pending_plane>> pending;
     bool removed = false;
 };
 
@@ -310,6 +348,7 @@ class rebake_canvas {
         auto& edit = edits_[region];
         edit.pending.clear();
         edit.removed = true;
+        last_.reset();
         regions_.push_back({region, {}});
     }
 
@@ -324,6 +363,7 @@ class rebake_canvas {
                                                     block_count(plane_tiles * static_cast<std::size_t>(plane_count())));
         bake_ground_block(body, *block, plane_count(), outcome);
         edits_[region].added = block;
+        last_.reset();
         regions_.push_back({region, std::move(block)});
     }
 
@@ -331,7 +371,7 @@ class rebake_canvas {
         const auto* layer = plane_at(body, plane, outcome);
         if (!layer)
             return;
-        const auto target = lookup(body.coord, plane);
+        auto& target = lookup(body.coord, plane);
         const auto& materials = layer->underlay;
         const auto& settings = layer->settings;
         const auto* const material_values = materials ? materials->data() : nullptr;
@@ -347,25 +387,24 @@ class rebake_canvas {
                                                (setting_values && (setting_values[cell] & tile_setting::Blocked) != 0);
                 if (outcome.failed())
                     return;
-                write(body.coord, target, {cell, blocked ? blocked_flags : std::uint16_t{0}}, false);
+                write(target, {cell, blocked ? blocked_flags : std::uint16_t{0}}, false);
             }
     }
 
     void mark(tile_coord tile, std::uint16_t bits) {
-        const auto region = region_of(tile.x, tile.z);
-        write(region, lookup(region, tile.plane), {static_cast<std::size_t>(local_index(tile)), bits}, true);
+        write(lookup(region_of(tile.x, tile.z), tile.plane), {static_cast<std::size_t>(local_index(tile)), bits}, true);
     }
 
     void block(const tile_rect& area, std::int32_t plane) {
         region_window(area).visit([&](region_coord region) {
-            const auto target = lookup(region, plane);
+            auto& target = lookup(region, plane);
             if (!target.flags)
                 return true;
             const auto tiles = part_of(region, area);
             for (auto z = tiles.z0; z < tiles.z1; ++z) {
                 const auto row = static_cast<std::size_t>(z) * region_edge;
                 for (auto x = tiles.x0; x < tiles.x1; ++x)
-                    write(region, target, {row + static_cast<std::size_t>(x), blocked_flags}, true);
+                    write(target, {row + static_cast<std::size_t>(x), blocked_flags}, true);
             }
             return true;
         });
@@ -374,24 +413,31 @@ class rebake_canvas {
     [[nodiscard]] live_collision_delta finish() && {
         live_collision_delta result;
         result.regions = std::move(regions_);
+        std::size_t flags = 0;
+        for (const auto& [region, edit] : edits_)
+            for (const auto& plane : edit.pending)
+                flags += plane ? plane->count() : 0;
+        result.flags.reserve(flags);
         for (const auto& [region, edit] : edits_) {
-            if (!edit.removed && !edit.added && edit.pending.empty())
-                continue;
-            result.changed.push_back({region.rx, region.rz});
-            if (edit.added || edit.removed)
-                continue;
-            auto* const flags = map_.writable(region);
-            for (const auto& [index, bits] : edit.pending)
-                result.flags.push_back({flags + index, bits});
+            const auto before = result.flags.size();
+            for (std::size_t plane = 0; plane < edit.pending.size(); ++plane)
+                if (const auto& pending = edit.pending[plane])
+                    pending->append_to(result.flags, map_.writable(region) + plane * plane_tiles);
+            if (edit.removed || edit.added || result.flags.size() != before)
+                result.changed.push_back({region.rx, region.rz});
         }
         return result;
     }
 
   private:
+    /// One plane of one region, found once for all the tiles that a loop asks of it.
     struct plane_edit {
+        region_coord region;
+        std::int32_t plane;
+        /// Nothing without storage.
         std::uint16_t* flags;
-        std::size_t offset;
         local_region_edit* edit;
+        pending_plane* pending;
     };
 
     struct cell_flags {
@@ -399,42 +445,55 @@ class rebake_canvas {
         std::uint16_t bits;
     };
 
-    [[nodiscard]] plane_edit lookup(region_coord region, std::int32_t plane) noexcept {
-        const auto offset = static_cast<std::size_t>(plane) * plane_tiles;
+    /// Valid until the next lookup, removal or addition.
+    [[nodiscard]] plane_edit& lookup(region_coord region, std::int32_t plane) {
+        if (last_ && last_->region == region && last_->plane == plane)
+            return *last_;
+        const auto slot = static_cast<std::size_t>(plane);
         const auto found = edits_.find(region);
-        if (found == edits_.end())
-            return {map_.writable(region), offset, nullptr};
-        auto& edit = found->second;
-        auto* flags = edit.added ? static_cast<std::uint16_t*>(edit.added->data()) : map_.writable(region);
-        return {edit.removed ? nullptr : flags, offset, &edit};
+        auto* const edit = found == edits_.end() ? nullptr : &found->second;
+        auto* flags = edit && edit->added ? static_cast<std::uint16_t*>(edit->added->data()) : map_.writable(region);
+        if (edit && edit->removed)
+            flags = nullptr;
+        auto* const pending = edit && slot < edit->pending.size() ? edit->pending[slot].get() : nullptr;
+        return last_.emplace(region, plane, flags ? flags + slot * plane_tiles : nullptr, edit, pending);
     }
 
-    void write(region_coord region, plane_edit target, cell_flags update, bool combine) {
+    pending_plane& begin_pending(plane_edit& target) {
+        if (!target.edit)
+            target.edit = &edits_[target.region];
+        auto& planes = target.edit->pending;
+        if (planes.empty())
+            planes.resize(static_cast<std::size_t>(plane_count()));
+        auto& plane = planes[static_cast<std::size_t>(target.plane)];
+        plane = std::make_unique_for_overwrite<pending_plane>();
+        target.pending = plane.get();
+        return *plane;
+    }
+
+    void write(plane_edit& target, cell_flags update, bool combine) {
         if (!target.flags)
             return;
-        const auto index = target.offset + update.cell;
-        auto bits = update.bits;
-        auto& flag = target.flags[index];
+        const auto [cell, given] = update;
+        auto& flag = target.flags[cell];
         if (target.edit && target.edit->added) {
-            flag = combine ? static_cast<std::uint16_t>(flag | bits) : bits;
+            flag = combine ? static_cast<std::uint16_t>(flag | given) : given;
             return;
         }
+        auto* pending = target.pending;
         const auto original = read_live_flag(flag);
-        if (combine) {
-            auto existing = target.edit ? target.edit->pending.find(index)
-                                        : std::unordered_map<std::size_t, std::uint16_t>::iterator{};
-            bits = static_cast<std::uint16_t>(
-                bits | (target.edit && existing != target.edit->pending.end() ? existing->second : original));
-        }
+        const auto standing = pending && pending->holds(cell) ? pending->at(cell) : original;
+        const auto bits = combine ? static_cast<std::uint16_t>(standing | given) : given;
         if (bits != original)
-            edits_[region].pending.insert_or_assign(index, bits);
-        else if (target.edit)
-            target.edit->pending.erase(index);
+            (pending ? *pending : begin_pending(target)).set(cell, bits);
+        else if (pending)
+            pending->drop(cell);
     }
 
     live_map& map_;
     std::unordered_map<region_coord, local_region_edit, local_region_hash> edits_;
     std::vector<live_map_change> regions_;
+    std::optional<plane_edit> last_;
 };
 
 /// The loaded regions of a version, counted once for all areas.
@@ -471,11 +530,20 @@ tile_rect rect_of(const khaoz_tiles_map_rebake_area& area) noexcept {
     return {area.rect.x, area.rect.z, area.rect.width, area.rect.height};
 }
 
-bool apply_rebake_objects(const product_view& view, const region_block& body, const auto& selected,
+/// Whether an object with this anchor cannot matter, whatever it is. One near the end of an int still has to refuse.
+bool out_of_reach(const khaoz_tiles_object_slot& row, const tile_rect& reach, std::int32_t margin) noexcept {
+    const auto fits = [margin](std::int32_t at) {
+        return at > INT32_MIN && std::int64_t{at} + margin + 1 <= INT32_MAX;
+    };
+    return fits(row.x) && fits(row.z) &&
+           (row.x < reach.x || row.x >= reach.x + reach.width || row.z < reach.z || row.z >= reach.z + reach.height);
+}
+
+bool apply_rebake_objects(const product_view& view, const region_block& body, const auto& ignored, const auto& selected,
                           rebake_canvas& canvas, product_outcome& outcome) {
     for (std::size_t slot = 0; slot < object_count(body) && !outcome.failed(); ++slot) {
         const auto held = object_at(body, slot, outcome);
-        if (!held)
+        if (!held || ignored(held.row()))
             continue;
         const auto object = borrowed(held);
         const auto* archetype = find_archetype(*view.catalog, object.archetype_id);
@@ -525,9 +593,10 @@ bool rebake_area(const product_view& view, const loaded_bodies& loaded, rebake_c
     return loaded.visit(region_window(*reach), [&](region_coord region, const region_block& body) {
         return apply_rebake_objects(
             view, body,
+            [&](const khaoz_tiles_object_slot& row) {
+                return row.plane != area.plane || out_of_reach(row, *reach, margin);
+            },
             [&](const catalog_archetype& archetype, const object_ref& object, std::size_t slot, auto& target) {
-                if (object.plane != area.plane)
-                    return true;
                 const auto around = expanded(footprint(archetype, object), 1);
                 if (!around)
                     fail(outcome,
@@ -582,7 +651,7 @@ bool rebake_union(const product_view& view, const loaded_bodies& loaded, rebake_
     }
     for (const auto region : objects)
         if (!apply_rebake_objects(
-                view, *view.resident(region),
+                view, *view.resident(region), [](const khaoz_tiles_object_slot&) { return false; },
                 [&](const catalog_archetype& archetype, const object_ref& object, std::size_t, auto& target) {
                     const auto shape = footprint(archetype, object);
                     if (is_empty(shape) || region_of(object.x, object.z) != region)

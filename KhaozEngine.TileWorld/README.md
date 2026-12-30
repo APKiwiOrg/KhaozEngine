@@ -30,9 +30,10 @@ change. A failed materialization releases all its shares before the caller can a
 
 ## Native versions
 
-A document can have a native counterpart, a native document of its own that is made at the first internal use. The
-ground builds of `KhaozEngine.TileWorld.Render3D` and comparison tests ask for one. The public methods here read and edit the managed document, so a document without a
-counterpart hands nothing over. The counterpart needs no owner, its handles are freed with the document.
+A document can have a native counterpart, a native document of its own that is made at the first use. A collision bake or
+rebake, the editor, a save and the ground, cover and interior builds of `KhaozEngine.TileWorld.Render3D` make one. The
+other public methods read the managed document and hand nothing over. The counterpart needs no owner, its handles are
+freed with the document.
 
 The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
 loaded, at one time of the document. Nothing changes it afterwards.
@@ -48,7 +49,23 @@ loaded, at one time of the document. Nothing changes it afterwards.
 - A refusal changes nothing that readers see. The next question hands the same edits over again.
 
 Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
-counterpart has moved on, and it can be read from any thread.
+counterpart has moved on, and it can be read from any thread. Bakes, rebakes and the renderer's take are the exception:
+several threads may run them on one document while nobody writes or saves it, because they take their version under a
+lock. A save takes its version under the same lock, but it also writes, so do not run one beside a bake.
+
+### Bakes, steps and the shown version
+
+Outside of a step a bake shows the version it reads. Inside of a step it asks for a hidden one, so it sees the edits
+made so far. When an editor step that changed collision completes, its version is shown. When a step fails, every
+version since the shown one is dropped, and the next question hands over the regions written since then. Without a shown
+version it would have to hand over the whole world.
+
+- A step that touches no tile and no object asks for nothing and shows nothing. What it wrote goes over with the next
+  question.
+- If showing fails after a step completed, the step stands. The counterpart goes back to the version that native code
+  confirms, or closes and starts again with the next question.
+- A document that was baked keeps its last version. A version shares the layers of the document, so an unchanged layer
+  exists once, but a region that is unloaded later stays in memory until the next version is shown.
 
 ### What a hand-over sends
 
@@ -77,7 +94,7 @@ A lease covers the whole world with the catalog selection the caller names. It h
 Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the
 version that holds it refuses the old one.
 
-- Acquiring runs on the document's thread. The lease itself may go to any thread.
+- Bakes may run beside the call that takes a lease, no write and no save. The lease itself may go to any thread.
 - A lease stays valid through edits, later publications and the end of the native document. Only its `Dispose` ends it, on any
   thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
 - `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
@@ -104,7 +121,6 @@ map. Comparison tests ask a hold of a version, or a borrow of a map, for each an
 | Corner heights, legacy and strict, and bilinear heights | `TileWorldDocument` |
 | Ground cells, lattice positions and region meshes | `TileGroundTriangles` |
 | Drawn ground heights and ground rays | `TileGroundHeight` and `TileRaycast` |
-| Collision bakes and rebakes, standing, stepping and paths | `TileCollisionBaker`, `TileCollision` and `TilePathfinder` |
 | Object placements | `TileObjectPlacement` |
 | Walk surface rows, heights and rays | `TileWalkSurfaces` |
 | The lowest corner under a range and placed collision boxes | `TileCollisionBoxes` |
@@ -112,8 +128,8 @@ map. Comparison tests ask a hold of a version, or a borrow of a map, for each an
 | Water bodies and mask cuts | `TileWaterBodies` |
 | The clearance check | `TileWorldClearance` |
 
-No game gets any of these native answers. The public methods read the managed document and map and create no native
-counterpart. Moving a public method to its native answer is a separate, later change.
+No game gets any of these native answers. These public methods read the managed document. Moving one to its native
+answer is a separate, later change. [Collision](#collision-bakes) has moved: its rules exist in C++ only.
 
 All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
 changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
@@ -129,12 +145,11 @@ The answers differ in these cases, which that later change has to settle:
 | A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
 | A mesh source that edits the document during a clearance check | The world of its version | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
-| A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
 
 A catalog that only holds an archetype with a null `Id` fails neither check. The sections below give the details, and
-what a failed rebake and a source that writes into its own mesh do.
+what a source that writes into its own mesh does.
 
-### Collision map comparison reads
+### Collision map storage
 
 A `TileCollisionMap` holds each region in one native block, with its planes laid out consecutively. Managed reads
 and writes use the same flags as the live native queries. `TileCollision.CanStand` and `CanStep`, `TilePathfinder` and
@@ -143,56 +158,34 @@ so each of their rules exists once. Native queries hold the region table for one
 One writer can update the flags while a query reads them, so a query may observe several edits. A region block
 stays alive for as long as its managed holder or native map retains it.
 
-The first internal comparison read still starts a mirror with its own native document and lineage. A comparison read
-borrows one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
-for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
-key order of the live map when it was published. A region added to both later can take a different
-place, because the live map reuses the slots of removed keys and the copy has none.
+### Collision bakes
 
-The first publication holds the whole map, including every edit made before the mirror started. After
-that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region when they change it. A call
-that changes nothing marks nothing. The next read sends each marked region once, as its current flags
-or as a removal, and the key order that the live dictionary enumerates at that moment. When every
-region and the key order are back to their published state, the native generation stays the same. A
-read of an unchanged map borrows the current publication without the writer lock. Reads can run at
-the same time. An edit and a read of the same map need ordering by the caller, as the public methods
-do.
-
-A refused patch keeps every mark for the next read. When the patch commits but its lease cannot be
-captured, the read fails and the commit stays pending with the revision of the map that it holds. The
-next read adopts that commit first and does not send it again. It then publishes the regions marked
-since. Adoption drops only the marks that the commit covers. A borrow taken earlier keeps its flags
-through all of this and through the disposal of the mirror. Edits after that disposal are not tracked,
-and a further comparison read throws `ObjectDisposedException`.
-
-### Collision bake comparison
-
-`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) on the version held by the
-caller and puts the result into a managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed.
+`TileCollisionBaker` and the editor run the native [bake and rebake](../native/README.md#world-data-domain) through
+`TileBakeAdapter`, on [the version of the document as it stands](#bakes-steps-and-the-shown-version). The bake rule
+exists in C++ only.
 `Bake` derives flags directly into native region blocks and adopts them in the managed map in world order.
 The managed region and live native table each keep the same block alive. A game's custom ground rule is sampled in C#
 and sent as one bit per tile. Objects are applied after ground in both cases.
-`Rebake` stages a delta for a live map. The adapter adopts the new blocks and reserves the dictionary and mirror
+`Rebake` stages a delta for a live map. The adapter adopts the new blocks and reserves room in the dictionary
 before exchanging the delta. Existing regions keep their blocks and receive only the changed flags. The managed
 dictionary applies the region changes in their original order.
 
 The edit can exchange again to restore the old flags and region order. Restore runs in reverse publication order.
 Releasing the edit keeps the map at its current state. An edit cannot exchange while a later one is published. Once
-`Or`, `Clear`, `EnsureRegion` or `RemoveRegion` changed the map, earlier edits can never exchange again. A refused
-stage, including a failed block adoption, leaves the live map and comparison marks alone.
-
-The older comparison `Prepare` call reads the mirror and still produces an installable batch. It keeps checking the
-revision of the mirror and the shape and order of its copied result. A `Regions` view taken before either kind of
-rebake stays valid, and a region that keeps its flags and membership is not marked.
+`Or`, `Clear`, `EnsureRegion` or `RemoveRegion` changed the map, earlier edits can never exchange again. A call that
+changes no flag and no region does not count. A refused stage, including a failed block adoption, leaves the live map
+alone. A `Regions` view taken before a rebake stays valid.
 
 - An empty rectangle changes nothing on any plane and asks the native side nothing.
-- `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
-  world, or a result past the 32-bit counts.
-- A plane count that `Bake` gets wrong throws `ArgumentException`.
-- A refused read throws `TileAdmissionException`. A stale edit or comparison batch throws the same exception with
-  `KHAOZ_TILES_STALE_BASE`. A comparison install after the mirror is disposed throws `ObjectDisposedException`.
-- A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
-  one changes nothing.
+- A bake or rebake of a world with a region of another plane count throws `TileWorldException` with
+  `RegionPlaneCountMismatch`, also when that region is far from the rectangle. A rebake of a map with another plane count
+  than the document throws it with `CollisionPlaneCountMismatch`. Set the plane count before you add regions.
+- A bake of a document with a plane count of zero or less throws `ArgumentOutOfRangeException` for `planeCount`.
+- A result past the 32-bit counts throws `NotSupportedException`.
+- A refused read throws `TileAdmissionException`. A stale edit throws the same exception with `KHAOZ_TILES_STALE_BASE`.
+- A rebake that fails changes nothing. Coordinates that do not fit and a plane that the map does not have throw
+  `ArgumentOutOfRangeException`.
+- A rebake of several areas gives what one rebake after the other gives. If one area is refused, none is applied.
 
 ### Path search comparison
 
@@ -296,9 +289,12 @@ and the object id allocator keeps advancing. Save and publication entry points r
 A step, a hand-over, a dirty check and a marker lookup cost what was written, not what is loaded. A step notes each
 region at its first write and journals what it has to take back. The write itself notes its region for the dirty
 check, since a layer counts a new time only on the first write after it was lent. Saving, loading, a change of the
-plane count, tile size, plane height or foliage, and the first step of a document still walk every region. So does a
+plane count, tile size or plane height, and the first step of a document still walk every region. So does a
 replay of object ids after object lists were written directly. A dirty check and a marker lookup bring what they keep up
 to date, so several threads may ask while nobody writes, and none may ask during a write.
+
+A step that changes the plane count, the tile size or the plane height records one changed area for each loaded region.
+A changed foliage layer is recorded once, by its id, and adds no area for a region.
 
 Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
 UTF-16 surrogate. Replay restores the original authored text. If either side has multiple rows with the

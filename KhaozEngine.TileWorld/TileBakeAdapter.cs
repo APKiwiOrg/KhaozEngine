@@ -1,88 +1,37 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
-using static KhaozEngine.Native.Interop.khaoz_tiles_action;
-using static KhaozEngine.Native.Interop.khaoz_tiles_collision_mode;
 
 namespace KhaozEngine.TileWorld;
-
-/// <summary>One native bake result, copied but not checked yet.</summary>
-internal readonly record struct TileBakedRows(int PlaneCount, khaoz_tiles_collision_region[] Regions, ushort[] Flags,
-    khaoz_tiles_collision_operation[] Operations);
 
 /// <summary>A region with all of its new flags, or with null when it is removed.</summary>
 internal readonly record struct TileCollisionChange(RegionCoord Region, TileNativeBlock? Flags);
 
-/// <summary>The checked changes from one revision of a map to a bake result, in order and with every array they store.</summary>
-internal sealed record TileCollisionBatch(TileCollisionChange[] Changes, int PeakCount, ulong Revision)
-{
-    /// <summary>Checks a complete result against the map. The map keeps its regions and flags either way.</summary>
-    internal static TileCollisionBatch Prepare(TileCollisionMap map, in TileBakedRows baked, ulong revision)
-    {
-        long stride = (long)map.PlaneCount * TileRegion.TileCount;
-        Require(baked.PlaneCount == map.PlaneCount && baked.Flags.Length == baked.Regions.Length * stride);
-
-        // The native order starts from the published keys alone, so this dictionary must not have the free slots of the map.
-        var order = new Dictionary<RegionCoord, TileNativeBlock?>();
-        foreach (var region in map.Regions) order.Add(region, null);
-        int peak = order.Count;
-        var changes = new List<TileCollisionChange>(baked.Operations.Length);
-        foreach (var operation in baked.Operations)
-        {
-            RegionCoord region = new(operation.key.rx, operation.key.rz);
-            var planes = operation.action == (byte)KHAOZ_TILES_UPSERT ? map.NewStorage() : null;
-            Require(planes is not null ? order.TryAdd(region, planes)
-                : operation.action == (byte)KHAOZ_TILES_REMOVE && order.Remove(region));
-            changes.Add(new(region, planes));
-            peak = Math.Max(peak, order.Count);
-        }
-
-        Require(order.Count == baked.Regions.Length);
-        int slot = 0;
-        foreach (var (region, added) in order)
-        {
-            var row = baked.Regions[slot];
-            long offset = slot++ * stride;
-            Require(row.key.rx == region.Rx && row.key.rz == region.Rz && row.flag_offset == offset && row.flag_count == stride);
-            var flags = baked.Flags.AsSpan((int)offset, (int)stride);
-            using var existing = new TileCollisionFlagsView(map.Block(region));
-            if (added is null && flags.SequenceEqual(existing.Values)) continue;
-            var block = added ?? map.NewStorage();
-            using var target = new TileCollisionFlagsView(block);
-            flags.CopyTo(target.Values);
-            if (added is null) changes.Add(new(region, block));
-        }
-        return new([.. changes], peak, revision);
-    }
-
-    private static void Require(bool valid)
-    {
-        if (!valid) throw new InvalidDataException("Invalid native collision result.");
-    }
-}
-
-/// <summary>Bakes collision natively into managed maps. <see cref="NotSupportedException"/> means that only the managed bake takes the input.</summary>
+/// <summary>Bakes collision in C++ and puts the result into a <see cref="TileCollisionMap"/>.</summary>
 internal static unsafe class TileBakeAdapter
 {
-    /// <summary>The native answer to <see cref="TileCollisionBaker.Bake(TileWorldDocument, TileWorldCatalogs)"/> for a world with this many planes.</summary>
+    /// <summary>Bakes the held world, which has this many planes.</summary>
     internal static TileCollisionMap Bake(in TileVersionHold world, int planes)
         => Bake(world, planes, default);
+
+    /// <summary>The plane count of the document, refused as an argument when a map cannot have it.</summary>
+    internal static int PlanesToBake(TileWorldDocument document)
+    {
+        int planeCount = document.PlaneCount;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(planeCount);
+        return planeCount;
+    }
 
     /// <summary>Captures a game's ground rule before handing the authored world and the masks to the native bake.</summary>
     internal static TileCollisionMap Bake(TileWorldDocument document, TileWorldCatalogs catalogs,
         Func<int, int, int, bool> groundBlocked)
     {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(catalogs);
-        ArgumentNullException.ThrowIfNull(groundBlocked);
         const int side = TileRegion.Size;
-        int planes = document.PlaneCount;
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(planes, "planeCount");
+        int planes = PlanesToBake(document);
         var masks = new ulong[checked(document.Regions.Count * planes * side)];
         int row = 0;
         foreach (TileRegion region in document.Regions.Values)
@@ -97,7 +46,7 @@ internal static unsafe class TileBakeAdapter
                     masks[row++] = bits;
                 }
         }
-        using var world = TileNativeWorld.Of(document).Ask(catalogs).Hold();
+        using var world = TileNativeWorld.Of(document).HoldCurrent(catalogs);
         return Bake(world, planes, masks);
     }
 
@@ -131,7 +80,7 @@ internal static unsafe class TileBakeAdapter
                 var flags = TileNativeBlock.Adopt(token, (nint)block.address, TileBlockKind.Shorts, slots, 0);
                 changes[i] = new(new(row.key.rx, row.key.rz), flags);
             }
-            map.Install(new(changes, changes.Length, 0));
+            map.Install(changes);
             return map;
         }
         catch
@@ -163,12 +112,19 @@ internal static unsafe class TileBakeAdapter
         return true;
     }
 
-    /// <summary>The native answer to <see cref="TileCollisionBaker.Rebake"/>, except that a failure leaves the map as it was.</summary>
-    internal static void Rebake(in TileVersionHold world, TileCollisionMap map, TileRect dirty, int plane)
+    /// <summary>Prepares the rebake of these areas from the document as it stands, inside a running step too.</summary>
+    internal static Edit? Stage(TileWorldDocument document, TileWorldCatalogs catalogs, TileCollisionMap map,
+        ReadOnlySpan<(TileRect Rect, int Plane)> areas)
     {
-        Span<(TileRect, int)> areas = stackalloc (TileRect, int)[1] { (dirty, plane) };
-        using var edit = Stage(world, map, areas);
-        edit?.Exchange();
+        bool any = false;
+        foreach (var (rect, _) in areas) any |= !rect.IsEmpty;
+        if (!any) return null;
+        if (map.PlaneCount != document.PlaneCount)
+            throw new TileWorldException(TileWorldRefusal.CollisionPlaneCountMismatch,
+                $"The collision map has {map.PlaneCount} planes, the document has {document.PlaneCount}")
+            { ActualPlaneCount = map.PlaneCount, ExpectedPlaneCount = document.PlaneCount };
+        using var world = TileNativeWorld.Of(document).HoldCurrent(catalogs);
+        return Stage(world, map, areas);
     }
 
     /// <summary>Prepares an editable collision delta without changing flags or region membership.</summary>
@@ -236,10 +192,7 @@ internal static unsafe class TileBakeAdapter
                     peak = Math.Max(peak, checked(++count));
                 }
             }
-            var keys = new ReadOnlySpan<khaoz_tiles_region_coord>(reply.changed, checked((int)reply.changed_count));
-            var marks = new RegionCoord[keys.Length];
-            for (int i = 0; i < marks.Length; i++) marks[i] = new(keys[i].rx, keys[i].rz);
-            edit = new Edit(map, forward, reverse, marks);
+            edit = new Edit(map, forward, reverse);
             edit.Reserve(reply.token, peak);
             return edit;
         }
@@ -256,12 +209,12 @@ internal static unsafe class TileBakeAdapter
     }
 
     /// <summary>A prepared rebake that can publish once and restore once.</summary>
-    internal sealed class Edit(TileCollisionMap map, TileCollisionChange[] forward, TileCollisionChange[] reverse,
-        RegionCoord[] marks) : SafeHandle(IntPtr.Zero, ownsHandle: true)
+    internal sealed class Edit(TileCollisionMap map, TileCollisionChange[] forward, TileCollisionChange[] reverse)
+        : SafeHandle(IntPtr.Zero, ownsHandle: true)
     {
         private enum EditState : byte { Staged, Published, Restored }
 
-        private readonly ulong _before = map.BakeRevision;
+        private readonly ulong _before = map.Revision;
         private ulong _after;
         private EditState _state;
 
@@ -269,7 +222,7 @@ internal static unsafe class TileBakeAdapter
 
         internal void Reserve(ulong token, int peak)
         {
-            _after = map.ReserveNativeBake(peak, marks.Length);
+            _after = map.ReserveEdit(peak);
             SetHandle(unchecked((nint)token));
         }
 
@@ -278,54 +231,20 @@ internal static unsafe class TileBakeAdapter
             ObjectDisposedException.ThrowIf(IsClosed, this);
             if (_state == EditState.Restored) throw new InvalidOperationException("The collision edit was restored.");
             bool publish = _state == EditState.Staged;
-            if (map.BakeRevision != (publish ? _before : _after))
+            if (map.Revision != (publish ? _before : _after))
                 throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             int status = khaoz_tiles_map_exchange_bake(unchecked((ulong)handle));
             if (status == (int)KHAOZ_ERROR_STALE_HANDLE) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             TileNativeRefusal.ThrowIfFailed(status, default);
-            map.ApplyNativeBake(publish ? forward : reverse, marks, publish ? _after : _before);
+            map.ApplyEdit(publish ? forward : reverse, publish ? _after : _before);
             _state = publish ? EditState.Published : EditState.Restored;
             GC.KeepAlive(this);
         }
 
-        protected override bool ReleaseHandle()
-        {
-            try
-            {
-                map.ReleaseNativeBake(marks.Length);
-                return khaoz_tiles_map_release_bake(unchecked((ulong)handle)) == (int)KHAOZ_OK;
-            }
-            catch (Exception) { return false; }
-        }
-    }
+        /// <summary>The regions that publishing adds or removes, in the order of the frozen rebake.</summary>
+        internal (RegionCoord Region, bool Added)[] RegionsForTests => Array.ConvertAll(forward, change => (change.Region, change.Flags is not null));
 
-    /// <summary>Prepares a comparison batch from the legacy mirror.</summary>
-    internal static TileCollisionBatch? Prepare(in TileVersionHold world, TileCollisionMap map, TileRect dirty, int plane)
-    {
-        ulong lease = world.ProductLease(out var context);
-        if (dirty.IsEmpty) return null;
-        using var prior = TileMapMirror.Read(map);
-        var request = Request(KHAOZ_TILES_COLLISION_INCREMENTAL);
-        request.prior_map = prior.Borrow(out request.prior_context);
-        request.dirty = new() { x = dirty.X, z = dirty.Z, width = dirty.Width, height = dirty.Height };
-        request.plane = plane;
-        return TileCollisionBatch.Prepare(map, Run(lease, context, request), prior.Revision);
-    }
-
-    private static khaoz_tiles_collision_request Request(khaoz_tiles_collision_mode mode) => new()
-    {
-        byte_size = (uint)sizeof(khaoz_tiles_collision_request), abi_version = KHAOZ_NATIVE_ABI_VERSION, mode = (byte)mode,
-    };
-
-    private static TileBakedRows Run(ulong lease, khaoz_tiles_read_context context, khaoz_tiles_collision_request request)
-    {
-        ulong token;
-        khaoz_tiles_product_outcome outcome;
-        khaoz_tiles_refusal refusal;
-        int status = khaoz_tiles_bake_collision(lease, &context, &request, &token, &outcome, &refusal);
-        ThrowIfFailed(status, outcome, refusal);
-        using var result = TileStoreHandle.AdoptCollision(token);
-        return result.Borrow(Copy);
+        protected override bool ReleaseHandle() => khaoz_tiles_map_release_bake(unchecked((ulong)handle)) == (int)KHAOZ_OK;
     }
 
     private static void ThrowIfFailed(int status, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)
@@ -334,34 +253,5 @@ internal static unsafe class TileBakeAdapter
             throw new NotSupportedException("The native bake does not take this world and map.");
         if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileProductOutcome.ThrowIfFailed(status, outcome, refusal);
-    }
-
-    private static TileBakedRows Copy(ulong result)
-    {
-        khaoz_tiles_collision_buffers buffers = default;
-        khaoz_tiles_collision_counts counts;
-        khaoz_tiles_refusal refusal;
-        int status = khaoz_tiles_read_collision(result, &buffers, &counts, &refusal);
-        // A result without regions and operations has nothing to size, so its first call already succeeds.
-        if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileNativeRefusal.ThrowIfFailed(status, refusal);
-        var regions = new khaoz_tiles_collision_region[counts.regions_required];
-        var flags = new ushort[counts.flags_required];
-        var operations = new khaoz_tiles_collision_operation[counts.operations_required];
-        fixed (khaoz_tiles_collision_region* regionRows = regions)
-        fixed (ushort* flagRows = flags)
-        fixed (khaoz_tiles_collision_operation* operationRows = operations)
-        {
-            buffers = new()
-            {
-                regions = regionRows, region_capacity = (uint)regions.Length, flags = flagRows, flag_capacity = (uint)flags.Length,
-                operations = operationRows, operation_capacity = (uint)operations.Length,
-            };
-            status = khaoz_tiles_read_collision(result, &buffers, &counts, &refusal);
-            TileNativeRefusal.ThrowIfFailed(status, refusal);
-        }
-        if (counts.regions_written != regions.Length || counts.flags_written != flags.Length ||
-            counts.operations_written != operations.Length)
-            throw new InvalidDataException();
-        return new(counts.plane_count, regions, flags, operations);
     }
 }

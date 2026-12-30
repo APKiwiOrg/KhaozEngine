@@ -23,7 +23,8 @@ sealed class TileRebuildAreas
 
     internal void AddDerived(TileDirtyRect area)
     {
-        if (!Contains(area) && !IsCovered(area)) Add(area);
+        // An area of a foliage layer says what to grow again, so ground never stands in for it, nor it for ground.
+        if (!Contains(area) && (area.FoliageLayerId is not null || !IsCovered(area))) Add(area);
     }
 
     bool Contains(TileDirtyRect area) => _exact?.Contains(area) ?? _ordered.Contains(area);
@@ -65,6 +66,7 @@ sealed class TileRebuildAreas
 
     void Index(TileDirtyRect area)
     {
+        if (area.FoliageLayerId is not null) return;
         var extent = new Extent(area.Plane, area.Rect.Width, area.Rect.Height);
         if (!_byExtent!.TryGetValue(extent, out var candidates))
         {

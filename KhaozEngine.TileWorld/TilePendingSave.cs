@@ -102,8 +102,8 @@ internal sealed class TilePendingSave : IDisposable
         TilePreparedSave plan;
         try
         {
-            version = TileNativeWorld.Of(doc).Ask();
-            using var hold = version.Hold();
+            using var hold = TileNativeWorld.Of(doc).HoldForSave();
+            version = hold.Version;
             plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination), create);
         }
         catch (TileWorldException error) when (error.Reason == TileWorldRefusal.WorldChangedOnDisk && error.DiskChange is null)

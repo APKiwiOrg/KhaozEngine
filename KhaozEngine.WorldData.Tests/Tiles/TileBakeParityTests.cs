@@ -80,7 +80,7 @@ public sealed unsafe class TileBakeParityTests
             Assert.Equal([default(RegionCoord)], copy.Map.Keys);
             Assert.Equal(3, copy.Map.Flags.Count(bits => bits != 0));
             AssertLive(live, copy);
-            AssertLive(live, held.Copy());
+            AssertRows(TileFrozenCollision.Bake(document, catalogs), held.Copy().Map);
             for (int output = 0; output < 3; output++) AssertShort(held.Token, output);
         }
 
@@ -99,6 +99,7 @@ public sealed unsafe class TileBakeParityTests
         using var read = Read(document, catalogs);
         using var baked = new Baked(Bake(read, out _));
         AssertLive(live, baked.Copy());
+        AssertRows(TileFrozenCollision.Bake(document, catalogs), baked.Copy().Map);
         foreach (var region in document.Regions.Values)
             Assert.Equal(region.Objects.Select(placed => placed.Rotation), read.CopyRegion(region.Coord).Objects.Select(placed => placed.Rotation));
     }
@@ -157,6 +158,7 @@ public sealed unsafe class TileBakeParityTests
             var copy = after.Copy();
             Assert.Equal((ushort)TileCollisionFlags.Blocked, copy.Map.At(moved));
             AssertLive(TileCollisionBaker.Bake(document, catalogs), copy);
+            AssertRows(TileFrozenCollision.Bake(document, catalogs), copy.Map);
             Assert.Equal(held.Map.Flags, before.Copy().Map.Flags);
         }
 

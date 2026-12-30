@@ -38,6 +38,11 @@ const block* version::find(block_key key) const {
     return state ? state->entry.value : nullptr;
 }
 
+uint32_t version::candidates(block_key key) const {
+    const auto* state = states_.find(key);
+    return state ? state->candidates : 0;
+}
+
 uint64_t version::newest_change(block_key any) const {
     return states_.summary(kind_boundary(any, first_block_key), kind_boundary(any, last_block_key)).generation;
 }

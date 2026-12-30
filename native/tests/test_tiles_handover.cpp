@@ -8,6 +8,9 @@
 
 #include <array>
 #include <bit>
+#include <cstdint>
+#include <deque>
+#include <limits>
 #include <ostream>
 #include <random>
 #include <span>
@@ -407,6 +410,84 @@ TEST_SUITE("tiles_handover") {
         test::set_tile(far.planes.front().underlay, 13, 4);
         next.add_loaded(far, false).objects = start.regions.back().objects;
         CHECK(document.prepare(next, 2).snapshot->find(tile_key(strays_kind)));
+    }
+
+    TEST_CASE("CandidatesFollowThePlaceAndThePlaneOfEachObject") {
+        constexpr auto lowest = std::numeric_limits<std::int32_t>::min();
+        constexpr auto highest = std::numeric_limits<std::int32_t>::max();
+        const auto row_of = [](std::int32_t tile) {
+            return static_cast<std::int32_t>((std::int64_t{tile} - lowest) / region_edge + lowest / region_edge);
+        };
+        const region_coord first{row_of(lowest), row_of(lowest)}, last{row_of(highest), row_of(highest)};
+        for (const auto coord : {near_region, first, last, region_coord{-1, 0}})
+            for (const auto x :
+                 {lowest, lowest + 63, lowest + 64, -65, -64, -1, 0, 63, 64, highest - 64, highest - 63, highest})
+                for (const auto z : {lowest, -1, 0, highest})
+                    for (const auto plane : {lowest, -1, 0, 1, 2, highest}) {
+                        auto body = test::empty_region(coord, 2);
+                        body.objects.push_back(test::stored_object("oak", {x, z, plane}));
+                        const bool astray = row_of(x) != coord.rx || row_of(z) != coord.rz;
+                        const bool outside = plane < 0 || plane > 1;
+                        CAPTURE(coord.rx);
+                        CAPTURE(x);
+                        CAPTURE(z);
+                        CAPTURE(plane);
+                        CHECK(handover_candidates(store_region(std::move(body))) ==
+                              ((astray ? stray_candidate : 0U) | (outside ? interior_candidate : 0U)));
+                    }
+        auto mixed = test::empty_region(near_region);
+        for (const auto tile : {tile_coord{1, 1, 0}, tile_coord{64, 1, 0}, tile_coord{1, 1, 1}, tile_coord{2, 2, 0}})
+            mixed.objects.push_back(test::stored_object("oak", tile));
+        CHECK(handover_candidates(store_region(std::move(mixed))) == (stray_candidate | interior_candidate));
+    }
+
+    TEST_CASE("CandidatesStayWithTheObjectBlockUntilThePlaneCountChanges") {
+        auto input = test::catalog_world({test::empty_region(near_region, 2)});
+        input.catalog = test::world_catalog();
+        input.catalog->archetypes.front().is_roof = true;
+        auto& body = input.residents.front();
+        body.objects.push_back(test::stored_object("oak", {2, 2, 1}));
+        const auto key = tile_key(region_kind, near_region);
+        test::handover_document document;
+        khaoz_worldstore_token shared = 0;
+        // The rows of a block live as long as the list that packed them.
+        std::deque<test::handover_rows> sent;
+        const auto hand_over = [&](bool same_objects) {
+            auto& rows = sent.emplace_back();
+            if (sent.size() == 1)
+                rows.set_parts(input);
+            else
+                rows.set_header(input.header);
+            auto& row = rows.add_loaded(body, sent.size() == 1);
+            shared = row.objects = same_objects ? shared : row.objects;
+            return document.prepare(rows, 1).snapshot;
+        };
+        const auto broken = [](const version& snapshot) {
+            return first_without_interiors(product_view_of(snapshot, product_need::catalog)).has_value();
+        };
+        const auto first = hand_over(false);
+        CHECK(first->candidates(key) == 0);
+        CHECK_FALSE(broken(*first));
+
+        test::set_tile(body.planes.front().underlay, 13, 4);
+        CHECK(hand_over(true)->candidates(key) == 0);
+        body.objects.front().x = 64;
+        CHECK(hand_over(false)->candidates(key) == stray_candidate);
+        test::set_tile(body.planes.front().underlay, 14, 4);
+        CHECK(hand_over(true)->candidates(key) == stray_candidate);
+        body.objects.front().x = 2;
+        CHECK(hand_over(false)->candidates(key) == 0);
+
+        input.header.plane_count = 1;
+        body.planes.pop_back();
+        const auto lower = hand_over(true);
+        CHECK(lower->candidates(key) == interior_candidate);
+        CHECK(broken(*lower));
+        input.header.plane_count = 2;
+        body.planes.emplace_back();
+        const auto restored = hand_over(true);
+        CHECK(restored->candidates(key) == 0);
+        CHECK_FALSE(broken(*restored));
     }
 
     TEST_CASE("AStreamThatKeepsAPartLeavesItAndNoBytesClearIt") {

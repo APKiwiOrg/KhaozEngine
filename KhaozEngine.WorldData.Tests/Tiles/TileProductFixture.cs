@@ -133,7 +133,6 @@ internal static class TileProductFixture
         TileWorldCatalogs controlCatalogs, TileWorldCatalogs subjectCatalogs)
     {
         var asked = Questions.Of(control);
-        var controlNative = control.Native;
         RegionState[] controlState = RegionState.Of(control), subjectState = RegionState.Of(subject);
 
         // A separate document publishes the input regions for the native comparison.
@@ -144,15 +143,13 @@ internal static class TileProductFixture
         using var lifetime = TileVersionReads.Open(published);
 
         AssertSame(Answer(published, control, controlCatalogs), Answer(subject, subject, subjectCatalogs));
-        Assert.Same(controlNative, control.Native);
         RegionState.AssertKept(controlState, control);
         RegionState.AssertKept(subjectState, subject);
 
         Product[] Answer(TileWorldDocument document, TileWorldDocument live, TileWorldCatalogs catalogs)
         {
             var map = TileCollisionBaker.Bake(live, catalogs);
-            using var mapMirror = map.StartNativeMirror();
-            using var flags = TileMapMirror.Read(map);
+            using var flags = TileMapReads.Read(map);
             using var read = Read(document, catalogs);
             return Products(read, flags, asked, catalogs, live, map);
         }
@@ -191,7 +188,11 @@ internal static class TileProductFixture
 
         using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(read, out var outcome));
         var full = baked.Copy();
-        if (live is not null) TileBakeParityTests.AssertLive(TileCollisionBaker.Bake(live, catalogs), full);
+        if (live is not null)
+        {
+            TileBakeParityTests.AssertLive(TileCollisionBaker.Bake(live, catalogs), full);
+            TileMapParityTests.AssertRows(TileFrozenCollision.Bake(live, catalogs), full.Map);
+        }
         answers.Add("bake", TileBakeParityTests.Rows(full), outcome);
 
         var stored = TileMapParityTests.Capture(flags.Copy());

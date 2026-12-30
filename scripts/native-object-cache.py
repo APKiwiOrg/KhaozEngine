@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
-from native_object_policy import LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS, switched_off
+from native_object_policy import (LIBRARY_RUNS, LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
+                                  byte_check_passed, library_runs, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import (domain_set, inventory_files, read_inventory, require_fresh_objects, sha256, validate,
                           write_inventory)
@@ -42,11 +43,30 @@ def output(name, value):
     print(f"{name}={value if isinstance(value, str) else json.dumps(value, separators=(',', ':'))}")
 
 
+def confirmed_rids():
+    """The platforms that the newest library run of main found nothing wrong with. Without any there is no cache."""
+    listing = RESOLVER["github_object"](LIBRARY_RUNS)
+    for run in library_runs(listing["workflow_runs"], REPO):
+        jobs = RESOLVER["jobs_in_attempt"](run["id"], run["run_attempt"], run["head_sha"])
+        # A run that a newer one replaced while it waited has no job and judged nothing.
+        if not jobs and run["conclusion"] == "cancelled":
+            continue
+        return {rid for rid in LINUX_RIDS if byte_check_passed(jobs, rid, run["conclusion"])}
+    if listing["total_count"] > len(listing["workflow_runs"]):
+        raise ValueError("The newest library run is older than the listed runs")
+    return set(LINUX_RIDS)
+
+
 def switch(_args):
     off = set(LINUX_RIDS)
     if os.environ["GITHUB_EVENT_NAME"] in REUSE_EVENTS:
         try:
-            off = switched_off(RESOLVER["github_object"](f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"))
+            issues = switched_off(RESOLVER["github_object"](f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"))
+            unconfirmed = set(LINUX_RIDS) - confirmed_rids()
+            if unconfirmed:
+                summarize(f"The newest library run on main did not confirm {', '.join(sorted(unconfirmed))}, "
+                          "so it compiles everything.")
+            off = issues | unconfirmed
         except Exception as error:  # Any doubt about the switch compiles everything.
             summarize(f"The object cache switch could not be read, so this run compiles everything: {error}")
     output("reuse", [rid for rid in LINUX_RIDS if rid not in off])

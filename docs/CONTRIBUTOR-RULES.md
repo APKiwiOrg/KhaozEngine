@@ -379,8 +379,9 @@ builds. A failed or cancelled required build fails `CI passed` and its selected 
 by skipping. Retained-stage consumers require a successful producer run.
 
 Linux native builds of pull requests and merge groups reuse compiled objects that only the library run on
-`main` saves. That run compares its library from nothing with the one the landing tested. An open issue labelled
-`native-object-cache-off` turns reuse off for the platforms its title names. See
+`main` saves. That run compares its library from nothing with the one the landing tested. A platform reuses
+nothing while the newest library run on `main` has not confirmed it, or while an issue labelled
+`native-object-cache-off` names it. See
 [Object cache of Product CI](../native/README.md#object-cache-of-product-ci) before you close one.
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs

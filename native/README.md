@@ -7756,10 +7756,22 @@ two newest cache entries of each job and platform. When a `status` says `differe
 platform and opens the switch issue, or comments on the open one, with the differing files and every landing
 since the last library run whose bytes were equal. A job that fails for any other reason reports no difference.
 
-An open issue with the label `native-object-cache-off` turns reuse off for the platforms its title names,
-such as `linux-x64`. A title that names none turns off both. Only people with write access can set the
-label. `Scope` reads it in each run, and a run that cannot read it compiles everything. Closing the issue
-turns reuse on again.
+Two things turn reuse off, and `Scope` reads both in each pull request and merge group run.
+
+- The newest completed library run on `main`. A platform reuses only when its byte check there ended in success,
+  or was skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job
+  failed, and a cancelled run offer no reuse. A waiting run that a newer one replaced has no job and is passed
+  over. Without any library run there is no cache, so reuse stays allowed.
+- An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
+  A title that names none turns off both. Only people with write access can set the label.
+
+A run that cannot read either compiles everything. The way back is a green library run and, for an open issue,
+its closing. After a real difference, a library run for the same native inputs stays red against the old partner,
+so reuse stays off until a later native landing has a green comparison. The pull request run of that landing
+compiled everything, since reuse was off, so it is an honest partner.
+
+The first of the two needs no write right and no `workflow_run` event. The switch issue is a record and a message.
+Only the trimming and that message depend on `native-library.yml`.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

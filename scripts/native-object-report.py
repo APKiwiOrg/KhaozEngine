@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 
-from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, LINUX_RIDS, RUN_TITLE, SWITCH_LABEL,
-                                  cache_prefix, names)
+from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, LIBRARY_RUNS, LINUX_RIDS, SWITCH_LABEL,
+                                  cache_prefix, library_runs, names)
 
 KEPT_ENTRIES = 2
 STATUSES = ("equal", "different", "no-partner", "unreadable")
@@ -87,9 +87,8 @@ def trim_caches(differing, problems):
 
 def last_equal_commit(rid, run_id):
     """The commit of the newest earlier library run whose byte check of this platform found equal libraries."""
-    runs = api("actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=50")
-    for run in sorted(runs["workflow_runs"], key=lambda run: run["id"], reverse=True):
-        if run["id"] >= run_id or run["display_title"] != RUN_TITLE or not SHA.fullmatch(run["head_sha"]):
+    for run in library_runs(api(LIBRARY_RUNS)["workflow_runs"], repository()):
+        if run["id"] >= run_id or not SHA.fullmatch(run["head_sha"]):
             continue
         for job in api(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]:
             if job["name"] == f"{COMPARE_JOB}{rid}" and any(

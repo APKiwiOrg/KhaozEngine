@@ -165,6 +165,27 @@ class Fixture(unittest.TestCase):
 
 
 class SwitchTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.publish_library_runs()
+
+    def publish_library_runs(self, *runs, total=None):
+        """Completed dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
+        listed = []
+        for number, (conclusion, checks, *title) in enumerate(runs):
+            run = 900 + number
+            listed.insert(0, dict(id=run, run_attempt=1, head_sha=self.commit, head_branch="main",
+                                  event="workflow_dispatch", conclusion=conclusion,
+                                  display_title=title[0] if title else policy.RUN_TITLE,
+                                  head_repository=dict(full_name="APKiwiOrg/KhaozEngine")))
+            jobs = [dict(id=run * 10 + index, run_id=run, run_attempt=1, head_sha=self.commit,
+                         name=f"Test: native-object-bytes-{rid}", conclusion=check)
+                    for index, (rid, check) in enumerate(zip(LINUX, checks))]
+            (self.host / f"actions_runs_{run}_attempts_1_jobs?per_page=100").write_text(
+                json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+        (self.host / policy.LIBRARY_RUNS.replace("/", "_")).write_text(
+            json.dumps(dict(total_count=len(listed) if total is None else total, workflow_runs=listed)))
+
     def switch(self, event="pull_request", issues=None, **environment):
         if issues is not None:
             (self.host / "issues").write_text(json.dumps(issues))
@@ -191,6 +212,36 @@ class SwitchTests(Fixture):
 
     def test_a_switch_that_cannot_be_read_compiles_everything(self):
         self.assertEqual([], self.switch())
+
+    def test_the_newest_library_run_must_have_confirmed_a_platform(self):
+        green, red = ("success", "success"), ("failure", "success")
+        passed, failed = ("success", green), ("failure", red)
+        for case, runs, expected in (
+            ("green", [failed, passed], LINUX),
+            ("red", [passed, failed], ["linux-arm64"]),
+            ("skipped after a failed build", [passed, ("failure", ("skipped", "success"))], ["linux-arm64"]),
+            ("skipped where nothing failed", [("success", ("skipped", "success"))], LINUX),
+            ("cancelled", [passed, ("cancelled", ("cancelled", "cancelled"))], []),
+            ("replaced while it waited", [failed, ("cancelled", ())], ["linux-arm64"]),
+            ("another dispatch is no verdict", [passed, ("failure", red, "Product CI")], LINUX),
+        ):
+            with self.subTest(case):
+                self.publish_library_runs(*runs)
+                self.assertEqual(expected, self.switch(issues=[]))
+
+    def test_a_library_run_that_cannot_be_read_compiles_everything(self):
+        def jobs_lost():
+            self.publish_library_runs(("success", ("success", "success")))
+            next(self.host.glob("actions_runs_900_*")).unlink()
+
+        for case, spoil in (
+            ("the runs", lambda: (self.host / policy.LIBRARY_RUNS.replace("/", "_")).unlink()),
+            ("its jobs", jobs_lost),
+            ("older than the listed runs", lambda: self.publish_library_runs(total=101)),
+        ):
+            with self.subTest(case):
+                spoil()
+                self.assertEqual([], self.switch(issues=[]))
 
 
 class CompareTests(Fixture):
@@ -458,10 +509,10 @@ if args[:1] == ['api'] and '-X' not in args:
     def test_a_difference_deletes_the_platform_and_opens_the_switch(self):
         self.finding()
         self.finding("linux-arm64", status="equal")
-        self.answer("actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=50",
-                    {"workflow_runs": [
-                        dict(id=850, head_sha=self.head, display_title="Product CI native library"),
-                        dict(id=800, head_sha=self.good, display_title="Product CI native library")]})
+        library = dict(head_branch="main", event="workflow_dispatch", display_title=policy.RUN_TITLE,
+                       head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
+        self.answer(policy.LIBRARY_RUNS, {"workflow_runs": [
+            dict(library, id=850, head_sha=self.head), dict(library, id=800, head_sha=self.good)]})
         for run, conclusion in ((850, "skipped"), (800, "success")):
             self.answer(f"actions/runs/{run}/jobs?per_page=100", {"jobs": [
                 dict(name=f"Test: native-object-bytes-{RID}",

@@ -13,6 +13,20 @@ FINDING = "native-object-compare"
 RUN_TITLE = "Product CI native library"
 COMPARE_JOB = "Test: native-object-bytes-"
 EQUAL_STEP = "Record a byte-equal library"
+LIBRARY_RUNS = "actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=100"
+
+
+def library_runs(listed, repository):
+    """The library runs of main among the listed runs, newest first."""
+    return sorted((run for run in listed if run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
+                   and run["display_title"] == RUN_TITLE and run["head_repository"]["full_name"] == repository),
+                  key=lambda run: run["id"], reverse=True)
+
+
+def byte_check_passed(jobs, rid, run_conclusion):
+    # A skip counts only where nothing failed, since a failed build leaves nothing compared.
+    found = [job["conclusion"] for job in jobs if job["name"] == f"{COMPARE_JOB}{rid}"]
+    return found == ["success"] or found == ["skipped"] and run_conclusion == "success"
 
 
 def cache_prefix(job, rid):

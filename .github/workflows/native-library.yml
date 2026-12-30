@@ -1,5 +1,7 @@
 # Everything that needs write rights for the native object caches lives here. GitHub takes this file from main, so a
 # pull request cannot change what it does. https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
+# Turning reuse off does not depend on it, since Scope reads the newest library run itself. The workflow_run job
+# only trims the caches and records a difference.
 name: Native library
 
 on:

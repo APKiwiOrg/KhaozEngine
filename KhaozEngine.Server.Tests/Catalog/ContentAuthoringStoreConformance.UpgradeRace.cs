@@ -51,6 +51,7 @@ public abstract partial class ContentAuthoringStoreConformance
 
         Assert.True(second.Success, Lines(second));
         Assert.True(first.Success, Lines(first));
+        Assert.Empty(race.FirstWaits.Waits);
         Assert.Equal(edits, await AuditCountAsync(store, ContentAuditActions.DraftEdit));
         Assert.Equal(anOperatorDraftStands, await store.GetOpenDraftAsync() is not null);
         await AssertLedgerAsync(store, (RaceFirstId, 2), (RaceSecondId, 3));

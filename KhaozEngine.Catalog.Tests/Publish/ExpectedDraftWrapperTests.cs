@@ -54,6 +54,7 @@ public sealed class ExpectedDraftWrapperTests
         Assert.False(standing.IsFrozen);
         Assert.Equal(1, (await commit.PublishAsync(request with { ExpectedDraft = standing })).VersionNumber);
     }
+
     /// <summary>Text that joined the compared rows is a changed draft, not a route that cannot carry it.</summary>
     [Fact]
     public async Task ARowOnlyWrapperSaysThatTheDraftChangedWhenTextJoinedIt()

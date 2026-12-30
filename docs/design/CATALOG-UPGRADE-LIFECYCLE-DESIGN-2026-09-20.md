@@ -225,14 +225,17 @@ the meantime is adopted and a catalog that moved is planned again. Otherwise the
 | Holds anything else under the run's actor and the note of a pending upgrade | Waits for it. When nothing in the catalog moves for the whole patience, the run stops with `KECU0004` and names the draft, its opener and its note. |
 | Is anything else | Stops at once with `KECU0004`. |
 
-Three limits remain:
+Four limits remain:
 
 - A store without the text companion has no discard that compares. The run compares first and then calls
   `DiscardDraftAsync`, so an edit that lands between those two calls is lost.
 - An engine before 25.0.0 that upgrades the same catalog at the same time still adds its edits to any open draft. The
   run finds its own draft changed then, leaves it and names it.
 - `ContentPublishCommit` makes the comparison at the publish. A store that publishes in another way takes whatever
-  draft is open.
+  draft is open, and so does a wrapper that builds a new publish request instead of passing on the run's own.
+- Only the engine's stores compare before they write the marker. A wrapper with a `ContentPublishCommit` of its own is
+  held to the draft that its freeze returned. A refusal there has written the marker and releases it, which can make
+  another publisher of the same version refuse with nothing written.
 
 The upgrade actor belongs to the runner alone. A console that writes under the same actor can make a run wait for a
 person's draft, and under that actor a draft with exactly the plan and the note of an upgrade is published.

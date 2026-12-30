@@ -373,7 +373,8 @@ in full. The rules are in
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job
-so stage consumers can proceed when the matching build passes. The package waits for all four
+so stage consumers can proceed when the matching build passes. `Test: native-worlddata-<rid>` runs the
+native world data tests of Linux and Windows beside the build. The package waits for all four
 builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
 by skipping. Retained-stage consumers require a successful producer run.
 

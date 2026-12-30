@@ -1,0 +1,9 @@
+P	single	11216	672
+E	single	MaxPreparedBytes	1024	0
+E	single	MaxPreparedBytes	11216	11215
+P	scaled-quarter-turn	79568	8832
+E	scaled-quarter-turn	MaxPreparedBytes	1024	0
+E	scaled-quarter-turn	MaxPreparedBytes	79568	79567
+P	priority	227952	6112
+E	priority	MaxPreparedBytes	1280	0
+E	priority	MaxPreparedBytes	227952	227951

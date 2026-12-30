@@ -264,10 +264,7 @@ public sealed class PublishPipelineTests
         ContentPublishPlan first = PublishFixtures.AssertValid(
             await publisher.PrepareAsync(PublishFixtures.Request(0, 40, 41), ContentPublishBaseline.Empty));
 
-        // Step 1 froze the draft and no commit ran to release it, so the discard standing in for one has to
-        // do both halves.
-        await store.ClearDraftFreezeAsync();
-        await store.DiscardDraftAsync(PublishFixtures.Actor, "oid:tests");
+        await store.CommitPublishAsync(first, PublishFixtures.Request(0, 40, 41), null);
 
         Assert.Equal(40, first.MinimumServerBuild);
         Assert.Equal(41, first.MinimumClientBuild);

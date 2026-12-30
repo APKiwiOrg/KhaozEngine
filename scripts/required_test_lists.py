@@ -28,7 +28,7 @@ MODULES = ("scripts/csharp_test_source.py", "scripts/managed_test_index.py", "sc
 
 NATIVE_IMPORTS = (REQUIRED, RUNNER, *(f"native/scripts/{name}.py" for name in (
     "native_gpu_fault_parts", "native_source", "native_stage", "native_binary_identity", "native_build_recipe",
-    "native_isa", "native_notices", "compile_commands", "native_sub_builds",
+    "native_isa", "native_notices", "compile_commands", "native_sub_builds", "native_separate_tests",
 )))
 
 

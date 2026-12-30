@@ -1,0 +1,4 @@
+two-missing	9223372036854775807	Incomplete	Foliage:bank/0/0,Foliage:bank/1/0,Foliage:deck/0/0,Foliage:deck/1/0,Patch:floor/0/0,Placement:roof,Record:shore-room,RoofLink:shore-roof	Foliage:bank/1/0	Foliage:bank/0/0,Foliage:deck/0/0	8116	4	5	-	-
+damaged-and-missing	9223372036854775807	Incomplete	Foliage:bank/0/0,Foliage:bank/1/0,Foliage:deck/0/0,Foliage:deck/1/0,Patch:floor/0/0,Placement:roof,Record:shore-room,RoofLink:shore-roof	Foliage:bank/1/0	Foliage:bank/0/0,Foliage:deck/0/0	8116	4	5	-	-
+next-chunk-limit	4500	CapacityExceeded	Foliage:bank/0/0,Foliage:bank/1/0,Patch:floor/0/0,Placement:roof,Record:shore-room,RoofLink:shore-roof		Foliage:bank/0/0	3124	4	3	MaxSourceUtf8Bytes	5224
+metadata-limit	5500	CapacityExceeded	Foliage:bank/0/0,Foliage:bank/1/0,Patch:floor/0/0,Placement:roof,Record:shore-room,RoofLink:shore-roof	Foliage:bank/1/0	Foliage:bank/0/0	5224	4	4	MaxSourceUtf8Bytes	5776

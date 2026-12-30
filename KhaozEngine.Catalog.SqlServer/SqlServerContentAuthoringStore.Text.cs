@@ -131,7 +131,10 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
                     await ReadEpochAsync(scope, token).ConfigureAwait(false),
                     await ReadBaselineAsync(scope, token).ConfigureAwait(false),
                     baselineText,
-                    await RequireDraftAsync(scope, token).ConfigureAwait(false));
+                    await RequireDraftAsync(scope, token).ConfigureAwait(false))
+                {
+                    FoundFrozen = open.IsFrozen,
+                };
             },
             cancellationToken).ConfigureAwait(false);
     }

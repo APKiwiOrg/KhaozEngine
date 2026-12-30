@@ -19,7 +19,8 @@ public enum ContentUpgradeMode
 /// <b><see cref="ExpectedVersion"/> is optional on purpose and the two deployment arms want opposite
 /// answers.</b> A local arm upgrades whatever it finds, so it supplies none. A hosted deploy step names the
 /// version it previewed, and a catalog that moved underneath it is <c>BaselineMoved</c> with nothing changed
-/// rather than an upgrade applied to a baseline nobody reviewed.
+/// rather than an upgrade applied to a baseline nobody reviewed. Versions that upgrades of this build published
+/// since are not a move, because the preview listed exactly those.
 /// </para>
 /// <para>
 /// <b>The builds RISE and never fall.</b> Each published version takes the larger of the baseline version's
@@ -59,10 +60,14 @@ public sealed record ContentUpgradeOptions(
     public int ClientBuild { get; init; } = RequireOrdinal(ClientBuild, nameof(ClientBuild));
 
     /// <summary>
-    /// The version the caller believes the catalog stands at, or null to upgrade whatever is found. A
-    /// mismatch is <see cref="ContentUpgradeOutcome.BaselineMoved"/> with nothing changed.
+    /// The version the caller previewed, or null to upgrade whatever is found. A newer active version is
+    /// accepted when the ledger holds exactly one applied row, with an id this build ships, for each version
+    /// since. Anything else is <see cref="ContentUpgradeOutcome.BaselineMoved"/> with nothing changed.
     /// </summary>
     public int? ExpectedVersion { get; init; }
+
+    /// <summary>The clock a run's waits are taken from, replaced only by tests.</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     static string RequireActor(string actor)
     {

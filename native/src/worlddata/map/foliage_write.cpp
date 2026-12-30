@@ -25,9 +25,9 @@ class writer {
   public:
     writer(form_writer& out, output_form form) : out_(out), form_(form) {}
     void write(const block& value);
+    void write_layer(const layer& row, std::optional<std::span<const chunk* const>> candidates = {});
 
   private:
-    void write_layer(const layer& row);
     void write_binding(const binding& value);
     void write_owner(const owner_ref& value);
     void write_rect(const rect& value);
@@ -117,7 +117,7 @@ void writer::write_pack(const pack& value) {
     });
 }
 
-void writer::write_layer(const layer& row) {
+void writer::write_layer(const layer& row, std::optional<std::span<const chunk* const>> candidates) {
     out_.object({
         {"payloadVersion", [&] { out_.integer(1); }},
         {"id", [&] { out_.text(row.id); }},
@@ -207,7 +207,17 @@ void writer::write_layer(const layer& row) {
                  });
              });
          }},
-        {"chunks", [&] { array(row.chunks, [&](const chunk& value) { write_chunk(row, value); }); }},
+        {"chunks",
+         [&] {
+             if (candidates) {
+                 out_.array([&] {
+                     for (const auto* entry : *candidates)
+                         write_chunk(row, *entry);
+                 });
+             } else {
+                 array(row.chunks, [&](const chunk& value) { write_chunk(row, value); });
+             }
+         }},
     });
 }
 
@@ -222,6 +232,10 @@ void writer::write(const block& value) {
 }
 
 } // namespace
+
+void write_layer_projection(form_writer& out, const layer& raster, std::span<const chunk* const> candidates) {
+    writer(out, output_form::authored).write_layer(raster, candidates);
+}
 
 void block::write(form_writer& out) const {
     // Only the native digest sorts its members, and C# copies the set for it before it writes anything.

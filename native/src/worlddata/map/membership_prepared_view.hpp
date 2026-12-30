@@ -82,7 +82,10 @@ class membership_preparation {
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
     /// The bytes of the indexes and of the walks that built them.
     [[nodiscard]] std::size_t storage_bytes() const noexcept { return storage_; }
+    [[nodiscard]] std::size_t planning_bytes() const noexcept { return demands_.retained_bytes(); }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
+    [[nodiscard]] const membership_space_index& spaces() const noexcept { return spaces_; }
+    [[nodiscard]] map_effective_view indexed_view() const noexcept { return records_.bind(*source_); }
     [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
     [[nodiscard]] std::optional<membership_prepare_failure>
     preflight_geometry(const fp::FpScope& scope, membership_prepare_limits workspace = {}) const;
@@ -90,7 +93,7 @@ class membership_preparation {
     [[nodiscard]] std::optional<membership_prepare_failure> plan(membership_demand_counts* counts = nullptr);
     [[nodiscard]] std::variant<membership_prepared_view, membership_prepare_failure>
     finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr,
-           membership_geometry_counts* counts = nullptr) &&;
+           membership_geometry_counts* counts = nullptr, std::size_t* remaining_bytes = nullptr) &&;
 
   private:
     membership_preparation(const map_effective_view& view, membership_record_index records,

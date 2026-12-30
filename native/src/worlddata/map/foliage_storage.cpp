@@ -1,5 +1,7 @@
 #include "foliage_read.hpp"
 
+#include "foliage_pack.hpp"
+
 #include "map_text.hpp"
 
 #include <algorithm>
@@ -20,9 +22,6 @@ constexpr std::array<std::string_view, 2> coord_names{"x", "z"};
 constexpr std::array<std::string_view, 5> pack_names{"layerId", "region", "payloadSha256", "chunkCount", "byteLength"};
 constexpr std::array<std::string_view, 8> stored_names{"layerId", "x",      "z",          "ownerRegion",
                                                        "regions", "sha256", "packSha256", "dataOffset"};
-constexpr std::int32_t pack_header_bytes = 12;
-constexpr std::int32_t pack_record_bytes = 1064;
-constexpr std::int32_t pack_density_offset = 52;
 
 coord read_coord(const json_value& value, const location& at, const values& read) {
     const object fields(value, at, coord_names);
@@ -95,18 +94,10 @@ refusal pack_error(reason code, const pack& row, std::string_view path) {
 
 void check_pack(const pack& row) {
     (void)parse_digest(row.sha256);
-    if (row.chunk_count < 1 || row.chunk_count > max_chunks) {
-        auto detail = refusal(row.chunk_count < 1 ? reason::value_outside_range : reason::work_capacity_exceeded)
-                          .field_path("Count")
-                          .actual_count(row.chunk_count)
-                          .actual_integer(row.chunk_count)
-                          .minimum_integer(1)
-                          .maximum_integer(max_chunks);
-        if (row.chunk_count > max_chunks)
-            detail.budget("foliage pack chunks").limit(max_chunks);
-        khaoz::worlddata::map::reject(detail);
-    }
-    const auto expected = pack_header_bytes + row.chunk_count * pack_record_bytes;
+    const auto bytes = pack_byte_length(row.chunk_count);
+    if (const auto* error = std::get_if<refusal>(&bytes))
+        khaoz::worlddata::map::reject(*error);
+    const auto expected = static_cast<std::int32_t>(std::get<std::size_t>(bytes));
     if (expected != row.byte_length)
         khaoz::worlddata::map::reject(pack_error(reason::schema_array_length_mismatch, row, "ByteLength")
                                           .actual_byte_count(row.byte_length)
@@ -158,7 +149,7 @@ void check_pack_group(const pack_group& group) {
                                           .expected_count(row.chunk_count));
     for (std::int32_t index = 0; index < row.chunk_count; ++index) {
         const auto [key, offset] = group.offsets[static_cast<std::size_t>(index)];
-        const auto expected = pack_density_offset + index * pack_record_bytes;
+        const auto expected = static_cast<std::int32_t>(pack_data_offset(static_cast<std::size_t>(index)));
         if (offset != expected)
             khaoz::worlddata::map::reject(refusal(reason::foliage_pack_offset_mismatch)
                                               .layer_id(row.layer_id)

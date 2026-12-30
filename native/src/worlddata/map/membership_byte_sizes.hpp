@@ -4,6 +4,9 @@
 
 namespace khaoz::worlddata::map::membership_byte_sizes {
 
+inline constexpr std::size_t ring_node = 16;
+inline constexpr std::size_t ring_place = 16;
+inline constexpr std::size_t ring_live_edge = 24;
 inline constexpr std::size_t rank = 8;
 inline constexpr std::size_t id = 16;
 inline constexpr std::size_t tree_head = 48;

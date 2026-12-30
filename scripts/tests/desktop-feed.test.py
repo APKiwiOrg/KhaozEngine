@@ -58,6 +58,7 @@ TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "
              *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
              "Test: native-smoke-unsupported", "CI passed",
              *(f"Test: native-managed-{rid}" for rid in LIBRARIES),
+             "Test: native-worlddata-linux-x64", "Test: native-worlddata-linux-arm64", "Test: native-worlddata-win-x64",
              *(f"Test: native-smoke-{rid}" for rid in LIBRARIES))
 TARGET_RID = "linux-arm64"
 TARGET_PART = f"khaoz-native-stage-{TARGET_RID}"
@@ -206,6 +207,8 @@ class ProductFixture:
                 continue
             if fault == "missing-test-job" and name == f"Test: native-managed-{TARGET_RID}":
                 continue
+            if fault == "missing-world-data-job" and name == f"Test: native-worlddata-{TARGET_RID}":
+                continue
             if fault == "missing-sanitizer-job" and name == "Test: native-gpu-sanitized-linux-x64":
                 continue
             conclusion = "cancelled" if fault == "cancelled-fault-part" and name == "Test: native-gpu-faults-linux-x64 (2)" else "success"
@@ -330,6 +333,7 @@ class DesktopFeedTests(unittest.TestCase):
             "wrong-branch": ("WRONG_BRANCH", {"artifact": 110, "expected_branch": BRANCH, "actual_branch": "other-branch"}),
             "partial-stage": ("PARTIAL_STAGE", {"missing": ["Build: native-linux-arm64"]}),
             "missing-test-job": ("PRODUCT_RUN", {"missing": [f"Test: native-managed-{TARGET_RID}"]}),
+            "missing-world-data-job": ("PRODUCT_RUN", {"missing": [f"Test: native-worlddata-{TARGET_RID}"]}),
             "missing-sanitizer-job": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-sanitized-linux-x64"]}),
             "cancelled-fault-part": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-faults-linux-x64 (2)"]}),
             "wrong-rid": ("WRONG_RID", {"expected": [TARGET_RID], "actual": ["linux-x64"]}),

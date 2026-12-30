@@ -1004,7 +1004,7 @@ def check_split_job_verdict():
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
     split = {'linux', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
-    native = NATIVE_MANAGED | {'native-physics'}
+    native = NATIVE_MANAGED | {'native-physics', 'native-worlddata'}
     unnamed = [name for name, job in jobs.items() if 'matrix' in job.get('strategy', {}) and '${{ matrix.' not in job['name']]
     assert not unnamed, f'GitHub adds the matrix values to the names of {unnamed}'
     for rid in RIDS:
@@ -1029,7 +1029,7 @@ def check_split_job_verdict():
          'skipped', split - {'tooling'}),
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
-        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', NATIVE_MANAGED),
+        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
         ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
@@ -1266,7 +1266,7 @@ def check_merge_group_jobs(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
-    assert ({'scope', 'gpu-pr-metal', 'tooling-pr-macos', 'native-physics'} | NATIVE_MANAGED) <= needs
+    assert ({'scope', 'gpu-pr-metal', 'tooling-pr-macos', 'native-physics', 'native-worlddata'} | NATIVE_MANAGED) <= needs
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
     assert allow.strip().startswith("${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' "
                                     "&& steps.carried-skips.outputs.jobs ||"), allow
@@ -1288,7 +1288,7 @@ def check_merge_group_jobs(scratch):
                       *((name, "native == 'true'") for name in sorted(NATIVE_BUILDS)),
                       *((name, f"needs.{name.replace('managed', 'build')}.result == 'success'")
                         for name in sorted(NATIVE_MANAGED)),
-                      ('native-physics', "native == 'true'"),
+                      ('native-physics', "native == 'true'"), ('native-worlddata', "native == 'true'"),
                       ('native-lint', "native == 'true'"), ('native-tidy', "native == 'true'"),
                       ('native-sanitized', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),

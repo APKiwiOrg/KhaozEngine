@@ -336,11 +336,11 @@ internal static class NavLayerExtractor
 
                 int keep = Math.Min(ra, rb);
                 int drop = Math.Max(ra, rb);
-                if (ColumnsOverlap(columnsOf[keep], columnsOf[drop])) continue;
                 if (IsForbidden(forbiddenOf, keep, drop)) continue;
+                if (ColumnsOverlap(keep, drop, columnStart, regionOf, parent, columnsOf)) continue;
 
                 parent[drop] = keep;
-                columnsOf[keep].AddRange(columnsOf[drop]);
+                columnsOf[keep] = Join(columnsOf[keep], columnsOf[drop]);
                 columnsOf[drop] = new List<int>();
                 MergeForbidden(forbiddenOf, keep, drop);
                 changed = true;
@@ -391,20 +391,50 @@ internal static class NavLayerExtractor
         forbiddenOf.Remove(drop);
     }
 
-    /// <summary>
-    /// Assigns each merged root to the lowest layer index holding no conflicting root, where a
-    /// conflict is column overlap or any 8-adjacency between the two roots' surfaces. Roots are
-    /// processed in ascending id order (creation order, hence scan order). Returns each root's layer
-    /// and the layer count.
-    /// </summary>
+    /// <summary>Gives each merged root, in ascending id order, the lowest layer without a root that shares a column with it or touches it.</summary>
     static (int[] LayerOfRoot, int LayerCount) AssignLayers(
         int width, int height, int[] columnStart, int[] regionOf, int[] nodeColumn, int nodeCount,
         int[] parent, List<int>[] columnsOf)
     {
         int regionCount = parent.Length;
+        List<int>?[] adjacent = FindAdjacentRoots(
+            width, height, columnStart, regionOf, nodeColumn, nodeCount, parent);
 
-        // Root adjacency: any 8-adjacent surface pair between two distinct roots, regardless of rise.
-        var adjacent = new HashSet<(int A, int B)>();
+        var layerOfRoot = new int[regionCount];
+        Array.Fill(layerOfRoot, -1);
+        // The last root that found the layer taken, so no layer is cleared between roots.
+        var takenFor = new List<int>();
+
+        for (int r = 0; r < regionCount; r++)
+        {
+            if (Find(parent, r) != r) continue;
+
+            foreach (int c in columnsOf[r])
+                for (int s = columnStart[c]; s < columnStart[c + 1]; s++)
+                    MarkTaken(layerOfRoot[Find(parent, regionOf[s])], r);
+            if (adjacent[r] is { } touching)
+                foreach (int root in touching) MarkTaken(layerOfRoot[root], r);
+
+            int chosen = 0;
+            while (chosen < takenFor.Count && takenFor[chosen] == r) chosen++;
+            if (chosen == takenFor.Count) takenFor.Add(-1);
+            layerOfRoot[r] = chosen;
+        }
+
+        return (layerOfRoot, takenFor.Count);
+
+        void MarkTaken(int layer, int root)
+        {
+            if (layer >= 0) takenFor[layer] = root;
+        }
+    }
+
+    /// <summary>Lists for each root the other roots with a surface in an 8-adjacent column, at any rise.</summary>
+    static List<int>?[] FindAdjacentRoots(
+        int width, int height, int[] columnStart, int[] regionOf, int[] nodeColumn, int nodeCount, int[] parent)
+    {
+        var adjacent = new List<int>?[parent.Length];
+        var seen = new HashSet<(int A, int B)>();
         for (int n = 0; n < nodeCount; n++)
         {
             int ci = nodeColumn[n];
@@ -422,57 +452,33 @@ internal static class NavLayerExtractor
                 for (int s = columnStart[nc]; s < columnStart[nc + 1]; s++)
                 {
                     int rs = Find(parent, regionOf[s]);
-                    if (rs == rn) continue;
-                    adjacent.Add(rn < rs ? (rn, rs) : (rs, rn));
+                    if (rs == rn || !seen.Add(rn < rs ? (rn, rs) : (rs, rn))) continue;
+                    (adjacent[rn] ??= new List<int>()).Add(rs);
+                    (adjacent[rs] ??= new List<int>()).Add(rn);
                 }
             }
         }
 
-        var layerOfRoot = new int[regionCount];
-        Array.Fill(layerOfRoot, -1);
-        var layerMembers = new List<List<int>>();
-
-        for (int r = 0; r < regionCount; r++)
-        {
-            if (Find(parent, r) != r) continue;
-
-            int chosen = -1;
-            for (int l = 0; l < layerMembers.Count && chosen == -1; l++)
-            {
-                bool conflict = false;
-                foreach (int member in layerMembers[l])
-                {
-                    if (adjacent.Contains(member < r ? (member, r) : (r, member))
-                        || ColumnsOverlap(columnsOf[member], columnsOf[r]))
-                    {
-                        conflict = true;
-                        break;
-                    }
-                }
-                if (!conflict) chosen = l;
-            }
-
-            if (chosen == -1)
-            {
-                chosen = layerMembers.Count;
-                layerMembers.Add(new List<int>());
-            }
-
-            layerMembers[chosen].Add(r);
-            layerOfRoot[r] = chosen;
-        }
-
-        return (layerOfRoot, layerMembers.Count);
+        return adjacent;
     }
 
-    static bool ColumnsOverlap(List<int> a, List<int> b)
+    /// <summary>Whether two roots share a column, read from the smaller root's columns only.</summary>
+    static bool ColumnsOverlap(
+        int a, int b, int[] columnStart, int[] regionOf, int[] parent, List<int>[] columnsOf)
     {
-        List<int> small = a.Count <= b.Count ? a : b;
-        List<int> large = ReferenceEquals(small, a) ? b : a;
-        var lookup = new HashSet<int>(large);
-        foreach (int c in small)
-            if (lookup.Contains(c)) return true;
+        (int small, int large) = columnsOf[a].Count <= columnsOf[b].Count ? (a, b) : (b, a);
+        foreach (int c in columnsOf[small])
+            for (int s = columnStart[c]; s < columnStart[c + 1]; s++)
+                if (Find(parent, regionOf[s]) == large) return true;
         return false;
+    }
+
+    /// <summary>Appends the shorter list to the longer one. The order of a root's columns has no meaning.</summary>
+    static List<int> Join(List<int> a, List<int> b)
+    {
+        (List<int> longer, List<int> shorter) = a.Count >= b.Count ? (a, b) : (b, a);
+        longer.AddRange(shorter);
+        return longer;
     }
 
     static int Find(int[] parent, int r)

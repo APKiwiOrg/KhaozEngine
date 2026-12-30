@@ -107,10 +107,14 @@ bool vertex_builder::corner(patch_cell cell, ground_vertex& out) const noexcept 
     return true;
 }
 
+bool vertex_builder::point_address(patch_cell cell, lattice_point point, lattice_address& out) const noexcept {
+    return address(cell, local_twice(point), 2, out);
+}
+
 bool vertex_builder::midpoint(patch_cell cell, lattice_point point, const ground_vertex& first,
                               const ground_vertex& second, ground_vertex& out) const noexcept {
     lattice_address at{};
-    if (!address(cell, local_twice(point), 2, at))
+    if (!point_address(cell, point, at))
         return false;
     exact_value half, y;
     if (!ok(second.exact.y.subtract(first.exact.y, half)) || !ok(half.divide_by_positive(2, half)) ||
@@ -124,8 +128,7 @@ bool vertex_builder::midpoint(patch_cell cell, lattice_point point, const ground
     return true;
 }
 
-bool vertex_builder::insert(const insertion& where, const ground_vertex& from, const ground_vertex& to,
-                            ground_vertex& out) const noexcept {
+bool vertex_builder::insert_address(const insertion& where, lattice_address& out) const noexcept {
     const auto& [cell, run, step, segments] = where;
     half_cell local{0, step};
     if (run.edge == cell_edge::south)
@@ -134,6 +137,13 @@ bool vertex_builder::insert(const insertion& where, const ground_vertex& from, c
         local = {segments, step};
     else if (run.edge == cell_edge::north)
         local = {step, segments};
+    return address(cell, local, segments, out);
+}
+
+bool vertex_builder::insert(const insertion& where, const ground_vertex& from, const ground_vertex& to,
+                            ground_vertex& out) const noexcept {
+    const auto& run = where.run;
+    const auto step = where.step, segments = where.segments;
     exact_value t;
     exact_value::make(2 * std::int64_t{step} - std::int64_t{run.start} * segments,
                       std::int64_t{run.end - run.start} * segments, t);
@@ -148,7 +158,7 @@ bool vertex_builder::insert(const insertion& where, const ground_vertex& from, c
             return false;
     }
     lattice_address at{};
-    return address(cell, local, segments, at) && place(at, y, out);
+    return insert_address(where, at) && place(at, y, out);
 }
 
 bool vertex_builder::centre(patch_cell cell, const lattice_triangle& parent,

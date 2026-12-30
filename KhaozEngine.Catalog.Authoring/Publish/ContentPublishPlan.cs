@@ -389,14 +389,8 @@ public sealed class ContentPublishPlan
     public int BaseVersion { get; }
 
     /// <summary>
-    /// The draft edits step 1 FROZE, in change-set order, which is exactly what step 10 deletes from the
-    /// draft and nothing more.
-    /// <para>
-    /// The freeze marker is what makes that set stable, so scoping the delete to it can only matter when the
-    /// marker failed to hold. That is the point: a commit that deleted the draft wholesale would take an edit
-    /// it never published down with it, and an edit silently lost is worse than an edit that survives into
-    /// the next draft.
-    /// </para>
+    /// The draft edits step 1 FROZE, in change-set order. Step 10 refuses unless the open draft still holds
+    /// exactly these, so the draft it deletes carries nothing unpublished.
     /// </summary>
     public IReadOnlyList<ContentEdit> FrozenEdits { get; }
 

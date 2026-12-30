@@ -1,0 +1,8 @@
+whole	reverse	deck/1/0,deck/0/0,bank/1/0,bank/0/0	CompleteForScope	bank/0/0,bank/1/0,deck/0/0,deck/1/0	bank/0/0,bank/1/0,deck/0/0,deck/1/0			deck:0/0=6f5c38648c84e86dba299bfa067f065beaa75f32e495242860162fd85cd2049c,1/0=d293d0cc98d12ed9acfd4f4d8e482d0df2432367c13863b965c0849286ab19b6;bank:0/0=6f5c38648c84e86dba299bfa067f065beaa75f32e495242860162fd85cd2049c,1/0=d293d0cc98d12ed9acfd4f4d8e482d0df2432367c13863b965c0849286ab19b6	4888	-	-
+whole	repeated	bank/0/0,bank/0/0,bank/0/0	CompleteForScope	bank/0/0,bank/1/0	bank/0/0,bank/1/0			bank:0/0=6f5c38648c84e86dba299bfa067f065beaa75f32e495242860162fd85cd2049c,1/0=d293d0cc98d12ed9acfd4f4d8e482d0df2432367c13863b965c0849286ab19b6	2600	-	-
+whole	empty	bank/32767/32767	CompleteForScope					bank:	392	-	-
+whole	pack-charge	bank/0/0	CapacityExceeded	bank/0/0,bank/1/0	bank/0/0,bank/1/0			-	2048	MaxSourceUtf8Bytes	2600
+tiled	reverse	deck/1/0,deck/0/0,bank/1/0,bank/0/0	CompleteForScope	bank/0/0,bank/1/0,deck/0/0,deck/1/0	bank/0/0,bank/1/0,deck/0/0,deck/1/0			deck:0/0=6f5c38648c84e86dba299bfa067f065beaa75f32e495242860162fd85cd2049c,1/0=d293d0cc98d12ed9acfd4f4d8e482d0df2432367c13863b965c0849286ab19b6;bank:0/0=6f5c38648c84e86dba299bfa067f065beaa75f32e495242860162fd85cd2049c,1/0=d293d0cc98d12ed9acfd4f4d8e482d0df2432367c13863b965c0849286ab19b6	9192	-	-
+tiled	repeated	bank/0/0,bank/0/0,bank/0/0	CompleteForScope	bank/0/0,bank/1/0	bank/0/0,bank/1/0			bank:0/0=6f5c38648c84e86dba299bfa067f065beaa75f32e495242860162fd85cd2049c,1/0=d293d0cc98d12ed9acfd4f4d8e482d0df2432367c13863b965c0849286ab19b6	4752	-	-
+tiled	empty	bank/32767/32767	CompleteForScope					bank:	392	-	-
+tiled	pack-charge	bank/0/0	CapacityExceeded	bank/0/0				-	0	MaxSourceUtf8Bytes	2100

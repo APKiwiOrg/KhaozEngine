@@ -12,7 +12,7 @@ internal sealed class MapPayloadReadStamps : IDisposable
     readonly MapSceneAdmission _admission;
     readonly MapPreparationLedger.OptionalWorkspace _workspace;
     MapPayloadReadStamps? _previous;
-    Dictionary<string, Stamp>? _files = new(StringComparer.Ordinal);
+    Dictionary<(string Root, string RelativePath), Stamp>? _files = new();
     long _bytes;
     bool _kept, _invalid;
 
@@ -30,19 +30,20 @@ internal sealed class MapPayloadReadStamps : IDisposable
     internal static MapPayloadReadStamps? Begin(MapSceneAdmission admission, MapPreparationLedger.OptionalWorkspace workspace) =>
         workspace.TryReserve(256) ? new(admission, workspace) : null;
 
-    internal void Record(string path)
+    internal void Record(string root, string relativePath, string path)
     {
         if (!Valid || _files is not { } files) return;
         if (Read(path) is not { } current) { Invalidate(); return; }
-        if (files.TryGetValue(path, out var previous))
+        var file = (root, relativePath);
+        if (files.TryGetValue(file, out var previous))
         {
             if (previous != current) Invalidate();
             return;
         }
-        long bytes = 256 + 2L * path.Length;
+        long bytes = 256 + 2L * relativePath.Length;
         if (!_workspace.TryReserve(bytes)) { Invalidate(); return; }
         _bytes += bytes;
-        files.Add(path, current);
+        files.Add(file, current);
     }
 
     internal void Invalidate() => _invalid = true;
@@ -54,7 +55,7 @@ internal sealed class MapPayloadReadStamps : IDisposable
     {
         if (!Valid || _files is not { } files) return false;
         foreach (var file in files)
-            if (Read(file.Key) != file.Value) return false;
+            if (Read(Path.Combine(file.Key.Root, file.Key.RelativePath)) != file.Value) return false;
         return true;
     }
 

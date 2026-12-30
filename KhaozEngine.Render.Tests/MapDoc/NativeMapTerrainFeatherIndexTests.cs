@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -44,7 +45,7 @@ public sealed class NativeMapTerrainFeatherIndexTests
     [InlineData(0L, 8, true)]
     public void EmptySmallDistantAndOversizedOutlines_KeepFullWalkAnswers(long origin, int length, bool oversized)
     {
-        var outline = Path(origin, length);
+        var outline = OutlinePath(origin, length);
         if (oversized) outline[0] = Edge(origin, 0, 0, 1 << 27, 1 << 27);
         var (actual, work) = Build(origin, outline);
         var (expected, full) = Build(origin, outline, fullOutline: true);
@@ -87,17 +88,44 @@ public sealed class NativeMapTerrainFeatherIndexTests
         for (int i = 0; i < 512; i++)
             crowded.Add(new(SmallPoint(i % 16, i / 16), SmallPoint(i % 16 + 1, i / 16)));
 
-        var boundaries = new Dictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>>
+        var roomy = Count(900_000);
+        Assert.InRange(roomy.First, longEdges.Count, 32 * longEdges.Count);
+        Assert.InRange(roomy.Second, crowded.Count, 32 * crowded.Count);
+        long tightLimit = 2 * 128 + 24L * (roomy.First + roomy.Second) - 1;
+        var tight = Count(tightLimit);
+        Assert.Equal(roomy.First, tight.First);
+        Assert.True(tight.Second < roomy.Second);
+        var work = new MapTerrainFeatherWork();
+        work.Charge((int)MapTerrainFeatherWork.Limit);
+        var over = Assert.Throws<MapSceneCapacityException>(() => work.Charge(1));
+        string[] rows =
+        [
+            FormattableString.Invariant($"index\t900000\t{roomy.First}\t{roomy.Second}"),
+            FormattableString.Invariant($"index\t{tightLimit}\t{tight.First}\t{tight.Second}"),
+            FormattableString.Invariant($"work\t{(int)over.Capacity.Finding.Reason}\t{over.LimitName}\t{over.Requested}\t{over.Allowance}")
+        ];
+        const string name = "terrain-feather-work.tsv";
+        if (Environment.GetEnvironmentVariable("KE_MAP_TERRAIN_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, name), string.Join('\n', rows) + "\n");
+        else
+            Assert.Equal(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
+
+        (int First, int Second) Count(long bytes)
         {
-            [new(new("floor", null), 11)] = longEdges,
-            [new(new("other", null), 11)] = crowded,
-        };
-        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 900_000));
-        using var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries);
-        var diagonals = Assert.IsType<MapTerrainFeatherIndex>(outlines.For(longEdges));
-        var shortEdges = Assert.IsType<MapTerrainFeatherIndex>(outlines.For(crowded));
-        Assert.InRange(diagonals.EntryCount, longEdges.Count, 32 * longEdges.Count);
-        Assert.InRange(shortEdges.EntryCount, crowded.Count, 32 * crowded.Count);
+            var longOutline = new MapTerrainFeatherIndex.Outline();
+            var denseOutline = new MapTerrainFeatherIndex.Outline();
+            longOutline.AddRange(longEdges);
+            denseOutline.AddRange(crowded);
+            var boundaries = new Dictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>>
+            {
+                [new(new("floor", null), 11)] = longOutline,
+                [new(new("other", null), 11)] = denseOutline,
+            };
+            var admission = new MapSceneAdmission(new(MaxPreparedBytes: bytes));
+            using var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries);
+            return (Assert.IsType<MapTerrainFeatherIndex>(outlines.For(longOutline)).EntryCount,
+                Assert.IsType<MapTerrainFeatherIndex>(outlines.For(denseOutline)).EntryCount);
+        }
     }
 
     static MapWideXz SmallPoint(long x, long z) =>
@@ -106,7 +134,7 @@ public sealed class NativeMapTerrainFeatherIndexTests
     [Fact]
     public void EdgeWorkRefusesBeforeTheFirstSampleThatDoesNotFit()
     {
-        var outline = Path(0, 8);
+        var outline = OutlinePath(0, 8);
         var refusal = Assert.Throws<MapSceneCapacityException>(() => Build(0, outline, fullOutline: true, maxEdgeChecks: 15));
         Assert.Equal(new MapSceneCapacity("MaxTerrainFeatherEdgeChecks", 16, 15), refusal.Capacity);
         Assert.Equal(KhaozEngine.MapDoc.MapDocumentRefusal.WorkCapacityExceeded, refusal.Capacity.Finding.Reason);
@@ -120,7 +148,7 @@ public sealed class NativeMapTerrainFeatherIndexTests
             .SequenceEqual(MemoryMarshal.AsBytes(actual.BorrowMesh.Vertices.AsSpan())));
     }
 
-    static MapTerrainPaint.Edge[] Path(long origin, int length) => Enumerable.Range(0, length)
+    static MapTerrainPaint.Edge[] OutlinePath(long origin, int length) => Enumerable.Range(0, length)
         .Select(i => Edge(origin, i * 16 - 16, 0, i * 16, 0)).ToArray();
 
     static MapTerrainPaint.Edge Edge(long origin, int ax, int az, int bx, int bz) =>

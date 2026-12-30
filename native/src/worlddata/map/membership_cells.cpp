@@ -183,8 +183,19 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         if (!reserve_membership_bytes(1, charge::patch_product, limits.bytes, limits.byte_refusal))
             return capacity;
         ground_compile_storage storage{limits.bytes};
-        auto shape = compile_ground(*validated, {.cells = demand.cells, .table = false, .storage = &storage});
+        ground_compile request{.cells = demand.cells, .table = false, .storage = &storage};
+        const bool tracked = limits.byte_refusal != nullptr && limits.byte_refusal->tracks_scene();
+        if (tracked) {
+            storage.owner = &limits;
+            storage.admit = [](void* context, std::size_t bytes) noexcept {
+                auto& budget = *static_cast<membership_prepare_limits*>(context);
+                return reserve_membership_bytes(bytes, 1, budget.bytes, budget.byte_refusal);
+            };
+        }
+        auto shape = compile_ground(*validated, request);
         if (const auto* error = std::get_if<refusal>(&shape)) {
+            if (tracked && *limits.byte_refusal)
+                return capacity;
             if (storage.requested > storage.limit && error->reason != refusal_reason::out_of_memory) {
                 if (limits.byte_refusal != nullptr)
                     *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
@@ -194,7 +205,13 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             reason.detail = *error;
             return membership_prepare_failure{not_representable, std::move(reason)};
         }
-        limits.bytes -= storage.retained;
+        if (tracked) {
+            const auto scratch = storage.requested - storage.retained;
+            limits.bytes += scratch;
+            limits.byte_refusal->refund(scratch);
+        } else {
+            limits.bytes -= storage.retained;
+        }
         const auto rank = result.patches_.size();
         auto& patch = *result.patches_.emplace_back(std::make_unique<membership_patch_product>());
         patch.read = read;

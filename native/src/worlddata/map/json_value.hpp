@@ -57,12 +57,21 @@ class json_value {
     /// The byte count of the compact value System.Text.Json gives its converters.
     [[nodiscard]] std::int64_t compact_size() const;
 
+    /// The same checked object without its first member.
+    [[nodiscard]] json_value object_tail() const noexcept {
+        auto result = *this;
+        result.omit_first_member_ = true;
+        return result;
+    }
+
     /// Calls visit(name, value) for each member of an object, in the order of the file.
     template <typename Visit> void for_each_member(Visit&& visit) const {
         auto reader = before_;
         if (reader.read() != json::token::start_object)
             return;
         json_spans::cursor ends(spans_);
+        if (omit_first_member_)
+            skip_first_member(reader, ends);
         while (reader.read() == json::token::name) {
             const raw_text name{reader.text(), reader.escaped(), reader.fault()};
             json_value value(reader, spans_);
@@ -98,12 +107,14 @@ class json_value {
         if (first != json::token::start_object && first != json::token::start_array)
             scalar_ = {after.text(), after.escaped(), after.fault()};
     }
+    static void skip_first_member(json::token_reader& reader, json_spans::cursor& ends);
     [[nodiscard]] json_value read() const;
 
     json::token_reader before_;
     const json_spans* spans_;
     raw_text scalar_;
     json::token first_ = json::token::none;
+    bool omit_first_member_ = false;
 };
 
 /// A cursor over one checked container, for callers that keep their own stack.

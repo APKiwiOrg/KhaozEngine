@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Spaces;
@@ -38,6 +41,30 @@ public sealed class MapPrismPeerWorkTests
 
         Assert.Equal(262_144, checks.Charged);
         Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void NativePeerReceiptKeepsTheLimitBeforeTheOwnerSkip()
+    {
+        var view = MapScopedSurfaces.CompleteView(new());
+        MapOccupiedPiece[] pieces = [Piece("same", 0), Piece("same", 0)];
+        var rows = new StringBuilder();
+        foreach (int seed in new[] { MapPrismPeerWork.Limit - 1, MapPrismPeerWork.Limit })
+        {
+            var checks = new MapPrismPeerWork();
+            for (int i = 0; i < seed; i++)
+                checks.Charge();
+            var refusal = Record.Exception(() =>
+                MapPrismCoveragePeers.Validate(view, pieces, Bounds(pieces), new(0), new(), _ => { }, checks));
+            var finding = refusal is null ? null : Assert.IsType<MapDocumentException>(refusal);
+            rows.Append(FormattableString.Invariant(
+                $"{seed}\t{checks.Charged}\t{finding?.Reason.ToString() ?? "-"}\t{finding?.Budget ?? "-"}\t{finding?.ActualCount ?? 0}\t{finding?.Limit ?? 0}\n"));
+        }
+        const string file = "prism-peer-work.tsv";
+        if (Environment.GetEnvironmentVariable("KE_PRISM_PEER_WORK_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, file), rows.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)).ReplaceLineEndings("\n"), rows.ToString());
     }
 
     [Fact]

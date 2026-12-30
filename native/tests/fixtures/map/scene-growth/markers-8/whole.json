@@ -1,0 +1,196 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [
+      {
+        "payloadVersion": 2,
+        "id": "marker-0",
+        "name": "Marker 0",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-1",
+        "name": "Marker 1",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-2",
+        "name": "Marker 2",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-3",
+        "name": "Marker 3",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-4",
+        "name": "Marker 4",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-5",
+        "name": "Marker 5",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-6",
+        "name": "Marker 6",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-7",
+        "name": "Marker 7",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

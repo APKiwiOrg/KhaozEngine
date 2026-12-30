@@ -51,6 +51,12 @@ class form_writer {
     void number(double value);
     /// False once a number was written that C# cannot write, so the text has no digest.
     [[nodiscard]] bool finite() const noexcept { return finite_; }
+    [[nodiscard]] const fp::FpScope& scope() const noexcept { return document_fp_; }
+    [[nodiscard]] bool measuring() const noexcept { return byte_count_ != nullptr; }
+    void encoded_size(std::size_t bytes) {
+        begin_value();
+        *byte_count_ += bytes;
+    }
     [[nodiscard]] member_order order() const noexcept { return order_; }
     [[nodiscard]] std::size_t depth() const noexcept { return places_.size(); }
     /// A number as the file has it.

@@ -218,7 +218,7 @@ public class PublishCrashSafetyTests
     /// The three cases are the three ways a publish can end without releasing what it took. An in-process
     /// throw runs the <c>finally</c>, which is the first. A process DEATH does not, so the other two plant
     /// the marker the way a dead publish would have left it, before and after its commit, and assert that
-    /// each one recovers on its own: a marker naming the version the store still stands at is overwritten by
+    /// each one recovers on its own: a marker naming the version the store still stands at is taken over by
     /// the next publish, and one naming a version it has moved past is stale and the baseline read clears it.
     /// </para>
     /// </summary>
@@ -246,7 +246,7 @@ public class PublishCrashSafetyTests
 
         // 2. The marker a process DEATH before the commit leaves, which no finally ran for. It names the
         // version the store still stands at, so it is not stale, and what clears it is the next publish:
-        // step 1 overwrites it and the publish releases it at the end.
+        // step 1 takes it over and the publish releases it at the end.
         await harness.Store.FreezeDraftAsync(1);
         Assert.True(await FrozenAsync(harness));
 
@@ -255,11 +255,11 @@ public class PublishCrashSafetyTests
         Assert.Null(await harness.Store.GetOpenDraftAsync());
         Assert.Equal(99, (await harness.RowsAsync()).Rows[0].Fields[0].Number);
 
-        // 3. The marker a process death AFTER the commit leaves. It names a version the store has moved past,
-        // which is the stale case, and the baseline read clears it rather than refusing every edit forever.
+        // 3. A marker for a version the store has moved past, which an older server can still leave. The
+        // baseline read clears it rather than refusing every edit forever.
         await harness.ApplyAsync(
             ContentEdit.Update(type, 2, new ContentKey("two"), PublishFixtures.Fields(77)));
-        await harness.Store.FreezeDraftAsync(1);
+        harness.PlantFreeze(1);
         Assert.True(await FrozenAsync(harness));
 
         await harness.Store.ReadPublishBaselineAsync();

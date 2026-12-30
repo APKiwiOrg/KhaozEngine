@@ -84,6 +84,11 @@ public sealed class SqlServerContentAuthoringTextConformanceTests : ContentAutho
     public override Task TextBundleImportExcludesRivalDraftIntents(ContentPublishStep? failureStep)
         => base.TextBundleImportExcludesRivalDraftIntents(failureStep);
 
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AFailedOrdinaryPublishLeavesARunningTextImportsDraftClosed()
+        => base.AFailedOrdinaryPublishLeavesARunningTextImportsDraftClosed();
+
     sealed class Disarm(SqlServerContentAuthoringTextConformanceTests owner) : IDisposable
     {
         public void Dispose() => owner.Database.Execute("DROP TRIGGER IF EXISTS catalog_audit_text_fault;");

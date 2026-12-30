@@ -3,6 +3,7 @@
 #include "exact_affine.hpp"
 #include "map_text.hpp"
 #include "map_write.hpp"
+#include "polygon_half_plane.hpp"
 #include "wide_rational.hpp"
 
 #include <algorithm>
@@ -87,42 +88,28 @@ triangle corners_of(const ground_shape_view& shape, const ground_face& face) noe
 
 /// One side of MapSurfacePaintOverride.Clip.
 bool clip(wide_cross& cross, polygon& kept, int winding, const exact_point& a, const exact_point& b) noexcept {
-    if (kept.count == 0)
-        return true;
     polygon next;
-    auto previous = kept.at[kept.count - 1];
-    exact_value previous_distance;
-    if (!cross(a, b, previous, previous_distance))
-        return false;
-    bool previous_inside = previous_distance.sign() * winding >= 0;
-    for (std::size_t i = 0; i < kept.count; ++i) {
-        const auto current = kept.at[i];
-        exact_value distance;
-        if (!cross(a, b, current, distance))
+    const auto side = [&](const exact_point& point, exact_value& distance) { return cross(a, b, point, distance); };
+    const auto keep = [&](const exact_point& point) {
+        if (next.count == next.at.size())
             return false;
-        const bool inside = distance.sign() * winding >= 0;
-        if (inside != previous_inside) {
-            exact_value span, t, step, x, z;
-            if (previous_distance.subtract(distance, span) != exact_status::ok ||
-                previous_distance.divide_by(span, t) != exact_status::ok ||
-                current.x.subtract(previous.x, step) != exact_status::ok ||
-                step.multiply(t, step) != exact_status::ok || previous.x.add(step, x) != exact_status::ok ||
-                current.z.subtract(previous.z, step) != exact_status::ok ||
-                step.multiply(t, step) != exact_status::ok || previous.z.add(step, z) != exact_status::ok)
-                return false;
-            if (next.count == next.at.size())
-                return false;
-            next.at[next.count++] = {x, {}, z};
-        }
-        if (inside) {
-            if (next.count == next.at.size())
-                return false;
-            next.at[next.count++] = current;
-        }
-        previous = current;
-        previous_distance = distance;
-        previous_inside = inside;
-    }
+        next.at[next.count++] = point;
+        return true;
+    };
+    const auto crossing = [&](const exact_point& previous, const exact_point& current, exact_value previous_distance,
+                              exact_value distance) {
+        exact_value span, t, step, x, z;
+        if (previous_distance.subtract(distance, span) != exact_status::ok ||
+            previous_distance.divide_by(span, t) != exact_status::ok ||
+            current.x.subtract(previous.x, step) != exact_status::ok || step.multiply(t, step) != exact_status::ok ||
+            previous.x.add(step, x) != exact_status::ok || current.z.subtract(previous.z, step) != exact_status::ok ||
+            step.multiply(t, step) != exact_status::ok || previous.z.add(step, z) != exact_status::ok)
+            return false;
+        return keep({x, {}, z});
+    };
+    if (!clip_polygon_side<exact_point, exact_value>(std::span(kept.at).first(kept.count), winding, side, crossing,
+                                                     keep))
+        return false;
     kept = next;
     return true;
 }
@@ -214,44 +201,57 @@ plant_status plant_point_transform_status(const refusal& error) {
                                                                       : plant_status::unavailable;
 }
 
-plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view& target,
-                                     const effective_surface& source, const surface_patch& patch,
-                                     std::span<paint_coverage> paint) {
-    auto surface = source.ground;
-    surface.role = static_cast<std::uint8_t>(surface_role::support_floor);
-    surface.paint_priority = 0;
-    const auto validated = validate_ground(surface, patch);
-    if (const auto* error = std::get_if<refusal>(&validated))
-        return plant_status_of(*error);
-    const auto compiled = compile_ground(std::get<validated_ground>(validated));
-    if (const auto* error = std::get_if<refusal>(&compiled))
-        return plant_status_of(*error);
-    const auto& regions = std::get<ground_shape>(compiled).data();
+std::optional<refusal> apply_compiled_world_paint(const ground_shape_view& target, const surface_patch_view& patch,
+                                                  const ground_shape_view& regions,
+                                                  std::span<paint_coverage> paint) noexcept {
+    const auto context = [&](refusal_reason reason) {
+        return refusal(reason)
+            .surface_id(regions.key.surface_id)
+            .other_surface_id(target.key.surface_id)
+            .patch(target.key);
+    };
+    const auto overflow = [&] {
+        return context(refusal_reason::geometry_not_representable).operation("paint override");
+    };
+    const auto crosses = [&](std::size_t face, std::string_view field) {
+        return context(refusal_reason::surface_paint_crosses_physical_face)
+            .index(static_cast<std::int32_t>(face))
+            .field_path(field);
+    };
 
     wide_cross cross;
     for (std::size_t i = 0; i < target.faces.size(); ++i) {
         const auto face = corners_of(target, target.faces[i]);
         cell_range_local cells;
-        if (!painted_cells(surface.frame, patch.data(), face, cells))
-            return plant_status::not_representable;
+        if (!painted_cells(regions.frame, patch, face, cells))
+            return overflow();
         exact_value covered;
         const paint_coverage* selected = nullptr;
         for (auto z = cells.min_z; z <= cells.max_z; ++z) {
             for (auto x = cells.min_x; x <= cells.max_x; ++x) {
                 const auto cell = static_cast<std::size_t>(z * regions.rectangle.width + x);
-                for (auto other = regions.first_face[cell]; other < regions.first_face[cell + 1]; ++other) {
+                const auto source_faces = [&] {
+                    if (!regions.first_face.empty()) {
+                        const auto start = regions.first_face[cell];
+                        return regions.faces.subspan(start, regions.first_face[cell + 1] - start);
+                    }
+                    const auto slot = static_cast<std::uint16_t>((z + patch.rectangle.min_z) * slot_cells_per_side + x +
+                                                                 patch.rectangle.min_x);
+                    const auto same_cell = std::ranges::equal_range(regions.faces, slot, {}, &ground_face::slot_cell);
+                    return std::span<const ground_face>(same_cell.begin(), same_cell.end());
+                }();
+                for (const auto& other : source_faces) {
                     exact_value area;
-                    if (!intersection_area(cross, {{face[0], face[1], face[2]}, 3},
-                                           corners_of(regions, regions.faces[other]), area))
-                        return plant_status::not_representable;
+                    if (!intersection_area(cross, {{face[0], face[1], face[2]}, 3}, corners_of(regions, other), area))
+                        return overflow();
                     if (area.sign() == 0)
                         continue;
-                    const auto& next = regions.paint[other];
+                    const auto& next = regions.paint[static_cast<std::size_t>(&other - regions.faces.data())];
                     if (selected != nullptr && !same(*selected, next))
-                        return plant_status::invalid;
+                        return crosses(i, "Material");
                     selected = &next;
                     if (covered.add(area, covered) != exact_status::ok)
-                        return plant_status::not_representable;
+                        return overflow();
                 }
             }
         }
@@ -259,12 +259,12 @@ plant_status plant_apply_world_paint(const fp::FpScope&, const ground_shape_view
             continue;
         exact_value whole;
         if (!unsigned_cross(cross, face[0], face[1], face[2], whole) || !half(whole, whole))
-            return plant_status::not_representable;
+            return overflow();
         if (covered != whole)
-            return plant_status::invalid;
+            return crosses(i, "Presence");
         paint[i] = *selected;
     }
-    return plant_status::complete;
+    return std::nullopt;
 }
 
 plant_materials::plant_materials(const plant_chunk_view& chunk)

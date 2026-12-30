@@ -1,6 +1,8 @@
 #include "common/fp_scope.hpp"
+#include "ground_paint_source.hpp"
 #include "ground_vertices.hpp"
 #include "membership_byte_sizes.hpp"
+#include "prefab_inventory_count.hpp"
 
 #include "worlddata/tiles/vector_math.hpp"
 
@@ -56,16 +58,31 @@ std::array<std::uint8_t, 4> cell_segments(const surface_patch_view& patch, const
 }
 
 /// Corners first, then the middles of edges along x, then the middles of edges along z.
-std::size_t point_slot(const surface_patch_view& patch, const cell_at& at, lattice_point point) noexcept {
-    const auto width = static_cast<std::size_t>(patch.rectangle.width);
-    const auto x = static_cast<std::size_t>(at.x), z = static_cast<std::size_t>(at.z);
-    const auto local = local_twice(point);
-    if (local.x != 1 && local.z != 1)
-        return (z + static_cast<std::size_t>(local.z / 2)) * (width + 1) + x + static_cast<std::size_t>(local.x / 2);
-    if (local.x == 1)
-        return corner_slots + (z + static_cast<std::size_t>(local.z / 2)) * width + x;
-    return corner_slots + edge_slots + z * (width + 1) + x + static_cast<std::size_t>(local.x / 2);
-}
+class patch_point_slots {
+  public:
+    explicit patch_point_slots(patch_rectangle rectangle) noexcept
+        : width_(static_cast<std::size_t>(rectangle.width)), depth_(static_cast<std::size_t>(rectangle.depth)),
+          corners_((width_ + 1) * (depth_ + 1)), x_edges_(width_ * (depth_ + 1)) {}
+
+    [[nodiscard]] std::size_t size() const noexcept { return corners_ + x_edges_ + (width_ + 1) * depth_; }
+
+    [[nodiscard]] std::size_t slot(const cell_at& at, lattice_point point) const noexcept {
+        const auto x = static_cast<std::size_t>(at.x), z = static_cast<std::size_t>(at.z);
+        const auto local = local_twice(point);
+        const auto cx = x + static_cast<std::size_t>(local.x / 2), cz = z + static_cast<std::size_t>(local.z / 2);
+        if (local.x != 1 && local.z != 1)
+            return cz * (width_ + 1) + cx;
+        if (local.x == 1)
+            return corners_ + cz * width_ + x;
+        return corners_ + x_edges_ + z * (width_ + 1) + cx;
+    }
+
+  private:
+    std::size_t width_;
+    std::size_t depth_;
+    std::size_t corners_;
+    std::size_t x_edges_;
+};
 
 struct tally {
     std::int64_t faces = 0;
@@ -105,6 +122,7 @@ std::int64_t cell_faces(const surface_patch_view& patch, const cell_at& at, edge
 void count(const validated_ground& ground, const cell_mask& mask, bool logical, const segment_table& segments,
            tally& result) noexcept {
     const auto& patch = ground.patch();
+    const patch_point_slots slots(patch.rectangle);
     cell_triangles parents{};
     for (std::int32_t z = 0; z < patch.rectangle.depth; ++z) {
         for (std::int32_t x = 0; x < patch.rectangle.width; ++x) {
@@ -123,7 +141,7 @@ void count(const validated_ground& ground, const cell_mask& mask, bool logical, 
                 if (children > 1)
                     result.inner_vertices += children - 3 + 1;
                 for (const auto point : {parents[p].a, parents[p].b, parents[p].c})
-                    result.points[point_slot(patch, at, point)] = true;
+                    result.points[slots.slot(at, point)] = true;
             }
         }
     }
@@ -202,8 +220,8 @@ class emitter {
   public:
     emitter(const fp::FpScope& scope, const validated_ground& ground, submission_anchor anchor, const arrays& out,
             std::pmr::memory_resource& memory)
-        : scope_(scope), ground_(ground), builder_(scope, ground, anchor), out_(out),
-          index_(corner_slots + 2 * edge_slots, unused, &memory), boundary_(max_parent_children, &memory) {}
+        : scope_(scope), ground_(ground), builder_(scope, ground, anchor), out_(out), slots_(ground.patch().rectangle),
+          index_(slots_.size(), unused, &memory) {}
 
     std::optional<refusal> cell(const cell_at& at, edge_segments segments) noexcept;
 
@@ -222,6 +240,11 @@ class emitter {
         return refusal(geometry_not_representable).patch(key).surface_id(ground_.surface().id).operation("Compile");
     }
 
+    [[nodiscard]] std::uint32_t* index_at(const cell_at& at, lattice_point point) noexcept {
+        const auto slot = slots_.slot(at, point);
+        return slot < index_.size() ? &index_[slot] : nullptr;
+    }
+
     bool point(const cell_at& at, lattice_point which, boundary_point& out) noexcept;
     bool corner(const cell_at& at, lattice_point which, ground_vertex& out) noexcept;
     bool parent(const cell_at& at, const lattice_triangle& triangle, edge_segments segments,
@@ -234,8 +257,9 @@ class emitter {
     const validated_ground& ground_;
     vertex_builder builder_;
     arrays out_;
+    patch_point_slots slots_;
     std::pmr::vector<std::uint32_t> index_;
-    std::pmr::vector<boundary_point> boundary_;
+    std::array<boundary_point, max_parent_children> boundary_;
     std::array<std::optional<ground_vertex>, 4> corners_{};
     boundary_point centre_{};
     std::uint32_t face_count_ = 0;
@@ -246,7 +270,10 @@ bool emitter::corner(const cell_at& at, lattice_point which, ground_vertex& out)
     const auto local = local_twice(which);
     auto& cached = corners_[static_cast<std::size_t>(std::int64_t{local.z} + local.x / 2)];
     if (!cached) {
-        const auto seen = index_[point_slot(ground_.patch(), at, which)];
+        const auto* index = index_at(at, which);
+        if (index == nullptr)
+            return false;
+        const auto seen = *index;
         if (seen != unused) {
             cached = ground_vertex{out_.addresses[seen], out_.exact[seen], out_.offsets[seen]};
         } else {
@@ -261,7 +288,9 @@ bool emitter::corner(const cell_at& at, lattice_point which, ground_vertex& out)
 }
 
 bool emitter::point(const cell_at& at, lattice_point which, boundary_point& out) noexcept {
-    out.index = &index_[point_slot(ground_.patch(), at, which)];
+    out.index = index_at(at, which);
+    if (out.index == nullptr)
+        return false;
     const auto [first, second] = ends(which);
     if (first == second)
         return corner(at, which, out.vertex);
@@ -388,11 +417,13 @@ std::optional<refusal> emitter::cell(const cell_at& at, edge_segments segments) 
 class ground_shape_builder {
   public:
     static ground_shape_result compile(const fp::FpScope& scope, const validated_ground& ground,
-                                       const ground_compile& request, std::pmr::memory_resource& memory);
+                                       const ground_compile& request, std::pmr::memory_resource& memory,
+                                       void* paint_owner = nullptr, ground_paint_reserve reserve = nullptr);
 };
 
 ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, const validated_ground& ground,
-                                                  const ground_compile& request, std::pmr::memory_resource& memory) {
+                                                  const ground_compile& request, std::pmr::memory_resource& memory,
+                                                  void* paint_owner, ground_paint_reserve reserve) {
     const auto& patch = ground.patch();
     const auto& id = ground.surface().id;
     const segment_table segments(patch);
@@ -416,14 +447,24 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
 
     const auto vertices = counted.vertices();
     const auto faces = static_cast<std::size_t>(counted.faces);
-    const layout sizes{.exact = vertices,
-                       .addresses = vertices,
-                       .faces = faces,
-                       .offsets = vertices,
-                       .fallback = counted.fallbacks,
-                       .first_face = request.table ? patch.cells.size() + 1 : 0,
-                       .paint = faces,
-                       .text = request.table ? patch.key.surface_id.size() : 0};
+    layout sizes{.exact = vertices,
+                 .addresses = vertices,
+                 .faces = faces,
+                 .offsets = vertices,
+                 .fallback = counted.fallbacks,
+                 .first_face = request.table ? patch.cells.size() + 1 : 0,
+                 .paint = faces,
+                 .text = request.table ? patch.key.surface_id.size() : 0};
+    bool table = request.table;
+    if (reserve != nullptr) {
+        auto borrowed = sizes;
+        borrowed.first_face = 0;
+        borrowed.text = 0;
+        if (reserve(paint_owner, faces != 0, charged_shape_bytes(borrowed))) {
+            sizes = borrowed;
+            table = false;
+        }
+    }
     const auto bytes = sizes.bytes();
     if (request.storage != nullptr) {
         static_assert(sizeof(boundary_point) <= membership_byte_sizes::ground_boundary_point);
@@ -431,7 +472,9 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                                  max_parent_children * membership_byte_sizes::ground_boundary_point;
         request.storage->retained = charged_shape_bytes(sizes);
         request.storage->requested = request.storage->retained + scratch;
-        if (request.storage->requested > request.storage->limit)
+        if (request.storage->requested > request.storage->limit ||
+            (request.storage->admit != nullptr &&
+             !request.storage->admit(request.storage->owner, request.storage->requested)))
             return refusal(work_capacity_exceeded).patch(patch.key).surface_id(id).budget("MaxCompileBytes");
     }
     ground_shape shape;
@@ -439,7 +482,7 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
     shape.size_ = bytes;
     shape.block_ = memory.allocate(shape.size_, alignof(exact_point));
     const auto out = carve_all(shape.block_, sizes);
-    if (request.table)
+    if (table)
         std::ranges::copy(patch.key.surface_id, out.text.begin());
 
     emitter emit(scope, ground, *anchor, out, memory);
@@ -447,7 +490,7 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
     for (std::int32_t z = 0; z < patch.rectangle.depth; ++z) {
         for (std::int32_t x = 0; x < patch.rectangle.width; ++x) {
             const auto at = cell_of(patch, x, z);
-            if (request.table)
+            if (table)
                 out.first_face[at.index] = emit.faces();
             if (!request.cells.contains(at.slot) || !present(patch, at.index))
                 continue;
@@ -459,13 +502,13 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                 return *error;
         }
     }
-    if (request.table)
+    if (table)
         out.first_face[patch.cells.size()] = emit.faces();
     // The count and the emission follow one rule, so a difference is a fault of this file.
     if (emit.faces() != faces || emit.vertices() != vertices)
         std::abort();
 
-    const auto name = request.table ? std::string_view{out.text.data(), out.text.size()} : patch.key.surface_id;
+    const auto name = table ? std::string_view{out.text.data(), out.text.size()} : patch.key.surface_id;
     shape.view_ = {.key = {name, patch.key.slot_x, patch.key.slot_z},
                    .role = ground.role(),
                    .rectangle = patch.rectangle,
@@ -514,6 +557,14 @@ ground_shape_result compile_ground(const validated_ground& ground, const ground_
     }
 }
 
+ground_shape_result compile_ground_paint_source(const validated_ground& ground, void* owner,
+                                                ground_paint_reserve reserve) noexcept try {
+    const fp::FpScope scope;
+    return ground_shape_builder::compile(scope, ground, {}, *std::pmr::get_default_resource(), owner, reserve);
+} catch (...) {
+    return refusal(out_of_memory);
+}
+
 std::int64_t count_faces(const validated_ground& ground, const cell_mask& cells, bool logical) noexcept {
     const auto& patch = ground.patch();
     const segment_table segments(patch);
@@ -557,6 +608,20 @@ count_acquired_cell_faces(const ground_surface& surface, const surface_patch_vie
     if (const auto* error = std::get_if<refusal>(&split))
         return *error;
     return cell_faces(patch, at, cell_segments(patch, at));
+}
+
+std::int64_t inventory::count_inventory_faces(const surface_patch& patch, bool legacy) noexcept {
+    const auto& data = patch.data();
+    const segment_table segments(data);
+    std::int64_t faces = 0;
+    for (std::int32_t z = 0; z < data.rectangle.depth; ++z)
+        for (std::int32_t x = 0; x < data.rectangle.width; ++x) {
+            const auto at = cell_of(data, x, z);
+            const auto& cell = data.cells[at.index];
+            if (present(data, at.index) && !(legacy && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)))
+                faces += cell_faces(data, at, segments.at(at.index));
+        }
+    return faces;
 }
 
 std::variant<validated_ground, refusal> validated_ground::for_membership(const ground_surface& surface,

@@ -23,6 +23,7 @@ class vertex_builder {
         : ground_(ground), anchor_(anchor) {}
 
     bool corner(patch_cell at, ground_vertex& out) const noexcept;
+    bool point_address(patch_cell cell, lattice_point point, lattice_address& out) const noexcept;
     bool midpoint(patch_cell cell, lattice_point point, const ground_vertex& first, const ground_vertex& second,
                   ground_vertex& out) const noexcept;
 
@@ -35,6 +36,7 @@ class vertex_builder {
     };
     bool insert(const insertion& at, const ground_vertex& from, const ground_vertex& to,
                 ground_vertex& out) const noexcept;
+    bool insert_address(const insertion& at, lattice_address& out) const noexcept;
     bool centre(patch_cell cell, const lattice_triangle& parent, const std::array<const ground_vertex*, 3>& corners,
                 ground_vertex& out) const noexcept;
 

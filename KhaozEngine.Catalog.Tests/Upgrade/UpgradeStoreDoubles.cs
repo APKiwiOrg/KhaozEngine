@@ -331,12 +331,14 @@ internal sealed class FakeDbException(string message, bool transient) : DbExcept
 /// <param name="onPublish">Whether the publish faults.</param>
 /// <param name="transient">Whether the fault reports itself as transient.</param>
 /// <param name="faults">How many calls fault before the double lets them through, or 0 for all of them.</param>
+/// <param name="fault">What to throw instead of a provider fault, or null.</param>
 internal sealed class DatabaseFaultStore(
     InMemoryContentAuthoringStore inner,
     bool onExport,
     bool onPublish,
     bool transient = false,
-    int faults = 0)
+    int faults = 0,
+    Exception? fault = null)
     : ForwardingContentAuthoringStore(inner), IContentUpgradeLedger
 {
     int _raised;
@@ -389,7 +391,7 @@ internal sealed class DatabaseFaultStore(
         }
 
         _raised++;
-        throw new FakeDbException("the catalog database refused the call.", transient);
+        throw fault ?? new FakeDbException("the catalog database refused the call.", transient);
     }
 }
 

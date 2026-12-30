@@ -354,9 +354,16 @@ retention, which is owned by the optional rendering package's selected input lea
 Scoped water compilation results are disposable owners. Dispose a `MapScopedWaterResult` after its last
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
+The native scoped compiler works from a pinned scene and a shared immutable witness. A result keeps its witness
+after the caller releases the scene. It acquires complete
+canonical cells in body and storage order, then selects visible cells against the draw window. A caller
+may split the leaf sequence while preserving its dependency store, cumulative limits and witness order.
+A complete result owns its cell payloads and their preparation receipt. A refusal carries the witness
+for the work already admitted.
 During one compile, neighboring cells can reuse complete native patch queries against the same captured
 scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
-write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
+write time. The managed stamp charges the map-relative filename and references the pinned source's shared root.
+A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
 the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
 time, or a read permission lost between two cells. The shared query then keeps the content it verified at the
 first read. Any later read of that file can still refuse. Each canonical cell acquires its own effective
@@ -714,6 +721,11 @@ ties closed. Each body reports its deepest bed, bounds, status, `MapWaterWork` a
 medium and the patches it read. `MapWaterCompileLimits` bounds pieces, vertices, footprint cells, bound faces, pair
 checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and cell candidates before reads and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
+The native point and column kernel borrows the immutable scene view and water records that it prepares.
+It indexes bodies by covered space and inclusive XZ bounds, then applies the exact domain rule in authored
+order. It preserves occupied fragment identity and bound provenance in the sample. Failed samples
+carry the originating typed finding and its identifiers. The query uses the scene's admission for
+compiled geometry and indexes, and releases its receipt with the query.
 A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
 A slot that starts at the lowest `Int64` row takes the row merge, which keeps that row as a rectangle of its own.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.
@@ -1563,6 +1575,11 @@ Full-request prepared support selection is shared with the
 seat query. A later geometric policy needs its own version and differential. Equal-priority world paint chooses the
 ascending ordinal ID winner. The native renderer preserves that winner independently of draw order.
 
+Managed foliage preparation can reuse a compiled world-paint source across floor patches under the same scene
+admission. The ledger admits the retained source geometry, and each use still charges its prepared faces and
+checks the patch limit before clipping against the current target. Preparation compiles the source directly
+when it cannot keep the geometry within the allowance.
+
 Both binding kinds normalize to the selected support surface owner. Occupied Space is a separate field. Clearance
 rules apply to effective placements after their effective transform once. Their seated support, not a roof's clearing
 target or geometric Y, supplies applicability through the layer's compatibility ordinal table.
@@ -1576,6 +1593,12 @@ target or geometric Y, supplies applicability through the layer's compatibility 
 tag rules share the same per-owner applicability even for mixed owners. Solid/roof clearing remains cell-based,
 DoorClearance scales once and EdgeFade remains world metres. The one-metre interaction envelope is never foliage
 geometry. Explicit trees, shrubs and flora retain placement IDs and collision independently of density.
+
+A door tests its actual sample position. Equal bindings can reuse a target answer at the same position
+when the query has no scene admission or demand observer. Masks test support-cell centers and reuse
+eligible cell answers. Generation, area queries and comparisons spend one fixed 1,048,576-unit
+`MaxFoliageClearanceWork` allowance per call. A search pays 1 plus one unit for each group of 64 prepared rows. Reached rows pay one unit and target lookups pay 32, including a reused lookup. Door passes made
+up wholly of untargeted rules are free. A refusal reports the budget, first refused unit and allowance.
 
 ### Edits and invalidation
 
@@ -1598,7 +1621,8 @@ including whole-layer and chunkless changes, then validate the candidate and pre
 
 `MapNativeEditEffects.FoliageChunks` contains per-chunk rows only when a side is added or removed, its bounds change
 or its digest changes. When preparation completes, a side's digest equals `MapFoliageSampleBatch.DependencyDigest`,
-including the raster-only digest off-raster. Deterministically refused preparation instead carries the refusal digest
+including the raster-only digest off-raster. Both use `kemap/foliage-batch/2`. Each matched clearance rule binds
+its placement so reassigning rules refreshes the affected chunk. Deterministically refused preparation carries the refusal digest
 from `MapFoliageDependents`. It binds `kemap/foliage-batch-refused/1`, the layer ID, batch chunk X/Z and refusal status,
 plus the density chunks read by float bilinear sampling over points owned by the rounded binary32 generation rectangle.
 This can include the preceding density chunk at a rounded lower edge. Each present read position contributes
@@ -1993,7 +2017,9 @@ and `FindPatches` reports `MapFindStatus` as `Complete`, `Incomplete` or `Capaci
 `KnownEmpty` are facts. The other read outcomes are never treated as empty.
 `MapDocumentSurfaceSource.Capture` detaches resident patches and storage knowledge. `MapStoredSurfaceSource.Open`
 pins one manifest generation and verifies named bytes and patch semantics without asset reads or directory
-enumeration. Files swept by a newer save return `Missing`. `FindPatches` bounds local candidate and page
+enumeration. It reports a page reused at the wrong surface or range as `Corrupt` on read. The
+resident storage index treats that location as `Unloaded`. Files swept by a newer save return `Missing`.
+`FindPatches` bounds local candidate and page
 work through `MapQueryLimits`, and capacity refusal returns no partial patches. Returned patches are clones.
 Index `SpaceIds` summarizes payload records and incidence only. Queries also consider the current surface's
 `IndoorSpan.ParentSpace`, so metadata-only edits cannot leave space filtering tied to an older page generation.
@@ -2693,6 +2719,14 @@ uses `AssetClosureRequired` with `DocumentId`. Context preflight exposes its con
 `WorkCapacityExceeded`, `FoliageStatus`, the limit's name in `Budget`, measured `ActualCount`, inclusive
 `Limit` and `DocumentId`, plus `ActualByteCount` for source bytes. Partial residency uses
 `CompleteDocumentRequired`. The preflight throwing adapter forwards that finding without changing its text.
+Prefab validation counts implicit support surfaces, records and lights before building the child rows.
+A prefab above `MaxChildren` refuses with `WorkCapacityExceeded`, the prefab `AssetId`, `Budget`,
+`ActualCount` and `Limit`. Captured attachments are excluded from that count.
+Closure-bound document validation also counts the sum across live instances at `$.prefabs.instances`.
+The refusal names the prefab whose instance crossed the limit. Expansion and resolver-2 authored identity use the caller's `MaxChildren`.
+Prefab overrides reuse validation and canonical content facts for unchanged children. References and anchors
+are checked against the effective prefab.
+
 Prefab expansion preflight reports the first failing `MaxInstances`, `MaxChildren`, `MaxReferenceEdges`,
 `MaxPatches`, `MaxRecords`, `MaxGeometryElements`, `MaxBindings`, `MaxOverrides`, `MaxTransfers` or
 `MaxPayloadBytes` budget in the same order as its guard. Checked-count overflow names

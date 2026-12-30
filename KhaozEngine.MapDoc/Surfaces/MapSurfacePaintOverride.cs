@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.MapDoc.Foliage;
 
 namespace KhaozEngine.MapDoc.Surfaces;
 
 /// <summary>Applies paint only when it can be represented on the unchanged physical faces.</summary>
 internal static class MapSurfacePaintOverride
 {
-    internal static MapCompiledPatch Apply(MapCompiledPatch target, MapSurfaceRef surface, MapSurfacePatch patch)
+    internal static MapCompiledPatch Apply(MapCompiledPatch target, MapSurfaceRef surface, MapSurfacePatch patch,
+        MapPaintSourceCache? cache = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(surface);
@@ -24,7 +26,13 @@ internal static class MapSurfacePaintOverride
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(2L * target.InventoryBytes));
         // This temporary triangulation describes paint regions. No face from it is returned as support.
-        MapCompiledPatch regions = MapSurfaceCompiler.Compile(surface with { Role = MapSurfaceRole.SupportFloor, PaintPriority = 0 }, patch);
+        var regions = cache?.TryRead(surface, patch);
+        if (regions is null)
+        {
+            if (MapFoliageEvaluationWork.Current is { } work) work.PaintCompiles++;
+            regions = MapSurfaceCompiler.Compile(surface with { Role = MapSurfaceRole.SupportFloor, PaintPriority = 0 }, patch);
+            cache?.Remember(surface, patch, regions);
+        }
         try
         {
             var byCell = new Dictionary<int, List<int>>();

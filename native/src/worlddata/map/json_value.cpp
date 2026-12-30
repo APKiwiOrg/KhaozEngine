@@ -120,6 +120,12 @@ std::int64_t json_value::compact_size() const {
     std::bitset<json::default_json_depth + 1> needs_comma;
     std::string scratch;
     std::int64_t size = 0;
+    if (omit_first_member_) {
+        json_spans::cursor ends(spans_);
+        (void)reader.read();
+        skip_first_member(reader, ends);
+        ++size;
+    }
     do {
         const auto parent = reader.depth();
         const auto token = reader.read();
@@ -168,9 +174,18 @@ json::token json_value::skip(json::token_reader& reader, json_spans::cursor& end
     }
 }
 
+void json_value::skip_first_member(json::token_reader& reader, json_spans::cursor& ends) {
+    if (reader.read() != json::token::name)
+        throw json::read_error{};
+    (void)skip(reader, ends);
+}
+
 json_children::json_children(const json_value& value)
     : reader_(value.before_), spans_(value.spans_), ends_(value.spans_),
-      object_(reader_.read() == json::token::start_object) {}
+      object_(reader_.read() == json::token::start_object) {
+    if (value.omit_first_member_)
+        json_value::skip_first_member(reader_, ends_);
+}
 
 std::optional<json_children::entry> json_children::next() {
     if (finished_)

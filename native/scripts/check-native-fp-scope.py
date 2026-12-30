@@ -11,6 +11,7 @@ from pathlib import Path
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
 from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
                                   SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
+from native_separate_tests import SEPARATE_TESTS
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
@@ -267,11 +268,11 @@ def audit_sources(problems, areas, include_roots):
     return header_enables_access, boundaries, numeric_dependencies(includers, numeric_headers)
 
 
-def configured_boundaries(boundaries, domains, tests, areas):
+def configured_boundaries(boundaries, domains, tests, areas, without_tests=()):
     for source in boundaries:
-        if not tests and source.is_relative_to(NATIVE / "tests"):
-            continue
         domain = source_domain(source, areas)
+        if source.is_relative_to(NATIVE / "tests") and (not tests or domain in without_tests):
+            continue
         enabled = SHARED_RENDER_WORLDDATA_DOMAINS if source in SHARED_RENDER_WORLDDATA_BOUNDARIES else {domain}
         if "core" in enabled or domains is None or enabled.intersection(domains):
             yield source
@@ -283,6 +284,8 @@ def main():
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     parser.add_argument("--tests", action=argparse.BooleanOptionalAction, default=True,
                         help="whether the build includes native tests")
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+                        help="domain whose tests another job builds")
     args = parser.parse_args()
     entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))
     areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
@@ -305,7 +308,7 @@ def main():
             problems.append(f"{source}: unexpected FP environment access via {enabled_by}")
 
     domains = None if args.domains is None else set(args.domains.split(";"))
-    missing = configured_boundaries(boundaries - seen, domains, args.tests, areas)
+    missing = configured_boundaries(boundaries - seen, domains, args.tests, areas, args.without_tests)
     problems.extend(f"{source}: missing FP boundary from compilation database" for source in sorted(missing))
     if problems:
         parser.exit(1, "\n".join(problems) + "\n")

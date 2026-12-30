@@ -1,4 +1,5 @@
 using KhaozEngine.Diagnostics;
+using KhaozEngine.MapDoc.Scene;
 using DemandDiagnostics = KhaozEngine.Diagnostics.CapacityDemandDiagnostics;
 using System;
 using KhaozEngine.Terrain;
@@ -36,6 +37,8 @@ public static partial class MapFoliageDistribution
             string digest = KnownOffRaster(layer, rectangle) ? MapFoliageDependencies.OffRaster(layer, chunk) : evaluation.Digest(chunk);
             return instances.Freeze(digest, meter.Work());
         }
+        catch (MapSceneCapacityException refusal) when (refusal.LimitName == MapFoliageClearanceWork.Name)
+        { return MapFoliageInstanceBatch.CapacityRefused(layerId, chunk, meter.Work(instances?.LiveBytes ?? 0), refusal.Capacity); }
         catch (MapFoliageRefusal refusal)
         { return new(layerId, chunk, refusal.Status, meter.Work(instances?.LiveBytes ?? 0)); }
         finally { instances?.Dispose(); }

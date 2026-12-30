@@ -235,11 +235,14 @@ independently of scope and prior-verdict reuse because the same tree can have di
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build runs CTest, the native desktop checks and the linked GPU ABI
 checks, then uploads the shipping stage. Each `Build: native-<rid>` is a separate job so consumers can
-start when their stage is ready. `Test: native-managed-<rid>` needs only its own build and tests its
+start when their stage is ready. On Linux and Windows `Test: native-worlddata-<rid>` builds and runs the
+world data CTest cases beside the build, so stage consumers do not wait for them. macOS runs them in its
+build job to use one hosted Mac. `Test: native-managed-<rid>` needs only its own build and tests its
 stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
-fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`.
+fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`
+and the world data job in `native-worlddata-results-<rid>`.
 The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
 `native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).

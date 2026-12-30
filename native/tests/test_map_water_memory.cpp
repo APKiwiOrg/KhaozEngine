@@ -2,17 +2,23 @@
 #include "failing_allocations.hpp"
 #include "map_water_cases.hpp"
 #include "worlddata/map/map_root.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/water_block.hpp"
+#include "worlddata/map/water_occupied_geometry.hpp"
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <memory_resource>
 #include <new>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace {
 
@@ -85,9 +91,77 @@ void check_peak(std::string_view text, std::optional<refusal_reason> expected) {
     CHECK(live == baseline);
 }
 
+struct ring_input {
+    std::int64_t quarter;
+    std::int64_t denominator;
+    std::int64_t offset;
+};
+
+std::vector<wide_xz> rotated_ring(ring_input input) {
+    const auto [quarter, denominator, offset] = input;
+    std::vector<wide_xz> ring;
+    ring.reserve(static_cast<std::size_t>(4 * quarter));
+    auto x = offset;
+    auto z = offset;
+    for (int turn = 0; turn < 4; ++turn) {
+        for (std::int64_t i = 0; i < quarter; ++i) {
+            exact_value first, second;
+            REQUIRE(exact_value::make(x, denominator, first) == exact_status::ok);
+            REQUIRE(exact_value::make(z, denominator, second) == exact_status::ok);
+            ring.push_back(wide_xz::from({first, second}));
+            const auto dx = 300'001 * (quarter - i);
+            const auto dz = 300'001 * (i + 1);
+            const std::array delta_x{dx, -dz, -dx, dz};
+            const std::array delta_z{dz, dx, -dz, -dx};
+            x += delta_x[static_cast<std::size_t>(turn)];
+            z += delta_z[static_cast<std::size_t>(turn)];
+        }
+    }
+    return ring;
+}
+
+std::ptrdiff_t occupied_clip_peak(std::int64_t quarter, scene_acquisition_admission::workspace* work = nullptr) {
+    exact_value one, two;
+    REQUIRE(exact_value::make(1, 1, one) == exact_status::ok);
+    REQUIRE(exact_value::make(2, 1, two) == exact_status::ok);
+    const water_occupied_part parent{
+        "floor", {{}, exact_value{}}, {{}, two}, rotated_ring({quarter, 1'073'741'789, 0}), {}, {}};
+    const auto child = rotated_ring({quarter, 1'073'741'783, quarter * 100'000});
+    const water_room_volume room{"room", {"floor", {}}, {{}, exact_value{}}, {{}, one}, child};
+    auto& memory = *std::pmr::new_delete_resource();
+    water_exact_storage held(memory, work);
+    const space_refinement_limits limits;
+    water_occupied_collector output(held, limits, work);
+    water_pair_budget pairs;
+    const auto before = counted::live_bytes();
+    counted::reset_peak_bytes();
+    intersect_water_room(output, parent, room, pairs);
+    const auto peak = counted::peak_bytes() - before;
+    REQUIRE_FALSE(output.parts().empty());
+    if (work) {
+        const auto debit = work->bytes() + output.workspace()->bytes();
+        CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(debit));
+    }
+    return peak;
+}
+
 } // namespace
 
 TEST_SUITE_BEGIN("map_water_allocations");
+
+TEST_CASE("room clipping releases wide limbs between half planes") {
+    const auto small = occupied_clip_peak(16);
+    const auto large = occupied_clip_peak(32);
+    CHECK(small > 0);
+    CHECK(large <= 3 * small);
+
+    scene_acquisition_admission admission(scene_acquisition_limits{});
+    {
+        auto work = admission.begin();
+        static_cast<void>(occupied_clip_peak(16, &work));
+    }
+    CHECK(admission.counts().transient_bytes == 0);
+}
 
 TEST_CASE("water preflights every allocation and stays within a linear live heap bound") {
     constexpr std::size_t count = 16'384;

@@ -36,6 +36,8 @@ public static partial class MapFoliageDistribution
             var rect = Rectangle(layer, chunk);
             return GenerateCore(context, layer, chunk, rect, admitted, budget, meter, observe);
         }
+        catch (MapSceneCapacityException refusal) when (refusal.LimitName == MapFoliageClearanceWork.Name)
+        { return MapFoliageSampleBatch.CapacityRefused(layerId, chunk, meter.Work(budget.Bytes), refusal.Capacity); }
         catch (MapFoliageRefusal refusal) { return new(layerId, chunk, refusal.Status, "", [], meter.Work(budget.Bytes)); }
     }
 
@@ -80,6 +82,8 @@ public static partial class MapFoliageDistribution
                 }
             return new(MapFoliageStatus.Complete, batches, meter.Work(budget.Bytes));
         }
+        catch (MapSceneCapacityException refusal) when (refusal.LimitName == MapFoliageClearanceWork.Name)
+        { return new(MapFoliageStatus.CapacityExceeded, [], meter.Work(budget.Bytes)) { Capacity = refusal.Capacity }; }
         catch (MapFoliageRefusal refusal) { return new(refusal.Status, [], meter.Work(budget.Bytes)); }
     }
 
@@ -171,6 +175,7 @@ public static partial class MapFoliageDistribution
 
     internal sealed class Meter
     {
+        internal MapFoliageClearanceWork Clearance { get; } = MapFoliageEvaluationWork.Current?.ClearanceForTests ?? new();
         internal long Candidates, Samples, PrepareScopes, Faces, Rules, Masks, Queries;
         internal void Preparation(MapFoliageWork w)
         { PrepareScopes += w.PrepareScopes; Faces += w.Faces; Rules += w.RuleCandidates; Masks += w.MaskCandidates; Queries += w.SurfaceQueries; }
@@ -221,7 +226,7 @@ public static partial class MapFoliageDistribution
                 var observed = MapFoliageEvaluationWork.Current;
                 if (observed is not null) observed.AskedPoints++;
                 var sampled = prepared.Clearance.Support.Sample(c.WorldX, c.WorldZ);
-                point = prepared.Clearance.Evaluate(sampled, c.WorldX, c.WorldZ);
+                point = prepared.Clearance.Evaluate(sampled, c.WorldX, c.WorldZ, meter.Clearance);
                 if (point.Status != MapFoliageStatus.Complete) throw Refuse(point.Status, "candidate support or clearance");
                 return point.Reason == MapFoliageReason.OutsideDomain ? new(null) : new(new GroundCoverSample(point.Height, point.Normal, point.Density));
             });

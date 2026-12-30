@@ -14,6 +14,8 @@ namespace KhaozEngine.Terrain
         public TerrainChunkRegion Region { get; }
         /// <summary>Number of leading grid (surface) vertices before the appended skirt vertices.</summary>
         public int SurfaceVertexCount { get; }
+        /// <summary>The packed splat mesh that the build already made, so the upload copies nothing.</summary>
+        internal GltfMesh? SplatMesh { get; init; }
 
         public TerrainChunkMesh(GltfMesh mesh, TerrainSplatWeights[] splat, TerrainChunkBounds bounds, int lod, TerrainChunkRegion region, int surfaceVertexCount)
         {

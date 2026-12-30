@@ -2,6 +2,7 @@
 
 #include "map_ground.hpp"
 #include "search_workspace.hpp"
+#include "world_ground.hpp"
 
 namespace khaoz::worlddata::nav {
 
@@ -64,6 +65,15 @@ template <class Ground> class basic_search {
             return false;
     }
 
+    /// Whether the ground could not answer without a block that is not loaded. An operation asks before it changes
+    /// anything, so it can be done again once the block is there.
+    [[nodiscard]] bool waits() const noexcept {
+        if constexpr (Ground::whole_map)
+            return false;
+        else
+            return ground_.lacking().has_value();
+    }
+
     void begin_certificate();
     void certificate_label();
     void begin_progress(khaoz_nav_vector feet, progress_use use);
@@ -78,6 +88,7 @@ template <class Ground> class basic_search {
     [[nodiscard]] uint64_t neighbors(uint64_t most);
     void link();
     void relax(node target, double price, incoming_edge edge);
+    void improve(node target, address cell, double price, incoming_edge edge);
     void begin_route();
     void route_parent();
     void reverse();
@@ -124,6 +135,8 @@ template <class Ground> class basic_search {
 
 using ground_search = basic_search<map_ground>;
 using search_workspace = basic_workspace<map_ground>;
+using world_search = basic_search<world_ground>;
+using world_workspace = basic_workspace<world_ground>;
 
 template <> void basic_search<map_ground>::begin_rings();
 template <> uint64_t basic_search<map_ground>::snap_rings(uint64_t most);
@@ -135,5 +148,7 @@ template <> uint64_t basic_search<map_ground>::pull(uint64_t most);
 
 extern template class basic_workspace<map_ground>;
 extern template class basic_search<map_ground>;
+extern template class basic_workspace<world_ground>;
+extern template class basic_search<world_ground>;
 
 } // namespace khaoz::worlddata::nav

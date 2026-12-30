@@ -60,7 +60,7 @@ template <class Ground> void basic_search<Ground>::begin_endpoints() {
 }
 
 template <class Ground> void basic_search<Ground>::probe_level() {
-    if (!probe_.step(ground_, endpoint()))
+    if (!probe_.step(ground_, endpoint()) || waits())
         return;
     levels_[endpoint_] = probe_.level();
     if (endpoint_ == 0 && request_.goal.kind == goal_kind::point) {
@@ -83,7 +83,10 @@ template <class Ground> uint64_t basic_search<Ground>::snap(uint64_t most) {
     if constexpr (Ground::whole_map)
         if (ground_.plain())
             return snap_rings(most);
-    if (const auto cell = ground_.snapped(endpoint(), levels_[endpoint_], endpoint_ == 0))
+    const auto cell = ground_.snapped(endpoint(), levels_[endpoint_], endpoint_ == 0);
+    if (waits())
+        return 1;
+    if (cell)
         arrive(*cell);
     else
         finish();
@@ -127,7 +130,10 @@ template <class Ground> void basic_search<Ground>::member() {
     const auto& goal = request_.goal;
     if (lists_cells()) {
         const auto cell = goal.cells[member_index_];
-        if (!ground_.allowed(cell) || (member_index_ != 0 && cell == goal.cells[member_index_ - 1])) {
+        const bool allowed = ground_.allowed(cell);
+        if (waits())
+            return;
+        if (!allowed || (member_index_ != 0 && cell == goal.cells[member_index_ - 1])) {
             refuse(search_state::invalid_goal);
             return;
         }
@@ -142,6 +148,8 @@ template <class Ground> void basic_search<Ground>::member() {
             (goal.kind == goal_kind::cells ? next_chosen(cell) : reaches(goal, feet)))
             add_member(cell, feet);
     });
+    if (waits())
+        return;
     if (member_cell_.x < member_box_.x1) {
         ++member_cell_.x;
     } else if (member_cell_.z < member_box_.z1) {

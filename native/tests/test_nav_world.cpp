@@ -1,0 +1,491 @@
+#include "nav_level_map.hpp"
+#include "nav_world_judge.hpp"
+#include "worlddata/nav/piece_refusal.hpp"
+
+#include <array>
+
+using nav_test::held_map;
+using nav_test::level_map;
+using nav_test::nav::block_place;
+using nav_test::nav::direction;
+using nav_test::nav::incoming_edge;
+using nav_test::nav::node;
+using nav_test::nav::search_state;
+using nav_test::nav::search_status;
+
+namespace {
+
+namespace nav = nav_test::nav;
+
+struct loaded_world {
+    held_map held;
+    nav_test::cut_pieces pieces;
+    std::shared_ptr<const nav::path_world> world;
+
+    explicit loaded_world(const level_map& map, direction first = {0, 0})
+        : held(map, first), pieces(nav_test::cut_and_read(held.whole)), world(nav_test::load(pieces)) {}
+
+    [[nodiscard]] khaoz_nav_vector feet(node cell) const {
+        return held.whole.bodies[0]->owner->layer_at(cell.layer)->feet(cell.x, cell.z);
+    }
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The start comes first, as in the search.
+    [[nodiscard]] nav::search_request question(node from, node to, uint32_t limit = 4096) const {
+        nav::search_goal goal{};
+        goal.anchor = feet(to);
+        return {feet(from), goal, limit, false};
+    }
+};
+
+struct route_answer {
+    nav::search_result found;
+    std::vector<nav::raw_waypoint> route;
+};
+
+route_answer ask(const std::shared_ptr<const nav::path_world>& world, const nav::search_request& request,
+                 uint32_t areas = 0) {
+    nav::world_workspace workspace;
+    nav::world_search search(workspace);
+    search.begin({world, 0, areas}, request);
+    search.run();
+    const auto found = search.result();
+    return {found, {found.route.begin(), found.route.end()}};
+}
+
+/// Every how many stands ask, and without which areas.
+struct spread {
+    int stride;
+    uint32_t areas{};
+};
+
+/// Asks from some stands to others with both searches.
+void expect_same_routes(const level_map& map, direction first, spread asked) {
+    CAPTURE(first.x);
+    CAPTURE(first.z);
+    const loaded_world loaded(map, first);
+    nav_test::world_judge judge(loaded.held.whole, loaded.world);
+    std::vector<node> stands;
+    for (std::size_t level = 0; level < map.levels.size(); ++level)
+        for (int z = 0; z < map.height; ++z)
+            for (int x = 0; x < map.width; ++x)
+                if (judge.map().layers[level].cell(x, z).accepted)
+                    stands.push_back({static_cast<int32_t>(level), x, z});
+    std::size_t complete = 0;
+    const auto step = static_cast<std::size_t>(asked.stride);
+    for (std::size_t from = 0; from < stands.size(); from += step)
+        for (std::size_t to = from % 3; to < stands.size(); to += step) {
+            CAPTURE(from);
+            CAPTURE(to);
+            const auto found =
+                judge.compare(loaded.question(stands[from], stands[to], to % 5 == 0 ? 12 : 4096), asked.areas);
+            CHECK_FALSE(found.route);
+            CHECK_FALSE(found.tied);
+            CHECK_FALSE(found.expanded);
+            CHECK_FALSE(found.certified);
+            complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
+        }
+    CHECK(complete > 0);
+}
+
+khaoz_nav_refusal refusal_of(const nav::path_world& world,
+                             std::initializer_list<std::shared_ptr<const nav::block>> put) {
+    try {
+        static_cast<void>(world.with(std::span(put.begin(), put.size())));
+    } catch (const nav::piece_refused& refused) {
+        return refused.detail;
+    }
+    return {};
+}
+
+} // namespace
+
+TEST_SUITE("nav_world") {
+
+    TEST_CASE("a route over the corner of four blocks keeps its cells wherever the corner lies") {
+        level_map map(24, 20, 2);
+        map.fill(0, 0.0F);
+        for (int z = 0; z < 20; ++z)
+            for (int x = 0; x < 24; ++x) {
+                if ((x == 11 && (z < 8 || z > 11)) || (z == 5 && x > 3 && x < 20))
+                    map.at({0, x, z}) = nav_test::gap;
+                // A cellar under some columns moves the rank of the ground there.
+                if ((x / 3 + z / 4) % 2 == 0)
+                    map.at({1, x, z}) = -3.0F;
+            }
+        for (const auto first : {direction{52, 54}, direction{-12, -10}, direction{-76, 246}})
+            expect_same_routes(map, first, {41});
+        // Straight over the corner by a diagonal step, from a stand of rank one to one of rank zero.
+        const loaded_world loaded(map, {52, 54});
+        const auto answer = ask(loaded.world, loaded.question({0, 9, 7}, {0, 14, 12}));
+        REQUIRE(answer.found.status == search_status::complete);
+        const auto corner = std::ranges::adjacent_find(answer.route, [](const auto& a, const auto& b) {
+            return a.cell.x == 63 && a.cell.z == 63 && b.cell.x == 64 && b.cell.z == 64;
+        });
+        REQUIRE(corner != answer.route.end());
+        CHECK(corner->cell.layer == 0);
+        CHECK((corner + 1)->cell.layer == 1);
+        CHECK((corner + 1)->x == loaded.world->centers().at(64, 64).x);
+    }
+
+    TEST_CASE("a route takes a footbridge over the border of two blocks and not the ground below it") {
+        const auto map = nav_test::footbridge();
+        // The border lies at the foot of the ramp, where the deck begins, on the deck and beside the bridge.
+        for (const auto first : {direction{62, 60}, direction{58, 0}, direction{52, 60}, direction{-6, 63}})
+            expect_same_routes(map, first, {7});
+        const loaded_world loaded(map, {52, 60});
+        const auto over = ask(loaded.world, loaded.question({1, 9, 4}, {1, 17, 4}));
+        REQUIRE(over.found.status == search_status::complete);
+        CHECK(over.route.size() == 8);
+        CHECK(std::ranges::all_of(over.route, [](const auto& step) { return step.cell.layer == 1; }));
+        // The deck and the ground meet in no column, so the way down goes over the ramp.
+        const auto down = ask(loaded.world, loaded.question({1, 11, 4}, {0, 11, 4}));
+        REQUIRE(down.found.status == search_status::complete);
+        CHECK(std::ranges::count(down.route, incoming_edge::stair, &nav::raw_waypoint::incoming) == 1);
+    }
+
+    TEST_CASE("a drop lands two squares away, and a question that only walks has no way there") {
+        level_map map(600, 3);
+        map.at({0, 1, 1}) = 9.0F;
+        for (int x = 2; x < 600; ++x)
+            map.at({0, x, 1}) = 0.5F;
+        map.link(KHAOZ_NAV_LINK_DROP, {0, 1, 1}, {0, 590, 1});
+        const loaded_world loaded(map, {4, 300});
+        const auto answer = ask(loaded.world, loaded.question({0, 1, 1}, {0, 595, 1}));
+        REQUIRE(answer.found.status == search_status::complete);
+        REQUIRE(answer.route.size() == 7);
+        CHECK(answer.route[1].cell == node{0, 594, 301});
+        CHECK(answer.route[1].incoming == incoming_edge::drop);
+        CHECK(answer.found.price == 589 * 0.25 + 8.5 + 5 * 0.25);
+        auto walking = loaded.question({0, 1, 1}, {0, 595, 1});
+        walking.walk_only = true;
+        CHECK(ask(loaded.world, walking).found.status == search_status::unreachable);
+    }
+
+    TEST_CASE("a diagonal between two blocks is closed by a cell of another layer at the same rank") {
+        level_map map(4, 4, 2);
+        map.fill(0, 0.0F);
+        for (const auto& [x, z] : {std::pair{2, 1}, std::pair{1, 2}}) {
+            map.at({0, x, z}) = nav_test::gap;
+            map.at({1, x, z}) = 0.0F;
+        }
+        for (const auto first : {direction{0, 0}, direction{62, 62}, direction{-2, 62}, direction{62, 0}}) {
+            const loaded_world loaded(map, first);
+            const auto answer = ask(loaded.world, loaded.question({0, 1, 1}, {0, 2, 2}));
+            REQUIRE(answer.found.status == search_status::complete);
+            CHECK(answer.route.size() == 6);
+            expect_same_routes(map, first, {1});
+        }
+    }
+
+    TEST_CASE("areas that only a third block joins are one, and a goal beyond them is refused without a search") {
+        // Two strips that meet in the block in the middle, and an island.
+        level_map map(200, 12);
+        for (int x = 0; x < 200; ++x)
+            for (const int z : {1, 9})
+                map.at({0, x, z}) = 0.0F;
+        for (int z = 1; z < 10; ++z)
+            map.at({0, 100, z}) = 0.0F;
+        for (int x = 20; x < 30; ++x)
+            map.at({0, x, 5}) = 0.0F;
+        const loaded_world loaded(map);
+        nav_test::world_judge judge(loaded.held.whole, loaded.world);
+        auto far = judge.compare(loaded.question({0, 2, 1}, {0, 2, 9}));
+        CHECK_FALSE(far.route);
+        CHECK(judge.blocks().status == search_status::complete);
+        for (const auto& [from, to] :
+             {std::pair{node{0, 25, 5}, node{0, 2, 1}}, std::pair{node{0, 190, 9}, node{0, 25, 5}}}) {
+            far = judge.compare(loaded.question(from, to));
+            CHECK_FALSE(far.route);
+            CHECK_FALSE(far.certified);
+            CHECK_FALSE(far.expanded);
+        }
+        // The island is nearer to no goal than its nearest cell, so from there the answer needs no search.
+        const auto refused = judge.compare(loaded.question({0, 29, 5}, {0, 199, 5 + 4}));
+        CHECK_FALSE(refused.route);
+        CHECK(judge.blocks().certified);
+        CHECK(judge.blocks().expanded == 0);
+        CHECK(judge.blocks().status == search_status::unreachable);
+    }
+
+    TEST_CASE("areas that share the last label are searched, and the answer stays the same") {
+        level_map map(80, 64);
+        for (int z = 0; z < 64; z += 2)
+            for (int x = 0; x < 80; x += 2)
+                map.at({0, x, z}) = 0.0F;
+        const loaded_world loaded(map);
+        nav_test::world_judge judge(loaded.held.whole, loaded.world);
+        // No other cell of the shared label lies nearer to the goal, so only the label keeps it from being refused.
+        const auto found = judge.compare(loaded.question({0, 62, 62}, {0, 78, 62}));
+        CHECK_FALSE(found.route);
+        CHECK(judge.whole().certified);
+        CHECK_FALSE(judge.blocks().certified);
+        CHECK(judge.blocks().expanded == 1);
+    }
+
+    TEST_CASE("columns beyond the edge and in a square that does not exist are empty, and a block may be missed") {
+        level_map map(300, 40);
+        map.fill(0, 1.0F);
+        const direction first{-20, -20};
+        const loaded_world loaded(map, first);
+        expect_same_routes(map, first, {1999});
+        const auto at = [&](float x, float z) {
+            const auto origin = loaded.world->centers().at(0, 0);
+            return khaoz_nav_vector{origin.x + x * map.cell, 1.0F, origin.z + z * map.cell};
+        };
+        nav::search_goal goal{};
+        goal.anchor = at(-1, 0);
+        for (const auto outside : {at(-20.6F, 0), at(280, 5), at(0, -21), at(3000, 5)})
+            CHECK(ask(loaded.world, {outside, goal, 4096, false}).found.status == search_status::unreachable);
+        CHECK(ask(loaded.world, {at(-20, -20), goal, 4096, false}).found.status == search_status::complete);
+
+        // Without the square at (0, 0) the world ends at column 0, and the notes of its neighbours lead nowhere.
+        auto identity = nav_test::identity_of(loaded.pieces);
+        const std::array<std::shared_ptr<const nav::block>, 1> beside{loaded.pieces.blocks.at({-1, 0})};
+        const auto some = nav::path_world::create(identity)->with(beside);
+        std::erase(identity.squares, block_place{0, 0});
+        const auto cut = nav::path_world::create(identity);
+        const auto refused = refusal_of(*cut, {beside[0]});
+        CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_REACH);
+        CHECK(refused.x == 0);
+        const auto start = at(-5, 5);
+        goal.anchor = at(4, 5);
+        CHECK(ask(cut, {goal.anchor, goal, 4096, false}).found.state == search_state::ready);
+        CHECK(ask(cut, {goal.anchor, goal, 4096, false}).found.status == search_status::unreachable);
+        // The square exists here, so the same column is missed by its block, as the start of a question and on the way.
+        const auto missed = ask(some, {goal.anchor, goal, 4096, false});
+        CHECK(missed.found.state == search_state::missing_block);
+        CHECK(missed.found.missing == block_place{0, 0});
+        goal.anchor = at(-3, 5);
+        CHECK(ask(some, {start, goal, 4096, false}).found.status == search_status::complete);
+        goal.kind = nav::goal_kind::reach_point;
+        goal.target = at(-60, 5);
+        goal.anchor = at(-20, 5);
+        goal.extent = 0.0F;
+        goal.body_radius = 0.2F;
+        goal.body_half_height = 0.9F;
+        CHECK(ask(some, {start, goal, 4096, false}).found.state == search_state::ready);
+        const nav::search_request away{start, {}, 4096, false};
+        auto far = away;
+        far.goal.anchor = at(-1, 15);
+        CHECK(ask(some, far).found.status == search_status::complete);
+        far.goal.anchor = at(-20, -20);
+        CHECK(ask(some, far).found.state == search_state::missing_block);
+        CHECK(ask(some, far).found.missing == block_place{-1, -1});
+    }
+
+    TEST_CASE("of two stands at the same distance from a point the lower one is taken") {
+        level_map map(6, 4, 2);
+        map.fill(0, 3.0F);
+        map.fill(1, 1.0F);
+        const loaded_world loaded(map, {61, 0});
+        auto request = loaded.question({0, 1, 1}, {0, 4, 1});
+        request.start.y = 2.0F;
+        request.goal.anchor.y = 2.0F;
+        const auto answer = ask(loaded.world, request);
+        REQUIRE(answer.found.status == search_status::complete);
+        CHECK(answer.route.back().cell == node{0, 65, 1});
+        nav_test::world_judge judge(loaded.held.whole, loaded.world);
+        const auto found = judge.compare(request);
+        CHECK(found.tied);
+        CHECK_FALSE(found.route);
+        request.start.y = request.goal.anchor.y = 2.001F;
+        const auto nearer = ask(loaded.world, request);
+        REQUIRE(nearer.found.status == search_status::complete);
+        CHECK(nearer.route.back().cell == node{1, 65, 1});
+    }
+
+    TEST_CASE("a question without an area keeps away from it and from every footprint over an empty column") {
+        level_map map(30, 12);
+        map.fill(0, 0.0F);
+        for (int z = 0; z < 9; ++z)
+            map.areas[{14, z}] = 4;
+        for (int z = 3; z < 12; ++z)
+            map.areas[{20, z}] = 8;
+        // Nothing lies here, and the cells beside it hold a body only as long as no area is left out.
+        map.at({0, 17, 6}) = nav_test::gap;
+        map.radius = 0.3;
+        for (const auto first : {direction{0, 0}, direction{50, 58}, direction{-17, -6}})
+            for (const uint32_t areas : {0U, 4U, 8U, 12U, 1U << 20U})
+                expect_same_routes(map, first, {37, areas});
+        const loaded_world loaded(map, {50, 58});
+        const auto around = ask(loaded.world, loaded.question({0, 10, 5}, {0, 25, 5}), 4);
+        REQUIRE(around.found.status == search_status::complete);
+        CHECK(std::ranges::any_of(around.route, [](const auto& step) { return step.cell.z >= 58 + 9; }));
+    }
+
+    TEST_CASE("goals of a region and of chosen cells take every level of their columns") {
+        level_map map(20, 12, 3);
+        map.fill(0, 0.0F);
+        map.fill(1, 3.0F);
+        map.fill(2, 6.0F);
+        map.stair({0, 3, 3}, {1, 4, 3});
+        map.stair({1, 9, 3}, {2, 10, 3});
+        for (const auto first : {direction{0, 0}, direction{57, 60}}) {
+            const loaded_world loaded(map, first);
+            nav_test::world_judge judge(loaded.held.whole, loaded.world);
+            auto request = loaded.question({0, 1, 9}, {1, 14, 6});
+            request.goal.kind = nav::goal_kind::reach_point;
+            request.goal.target = request.goal.anchor;
+            request.goal.extent = 1.0F;
+            request.goal.range = 0.4F;
+            request.goal.body_radius = 0.2F;
+            request.goal.body_half_height = 0.9F;
+            CHECK_FALSE(judge.compare(request).route);
+            REQUIRE(judge.blocks().status == search_status::complete);
+            CHECK(judge.blocks().route.back().cell.layer == 1);
+            request.goal.kind = nav::goal_kind::cells;
+            const std::array cells{node{2, 15, 6}, node{0, 15, 6}, node{2, 14, 6}};
+            request.goal.cells = cells;
+            CHECK_FALSE(judge.compare(request, 0, 7).route);
+            REQUIRE(judge.blocks().status == search_status::complete);
+            CHECK(judge.blocks().route.back().cell == node{0, 15 + first.x, 6 + first.z});
+            const std::array twice{node{2, 15, 6}, node{0, 15, 6}, node{2, 15, 6}};
+            request.goal.cells = twice;
+            CHECK_FALSE(judge.compare(request).route);
+            CHECK(judge.blocks().state == search_state::invalid_goal);
+        }
+    }
+
+    TEST_CASE("a search keeps the list that it began on while newer ones come and go") {
+        level_map open(90, 5);
+        open.fill(0, 0.0F);
+        auto walled = open;
+        for (int z = 0; z < 5; ++z)
+            walled.at({0, 70, z}) = nav_test::gap;
+        // The wall lies away from the border, so the block fits beside its old neighbour.
+        const loaded_world before(open);
+        const loaded_world after(walled);
+        const auto request = before.question({0, 2, 2}, {0, 88, 2});
+        const auto whole = ask(before.world, request);
+        auto newest = before.world;
+        nav::world_workspace workspace;
+        nav::world_search search(workspace);
+        search.begin({newest, 0, 0}, request);
+        search.run(200);
+        REQUIRE(search.result().state == search_state::work_limit);
+        const std::array<std::shared_ptr<const nav::block>, 1> put{after.pieces.blocks.at({1, 0})};
+        newest = newest->with(put);
+        CHECK(newest->find({0, 0})->joined->facts == before.world->find({0, 0})->joined->facts);
+        CHECK(ask(newest, request).found.status == search_status::partial);
+        search.run();
+        const auto found = search.result();
+        CHECK(found.status == search_status::complete);
+        CHECK(found.price == whole.found.price);
+        CHECK(found.expanded == whole.found.expanded);
+        CHECK(ask(before.world, request).found.price == whole.found.price);
+
+        // A finished search lets its list go, and so does nobody else before.
+        auto only = nav_test::load(before.pieces);
+        const std::weak_ptr held = only;
+        search.begin({only, 0, 0}, request);
+        search.run(1);
+        only.reset();
+        CHECK_FALSE(held.expired());
+        search.run();
+        CHECK(held.expired());
+        CHECK(search.result().status == search_status::complete);
+    }
+
+    TEST_CASE("a list refuses a block that does not belong to its world or whose neighbour has other stands") {
+        level_map map(80, 6, 2);
+        map.fill(0, 0.0F);
+        for (int x = 60; x < 70; ++x)
+            map.at({1, x, 3}) = 4.0F;
+        const loaded_world loaded(map, {0, 0});
+        const auto& blocks = loaded.pieces.blocks;
+        const auto identity = nav_test::identity_of(loaded.pieces);
+        const auto empty = nav::path_world::create(identity);
+        CHECK(refusal_of(*empty, {blocks.at({0, 0}), blocks.at({1, 0})}).present == 0);
+
+        SUBCASE("a stand that the block beside it does not have") {
+            auto lower = map;
+            for (int x = 64; x < 70; ++x)
+                lower.at({1, x, 3}) = nav_test::gap;
+            const loaded_world other(lower);
+            // Put in alone each fits. Together the ledge of the first block leads to a stand that is not there.
+            CHECK(refusal_of(*empty, {other.pieces.blocks.at({1, 0})}).present == 0);
+            const auto refused = refusal_of(*empty, {blocks.at({0, 0}), other.pieces.blocks.at({1, 0})});
+            CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_REACH);
+            CHECK(refused.x == 64);
+            CHECK(refused.z >= 2);
+            CHECK(refused.z <= 4);
+            // Also when the block that leads there is the one that was in the list before.
+            CHECK(refusal_of(*loaded.world, {other.pieces.blocks.at({1, 0})}).reason == KHAOZ_NAV_PIECE_REASON_REACH);
+        }
+        SUBCASE("a ledge without a step over the border") {
+            auto split = map;
+            for (int x = 64; x < 70; ++x)
+                split.at({1, x, 3}) = 5.0F;
+            const loaded_world high(split);
+            split = map;
+            for (int x = 64; x < 70; ++x)
+                split.at({1, x, 3}) = nav_test::gap;
+            const loaded_world other(split);
+            CHECK(refusal_of(*empty, {high.pieces.blocks.at({0, 0}), other.pieces.blocks.at({1, 0})}).reason ==
+                  KHAOZ_NAV_PIECE_REASON_REACH);
+        }
+        SUBCASE("a block named twice") {
+            CHECK(refusal_of(*empty, {blocks.at({0, 0}), blocks.at({0, 0})}).reason == KHAOZ_NAV_PIECE_REASON_ORDER);
+        }
+        SUBCASE("another frame, other rules, another body or a square that is not in the list") {
+            const auto reason = [&](const nav::world_identity& changed) {
+                const auto refused = refusal_of(*nav::path_world::create(changed), {blocks.at({1, 0})});
+                CHECK(refused.x == 64);
+                return refused.reason;
+            };
+            auto other = identity;
+            other.frame.edge.max_x = std::nextafter(other.frame.edge.max_x, 0.0F);
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_FRAME);
+            other = identity;
+            ++other.rules;
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_RULES);
+            other = identity;
+            other.bodies[0].source[31] ^= 1U;
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_BODY);
+            other = identity;
+            other.squares = {{1, 0}};
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_SQUARE);
+        }
+        SUBCASE("a world whose own numbers do not hold") {
+            const auto reason = [](nav::world_identity changed) {
+                try {
+                    static_cast<void>(nav::path_world::create(std::move(changed)));
+                } catch (const nav::piece_refused& refused) {
+                    return refused.detail.reason;
+                }
+                return uint32_t{0};
+            };
+            CHECK(reason(identity) == KHAOZ_NAV_PIECE_REASON_NONE);
+            auto other = identity;
+            other.squares = {{1, 0}, {0, 0}};
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_ORDER);
+            other.squares = {{nav::farthest_square, 0}};
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_SQUARE);
+            other = identity;
+            other.bodies.clear();
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_BODY);
+            // An edge inside a column would name the wrong column for a point.
+            other = identity;
+            other.frame.edge.min_x = -0.125F;
+            CHECK(reason(other) == KHAOZ_NAV_PIECE_REASON_FRAME);
+        }
+    }
+
+    TEST_CASE("a new list looks again at the areas of the blocks beside the new one") {
+        level_map joined(130, 3);
+        joined.fill(0, 0.0F);
+        auto parted = joined;
+        for (int z = 0; z < 3; ++z)
+            parted.at({0, 100, z}) = nav_test::gap;
+        const loaded_world whole(joined);
+        const loaded_world two(parted);
+        const std::array<std::shared_ptr<const nav::block>, 1> put{two.pieces.blocks.at({1, 0})};
+        const auto next = whole.world->with(put);
+        const auto far = two.question({0, 101, 1}, {0, 3, 1});
+        const auto answer = ask(next, far).found;
+        CHECK(answer.status == search_status::unreachable);
+        CHECK(answer.certified);
+        CHECK(ask(two.world, far).found.certified);
+        const std::array<std::shared_ptr<const nav::block>, 1> back{whole.pieces.blocks.at({1, 0})};
+        CHECK(ask(next->with(back), far).found.status == search_status::complete);
+    }
+}

@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
 #include <utility>
 
@@ -11,13 +10,13 @@ namespace khaoz::worlddata::nav {
 namespace {
 
 constexpr auto phases = static_cast<std::size_t>(search_phase::done);
-constexpr std::array<unsigned, phases> weights{2, 2, 2, 4, 1, 1, 0, 4, 4, 1, 6, 3, 1, 1, 2, 2, 1, 2, 1, 3, 2};
+constexpr std::array<unsigned, phases> weights{2, 2, 2, 4, 1, 1, 0, 4, 4, 1, 6, 3, 1, 1, 2, 2, 1, 2, 1, 3, 2, 1};
 // These phases take many operations of one weight in one step.
 constexpr auto repeats = [] {
     std::array<bool, phases> result{};
     for (const auto phase :
          {search_phase::snap, search_phase::certificate_progress, search_phase::search_progress, search_phase::neighbor,
-          search_phase::sight, search_phase::pull_run, search_phase::pull_cell})
+          search_phase::sight, search_phase::pull_run, search_phase::pull_cell, search_phase::area})
         result[static_cast<std::size_t>(phase)] = true;
     return result;
 }();
@@ -94,8 +93,13 @@ template <class Ground> uint64_t basic_search<Ground>::run(uint64_t quota, searc
             if constexpr (Ground::whole_map)
                 operations = phase_ == search_phase::sight ? sight(most) : pull(most);
             else
-                std::abort();
+                operations = walk_area(most);
         }
+        if constexpr (!Ground::whole_map)
+            if (const auto missing = ground_.lacking()) {
+                refuse(search_state::missing_block);
+                answer_.missing = *missing;
+            }
         const auto units = weight * operations;
         spent += units;
         if (work && index < counted_phases)
@@ -193,8 +197,10 @@ template <class Ground> uint64_t basic_search<Ground>::compare_progress(uint64_t
 template <class Ground> void basic_search<Ground>::certificate_progress() {
     if (!std::isfinite(progress_) || progress_ < start_progress_)
         phase_ = search_phase::seed;
-    else
+    else if constexpr (Ground::whole_map)
         walk_area(1);
+    else
+        phase_ = search_phase::area;
 }
 
 template <class Ground> uint64_t basic_search<Ground>::walk_area(uint64_t most) {
@@ -239,20 +245,25 @@ template <class Ground> void basic_search<Ground>::next_pop() {
 }
 
 template <class Ground> void basic_search<Ground>::pop() {
-    current_ = workspace_.queue_.front().cell;
-    workspace_.pop();
-    auto& patch = workspace_.patches_[current_.patch];
-    auto& state = patch.states[current_.offset];
+    const auto next = workspace_.queue_.front().cell;
+    auto& patch = workspace_.patches_[next.patch];
+    auto& state = patch.states[next.offset];
     if (state == cell_phase::closed) {
+        workspace_.pop();
         next_pop();
         return;
     }
+    const auto cell = workspace_.position(next);
+    stand_ = ground_.open(patch.footing, cell);
+    if (waits())
+        return;
+    workspace_.pop();
     state = cell_phase::closed;
+    current_ = next;
     current_parent_ = answer_.expanded;
     ++answer_.expanded;
     workspace_.expanded_.push_back(current_);
-    current_node_ = workspace_.position(current_);
-    stand_ = ground_.open(patch.footing, current_node_);
+    current_node_ = cell;
     begin_progress(ground_.feet(stand_, current_node_), progress_use::popped_node);
 }
 
@@ -269,6 +280,8 @@ template <class Ground> void basic_search<Ground>::finish_pop() {
     }
     current_price_ = workspace_.patches_[current_.patch].prices[current_.offset];
     exits_ = ground_.exits(stand_, current_node_);
+    if (waits())
+        return;
     walking_ = ground_.walking(current_node_);
     direction_ = 0;
     phase_ = search_phase::neighbor;
@@ -295,11 +308,15 @@ template <class Ground> uint64_t basic_search<Ground>::neighbors(uint64_t most) 
 }
 
 template <class Ground> void basic_search<Ground>::link() {
-    const auto& link = links_[link_index_++];
-    if ((!request_.walk_only || link.kind == KHAOZ_NAV_LINK_STAIR) && ground_.enters(stand_, current_node_, link))
+    const auto& link = links_[link_index_];
+    const bool enters =
+        (!request_.walk_only || link.kind == KHAOZ_NAV_LINK_STAIR) && ground_.enters(stand_, current_node_, link);
+    if (waits())
+        return;
+    if (enters)
         relax(ground_.target(current_node_, link), current_price_ + ground_.price(link),
               static_cast<incoming_edge>(link.kind + 1));
-    if (link_index_ == links_.size())
+    if (++link_index_ == links_.size())
         next_pop();
 }
 
@@ -307,11 +324,16 @@ template <class Ground> void basic_search<Ground>::relax(node target, double pri
     if (!std::isfinite(price))
         return;
     const auto cell = workspace_.locate(ground_, target, current_.patch);
+    const auto& patch = workspace_.patches_[cell.patch];
+    const auto state = patch.states[cell.offset];
+    if (state == cell_phase::unseen || (state == cell_phase::open && price < patch.prices[cell.offset]))
+        improve(target, cell, price, edge);
+}
+
+template <class Ground>
+void basic_search<Ground>::improve(node target, address cell, double price, incoming_edge edge) {
     auto& patch = workspace_.patches_[cell.patch];
     const auto i = cell.offset;
-    const auto state = patch.states[i];
-    if (state == cell_phase::closed || (state == cell_phase::open && !(price < patch.prices[i])))
-        return;
     patch.prices[i] = price;
     patch.parents[i] = current_parent_;
     patch.edges[i] = edge;
@@ -406,5 +428,7 @@ template <class Ground> void basic_search<Ground>::copy() {
 
 template class basic_workspace<map_ground>;
 template class basic_search<map_ground>;
+template class basic_workspace<world_ground>;
+template class basic_search<world_ground>;
 
 } // namespace khaoz::worlddata::nav

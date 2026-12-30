@@ -2,6 +2,9 @@
 
 #include "map.hpp"
 
+#include <algorithm>
+#include <cstdlib>
+
 namespace khaoz::worlddata::nav {
 
 struct walking_price {
@@ -9,7 +12,16 @@ struct walking_price {
 };
 
 /// The price of the walking steps between two cells of one grid.
-[[nodiscard]] double walked_span(walking_price price, int dx, int dz) noexcept;
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
+[[nodiscard]] inline double walked_span(walking_price price, int dx, int dz) noexcept {
+    dx = std::abs(dx);
+    dz = std::abs(dz);
+    const int diagonals = std::min(dx, dz);
+    double span = std::abs(dx - dz) * static_cast<double>(price.orthogonal);
+    if (diagonals != 0)
+        span += diagonals * static_cast<double>(price.diagonal);
+    return span;
+}
 /// The walking prices on a grid of this cell size.
 [[nodiscard]] walking_price walking_prices(float cell_size) noexcept;
 [[nodiscard]] double world_distance(ground_point from, ground_point to) noexcept;

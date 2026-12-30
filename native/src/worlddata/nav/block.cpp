@@ -21,6 +21,9 @@ std::vector<uint64_t> packed(std::span<const uint8_t> flags) {
     return bits;
 }
 
+/// The planes that a question without these areas reads, always with the one of every view.
+constexpr uint64_t views_of(uint32_t areas) noexcept { return areas == 0 ? 0 : uint64_t{1} << every_view | areas; }
+
 bool set(const std::vector<uint64_t>& bits, std::size_t i) noexcept {
     return !bits.empty() && (bits[i / 64] >> (i % 64) & 1u) != 0;
 }
@@ -159,15 +162,6 @@ unsigned block_body::stand_count(int x, int z) const noexcept {
     return stands;
 }
 
-uint32_t block_body::surface_of(stand_place at) const noexcept {
-    auto surface = columns_->column(at.x, at.z).first;
-    if (!closed_.any())
-        return surface + at.rank;
-    for (unsigned left = at.rank;; ++surface)
-        if (!closed_.at(surface) && left-- == 0)
-            return surface;
-}
-
 uint8_t block_body::same_layer(uint32_t surface, stand_place at, std::size_t to) const noexcept {
     if (noted_.at(surface)) {
         const auto note = notes_[noted_.number(surface)];
@@ -182,17 +176,19 @@ uint8_t block_body::same_layer(uint32_t surface, stand_place at, std::size_t to)
     return unnoted_rank(at.rank, true, stand_count(nx, nz));
 }
 
-std::span<const block_link> block_body::links(uint32_t surface) const noexcept {
-    if (!linked_.at(surface))
-        return {};
+std::span<const block_link> block_body::links_from(uint32_t surface) const noexcept {
     const auto row = linked_.number(surface);
     return std::span(links_).subspan(first_links_[row], first_links_[row + 1] - first_links_[row]);
+}
+
+bool block_body::refuses(uint32_t areas) const noexcept {
+    return std::ranges::any_of(refusals_, [&](const auto& plane) { return (plane.view & views_of(areas)) != 0; });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The surface comes first, as in every other question.
 refused_bits block_body::refused(uint32_t surface, uint32_t areas) const noexcept {
     refused_bits result;
-    const uint64_t views = areas == 0 ? 0 : uint64_t{1} << every_view | areas;
+    const auto views = views_of(areas);
     for (const auto& plane : refusals_)
         if ((plane.view & views) != 0) {
             result.cell |= set(plane.cells, surface);
@@ -202,7 +198,7 @@ refused_bits block_body::refused(uint32_t surface, uint32_t areas) const noexcep
 }
 
 bool block_body::refuses_link(const block_link& link, uint32_t areas) const noexcept {
-    const uint64_t views = areas == 0 ? 0 : uint64_t{1} << every_view | areas;
+    const auto views = views_of(areas);
     const auto index = static_cast<std::size_t>(&link - links_.data());
     for (const auto& plane : refusals_)
         if ((plane.view & views) != 0 && set(plane.links, index))

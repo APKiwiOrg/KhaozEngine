@@ -1,5 +1,6 @@
 #pragma once
 
+#include "block_facts.hpp"
 #include "search_goal.hpp"
 
 #include <array>
@@ -37,12 +38,13 @@ enum class search_phase : uint8_t {
     pull_run,
     pull_line,
     pull_cell,
+    area,
     done
 };
 inline constexpr std::size_t counted_phases = static_cast<std::size_t>(search_phase::copy) + 1;
 
 enum class search_status : uint8_t { complete, partial, unreachable };
-enum class search_state : uint8_t { ready, work_limit, unsupported_frame, invalid_goal, invalid_start };
+enum class search_state : uint8_t { ready, work_limit, unsupported_frame, invalid_goal, invalid_start, missing_block };
 
 struct search_request {
     khaoz_nav_vector start;
@@ -60,6 +62,8 @@ struct search_result {
     uint32_t expanded{};
     bool certified{};
     double price{};
+    // The block that exists and is not loaded, when the state names one.
+    block_place missing{};
     // What the route held before a plain map pulled it tight.
     uint32_t raw_count{};
     bool pulled{};

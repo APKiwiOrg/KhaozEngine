@@ -118,14 +118,7 @@ class map_ground {
 
     [[nodiscard]] bool allowed(node cell) const noexcept {
         const auto* layer = owner().layer_at(cell.layer);
-        const auto* page = layer ? layer->page_at(cell.x, cell.z) : nullptr;
-        if (!page)
-            return false;
-        const auto offset = page::offset(cell.x, cell.z);
-        const auto& state = page->cells[offset];
-        if (plain_)
-            return state.passable(layer->grid.cell_size, radius_);
-        return state.accepted && (view_.areas == 0 || !view_.refused(*page, offset).cell);
+        return layer && allowed_in(*layer, {cell.x, cell.z});
     }
     [[nodiscard]] khaoz_nav_vector feet(node cell) const noexcept { return grid(cell).feet(cell.x, cell.z); }
     /// Whether a distance to these feet is a number.
@@ -159,9 +152,12 @@ class map_ground {
             exits = every_exit;
         if (exits == 0)
             return 0;
-        // An admitted exit already certifies its target, but not for every radius or view.
-        return open_exits(exits, !plain_ && view_.areas == 0,
-                          [&](unsigned to) { return allowed(neighbour(at, cell, to)); });
+        const auto& layer = grid(cell);
+        // An admitted exit certifies its target, but not for every radius. The footprint of a step covers the one at
+        // its end, so an exit that no area refuses leads to no refused cell either.
+        return open_exits(exits, !plain_, [&](unsigned to) {
+            return allowed_in(layer, {cell.x + directions[to].x, cell.z + directions[to].z});
+        });
     }
     [[nodiscard]] static node neighbour(const stand& /*at*/, node cell, std::size_t to) noexcept {
         return {cell.layer, cell.x + directions[to].x, cell.z + directions[to].z};
@@ -181,6 +177,16 @@ class map_ground {
 
   private:
     [[nodiscard]] const layer& grid(node cell) const noexcept { return *owner().layer_at(cell.layer); }
+    [[nodiscard]] bool allowed_in(const layer& grid, direction cell) const noexcept {
+        const auto* page = grid.page_at(cell.x, cell.z);
+        if (!page)
+            return false;
+        const auto offset = page::offset(cell.x, cell.z);
+        const auto& state = page->cells[offset];
+        if (plain_)
+            return state.passable(grid.grid.cell_size, radius_);
+        return state.accepted && (view_.areas == 0 || !view_.refused(*page, offset).cell);
+    }
     [[nodiscard]] std::optional<node> guarded_cell(khaoz_nav_vector point, int32_t layer) const noexcept;
 
     view view_;

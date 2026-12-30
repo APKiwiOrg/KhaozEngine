@@ -3101,7 +3101,9 @@ The search is a template over its ground, and [`search.cpp`](src/worlddata/nav/s
 The ground class answers what lies at a place: the open cells of a column, the exits, links and areas of a
 cell, and the bound of a price. Everything that decides a route exists once in the search: the goals, the
 push order, the prices, the limits, the slices, partial ends and the way back. `map_ground` answers for
-whole maps of all three kinds.
+whole maps of all three kinds, `world_ground` for the loaded blocks of a
+[path world](#the-search-over-loaded-blocks). An operation asks before it changes anything, so one that needs a
+block which is not loaded can be done again later.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
@@ -3130,7 +3132,8 @@ body that has moved.
 `khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes. The maps are
 those of the whole path world or of a window of it.
 `khaoz_nav_square_read` checks such a file and makes the chosen ones of its 16 blocks of 64 by 64 columns, the
-unit in memory. `khaoz_nav_blocks_facts` reads a block back. No search uses blocks yet.
+unit in memory. `khaoz_nav_blocks_facts` reads a block back. The search runs over loaded blocks inside the library,
+and no call offers that yet.
 
 **The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
 a bake and for descents are filled. Do not keep files of today.
@@ -3175,7 +3178,8 @@ also has to hold what the longest drop from those blocks can reach.
 
 **Refusals of areas.** There is a plane for each area that refuses something in the square, and one for every
 view with exclusions, which also refuses where the footprint finds an empty column. An area's plane leaves out
-what that one holds already.
+what that one holds already. A step or link into a refused stand is refused itself, because its footprint covers the
+one at its end. A search relies on that and asks only for the cells beside a diagonal.
 
 **Own columns.** A body that swims stands on a float surface which its footprint reads too. A body can also
 stand on heights that no captured surface has. Then its own columns only carry the ranks, and the footprint
@@ -3194,6 +3198,36 @@ less than its distance, so the search over blocks can keep a price bound of one.
 The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
 small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
 centre rounds to another place than in the path world.
+
+### The search over loaded blocks
+
+A [`path_world`](src/worlddata/nav/path_world.hpp) is a list of loaded blocks that never changes, with the frame, the
+exact edge, the bodies and the squares that exist. Putting blocks in makes a new list that shares the others with the
+old one. A search holds the list that it began on, so a newer one changes nothing for it.
+
+A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
+direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
+map: the same cells, kinds, price bits, status and partial end. Three things can differ:
+
+- Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
+  smaller number.
+- A goal that cannot be reached is refused without a search only when the area of the start is small, has a label of
+  its own in every block, and lies in at most 64 blocks. Otherwise the search finds out, with the same status.
+- So `certified` and the number of opened cells can differ, and nothing else.
+
+A column beyond the edge or in a square that does not exist is empty. A block that exists and is not loaded is only
+missed when a question has to know what lies in it: an end, a cell of the goal, a cell that it opens, or, when areas
+are left out, the cell beside a diagonal. The search then ends with the reason `missing_block` and the place of the
+block.
+
+**What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
+link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the
+blocks beside the new ones. It also refuses a block of another frame, other rules or bodies, or of a square that does
+not exist, one with a surface beyond the edge, and a cell centre that rounds into another column. The edge must begin
+between two columns, because a point finds its column from there, as in a whole map.
+
+The connected areas of the blocks are joined over the list, from both sides of every border, since each block only
+knows its own ways out. An area that leads into a block which is not loaded counts as large.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 

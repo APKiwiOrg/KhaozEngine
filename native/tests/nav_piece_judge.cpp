@@ -182,6 +182,17 @@ class judge {
             const auto whole = view.refused(page, offset);
             const auto cut = here.body->refused(here.surface, view.areas);
             result_.refusals += whole.cell != cut.cell || whole.exits != cut.exits;
+            // A search trusts that no open step or link ends on a refused cell.
+            const auto closed = [&](nav::node to) {
+                return view.refused(*owner().layer_at(to.layer)->page_at(to.x, to.z), nav::page::offset(to.x, to.z))
+                    .cell;
+            };
+            for (std::size_t to = 0; to < directions.size(); ++to)
+                if ((state.exits & ~unsigned{whole.exits} & 1U << to) != 0)
+                    result_.refusals += closed({cell.layer, cell.x + directions[to].x, cell.z + directions[to].z});
+            for (const auto& link : links)
+                if (!view.refuses_link(page, static_cast<std::size_t>(&link - page.links.data())))
+                    result_.refusals += closed({link.to_layer, link.to_x, link.to_z});
         }
         if (links.size() != pieces.size()) {
             ++result_.links;

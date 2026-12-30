@@ -50,6 +50,8 @@ template <class Ground> class basic_workspace {
     void release_patches() noexcept { used_patches_ = 0; }
     [[nodiscard]] bool occupied(std::size_t slot) const noexcept;
     [[nodiscard]] address locate(const Ground& ground, node cell, uint32_t nearby = no_patch);
+    /// The patch that begins at a cell. It is made when no step has reached it yet.
+    [[nodiscard]] uint32_t patch_at(const Ground& ground, node origin);
     [[nodiscard]] node position(address cell) const noexcept;
 
     void push(address cell, double priority);
@@ -117,6 +119,7 @@ template <class Ground> void basic_workspace<Ground>::grow_table() {
     }
 }
 
+// Nearly every step stays in its patch, so that case is small enough to run inside the loop over the neighbours.
 template <class Ground>
 typename basic_workspace<Ground>::address basic_workspace<Ground>::locate(const Ground& ground, node cell,
                                                                           uint32_t nearby) {
@@ -127,6 +130,10 @@ typename basic_workspace<Ground>::address basic_workspace<Ground>::locate(const 
     const auto offset = static_cast<uint32_t>(z * patch_side + x);
     if (nearby != no_patch && patches_[nearby].origin == origin)
         return {nearby, offset};
+    return {patch_at(ground, origin), offset};
+}
+
+template <class Ground> uint32_t basic_workspace<Ground>::patch_at(const Ground& ground, node origin) {
     if (table_.empty())
         grow_table();
     auto slot = lookup(origin);
@@ -140,11 +147,11 @@ typename basic_workspace<Ground>::address basic_workspace<Ground>::locate(const 
         auto& patch = patches_[used_patches_];
         patch.origin = origin;
         patch.slot = slot;
-        patch.footing = ground.footing_at(cell);
+        patch.footing = ground.footing_at(origin);
         patch.states.fill(cell_phase::unseen);
         table_[slot] = used_patches_++;
     }
-    return {table_[slot], offset};
+    return table_[slot];
 }
 
 template <class Ground> node basic_workspace<Ground>::position(address cell) const noexcept {

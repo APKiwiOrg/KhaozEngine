@@ -28,17 +28,6 @@ bool same_frame(const khaoz_nav_layer& a, const khaoz_nav_layer& b) noexcept {
 
 } // namespace
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-double walked_span(walking_price price, int dx, int dz) noexcept {
-    dx = std::abs(dx);
-    dz = std::abs(dz);
-    const int diagonals = std::min(dx, dz);
-    double span = std::abs(dx - dz) * static_cast<double>(price.orthogonal);
-    if (diagonals != 0)
-        span += diagonals * static_cast<double>(price.diagonal);
-    return span;
-}
-
 walking_price walking_prices(float cell_size) noexcept { return {cell_size, cell_size * root_two}; }
 
 double world_distance(ground_point from, ground_point to) noexcept {

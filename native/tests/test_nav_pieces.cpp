@@ -3,6 +3,8 @@
 #include "worlddata/nav/piece_refusal.hpp"
 
 using nav_test::cut_and_read;
+using nav_test::footbridge;
+using nav_test::held_map;
 using nav_test::level_map;
 using nav_test::nav::block_place;
 using nav_test::nav::direction;
@@ -11,16 +13,6 @@ using nav_test::nav::no_rank;
 namespace {
 
 namespace nav = nav_test::nav;
-
-struct held_map {
-    nav_test::token token;
-    nav_test::whole_map whole;
-
-    explicit held_map(const level_map& map, direction first = {0, 0}, std::vector<std::size_t> order = {}) {
-        token.value = map.create(std::move(order));
-        whole = {{token.hold()}, {}, {}, first, {}};
-    }
-};
 
 nav_test::cut_pieces round_trip(const nav_test::whole_map& map) {
     auto pieces = cut_and_read(map);
@@ -33,24 +25,6 @@ nav_test::cut_pieces round_trip(const nav_test::whole_map& map) {
 uint8_t same_layer(const nav::block& block, nav::stand_place at, std::size_t to) {
     const auto& body = block.bodies()[0];
     return body.same_layer(body.surface_of(at), at, to);
-}
-
-// Ground with a bridge of one level over it: a ramp, a deck three metres up and a ramp down.
-level_map footbridge() {
-    level_map map(24, 9, 2);
-    map.fill(0, 0.0F);
-    for (int x = 2; x < 22; ++x) {
-        const int up = std::min({x - 1, 22 - x, 8});
-        map.at({1, x, 4}) = static_cast<float>(up) * 0.375F;
-        // Where the ramp starts there is no ground under it.
-        if (up < 5)
-            map.at({0, x, 4}) = nav_test::gap;
-    }
-    for (const int x : {2, 21}) {
-        const int beside = x == 2 ? 1 : 22;
-        map.stair({0, beside, 4}, {1, x, 4});
-    }
-    return map;
 }
 
 } // namespace

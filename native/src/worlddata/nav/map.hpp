@@ -74,8 +74,22 @@ struct page {
     [[nodiscard]] std::span<const khaoz_nav_link> links_at(std::size_t offset) const noexcept;
 };
 
-struct layer {
+/// Where the cells of a grid lie.
+struct cell_grid {
     khaoz_nav_layer grid{};
+
+    [[nodiscard]] bool contains(int x, int z) const noexcept {
+        return x >= 0 && x < grid.width && z >= 0 && z < grid.height;
+    }
+    [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
+    [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
+    /// The cell as the managed grid names it, also for a point far outside or one that is not a number.
+    [[nodiscard]] direction managed_cell_of(float x, float z) const noexcept;
+    [[nodiscard]] ground_point to_local(ground_point world) const noexcept;
+    [[nodiscard]] ground_point center(int x, int z) const noexcept;
+};
+
+struct layer : cell_grid {
     cell_key first_key{};
     bool has_surfaces{};
     bool plain{};
@@ -84,9 +98,6 @@ struct layer {
     std::size_t page_width{};
     std::vector<std::unique_ptr<page>> pages;
 
-    [[nodiscard]] bool contains(int x, int z) const noexcept {
-        return x >= 0 && x < grid.width && z >= 0 && z < grid.height;
-    }
     [[nodiscard]] cell_key key(int x, int z) const noexcept;
     [[nodiscard]] std::size_t page_index(int x, int z) const noexcept {
         return static_cast<std::size_t>(z / page_side) * page_width + static_cast<std::size_t>(x / page_side);
@@ -95,12 +106,6 @@ struct layer {
         return contains(x, z) ? pages[page_index(x, z)].get() : nullptr;
     }
     [[nodiscard]] cell_state cell(int x, int z) const noexcept;
-    [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
-    [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
-    /// The cell as the managed grid names it, also for a point far outside or one that is not a number.
-    [[nodiscard]] direction managed_cell_of(float x, float z) const noexcept;
-    [[nodiscard]] ground_point to_local(ground_point world) const noexcept;
-    [[nodiscard]] ground_point center(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z, const cell_state& state) const noexcept;
 };

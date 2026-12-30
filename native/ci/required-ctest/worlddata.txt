@@ -38,6 +38,7 @@ worlddata.NavSearchAllocations
 worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
 worlddata.NavSquareFile
+worlddata.NavWorld
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage

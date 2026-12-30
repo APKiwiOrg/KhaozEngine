@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace nav_test {
@@ -34,7 +35,7 @@ struct level_map {
     std::map<std::pair<int, int>, std::vector<khaoz_nav_surface>> replaced;
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The width comes first, as in every map description.
-    level_map(int width, int height, std::size_t count = 1) : width(width), height(height), levels(count) {
+    level_map(int columns, int rows, std::size_t count = 1) : width(columns), height(rows), levels(count) {
         for (auto& level : levels)
             level.assign(cells(), gap);
     }
@@ -206,5 +207,34 @@ struct level_map {
         return map;
     }
 };
+
+/// A small map in native storage, alone in a path world.
+struct held_map {
+    nav_test::token token;
+    whole_map whole;
+
+    explicit held_map(const level_map& map, nav::direction first = {0, 0}, std::vector<std::size_t> order = {}) {
+        token.value = map.create(std::move(order));
+        whole = {{token.hold()}, {}, {}, first, {}};
+    }
+};
+
+/// Ground with a bridge of one level over it: a ramp, a deck three metres up and a ramp down.
+inline level_map footbridge() {
+    level_map map(24, 9, 2);
+    map.fill(0, 0.0F);
+    for (int x = 2; x < 22; ++x) {
+        const int up = std::min({x - 1, 22 - x, 8});
+        map.at({1, x, 4}) = static_cast<float>(up) * 0.375F;
+        // Where the ramp starts there is no ground under it.
+        if (up < 5)
+            map.at({0, x, 4}) = gap;
+    }
+    for (const int x : {2, 21}) {
+        const int beside = x == 2 ? 1 : 22;
+        map.stair({0, beside, 4}, {1, x, 4});
+    }
+    return map;
+}
 
 } // namespace nav_test

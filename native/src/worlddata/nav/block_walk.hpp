@@ -13,15 +13,25 @@ template <int32_t By> [[nodiscard]] constexpr int32_t floored(int32_t value) noe
     return value / By - static_cast<int32_t>(value % By < 0);
 }
 
+/// The block that holds a column.
+[[nodiscard]] constexpr block_place block_of(int x, int z) noexcept {
+    return {floored<block_side>(x), floored<block_side>(z)};
+}
+/// The place of a column in its block, along one axis.
+[[nodiscard]] constexpr int in_block_of(int column) noexcept {
+    return static_cast<int>(static_cast<uint32_t>(column) % block_side);
+}
+
 /// The block that holds a column, given from the first column of another block.
 [[nodiscard]] constexpr block_place block_at(block_place from, int x, int z) noexcept {
     return {from.x + floored<block_side>(x), from.z + floored<block_side>(z)};
 }
 
-[[nodiscard]] constexpr bool same_square(block_place a, block_place b) noexcept {
-    constexpr auto square = floored<square_side_blocks>;
-    return square(a.x) == square(b.x) && square(a.z) == square(b.z);
+/// The square of a block, in squares from the origin of the path world.
+[[nodiscard]] constexpr block_place square_of(block_place block) noexcept {
+    return {floored<square_side_blocks>(block.x), floored<square_side_blocks>(block.z)};
 }
+[[nodiscard]] constexpr bool same_square(block_place a, block_place b) noexcept { return square_of(a) == square_of(b); }
 
 struct stand_at {
     int x, z;

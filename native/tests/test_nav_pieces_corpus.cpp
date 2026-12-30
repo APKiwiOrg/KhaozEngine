@@ -1,5 +1,5 @@
 #include "nav_corpus_reader.hpp"
-#include "nav_piece_judge.hpp"
+#include "nav_world_judge.hpp"
 #include "worlddata/nav/piece_refusal.hpp"
 
 #include <cstdlib>
@@ -47,13 +47,30 @@ struct corpus_map {
     [[nodiscard]] nav_test::whole_map at(int x, int z) const { return {{token.hold()}, {}, {}, {x, z}, {}}; }
 };
 
+/// Asks every recorded question of the whole map and of its loaded blocks.
+void replay(const corpus_map& map, const nav_test::whole_map& whole, const nav_test::cut_pieces& pieces) {
+    nav_test::world_judge judge(whole, nav_test::load(pieces));
+    for (std::size_t i = 0; i < map.corpus.paths.size(); ++i) {
+        CAPTURE(i);
+        const auto& path = map.corpus.paths[i];
+        const auto found = judge.compare(path.request, path.exclusions, i % 3 == 0 ? 7 : 0);
+        CHECK_FALSE(found.route);
+        CHECK_FALSE(found.tied);
+        CHECK_FALSE(found.expanded);
+        CHECK_FALSE(found.certified);
+        CHECK(judge.blocks().status == path.answer.status);
+    }
+}
+
 nav_test::difference judge(const corpus_map& map, int x, int z) {
     CAPTURE(x);
     CAPTURE(z);
     const auto whole = map.at(x, z);
     try {
-        const auto found = compare(whole, cut_and_read(whole));
+        const auto pieces = cut_and_read(whole);
+        const auto found = compare(whole, pieces);
         check(found);
+        replay(map, whole, pieces);
         return found;
     } catch (const nav_test::nav::piece_refused& refused) {
         FAIL("refused ", refused.detail.reason, " in ", refused.detail.section, " at ", refused.detail.x, " ",
@@ -66,7 +83,7 @@ nav_test::difference judge(const corpus_map& map, int x, int z) {
 
 TEST_SUITE("nav_pieces_corpus") {
 
-    TEST_CASE("every fact of the recorded maps comes back out of their pieces wherever they are cut") {
+    TEST_CASE("every fact and every recorded route of the recorded maps comes back out of their pieces") {
         auto folder = environment_path("KHAOZ_GROUND_CORPUS_SETS");
         if (folder.empty())
             folder = ".";

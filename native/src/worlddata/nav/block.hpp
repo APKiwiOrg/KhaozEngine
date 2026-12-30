@@ -31,6 +31,13 @@ class surface_columns {
         const auto at = row * (block_side + 1) + static_cast<std::size_t>(x);
         return {rows_[row] + offsets_[at], static_cast<uint32_t>(offsets_[at + 1] - offsets_[at])};
     }
+    /// The lowest surface of a column.
+    [[nodiscard]] uint32_t first(int x, int z) const noexcept {
+        if (offsets_.empty())
+            return static_cast<uint32_t>(column_index(x, z));
+        const auto row = static_cast<std::size_t>(z);
+        return rows_[row] + offsets_[row * (block_side + 1) + static_cast<std::size_t>(x)];
+    }
     [[nodiscard]] std::size_t size() const noexcept { return heights_.size(); }
     [[nodiscard]] float height(uint32_t surface) const noexcept { return heights_[surface]; }
     [[nodiscard]] khaoz_nav_surface surface(uint32_t surface) const noexcept;
@@ -90,14 +97,25 @@ class block_body {
     [[nodiscard]] bool stands(uint32_t surface) const noexcept { return !closed_.at(surface); }
     [[nodiscard]] unsigned stand_count(int x, int z) const noexcept;
     /// The surface of a rank, which must be there. Only the block that a note or link leads to can tell whether it is.
-    [[nodiscard]] uint32_t surface_of(stand_place at) const noexcept;
+    [[nodiscard]] uint32_t surface_of(stand_place at) const noexcept {
+        auto surface = columns_->first(at.x, at.z);
+        if (!closed_.any())
+            return surface + at.rank;
+        for (unsigned left = at.rank;; ++surface)
+            if (!closed_.at(surface) && left-- == 0)
+                return surface;
+    }
     [[nodiscard]] uint8_t steps(uint32_t surface) const noexcept { return steps_[surface]; }
     [[nodiscard]] float resting(uint32_t surface) const noexcept { return resting_[surface]; }
     [[nodiscard]] bool noted(uint32_t surface) const noexcept { return noted_.at(surface); }
     /// The rank in a neighbour column that lies in the same layer as this stand, or no_rank. The surface is the
     /// stand's.
     [[nodiscard]] uint8_t same_layer(uint32_t surface, stand_place at, std::size_t to) const noexcept;
-    [[nodiscard]] std::span<const block_link> links(uint32_t surface) const noexcept;
+    [[nodiscard]] std::span<const block_link> links(uint32_t surface) const noexcept {
+        return linked_.at(surface) ? links_from(surface) : std::span<const block_link>{};
+    }
+    /// Whether a view without these areas refuses anything here.
+    [[nodiscard]] bool refuses(uint32_t areas) const noexcept;
     [[nodiscard]] refused_bits refused(uint32_t surface, uint32_t areas) const noexcept;
     [[nodiscard]] bool refuses_link(const block_link& link, uint32_t areas) const noexcept;
 
@@ -105,6 +123,8 @@ class block_body {
     [[nodiscard]] uint8_t component(uint32_t surface) const noexcept {
         return areas_.labels.empty() ? uint8_t{0} : areas_.labels[surface];
     }
+    /// The labels in use. The areas beyond them share the crowded one.
+    [[nodiscard]] std::size_t label_count() const noexcept { return areas_.sizes.size(); }
     /// How many stands have this label. The crowded one counts those of all the areas that share it.
     [[nodiscard]] uint32_t component_size(uint8_t label) const noexcept { return areas_.sizes[label]; }
     [[nodiscard]] std::span<const outer_stand> outer_stands() const noexcept { return areas_.outer; }
@@ -117,6 +137,7 @@ class block_body {
         std::vector<uint8_t> steps;
     };
 
+    [[nodiscard]] std::span<const block_link> links_from(uint32_t surface) const noexcept;
     void add_links(const body_facts& facts);
     void add_refusals(const body_facts& facts, std::span<const uint32_t> surfaces);
 

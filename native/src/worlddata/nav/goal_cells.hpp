@@ -11,7 +11,7 @@ struct goal_box {
     int x0, x1, z0, z1;
 };
 
-[[nodiscard]] goal_box goal_bounds(const layer& grid, khaoz_nav_vector anchor, float extent) noexcept;
+[[nodiscard]] goal_box goal_bounds(const cell_grid& grid, khaoz_nav_vector anchor, float extent) noexcept;
 
 template <class Visitor> void visit_goal_cells(const view& view, khaoz_nav_vector anchor, float extent, Visitor visit) {
     const auto radius = static_cast<float>(view.owner->body.radius);

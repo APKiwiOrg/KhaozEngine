@@ -92,7 +92,9 @@ public sealed partial class TileWorldView
         }
     }
 
-    void PumpInteriorCut(Vector3 focus)
+    // A world that changes in every frame would overtake each build, so a frame lets the last one land first.
+    // A capture asks for the newest world instead.
+    void PumpInteriorCut(Vector3 focus, bool newest = false)
     {
         if (_interiorMeshes is null || _cutArchetypeIds.Count == 0)
         {
@@ -112,11 +114,15 @@ public sealed partial class TileWorldView
         var horizontalFocus = new Vector2(focus.X, focus.Z);
         bool recentre = _requestedInteriorWindow is not { } window || window.CellSize != cellSize ||
             window.Cells != cells || window.NeedsRecentre(horizontalFocus, 64f);
-        if (recentre || _interiorInputsDirty)
+        bool changed = _interiorInputsDirty &&
+            (newest || !_interiorBuilds.IsTracked(InteriorFieldKey, _interiorGeneration));
+        if (recentre || changed)
+        {
             RequestInteriorBuild(recentre
                 ? InteriorWindow.Centred(horizontalFocus, cellSize, cells) : _requestedInteriorWindow!.Value, recentre);
-        _interiorInputsDirty = false;
-        // Request before pumping, so even a completed old generation cannot publish after an edit or re-centre.
+            _interiorInputsDirty = false;
+        }
+        // Request before pumping, so even a completed old window cannot publish after a re-centre.
         _interiorBuilds.Pump(default);
     }
 

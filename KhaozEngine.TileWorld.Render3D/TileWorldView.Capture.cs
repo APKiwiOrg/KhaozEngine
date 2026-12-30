@@ -36,7 +36,7 @@ public sealed partial class TileWorldView
     {
         RequireOutsidePublication();
         if (_interiorMeshes is null || _cutArchetypeIds.Count == 0) return;
-        PumpInteriorCut(focus);
+        PumpInteriorCut(focus, newest: true);
         _interiorBuilds.PrimeForCapture(default);
     }
 }

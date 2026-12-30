@@ -19,9 +19,10 @@ After an edit, a load, an unload or a window move, the scene thread takes a leas
 one generation number. One background worker then makes the field in the native library from that version,
 through the [`producers`](../native/README.md#producers-area) doors, and asks `InteriorMeshes` again for every
 roof mesh. The number moves with every edit and every loaded region, also when no room changed, so the worker
-compares its field with the applied one and only a different one is published. A newer request supersedes an
-older generation, so under an edit in every frame the cut follows once the edits pause. Publication sets the
-scene's field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are
+compares its field with the applied one and only a different one is published. A moved window
+supersedes a build under way. An edit waits until that build has landed, so a world that is edited in every frame
+shows its cut in steps. `SettleForCapture` does not wait and shows the newest world. Publication sets the scene's
+field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are
 uncut.
 Replacing `InteriorMeshes` or changing layers clears stale fields. Re-centres retain the previous field
 until replacement.

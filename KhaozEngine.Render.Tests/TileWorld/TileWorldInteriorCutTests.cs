@@ -204,6 +204,35 @@ public sealed class TileWorldInteriorCutTests
     }
 
     [Fact]
+    public void AWorldEditedInEveryFrameShowsItsCutInSteps()
+    {
+        using var rig = new Rig();
+        rig.Complete();
+        int publications = rig.Scene.InteriorPublications.Count;
+        for (short frame = 1; frame <= 4; frame++)
+        {
+            rig.Doc.SetCornerHeightCm(10, 10, 0, (short)(-10 * frame));
+            rig.Dirty();
+            rig.View.Draw(Vector3.Zero);
+            InteriorTestWorker.Run(rig.Dispatcher);
+        }
+        Assert.True(rig.Scene.InteriorPublications.Count > publications);
+        rig.Complete();
+        Assert.Equal(rig.Doc.CornerHeight(10, 10, 0), rig.View.AppliedInteriorCut!.BaseY);
+    }
+
+    [Fact]
+    public void ACaptureShowsTheNewestWorldWhileABuildIsUnderWay()
+    {
+        using var rig = new Rig();
+        rig.View.Draw(Vector3.Zero);
+        rig.Doc.SetSettings(10, 10, 0, TileSettings.None);
+        rig.Dirty();
+        rig.View.SettleForCapture(default, Vector3.Zero);
+        Assert.False(rig.View.AppliedInteriorCut!.Contains(new Vector3(10.5f, 1f, -10.5f)));
+    }
+
+    [Fact]
     public void ABuildReadsTheWorldOfItsRequest()
     {
         using var rig = new Rig();

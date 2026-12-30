@@ -5266,18 +5266,20 @@ the row kind, geometry and verified render resources. A roof index addresses a s
 so a change in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares
 matrix and bounds bits, the unwelded managed cluster digest, and roof row identity.
 
-A placement window prepares the canonical cells selected by clustered placements. It publishes
+`window_placements` is the product of a window that prepares its rows and the canonical cells selected by clustered
+placements: the routes, one cell for each piece, the rows, and last the roofs of the window itself. It publishes
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares
-19 window and routing combinations, including stable cell stamps across overlapping windows
-and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` compares the storage
-each finished window holds with its debit. It also checks recovery after an allocation failure,
-two roof products held concurrently and the peak of an interrupted roof preparation.
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares 52 windows with the managed preparation, 33 of
+them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
+`worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
+charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
+between them, and checks two roof products held concurrently and the peak of an interrupted roof preparation.
 
-The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
-and selected resources accumulate across acquisitions. Prepared bytes follow the window,
+The scene of the window, the inputs and the chunks of the plants and the cells count on one ledger. Patch scopes,
+prepared faces, selected resources and paint targets accumulate across them. A chunk asks the ledger before
+each compilation, because its paint takes faces that its own limit does not know. Prepared bytes follow the window,
 cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
 storage before allocation. Roof planning and validation use temporary workspace, and finished roof
 buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed

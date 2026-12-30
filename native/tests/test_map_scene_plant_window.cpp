@@ -349,12 +349,12 @@ TEST_CASE("a whole plant window holds its rows, each chunk on its own charge, an
     CHECK(run.held() == charged);
 }
 
-TEST_CASE("a refused chunk ends its plant window and every later call repeats the refusal" *
+TEST_CASE("a chunk short of samples, scopes or faces ends its plant window and later calls repeat the refusal" *
           doctest::test_suite("map_scene_plant_window")) {
     const auto source = open_scene({"shore", "whole"});
     plant_run reference(source, shore_scope());
     REQUIRE(reference.finish() == window_state::whole);
-    // The samples count over the whole window, so one less refuses the last chunk with plants.
+    // All three count over the whole window, so one less refuses the last chunk with plants.
     std::size_t samples = 0, before = 0;
     const auto& chunks = reference.plants.rows()->chunks;
     for (std::size_t at = 0; at < chunks.size(); ++at)
@@ -363,20 +363,34 @@ TEST_CASE("a refused chunk ends its plant window and every later call repeats th
             before = at;
         }
     REQUIRE(before > 0);
-    window_limits limits;
-    limits.plants.declared.emplace().chunk.query_samples = static_cast<std::int64_t>(samples) - 1;
-    plant_run run(source, shore_scope(), limits);
-    for (std::size_t piece = 0; piece <= before; ++piece)
-        REQUIRE(run.window.advance() == window_state::working);
-    CHECK(run.held() > 0);
-    REQUIRE(run.window.advance() == window_state::refused);
-    const auto& failed = filled(run.window.failure());
-    CHECK(failed.step == window_step::plant_rows);
-    CHECK(failed.status == window_status::capacity_exceeded);
-    CHECK(run.plants.rows() == nullptr);
-    CHECK(run.held() == 0);
-    CHECK(run.window.advance() == window_state::refused);
-    CHECK(filled(run.window.failure()).status == window_status::capacity_exceeded);
+    const auto used = reference.window.admitted();
+    const auto limited = [&](std::string_view counter, std::int32_t missing) {
+        window_limits limits;
+        if (counter == "samples")
+            limits.plants.declared.emplace().chunk.query_samples = static_cast<std::int64_t>(samples) - missing;
+        else if (counter == "scopes")
+            limits.scene.patch_scopes = used.patch_scopes - missing;
+        else
+            limits.scene.prepared_faces = static_cast<std::int32_t>(used.prepared_faces) - missing;
+        return limits;
+    };
+    for (const std::string_view counter : {"samples", "scopes", "faces"}) {
+        CAPTURE(counter);
+        plant_run exact(source, shore_scope(), limited(counter, 0));
+        CHECK(exact.finish() == window_state::whole);
+        plant_run run(source, shore_scope(), limited(counter, 1));
+        for (std::size_t piece = 0; piece <= before; ++piece)
+            REQUIRE(run.window.advance() == window_state::working);
+        CHECK(run.held() > 0);
+        REQUIRE(run.window.advance() == window_state::refused);
+        const auto& failed = filled(run.window.failure());
+        CHECK(failed.step == window_step::plant_rows);
+        CHECK(failed.status == window_status::capacity_exceeded);
+        CHECK(run.plants.rows() == nullptr);
+        CHECK(run.held() == 0);
+        CHECK(run.window.advance() == window_state::refused);
+        CHECK(filled(run.window.failure()).status == window_status::capacity_exceeded);
+    }
 }
 
 TEST_CASE("a window reads map.json at its start and at its end, and a change before the end refuses it" *

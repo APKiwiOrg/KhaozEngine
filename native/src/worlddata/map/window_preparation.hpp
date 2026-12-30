@@ -8,7 +8,7 @@
 namespace khaoz::worlddata::map {
 
 /// The order of MapRenderResidency.Build, which captures the plants first. MapRenderPlan.Prepare alone does not.
-enum class window_step : std::uint8_t { plant_inputs, plant_rows };
+enum class window_step : std::uint8_t { scene, plant_inputs, placement_cells, placements, plant_rows, window_roofs };
 
 /// One product of a window. Each window needs a new one, which outlives the preparation.
 class window_product {

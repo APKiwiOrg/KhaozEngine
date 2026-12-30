@@ -1,39 +1,26 @@
-#include "placement_window.hpp"
-#include "prism_peer_work.hpp"
+#include "window_placements.hpp"
 
 #include "filled.hpp"
 #include "membership_byte_sizes.hpp"
+#include "placement_cell_scene.hpp"
+#include "prism_peer_work.hpp"
 #include "refusal_error.hpp"
 #include "root_surfaces.hpp"
 #include "scene_generation.hpp"
 
 #include <algorithm>
-#include <exception>
 #include <iterator>
 #include <limits>
 #include <map>
-#include <new>
 #include <set>
-#include <stdexcept>
 #include <tuple>
 #include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
 
-using status = scoped_scene_status;
+using status = window_status;
 using reason = refusal_reason;
-
-struct window_failure {
-    status state;
-    std::optional<refusal> detail = std::nullopt;
-    std::optional<refusal> capacity = std::nullopt;
-};
-
-struct window_refused final : std::exception {
-    explicit window_refused(window_failure value) noexcept : failure(std::move(value)) {}
-    window_failure failure;
-};
 
 std::int64_t count_value(std::uint64_t value) noexcept {
     return static_cast<std::int64_t>(
@@ -47,7 +34,7 @@ template <typename Value> Value demand(std::variant<Value, refusal> value) {
         const auto projected = fail->reason == reason::out_of_memory                ? status::out_of_memory
                                : fail->reason == reason::geometry_not_representable ? status::not_representable
                                                                                     : status::invalid;
-        throw window_refused({projected, std::move(*fail)});
+        throw window_refused(projected, std::move(*fail));
     }
     return std::move(*std::get_if<Value>(&value));
 }
@@ -100,8 +87,8 @@ std::vector<selected_cell> select_cells(float tile, std::span<const standalone_t
     return cells;
 }
 
-std::optional<placement_roof_product> roofs_for(const scene_acquisition_result& acquired, bool strict,
-                                                scene_acquisition_admission& shared) {
+placement_roof_product roofs_for(const scene_acquisition_result& acquired, bool strict,
+                                 scene_acquisition_admission& shared) {
     auto roof = prepare_placement_roofs(acquired, {}, strict, &shared);
     if (auto* ready = std::get_if<placement_roof_product>(&roof))
         return std::move(*ready);
@@ -109,7 +96,7 @@ std::optional<placement_roof_product> roofs_for(const scene_acquisition_result& 
     std::optional<refusal> detail;
     if (const auto& roof_issue = failed.reason()) {
         if (failed.out_of_memory())
-            throw window_refused({status::out_of_memory, roof_issue->detail});
+            throw window_refused(status::out_of_memory, roof_issue->detail);
         detail = roof_issue->detail;
     }
     if (failed.capacity) {
@@ -119,18 +106,17 @@ std::optional<placement_roof_product> roofs_for(const scene_acquisition_result& 
                                   .budget(bytes ? "MaxPreparedBytes" : "MaxPreparedFaces")
                                   .actual_count(count_value(limit.demand))
                                   .limit(count_value(limit.allowance));
-        throw window_refused({status::capacity_exceeded, std::move(detail), capacity});
+        throw window_refused(status::capacity_exceeded, std::move(detail), capacity);
     }
     const auto state = failed.status();
     if (state == roof_prepare_status::capacity_exceeded && detail &&
         prism_coverage::is_validation_work_limit(*detail)) {
-        const auto capacity = *detail;
-        throw window_refused({status::capacity_exceeded, std::move(detail), capacity});
+        throw window_refused(status::capacity_exceeded, detail);
     }
-    throw window_refused({state == roof_prepare_status::capacity_exceeded   ? status::capacity_exceeded
-                          : state == roof_prepare_status::not_representable ? status::not_representable
-                                                                            : status::invalid,
-                          std::move(detail)});
+    throw window_refused(state == roof_prepare_status::capacity_exceeded   ? status::capacity_exceeded
+                         : state == roof_prepare_status::not_representable ? status::not_representable
+                                                                           : status::invalid,
+                         std::move(detail), {});
 }
 
 struct prepared_cell {
@@ -147,38 +133,34 @@ constexpr std::size_t window_cell_bytes = 640;
 constexpr std::size_t window_row_bytes = 320;
 
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(prepared_cell) <= prepared_cell_bytes);
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_window) <= window_bytes);
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_window_cell) <= window_cell_bytes);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(window_placement_rows) <= window_bytes);
+static_assert(!membership_byte_sizes::release_container_layout || sizeof(window_placement_cell) <= window_cell_bytes);
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(placement_render_row) <= window_row_bytes);
 
-struct scene_context {
-    const open_map& document;
-    const scene_acquisition_result& initial;
-    const checked_placement_policy& policy;
-    float tile;
-};
-
-prepared_cell prepare_cell(const scene_context& context, placement_cell_key key, scene_acquisition_admission& shared) {
+prepared_cell prepare_cell(window_inputs& window, const checked_placement_policy& policy, placement_cell_key key) {
+    auto& shared = window.ledger();
     auto memory = shared.begin();
-    auto acquired = acquire_placement_cell(context.document, *context.initial.scene, key, &shared).acquired;
+    auto acquired = acquire_placement_cell(window.manifest(), *window.scene().scene, key, &shared).acquired;
     if (!acquired.scene)
-        throw window_refused({acquired.status, std::move(acquired.detail), std::move(acquired.capacity)});
+        throw window_refused(window_status_of(acquired.status), std::move(acquired.detail),
+                             std::move(acquired.capacity));
     prepared_cell cell{std::move(memory), key, acquired.scene, {}, {}};
     if (key.cohort == 1)
         cell.roofs = roofs_for(acquired, true, shared);
     const auto& product = cell.scene->product();
     auto routing = shared.begin();
-    const auto routes = demand(route_checked_placements(*cell.scene, context.policy, &routing));
+    const auto routes = demand(route_checked_placements(*cell.scene, policy, &routing));
     const auto poses = product.transforms();
+    const auto tile = window.generation()->lease().picture().root->tile_size();
     const auto belongs = [&](const routed_placement& row) {
         return row.route == placement_route::cluster && row.layer->id == key.layer &&
-               member_key(poses, row, context.tile) == key;
+               member_key(poses, row, tile) == key;
     };
     const auto members = static_cast<std::size_t>(std::ranges::count_if(routes, belongs));
     if (members == 0)
         throw window_refused(
-            {status::invalid,
-             refusal(reason::acquisition_contract_mismatch).layer_id(key.layer).field_path("Instances")});
+            status::invalid,
+            refusal(reason::acquisition_contract_mismatch).layer_id(key.layer).field_path("Instances"));
     cell.memory.reserve(members * routed_placement_bytes);
     cell.members.reserve(members);
     static_cast<void>(std::ranges::copy_if(routes, std::back_inserter(cell.members), belongs));
@@ -191,7 +173,7 @@ std::optional<std::size_t> roof_index(const std::optional<placement_roof_product
         return std::nullopt;
     if (const auto index = roofs ? roofs->index(row.placement->id) : std::nullopt; index)
         return index;
-    throw window_refused({status::invalid, refusal(reason::reference_missing).placement_id(row.placement->id)});
+    throw window_refused(status::invalid, refusal(reason::reference_missing).placement_id(row.placement->id));
 }
 
 digest256 cell_content_stamp(std::span<const placement_render_row> rows) {
@@ -224,7 +206,7 @@ std::vector<std::string_view> window_roof_ids(const effective_product& primary, 
     return ids;
 }
 
-void add_cell_rows(placement_window& product, const prepared_cell& cell,
+void add_cell_rows(window_placement_rows& product, const prepared_cell& cell,
                    std::span<const std::string_view> window_roofs) {
     const auto& scene = *cell.scene;
     const auto poses = scene.product().transforms();
@@ -237,13 +219,13 @@ void add_cell_rows(placement_window& product, const prepared_cell& cell,
     }
 }
 
-void finish_cell(placement_window& product, prepared_cell cell, float tile, workspace& admission, std::size_t first) {
+void finish_cell(window_placement_rows& product, prepared_cell cell, float tile, std::size_t first) {
     auto layer = product.layer_ids.find(cell.key.layer);
     if (layer == product.layer_ids.end()) {
         constexpr std::size_t layer_bytes = 80;
         static_assert(!membership_byte_sizes::release_container_layout ||
                       sizeof(std::string) + membership_byte_sizes::tree_links + 16 <= layer_bytes);
-        admission.reserve(layer_bytes + cell.key.layer.size() + 1);
+        product.charge.reserve(layer_bytes + cell.key.layer.size() + 1);
         layer = product.layer_ids.emplace(cell.key.layer).first;
     }
     cell.key.layer = *layer;
@@ -261,89 +243,135 @@ void finish_cell(placement_window& product, prepared_cell cell, float tile, work
 
 } // namespace
 
-placement_window_result prepare_placement_window(const open_map& document, const scene_acquisition_result& window,
-                                                 placement_routing_policy policy,
-                                                 scene_acquisition_admission* shared) noexcept {
-    if (!window.scene || !window.witness.complete_for_scope)
-        return {window.status, {}, window.detail, window.capacity};
-    try {
-        const auto& primary = *window.scene;
-        const auto& product = primary.product();
-        const auto tile = primary.generation().lease().picture().root->tile_size();
-        std::optional<scene_acquisition_admission> isolated;
-        if (!shared)
-            shared = &isolated.emplace(primary.limits());
-        auto admission = shared->begin();
-        auto routing = shared->begin();
-        const auto poses = product.transforms();
-        auto cell_storage = shared->begin();
-        std::vector<prepared_cell> cells;
-        std::vector<routed_placement> routes;
-        {
-            auto policy_memory = shared->begin();
-            const auto checked = demand(check_placement_policy(primary, policy, &policy_memory));
-            routes = demand(route_checked_placements(primary, checked, &routing));
-            const auto cluster_count = static_cast<std::size_t>(
-                std::ranges::count(routes, placement_route::cluster, &routed_placement::route));
-            if (cluster_count != 0) {
-                auto selection = shared->begin();
-                const auto keys = select_cells(tile, poses, routes, selection, cluster_count);
-                const scene_context context{document, window, checked, tile};
-                cell_storage.reserve(keys.size() * prepared_cell_bytes);
-                cells.reserve(keys.size());
-                for (const auto& key : keys)
-                    cells.push_back(prepare_cell(context, key.key, *shared));
-            }
-        }
+/// What the rows are made from.
+struct window_placements::selection {
+    explicit selection(const scene_acquisition_admission& ledger)
+        : routing(ledger.begin()), choice(ledger.begin()), cell_storage(ledger.begin()) {}
 
-        admission.reserve(window_bytes + cells.size() * window_cell_bytes);
-        auto result = std::make_unique<placement_window>();
-        result->cells.reserve(cells.size());
-        result->scene = window.scene;
-        auto roof_index_memory = shared->begin();
-        const auto window_roofs = window_roof_ids(product, cells, roof_index_memory);
-        if (std::ranges::any_of(routes,
-                                [](const auto& row) { return row.roof && row.route == placement_route::ordinary; }))
-            result->roofs = roofs_for(window, false, *shared);
-        auto rows =
-            static_cast<std::size_t>(std::ranges::count(routes, placement_route::ordinary, &routed_placement::route));
-        for (const auto& cell : cells)
-            rows += cell.members.size();
-        admission.reserve(rows * window_row_bytes);
-        result->rows.reserve(rows);
-        for (const auto& route : routes)
-            if (route.route == placement_route::ordinary) {
-                const bool roof =
-                    route.roof || std::ranges::binary_search(window_roofs, route.placement->id, ordinal_less{});
-                auto row = demand(
-                    make_placement_row(primary.generation().assets().graph(), {*route.placement,
-                                                                               placement_pose(poses, *route.placement),
-                                                                               {},
-                                                                               roof_index(result->roofs, route),
-                                                                               roof}));
-                result->rows.push_back(row);
-            }
-        auto first = result->rows.size();
-        for (const auto& cell : cells)
-            add_cell_rows(*result, cell, window_roofs);
-        for (auto& cell : cells) {
-            const auto count = cell.members.size();
-            finish_cell(*result, std::move(cell), tile, admission, first);
-            first += count;
-        }
-        result->ownership = admission.publish(admission.bytes());
-        return {status::complete_for_scope, std::move(result), {}, {}};
-    } catch (const std::bad_alloc&) {
-        return {status::out_of_memory, {}, refusal(reason::out_of_memory), {}};
-    } catch (window_refused& failed) {
-        return {failed.failure.state, {}, std::move(failed.failure.detail), std::move(failed.failure.capacity)};
-    } catch (const refusal_error& error) {
-        if (error.detail.reason == reason::work_capacity_exceeded)
-            return {status::capacity_exceeded, {}, error.detail, error.detail};
-        return {status::invalid, {}, error.detail, {}};
-    } catch (const std::length_error&) {
-        return {status::out_of_memory, {}, refusal(reason::out_of_memory), {}};
+    workspace routing;
+    std::vector<routed_placement> routes;
+    // The policy and the keys go with the last cell.
+    workspace choice;
+    checked_placement_policy policy;
+    std::vector<selected_cell> keys;
+    workspace cell_storage;
+    std::vector<prepared_cell> cells;
+};
+
+window_placements::window_placements(const placement_routing_policy& policy) noexcept : policy_(policy) {}
+
+window_placements::~window_placements() = default;
+
+bool window_placements::joins(window_step step) const noexcept {
+    return step != window_step::plant_inputs && step != window_step::plant_rows;
+}
+
+bool window_placements::advance(window_step step, window_inputs& window) try {
+    switch (step) {
+    case window_step::scene:
+        window.acquire_window_scene();
+        return true;
+    case window_step::placement_cells:
+        if (!selection_)
+            select(window);
+        else
+            add_cell(window);
+        if (selection_->cells.size() < selection_->keys.size())
+            return false;
+        selection_->keys = {};
+        selection_->policy = {};
+        selection_->choice.release(selection_->choice.bytes());
+        return true;
+    case window_step::placements:
+        make_rows(window);
+        return true;
+    case window_step::window_roofs:
+        evaluate_roofs(window);
+        return true;
+    default:
+        return true;
     }
+} catch (const refusal_error& error) {
+    const bool exceeded = error.detail.reason == reason::work_capacity_exceeded;
+    throw window_refused(exceeded ? status::capacity_exceeded : status::invalid, error.detail);
+}
+
+void window_placements::discard() noexcept {
+    selection_.reset();
+    rows_.reset();
+}
+
+void window_placements::select(window_inputs& window) {
+    const auto& scene = *window.scene().scene;
+    const auto& ledger = window.ledger();
+    selection_ = std::make_unique<selection>(ledger);
+    auto& made = *selection_;
+    made.policy = demand(check_placement_policy(scene, policy_, &made.choice));
+    made.routes = demand(route_checked_placements(scene, made.policy, &made.routing));
+    const auto clustered =
+        static_cast<std::size_t>(std::ranges::count(made.routes, placement_route::cluster, &routed_placement::route));
+    if (clustered == 0)
+        return;
+    const auto tile = scene.generation().lease().picture().root->tile_size();
+    made.keys = select_cells(tile, scene.product().transforms(), made.routes, made.choice, clustered);
+    made.cell_storage.reserve(made.keys.size() * prepared_cell_bytes);
+    made.cells.reserve(made.keys.size());
+}
+
+void window_placements::add_cell(window_inputs& window) {
+    auto& cells = selection_->cells;
+    cells.push_back(prepare_cell(window, selection_->policy, selection_->keys[cells.size()].key));
+}
+
+void window_placements::make_rows(window_inputs& window) {
+    const auto& scene = *window.scene().scene;
+    const auto& product = scene.product();
+    auto& ledger = window.ledger();
+    auto& [routing, routes, choice, policy, keys, cell_storage, cells] = *selection_;
+    auto charge = ledger.begin();
+    charge.reserve(window_bytes + cells.size() * window_cell_bytes);
+    rows_ = std::make_unique<window_placement_rows>(window_placement_rows{std::move(charge)});
+    auto& result = *rows_;
+    result.cells.reserve(cells.size());
+    result.scene = window.scene().scene;
+    auto roof_index_memory = ledger.begin();
+    const auto window_roofs = window_roof_ids(product, cells, roof_index_memory);
+    auto count =
+        static_cast<std::size_t>(std::ranges::count(routes, placement_route::ordinary, &routed_placement::route));
+    for (const auto& cell : cells)
+        count += cell.members.size();
+    result.charge.reserve(count * window_row_bytes);
+    result.rows.reserve(count);
+    const auto poses = product.transforms();
+    for (const auto& route : routes)
+        if (route.route == placement_route::ordinary) {
+            ordinary_roofs_ |= route.roof;
+            const bool roof =
+                route.roof || std::ranges::binary_search(window_roofs, route.placement->id, ordinal_less{});
+            result.rows.push_back(
+                demand(make_placement_row(scene.generation().assets().graph(),
+                                          {*route.placement, placement_pose(poses, *route.placement), {}, {}, roof})));
+        }
+    auto first = result.rows.size();
+    for (const auto& cell : cells)
+        add_cell_rows(result, cell, window_roofs);
+    const auto tile = scene.generation().lease().picture().root->tile_size();
+    for (auto& cell : cells) {
+        const auto members = cell.members.size();
+        finish_cell(result, std::move(cell), tile, first);
+        first += members;
+    }
+    selection_.reset();
+}
+
+void window_placements::evaluate_roofs(window_inputs& window) {
+    if (!ordinary_roofs_)
+        return;
+    auto roofs = roofs_for(window.scene(), false, window.ledger());
+    for (auto& row : rows_->rows)
+        if (row.roof && !row.cell)
+            row.roof_index = roofs.index(row.id);
+    rows_->roofs = std::move(roofs);
 }
 
 } // namespace khaoz::worlddata::map

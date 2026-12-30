@@ -48,12 +48,16 @@ constexpr std::array resource_ceilings{
     resource_ceiling{"Patch", "MaxSurfacePatches", &scene_foliage_discovery_work::patches,
                      &scene_foliage_limits::patches}};
 
-[[noreturn]] void exhausted(std::string_view budget, uint128 amount, std::int64_t allowance) {
+refusal exceeded(std::string_view budget, uint128 amount, std::int64_t allowance) noexcept {
     auto error = refusal(refusal_reason::work_capacity_exceeded).budget(budget).limit(allowance);
     constexpr auto max_count = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
     if (amount <= uint128::from(max_count))
         error.actual_count(static_cast<std::int64_t>(amount.low));
-    reject(error);
+    return error;
+}
+
+[[noreturn]] void exhausted(std::string_view budget, uint128 amount, std::int64_t allowance) {
+    reject(exceeded(budget, amount, allowance));
 }
 
 } // namespace
@@ -76,6 +80,19 @@ struct scene_acquisition_admission::state {
     std::uint64_t peak_transient = 0;
     std::uint64_t optional_bytes = 0;
     optional_workspace* optional = nullptr;
+
+    /// The managed ledger looks at the bytes of a compilation before its faces.
+    [[nodiscard]] std::optional<refusal> face_refusal(std::uint64_t more) const noexcept {
+        const auto demand = uint128::from(faces) + uint128::from(more);
+        if (demand <= uint128::from(static_cast<std::uint64_t>(limits.prepared_faces)))
+            return std::nullopt;
+        constexpr std::uint64_t reference_bytes_per_face = 1280;
+        const auto reference_demand = uint128::from(retained + transient) + product(more, reference_bytes_per_face);
+        const auto byte_limit = limits.demand.prepared_bytes;
+        return reference_demand > uint128::from(static_cast<std::uint64_t>(byte_limit))
+                   ? exceeded("MaxPreparedBytes", reference_demand, byte_limit)
+                   : exceeded("MaxPreparedFaces", demand, limits.prepared_faces);
+    }
 };
 
 scene_acquisition_admission::scene_acquisition_admission(const scene_acquisition_limits& limits)
@@ -92,6 +109,16 @@ void scene_acquisition_admission::before_scope() {
         exhausted("MaxPatchScopes", uint128::from(static_cast<std::uint64_t>(ledger.scopes) + 1),
                   ledger.limits.patch_scopes);
     ++ledger.scopes;
+}
+
+std::optional<refusal> scene_acquisition_admission::count_work(plant_chunk_work done) noexcept {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    ledger.scopes += done.scopes;
+    if (auto refused = ledger.face_refusal(done.faces))
+        return refused;
+    ledger.faces += done.faces;
+    return std::nullopt;
 }
 
 void scene_acquisition_admission::before_resource(std::string_view kind, std::string_view id) {
@@ -262,26 +289,20 @@ scene_acquisition_admission::workspace::~workspace() {
         release(held_);
 }
 
-void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::uint64_t faces) {
+void scene_acquisition_admission::workspace::charge(demand more) {
+    const auto [bytes, faces] = more;
     auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);
     const auto byte_limit = ledger.limits.demand.prepared_bytes;
-    const auto demand = [&] { return uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes); };
+    const auto total = [&] { return uint128::from(ledger.retained + ledger.transient) + uint128::from(more.bytes); };
     if (ledger.optional &&
-        demand() + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+        total() + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(byte_limit)))
         ledger.optional->revoke();
-    const auto requested = demand();
+    const auto requested = total();
     if (requested > uint128::from(static_cast<std::uint64_t>(byte_limit)))
         exhausted("MaxPreparedBytes", requested, byte_limit);
-    const auto face_demand = uint128::from(ledger.faces) + uint128::from(faces);
-    if (face_demand > uint128::from(static_cast<std::uint64_t>(ledger.limits.prepared_faces))) {
-        constexpr std::uint64_t reference_bytes_per_face = 1280;
-        const auto reference_demand =
-            uint128::from(ledger.retained + ledger.transient) + product(faces, reference_bytes_per_face);
-        if (reference_demand > uint128::from(static_cast<std::uint64_t>(byte_limit)))
-            exhausted("MaxPreparedBytes", reference_demand, byte_limit);
-        exhausted("MaxPreparedFaces", face_demand, ledger.limits.prepared_faces);
-    }
+    if (const auto refused = ledger.face_refusal(faces))
+        reject(*refused);
     ledger.transient += bytes;
     ledger.faces += faces;
     held_ += bytes;
@@ -289,10 +310,10 @@ void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::ui
     ledger.peak_transient = std::max(ledger.peak_transient, ledger.transient + ledger.optional_bytes);
 }
 
-void scene_acquisition_admission::workspace::reserve(std::uint64_t bytes) { charge(bytes, 0); }
+void scene_acquisition_admission::workspace::reserve(std::uint64_t bytes) { charge({bytes, 0}); }
 
 void scene_acquisition_admission::workspace::reserve_compilation(std::uint64_t faces, std::uint64_t bytes) {
-    charge(bytes, faces);
+    charge({bytes, faces});
 }
 
 void scene_acquisition_admission::workspace::release(std::uint64_t bytes) noexcept {

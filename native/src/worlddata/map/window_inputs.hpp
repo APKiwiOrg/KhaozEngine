@@ -57,6 +57,10 @@ class window_inputs {
     [[nodiscard]] const scene_scope& scope() const noexcept { return scope_; }
     [[nodiscard]] scene_acquisition_admission& ledger() noexcept { return ledger_; }
     [[nodiscard]] scene_admission_counts admitted() const { return ledger_.counts(); }
+    /// Acquires the scene of the whole window. Only the first call does.
+    void acquire_window_scene();
+    [[nodiscard]] const scene_acquisition_result& scene() const noexcept { return scene_; }
+    void release_scene() noexcept { scene_ = {}; }
     /// The bytes that count against the ledger now.
     [[nodiscard]] std::uint64_t held() const;
 
@@ -68,6 +72,7 @@ class window_inputs {
     std::vector<std::string> spaces_;
     std::vector<std::string_view> space_names_;
     scene_acquisition_admission ledger_;
+    scene_acquisition_result scene_;
 };
 
 } // namespace khaoz::worlddata::map

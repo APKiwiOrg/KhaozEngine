@@ -160,7 +160,8 @@ void window_plants::make_chunk(window_inputs& window) {
     auto batch =
         generate_scene_plant_chunk(*capture_->kernel, capture_->layers[key.layer], key.chunk, chunk_limits(window));
     if (batch.status != plant_status::complete)
-        throw window_refused(window_status_of(batch.status),
+        throw window_refused(batch.refusal == refusal_reason::out_of_memory ? window_status::out_of_memory
+                                                                            : window_status_of(batch.status),
                              batch.refusal ? std::optional(refusal(*batch.refusal)) : std::nullopt,
                              std::move(batch.capacity));
     auto charge = window.ledger().begin();

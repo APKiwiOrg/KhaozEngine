@@ -92,6 +92,14 @@ window_inputs::window_inputs(const open_map& map, std::shared_ptr<const scene_ge
     scope_.surfaces.space_ids = space_names_;
 }
 
+void window_inputs::acquire_window_scene() {
+    if (scene_.scene)
+        return;
+    scene_ = acquire_scene(manifest_, generation_, scope_, ledger_.limits(), {}, &ledger_);
+    if (!scene_.scene)
+        throw window_refused(window_status_of(scene_.status), scene_.detail, scene_.capacity);
+}
+
 std::uint64_t window_inputs::held() const {
     const auto counts = ledger_.counts();
     return counts.retained_bytes + counts.transient_bytes;

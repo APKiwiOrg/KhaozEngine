@@ -18,7 +18,10 @@ struct step_row {
     bool reads_map;
 };
 
-constexpr std::array window_steps{step_row{window_step::plant_inputs, true}, step_row{window_step::plant_rows, false}};
+constexpr std::array window_steps{
+    step_row{window_step::scene, true},           step_row{window_step::plant_inputs, true},
+    step_row{window_step::placement_cells, true}, step_row{window_step::placements, false},
+    step_row{window_step::plant_rows, false},     step_row{window_step::window_roofs, false}};
 
 } // namespace
 
@@ -98,6 +101,8 @@ void window_preparation::piece() {
 void window_preparation::finish() noexcept {
     for (auto* product : products_)
         product->whole_ = true;
+    if (inputs_)
+        inputs_->release_scene();
     state_ = window_state::whole;
 }
 
@@ -111,6 +116,8 @@ void window_preparation::refuse(window_status status, std::optional<refusal> det
 void window_preparation::discard() noexcept {
     for (auto* product : products_)
         product->discard();
+    if (inputs_)
+        inputs_->release_scene();
 }
 
 } // namespace khaoz::worlddata::map

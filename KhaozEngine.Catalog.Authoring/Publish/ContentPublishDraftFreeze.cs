@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace KhaozEngine.Catalog.Authoring;
 
-/// <summary>The row-only draft freeze and the read of the change set held by it.</summary>
+/// <summary>The draft freeze of either publish route, and the comparison with the draft the caller expects.</summary>
 internal static class ContentPublishDraftFreeze
 {
     /// <summary>
@@ -52,6 +52,12 @@ internal static class ContentPublishDraftFreeze
 
         ContentDraft? open = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
         RequirePendingEdits(open);
+        if (!ContentDraftFreezeRefusals.IsExpected(request.ExpectedDraft, open!))
+        {
+            release?.NotFrozen();
+            throw ContentDraftFreezeRefusals.NotExpected(baseline.VersionNumber);
+        }
+
         await store.FreezeDraftAsync(baseline.VersionNumber, cancellationToken).ConfigureAwait(false);
         // This route reads the marker one call before it freezes, so one set or released in between is misjudged.
         release?.Froze(open is { IsFrozen: true });
@@ -70,7 +76,41 @@ internal static class ContentPublishDraftFreeze
         }
 
         RequirePendingEdits(frozen);
+        ContentDraftFreezeRefusals.RequireExpected(request.ExpectedDraft, frozen, baseline.VersionNumber);
         return frozen;
+    }
+
+    /// <summary>The complete freeze, compared inside the store where it can, and on what it returned otherwise.</summary>
+    internal static async Task<ContentTextPublishSnapshot> FreezeCompleteAsync(
+        IContentTextAuthoringStore store,
+        ContentPublishRequest request,
+        ContentDraftFreezeRelease release,
+        CancellationToken cancellationToken)
+    {
+        ContentTextPublishSnapshot snapshot;
+        if (request.ExpectedDraft is ContentDraft expected && store is IContentExpectedDraftFreeze comparing)
+        {
+            try
+            {
+                snapshot = await comparing
+                    .FreezeExpectedChangesAsync(request.ExpectedBaseVersion, expected, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (ContentAuthoringException refused) when (refused.Refusal == ContentAuthoringRefusal.FrozenDraftChanged)
+            {
+                release.NotFrozen();
+                throw;
+            }
+
+            release.Froze(snapshot.FoundFrozen);
+            return snapshot;
+        }
+
+        snapshot = await store
+            .FreezeChangesAsync(request.ExpectedBaseVersion, cancellationToken).ConfigureAwait(false);
+        release.Froze(snapshot.FoundFrozen);
+        ContentDraftFreezeRefusals.RequireExpected(request.ExpectedDraft, snapshot.Draft, request.ExpectedBaseVersion);
+        return snapshot;
     }
 
     static void RequirePendingEdits(ContentDraft? draft)

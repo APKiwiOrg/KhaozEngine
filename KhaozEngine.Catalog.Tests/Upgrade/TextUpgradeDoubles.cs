@@ -141,18 +141,18 @@ internal sealed class OldWrapperStore(InMemoryContentAuthoringStore inner)
         => Strip(await base.GetOpenDraftAsync(cancellationToken));
 
     /// <inheritdoc />
-    public override async Task<ContentDraft> ApplyEditsAsync(
-        IReadOnlyList<ContentEdit> edits, string actor, string operatorId, string note, CancellationToken cancellationToken = default)
+    public override async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp, ContentAuthoringChanges changes, int expectedVersion, string actor, string operatorId, string note, CancellationToken cancellationToken = default)
     {
-        ContentDraft written = await base.ApplyEditsAsync(edits, actor, operatorId, note, cancellationToken);
+        ContentDraft opened = await base.OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
         if (AfterNextWrite is Func<Task> rival)
         {
             AfterNextWrite = null;
             await rival();
-            written = (await base.GetOpenDraftAsync(cancellationToken))!;
         }
 
-        return Strip(written)!;
+        return Strip(opened)!;
     }
 
     /// <inheritdoc />

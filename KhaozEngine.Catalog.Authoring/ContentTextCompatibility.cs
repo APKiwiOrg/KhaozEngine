@@ -100,15 +100,26 @@ internal static class ContentTextCompatibility
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(actual);
-        return expected.TextState is ContentDraftTextState text
-            && text.IsSameAs(actual.TextState)
-            && expected.BaseVersion == actual.BaseVersion
+        return expected.TextState is not null
+            && actual.TextState is not null
             && expected.FrozenForBaseVersion == actual.FrozenForBaseVersion
-            && string.Equals(expected.OpenedBy, actual.OpenedBy, StringComparison.Ordinal)
-            && expected.OpenedAtUtc == actual.OpenedAtUtc
-            && string.Equals(expected.Note, actual.Note, StringComparison.Ordinal)
-            && SameEdits(expected.Changes.Edits, actual.Changes.Edits);
+            && SameOpening(expected, actual)
+            && SameWork(expected, actual);
     }
+
+    /// <summary>Whether two reads show one opening of the draft, whatever has been written into it since.</summary>
+    public static bool SameOpening(ContentDraft left, ContentDraft right)
+        => left.BaseVersion == right.BaseVersion
+            && left.OpenedAtUtc == right.OpenedAtUtc
+            && string.Equals(left.OpenedBy, right.OpenedBy, StringComparison.Ordinal);
+
+    /// <summary>Whether two drafts hold the same note, rows and text, where a read that cannot show text matches only a draft without any.</summary>
+    public static bool SameWork(ContentDraft left, ContentDraft right)
+        => string.Equals(left.Note, right.Note, StringComparison.Ordinal)
+            && SameEdits(left.Changes.Edits, right.Changes.Edits)
+            && (left.TextState is ContentDraftTextState text && right.TextState is not null
+                ? text.IsSameAs(right.TextState)
+                : !HoldsText(left) && !HoldsText(right));
 
     /// <summary>Whether two row edit lists are equal in order, every target and payload half included.</summary>
     public static bool SameEdits(IReadOnlyList<ContentEdit> left, IReadOnlyList<ContentEdit> right)

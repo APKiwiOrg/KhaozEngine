@@ -198,4 +198,16 @@ internal abstract class ForwardingContentAuthoringStore(IContentAuthoringStore i
         int versionNumber,
         CancellationToken cancellationToken = default)
         => inner.ExportBundleAsync(versionNumber, cancellationToken);
+
+    /// <summary>Forwards to the inner ledger, for every double that also implements <see cref="IContentUpgradeLedger"/>.</summary>
+    public virtual Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
+        => ((IContentUpgradeLedger)inner).OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
 }

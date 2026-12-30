@@ -23,8 +23,6 @@ internal sealed class UpgradePublishScenario
         _set = UpgradeLifetimeCatalog.SetFor(registry);
         Owner = new CatalogRunnerLifetime(clock, Sequence.Fail, safetyClock);
         Sequence.Lifetime = Owner.Token;
-        // Older reads initial/preflight/frozen plus recovery or the already-recorded second preflight.
-        // Next reads only initial/preflight/frozen. No scripted rival remains after those observations.
         Older = new InterleavedUpgradePublishStore(inner, registry, Sequence, true, sweepFails);
         Next = new InterleavedUpgradePublishStore(inner, registry, Sequence, false, false);
     }

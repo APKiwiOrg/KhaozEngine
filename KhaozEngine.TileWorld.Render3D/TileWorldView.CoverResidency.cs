@@ -4,9 +4,8 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.TileWorld;
 
-// Background cover ownership for profile-managed regions. The frame thread takes a lease on the published world,
-// or captures the live document where only the managed build serves the region, and a worker builds from that. The legacy synchronous path stays in
-// TileWorldView.Foliage.cs.
+// Cover of profile-managed regions, built on a worker from a lease, or from a capture where only the managed build
+// serves the region. The legacy synchronous path stays in TileWorldView.Foliage.cs.
 public sealed partial class TileWorldView
 {
     // Solid, roof and door footprints by region, so a capture queries its neighbourhood without walking the world.
@@ -22,13 +21,12 @@ public sealed partial class TileWorldView
 
     internal int StaleCoverObjectRegions => _coverObjectsStale.Count;
 
-    /// <summary>Queues one gameplay region's cover. A managed build shares the ground ring and materials already
-    /// captured for the region's ground, and captures what is missing. A world with no foliage layer has no cover to
-    /// build, so the region's cover is simply cleared.</summary>
+    /// <summary>Queues one gameplay region's cover, or clears it without a foliage layer or a stored region.</summary>
     void RequestCover(RegionCoord region, RegionHandles handles, TileWorldDocument? ground,
-                      TileWorldCatalogs? materials)
+                      TileWorldCatalogs materials)
     {
-        if (_doc.FoliageLayers.Count == 0)
+        // A host can delete a region that is still loaded, and the published world then has nothing to read.
+        if (_doc.FoliageLayers.Count == 0 || _doc.GetRegion(region) is null)
         {
             CancelCover(region);
             ReplaceCover(handles, Array.Empty<GroundCoverInstance>());
@@ -39,7 +37,7 @@ public sealed partial class TileWorldView
         TileCoverJob job = TileCoverRowsInput.Take(_doc, _catalogs, region, _mesher.SmoothNormals) is { } rows
             ? rows
             : TileCoverBuildInput.Capture(_doc.FoliageLayers, ground ?? CaptureGround(region),
-                materials ?? CaptureMaterials(), region, _mesher.SmoothNormals, CoverObjects());
+                materials, region, _mesher.SmoothNormals, CoverObjects());
         long generation = NextProfileGeneration();
         handles.CoverGeneration = generation;
         TileCoverJob input = job with
@@ -74,13 +72,8 @@ public sealed partial class TileWorldView
             return;
         using var releases = _release.Enter();
         handles.CoverGeneration = 0;
-        // A finished batch whose models or policy changed meanwhile is never drawn. The held cover stays until the
-        // region is built again.
-        if (built.Foliage is { } foliage && !_scene.AdoptGroundCover(foliage, _propMeshes, _options.GroundCover))
-        {
-            RequestCover(region, handles, null, null);
-            return;
-        }
+        // Only the batch depends on models and policy. Without it the next draw expands the rows itself.
+        if (built.Foliage is { } foliage) _scene.AdoptGroundCover(foliage, _propMeshes, _options.GroundCover);
         ReplaceCover(handles, built.Cover);
     }
 

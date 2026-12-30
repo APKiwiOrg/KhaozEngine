@@ -178,7 +178,6 @@ internal sealed class ProfileBuildWitness
     }
 
     public void Clear() => Builds.Clear();
-
 }
 
 /// <summary>A meadow world with one HLOD tree per region, streamed through an explicit profile on a paused

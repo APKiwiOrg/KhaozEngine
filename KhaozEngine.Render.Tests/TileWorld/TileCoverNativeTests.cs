@@ -81,7 +81,28 @@ public sealed class TileCoverNativeTests
     }
 
     [Fact]
-    public void A_finished_batch_that_went_stale_is_built_again_and_not_shown()
+    public void A_region_deleted_while_it_is_loaded_loses_its_cover()
+    {
+        using var tmp = new TempDir();
+        TileWorldDocument doc = Meadow(tmp);
+        var scene = new RecordingTileWorldScene();
+        var dispatcher = new ManualTileBuildDispatcher();
+        using TileWorldView view = ProfileFixture.CreateView(scene, doc, dispatcher, new ProfileBuildWitness());
+        view.LoadRegion(Middle, TileRegionResidencyState.Gameplay);
+        Settle(view, dispatcher, scene);
+        Assert.NotEmpty(view.CoverIn(Middle));
+
+        Assert.True(doc.DeleteRegion(Middle));
+        view.MarkDirty(Middle.Rect, 0);
+        Settle(view, dispatcher, scene);
+
+        Assert.Empty(view.CoverIn(Middle));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cover_whose_policy_changed_during_its_build_still_lands(bool capture)
     {
         using var tmp = new TempDir();
         using var host = new MotionTestScene();
@@ -102,14 +123,10 @@ public sealed class TileCoverNativeTests
         dispatcher.RunAll();
         motion["bush"] = new(.6f, .15f, .4f, .035f);
 
-        view.Draw(ProfileFixture.Focus(Middle));
-        Assert.Empty(view.CoverIn(Middle));
+        // The plants are finished, so neither a capture nor the next frame waits for another build.
+        if (capture) view.SettleForCapture(Middle, ProfileFixture.Focus(Middle));
+        else view.Draw(ProfileFixture.Focus(Middle));
 
-        for (int frame = 0; frame < 64 && view.CoverIn(Middle).Count == 0; frame++)
-        {
-            dispatcher.RunAll();
-            view.Draw(ProfileFixture.Focus(Middle));
-        }
         Assert.NotEmpty(view.CoverIn(Middle));
     }
 

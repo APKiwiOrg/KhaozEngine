@@ -16048,8 +16048,8 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
-then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first
+and cover behind all ready ground, then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
 proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
@@ -16275,7 +16275,8 @@ carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `Expected
 
 **Profile ground and cover arrive over several frames.** One `Draw` applies at most about 8 MiB of upload for a
 region kept by a residency profile, ground before cover and always at least one region's worth of either, so dense
-cover can appear some frames after its ground. `PrimeAround` and `SettleForCapture` apply everything at once.
+cover can appear some frames after its ground. `SettleForCapture` applies everything at once. `PrimeAround` applies the
+ground of its arrivals at once, and their cover stays limited.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range

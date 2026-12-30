@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <span>
 #include <vector>
@@ -19,11 +21,11 @@ namespace {
 constexpr float cell = 4.0f;
 constexpr float ground = 5.0f;
 
-/// A lease of a field that is flat at the ground height.
+/// A lease of a field that is flat at one height.
 struct flat_field {
-    flat_field() {
+    explicit flat_field(float height = ground) {
         const std::array bands{khaoz_terrain_biome_band{
-            -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(), ground, 0, 0, {}}};
+            -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(), height, 0, 0, {}}};
         khaoz_terrain_config_desc config{};
         config.byte_size = sizeof(config);
         config.abi_version = khaoz_native_abi_version();
@@ -97,6 +99,17 @@ TEST_CASE("a terrain chunk door meshes the leased version") {
     CHECK(call.vertices[3].position[2] == cell);
 }
 
+TEST_CASE("the bounds of a terrain chunk keep a height that is not a number") {
+    const flat_field field(std::numeric_limits<float>::quiet_NaN());
+    chunk_call call;
+
+    REQUIRE(call.run(field.lease.token) == KHAOZ_OK);
+    CHECK(std::isnan(call.result.bounds_min[1]));
+    CHECK(std::isnan(call.result.bounds_max[1]));
+    CHECK(call.result.bounds_min[0] == 0);
+    CHECK(call.result.bounds_max[0] == cell);
+}
+
 TEST_CASE("a terrain chunk door refuses and writes no mesh") {
     flat_field field;
 
@@ -129,6 +142,16 @@ TEST_CASE("a terrain chunk door refuses and writes no mesh") {
         CHECK(call.result.vertex_count == 12);
         CHECK(call.result.surface_vertex_count == 4);
         CHECK(call.result.index_count == 30);
+        CHECK(call.untouched());
+    }
+
+    SUBCASE("a short biome buffer") {
+        chunk_call call;
+        std::array<uint8_t, 4> biomes{9, 9, 9, 9};
+        call.buffers.biomes = biomes.data();
+        call.buffers.biome_capacity = 3;
+        CHECK(call.run(field.lease.token) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(biomes == std::array<uint8_t, 4>{9, 9, 9, 9});
         CHECK(call.untouched());
     }
 

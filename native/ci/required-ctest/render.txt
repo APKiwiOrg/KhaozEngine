@@ -62,3 +62,5 @@ render.Cpu.GltfSkinBudget
 render.Cpu.GltfSkinParity
 render.Cpu.GltfSkinRepositoryModels
 render.Cpu.GltfSkinned
+render.Cpu.ProducersTerrain
+render.Cpu.ProducersUnsupported

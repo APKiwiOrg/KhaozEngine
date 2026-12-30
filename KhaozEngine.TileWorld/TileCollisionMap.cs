@@ -61,8 +61,11 @@ public sealed class TileCollisionMap
         if (HasRegion(c)) return;
         var block = NewStorage();
         var change = _regions.Prepare([new(c, block)]);
-        Live.SetRegion(c, block);
-        _regions.Apply(change);
+        using (_regions.Hold())
+        {
+            Live.SetRegion(c, block);
+            _regions.Apply(change);
+        }
         RecordWrite();
     }
 
@@ -74,8 +77,11 @@ public sealed class TileCollisionMap
         ThrowIfHeld();
         if (!HasRegion(c)) return;
         var change = _regions.Prepare([new(c, null)]);
-        Live.SetRegion(c, null);
-        _regions.Apply(change);
+        using (_regions.Hold())
+        {
+            Live.SetRegion(c, null);
+            _regions.Apply(change);
+        }
         RecordWrite();
     }
 
@@ -84,8 +90,11 @@ public sealed class TileCollisionMap
     {
         if (regions.Length == 0) return;
         var changes = _regions.Prepare(regions);
-        Live.SetRegions(regions);
-        _regions.Apply(changes);
+        using (_regions.Hold())
+        {
+            Live.SetRegions(regions);
+            _regions.Apply(changes);
+        }
         RecordWrite();
     }
 
@@ -96,7 +105,10 @@ public sealed class TileCollisionMap
     /// <summary>The revision that the map has once a prepared edit is published.</summary>
     internal ulong ReserveEdit() => ++_nextRevision;
 
-    /// <summary>Follows an exchange that native code has made. It needs no memory.</summary>
+    /// <summary>What an exchange takes before C++ makes it, so that following it cannot fail.</summary>
+    internal Lock.Scope HoldRegions() => _regions.Hold();
+
+    /// <summary>Follows an exchange that native code has made.</summary>
     internal void ApplyEdit(TileCollisionRegions.Change[] changes, ulong revision)
     {
         _regions.Apply(changes);

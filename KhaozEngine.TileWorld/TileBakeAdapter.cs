@@ -229,6 +229,7 @@ internal static unsafe class TileBakeAdapter
             bool publish = _state == EditState.Staged;
             if (map.Revision != (publish ? _before : _after))
                 throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
+            using var hold = map.HoldRegions();
             int status = khaoz_tiles_map_exchange_bake(unchecked((ulong)handle));
             if (status == (int)KHAOZ_ERROR_STALE_HANDLE) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             TileNativeRefusal.ThrowIfFailed(status, default);

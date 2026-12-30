@@ -28,7 +28,7 @@ internal sealed class TileCollisionRegions
     /// <summary>A region that joins with its node, or leaves when it has none.</summary>
     internal readonly record struct Change(RegionCoord Region, Node? Joining);
 
-    // A walk copies the keys, so it and the writer take turns on the three fields below.
+    // A walk copies the keys, so it and the writer take turns on the fields below.
     private readonly Lock _order = new();
     // The key order that a Dictionary written in place would have, which the native bake follows too.
     private RegionCoord?[] _slots = [];
@@ -90,22 +90,24 @@ internal sealed class TileCollisionRegions
         return prepared;
     }
 
-    /// <summary>Applies prepared changes once. It needs no memory.</summary>
+    /// <summary>Takes the turn of the writer. The first wait for it needs memory, so take it before C++ makes the same change.</summary>
+    internal Lock.Scope Hold() => _order.EnterScope();
+
+    /// <summary>Applies prepared changes once. Under <see cref="Hold"/> it cannot fail.</summary>
     internal void Apply(Change[] changes)
     {
-        foreach ((RegionCoord region, Node? joining) in changes)
-            if (joining is null) Remove(region);
-            else Add(joining);
+        if (changes.Length == 0) return;
+        lock (_order)
+            foreach ((RegionCoord region, Node? joining) in changes)
+                if (joining is null) Remove(region);
+                else Add(joining);
     }
 
     private void Add(Node node)
     {
-        lock (_order)
-        {
-            node.Slot = _freed == 0 ? _used++ : _free[--_freed];
-            _slots[node.Slot] = node.Region;
-            _count++;
-        }
+        node.Slot = _freed == 0 ? _used++ : _free[--_freed];
+        _slots[node.Slot] = node.Region;
+        _count++;
         ref Node? head = ref _heads[Head(node.Region, _heads.Length)];
         node.Next = head;
         Volatile.Write(ref head, node);
@@ -116,12 +118,9 @@ internal sealed class TileCollisionRegions
         ref Node? link = ref _heads[Head(region, _heads.Length)];
         while (link!.Region != region) link = ref link.Next;
         Node node = link;
-        lock (_order)
-        {
-            _slots[node.Slot] = null;
-            _free[_freed++] = node.Slot;
-            _count--;
-        }
+        _slots[node.Slot] = null;
+        _free[_freed++] = node.Slot;
+        _count--;
         // The node keeps its own link for a reader that stands on it.
         Volatile.Write(ref link, node.Next);
     }

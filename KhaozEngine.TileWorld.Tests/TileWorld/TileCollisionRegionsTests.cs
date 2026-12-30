@@ -46,6 +46,7 @@ public sealed class TileCollisionRegionsTests
         RegionCoord[] all = [.. Enumerable.Range(0, 64).Select(i => new RegionCoord(i % 8, i / 8))];
         var table = new TileCollisionRegions();
         table.Apply(table.Prepare([.. all.Select(region => new TileCollisionChange(region, flags))]));
+        AssertNothingMoves(() => table.Apply(table.Prepare([new(new(-1, -1), flags)])));
         int reached = 0;
         foreach (RegionCoord leaving in all)
         {
@@ -53,13 +54,25 @@ public sealed class TileCollisionRegionsTests
             RegionCoord[] behind = [.. Behind(standing)];
             reached += behind.Length;
 
-            table.Apply(table.Prepare([new(leaving, null)]));
+            TileCollisionChange[] change = [new(leaving, null)];
+            var (leave, back) = (table.Prepare(change), table.PrepareReturn(change));
+            table.Apply(leave);
             Assert.Null(table.Find(leaving));
-            table.Apply(table.Prepare([new(leaving, flags), new(new(leaving.Rx, 100), flags)]));
+            table.Apply(back);
 
+            Assert.NotSame(standing, table.Find(leaving));
             Assert.Equal(behind, Behind(standing));
         }
         Assert.NotEqual(0, reached);
+
+        // The table held as many regions as it has chains, so one more makes it grow.
+        void AssertNothingMoves(Action grow)
+        {
+            var held = all.Select(region => (Node: table.Find(region)!, Behind: Behind(table.Find(region)!).ToArray())).ToArray();
+            grow();
+            Assert.All(held, before => Assert.Equal(before.Behind, Behind(before.Node)));
+            Assert.All(held, before => Assert.NotSame(before.Node, table.Find(before.Node.Region)));
+        }
 
         static IEnumerable<RegionCoord> Behind(TileCollisionRegions.Node node)
         {
@@ -103,6 +116,46 @@ public sealed class TileCollisionRegionsTests
             }
             while (!written.IsCancellationRequested);
             return wrong;
+        }
+    }
+
+    /// <summary>The first wait of a lock needs memory. A failure there may not leave C++ with other regions than C#.</summary>
+    [Theory]
+    [InlineData("add")]
+    [InlineData("remove")]
+    [InlineData("exchange")]
+    public void A_writer_that_cannot_wait_for_a_walk_changes_neither_side(string write)
+    {
+        RegionCoord held = default, added = new(1, 0);
+        var catalogs = TileWorldCatalogs.Greybox();
+        var map = TileCollisionBaker.Bake(TileWorldTestData.FlatWorld(1, held), catalogs);
+        using var edit = TileBakeAdapter.Stage(TileWorldTestData.FlatWorld(1, held, added), catalogs, map, [(added.Rect, 0)])!;
+        Action change = write switch
+        {
+            "add" => () => map.EnsureRegion(added),
+            "remove" => () => map.RemoveRegion(held),
+            _ => edit.Exchange,
+        };
+        Exception? failure = null;
+        var writer = new Thread(() => failure = Record.Exception(change));
+        using (map.HoldRegions())
+        {
+            writer.Start();
+            writer.Interrupt();
+            writer.Join();
+        }
+
+        Assert.IsType<ThreadInterruptedException>(failure);
+        AssertHolds(held, true);
+        AssertHolds(added, false);
+        change();
+        AssertHolds(held, write != "remove");
+        AssertHolds(added, write != "remove");
+
+        void AssertHolds(RegionCoord region, bool expected)
+        {
+            Assert.Equal(expected, map.HasRegion(region));
+            Assert.Equal(expected, TileCollision.CanStand(map, region.OriginX, 0, 0));
         }
     }
 

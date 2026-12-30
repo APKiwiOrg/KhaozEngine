@@ -99,7 +99,7 @@ TEST_CASE("measure one public scene acquisition" * doctest::test_suite("map_scen
 
 TEST_CASE("resident scenes account for their owned storage over authored patches" *
           doctest::test_suite("map_scene_acquisition_allocations")) {
-    for (const std::string_view name : {"cave", "river", "shore", "stacked"}) {
+    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked"}) {
         CAPTURE(name);
         const test_scene captured(false, name);
         const auto scope = query(-8, -8, 16, 12);

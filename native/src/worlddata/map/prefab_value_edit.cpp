@@ -73,7 +73,7 @@ struct value_editor {
     prefab_child_value operator()(const prefab_record_child& value) const {
         const auto anchor = visit.key(prefab_path{}, "/anchor", value.anchor);
         const auto record = visit.record(prefab_path("/value"), value.envelope.data().records.front());
-        return prefab_record_child{retain_remapped_record(record, visit.edit->memory), anchor};
+        return prefab_record_child{retain_remapped_record(record), anchor};
     }
 
     prefab_child_value operator()(std::string_view value) const { return visit.own(value); }
@@ -127,14 +127,12 @@ struct value_editor {
 
 surface_patch retain_remapped_patch(surface_patch_view view) { return patch_storage::retain_view(view); }
 
-surface_patch retain_remapped_record(topology_record record, prefab_remap_storage& memory) {
+surface_patch retain_remapped_record(const topology_record& record) {
     constexpr patch_key_view key{"prefab-codec", 0, 0};
     static constexpr std::array<std::int32_t, 4> heights{};
     static constexpr std::array<surface_cell, 1> cells{};
     static constexpr std::array<std::uint64_t, 1> presence{};
-    auto records = memory.allocate<topology_record>(1);
-    records.front() = record;
-    return retain_remapped_patch({key, {0, 0, 1, 1}, heights, cells, presence, {}, {}, records});
+    return patch_storage::retain_record({key, {0, 0, 1, 1}, heights, cells, presence, {}, {}, {}}, record);
 }
 
 prefab_child_value rewrite_prefab_value(const prefab_child_value& value, prefab_reference_edit& edit) {
@@ -149,7 +147,7 @@ void set_remapped_definition(prefab_child_value& value, std::string_view id, pre
             } else if constexpr (std::is_same_v<T, prefab_record_child>) {
                 auto record = row.envelope.data().records.front();
                 record.id = id;
-                row.envelope = retain_remapped_record(record, memory);
+                row.envelope = retain_remapped_record(record);
             } else if constexpr (std::is_same_v<T, prefab_medium_child>) {
                 const auto& source = static_cast<const water_block&>(*row.water);
                 auto media = memory.allocate<water_medium>(1);

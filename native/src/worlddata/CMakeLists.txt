@@ -1463,7 +1463,8 @@ if(BUILD_TESTING)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_slots.cpp)
-target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_remap.cpp map/prefab_value_edit.cpp map/support_children.cpp)
+target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_payload_bytes.cpp map/prefab_remap.cpp
+    map/prefab_value_edit.cpp map/support_children.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_remap.cpp")

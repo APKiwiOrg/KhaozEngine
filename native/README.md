@@ -4391,7 +4391,9 @@ of each sculpt delta array, which the metadata scan charges in tile Z then X ord
 Published scenes keep their descriptors, transforms, storey text and child payloads in counted
 arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
 admission charges the owned source rows, published view and lookup storage with fixed native row
-sizes. Generation and asset storage stays shared across scene acquisitions.
+sizes. The children that an effective product keeps of placed buildings are charged with the bytes
+they own. They leave out their reference lists, which `remapped_prefab_slots` makes again from a
+child. Generation and asset storage stays shared across scene acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
 immutable text and fixed owners, which the managed inventory excludes.
 Decoded tiled patches share a payload debit while their owners share the decoded bytes.

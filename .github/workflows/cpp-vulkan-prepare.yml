@@ -81,7 +81,7 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP"
           if [[ "$RUNNER_OS" == Windows ]]; then work=$(cygpath -am "$work"); fi
-          stage=$("$PYTHON" -B scripts/resolve-native-stage.py --hosted-only --single-rid --gpu-suite-rid "$RID" \
+          stage=$("$PYTHON" -B scripts/resolve-native-stage.py --hosted-only --allow-reused-objects --single-rid --gpu-suite-rid "$RID" \
             --gpu-suite-run "$PRODUCT_RUN" --gpu-suite-qualification "$work/qualification.json")
           mkdir -p "$work/qualified"
           cp "$stage/lib/$RID/"* "$work/qualified/"

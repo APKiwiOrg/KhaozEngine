@@ -86,6 +86,64 @@ public sealed partial class SqlServerContentAuthoringStore : IContentUpgradeLedg
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stamp);
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(operatorId);
+        ArgumentNullException.ThrowIfNull(note);
+        for (int i = 0; i < changes.RowEdits.Count; i++)
+        {
+            CheckAgainstSchema(changes.RowEdits[i], i);
+        }
+
+        return WriteAsync(
+            async (scope, token) =>
+            {
+                await RequireNoDraftAsync(scope, token).ConfigureAwait(false);
+                int active = await ReadActiveVersionAsync(scope, token).ConfigureAwait(false);
+                if (active != expectedVersion)
+                {
+                    throw Moved(expectedVersion, active, FormattableString.Invariant(
+                        $"The upgrade was planned on version {expectedVersion} and the store stands at {active}. Nothing was written. Plan it again on the active version."));
+                }
+
+                if (await HoldsUpgradeAsync(scope, stamp.Id, token).ConfigureAwait(false))
+                {
+                    throw AlreadyRecorded(stamp.Id);
+                }
+
+                return await ApplyChangesInAsync(scope, changes, actor, operatorId, note, token).ConfigureAwait(false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Refuses while any draft is open, and keeps the draft closed to every other opener until the commit.</summary>
+    static async Task RequireNoDraftAsync(SqlServerCatalogScope scope, CancellationToken cancellationToken)
+    {
+        // UPDLOCK makes a second opener wait here. With shared locks both would read no row and deadlock on the insert.
+        await using (SqlCommand command = Command(
+            scope, "SELECT 1 FROM dbo.catalog_draft WITH (UPDLOCK, HOLDLOCK) WHERE draft_key = 1;"))
+        {
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
+            {
+                return;
+            }
+        }
+
+        ContentDraft open = await RequireDraftAsync(scope, cancellationToken).ConfigureAwait(false);
+        throw ContentBundleTextCompatibility.DraftOpen(open, nameof(OpenUpgradeDraftAsync));
+    }
+
     /// <summary>
     /// The applied row of a publish, inside the publish's OWN transaction, or nothing when the request
     /// carries no upgrade.
@@ -224,7 +282,7 @@ public sealed partial class SqlServerContentAuthoringStore : IContentUpgradeLedg
         => new(
             ContentAuthoringRefusal.UpgradeAlreadyRecorded,
             FormattableString.Invariant(
-                $"The content upgrade ledger already holds '{upgradeId}', so this publish was refused whole and nothing was written. Re-read the ledger: another runner applied it."),
+                $"The content upgrade ledger already holds '{upgradeId}', so this call was refused whole and nothing was written. Re-read the ledger: another runner applied it."),
             default,
             0,
             ContentAuthoringException.UpgradeAlreadyRecordedReason)

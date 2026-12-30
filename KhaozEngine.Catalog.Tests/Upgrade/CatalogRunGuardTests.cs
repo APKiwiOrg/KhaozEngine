@@ -47,7 +47,7 @@ public sealed class CatalogRunGuardTests
         using ContentAuthoringStoreLease lease = await UpgradeLifetimeCatalog.CreateAsync(files, registry, sqlite);
         ContentUpgradeSet set = UpgradeLifetimeCatalog.SetFor(registry);
         var rival = new HeldRivalDraftStore(lease.Store, registry, set.Definitions[1]);
-        var bounded = new ScriptedUpgradeStore(rival, 5, 1, 2);
+        var bounded = new ScriptedUpgradeStore(rival, 5);
         var owner = new CatalogRunnerLifetime();
 
         CatalogScriptException failure = await Assert.ThrowsAsync<CatalogScriptException>(() => owner.ExecuteAsync(async () =>
@@ -68,7 +68,7 @@ public sealed class CatalogRunGuardTests
         Assert.Empty(await ((IContentUpgradeLedger)lease.Store).ListUpgradesAsync());
         Assert.False(owner.Diagnostic.Task.IsCompleted);
 
-        var control = new ScriptedUpgradeStore(lease.Store, 5, 1, 2);
+        var control = new ScriptedUpgradeStore(lease.Store, 5);
         for (int read = 0; read < 5; read++)
         {
             Assert.NotNull(await control.GetOpenDraftAsync());
@@ -214,14 +214,16 @@ public sealed class CatalogRunGuardTests
     sealed class HeldRivalDraftStore(IContentAuthoringStore inner, ContentTypeRegistry registry,
         ContentUpgradeDefinition rival) : ForwardingUpgradeStore(inner)
     {
-        int _reads;
+        bool _armed = true;
         ContentDraft? _held;
         public int RepeatedReads { get; private set; }
 
-        public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
+        public override async Task<ContentDraft> OpenUpgradeDraftAsync(ContentUpgradeStamp stamp, ContentAuthoringChanges changes,
+            int expectedVersion, string actor, string operatorId, string note, CancellationToken cancellationToken = default)
         {
-            if (++_reads == 2)
+            if (_armed)
             {
+                _armed = false;
                 ContentBundle baseline = await Inner.ExportBundleAsync(1, cancellationToken);
                 ContentUpgradePlan plan = rival.Plan(new ContentUpgradeContext(1, baseline, registry));
                 await Inner.ApplyEditsAsync(plan.Edits, UpgradeFixtures.Actor, UpgradeFixtures.Operator,
@@ -229,6 +231,11 @@ public sealed class CatalogRunGuardTests
                 await Inner.FreezeDraftAsync(1, cancellationToken);
             }
 
+            return await base.OpenUpgradeDraftAsync(stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
+        }
+
+        public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
+        {
             ContentDraft? draft = await base.GetOpenDraftAsync(cancellationToken);
             if (draft is not null)
             {

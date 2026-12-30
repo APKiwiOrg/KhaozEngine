@@ -378,6 +378,12 @@ native world data tests of Linux and Windows beside the build. The package waits
 builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
 by skipping. Retained-stage consumers require a successful producer run.
 
+Linux native builds of pull requests and merge groups reuse compiled objects that only the library run on
+`main` saves. That run compares its library from nothing with the one the landing tested. A platform reuses
+nothing while the newest library run on `main` has not confirmed it, or while an issue labelled
+`native-object-cache-off` names it. See
+[Object cache of Product CI](../native/README.md#object-cache-of-product-ci) before you close one.
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -403,8 +409,9 @@ image comparator for ordinary source tests.
 The [shared Metal test build](CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) sets
 `KhaozNativeStageLater=true` to compile the reduced Release solution while the native build runs.
 It compiles under the hosted Mac checkout path to preserve `CallerFilePath` fixture lookup. Each Mac
-restores its shard solution and selects and stages the verified `osx-arm64` library. `dotnet test --no-build`
-still checks the output library and required domains before starting VSTest.
+restores its shard solution and selects and stages the verified `osx-arm64` library under the
+[native stage rules for test builds](../native/README.md#verified-staging-and-packaging).
+`dotnet test --no-build` still checks the output library and required domains before starting VSTest.
 
 ### Linux check
 
@@ -421,6 +428,24 @@ from the required Product CI run.
 
 With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
 verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
+
+### Hosted timing
+
+Time code with the `Hosted timing` workflow, because a number from a shared desktop is noise. Start it by hand:
+
+```sh
+gh workflow run hosted-timing.yml -f ref=<branch or SHA> -f project=<path of a console .csproj> -f arguments="<words>"
+```
+
+It builds the engine, the shipping native library and the program of that ref in Release, then runs the program in one
+to five jobs (`repeats`) on standard Linux or Windows machines (`systems`). Each job may take 45 minutes. Output,
+processor name and load stand in the run summary and in the artifact `timing` for seven days. `native-target` also
+builds one CMake program. The program finds it in the folder `TIMING_NATIVE` and leaves files in `TIMING_OUTPUT`.
+
+It measures and never judges. A job fails when the program does, so a program never fails because of a time, and no
+gate reads a run. The timing program stays on its branch and never lands. Compare both sides inside one job, because
+each job can get another processor. Load and stress runs stay with `stress-test.yml` and the owner's permission.
+A pull request that changes `hosted-timing.yml` runs it once by itself, on both systems.
 
 ### Native gate
 
@@ -803,9 +828,22 @@ of only the failed jobs keeps them, a full rerun that skipped them offers no sta
 fine-grained token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
 access. A pull request run must come from this repository, and its head must be reachable from the
 packing commit or a fetched ref from the canonical origin.
-`--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch
-`product-ci.yml` on the ref and wait for it to pass before retrying. Product CI retains the
-artifacts for seven days. The release workflow resolves the same stage before packing.
+`--dry-run` resolves and reports the stage and feed. The feed and a release take only a library with zero
+reused objects, and never fall back to another. Pull requests and merge groups can reuse objects, so a push to
+`main` that changes `native/` starts a
+[library run](../native/README.md#object-cache-of-product-ci) that builds one from nothing. If the stage is
+unavailable, because that run was replaced or its artifacts expired, dispatch it and wait for it to pass:
+
+```sh
+gh workflow run product-ci.yml --ref main -f native-library=true
+```
+
+The refusal prints this command with the ref you are on, or with the branch of the pull request on a merge ref.
+A library run on another branch builds and compares, and saves no objects.
+
+A library run that is red on a byte difference offers no stage. Dispatch `product-ci.yml` without the input
+then, which compiles everything and compares nothing. Product CI retains the artifacts for seven days. The
+release workflow resolves the same stage before packing.
 
 `scripts/pack-local-feed.sh` refuses to overwrite a released version unless the tree is exactly that
 clean tagged commit. It also refuses to write the shared feed until HEAD is an ancestor of current

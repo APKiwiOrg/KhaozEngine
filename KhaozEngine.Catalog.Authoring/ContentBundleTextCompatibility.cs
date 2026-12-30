@@ -66,21 +66,25 @@ internal static class ContentBundleTextCompatibility
     {
         if (draft is not null && draft.TotalWorkCount > 0)
         {
-            throw new ContentAuthoringException(
-                ContentAuthoringRefusal.DraftOpen,
-                FormattableString.Invariant(
-                    $"{member} is refused because the open draft holds {draft.EditCount} row edit(s), {draft.TextEditCount} text edit(s) and {draft.LanguageIntroductionCount} language introduction(s). Publish or discard that work first. Nothing was staged."),
-                default,
-                0,
-                ContentAuthoringException.DraftOpenReason)
-            {
-                MemberName = member,
-                RowEditCount = draft.EditCount,
-                TextEditCount = draft.TextEditCount,
-                LanguageIntroductionCount = draft.LanguageIntroductionCount,
-            };
+            throw DraftOpen(draft, member);
         }
     }
+
+    /// <summary>The refusal of a call that needs the one draft closed.</summary>
+    internal static ContentAuthoringException DraftOpen(ContentDraft draft, string member)
+        => new(
+            ContentAuthoringRefusal.DraftOpen,
+            FormattableString.Invariant(
+                $"{member} is refused because the open draft holds {draft.EditCount} row edit(s), {draft.TextEditCount} text edit(s) and {draft.LanguageIntroductionCount} language introduction(s). Publish or discard it first. Nothing was written."),
+            default,
+            0,
+            ContentAuthoringException.DraftOpenReason)
+        {
+            MemberName = member,
+            RowEditCount = draft.EditCount,
+            TextEditCount = draft.TextEditCount,
+            LanguageIntroductionCount = draft.LanguageIntroductionCount,
+        };
 
     /// <summary>
     /// Refuses a value whose target names no row the bundle carries, or a type and field no text may target.

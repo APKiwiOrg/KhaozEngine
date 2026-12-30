@@ -47,6 +47,54 @@ public sealed class InMemoryContentAuthoringStoreConformanceTests : ContentAutho
         => base.ADeadRunnersWorkIsFinishedByTheNextOne(step);
 
     /// <inheritdoc />
+    [Theory]
+    [MemberData(nameof(OperatorEdits), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task AnOperatorEditInTheRunnersDraftSurvivesAndIsNamed(UpgradeRunnerStep step, bool faultPasses)
+        => base.AnOperatorEditInTheRunnersDraftSurvivesAndIsNamed(step, faultPasses);
+
+    /// <inheritdoc />
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task AFreezeWhosePublishBrokeOffIsReleased(bool cancelled)
+        => base.AFreezeWhosePublishBrokeOffIsReleased(cancelled);
+
+    /// <inheritdoc />
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task AReleaseThatDeadlocksDoesNotLockTheDraftAway(bool forGood)
+        => base.AReleaseThatDeadlocksDoesNotLockTheDraftAway(forGood);
+
+    /// <inheritdoc />
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ADiscardThatDeadlocksIsRepeatedForTheRunnersPatience(bool forGood)
+        => base.ADiscardThatDeadlocksIsRepeatedForTheRunnersPatience(forGood);
+
+    /// <inheritdoc />
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ADraftWhoseOpeningWasNotConfirmedIsFinished(bool faultPasses)
+        => base.ADraftWhoseOpeningWasNotConfirmedIsFinished(faultPasses);
+
+    /// <inheritdoc />
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ARunnerThatOpensItsDraftTooLateWritesNothing(bool anOperatorDraftStands)
+        => base.ARunnerThatOpensItsDraftTooLateWritesNothing(anOperatorDraftStands);
+
+    /// <inheritdoc />
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ADraftThatReplacedTheRunnersOwnIsJudgedAnew(bool byAnOperator)
+        => base.ADraftThatReplacedTheRunnersOwnIsJudgedAnew(byAnOperator);
+
+    /// <inheritdoc />
     protected override IContentAuthoringStore NewStore()
         => new InMemoryContentAuthoringStore(Registry, NewPack(), ReadTheClock);
 

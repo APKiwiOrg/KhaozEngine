@@ -6,29 +6,30 @@ renderTestFilter. Metal (`fullSuite: landing`) also runs its full suite in shard
 job on push. Pull requests run the golden subset on every leg but the weekly one, to leave macOS
 capacity for the landing gate. A dispatch with PLAN_FOR plans the jobs of a pull request or a merge group.
 
-THE SPLIT. Shard `rest` runs every test project in KhaozEngine.slnx except KhaozEngine.Render.Tests and
-the named projects in PROJECT_SLICES, through a solution derived from the current one at run time, so a new
-test project lands in it with no edit. Metal's `projects-1` isolates MapEditor.Tests from other test hosts
-(#1897). Vulkan's `projects-1` takes MapEditor.Tests, Game.Tests and Movement.Tests.
-Only `rest` is primary and runs the once-per-leg steps. Single-job Metal runs `projects-1` first, then `rest` with Render.Tests included.
-A dispatch with the native renderer adds one job for Metal and one per native renderer part on each
-Vulkan leg. The required-results checker verifies the combined per-leg roster.
-Every `render-N` shard runs one slice of
-KhaozEngine.Render.Tests. Each leg has its own slice table,
-because the rasterizers disagree about what is expensive (below). Within a table the slices are an
-ORDERED FIRST-MATCH partition: a test belongs to the first slice whose rules match it, and the last slice has
-no rules and takes everything the earlier ones did not. Each slice's vstest filter is its own rules ANDed with
-the negation of every earlier slice's rules, so no test can match two slices and no test can match none. A new
-Render.Tests class or method falls into the first slice that names it, or into the last.
-The separately approved coverage cost method is excluded from every slice, even without a Category filter.
+THE SPLIT. Shard `rest` runs every test project in KhaozEngine.slnx except KhaozEngine.Render.Tests and the
+named projects in PROJECT_SLICES, through a solution derived from the current one at run time, so a new test
+project lands in it with no edit. Metal's `projects-1` runs MapEditor.Tests before every other test host
+(#1897), then its other named projects, then the Render.Tests slice of the same name. A provider comparison's
+candidate runs only the slice there. Vulkan's `projects-1` takes MapEditor.Tests, Game.Tests and
+Movement.Tests. Only `rest` is primary and runs the once-per-leg steps. Single-job Metal runs MapEditor.Tests
+first, then everything else. A dispatch with the native renderer adds one job for Metal and one per native
+renderer part on each Vulkan leg. The required-results checker verifies the combined per-leg roster. Every
+`render-N` shard runs one slice of KhaozEngine.Render.Tests, and the packed gate reads Metal's golden deltas
+from those shards alone. Each leg has its own slice table, because the rasterizers disagree about what is
+expensive (below). Within a table the slices are an ORDERED FIRST-MATCH partition: a test belongs to the first
+slice whose rules match it, and the last slice has no rules and takes everything the earlier ones did not.
+Each slice's vstest filter is its own rules ANDed with the negation of every earlier slice's rules, so no test
+can match two slices and no test can match none. A new Render.Tests class or method falls into the first slice
+that names it, or into the last. The separately approved coverage cost method is excluded from every slice,
+even without a Category filter.
 
-THE BUILD. A sharded job restores and builds a derived solution containing only its test projects and
-lets ProjectReference edges build their dependencies. Render shards build Render.Tests alone. Project shards
-build their named test projects. Rest builds its non-Render test projects, plus Render.Tests on Linux Vulkan for
-shader-cache verification. Unsharded jobs still build the original solution.
-scripts/gpu-shard-build.sh keeps Configuration=Release on references absent from the derived solution,
-instead of MSBuild's Debug fallback, and rejects Debug output on the fresh CI checkout. The test solutions
-and exactly-once guards are independent of this build selection.
+THE BUILD. A sharded job restores and builds a derived solution containing only its test projects and lets
+ProjectReference edges build their dependencies. Render shards build Render.Tests alone. Project shards build
+their named test projects, and Render.Tests too when they have a slice. Rest builds its non-Render test
+projects, plus Render.Tests on Linux Vulkan for shader-cache verification. Unsharded jobs still build the
+original solution. scripts/gpu-shard-build.sh keeps Configuration=Release on references absent from the
+derived solution, instead of MSBuild's Debug fallback, and rejects Debug output on the fresh CI checkout. The
+test solutions and exactly-once guards are independent of this build selection.
 
 THE GUARD. `check-render` reads every Render.Tests method listed on the shard's own build output, parses the
 filter text each of the backend's slices hands to vstest, and evaluates it with the operators vstest applies
@@ -62,13 +63,15 @@ The shapes differ by backend:
     25 to 31 minutes, the longest being the unchanged render-1, render-3, render-4 and render-7.
   * metal-native runs on a real (paravirtual) GPU at about a third of the cost. Its runner has 3 cores, so
     xUnit runs three classes at once, starting each as a worker frees in its collection order, and runs every
-    class in a named collection (each disables parallelization) one at a time after them. Render.Tests summed
-    108 minutes in run 46189832028, with the default history mode's rows, 29 of them the serial chain of
-    TemporalFollowPhaseGpuTests. That run measured render-1 at 15.7 and render-2 at 33.7 minutes of wall time:
-    render-2's 19.5-minute half of the chain started 10 minutes in, and its 3.9 minutes of named collections
-    waited for it. Replaying the run's class order reproduces both within 0.2 minutes. The chain's methods are
-    now split 15 and 14.5 minutes, and render-1 also takes the TemporalD and TemporalE classes, for an
-    estimated 22 and 23 minutes of wall time at the median over random class orders, 27 and 28 at the 90th.
+    class in a named collection (each disables parallelization) one at a time after them. A solution runs three
+    test hosts at once in the order of their paths, and they share the cores. The basis is the merge groups
+    52645638432, 52654213453 and 52672753526. A replay of these rules in the measured class order gives the suite
+    time of each of their twelve jobs within 0.1 minutes. Render.Tests sums 98 to 108 minutes, about 29 of them the
+    serial chain of TemporalFollowPhaseGpuTests, which is split 7, 11.5 and 11 minutes over projects-1, render-1
+    and render-2. Game.Tests stays on rest, where the other hosts use the cores its own long chain leaves idle.
+    A job adds 1.4 to 5.7 minutes of setup and build, and render-2 another 2.5 for the window contracts. With
+    2.2 minutes assumed for the larger build of projects-1, the longest job of the three landings is estimated at
+    25, 25 and 29 minutes at the median over random class orders and at 27, 25 and 31 at the 90th percentile.
   * windows-vulkan-native runs serialised without validation. The table balances the geometric mean of the strict
     times of run 51286986030 and the unvalidated ones of run 51462038270, about 875 minutes for Render.Tests.
     Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each. Each has one method per history
@@ -165,10 +168,11 @@ NATIVE_RENDERER_PARTS = [
 # Both tables are keyed by leg, because the Vulkan legs share a backend and need different plans.
 RENDER_SLICES = {
     "metal-native": [
-        ("render-1", [("=", ORTHO_N), *ORTHO_Q, *PERSPECTIVE_PU, ("=", STOP)]
+        ("projects-1", [("=", PERSPECTIVE_NQ), ("=", ORTHO_N)] + gpu("TemporalMotion", "TemporalMoving")),
+        ("render-1", [*ORTHO_Q, *PERSPECTIVE_PU, ("=", STOP)]
          + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowLinesGpuTests.", "TemporalFollowStopGpuTests.",
-               "TemporalLongHoldFollowGpuTests.", "TemporalM", "TemporalP", "TemporalR", "TemporalV", "TemporalD",
-               "TemporalE")
+               "TemporalLongHoldFollowGpuTests.", "TemporalC", "TemporalD", "TemporalE", "TemporalG", "TemporalM",
+               "TemporalP", "TemporalR", "TemporalS", "TemporalV")
          + NATIVE_RESOURCE_UPLOAD),
         ("render-2", []),
     ],
@@ -224,13 +228,17 @@ RENDER_PROJECT = f"{RENDER_ASSEMBLY}/{RENDER_ASSEMBLY}.csproj"
 # Only these named projects leave rest. Future test projects default to rest on every backend.
 PROJECT_SLICES = {
     "metal-native": [
-        ("projects-1", ("KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj",)),
+        ("projects-1", tuple(f"{name}/{name}.csproj" for name in (
+            "KhaozEngine.MapEditor.Tests", "KhaozEngine.MapDoc.Physics.Tests", "KhaozEngine.Movement.Tests",
+            "KhaozEngine.WorldData.Tests"))),
     ],
     "vulkan-native": [
         ("projects-1", tuple(f"{name}/{name}.csproj" for name in (
             "KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests"))),
     ],
 }
+# The first native map capture of this project misses its deadline beside another test host (#1897).
+RUNS_ALONE = {"metal-native": "KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj"}
 PROJECT_SLICES[HEADLESS_WINDOWS] = PROJECT_SLICES[LINUX_VULKAN]
 RENDER_SLICES[MANAGED_VULKAN] = RENDER_SLICES[LINUX_VULKAN]
 PROJECT_SLICES[MANAGED_VULKAN] = PROJECT_SLICES[LINUX_VULKAN]
@@ -250,8 +258,13 @@ def render_slices(leg):
     return RENDER_SLICES[leg]
 
 
+def project_shards(backend):
+    return [REST] + [name for name, _ in PROJECT_SLICES.get(backend, [])]
+
+
 def shards(backend):
-    return [REST] + [name for name, _ in PROJECT_SLICES.get(backend, [])] + [name for name, _ in render_slices(backend)]
+    """Every shard once. One that runs projects can run a Render.Tests slice of the same name after them."""
+    return list(dict.fromkeys(project_shards(backend) + [name for name, _ in render_slices(backend)]))
 
 
 def project_shard(backend, path):
@@ -259,13 +272,14 @@ def project_shard(backend, path):
 
 
 def cmd_solution(args):
-    """Derive a project shard's solution."""
+    """Derive the solution of a project shard, or of the whole suite for an empty shard name."""
     backend, shard, source, destination, *options = args
-    include_render = options == ["--include-render"] and shard == REST
-    if options and not include_render:
-        fail("solution accepts --include-render only for the rest shard")
-    if shard not in [name for name in shards(backend) if not name.startswith("render-")]:
+    if shard and shard not in project_shards(backend):
         fail(f"'{shard}' is not a {backend} project shard")
+    alone = RUNS_ALONE.get(backend)
+    holds_alone = alone is not None and shard in ("", project_shard(backend, alone))
+    if options not in ([["--alone"], ["--others"]] if holds_alone else [[]]):
+        fail(f"solution for {backend} '{shard}' takes {'--alone or --others' if holds_alone else 'no option'}")
     solution = ET.parse(source)
     source_dir, destination_dir = Path(source).resolve().parent, Path(destination).resolve().parent
     paths = [p.attrib["Path"] for p in solution.iter("Project")]
@@ -280,8 +294,8 @@ def cmd_solution(args):
             if project.tag != "Project":
                 continue
             path = project.attrib["Path"]
-            keep = include_render if path == RENDER_PROJECT else project_shard(backend, path) == shard
-            if not keep:
+            keep = not shard or path != RENDER_PROJECT and project_shard(backend, path) == shard
+            if not keep or holds_alone and (path == alone) != (options == ["--alone"]):
                 parent.remove(project)
             else:
                 project.set("Path", os.path.relpath(source_dir / path, destination_dir).replace(os.sep, "/"))
@@ -296,10 +310,8 @@ def cmd_build_solution(args):
     tests = set(solution_test_projects(source).values())
     if RENDER_PROJECT not in tests:
         fail("expected a Render.Tests test project")
-    selected = {RENDER_PROJECT} if shard.startswith("render-") else {
-        path for path in tests if path != RENDER_PROJECT and project_shard(backend, path) == shard
-    }
-    if shard == REST and backend == LINUX_VULKAN:
+    selected = {path for path in tests if path != RENDER_PROJECT and project_shard(backend, path) == shard}
+    if shard in [name for name, _ in render_slices(backend)] or shard == REST and backend == LINUX_VULKAN:
         selected.add(RENDER_PROJECT)
     solution = ET.parse(source)
     source_dir, destination_dir = Path(source).resolve().parent, Path(destination).resolve().parent
@@ -543,8 +555,6 @@ def cmd_expand(_args):
             summaries.append({key: row[key] for key in ("leg", "os", "backend", "providerSuffix")} |
                              {"metalCandidate": metal_candidate})
             for shard in shards(leg["leg"]):
-                if metal_candidate and shard.startswith("projects-"):
-                    continue
                 entries.append(window_contract_filter(dict(
                     row, shard=shard, primary="1" if shard == REST else "",
                     metalOutput=("render" if shard.startswith("render-") else shard) if metal and provider == "stock" else "",
@@ -767,7 +777,7 @@ def cmd_summarize(args):
     portability = "--portability" in options
     if set(options) - {"--metal-candidate", "--portability"} or ((metal_candidate or portability) and backend != "metal-native"):
         fail("Only Metal can use the candidate census or the portability fixtures")
-    expected_shards = [name for name in shards(backend) if not metal_candidate or not name.startswith("projects-")]
+    expected_shards = shards(backend)
     reports = {}
     for path in sorted(Path(reports_dir).rglob("*.json")):
         report = json.loads(path.read_text())

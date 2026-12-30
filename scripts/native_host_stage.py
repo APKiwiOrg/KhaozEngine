@@ -13,7 +13,8 @@ import tempfile
 from native_binary_identity import check_binary_identity
 from native_build_recipe import read_recipe
 from native_source import NATIVE, pack_source_identity
-from native_stage import LIBRARIES, abi_version, domain_set, library_path, read_inventory, sha256, validate
+from native_stage import (LIBRARIES, abi_version, domain_set, library_path, read_inventory,
+                          require_fresh_objects, sha256, validate)
 
 
 class HostStageRefusal(Exception):
@@ -29,11 +30,13 @@ def host_rid():
     return f"{system or platform.system()}-{arch or machine}"
 
 
-def shipping_library(stage, rid, domains, source, native, *, same_run=False):
+def shipping_library(stage, rid, domains, source, native, *, same_run=False, allow_reused_objects=False):
     stage = stage.resolve(strict=True)
     rids = set(read_inventory(stage))
     expected = {rid} if same_run or rids != set(LIBRARIES) else set(LIBRARIES)
-    validate(stage, domains, expected, source, require_current_commit=same_run, native=native)
+    entries = validate(stage, domains, expected, source, require_current_commit=same_run, native=native)
+    if not allow_reused_objects:
+        require_fresh_objects({rid: entries[rid]})
     return (stage / library_path(rid)).parent
 
 
@@ -147,23 +150,28 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
     if args.render and not {"gpu", "render"}.issubset(domains):
         raise ValueError("The native manifest does not provide the gpu and render domains")
     if args.same_run_stage:
-        return shipping_library(args.same_run_stage, rid, domains, source, native, same_run=True)
+        return shipping_library(args.same_run_stage, rid, domains, source, native, same_run=True,
+                                allow_reused_objects=args.allow_reused_objects)
     if explicit:
-        return shipping_library(Path(explicit), rid, domains, source, native)
+        return shipping_library(Path(explicit), rid, domains, source, native,
+                                allow_reused_objects=args.allow_reused_objects)
 
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "khaozengine"
     native_inputs = source["native_inputs"]
-    part = cache / "verified-native-stage-parts" / native_inputs / rid
+    part_cache = "test-native-stage-parts" if args.allow_reused_objects else "verified-native-stage-parts"
+    part = cache / part_cache / native_inputs / rid
     if args.physics_qualification:
         try:
             stage = hosted_stage(part, domains, source, rid=rid, native=native,
-                                 physics_qualification=args.physics_qualification)
+                                 physics_qualification=args.physics_qualification,
+                                 allow_reused_objects=args.allow_reused_objects)
         except stage_unavailable as error:
             raise HostStageRefusal(22, str(error)) from error
         return (stage / library_path(rid)).parent
     for stage in (part, cache / "native-stage" / native_inputs):
         if stage.exists() or stage.is_symlink():
-            return shipping_library(stage, rid, domains, source, native)
+            return shipping_library(stage, rid, domains, source, native,
+                                    allow_reused_objects=args.allow_reused_objects)
     allow_local = args.allow_local_build and os.environ.get("GITHUB_ACTIONS") != "true"
     local_domains = {"physics"}
     suffix = rid
@@ -178,7 +186,8 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
     if (allow_local or ci_build) and local.exists():
         return local_library(local, rid, source, local_domains, native)
     try:
-        stage = hosted_stage(part, domains, source, rid=rid, native=native)
+        stage = hosted_stage(part, domains, source, rid=rid, native=native,
+                             allow_reused_objects=args.allow_reused_objects)
     except (stage_unavailable, github_unavailable) as error:
         if not (ci_build or (allow_local and isinstance(error, stage_unavailable))):
             raise

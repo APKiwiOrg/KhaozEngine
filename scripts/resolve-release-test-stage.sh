@@ -50,7 +50,7 @@ world_data=$("$python" -B scripts/world_data_projects.py "$target")
 physics=$("$python" -B scripts/world_data_projects.py --physics "$target")
 render=$("$python" -B scripts/world_data_projects.py --render "$target")
 if [ -z "$world_data$physics$render" ]; then exit 0; fi
-set -- --host
+set -- --host --allow-reused-objects
 if [ "${GITHUB_ACTIONS:-}" != true ]; then set -- "$@" --allow-local-build; fi
 if [ -n "$world_data" ]; then
   set -- "$@" --world-data

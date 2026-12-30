@@ -230,8 +230,6 @@ sealed partial class ContentUpgradeRun
     /// <param name="pending">The pending definitions, ascending by order.</param>
     internal async Task<ContentUpgradeReport> ApplyAsync(IReadOnlyList<ContentUpgradeDefinition> pending)
     {
-        // Held for the publish pre-flight, which has to ask whether a draft that appeared under it names an
-        // upgrade some runner is still working on.
         _pending = pending;
 
         for (int i = 0; i < pending.Count; i++)
@@ -318,12 +316,8 @@ sealed partial class ContentUpgradeRun
                     return ContentUpgradePlan.Refused(ContentUpgradeTextRoute.NoCompanionReason);
                 }
 
-                // Bound to the baseline text it was computed against, which decides the languages its Sets
-                // introduce, and remembered here rather than where it is used, because this is the only place
-                // a change set this run itself computed comes into being, and the discard proof may not accept
-                // anything else as known work.
+                // The baseline text decides which languages the plan's Sets introduce.
                 plan = plan.Against(context.BaselineText);
-                _known.Remember(plan);
             }
 
             return plan;

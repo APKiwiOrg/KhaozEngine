@@ -52,14 +52,13 @@ internal static class ContentDraftFreezeRefusals
     }
 
     /// <summary>Whether the open draft is the one a caller compared, whoever holds its marker. A caller that compared none expects any.</summary>
-    internal static bool IsExpected(ContentDraft? expected, ContentDraft open)
-        => expected is null
-            || (ContentTextCompatibility.SameOpening(expected, open) && ContentTextCompatibility.SameWork(expected, open));
+    internal static bool IsExpected(string? expectedDraftHash, ContentDraft open)
+        => expectedDraftHash is null || string.Equals(expectedDraftHash, open.Hash, StringComparison.Ordinal);
 
     /// <summary>Refuses a publish of any draft but the one its caller compared.</summary>
-    internal static void RequireExpected(ContentDraft? expected, ContentDraft open, int baseVersion)
+    internal static void RequireExpected(string? expectedDraftHash, ContentDraft open, int baseVersion)
     {
-        if (!IsExpected(expected, open))
+        if (!IsExpected(expectedDraftHash, open))
         {
             throw NotExpected(baseVersion);
         }

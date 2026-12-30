@@ -201,7 +201,7 @@ The run keeps the draft that the call returned. A draft is its own only when the
 version, the note and every edit are equal. The time is the one the store returned, because SQLite keeps milliseconds
 only.
 
-1. **Publish.** The run hands the draft it kept to the store with its publish request. The store's freeze compares the
+1. **Publish.** The run names the draft it kept in its publish request, by its hash. The store's freeze compares the
    two in the lock or transaction in which it reads what it publishes, so what was compared is what is published. The
    marker alone cannot promise that. It names no owner, and another publisher of the same version that fails takes it
    away. A draft that differs is refused with `FrozenDraftChanged` and nothing is written, not even a marker. If

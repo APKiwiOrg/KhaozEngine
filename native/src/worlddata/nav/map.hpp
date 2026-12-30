@@ -42,6 +42,12 @@ struct direction {
 inline constexpr std::array<direction, 8> directions{
     {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 
+/// The number of the direction that leads by one cell or none along each axis, not by none along both.
+[[nodiscard]] constexpr std::size_t direction_to(direction step) noexcept {
+    constexpr std::array<uint8_t, 9> numbers{7, 3, 5, 1, 8, 0, 6, 2, 4};
+    return numbers[static_cast<std::size_t>((step.z + 1) * 3 + step.x + 1)];
+}
+
 struct cell_state {
     uint16_t clearance{};
     bool accepted{};
@@ -110,9 +116,13 @@ struct layer : cell_grid {
     [[nodiscard]] khaoz_nav_vector feet(int x, int z, const cell_state& state) const noexcept;
 };
 
-struct capture {
-    int32_t width{}, height{};
+/// Where captured columns begin and end.
+struct capture_extent {
     float min_x{}, min_z{}, max_x{}, max_z{}, cell_size{};
+};
+
+struct capture : capture_extent {
+    int32_t width{}, height{};
     std::vector<uint32_t> starts;
     std::vector<khaoz_nav_surface> surfaces;
 

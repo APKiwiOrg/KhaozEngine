@@ -13,7 +13,7 @@ namespace khaoz::worlddata::nav {
 
 template <class Ground> void basic_search<Ground>::begin(const selection& selected, const search_request& request) {
     workspace_.reset();
-    ground_.select(selected, request);
+    ground_.select(selected, request.radius);
     request_ = request;
     answer_ = {};
     phase_ = search_phase::done;
@@ -143,8 +143,7 @@ template <class Ground> void basic_search<Ground>::member() {
         return;
     }
     ground_.for_open(member_cell_, [&](node cell, khaoz_nav_vector feet) {
-        if (std::abs(static_cast<double>(feet.x) - goal.anchor.x) <= goal.extent &&
-            std::abs(static_cast<double>(feet.z) - goal.anchor.z) <= goal.extent &&
+        if (in_square(feet, goal.anchor, goal.extent) &&
             (goal.kind == goal_kind::cells ? next_chosen(cell) : reaches(goal, feet)))
             add_member(cell, feet);
     });
@@ -202,20 +201,16 @@ template <class Ground> void basic_search<Ground>::end_members() {
 }
 
 template <class Ground>
-std::optional<node> basic_search<Ground>::start_cell(const selection& selected,
-                                                     const search_request& request) noexcept {
-    Ground ground;
-    ground.select(selected, request);
-    if (ground.empty())
-        return std::nullopt;
+std::optional<node> basic_search<Ground>::start_cell(const Ground& ground, khaoz_nav_vector feet,
+                                                     float snap_radius) noexcept {
     typename Ground::level_probe probe;
     if (!ground.one_level())
-        while (!probe.step(ground, request.start)) {
+        while (!probe.step(ground, feet)) {
         }
     if constexpr (Ground::whole_map)
         if (ground.plain())
-            return ground.nearest_open(request.start, probe.level(), request.snap_radius);
-    return ground.snapped(request.start, probe.level(), true);
+            return ground.nearest_open(feet, probe.level(), snap_radius);
+    return ground.snapped(feet, probe.level(), true);
 }
 
 } // namespace khaoz::worlddata::nav

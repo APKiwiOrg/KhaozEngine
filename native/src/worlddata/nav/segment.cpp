@@ -1,62 +1,52 @@
 #include "segment.hpp"
+#include "map_ground.hpp"
+#include "world_ground.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace khaoz::worlddata::nav {
 namespace {
-
 constexpr double infinity = std::numeric_limits<double>::infinity();
-
-bool can_walk(const map& owner, node from, node to) noexcept {
-    const auto source = owner.cell(from);
-    if (!source.accepted || !owner.cell(to).accepted)
-        return false;
-    if (from.layer == to.layer) {
-        for (std::size_t i = 0; i < directions.size(); ++i)
-            if ((source.exits & (1u << i)) && to.x - from.x == directions[i].x && to.z - from.z == directions[i].z)
-                return true;
-    }
-    return std::ranges::any_of(owner.links(from), [&](const auto& link) {
-        return link.kind == KHAOZ_NAV_LINK_STAIR && to == node{link.to_layer, link.to_x, link.to_z};
-    });
 }
 
-} // namespace
+template <class Ground>
+endpoint_request<Ground>::endpoint_request(const Ground& ground, khaoz_nav_vector feet) noexcept
+    : ground_(&ground), feet_(feet), footprint_(ground.columns(), {feet, feet}, ground.areas()) {}
 
-endpoint_request::endpoint_request(const view& view, khaoz_nav_vector feet) noexcept
-    : map_(view.owner.get()), feet_(feet), footprint_(*map_, {feet, feet}, view.areas) {}
+template <class Ground> uint32_t endpoint_request<Ground>::step(uint32_t columns) noexcept {
+    if (next_ == operation::endpoint_layer)
+        return step_level();
+    const auto taken = footprint_.step(columns);
+    next_ =
+        footprint_.next() == operation::done && footprint_.accepted() ? operation::endpoint_layer : footprint_.next();
+    return taken;
+}
 
-uint32_t endpoint_request::step(uint32_t columns) noexcept {
-    if (next_ != operation::endpoint_layer) {
-        const auto taken = footprint_.step(columns);
-        next_ = footprint_.next() == operation::done && footprint_.accepted() ? operation::endpoint_layer
-                                                                              : footprint_.next();
-        return taken;
+template <class Ground> uint32_t endpoint_request<Ground>::step_level() noexcept {
+    const auto [cell, resting] = ground_->on_level(feet_, level_);
+    const auto levels = ground_->level_count(feet_);
+    if (ground_->waits())
+        return 0;
+    const double distance = std::abs(static_cast<double>(feet_.y) - resting);
+    if (distance < best_) {
+        best_ = distance;
+        candidate_ = cell;
     }
-    const auto& grid = map_->layers[static_cast<std::size_t>(layer_)];
-    if (const auto position = grid.cell_of(feet_.x, feet_.z)) {
-        const double resting = grid.cell(position->x, position->z).resting;
-        const double distance = std::abs(static_cast<double>(feet_.y) - resting);
-        if (distance < best_) {
-            best_ = distance;
-            candidate_ = {layer_, position->x, position->z};
-        }
-    }
-    ++layer_;
-    if (static_cast<std::size_t>(layer_) == map_->layers.size()) {
-        if (best_ <= std::max(map_->body.step, static_cast<double>(0.001F)) && map_->cell(candidate_).accepted)
+    if (++level_ >= levels) {
+        if (best_ <= std::max(ground_->body().step, static_cast<double>(0.001F)) && ground_->accepted(candidate_))
             result_ = candidate_;
         next_ = operation::done;
     }
     return 1;
 }
 
-segment_request::segment_request(const view& view, khaoz_nav_segment segment, bool walk) noexcept
-    : view_(&view), segment_(segment), walk_(walk), stage_(walk ? stage::from : stage::sweep),
-      endpoint_(view, segment.from), sweep_(*view.owner, segment, view.areas) {}
+template <class Ground>
+segment_request<Ground>::segment_request(const Ground& ground, khaoz_nav_segment segment, bool walk) noexcept
+    : ground_(&ground), segment_(segment), walk_(walk), stage_(walk ? stage::from : stage::sweep),
+      endpoint_(ground, segment.from), sweep_(ground.columns(), segment, ground.areas()) {}
 
-operation segment_request::next() const noexcept {
+template <class Ground> operation segment_request<Ground>::next() const noexcept {
     switch (stage_) {
     case stage::from:
     case stage::to:
@@ -71,10 +61,10 @@ operation segment_request::next() const noexcept {
     return operation::done;
 }
 
-uint64_t segment_request::advance(uint32_t quota) noexcept {
+template <class Ground> uint64_t segment_request<Ground>::advance(uint32_t quota) noexcept {
     const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
     uint64_t spent = 0;
-    while (next() != operation::done) {
+    while (next() != operation::done && !ground_->waits()) {
         const auto weight = work_weight(next());
         const auto count = affordable(weight, limit, spent);
         if (count == 0)
@@ -84,7 +74,7 @@ uint64_t segment_request::advance(uint32_t quota) noexcept {
     return spent;
 }
 
-uint32_t segment_request::step(uint32_t columns) noexcept {
+template <class Ground> uint32_t segment_request<Ground>::step(uint32_t columns) noexcept {
     switch (stage_) {
     case stage::from:
     case stage::to:
@@ -100,14 +90,14 @@ uint32_t segment_request::step(uint32_t columns) noexcept {
     return 1;
 }
 
-uint32_t segment_request::step_sweep(uint32_t columns) noexcept {
+template <class Ground> uint32_t segment_request<Ground>::step_sweep(uint32_t columns) noexcept {
     const auto taken = sweep_.step(columns);
     if (sweep_.next() == operation::done)
         finish_sweep();
     return taken;
 }
 
-uint32_t segment_request::step_endpoint(uint32_t columns) noexcept {
+template <class Ground> uint32_t segment_request<Ground>::step_endpoint(uint32_t columns) noexcept {
     const auto taken = endpoint_.step(columns);
     if (endpoint_.next() != operation::done)
         return taken;
@@ -115,8 +105,8 @@ uint32_t segment_request::step_endpoint(uint32_t columns) noexcept {
     if (!result) {
         finish(false);
     } else if (stage_ == stage::from) {
-        from_ = *result;
-        endpoint_ = endpoint_request(*view_, segment_.to);
+        cell_ = *result;
+        endpoint_ = endpoint_request<Ground>(*ground_, segment_.to);
         stage_ = stage::to;
     } else {
         to_ = *result;
@@ -125,42 +115,42 @@ uint32_t segment_request::step_endpoint(uint32_t columns) noexcept {
     return taken;
 }
 
-void segment_request::finish_sweep() noexcept {
-    if (!walk_ || !sweep_.accepted() || from_ == to_) {
+template <class Ground> void segment_request<Ground>::finish_sweep() noexcept {
+    if (!walk_ || !sweep_.accepted() || cell_ == to_) {
         finish(sweep_.accepted());
         return;
     }
     stage_ = stage::crossing;
-    if (from_.layer != to_.layer)
+    apart_ = ground_->apart(cell_, to_);
+    if (apart_)
         return;
-    const auto& grid = view_->owner->layers[static_cast<std::size_t>(from_.layer)].grid;
-    cell_ = {from_.x, from_.z};
-    x_.start(cell_.x, to_.x, segment_.from.x, segment_.to.x, {grid.origin_x, grid.cell_size});
-    z_.start(cell_.z, to_.z, segment_.from.z, segment_.to.z, {grid.origin_z, grid.cell_size});
+    const auto [along_x, along_z, first] = ground_->axes(cell_);
+    x_.start(cell_.x - first.x, to_.x - first.x, segment_.from.x, segment_.to.x, along_x);
+    z_.start(cell_.z - first.z, to_.z - first.z, segment_.from.z, segment_.to.z, along_z);
 }
 
-void segment_request::step_crossing() noexcept {
-    if (from_.layer != to_.layer) {
-        finish(can_walk(*view_->owner, from_, to_));
+template <class Ground> void segment_request<Ground>::step_crossing() noexcept {
+    if (apart_) {
+        finish(ground_->stair(cell_, to_));
         return;
     }
-    const int nx = cell_.x + (x_.next <= z_.next ? x_.direction : 0);
-    const int nz = cell_.z + (z_.next <= x_.next ? z_.direction : 0);
-    if ((nx == cell_.x && nz == cell_.z) ||
-        !can_walk(*view_->owner, {from_.layer, cell_.x, cell_.z}, {from_.layer, nx, nz})) {
+    const direction step{x_.next <= z_.next ? x_.direction : 0, z_.next <= x_.next ? z_.direction : 0};
+    const auto next = step.x == 0 && step.z == 0 ? std::nullopt : ground_->walked(cell_, step);
+    if (!next) {
         finish(false);
         return;
     }
-    if (nx != cell_.x)
-        x_.crossed(nx, to_.x);
-    if (nz != cell_.z)
-        z_.crossed(nz, to_.z);
-    cell_ = {nx, nz};
-    if (nx == to_.x && nz == to_.z)
-        finish(true);
+    if (step.x != 0)
+        x_.crossed(next->x, to_.x);
+    if (step.z != 0)
+        z_.crossed(next->z, to_.z);
+    cell_ = *next;
+    if (cell_.x == to_.x && cell_.z == to_.z)
+        finish(cell_ == to_);
 }
 
-void segment_request::axis::start(int cell, int target, float from, float to, grid_axis grid) noexcept {
+template <class Ground>
+void segment_request<Ground>::axis::start(int cell, int target, float from, float to, grid_axis grid) noexcept {
     const double delta = static_cast<double>(to) - from;
     direction = delta > 0.0 ? 1 : delta < 0.0 ? -1 : 0;
     stride = direction == 0 ? infinity : grid.size / std::abs(delta);
@@ -169,11 +159,18 @@ void segment_request::axis::start(int cell, int target, float from, float to, gr
                : (grid.origin + (cell + (direction > 0 ? 1.0 : 0.0)) * grid.size - from) / delta;
 }
 
-void segment_request::axis::crossed(int cell, int target) noexcept { next = cell == target ? infinity : next + stride; }
+template <class Ground> void segment_request<Ground>::axis::crossed(int cell, int target) noexcept {
+    next = cell == target ? infinity : next + stride;
+}
 
-void segment_request::finish(bool accepted) noexcept {
+template <class Ground> void segment_request<Ground>::finish(bool accepted) noexcept {
     accepted_ = accepted;
     stage_ = stage::done;
 }
+
+template class endpoint_request<map_ground>;
+template class endpoint_request<world_ground>;
+template class segment_request<map_ground>;
+template class segment_request<world_ground>;
 
 } // namespace khaoz::worlddata::nav

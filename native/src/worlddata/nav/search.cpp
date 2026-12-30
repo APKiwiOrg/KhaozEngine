@@ -402,11 +402,16 @@ template <class Ground> void basic_search<Ground>::begin_decode() {
 }
 
 template <class Ground> void basic_search<Ground>::decode() {
-    const auto cell = workspace_.chain_[waypoint_++];
+    const auto& chain = workspace_.chain_;
+    const auto cell = chain[waypoint_];
     const auto position = workspace_.position(cell);
     const auto center = ground_.feet(position);
-    workspace_.decoded_.push_back({position, center.x, center.z, workspace_.patches_[cell.patch].edges[cell.offset]});
-    if (waypoint_ != workspace_.chain_.size())
+    const auto edge = workspace_.patches_[cell.patch].edges[cell.offset];
+    const bool new_level = edge == incoming_edge::stair
+                               ? ground_.apart(workspace_.position(chain[waypoint_ - 1]), position)
+                               : edge != incoming_edge::walk;
+    workspace_.decoded_.push_back({position, center.x, center.z, edge, new_level});
+    if (++waypoint_ != chain.size())
         return;
     phase_ = search_phase::allocate;
     if constexpr (Ground::whole_map)

@@ -6,6 +6,7 @@
 #include "search_bound.hpp"
 #include "search_question.hpp"
 #include "search_topology.hpp"
+#include "segment.hpp"
 
 #include <tuple>
 
@@ -38,6 +39,7 @@ class map_ground {
     using link_row = khaoz_nav_link;
     using level_probe = layer_probe;
     using plain_part = plain_question;
+    using column_source = map_columns;
     static constexpr bool whole_map = true;
 
     /// Where the cells of one patch of the search find their facts.
@@ -66,9 +68,13 @@ class map_ground {
         std::size_t next_{};
     };
 
-    void select(const view& chosen, const search_request& request) noexcept {
+    map_ground() = default;
+    explicit map_ground(const view& chosen, float radius = 0.0F) noexcept { select(chosen, radius); }
+    /// Only a plain map reads the radius.
+    void select(const view& chosen, float radius) noexcept {
         view_ = chosen;
-        radius_ = request.radius;
+        columns_ = map_columns(owner());
+        radius_ = radius;
         baked_ = owner().kind == map_kind::baked;
         plain_ = owner().kind == map_kind::plain;
     }
@@ -76,7 +82,14 @@ class map_ground {
     [[nodiscard]] search_state refusal(const search_request& request) const noexcept;
     [[nodiscard]] bool empty() const noexcept { return owner().layers.empty(); }
     [[nodiscard]] const map& owner() const noexcept { return *view_.owner; }
+    [[nodiscard]] const view& selected() const noexcept { return view_; }
     [[nodiscard]] bool plain() const noexcept { return plain_; }
+    /// Whether an answer waits for something that is not loaded.
+    [[nodiscard]] static constexpr bool waits() noexcept { return false; }
+    /// Forgets what the last question waited for.
+    static constexpr void ask_again() noexcept {}
+    /// Whether the columns count the cells of every layer.
+    [[nodiscard]] bool one_frame() const noexcept { return !baked_ || shared_frame(); }
 
     // The ends of a question.
 
@@ -104,6 +117,35 @@ class map_ground {
     [[nodiscard]] static bool before(node a, node b) noexcept {
         return std::tie(a.layer, a.z, a.x) < std::tie(b.layer, b.z, b.x);
     }
+
+    // A body between the cells.
+
+    /// Whether a body is held to the captured columns at all.
+    [[nodiscard]] bool footprints() const noexcept { return owner().columns.present(); }
+    [[nodiscard]] const map_columns& columns() const noexcept { return columns_; }
+    [[nodiscard]] const khaoz_nav_body& body() const noexcept { return owner().body; }
+    /// The areas that a footprint keeps off.
+    [[nodiscard]] uint32_t areas() const noexcept { return view_.areas; }
+    [[nodiscard]] int32_t level_count(khaoz_nav_vector /*point*/) const noexcept { return sheet_count(); }
+    [[nodiscard]] level_cell on_level(khaoz_nav_vector point, int32_t level) const noexcept {
+        const auto& layer = grid({level, 0, 0});
+        const auto at = layer.cell_of(point.x, point.z);
+        if (!at)
+            return {{}, std::numeric_limits<float>::quiet_NaN()};
+        return {{level, at->x, at->z}, layer.cell(at->x, at->z).resting};
+    }
+    [[nodiscard]] bool accepted(node cell) const noexcept { return owner().cell(cell).accepted; }
+    [[nodiscard]] cell_axes axes(node cell) const noexcept {
+        const auto& frame = grid(cell).grid;
+        return {{frame.origin_x, frame.cell_size}, {frame.origin_z, frame.cell_size}, {0, 0}};
+    }
+    /// Whether two cells are known to lie on different levels.
+    [[nodiscard]] static bool apart(node a, node b) noexcept { return a.layer != b.layer; }
+    [[nodiscard]] bool stair(node from, node to) const noexcept;
+    /// The next cell of the same level, when a step or a stair leads there. The cells beside a diagonal are not asked.
+    [[nodiscard]] std::optional<node> walked(node from, direction step) const noexcept;
+    /// The feet of a body at rest on a waypoint. A closed cell and one without a height have none.
+    [[nodiscard]] std::optional<khaoz_nav_vector> resting_feet(node cell, ground_point place) const noexcept;
 
     // Connected areas.
 
@@ -190,6 +232,7 @@ class map_ground {
     [[nodiscard]] std::optional<node> guarded_cell(khaoz_nav_vector point, int32_t layer) const noexcept;
 
     view view_;
+    map_columns columns_;
     float radius_{};
     bool baked_{}, plain_{};
 };

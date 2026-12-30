@@ -21,10 +21,9 @@ template <class Ground> class basic_search {
     /// Spends from a quota of which the caller's earlier stages have already used spent_before.
     uint64_t run(uint64_t quota = 0, search_work* work = nullptr, uint64_t spent_before = 0);
     [[nodiscard]] search_result result() const noexcept;
-    [[nodiscard]] int32_t start_layer() const noexcept { return start_.layer; }
-    /// The cell in which a search from this request's start would start.
-    [[nodiscard]] static std::optional<node> start_cell(const selection& selected,
-                                                        const search_request& request) noexcept;
+    /// The cell in which a search from these feet would start. The ground is not empty.
+    [[nodiscard]] static std::optional<node> start_cell(const Ground& ground, khaoz_nav_vector feet,
+                                                        float snap_radius) noexcept;
 
   private:
     using address = typename workspace::address;
@@ -67,12 +66,7 @@ template <class Ground> class basic_search {
 
     /// Whether the ground could not answer without a block that is not loaded. An operation asks before it changes
     /// anything, so it can be done again once the block is there.
-    [[nodiscard]] bool waits() const noexcept {
-        if constexpr (Ground::whole_map)
-            return false;
-        else
-            return ground_.lacking().has_value();
-    }
+    [[nodiscard]] bool waits() const noexcept { return ground_.waits(); }
 
     void begin_certificate();
     void certificate_label();

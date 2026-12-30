@@ -1,5 +1,5 @@
+#include "nav_answer_judge.hpp"
 #include "nav_corpus_reader.hpp"
-#include "nav_world_judge.hpp"
 #include "worlddata/nav/piece_refusal.hpp"
 
 #include <cstdlib>
@@ -47,7 +47,8 @@ struct corpus_map {
     [[nodiscard]] nav_test::whole_map at(int x, int z) const { return {{token.hold()}, {}, {}, {x, z}, {}}; }
 };
 
-/// Asks every recorded question of the whole map and of its loaded blocks.
+/// Asks every recorded question of the whole map and of its loaded blocks, first the search alone and then the whole
+/// answer, and every recorded line.
 void replay(const corpus_map& map, const nav_test::whole_map& whole, const nav_test::cut_pieces& pieces) {
     nav_test::world_judge judge(whole, nav_test::load(pieces));
     for (std::size_t i = 0; i < map.corpus.paths.size(); ++i) {
@@ -59,6 +60,20 @@ void replay(const corpus_map& map, const nav_test::whole_map& whole, const nav_t
         CHECK_FALSE(found.expanded);
         CHECK_FALSE(found.certified);
         CHECK(judge.blocks().status == path.answer.status);
+    }
+    nav_test::answer_judge answers(map.token.value, whole, pieces);
+    for (std::size_t i = 0; i < map.corpus.paths.size(); ++i) {
+        CAPTURE(i);
+        const auto& path = map.corpus.paths[i];
+        const auto found = answers.compare({path.request, path.exclusions, path.straighten, i % 7 == 0 ? 97U : 0U});
+        CHECK_FALSE(found.answer);
+        CHECK_FALSE(found.tied);
+        CHECK(answers.blocks().route.size() == path.answer.final_route.size());
+    }
+    for (const auto& probe : map.corpus.segments) {
+        const auto rule =
+            probe.kind == nav_corpus::question_kind::walk ? KHAOZ_NAV_SEGMENT_WALK : KHAOZ_NAV_SEGMENT_FOOTPRINT;
+        CHECK(answers.compare(std::span(&probe.segment, 1), probe.exclusions, rule) == 0);
     }
 }
 

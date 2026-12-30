@@ -91,6 +91,12 @@ class path_world {
     [[nodiscard]] bool exists(block_place place) const noexcept;
     [[nodiscard]] const joined_areas& areas(uint32_t body) const noexcept { return areas_[body]; }
 
+    /// Where the columns of a whole map of this world would begin and end.
+    [[nodiscard]] const capture_extent& extent() const noexcept { return extent_; }
+    /// The column of the path world where the edge begins.
+    [[nodiscard]] direction first_column() const noexcept { return first_; }
+    /// The columns up to the edge.
+    [[nodiscard]] direction size() const noexcept { return {grid_.grid.width, grid_.grid.height}; }
     /// The column that holds a point, counted from the edge as a whole map counts its cells.
     [[nodiscard]] std::optional<direction> column_of(float x, float z) const noexcept;
     [[nodiscard]] column_centers centers() const noexcept {
@@ -108,8 +114,9 @@ class path_world {
     [[nodiscard]] std::size_t first_slot(block_place place) const noexcept;
 
     std::shared_ptr<const world_identity> identity_;
-    cell_grid grid_;    ///< Every column up to the edge.
-    direction first_{}; ///< The column of the path world where the edge begins.
+    cell_grid grid_; ///< Every column up to the edge.
+    capture_extent extent_;
+    direction first_{};
     std::vector<loaded_block> blocks_;
     std::vector<uint32_t> table_;
     unsigned shift_{};

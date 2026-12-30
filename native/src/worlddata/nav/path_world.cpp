@@ -78,6 +78,7 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity) {
     grid.origin_z = edge.min_z;
     grid.cell_yaw_cosine = 1.0F;
     grid.box_yaw_cosine = 1.0;
+    world->extent_ = {edge.min_x, edge.min_z, edge.max_x, edge.max_z, cell_size};
     world->first_ = {x.first, z.first};
     world->areas_.resize(identity.bodies.size());
     world->identity_ = std::make_shared<const world_identity>(std::move(identity));

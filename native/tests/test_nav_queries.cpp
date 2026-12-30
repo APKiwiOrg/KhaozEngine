@@ -1,5 +1,5 @@
 #include "nav_test_fixture.hpp"
-#include "worlddata/nav/segment.hpp"
+#include "worlddata/nav/map_ground.hpp"
 
 #include <array>
 #include <barrier>
@@ -131,8 +131,8 @@ TEST_SUITE("nav_queries") {
         const khaoz_nav_vector b{1.5F, 0, 0.5F};
         CHECK(allowed(token.value, {a, b}, KHAOZ_NAV_SEGMENT_WALK));
         CHECK_FALSE(allowed(token.value, {b, a}, KHAOZ_NAV_SEGMENT_WALK));
-        const auto view = token.hold();
-        segment_request request(*view, {a, b}, true);
+        const map_ground ground(*token.hold());
+        segment_request request(ground, {a, b}, true);
         CHECK(request.advance(2) == 3);
         CHECK(request.next() == operation::footprint_row);
         CHECK(request.advance(7) == 3);

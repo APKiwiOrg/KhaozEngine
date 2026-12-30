@@ -1,60 +1,22 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
-#include "worlddata/nav/block.hpp"
+#include "nav_piece_input.hpp"
 #include "worlddata/nav/block_walk.hpp"
-#include "worlddata/nav/map_admission.hpp"
 #include "worlddata/nav/map_cut.hpp"
 #include "worlddata/nav/map_handles.hpp"
-#include "worlddata/nav/piece_refusal.hpp"
-#include "worlddata/nav/square_file.hpp"
+#include "worlddata/nav/world_handles.hpp"
 #include "worldstore_tokens.hpp"
 
-#include <algorithm>
-#include <cmath>
 #include <limits>
-#include <utility>
 
 namespace khaoz::worlddata::nav {
 namespace {
 
-using held_blocks = std::vector<std::shared_ptr<const block>>;
 token_table<const held_blocks, token_kind::nav_blocks> tokens;
-
-template <class Work> khaoz_status refusing(khaoz_nav_refusal& refusal, Work&& work) {
-    try {
-        return std::forward<Work>(work)();
-    } catch (const piece_refused& refused) {
-        refusal = refused.detail;
-        return KHAOZ_OK;
-    }
-}
-
-bool valid_bodies(const khaoz_nav_square_body* bodies, uint32_t count) noexcept {
-    return count > 0 && count <= square_bodies_limit && valid_span(bodies, count) &&
-           std::ranges::all_of(std::span(bodies, count), [](const auto& body) {
-               return std::isfinite(body.numbers.radius) && body.numbers.checks_headroom <= 1 &&
-                      std::ranges::all_of(body.numbers.reserved, [](auto byte) { return byte == 0; });
-           });
-}
 
 bool valid_square(int32_t x, int32_t z) noexcept {
     const auto valid = [](int32_t at) { return at >= -farthest_square && at < farthest_square; };
     return valid(x) && valid(z);
-}
-
-bool valid_edge(const khaoz_nav_world_edge& edge) noexcept {
-    return std::isfinite(edge.min_x) && std::isfinite(edge.min_z) && std::isfinite(edge.max_x) &&
-           std::isfinite(edge.max_z) && edge.min_x < edge.max_x && edge.min_z < edge.max_z;
-}
-
-world_edge edge_of(const khaoz_nav_world_edge& edge) noexcept {
-    return {edge.min_x, edge.min_z, edge.max_x, edge.max_z};
-}
-
-template <class T> bool apart(const T* rows, uint32_t count, std::span<const output_range> outputs) noexcept {
-    const output_range input(rows, count);
-    return input.valid &&
-           std::ranges::none_of(outputs, [&](const output_range& output) { return output.intersects(input); });
 }
 
 // What a call reads must not lie where it writes, and is not touched before that is known.
@@ -62,12 +24,6 @@ bool readable(const khaoz_nav_square_desc& desc, std::span<const output_range> o
     return apart(desc.maps, desc.body_count, outputs) && apart(desc.bodies, desc.body_count, outputs) &&
            apart(desc.water, desc.water_count, outputs) &&
            std::ranges::all_of(outputs, [&](const auto& output) { return valid_columns(desc.ground, output); });
-}
-
-std::array<uint8_t, 32> source_of(const khaoz_nav_square_body& body) noexcept {
-    std::array<uint8_t, 32> source{};
-    std::ranges::copy(body.source, source.begin());
-    return source;
 }
 
 khaoz_status cut_of(const khaoz_nav_square_desc& desc, std::optional<map_cut>& cut) {
@@ -161,6 +117,10 @@ void add_links(const block& source, const block_body& body, uint32_t exclusions,
 }
 
 } // namespace
+
+khaoz_status acquire_blocks(khaoz_worldstore_token token, std::shared_ptr<const held_blocks>& held) {
+    return tokens.acquire(token, held);
+}
 } // namespace khaoz::worlddata::nav
 
 using namespace khaoz::worlddata::nav;
@@ -225,9 +185,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_square_read(const uint8_t* bytes, uint64_t cou
             chosen >> square_blocks != 0 || !valid_square(expected->square_x, expected->square_z) ||
             !valid_edge(expected->edge) || !(expected->cell_size > 0.0F))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        std::vector<body_identity> bodies;
-        for (const auto& body : std::span(expected->bodies, expected->body_count))
-            bodies.push_back({body.numbers, source_of(body)});
+        const auto bodies = identities_of(expected->bodies, expected->body_count);
         const square_expected wanted{
             expected->square_x,
             expected->square_z,

@@ -3107,8 +3107,9 @@ The ground class answers what lies at a place: the open cells of a column, the e
 cell, and the bound of a price. Everything that decides a route exists once in the search: the goals, the
 push order, the prices, the limits, the slices, partial ends and the way back. `map_ground` answers for
 whole maps of all three kinds, `world_ground` for the loaded blocks of a
-[path world](#the-search-over-loaded-blocks). An operation asks before it changes anything, so one that needs a
-block which is not loaded can be done again later.
+[path world](#path-worlds). The footprint, the check of a line, the straightening and the sight line of a plain
+map ask the same classes. An operation asks before it changes anything, so one that needs a block which is not
+loaded can be done again later.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
@@ -3137,8 +3138,8 @@ body that has moved.
 `khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes. The maps are
 those of the whole path world or of a window of it.
 `khaoz_nav_square_read` checks such a file and makes the chosen ones of its 16 blocks of 64 by 64 columns, the
-unit in memory. `khaoz_nav_blocks_facts` reads a block back. The search runs over loaded blocks inside the library,
-and no call offers that yet.
+unit in memory. `khaoz_nav_blocks_facts` reads a block back, and a [path world](#path-worlds) answers questions
+over loaded blocks.
 
 **The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
 a bake and for descents are filled. Do not keep files of today.
@@ -3204,11 +3205,24 @@ The writer refuses what would pass these limits. It also refuses maps of differe
 small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
 centre rounds to another place than in the path world.
 
-### The search over loaded blocks
+### Path worlds
 
 A [`path_world`](src/worlddata/nav/path_world.hpp) is a list of loaded blocks that never changes, with the frame, the
 exact edge, the bodies and the squares that exist. Putting blocks in makes a new list that shares the others with the
 old one. A search holds the list that it began on, so a newer one changes nothing for it.
+
+| Call | What it gives |
+| --- | --- |
+| `khaoz_nav_world_create` | A list of the blocks of some `khaoz_nav_square_read` tokens, seen by the first body |
+| `khaoz_nav_world_put` | A new list with more blocks, or with others in place of those that were there |
+| `khaoz_nav_world_view` | The same list for another body, or without some areas |
+| `khaoz_nav_world_release` | Closes one list or view. The others and a running search go on |
+
+Each token is a view like that of a map. The path, start, segment, cell and column calls take both, and one batch or one
+search can serve questions on both. A search handle keeps storage for each kind that it was used on. In a path world X
+and Z count its columns, which can be negative, and `layer` is a rank. `khaoz_nav_find_paths_on_stands` gives the column
+and the rank of each waypoint too, and whether the way there leaves the level of the waypoint before. Ranks do not say
+that: at the foot of a ramp with nothing below it both have rank 0.
 
 A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
 direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
@@ -3221,9 +3235,29 @@ map: the same cells, kinds, price bits, status and partial end. Three things can
 - So `certified` and the number of opened cells can differ, and nothing else.
 
 A column beyond the edge or in a square that does not exist is empty. A block that exists and is not loaded is only
-missed when a question has to know what lies in it: an end, a cell of the goal, a cell that it opens, or, when areas
-are left out, the cell beside a diagonal. The search then ends with the reason `missing_block` and the place of the
-block.
+missed when a question has to know what lies in it: a column under a footprint, a cell of the goal, a cell that it
+opens, or, when areas are left out, the cell beside a diagonal. The question is then refused with
+`KHAOZ_NAV_REASON_BLOCK`. A line that needs such a block is not allowed, and a point has no start there.
+
+**Lines.** A footprint counts its columns from the edge, as in a whole map, so every rounding is the same. A line follows
+its level from column to column by the notes and arrives on the stand of its end or not at all. It crosses a diagonal
+by the raw step, where a route also asks the two cells beside it.
+
+**Heights between the centres.** `khaoz_nav_rest_heights` tells at which height a body rests at a point, for a mover
+that walks on the path map alone. It takes the stand where the body is or was last. The point can lie in the next column,
+and the answer names the stand there. Each cell is cut into four quarters, and the height is bilinear in each:
+
+| Corner of a quarter | Height |
+| --- | --- |
+| The centre of the cell | The stored one, bit for bit |
+| The middle of a border | The middle of both cells when a step or a stair joins them, in either direction. Otherwise the own one |
+| The corner of the cell | The mean of all cells around it that steps or stairs join with this one, also over a third cell |
+
+Where all four cells are joined that is the usual bilinear height. Both sides of a border that a body can cross see the
+same values, so the height does not jump there. A wall, a drop or the edge of a footbridge has no part in it. When
+stairs or steps climb around one corner until they come back over their beginning, one side of it can still differ.
+`khaoz_nav_find_rests` finds the level nearest to a height that the caller gives, and whether the footprint fits there.
+Both tell how deep the water in the column of the point stands over the feet. They allocate nothing.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

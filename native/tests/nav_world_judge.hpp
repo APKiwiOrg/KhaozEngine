@@ -5,6 +5,8 @@
 
 namespace nav_test {
 
+[[nodiscard]] inline bool same_bits(float a, float b) noexcept { return nav::same_bits(a, b); }
+
 /// The path world of a whole map with every block loaded.
 [[nodiscard]] std::shared_ptr<const nav::path_world> load(const cut_pieces& pieces);
 /// What the squares of a path world have in common, with these squares alone.
@@ -28,12 +30,12 @@ class world_judge {
     [[nodiscard]] const nav::search_result& whole() const noexcept { return whole_; }
     [[nodiscard]] const nav::search_result& blocks() const noexcept { return blocks_; }
     [[nodiscard]] const nav::map& map() const noexcept { return *map_.bodies[body_]->owner; }
+    /// Moves a point that lies as far from one stand as from another to the lower one.
+    [[nodiscard]] bool settle(khaoz_nav_vector& point) const;
 
   private:
     void ask(const nav::search_request& request, uint32_t areas, uint64_t quota);
     [[nodiscard]] bool same_route() const;
-    /// Moves a point that lies as far from one stand as from another to the lower one.
-    [[nodiscard]] bool settle(khaoz_nav_vector& point) const;
 
     whole_map map_;
     std::shared_ptr<const nav::path_world> world_;

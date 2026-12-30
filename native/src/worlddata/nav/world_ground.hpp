@@ -1,9 +1,10 @@
 #pragma once
 
 #include "open_exits.hpp"
-#include "path_world.hpp"
 #include "search_bound.hpp"
 #include "search_question.hpp"
+#include "segment.hpp"
+#include "world_columns.hpp"
 
 #include <tuple>
 
@@ -38,6 +39,7 @@ class world_ground {
     using link_row = block_link;
     using level_probe = rank_probe;
     struct plain_part {};
+    using column_source = world_columns;
     static constexpr bool whole_map = false;
 
     struct footing {
@@ -71,18 +73,23 @@ class world_ground {
         uint8_t rank_{}, label_{};
     };
 
-    void select(const world_view& chosen, const search_request& /*request*/) noexcept {
+    world_ground() = default;
+    explicit world_ground(const world_view& chosen, float radius = 0.0F) noexcept { select(chosen, radius); }
+    void select(const world_view& chosen, float /*radius*/) noexcept {
         view_ = chosen;
+        columns_ = world_columns(world(), view_.body);
         centers_ = world().centers();
         price_ = walking_prices(centers_.cell_size);
-        last_ = nullptr;
-        lacking_.reset();
     }
     [[nodiscard]] static search_state refusal(const search_request& request) noexcept;
     [[nodiscard]] static constexpr bool empty() noexcept { return false; }
     [[nodiscard]] const path_world& world() const noexcept { return *view_.owner; }
+    [[nodiscard]] const world_view& selected() const noexcept { return view_; }
     /// The first block that an answer needed and did not find loaded.
-    [[nodiscard]] std::optional<block_place> lacking() const noexcept { return lacking_; }
+    [[nodiscard]] std::optional<block_place> lacking() const noexcept { return columns_.lacking(); }
+    [[nodiscard]] bool waits() const noexcept { return columns_.waits(); }
+    void ask_again() const noexcept { columns_.ask_again(); }
+    [[nodiscard]] static constexpr bool one_frame() noexcept { return true; }
 
     [[nodiscard]] static constexpr bool one_level() noexcept { return false; }
     [[nodiscard]] uint8_t nearest_rank(khaoz_nav_vector point) const noexcept;
@@ -95,8 +102,7 @@ class world_ground {
         return world().region(anchor, extent);
     }
     template <class Visit> void for_open(node column, Visit visit) const {
-        const auto* body = body_at(column.x, column.z);
-        const auto stands = body ? body->stand_count(in_block_of(column.x), in_block_of(column.z)) : 0;
+        const auto stands = static_cast<unsigned>(stand_count(column.x, column.z));
         for (unsigned rank = 0; rank < stands; ++rank)
             if (const node cell{static_cast<int32_t>(rank), column.x, column.z}; allowed(cell))
                 visit(cell, feet(cell));
@@ -104,6 +110,38 @@ class world_ground {
     [[nodiscard]] static bool before(node a, node b) noexcept {
         return std::tie(a.z, a.x, a.layer) < std::tie(b.z, b.x, b.layer);
     }
+
+    [[nodiscard]] static constexpr bool footprints() noexcept { return true; }
+    [[nodiscard]] const world_columns& columns() const noexcept { return columns_; }
+    [[nodiscard]] const khaoz_nav_body& body() const noexcept { return columns_.body(); }
+    [[nodiscard]] uint32_t areas() const noexcept { return view_.areas; }
+    /// How many stands lie in the column of a point.
+    [[nodiscard]] int32_t level_count(khaoz_nav_vector point) const noexcept;
+    [[nodiscard]] level_cell on_level(khaoz_nav_vector point, int32_t rank) const noexcept;
+    [[nodiscard]] static constexpr bool accepted(node /*cell*/) noexcept { return true; }
+    [[nodiscard]] cell_axes axes(node /*cell*/) const noexcept {
+        const auto& extent = world().extent();
+        return {{extent.min_x, extent.cell_size}, {extent.min_z, extent.cell_size}, world().first_column()};
+    }
+    /// Ranks of columns that do not touch say nothing about their levels, and a line then finds out on its way.
+    [[nodiscard]] bool apart(node a, node b) const noexcept;
+    [[nodiscard]] bool stair(node from, node to) const noexcept;
+    [[nodiscard]] std::optional<node> walked(node from, direction step) const noexcept;
+    [[nodiscard]] std::optional<khaoz_nav_vector> resting_feet(node cell, ground_point /*place*/) const noexcept {
+        return feet(cell);
+    }
+
+    // A body at rest between the centres.
+
+    /// Whether the stand is there.
+    [[nodiscard]] bool has(node cell) const noexcept {
+        return cell.layer >= 0 && cell.layer < stand_count(cell.x, cell.z);
+    }
+    /// The stand beside this one that a step or a stair joins with it, in whichever of the two directions. The step
+    /// goes before a stair, and the lowest stair before the others.
+    [[nodiscard]] std::optional<node> joined(node cell, direction step) const noexcept;
+    /// The water sampled in a column, or minus infinity.
+    [[nodiscard]] float water_height(direction column) const noexcept;
 
     [[nodiscard]] uint32_t area_of(node cell) const noexcept;
     [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept {
@@ -130,10 +168,10 @@ class world_ground {
     }
     [[nodiscard]] stand open(const footing& footing, node cell) const noexcept {
         if (!footing.body) {
-            lacking_ = block_of(cell.x, cell.z);
+            columns_.miss(block_of(cell.x, cell.z));
             return {};
         }
-        const stand_place at{in_block_of(cell.x), in_block_of(cell.z), static_cast<uint8_t>(cell.layer)};
+        const auto at = place_in_block(cell);
         const auto surface = footing.body->surface_of(at);
         return {footing.body, surface, at, footing.body->noted(surface), footing.guarded};
     }
@@ -173,17 +211,21 @@ class world_ground {
     [[nodiscard]] static node beside(node cell, std::size_t to, uint8_t rank) noexcept {
         return {rank, cell.x + directions[to].x, cell.z + directions[to].z};
     }
-    /// Nothing for a column that is empty and for one whose block is lacking.
-    [[nodiscard]] const block_body* body_at(int x, int z) const noexcept;
+    [[nodiscard]] static stand_place place_in_block(node cell) noexcept {
+        return {in_block_of(cell.x), in_block_of(cell.z), static_cast<uint8_t>(cell.layer)};
+    }
+    /// Zero for a column that is empty and for one whose block is lacking.
+    [[nodiscard]] int32_t stand_count(int x, int z) const noexcept {
+        const auto* body = columns_.body_at(x, z);
+        return body ? static_cast<int32_t>(body->stand_count(in_block_of(x), in_block_of(z))) : 0;
+    }
     /// Whether the areas close a stand that is there.
     [[nodiscard]] bool refused(node cell) const noexcept;
 
     world_view view_;
+    world_columns columns_;
     column_centers centers_{};
     walking_price price_{};
-    // A ground belongs to one search, so what it saw last needs no guard.
-    mutable const loaded_block* last_{};
-    mutable std::optional<block_place> lacking_;
 };
 
 } // namespace khaoz::worlddata::nav

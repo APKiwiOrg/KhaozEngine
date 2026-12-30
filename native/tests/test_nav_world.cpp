@@ -1,11 +1,10 @@
-#include "nav_level_map.hpp"
-#include "nav_world_judge.hpp"
+#include "nav_world_fixture.hpp"
 #include "worlddata/nav/piece_refusal.hpp"
 
 #include <array>
 
-using nav_test::held_map;
 using nav_test::level_map;
+using nav_test::loaded_world;
 using nav_test::nav::block_place;
 using nav_test::nav::direction;
 using nav_test::nav::incoming_edge;
@@ -16,25 +15,6 @@ using nav_test::nav::search_status;
 namespace {
 
 namespace nav = nav_test::nav;
-
-struct loaded_world {
-    held_map held;
-    nav_test::cut_pieces pieces;
-    std::shared_ptr<const nav::path_world> world;
-
-    explicit loaded_world(const level_map& map, direction first = {0, 0})
-        : held(map, first), pieces(nav_test::cut_and_read(held.whole)), world(nav_test::load(pieces)) {}
-
-    [[nodiscard]] khaoz_nav_vector feet(node cell) const {
-        return held.whole.bodies[0]->owner->layer_at(cell.layer)->feet(cell.x, cell.z);
-    }
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The start comes first, as in the search.
-    [[nodiscard]] nav::search_request question(node from, node to, uint32_t limit = 4096) const {
-        nav::search_goal goal{};
-        goal.anchor = feet(to);
-        return {feet(from), goal, limit, false};
-    }
-};
 
 struct route_answer {
     nav::search_result found;

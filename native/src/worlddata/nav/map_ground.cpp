@@ -36,7 +36,7 @@ bool layer_probe::step(const map_ground& ground, khaoz_nav_vector point) noexcep
 
 search_state map_ground::refusal(const search_request& request) const noexcept {
     const auto kind = request.goal.kind;
-    if (baked_ && !shared_frame())
+    if (!one_frame())
         return search_state::unsupported_frame;
     // Without a footprint nothing else judges a point, and a grid names a cell for any of them.
     if (baked_ && !finite(request.start))
@@ -112,6 +112,31 @@ std::optional<node> map_ground::searched_cell(node start) const noexcept {
         return result.z < layer.grid.height ? std::optional(result) : std::nullopt;
     }
     return std::nullopt;
+}
+
+bool map_ground::stair(node from, node to) const noexcept {
+    return std::ranges::any_of(owner().links(from), [&](const auto& link) {
+        return link.kind == KHAOZ_NAV_LINK_STAIR && target(from, link) == to;
+    });
+}
+
+std::optional<node> map_ground::walked(node from, direction step) const noexcept {
+    const node to{from.layer, from.x + step.x, from.z + step.z};
+    const bool stepped = (owner().cell(from).exits >> direction_to(step) & 1u) != 0;
+    return stepped || stair(from, to) ? std::optional(to) : std::nullopt;
+}
+
+std::optional<khaoz_nav_vector> map_ground::resting_feet(node cell, ground_point place) const noexcept {
+    const auto* layer = owner().layer_at(cell.layer);
+    if (!layer || !std::isfinite(place.x) || !std::isfinite(place.z))
+        return std::nullopt;
+    const auto at = layer->cell_of(place.x, place.z);
+    if (!at)
+        return std::nullopt;
+    const auto state = layer->cell(at->x, at->z);
+    if (state.clearance == 0 || !std::isfinite(state.resting))
+        return std::nullopt;
+    return khaoz_nav_vector{place.x, state.resting, place.z};
 }
 
 double map_ground::world_bound(node from, const search_goal& goal, khaoz_nav_vector first_member) const noexcept {

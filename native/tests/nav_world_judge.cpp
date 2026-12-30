@@ -55,12 +55,12 @@ void world_judge::ask(const nav::search_request& request, uint32_t areas, uint64
 }
 
 bool world_judge::same_route() const {
-    const auto same = [](float a, float b) { return std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b); };
     return whole_.state == blocks_.state && whole_.status == blocks_.status &&
            std::bit_cast<uint64_t>(whole_.price) == std::bit_cast<uint64_t>(blocks_.price) &&
            whole_.raw_count == blocks_.raw_count &&
            std::ranges::equal(whole_.route, blocks_.route, [&](const auto& a, const auto& b) {
-               return in_world(a.cell) == b.cell && same(a.x, b.x) && same(a.z, b.z) && a.incoming == b.incoming;
+               return in_world(a.cell) == b.cell && same_bits(a.x, b.x) && same_bits(a.z, b.z) &&
+                      a.incoming == b.incoming && a.new_level == b.new_level;
            });
 }
 

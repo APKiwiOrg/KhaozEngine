@@ -13,6 +13,8 @@ struct raw_waypoint {
     node cell;
     float x, z;
     incoming_edge incoming;
+    /// Whether the way here leaves the level of the cell before it. A hop and a drop always count as such.
+    bool new_level{};
 };
 
 // The phases up to copy are counted by kind, in the order of the recorded answers. The others have no managed units.

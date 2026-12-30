@@ -57,7 +57,7 @@ bool copy_columns(const khaoz_nav_columns& src, capture& dst) {
             prior = surface.height;
         }
     }
-    dst = {src.width, src.height, src.min_x, src.min_z, src.max_x, src.max_z, src.cell_size, {}, {}};
+    dst = {{src.min_x, src.min_z, src.max_x, src.max_z, src.cell_size}, src.width, src.height, {}, {}};
     dst.starts.assign(starts.begin(), starts.end());
     if (!surfaces.empty())
         dst.surfaces.assign(surfaces.begin(), surfaces.end());
@@ -201,6 +201,12 @@ std::optional<map_kind> kind_of(const khaoz_nav_map_desc& input) noexcept {
 
 } // namespace
 
+bool valid_body(const khaoz_nav_body& body) noexcept {
+    return finite(body.radius, body.height, body.surface_reach, body.step) && body.radius >= 0.0 &&
+           body.radius <= std::numeric_limits<float>::max() && body.height >= 0.0 && body.surface_reach >= 0.0 &&
+           body.step >= 0.0 && body.checks_headroom <= 1 && reserved_is_zero(body.reserved);
+}
+
 bool valid_columns(const khaoz_nav_columns& columns, output_range output) noexcept {
     if (columns.reserved != 0)
         return false;
@@ -226,17 +232,14 @@ bool valid_map_spans(const khaoz_nav_map_desc& input, output_range output) noexc
 }
 
 khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map>& result) {
-    const auto& body = input.body;
-    if (!finite(body.radius, body.height, body.surface_reach, body.step) || body.radius < 0.0 ||
-        body.radius > std::numeric_limits<float>::max() || body.height < 0.0 || body.surface_reach < 0.0 ||
-        body.step < 0.0 || body.checks_headroom > 1 || !reserved_is_zero(body.reserved))
+    if (!valid_body(input.body))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto kind = kind_of(input);
     if (!kind)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     auto owned = std::make_shared<map>();
     owned->kind = *kind;
-    owned->body = body;
+    owned->body = input.body;
     if (!copy_columns(input.columns, owned->columns))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 

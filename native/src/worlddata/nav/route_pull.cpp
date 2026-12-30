@@ -2,10 +2,9 @@
 
 namespace khaoz::worlddata::nav {
 
-void route_pull::begin(const map& owner, float radius, std::span<const raw_waypoint> chain,
-                       std::optional<ground_point> goal, std::vector<raw_waypoint>& out) {
-    map_ = &owner;
-    radius_ = radius;
+void route_pull::begin(const map_ground& ground, std::span<const raw_waypoint> chain, std::optional<ground_point> goal,
+                       std::vector<raw_waypoint>& out) {
+    ground_ = &ground;
     chain_ = chain;
     goal_ = goal;
     out_ = &out;
@@ -75,7 +74,7 @@ void route_pull::start_line() {
         keep(candidate_);
         return;
     }
-    line_.emplace(*map_->layer_at(chain_[run_start_].cell.layer), radius_, sight_ends{at(anchor_), at(candidate_)});
+    line_.emplace(*ground_, chain_[run_start_].cell.layer, sight_ends{at(anchor_), at(candidate_)});
     next_ = pull_operation::cell;
     if (line_->done())
         judge_line();

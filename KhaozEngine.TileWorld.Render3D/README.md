@@ -15,9 +15,16 @@ Set `TilePropLayerDefinition.CutInsideInteriors = true` only for static rigid la
 `TileWorldViewOptions.InteriorMeshes` a dedicated `ITileMeshGeometry`. The constructor seeds the view's
 `InteriorMeshes` from it. A `GltfTileMeshGeometry` reader is single-threaded, so do not share it with another
 view, capture, job or view-thread read. No reader or no opted-in layer means no cut.
-The view snapshots mutable inputs, collects and rasterizes on one background worker, and pumps the newest
-result at `Draw(focus)`. A newer queued request supersedes an older generation. Publication sets the scene's
-field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are uncut.
+After an edit, a load, an unload or a window move, the scene thread takes a lease of the published world and reads
+one generation number. One background worker then makes the field in the native library from that version,
+through the [`producers`](../native/README.md#producers-area) doors, and asks `InteriorMeshes` again for every
+roof mesh. The number moves with every edit and every loaded region, also when no room changed, so the worker
+compares its field with the applied one and only a different one is published. A moved window
+supersedes a build under way. An edit waits until that build has landed, so a world that is edited in every frame
+shows its cut in steps. `SettleForCapture` does not wait and shows the newest world. A build that failed throws from
+`Draw` once and is tried again after the next edit, load or capture. Publication sets the scene's
+field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are
+uncut.
 Replacing `InteriorMeshes` or changing layers clears stale fields. Re-centres retain the previous field
 until replacement.
 
@@ -32,6 +39,17 @@ The window covers 512 m, snapped to the cell lattice, and re-centres after 64 m 
 Cells are at most 25 cm and divide `TileSize`. A 4096-cell cap logs `interior.window` once if it reduces coverage.
 `TileWorldViewOptions.Log` receives each source issue once, including wall, roof and `interior.step` diagnostics.
 `ITileWorldScene.SetInteriorCut` defaults to a no-op, with forwarding in `Scene3DTileWorldScene`.
+
+The field has the texels of `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, except for these:
+
+- Roofs and walls follow the live catalog, as ground does.
+- A room whose ceiling is below its floor, or whose two sides round to one value far from zero, is left out and logs
+  `interior.room`. The managed builder throws when such a room touches the window, and otherwise counts its heights.
+- A roof with a placed triangle that is not finite is unreadable. Its room keeps the ceiling and it logs
+  `interior.roof-mesh`. The managed builder throws when a room in the window takes that roof.
+- A world that only the managed collector can read has no cut and logs `interior.managed-only` once. That is a tile
+  size outside 0.001 to 1,000 m, a region that lacks a plane or has a short layer, or a roof on a plane that the
+  world lacks. A field from before the change is dropped.
 
 The internal `CutArchetypeIds` is the union of opted-in layer archetypes, refreshed when `PropLayers` change.
 It drives object picks, walk-surface point rejection, camera probes and individual highlights. Full and authored
@@ -793,7 +811,12 @@ catalog archetype up front, so a region load is placements alone.
   decorative objects remain eligible. `LoadRegion` builds `GroundCoverInstance` values once in a
   `GroundCoverBatch` with cached range bounds. Dirty flushes rebuild affected caches and `UnloadRegion`
   drops them. Distant ranges are rejected before individual placements are visited. `GeneratedCoverCount` and `LastDrawnCover` expose the
-  cached and submitted counts. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
+  cached and submitted counts.
+  Under a residency profile the cover is built off the frame thread, so it can appear some frames after its ground.
+  The native library expands the plants from the published world. Where only the managed rules serve a region, the
+  frame thread captures the ground around it and the build runs those rules. A rebuild whose plants are the ones
+  already shown keeps them, with their uploaded batch. With `UseGpuBatches` the worker also lays out and packs the
+  draw batch, and a batch whose models, motion or policy changed meanwhile is built again instead of shown. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
   distant thinning, fade mode, per-instance fade width and shadow policy without regenerating positions. A world with no foliage performs no
   distribution work.
 
@@ -822,6 +845,11 @@ catalog archetype up front, so a region load is placements alone.
   either. The next mark waits in `PendingRebuilds` for the ground of the mark before it, which lands in `Draw`, so
   calling `Flush` again and again cannot empty the queue. Keep calling `Draw` for progress, or call `SettleForCapture`
   offline.
+- Under a residency profile, one `Draw` takes over finished ground and cover up to about 8 MiB of upload, ground
+  first, and always at least one piece, which is the planes of one region's ground or one region's cover. The rest
+  applies in later frames, so a border crossing with dense cover takes several, and cover waits while new ground
+  keeps arriving. `SettleForCapture` applies everything, and `PrimeAround` applies the ground it settles without
+  this limit.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.
@@ -981,11 +1009,12 @@ collision, navigation, simulation, replication or hashes.
   coarse ground replaces both. A synchronous load, a settled prime arrival and an offline capture finish their
   proofs before returning.
 - Ground, cover and HLOD CPU work runs on background workers. Ground is meshed from a leased version of the
-  world, which the view publishes first unless an edit step runs, and cover and HLOD read detached snapshots. A world
+  world, which the view publishes first unless an edit step runs. Cover reads a lease too, or a detached snapshot where
+  only the managed build serves the region, and HLOD reads detached snapshots. A world
   the hand-over refuses, such as one whose loaded regions have another plane count than `PlaneCount`, throws a
   `TileWorldException` before the view changes. Completed generations are
-  applied on the scene thread, with ready water proofs before distance and nearest region first within each
-  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
+  applied on the scene thread, with ready water proofs first, cover behind all ready ground, and the nearest region first
+  within each priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
   of full ground. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.

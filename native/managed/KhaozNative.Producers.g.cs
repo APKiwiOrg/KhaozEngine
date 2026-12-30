@@ -293,6 +293,545 @@ internal partial struct khaoz_producers_tile_ground_result
     public uint reserved0;
 }
 
+internal partial struct khaoz_producers_text_range
+{
+    [NativeTypeName("uint32_t")]
+    public uint offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint count;
+}
+
+internal partial struct khaoz_producers_interiors_state
+{
+    [NativeTypeName("uint64_t")]
+    public ulong generation;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal unsafe partial struct khaoz_producers_interior_meshes_buffers
+{
+    public khaoz_producers_text_range* names;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint name_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+}
+
+internal partial struct khaoz_producers_interior_meshes_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint name_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_count;
+}
+
+internal partial struct khaoz_producers_interior_mesh
+{
+    [NativeTypeName("uint32_t")]
+    public uint first_position;
+
+    [NativeTypeName("uint32_t")]
+    public uint position_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+}
+
+internal unsafe partial struct khaoz_producers_tile_interiors_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_read_context context;
+
+    public float window_min_x;
+
+    public float window_min_z;
+
+    public float cell_metres;
+
+    [NativeTypeName("int32_t")]
+    public int cells;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh_count;
+
+    [NativeTypeName("const khaoz_producers_interior_mesh *")]
+    public khaoz_producers_interior_mesh* meshes;
+
+    [NativeTypeName("const float *")]
+    public float* positions;
+
+    [NativeTypeName("const int32_t *")]
+    public int* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint position_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+}
+
+internal partial struct khaoz_producers_interior_issue
+{
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("int64_t")]
+    public long object_id;
+
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("int32_t")]
+    public int width;
+
+    [NativeTypeName("int32_t")]
+    public int height;
+
+    [NativeTypeName("int32_t")]
+    public int top_plane;
+
+    public khaoz_producers_text_range archetype;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh;
+
+    public float lowest;
+
+    public float highest;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal unsafe partial struct khaoz_producers_tile_interiors_buffers
+{
+    [NativeTypeName("uint8_t *")]
+    public byte* texels;
+
+    public khaoz_producers_interior_issue* issues;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint texel_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint issue_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint issue_stride;
+}
+
+internal partial struct khaoz_producers_tile_interiors_result
+{
+    public float base_y;
+
+    public float step_y;
+
+    [NativeTypeName("int32_t")]
+    public int merged_cells;
+
+    [NativeTypeName("int32_t")]
+    public int out_of_range_cells;
+
+    [NativeTypeName("uint32_t")]
+    public uint issue_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_count;
+}
+
+internal partial struct khaoz_producers_cover_plant
+{
+    [NativeTypeName("float[16]")]
+    public _transform_e__FixedBuffer transform;
+
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float rank;
+
+    [NativeTypeName("uint32_t")]
+    public uint model;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+
+    [InlineArray(16)]
+    public partial struct _transform_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_producers_ground_cover_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_read_context context;
+
+    [NativeTypeName("int32_t")]
+    public int rx;
+
+    [NativeTypeName("int32_t")]
+    public int rz;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal unsafe partial struct khaoz_producers_ground_cover_buffers
+{
+    public khaoz_producers_cover_plant* plants;
+
+    public khaoz_producers_text_range* models;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint plant_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint plant_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal partial struct khaoz_producers_ground_cover_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint plant_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_length;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal enum khaoz_producers_foliage_mesh_state
+{
+    KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT = 0,
+    KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT = 1,
+    KHAOZ_PRODUCERS_FOLIAGE_MESH_UNUSABLE = 2,
+}
+
+internal partial struct khaoz_producers_foliage_mesh
+{
+    [NativeTypeName("int64_t")]
+    public long order;
+
+    [NativeTypeName("int32_t")]
+    public int index;
+
+    [NativeTypeName("int32_t")]
+    public int generation;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_min_e__FixedBuffer bounds_min;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_max_e__FixedBuffer bounds_max;
+
+    public float alpha_cutoff;
+
+    [NativeTypeName("uint32_t")]
+    public uint state;
+
+    [InlineArray(3)]
+    public partial struct _bounds_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _bounds_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_producers_foliage_instance
+{
+    [NativeTypeName("float[16]")]
+    public _transform_e__FixedBuffer transform;
+
+    [NativeTypeName("float[4]")]
+    public _motion_e__FixedBuffer motion;
+
+    public float rank;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh;
+
+    [NativeTypeName("uint32_t")]
+    public uint casts_shadows;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+
+    [InlineArray(16)]
+    public partial struct _transform_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _motion_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_producers_foliage_packed
+{
+    [NativeTypeName("float[16]")]
+    public _model_e__FixedBuffer model;
+
+    [NativeTypeName("float[4]")]
+    public _parameters_e__FixedBuffer parameters;
+
+    [NativeTypeName("float[4]")]
+    public _motion_e__FixedBuffer motion;
+
+    [InlineArray(16)]
+    public partial struct _model_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _parameters_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _motion_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_producers_foliage_patch_flags
+{
+    KHAOZ_PRODUCERS_FOLIAGE_PATCH_CASTS_SHADOWS = 1,
+    KHAOZ_PRODUCERS_FOLIAGE_PATCH_CUSTOM_MOTION = 2,
+}
+
+internal partial struct khaoz_producers_foliage_patch
+{
+    [NativeTypeName("uint32_t")]
+    public uint mesh;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_min_e__FixedBuffer bounds_min;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_max_e__FixedBuffer bounds_max;
+
+    [NativeTypeName("float[2]")]
+    public _root_min_e__FixedBuffer root_min;
+
+    [NativeTypeName("float[2]")]
+    public _root_max_e__FixedBuffer root_max;
+
+    public float max_height;
+
+    public float lean_height;
+
+    public float shiver_height;
+
+    public float wind_scale_height;
+
+    [InlineArray(3)]
+    public partial struct _bounds_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _bounds_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _root_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _root_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal unsafe partial struct khaoz_producers_foliage_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public double anchor_x;
+
+    public double anchor_z;
+
+    public float patch_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+
+    [NativeTypeName("const khaoz_producers_foliage_instance *")]
+    public khaoz_producers_foliage_instance* instances;
+
+    [NativeTypeName("const khaoz_producers_foliage_mesh *")]
+    public khaoz_producers_foliage_mesh* meshes;
+
+    [NativeTypeName("const float *")]
+    public float* roots;
+}
+
+internal unsafe partial struct khaoz_producers_foliage_buffers
+{
+    public khaoz_producers_foliage_packed* packed;
+
+    [NativeTypeName("uint32_t *")]
+    public uint* input_order;
+
+    public khaoz_producers_foliage_patch* patches;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch_stride;
+}
+
+internal partial struct khaoz_producers_foliage_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch_count;
+}
+
+internal enum khaoz_producers_foliage_reason
+{
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_NONE = 0,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_RANK = 1,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_NOT_AFFINE = 2,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_SINGULAR = 3,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_UNUSABLE = 4,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_BOUNDS = 5,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_BOUNDS = 6,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT = 7,
+}
+
+internal partial struct khaoz_producers_foliage_refusal
+{
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -302,6 +841,26 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_producers_tile_ground([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_producers_tile_ground_desc *")] khaoz_producers_tile_ground_desc* desc, [NativeTypeName("const khaoz_producers_tile_ground_buffers *")] khaoz_producers_tile_ground_buffers* buffers, khaoz_producers_tile_ground_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_tile_interiors_generation([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, khaoz_producers_interiors_state* state);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_tile_interiors_meshes([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_producers_interior_meshes_buffers *")] khaoz_producers_interior_meshes_buffers* buffers, khaoz_producers_interior_meshes_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_tile_interiors([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_producers_tile_interiors_desc *")] khaoz_producers_tile_interiors_desc* desc, [NativeTypeName("const khaoz_producers_tile_interiors_buffers *")] khaoz_producers_tile_interiors_buffers* buffers, khaoz_producers_tile_interiors_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_ground_cover([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_producers_ground_cover_desc *")] khaoz_producers_ground_cover_desc* desc, [NativeTypeName("const khaoz_producers_ground_cover_buffers *")] khaoz_producers_ground_cover_buffers* buffers, khaoz_producers_ground_cover_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_foliage_patches([NativeTypeName("const khaoz_producers_foliage_desc *")] khaoz_producers_foliage_desc* desc, [NativeTypeName("const khaoz_producers_foliage_buffers *")] khaoz_producers_foliage_buffers* buffers, khaoz_producers_foliage_result* result, khaoz_producers_foliage_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_SPLAT_CHANNELS 5u")]
     public const uint KHAOZ_PRODUCERS_SPLAT_CHANNELS = 5U;
@@ -335,4 +894,49 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_RANGE_TILE_SHIFT 16u")]
     public const uint KHAOZ_PRODUCERS_RANGE_TILE_SHIFT = 16U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIORS_MANAGED_ONLY 1u")]
+    public const uint KHAOZ_PRODUCERS_INTERIORS_MANAGED_ONLY = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_DIAGONAL_WALL 1u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_DIAGONAL_WALL = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_WALL_INNER_EDGE 2u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_WALL_INNER_EDGE = 2U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_ROOF_MESH 3u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_ROOF_MESH = 3U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_STEP 4u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_STEP = 4U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_ROOM_LEFT_OUT 5u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_ROOM_LEFT_OUT = 5U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_NOT_GIVEN 1u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_NOT_GIVEN = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_REFUSED 2u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_REFUSED = 2U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_PITCH 3u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_PITCH = 3U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_TOO_MANY_SAMPLES 4u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_TOO_MANY_SAMPLES = 4U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_NOT_FINITE 5u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_NOT_FINITE = 5U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOM_CEILING_BELOW_FLOOR 1u")]
+    public const uint KHAOZ_PRODUCERS_ROOM_CEILING_BELOW_FLOOR = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOM_FLAT 2u")]
+    public const uint KHAOZ_PRODUCERS_ROOM_FLAT = 2U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS 1u")]
+    public const uint KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY 2u")]
+    public const uint KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY = 2U;
 }

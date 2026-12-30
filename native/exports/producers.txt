@@ -1,2 +1,7 @@
+khaoz_producers_foliage_patches
+khaoz_producers_ground_cover
 khaoz_producers_terrain_chunk
 khaoz_producers_tile_ground
+khaoz_producers_tile_interiors
+khaoz_producers_tile_interiors_generation
+khaoz_producers_tile_interiors_meshes

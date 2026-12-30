@@ -2681,23 +2681,33 @@ It reports a skip when the root has none. Hosted checks require it to pass.
 
 ### Producers area
 
-A producer makes drawable data from one leased world data version, so that a chunk takes one native call instead of
-several per vertex. The sources are in [`src/render/producers`](src/render/producers) and belong to the `render`
-domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A producer
-reads the world through the C++ headers in `khaoz/worlddata` and compiles only when `worlddata` is selected too. A
-render library without it still exports every door, and each answers `KHAOZ_ERROR_UNSUPPORTED` and writes nothing.
-`render.Cpu.ProducersUnsupported` proves that in every build.
+A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of
+several per vertex or instance. The sources are in [`src/render/producers`](src/render/producers) and belong to the
+`render` domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A
+producer that reads the world does so through the C++ headers in `khaoz/worlddata` and compiles only when
+`worlddata` is selected too. A render library without it still exports every door, and each of those answers
+`KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
+that reads no world data works in every render library.
 
-A door takes a lease token and a sized, versioned descriptor. It takes its own share of the leased version, so the
-caller may release the lease once the call returns. All pointers, counts and strides are checked before use and no
+Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
 exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
-the buffers need. A door may run on any thread.
+the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
+the leased version, so the caller may release the lease once the call returns.
 
 `khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
 and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
 `TerrainChunkBuilder`. The ramp colours and the biome tilts come from the descriptor, so their one source stays in C#.
 A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
 mesh that was made from it.
+
+`khaoz_producers_foliage_patches` reads no world data. It sorts foliage instances into square cells and into one patch
+per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
+instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
+refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
+order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
+patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
+add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
+around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
 
 `khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
 `height` and `materials` channels, with the same bits as the managed rules that the test reference of
@@ -2708,6 +2718,25 @@ vertices merged by every byte of vertex and outline normal, in the order of thei
 mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
 replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
 then in a tree, so no set of positions makes it quadratic.
+
+The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
+as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
+`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
+geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
+needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
+call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
+triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+[package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
+`render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
+
+`khaoz_producers_ground_cover` expands the cover of one tile region, every foliage layer in document order, from the
+`cover` or `cover_flat` channel: each plant's transform, position, thinning rank and model, and the model names as
+UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
+last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
+outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
 
 ## Audio and image domains
 
@@ -7477,11 +7506,9 @@ pays for it. A version that fails is looked at again by every read.
 
 ##### From the rows to an interior cut
 
-These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. Line
-numbers are those of [TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is
-named. Today's view first [rebuilds the catalog from JSON](../KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs),
-which finds an archetype by the id in its record and refuses an invalid footprint. The two differ only after a live edit
-of such a record.
+These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
+view's [producer](#producers-area) follows them. Line numbers are those of
+[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
 
 1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
@@ -7512,9 +7539,8 @@ of such a record.
    distant roof hides a near one.
 
 `Collect` runs again when the window moves or the generation changes. The generation follows every region block, so
-any edit and any region that loads changes it. Today's view compares a digest of the interior inputs first ([lines 111
-and 128 to 144](../KhaozEngine.TileWorld.Render3D/TileWorldView.InteriorCut.cs)). Here a reader compares the tables,
-the cell size and the text of the new product with those it holds and keeps its field when they are equal.
+any edit and any region that loads changes it. A reader therefore compares what it makes with what it holds, and
+keeps its field when they are equal.
 
 #### Indoor fill
 

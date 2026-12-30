@@ -15444,12 +15444,17 @@ largest cell at or below 25 cm dividing `TileSize`. `CellsFor` caps the side at 
 from all source interiors and stays fixed across re-centres. Membership is floor-inclusive, top-exclusive in
 the shader's float32 code space, shared with CPU queries.
 
-The view captures detached inputs, collects and rasterizes on one background worker, and applies only the
-newest generation at `Draw(focus)`. `AppliedInteriorCut` and the scene field publish together. Before the
-first result both picture and picks are uncut. While re-centring they keep the previous field until its
-replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
-`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh` and
-`interior.step`. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
+After an edit, a load, an unload or a window move, the view takes a lease of the published world, and one background
+worker makes the field from it in the native library. `Draw(focus)` applies a field only when it differs from the
+applied one. A moved window supersedes a build under way. An edit waits until that build has landed, so a world that
+is edited in every frame shows its cut in steps, and a capture shows the newest world. `AppliedInteriorCut` and the
+scene field publish together. Before the first result both picture and picks are uncut. While re-centring they keep
+the previous field until its replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
+A world that only the managed collector can read has no cut: a tile size outside 0.001 to 1,000 m, a region that
+lacks a plane or has a short layer, or a roof on a plane that the world lacks.
+`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh`,
+`interior.step`, `interior.room` for a room that is left out because its ceiling lies below its floor or two of its
+sides are equal, and `interior.managed-only` for a world without a cut. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
 An unsafe wall leaves affected tiles uncut. An unreadable roof keeps its ceiling fallback.
 
 `CutArchetypeIds` is the view's internal union of opted-in layer archetypes, refreshed when `PropLayers`
@@ -16057,8 +16062,8 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
-then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first
+and cover behind all ready ground, then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
 proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
@@ -16281,6 +16286,11 @@ every loaded ground mesh or cover cache affected by its border data, solid footp
 A dirty region is never streamed out (unloading unsaved edits would throw, so it stays resident and logs once), and
 a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
 carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
+
+**Profile ground and cover arrive over several frames.** One `Draw` applies at most about 8 MiB of upload for a
+region kept by a residency profile, ground before cover and always at least one region's worth of either, so dense
+cover can appear some frames after its ground. `SettleForCapture` applies everything at once. `PrimeAround` applies the
+ground of its arrivals at once, and their cover stays limited.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range

@@ -33,10 +33,10 @@ public sealed partial class TileWorldView
         RequestGameplay(region, handles);
     }
 
-    // Full ground and cover from one capture of the region's ground ring and materials.
+    // Full ground and cover, which share the region's captured materials.
     void RequestGameplay(RegionCoord region, RegionHandles handles)
     {
-        TileWorldDocument snapshot = CaptureGround(region);
+        TileWorldDocument? snapshot = GroundSurfaceRequested ? CaptureGround(region) : null;
         TileWorldCatalogs materials = CaptureMaterials();
         RequestGround(region, handles, TileGroundLod.Full, snapshot, materials);
         RequestCover(region, handles, snapshot, materials);

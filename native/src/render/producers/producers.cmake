@@ -1,8 +1,10 @@
 # Producers read the world data. A library without that domain still exports every door.
 if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
-    set(producer_sources producers/terrain_chunk.cpp producers/terrain_chunk_abi.cpp producers/tile_ground_abi.cpp
+    set(producer_sources producers/ground_cover_abi.cpp producers/terrain_chunk.cpp producers/terrain_chunk_abi.cpp
+        producers/tile_ground_abi.cpp
         producers/tile_ground_feather.cpp producers/tile_ground_mesher.cpp producers/tile_ground_source.cpp
-        producers/tile_ground_streams.cpp)
+        producers/tile_ground_streams.cpp producers/tile_interior_raster.cpp producers/tile_interiors.cpp
+        producers/tile_interiors_abi.cpp)
     target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/worlddata/include")
     set_source_files_properties(${producer_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
 else()
@@ -10,12 +12,26 @@ else()
 endif()
 target_sources(khaoz_render_objects PRIVATE ${producer_sources})
 
+# Foliage layout reads no world data, so every render library answers it.
+set(foliage_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp)
+set_source_files_properties(${foliage_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+target_sources(khaoz_render_objects PRIVATE ${foliage_sources})
+
 if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_foliage.cpp")
+    khaoz_add_doctest(render.Cpu.ProducersFoliage 4 --test-suite=RenderProducersFoliage)
+
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp"
             "${PROJECT_SOURCE_DIR}/tests/test_render_producers_tile_ground.cpp")
         khaoz_add_doctest(render.Cpu.ProducersTerrain 3 --test-suite=RenderProducersTerrain)
         khaoz_add_doctest(render.Cpu.ProducersTileGround 1 --test-suite=RenderProducersTileGround)
+        target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp")
+        set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp"
+            TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+        khaoz_add_doctest(render.Cpu.ProducersInteriors 4 --test-suite=RenderProducersInteriors)
+        target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_ground_cover.cpp")
+        khaoz_add_doctest(render.Cpu.ProducersGroundCover 4 --test-suite=RenderProducersGroundCover)
     endif()
 
     # The stub has its own executable, so every build proves it, with or without the world data.

@@ -448,6 +448,11 @@ exceptions. Domain APIs use sized, versioned descriptors and checked opaque hand
 native allocator. Core queries initialize no domain state. A call that answers "too small" has either
 not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
 
+The maps, sets and lists of the Microsoft library allocate when they are built empty and when they are moved. A
+`noexcept` constructor or function that builds one outside a `try` ends the process on Windows when that allocation
+fails, and every test on a Mac still passes. So leave `noexcept` off a constructor that holds such a container, and
+build it where the guard can turn the failure into a refusal.
+
 Changes to the public headers, export lists or area manifest require `KHAOZ_NATIVE_ABI_VERSION` to
 rise above the base. Product CI compares each pull request and merge group commit with the commit it
 merges onto, so two changes cannot land with the same ABI version. The version may never decrease. A

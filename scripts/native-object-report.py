@@ -85,7 +85,7 @@ def trim_caches(differing, problems):
 def last_equal_commit(rid, run_id):
     """The commit of the newest earlier library run whose byte check of this platform found equal libraries."""
     for run in library_runs(api(LIBRARY_RUNS)["workflow_runs"], repository()):
-        if run["id"] >= run_id or not SHA.fullmatch(run["head_sha"]):
+        if run["id"] >= run_id or run["status"] != "completed" or not SHA.fullmatch(run["head_sha"]):
             continue
         for job in api(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]:
             if job["name"] == f"{COMPARE_JOB}{rid}" and any(

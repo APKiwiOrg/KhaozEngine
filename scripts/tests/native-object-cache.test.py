@@ -170,19 +170,23 @@ class SwitchTests(Fixture):
         self.publish_library_runs()
 
     def publish_library_runs(self, *runs, total=None):
-        """Completed dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
+        """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
         listed = []
-        for number, (conclusion, checks, *title) in enumerate(runs):
-            run = 900 + number
-            listed.insert(0, dict(id=run, run_attempt=1, head_sha=self.commit, head_branch="main",
-                                  event="workflow_dispatch", conclusion=conclusion,
-                                  display_title=title[0] if title else policy.RUN_TITLE,
-                                  head_repository=dict(full_name="APKiwiOrg/KhaozEngine")))
-            jobs = [dict(id=run * 10 + index, run_id=run, run_attempt=1, head_sha=self.commit,
+        for number, (conclusion, checks, *changes) in enumerate(runs):
+            run = dict(id=900 + number, run_attempt=1, head_sha=self.commit, head_branch="main",
+                       event="workflow_dispatch", status="completed" if conclusion else "in_progress",
+                       conclusion=conclusion, display_title=policy.RUN_TITLE,
+                       head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
+            run.update(*changes)
+            attempt = run["run_attempt"]
+            jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=self.commit,
                          name=f"Test: native-object-bytes-{rid}", conclusion=check)
                     for index, (rid, check) in enumerate(zip(LINUX, checks))]
-            (self.host / f"actions_runs_{run}_attempts_1_jobs?per_page=100").write_text(
+            (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
                 json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+            # GitHub leaves an unfinished run, and so one that is being rerun, out of a listing of completed runs.
+            if run["status"] == "completed" or "status=completed" not in policy.LIBRARY_RUNS:
+                listed.insert(0, run)
         (self.host / policy.LIBRARY_RUNS.replace("/", "_")).write_text(
             json.dumps(dict(total_count=len(listed) if total is None else total, workflow_runs=listed)))
 
@@ -223,7 +227,9 @@ class SwitchTests(Fixture):
             ("skipped where nothing failed", [("success", ("skipped", "success"))], LINUX),
             ("cancelled", [passed, ("cancelled", ("cancelled", "cancelled"))], []),
             ("replaced while it waited", [failed, ("cancelled", ())], ["linux-arm64"]),
-            ("another dispatch is no verdict", [passed, ("failure", red, "Product CI")], LINUX),
+            ("another dispatch is no verdict", [passed, ("failure", red, {"display_title": "Product CI"})], LINUX),
+            ("a red one is being rerun", [passed, (None, (None, "success"), {"run_attempt": 2})], []),
+            ("a newer one runs for the first time", [failed, (None, (None, "success"))], ["linux-arm64"]),
         ):
             with self.subTest(case):
                 self.publish_library_runs(*runs)
@@ -511,9 +517,12 @@ if args[:1] == ['api'] and '-X' not in args:
         self.finding()
         self.finding("linux-arm64", status="equal")
         library = dict(head_branch="main", event="workflow_dispatch", display_title=policy.RUN_TITLE,
-                       head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
+                       status="completed", head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
         self.answer(policy.LIBRARY_RUNS, {"workflow_runs": [
+            dict(library, id=870, head_sha=self.head, status="queued"),
             dict(library, id=850, head_sha=self.head), dict(library, id=800, head_sha=self.good)]})
+        # A job that has not started lists no steps.
+        self.answer("actions/runs/870/jobs?per_page=100", {"jobs": [dict(name=f"Test: native-object-bytes-{RID}")]})
         for run, conclusion in ((850, "skipped"), (800, "success")):
             self.answer(f"actions/runs/{run}/jobs?per_page=100", {"jobs": [
                 dict(name=f"Test: native-object-bytes-{RID}",

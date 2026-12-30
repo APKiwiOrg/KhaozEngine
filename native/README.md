@@ -7761,10 +7761,11 @@ reports no difference.
 
 Two things turn reuse off, and `Scope` reads both in each pull request and merge group run.
 
-- The newest completed library run on `main`. A platform reuses only when its byte check there ended in success,
-  or was skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job
-  failed, and a cancelled run offer no reuse. A waiting run that a newer one replaced has no job and is passed
-  over. Without any library run there is no cache, so reuse stays allowed.
+- The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
+  skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
+  and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
+  A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
+  which has no job. Without any library run there is no cache, so reuse stays allowed.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
   A title that names none turns off both. Only people with write access can set the label.
 

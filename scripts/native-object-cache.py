@@ -47,6 +47,11 @@ def confirmed_rids():
     """The platforms that the newest library run of main found nothing wrong with. Without any there is no cache."""
     listing = RESOLVER["github_object"](LIBRARY_RUNS)
     for run in library_runs(listing["workflow_runs"], REPO):
+        if run["status"] != "completed":
+            # A rerun takes back the verdict of its run, and an older green run must not stand in for it.
+            if run["run_attempt"] > 1:
+                return set()
+            continue
         jobs = RESOLVER["jobs_in_attempt"](run["id"], run["run_attempt"], run["head_sha"])
         # A run that a newer one replaced while it waited has no job and judged nothing.
         if not jobs and run["conclusion"] == "cancelled":

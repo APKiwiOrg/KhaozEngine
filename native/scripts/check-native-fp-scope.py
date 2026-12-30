@@ -50,6 +50,8 @@ FP_PRAGMA = re.compile(
 )
 # MSVC's <numeric> turns precise semantics off, which is error C3198 while fenv_access is on.
 NUMERIC_INCLUDE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<numeric>", re.MULTILINE)
+# Its include path is unknown to a build without the domain, so the spelling decides.
+WORLDDATA_HEADERS = "khaoz/worlddata/"
 FP_SCOPE_OBJECT = re.compile(
     r"(?<!~)\bFpScope(?:\s*\{\s*\}|\s*\(\s*\)|\s+(?:const\s+)?[a-zA-Z_]\w*\s*[;{=])"
 )
@@ -197,7 +199,7 @@ def quoted_headers(source, operands, include_roots):
                 break
 
 
-def numeric_dependencies(includers, direct):
+def dependents(includers, direct):
     users = {source: source for source in direct}
     pending = deque(users)
     while pending:
@@ -215,6 +217,7 @@ def source_domain(source, areas):
         return "physics"
     if folder == "tests":
         owner = source.stem.removeprefix("test_").removeprefix("measure_").split("_", 1)[0]
+        owner = "worlddata" if owner == "map" else owner
     elif folder == "include":
         owner = source.stem.removeprefix("khaoz_")
     elif owner == "abi":
@@ -230,6 +233,7 @@ def audit_sources(problems, areas, include_roots):
     boundaries = set()
     includers = defaultdict(list)
     numeric_headers = []
+    worlddata_readers = []
     for folder in SOURCE_FOLDERS:
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
@@ -242,6 +246,8 @@ def audit_sources(problems, areas, include_roots):
                 includers[header].append(source)
             if NUMERIC_INCLUDE.search(text):
                 numeric_headers.append(source)
+            if any(header.startswith(WORLDDATA_HEADERS) for header in includes):
+                worlddata_readers.append(source)
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
                 direct_scope_include = SCOPE_HEADER in headers
                 if source in FP_TESTS or source in GLTF_FP_HELPERS or direct_scope_include:
@@ -264,12 +270,15 @@ def audit_sources(problems, areas, include_roots):
                 for offset in assembly:
                     line = contents.physical_line(offset)
                     problems.append(f"{source}:{line}: inline assembly outside {SCOPE_HEADER.name}")
-    return header_enables_access, boundaries, numeric_dependencies(includers, numeric_headers)
+    return (header_enables_access, boundaries, dependents(includers, numeric_headers),
+            dependents(includers, worlddata_readers))
 
 
-def configured_boundaries(boundaries, domains, tests, areas):
+def configured_boundaries(boundaries, worlddata_readers, domains, tests, areas):
     for source in boundaries:
         if not tests and source.is_relative_to(NATIVE / "tests"):
+            continue
+        if domains is not None and "worlddata" not in domains and source in worlddata_readers:
             continue
         domain = source_domain(source, areas)
         enabled = SHARED_RENDER_WORLDDATA_DOMAINS if source in SHARED_RENDER_WORLDDATA_BOUNDARIES else {domain}
@@ -288,7 +297,7 @@ def main():
     areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
     seen = set()
     problems = []
-    header_enables_access, boundaries, numeric_users = audit_sources(
+    header_enables_access, boundaries, numeric_users, worlddata_readers = audit_sources(
         problems, areas, first_party_include_roots(entries))
     for entry in entries:
         source = compile_source(entry)
@@ -305,7 +314,7 @@ def main():
             problems.append(f"{source}: unexpected FP environment access via {enabled_by}")
 
     domains = None if args.domains is None else set(args.domains.split(";"))
-    missing = configured_boundaries(boundaries - seen, domains, args.tests, areas)
+    missing = configured_boundaries(boundaries - seen, worlddata_readers, domains, args.tests, areas)
     problems.extend(f"{source}: missing FP boundary from compilation database" for source in sorted(missing))
     if problems:
         parser.exit(1, "\n".join(problems) + "\n")

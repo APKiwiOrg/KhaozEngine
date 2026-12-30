@@ -6683,7 +6683,8 @@ Open a lease on load, unload and `MarkDirty`, when the renderer has dirty work t
 The managed side passes on the raw token of a `TileRendererLease`, with its lineage, generation and catalog binding.
 Before native code queues any work, it turns the token into a version of its own:
 
-1. Take the owning version with `acquire_leased_version` while the lease is alive, and move it into a `version_lease`.
+1. Take the owning version with `acquire_leased_version` from `khaoz/worlddata/read.hpp` while the lease is alive, and
+   move it into a `version_lease`.
 2. Compare its `generation()` with the generation of the lease.
 3. Put the lineage and the binding of the lease into every request. Each region read compares both before it looks up a
    region. A call of `read_region_generations` builds nothing, so it can check them before the work is queued.

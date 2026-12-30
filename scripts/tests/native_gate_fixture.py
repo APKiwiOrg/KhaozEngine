@@ -27,6 +27,9 @@ SPEC = importlib.util.spec_from_file_location("native_gate_command", ROOT / "scr
 COMMAND = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(COMMAND)
 
+# Apple's git and python3 in /usr/bin look the real tool up anew for each PATH, which takes up to half a minute on a busy Mac.
+GIT = subprocess.run(["git", "--exec-path"], check=True, capture_output=True, text=True).stdout.strip()
+
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
 TOOLING = "tools/ScriptProbe.Tests"
@@ -56,6 +59,12 @@ case "$*" in *--version) echo "{name} ${{{version}:-1}}"; exit ;; esac
 for word; do
     case "$word" in *.cpp|*.hpp|*.h) if grep -H {fault} "$word"; then exit 1; fi ;; esac
 done
+"""
+# GitHub's API, from the files of a test. Nothing here reaches the network.
+GITHUB = """#!/bin/sh
+for word; do path="${{word#repos/APKiwiOrg/KhaozEngine/}}"; done
+case "$*" in *--paginate*) pages=all ;; *) pages=first ;; esac
+exec cat "$FIXTURE_GITHUB/$pages/${{path%%\\?*}}"
 """
 LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
@@ -254,7 +263,7 @@ class Repository:
         self.tools = self.folder / "tools"
         self.slots = self.folder / "slots"
         self.times = self.folder / ".cache/khaozengine/native-gate"
-        self.github = self.folder / "github.json"
+        self.github = self.folder / "github"
         # Runs inside this process take themselves for a Mac, whatever the host is.
         self.rid = "osx-arm64"
 
@@ -270,6 +279,7 @@ class Repository:
         shutil.copy2(ROOT / "scripts/tests/native_gate_toolchain.py", self.tools / "toolchain.py")
         for name in TOOLS:
             self.add_tool(name)
+        (self.tools / "python3").symlink_to(sys.executable)
         self.slots.mkdir()
         self.add_tool("build-slot", self.slots)
         # A suite that took longer than a part may is divided by the times of its classes.
@@ -283,7 +293,7 @@ class Repository:
 
     def add_tool(self, name, folder=None):
         path = (folder or self.tools) / name
-        text = LINTER if name in LINTERS else TOOL
+        text = GITHUB if name == "gh" else LINTER if name in LINTERS else TOOL
         path.write_text(text.format(name=name, version=VERSIONS.get(name, "FIXTURE_OTHER"), python=sys.executable,
                                     toolchain=self.tools / "toolchain.py", fault=LINTERS.get(name)))
         path.chmod(0o755)
@@ -322,7 +332,14 @@ class Repository:
 
     def product_ci(self, *runs):
         """Put runs of Product CI where the stand-in for gh finds them, the oldest first."""
-        listed, answers = [], {}
+        shutil.rmtree(self.github, ignore_errors=True)
+
+        def answer(path, key, entries):
+            pages = [{key: entries[start:start + 100]} for start in range(0, len(entries) or 1, 100)]
+            write_json(self.github / "all" / path, pages)
+            write_json(self.github / "first" / path, pages[:1])
+
+        listed = []
         for number, run in enumerate(runs, 1):
             attempts = run["attempts"]
             listed.append({"id": number, "head_sha": run["head_sha"], "status": run["status"], "run_attempt": len(attempts),
@@ -331,15 +348,16 @@ class Repository:
                 jobs = [{**job, "id": number * 10000 + attempt * 1000 + place} for place, job in enumerate(jobs)]
                 for job in jobs:
                     job["html_url"] = f"https://github.invalid/runs/{number}/job/{job['id']}"
-                    answers[f"actions/jobs/{job['id']}/logs"] = (
-                        "2026-01-01T00:00:00.1Z [command]/opt/homebrew/bin/git log -1 --format=%H\n"
-                        f"2026-01-01T00:00:00.2Z {job['checkout'] or run['head_sha']}\n")
-                    answers[f"git/trees/{job['checkout']}"] = {"tree": [{"path": "native", "sha": job["native"]}]}
-                answers[f"actions/runs/{number}/attempts/{attempt}/jobs"] = {"jobs": jobs}
-        write_json(self.github, {"actions/workflows/product-ci.yml/runs": {"workflow_runs": listed}, **answers})
+                    log = self.github / f"first/actions/jobs/{job['id']}/logs"
+                    log.parent.mkdir(parents=True)
+                    log.write_text("2026-01-01T00:00:00.1Z [command]/opt/homebrew/bin/git log -1 --format=%H\n"
+                                   f"2026-01-01T00:00:00.2Z {job['checkout'] or run['head_sha']}\n")
+                    write_json(self.github / f"first/git/trees/{job['checkout']}", {"tree": [{"path": "native", "sha": job["native"]}]})
+                answer(f"actions/runs/{number}/attempts/{attempt}/jobs", "jobs", jobs)
+        answer("actions/workflows/product-ci.yml/runs", "workflow_runs", listed)
 
     def environment(self, **extra):
-        return {"PATH": f"{self.tools}:/usr/bin:/bin", "HOME": str(self.folder), "LANG": "C.UTF-8",
+        return {"PATH": f"{self.tools}:{GIT}:/usr/bin:/bin", "HOME": str(self.folder), "LANG": "C.UTF-8",
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
                 "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
                 "CXX": str(self.tools / "c++"), "CLANG_TIDY": str(self.tools / "clang-tidy"),
@@ -445,6 +463,7 @@ EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cp
                                   "tests/test_render.cpp")
 DOCUMENTS = {"doc versions", "whitespace"}
 HERE = ("--base", "HEAD")
+DEV_BUILD = "native/out/build/macos-arm64-dev"
 
 
 class GateCase(unittest.TestCase):

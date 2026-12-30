@@ -41,28 +41,36 @@ def ask(rid, commit, native):
 
 
 def _newest(name, commit, native):
-    """The answer of the newest run whose job compiled. One that was left out or took a library over says nothing."""
+    """The answer of the newest run whose job says anything. One left out, cancelled or without a compile says nothing."""
     runs = [run for run in _pages(f"actions/workflows/{WORKFLOW}/runs?head_sha={commit}&per_page=100", "workflow_runs")
             if run["head_sha"] == commit]
     if not runs:
         return Answer(OPEN, f"Product CI has no run of {commit[:12]} yet")
     runs.sort(key=lambda run: (run["created_at"], run["id"]), reverse=True)
-    silent = Answer(OPEN, f"Product CI left {name} out of its run of {commit[:12]}", runs[0]["html_url"])
+    silent = None
     for run in runs:
         jobs = _pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", "jobs")
         # GitHub adds the raw matrix expression to the name of a job that it skipped.
-        job = next((job for job in jobs if job["name"] == name and job["conclusion"] != "skipped"), None)
-        if job and job["conclusion"] == "success" and not _compiles(job):
-            silent = Answer(OPEN, f"{name} passed for {commit[:12]} without compiling anything", job["html_url"])
-        elif job:
-            return _judge(name, job, commit, native)
-        elif run["status"] != "completed":
+        job = next((job for job in jobs if job["name"].partition("${{")[0] == name), None)
+        if job is None and run["status"] != "completed":
             return Answer(OPEN, f"{name} has not started for {commit[:12]}", run["html_url"])
-    return silent
+        if job is None or job["conclusion"] == "skipped":
+            continue
+        if reason := _silence(job):
+            silent = silent or Answer(OPEN, f"{name} {reason} for {commit[:12]}", job["html_url"])
+        else:
+            return _judge(name, job, commit, native)
+    return silent or Answer(OPEN, f"Product CI left {name} out of its run of {commit[:12]}", runs[0]["html_url"])
 
 
-def _compiles(job):
-    return any(step["name"].startswith(COMPILES) and step["conclusion"] == "success" for step in job["steps"])
+def _silence(job):
+    """Why a finished job says nothing about the code, or None."""
+    if job["conclusion"] == "cancelled":
+        return "was cancelled"
+    if job["conclusion"] == "success" and not any(
+            step["name"].startswith(COMPILES) and step["conclusion"] == "success" for step in job["steps"]):
+        return "compiled nothing"
+    return None
 
 
 def _judge(name, job, commit, native):

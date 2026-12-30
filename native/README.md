@@ -85,10 +85,10 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
 build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
-`Build: native-osx-arm64` of Product CI, which compiles the same commit without the headers. See
-[Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and
-no other build reads the headers in `cmake/precompiled`. Shipping, hosted and qualified builds never use them. A
-qualified build refuses the variable, and its receipt names the preset it used.
+`Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
+into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
+qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
 
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes

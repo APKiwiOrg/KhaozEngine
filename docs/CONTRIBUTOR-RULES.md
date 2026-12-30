@@ -448,15 +448,15 @@ only. After a change of nothing but prose it runs the checks of the documents an
 **Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
 One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
 that preset therefore asks GitHub once, at its end, for `Build: native-osx-arm64` of Product CI, which compiles without
-the headers. It reads the newest run of exactly the commit it checked whose job compiled, and the newest attempt of that
-run. A library run takes the Mac's library over from another run, so an older run answers for it. A red step fails the
-run whatever the answer is.
+the headers. It reads the runs of exactly the commit it checked, the newest first, and the newest attempt of each. A job
+that was left out, was cancelled or took the library over from another run says nothing about the code, so the next older
+run answers. A red step fails the run whatever the answer is.
 
 | Include check | When | Exit code |
 |---|---|---|
 | green | The job passed | 0 |
 | red | The job failed, for whatever reason | 1 |
-| open | The job is not finished, was cancelled, was left out or compiled nothing, the commit has no run, or GitHub could not be read | 4, no evidence |
+| open | The job is not finished, no run of the commit has one that says anything, or GitHub could not be read | 4, no evidence |
 
 The verdict and `summary.json` name the job with its address. A pull request compiles GitHub's merge of the commit into
 main, so the verdict names that merge and says whether its `native/` is the same. The gate never waits for the job. After
@@ -562,7 +562,7 @@ since a new run on a branch cancels the last one.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every chosen step passed, now or before on the same inputs |
+| 0 | Every chosen step passed, now or before on the same inputs, and the include check is green or not needed |
 | 1 | A step failed or did not run, the include check is red, or the tree, `HEAD` or the native build folder changed during the run |
 | 2 | The gate could not run, or the base already holds this tree |
 | 3 | `passed in part`. The host or `--skip` left out steps that the change needs, and the verdict names them. No evidence |
@@ -589,7 +589,8 @@ a final run holds every file of the native area for a native step and every file
 takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
 step to read, and a changed comment in native code keeps its test receipts. Tool versions, the environment and the gate's
 own scripts count in both. A final run takes nothing from a working run but the objects in the native build folder, and
-Ninja decides which of those still stand. A CI environment uses no receipts.
+Ninja decides which of those still stand. Ninja goes by time, so before a build the gate gives a new time to every
+source that something moved, renamed or put back since its last build. A CI environment uses no receipts.
 
 **When something looks wrong**
 

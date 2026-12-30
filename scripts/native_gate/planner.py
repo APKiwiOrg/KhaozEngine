@@ -118,6 +118,8 @@ class Planner:
         graph = set(gate.projects.graph) if self.changed else set()
         self.reached = graph if self.final else set().union(*map(self._reached, self.changed))
         self.needs_build = self.native or bool(self.reached and self.reached.intersection([*gate.projects.tests, VULKAN]))
+        # The scope rules of Product CI select the job for every such change, so an answer can always come.
+        self.needs_include_check = self.final and gate.hides_includes and any(path.startswith("native/") for path in self.changed)
 
     def _reached(self, path):
         """The projects a change can affect."""
@@ -151,9 +153,8 @@ class Planner:
                 groups[group] = []
         if self.final:
             notes.by_hand += self._hosted_gpu_runs()
-            # The scope rules of Product CI select the job for every such change, so an answer can always come.
-            notes.include_check = self.gate.hides_includes and any(path.startswith("native/") for path in self.changed)
-        if notes.include_check:
+        if self.needs_include_check:
+            notes.include_check = True
             notes.hosted.append(f"the include check, since precompiled headers hide a missing include: {job_name(self.gate.rid)}")
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()

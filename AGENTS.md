@@ -99,8 +99,9 @@ tests and the worlddata domain for tests that reach Terrain, TileWorld or MapDoc
 For native work run `python3 -B scripts/native-gate.py`, never a gate script of your own. It builds the dev preset
 and runs the native, managed, GPU and lint steps the change seems to reach, and it can miss a test. Commit and finish
 with `--final`, which runs what Product CI cannot show. A final run that exits with 0 counts as evidence beside a green
-Product CI, and it prints the hosted GPU runs that you still have to start. On a Mac it exits with 4 until
-`Build: native-osx-arm64` of that commit is done, because the dev preset hides a missing include. Run it again then.
+Product CI, and it prints the hosted GPU runs that you still have to start. After a change under
+`native/` it exits with 4 on a Mac until `Build: native-osx-arm64` of that commit is done, because the dev preset hides
+a missing include. Run it again then.
 See [Native gate](docs/CONTRIBUTOR-RULES.md#native-gate).
 
 Also run the checks appropriate to the files changed. Repository governance changes run at least:

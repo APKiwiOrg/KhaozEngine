@@ -74,6 +74,11 @@ def configure(native, folder):
     if "--fresh" in ARGUMENTS:
         cache.unlink(missing_ok=True)
         shutil.rmtree(folder / "CMakeFiles", ignore_errors=True)
+    # CMake reads what an earlier configure found out and adds to its log.
+    for name in ("4.0/CMakeCXXCompiler.cmake", "CMakeConfigureLog.yaml"):
+        own = folder / "CMakeFiles" / name
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.touch()
     text = cache.read_text() if cache.exists() else ""
     held = dict(re.findall(r"^(\w+):STRING=(.*)$", text, re.M))
     presets = json.loads((native / "CMakePresets.json").read_text())["configurePresets"]
@@ -220,21 +225,6 @@ def dotnet():
     return dotnet_test(Path(ARGUMENTS[1])) if ARGUMENTS[0] == "vstest" else None
 
 
-def gh():
-    """Answer as GitHub's API does, from the file of a test. Nothing here reaches the network."""
-    path, _, query = ARGUMENTS[-1].removeprefix("repos/APKiwiOrg/KhaozEngine/").partition("?")
-    file = Path(os.environ["FIXTURE_GITHUB"])
-    answer = json.loads(file.read_text()).get(path) if file.exists() else None
-    if answer is None:
-        sys.exit("gh: Not Found (HTTP 404)")
-    if "--slurp" in ARGUMENTS:
-        (key, entries), = answer.items()
-        size = int(re.search(r"per_page=(\d+)", query)[1])
-        pages = [{key: entries[start:start + size]} for start in range(0, len(entries) or 1, size)]
-        answer = pages if "--paginate" in ARGUMENTS else pages[:1]
-    print(answer if isinstance(answer, str) else json.dumps(answer))
-
-
 def build_slot():
     """Run the parts of a job file side by side as their needs allow. FIXTURE_LOST names a part that never starts."""
     if ARGUMENTS[0] != "job":
@@ -259,7 +249,7 @@ def main():
         cache = os.environ.get("DIRHELPER_USER_DIR_SUFFIX")
         own = cache is not None and (Path(os.environ["HOME"]) / cache).is_dir()
         calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS, "caches": [os.environ.get("KE_GPU_TESTS") == "1", own]}) + "\n")
-    {"cmake": cmake, "ctest": ctest, "dotnet": dotnet, "gh": gh, "build-slot": build_slot}[NAME]()
+    {"cmake": cmake, "ctest": ctest, "dotnet": dotnet, "build-slot": build_slot}[NAME]()
 
 
 if __name__ == "__main__":

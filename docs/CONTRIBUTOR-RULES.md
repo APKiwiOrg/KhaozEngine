@@ -502,9 +502,11 @@ python3 -B scripts/run-script-tests.py
 It runs the tests that name a file you changed since the branch left `origin/main`, itself or through a helper beside
 the test. Pass test names or paths to run only those tests. The runner queues each test in its own build slot when
 `build-slot` is available. Run the runner directly so it can release the slot between tests. It reports changed files
-that no test names and leaves tests marked `# slow` and tests missing a CI checkout to Product CI. Naming a slow test
-explicitly runs it locally, and `python3 -B scripts/linux-check.py --tooling` runs the whole list hosted. The change
-selection is a quick look, since a test can reach a script through another script. `--all` is reserved for Product CI.
+that no test names and leaves tests marked `# slow` and tests missing a CI checkout to Product CI. A script is marked
+slow when its smallest time on a developer Mac is over 60 s. Naming a slow test runs it locally, and
+`python3 -B scripts/linux-check.py --tooling` runs the whole list hosted. A named test that lacks its checkout exits 2.
+The change selection is a quick look, since a test can reach a script through another script. `--all` is reserved for
+Product CI.
 
 A process start is costly on a Mac, so a script test with many cases that share no state runs them up to four at a
 time through [`case-groups.sh`](../scripts/tests/case-groups.sh), which prints them in the order they started. A group

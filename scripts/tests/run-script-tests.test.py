@@ -51,12 +51,12 @@ class FixtureTests(unittest.TestCase):
         self.git("commit", "-qm", "fixture")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def run_runner(self, *args, expected=0, ci=False, held=False):
+    def run_runner(self, *args, expected=0, ci=False, held=False, actions=None):
         environment = {**os.environ, "PATH": str(self.bin)}
         environment.pop("GITHUB_ACTIONS", None)
         environment.pop("BUILD_SLOT_HELD", None)
-        if ci:
-            environment["GITHUB_ACTIONS"] = "true"
+        if ci or actions is not None:
+            environment["GITHUB_ACTIONS"] = "true" if ci else actions
         if held:
             environment["BUILD_SLOT_HELD"] = "1"
         result = subprocess.run([sys.executable, "-B", RUNNER, *args], cwd=self.root, text=True,
@@ -142,6 +142,9 @@ class FixtureTests(unittest.TestCase):
         output = self.run_runner()
         self.assert_ran(output)
         self.assertEqual({test}, self.listed(output, "Left to Product CI: "))
+        named = self.run_runner(test, expected=2)
+        self.assert_ran(named)
+        self.assertIn("python3 -B scripts/linux-check.py --tooling", named)
         self.assert_ran(self.run_runner("--all", expected=1, ci=True), test)
         self.write("obj/checkout/matcher.py", "")
         self.assert_ran(self.run_runner(), test)
@@ -166,6 +169,8 @@ class FixtureTests(unittest.TestCase):
         output = self.run_runner("--all", expected=2)
         self.assertIn("python3 -B scripts/linux-check.py --tooling", output)
         self.assert_ran(output)
+        for value in ("", "false"):
+            self.assert_ran(self.run_runner("--all", expected=2, actions=value))
         output = self.run_runner(test, expected=2, held=True)
         self.assertIn("python3 -B scripts/run-script-tests.py directly", output)
         self.assert_ran(output)

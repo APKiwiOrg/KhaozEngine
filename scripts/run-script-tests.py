@@ -205,7 +205,7 @@ def main():
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    ci = "GITHUB_ACTIONS" in os.environ
+    ci = os.environ.get("GITHUB_ACTIONS") == "true"
     if args.all and not ci:
         parser.error(f"--all is available in Product CI. For hosted checks run {LINUX_CHECK}.")
     if args.all and args.tests:
@@ -230,14 +230,18 @@ def main():
         if slow:
             print(f"Left to Product CI (slow): {', '.join(slow)}. Hosted check: {LINUX_CHECK}", flush=True)
             selected.difference_update(slow)
+        unable = 0
         for test in tests:
             missing = [] if args.all else [word for word in test.command if word.startswith("obj/") and not (root / word).exists()]
             if missing and test.path in selected:
                 print(f"{test.path} needs {', '.join(missing)}, which Product CI checks out", flush=True)
                 selected.remove(test.path)
+                unable += bool(args.tests)
+        if unable:
+            print(f"Hosted check: {LINUX_CHECK}", flush=True)
         if omitted := [test.path for test in tests if test.path not in selected and test.path not in slow]:
             print("Left to Product CI: " + ", ".join(omitted), flush=True)
-        failed = unable = 0
+        failed = 0
         chosen = (test for test in tests if test.path in selected)
         results = run_ci_tests(root, chosen, args.jobs) if ci else (run_test(root, test, build_slot) for test in chosen)
         for name, code, seconds, tail in results:

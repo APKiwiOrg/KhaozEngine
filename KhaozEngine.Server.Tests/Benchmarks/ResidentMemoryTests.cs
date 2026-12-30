@@ -30,7 +30,7 @@ public sealed class ResidentMemoryTests(ResidentMemoryTests.CheckRun run) : ICla
 
     void AssertMoved(string name)
     {
-        ResidentMemoryStep step = run.Steps[name];
+        Assert.True(run.Steps.TryGetValue(name, out ResidentMemoryStep step), $"The check printed no step '{name}'.\n{run.Output}");
         Assert.InRange(step.MeasuredBytes, step.ExpectedBytes - NoiseBytes, step.ExpectedBytes + NoiseBytes);
     }
 
@@ -38,10 +38,13 @@ public sealed class ResidentMemoryTests(ResidentMemoryTests.CheckRun run) : ICla
     {
         internal IReadOnlyDictionary<string, ResidentMemoryStep> Steps { get; private set; } = null!;
 
+        internal string Output { get; private set; } = "";
+
         public async Task InitializeAsync()
         {
             BenchmarkRun run = await BenchmarkProcess.RunAsync("--resident-memory-check");
             Assert.True(run.ExitCode == 0, $"The check ended with {run.ExitCode}.\n{run.Output}\n{run.Error}");
+            Output = run.Output;
             Steps = run.Output.Split('\n').Where(line => line.StartsWith(ResidentMemoryCheck.Prefix, StringComparison.Ordinal))
                 .Select(line => JsonSerializer.Deserialize<ResidentMemoryStep>(line[ResidentMemoryCheck.Prefix.Length..]))
                 .ToDictionary(step => step.Name);

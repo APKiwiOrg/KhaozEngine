@@ -11,8 +11,11 @@ namespace KhaozEngine.Tests.Benchmarks;
 internal readonly record struct BenchmarkRun(int ExitCode, string Output, string Error);
 
 /// <summary>Runs a mode of the benchmark program in a process of its own.</summary>
+// The modes write to the console, set the exit code of their process or measure all of its memory.
 internal static class BenchmarkProcess
 {
+    static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);
+
     internal static async Task<BenchmarkRun> RunAsync(string mode)
     {
         string benchmarks = typeof(ResidentMemory).Assembly.Location;
@@ -32,18 +35,19 @@ internal static class BenchmarkProcess
 
         using Process process = Process.Start(start)
             ?? throw new InvalidOperationException($"The benchmark mode {mode} did not start.");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(Limit);
         try
         {
-            Task<string> output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
-            return new BenchmarkRun(process.ExitCode, await output, await error);
         }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            throw;
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException($"The benchmark mode {mode} did not end within {Limit}.\n{await output}\n{await error}");
         }
+
+        return new BenchmarkRun(process.ExitCode, await output, await error);
     }
 }

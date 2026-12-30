@@ -23,10 +23,11 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
     {
         JudgeMap map = JudgeMap.Create(name);
         (GridPathPlanner managed, NativeGridPlanner native) = Planners(map);
+        ReferenceGridPathPlanner reference = Reference(map);
         JudgePrices? prices = map.Rounds ? null : new(map);
         var questions = new JudgeQuestions(map, 5);
         var answers = new JudgeAnswers();
-        int seen = 0, pulled = 0;
+        int seen = 0, pulled = 0, landed = 0;
         for (int i = 0; answers.NeedsMore(i, PointQuestions, "point"); i++)
         {
             JudgeQuestion question = questions.Next(region: false);
@@ -41,6 +42,7 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
                 // A start that rounds past the last cell of all layers breaks the managed search. The native one refuses it.
                 Assert.True(map.Rounds);
                 Assert.Equal(NavPathStatus.Unreachable, native.FindPath(question.Start, question.Goal, question.Radius, question.Budget).Status);
+                Assert.Equal(NavPathStatus.Unreachable, reference.FindPath(question.Start, question.Goal, question.Radius, question.Budget).Status);
                 answers.Add("lost");
                 continue;
             }
@@ -48,9 +50,12 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
             NavNativeRoute actual = native.Ask(question.Start, question.Goal, question.Radius, question.Budget);
 
             Same(expected, actual.Path, $"{name} {i} {question}");
+            ReferenceRoute judged = reference.Ask(question.Start, question.Goal, question.Radius, question.Budget);
+            SameFacts(judged, actual, $"{name} {i} {question}");
             Assert.Equal(after.Expanded - before.Expanded, actual.Expanded);
             Assert.Equal(after.Certificates - before.Certificates, actual.Certified ? 1 : 0);
             bool inSight = expected.Status == NavPathStatus.Complete && actual.Expanded == 0;
+            Assert.Equal(inSight, judged.InSight);
             if (inSight && prices is not null)
             {
                 Vector2 from = prices.Cell(question.Start, question).Position, to = expected.Waypoints[0].Position;
@@ -65,10 +70,12 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
             answers.Add(question.Shape, expected);
             seen += inSight ? 1 : 0;
             pulled += actual.Straightened ? 1 : 0;
+            landed += expected is { Status: NavPathStatus.Complete, Waypoints: [.., { Kind: NavWaypointKind.Drop }, _] } ? 1 : 0;
         }
 
-        output.WriteLine($"{name}: {answers}, in sight {seen}, pulled {pulled}");
+        output.WriteLine($"{name}: {answers}, in sight {seen}, pulled {pulled}, walked from a landing {landed}");
         answers.RequireAll("point");
+        Assert.Equal(map.Graph is null && map.Space.Links.Any(link => link.Kind == NavLinkKind.Drop), landed != 0);
         Assert.Equal(map.Graph is null, pulled != 0);
         // Below a bound of one a cheap link could be shorter than the straight way.
         Assert.Equal(map.Graph is null && managed.SpatialBoundScaleForTests == 1d, seen != 0);
@@ -82,6 +89,7 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
     {
         JudgeMap map = JudgeMap.Create(name);
         (GridPathPlanner managed, NativeGridPlanner native) = Planners(map);
+        ReferenceGridPathPlanner reference = Reference(map);
         JudgePrices? prices = map.Rounds ? null : new(map);
         var questions = new JudgeQuestions(map, 9);
         var largest = new PathQueryBudget { MaxExpandedNodes = int.MaxValue, SnapRadius = float.MaxValue };
@@ -102,12 +110,14 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
             {
                 Assert.True(map.Rounds);
                 Assert.Equal(NavPathStatus.Unreachable, native.FindPath(question.Start, question.Region!, question.Radius, question.Budget).Status);
+                Assert.Equal(NavPathStatus.Unreachable, reference.FindPath(question.Start, question.Region!, question.Radius, question.Budget).Status);
                 answers.Add("lost");
                 continue;
             }
             var after = managed.SynchronousWorkForTests;
             NavNativeRoute actual = native.Ask(question.Start, question.Region!, question.Radius, question.Budget);
             Same(expected, actual.Path, where);
+            SameFacts(reference.Ask(question.Start, question.Region!, question.Radius, question.Budget), actual, where);
             Assert.Equal(after.Expanded - before.Expanded, actual.Expanded);
             Assert.Equal(after.Certificates - before.Certificates, actual.Certified ? 1 : 0);
             if (prices is not null) Assert.Equal(prices.Of(question, expected, actual.Expanded), actual.Price);
@@ -119,6 +129,7 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
                 var ours = Finish(native, nativePool, question, quota, elsewhere);
                 Same(expected, ours.Path, $"{where} at {quota}");
                 Assert.Equal((theirs.Units, theirs.Calls, theirs.Starts), (ours.Units, ours.Calls, ours.Starts));
+                Assert.Equal(reference.SharesStart(question.Start, elsewhere, question.Radius, question.Budget.SnapRadius), ours.Starts);
             }
 
             answers.Add(question.Shape, expected);
@@ -130,6 +141,18 @@ public sealed class NativeGridPlannerTests(ITestOutputHelper output)
 
     static (GridPathPlanner Managed, NativeGridPlanner Native) Planners(JudgeMap map)
         => map.Graph is { } graph ? (new(map.Space, graph), new(graph)) : (new(map.Space), new(map.Space));
+
+    static ReferenceGridPathPlanner Reference(JudgeMap map)
+        => map.Graph is { } graph ? new(map.Space, graph) : new(map.Space);
+
+    // The reference knows no refusal before a search, so it opens cells where a certified answer opens none.
+    static void SameFacts(ReferenceRoute expected, NavNativeRoute actual, string where)
+    {
+        Same(expected.Path, actual.Path, where + " (reference)");
+        Assert.True(expected.Price == actual.Price, $"{where}: price {actual.Price}, reference {expected.Price}");
+        Assert.True((actual.Certified ? 0 : expected.Expanded) == actual.Expanded,
+            $"{where}: opened {actual.Expanded}, reference {expected.Expanded}");
+    }
 
     static (NavPath Path, long Units, int Calls, bool Starts) Finish(IIncrementalRegionPathPlanner planner,
         PathPlanWorkspaces pool, JudgeQuestion question, int quota, Vector3 elsewhere)

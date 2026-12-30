@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
@@ -20,13 +21,16 @@ internal sealed class JudgeQuestions(JudgeMap map, int seed)
     static readonly int[] Limits = [0, 4, 30, 200, 100_000, 100_000, 100_000];
 
     readonly Random _random = new(seed);
+    readonly Random _drops = new(seed + 1);
+    readonly NavLink[] _landings = (map.Graph?.Links ?? map.Space.Links).Where(link => link.Kind == NavLinkKind.Drop).ToArray();
 
     internal JudgeQuestion Next(bool region)
     {
         float cell = map.Space.Layers[0].CellSize;
-        Vector3 goal = Point();
+        Vector3 goal = Point(), start = Point();
+        if (_landings.Length > 0 && _drops.Next(6) == 0) (start, goal) = AcrossADrop();
         (NavGoalRegion? target, string shape) = region ? Region(goal, cell) : (null, "point");
-        return new(Point(), goal, target, shape, map.Graph?.AgentRadius ?? Pick(Radii) * cell, new PathQueryBudget
+        return new(start, goal, target, shape, map.Graph?.AgentRadius ?? Pick(Radii) * cell, new PathQueryBudget
         {
             MaxExpandedNodes = Pick(Limits),
             SnapRadius = Pick(Snaps) * cell,
@@ -75,6 +79,22 @@ internal sealed class JudgeQuestions(JudgeMap map, int seed)
             for (int tries = 0; tries < 60 && grid.IsPassable((int)x, (int)z, 0f) != open; tries++)
                 (x, z) = (_random.Next(grid.Width), _random.Next(grid.Height));
         }
+    }
+
+    // From the cell above a drop to a place in the cell below it, where a route has to land first and then walk.
+    (Vector3 Start, Vector3 Goal) AcrossADrop()
+    {
+        NavLink drop = _landings[_drops.Next(_landings.Length)];
+        return (In(drop.FromLayer, drop.FromX, drop.FromZ), In(drop.ToLayer, drop.ToX, drop.ToZ));
+
+        Vector3 In(int layer, int x, int z)
+        {
+            NavGrid grid = map.Space.Layers[layer];
+            Vector2 centre = grid.CellCenter(x, z);
+            return new(centre.X + Off(grid), grid.RestingHeightAt(x, z) ?? 0f, centre.Y + Off(grid));
+        }
+
+        float Off(NavGrid grid) => ((float)_drops.NextDouble() - 0.5f) * 0.6f * grid.CellSize;
     }
 
     (NavGoalRegion, string) Region(Vector3 goal, float cell)

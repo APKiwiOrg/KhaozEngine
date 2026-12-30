@@ -16,7 +16,7 @@ internal sealed record JudgeMap(NavSpace Space, NavTraversalGraph? Graph = null)
     internal static readonly string[] Names =
     [
         "flat", "hops", "two layers", "three layers", "other cell size", "other origin", "other yaw", "all frames",
-        "turned", "turned back", "dungeon", "guarded", "guarded frames", "far", "rounding",
+        "turned", "turned back", "dungeon", "guarded", "guarded frames", "far", "rounding", "pages", "pages guarded",
     ];
 
     /// <summary>Cells so small and so far out that their centres round into other cells.</summary>
@@ -45,6 +45,8 @@ internal sealed record JudgeMap(NavSpace Space, NavTraversalGraph? Graph = null)
             "guarded frames" => Guarded(random, Stacked(random, new Frame(), new Frame { Size = 0.8f, Yaw = 0.35f }).Space),
             "far" => Stacked(random, new Frame { Size = 0.1f, X = 100_000.3f, Z = -80_000.7f }),
             "rounding" => Stacked(random, new Frame { Size = 0.006f, X = 100_000.3f, Z = -80_000.7f }) with { Rounds = true },
+            "pages" => new(Pages(random)),
+            "pages guarded" => Guarded(random, Pages(random)),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
     }
@@ -136,6 +138,32 @@ internal sealed record JudgeMap(NavSpace Space, NavTraversalGraph? Graph = null)
         if (layers.Length > 1)
             links.Add(new(0, Open(0).X, 3, 0, Open(0).X, 18) { Kind = NavLinkKind.Hop });
         return new(new NavSpace(layers, links));
+    }
+
+    // The native map holds its cells in squares of 64. Each layer is wider than two of them and has one that is closed,
+    // and the hops cross their borders.
+    static NavSpace Pages(Random random)
+    {
+        const int width = 130, height = 90, page = 64;
+        NavGrid Layer(float floor, int closed) => NavGrid.FromSurfaces(width, height, 0.5f, 3f, -7f,
+            (x, z) => new NavSurfaceSample((x < closed || x >= closed + page || z >= page) && random.NextDouble() >= 0.04, floor, 2f),
+            Step, 1.8f, floor - 0.5f, floor + 2f);
+        NavGrid[] layers = [Layer(0f, page), Layer(Floor, 0)];
+        var links = new List<NavLink>();
+        for (int i = 0; i < 24; i++)
+        {
+            int x = random.Next(width), z = random.Next(height);
+            links.Add(new(0, x, z, 1, x, z));
+            links.Add(new(1, x, z, 0, x, z));
+            (int layer, int along) = (random.Next(2), random.Next(height));
+            links.Add(new(layer, page - 1, along, layer, page + 1, along) { Kind = NavLinkKind.Hop });
+            (layer, along) = (random.Next(2), random.Next(width));
+            links.Add(new(layer, along, page + 1, layer, along, page - 1) { Kind = NavLinkKind.Hop });
+            (int X, int Z) from = (page + random.Next(width - page), random.Next(height)), to = (random.Next(page), random.Next(height));
+            if (layers[1].IsPassable(from.X, from.Z, 0f) && layers[0].IsPassable(to.X, to.Z, 0f))
+                links.Add(new(1, from.X, from.Z, 0, to.X, to.Z) { Kind = NavLinkKind.Drop });
+        }
+        return new(layers, links);
     }
 
     static NavSpace Dungeon()

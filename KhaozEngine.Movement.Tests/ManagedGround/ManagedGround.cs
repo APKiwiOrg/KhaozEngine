@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
+using KhaozEngine.Tests.Navigation;
 
 namespace KhaozEngine.Tests.Movement;
 
@@ -9,10 +10,13 @@ namespace KhaozEngine.Tests.Movement;
 internal sealed class ManagedGround : IRegionPathPlanner
 {
     private readonly GroundNavigation _navigation;
+    private readonly ReferenceGridPathPlanner _reference;
 
     internal ManagedGround(GroundNavigation navigation)
     {
         _navigation = navigation;
+        _reference = new ReferenceGridPathPlanner(navigation.Space, navigation.Graph, allowsTraversal:
+            navigation.AreaExclusionSource is null ? null : link => ContactTerrainAreaExclusions.Allows(navigation, link));
         Grid = navigation.AreaExclusionSource is null
             ? new GridPathPlanner(navigation.Space, navigation.Graph)
             : new GridPathPlanner(navigation.Space, navigation.Graph,
@@ -27,6 +31,14 @@ internal sealed class ManagedGround : IRegionPathPlanner
 
     public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
         => Resolve(_navigation, start, out _) ? Grid.FindPath(start, goal, agentRadius, budget) : NavPath.Unreachable;
+
+    internal ReferenceRoute Ask(Vector3 start, Vector3 goal, PathQueryBudget budget)
+        => Resolve(_navigation, start, out _) && Resolve(_navigation, goal, out _)
+            ? _reference.Ask(start, goal, _navigation.AgentRadius, budget) : new(NavPath.Unreachable, 0d, 0);
+
+    internal ReferenceRoute Ask(Vector3 start, NavGoalRegion goal, PathQueryBudget budget)
+        => Resolve(_navigation, start, out _)
+            ? _reference.Ask(start, goal, _navigation.AgentRadius, budget) : new(NavPath.Unreachable, 0d, 0);
 
     /// <summary>Whether a finished route from <paramref name="start"/> still serves a body at <paramref name="feet"/>.</summary>
     internal bool SharesStart(Vector3 start, Vector3 feet)

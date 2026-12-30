@@ -6,12 +6,14 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.GroundCorpus;
+using KhaozEngine.Tests.Navigation;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Movement;
 
 /// <summary>The managed search and the native one on seeded random questions, in one go and in slices.</summary>
-public sealed class GroundRandomComparisonTests
+public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
 {
     private const int Questions = 200;
 
@@ -65,7 +67,7 @@ public sealed class GroundRandomComparisonTests
     }
 
     // On two of the maps every waypoint is needed, so no route there can be shortened.
-    private static void Compare(GroundNavigation map, int seed, bool straightens)
+    private void Compare(GroundNavigation map, int seed, bool straightens)
     {
         var random = new Random(seed);
         uint present = 0;
@@ -75,12 +77,14 @@ public sealed class GroundRandomComparisonTests
         sides[area] = new(map.ExcludingAreas(area));
         var reached = new Reached(straightens);
         // Rare kinds of answers get more questions until each has been compared.
-        for (int index = 0; index < Questions || (!reached.Everything && index < 10 * Questions); index++)
+        int index = 0;
+        for (; index < Questions || (!reached.Everything && index < 10 * Questions); index++)
         {
             Side side = sides[random.Next(3) == 0 ? area : 0];
             side.Ask(random, $"seed {seed}, question {index}", reached);
         }
         foreach (Side side in sides.Values) side.Dispose();
+        output.WriteLine($"{index} questions, {reached}");
         // A generator that only ever misses the map would compare nothing.
         Assert.True(reached.Everything, reached.ToString());
     }
@@ -127,6 +131,7 @@ public sealed class GroundRandomComparisonTests
             {
                 Vector3 to = Feet(random);
                 NavPath raw = _managed.FindPath(start, to, view.AgentRadius, budget);
+                Judge(_managed.Ask(start, to, budget), view.Ask(view.ToPoint(start, to, budget, false)));
                 reached.Add(kind, raw, Check(raw, view.Ask(view.ToPoint(start, to, budget, false)),
                     view.Ask(view.ToPoint(start, to, budget, straighten))));
                 return;
@@ -138,6 +143,7 @@ public sealed class GroundRandomComparisonTests
             int certificates = _managed.Grid.SynchronousWorkForTests.Certificates;
             NavPath managed = _managed.FindPath(start, goal, view.AgentRadius, budget);
             NavNativeRoute native = view.Ask(view.ToRegion(start, goal, budget, false));
+            Judge(_managed.Ask(start, goal, budget), native);
             Assert.True(_managed.Grid.SynchronousWorkForTests.Expanded - expanded == native.Expanded, $"{label}. Expanded.");
             Assert.True(_managed.Grid.SynchronousWorkForTests.Certificates - certificates == (native.Certified ? 1 : 0),
                 $"{label}. Certificate.");
@@ -149,6 +155,15 @@ public sealed class GroundRandomComparisonTests
 
             reached.Add(kind, managed, expected);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
+
+            // The reference knows no refusal before a search, so it opens cells where a certified answer opens none.
+            void Judge(ReferenceRoute judged, NavNativeRoute found)
+            {
+                Same(judged.Path, found.Path, $"{label}. Reference route.");
+                Assert.True((found.Certified ? 0 : judged.Expanded) == found.Expanded,
+                    $"{label}. Opened {found.Expanded} against {judged.Expanded}.");
+                Assert.True(judged.Price == found.Price, $"{label}. Price {found.Price} against {judged.Price}.");
+            }
 
             NavPath Check(NavPath raw, NavNativeRoute found, NavNativeRoute final)
             {

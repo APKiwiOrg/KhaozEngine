@@ -29,6 +29,9 @@
     <Compile Include="../KhaozEngine.Game.Tests/Locomotion/Contacts/LocomotionStateBits.cs" Link="Fixtures/LocomotionStateBits.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../KhaozEngine.Game.Tests/Navigation/Reference/*.cs" LinkBase="Reference" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />
   </ItemGroup>
   <ItemGroup>

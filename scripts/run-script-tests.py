@@ -17,7 +17,7 @@ import time
 
 TESTS = "scripts/tests"
 MANIFEST = f"{TESTS}/tooling-tests.txt"
-LINUX_CHECK = "python3 -B scripts/linux-check.py"
+LINUX_CHECK = "python3 -B scripts/linux-check.py --tooling"
 RUN_ELSEWHERE = {
     "gpu-shard-build.test.sh": "gpu-test-shards.test.sh",
     "metal-suite-evidence.test.py": "gpu-test-shards.test.sh",

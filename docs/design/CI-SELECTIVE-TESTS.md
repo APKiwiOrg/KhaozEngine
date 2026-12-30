@@ -187,6 +187,12 @@ The caller job ID `check` gives the verdict the name `check / CI passed`, distin
 use its artifacts or verdict as Product CI evidence. The finish step also receives `full: false` even
 when shared files select every Linux job, so the branch check never writes a reusable full-pass marker.
 
+`python3 -B scripts/linux-check.py --tooling` sets `tooling-only` on the dispatch. It starts just
+`Test: tooling`, even when the branch diff would leave that job out. No other job starts: not Scope,
+not the secret scan and not `CI passed`. Without `CI passed` the run uploads no full-pass marker, and as a
+Linux check run it gives no verdict that a merge group can reuse. It has its own concurrency group, so it does
+not cancel a Linux check of the same branch.
+
 ## Decision 5: product and release validation
 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected

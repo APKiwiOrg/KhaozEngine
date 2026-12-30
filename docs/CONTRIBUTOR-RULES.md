@@ -408,14 +408,17 @@ still checks the output library and required domains before starting VSTest.
 ### Linux check
 
 Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch
-to origin if needed, starts the check and prints the run URL. A new Linux check cancels the older run of that branch.
-While 40 or more hosted jobs run it waits about 20 minutes, so start it in the background. The limit is 60 jobs at
-once, and the merge queue needs room.
+to origin if needed, starts the check and prints the run URL. A new Linux check cancels the older run of
+the same mode on that branch. While 40 or more hosted jobs run it waits about 20 minutes, so start it in the
+background. The limit is 60 jobs at once, and the merge queue needs room.
 
 The check runs the Product CI Linux jobs selected by the branch diff against main, including the Linux native
 and Vulkan jobs when selected. It omits macOS, Windows, the native package and its smoke tests, and the
 separate GPU, terrain and tooling workflows. The branch check gives early feedback. Merge evidence comes
-from the required Product CI run. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
+from the required Product CI run.
+
+With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
+verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
 ### Native gate
 
@@ -499,8 +502,8 @@ It runs the tests that name a file you changed since the branch left `origin/mai
 the test. Pass test names or paths to run only those tests. The runner queues each test in its own build slot when
 `build-slot` is available. Run the runner directly so it can release the slot between tests. It reports changed files
 that no test names and leaves tests marked `# slow` and tests missing a CI checkout to Product CI. Naming a slow test
-explicitly runs it locally. The change selection is a quick look, since a test can reach a script through another script.
-`--all` is reserved for Product CI.
+explicitly runs it locally, and `python3 -B scripts/linux-check.py --tooling` runs the whole list hosted. The change
+selection is a quick look, since a test can reach a script through another script. `--all` is reserved for Product CI.
 
 A process start is costly on a Mac, so a script test with many cases that share no state runs them up to four at a
 time through [`case-groups.sh`](../scripts/tests/case-groups.sh), which prints them in the order they started. A group

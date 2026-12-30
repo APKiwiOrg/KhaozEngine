@@ -798,7 +798,7 @@ def check_carried_skips(finish, needs, scratch):
 def check_secret_scan():
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     scan = workflow_job(workflow, 'test-secrets')
-    # A label removal carries the prior verdict for the same head, so the scan skips only there, like Scope.
+    # Scope and the scan share eligibility, including label removals that carry a prior verdict.
     scope_if = re.search(r'^    if: (.*)$', workflow_job(workflow, 'scope'), re.M).group(1)
     assert re.findall(r'^    if: (.*)$', scan, re.M) == [scope_if], scan
     assert not re.search(r'^    needs:', scan, re.M), scan
@@ -877,12 +877,37 @@ def check_linux_check_jobs():
     wrapper_path = ROOT / '.github/workflows/linux-check.yml'
     wrapper = Document(wrapper_path.name, wrapper_path.read_text()).read()
     assert set(wrapper['on']) == {'workflow_dispatch'}
-    assert wrapper['concurrency'] == {'group': 'linux-check-${{ github.ref }}', 'cancel-in-progress': True}
-    assert wrapper['jobs'] == {'check': {'uses': './.github/workflows/product-ci.yml', 'with': {'linux-only': True}}}
+    dispatch_input = wrapper['on']['workflow_dispatch']['inputs']['tooling-only']
+    assert dispatch_input['type'] == 'boolean' and dispatch_input['default'] is False
+    assert wrapper['concurrency']['cancel-in-progress'] is True
+    assert set(wrapper['jobs']) == {'check'}
+    caller = wrapper['jobs']['check']
+    assert caller['uses'] == './.github/workflows/product-ci.yml'
     workflow = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()
-    assert workflow['on']['workflow_call']['inputs']['linux-only']['type'] == 'boolean'
+    inputs = workflow['on']['workflow_call']['inputs']
+    assert inputs['linux-only']['type'] == 'boolean'
+    assert inputs['tooling-only']['type'] == 'boolean' and inputs['tooling-only']['default'] is False
+    assert 'tooling-only' not in workflow['on']['workflow_dispatch']['inputs']
     jobs = workflow['jobs']
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
+
+    def dispatch(tooling):
+        run = ScopedRun({'inputs.tooling-only': tooling, 'github.ref': 'refs/heads/feature/check'})
+        return run.value(caller['with']), run.text(wrapper['concurrency']['group'])
+
+    regular, regular_group = dispatch(dispatch_input['default'])
+    tooling, tooling_group = dispatch(True)
+    assert regular == {'linux-only': True, 'tooling-only': False}
+    assert tooling == {'linux-only': True, 'tooling-only': True}
+    assert regular_group == 'linux-check-refs/heads/feature/check'
+    assert tooling_group != regular_group
+
+    for linux_only in (tooling['linux-only'], False):
+        run = ScopedRun({'inputs.linux-only': linux_only, 'inputs.tooling-only': tooling['tooling-only'],
+                         'github.event_name': 'workflow_dispatch'})
+        results = run.with_results(jobs, {})
+        started = {name for name, result in results.items() if result == 'success'}
+        assert started == {'tooling'}, started
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
     abi, = [step for step in jobs['native-lint']['steps'] if 'check-native-abi-bump.py' in step.get('run', '')]
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {

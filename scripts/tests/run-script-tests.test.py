@@ -164,7 +164,7 @@ class FixtureTests(unittest.TestCase):
         test = self.fixture("ordinary")
         self.manifest(f"python3 {test}")
         output = self.run_runner("--all", expected=2)
-        self.assertIn("python3 -B scripts/linux-check.py", output)
+        self.assertIn("python3 -B scripts/linux-check.py --tooling", output)
         self.assert_ran(output)
         output = self.run_runner(test, expected=2, held=True)
         self.assertIn("python3 -B scripts/run-script-tests.py directly", output)
@@ -178,6 +178,7 @@ class FixtureTests(unittest.TestCase):
         output = self.run_runner()
         self.assert_ran(output)
         self.assertIn(f"Left to Product CI (slow): {test}", output)
+        self.assertIn("python3 -B scripts/linux-check.py --tooling", output)
         self.assert_ran(self.run_runner("slow"), test)
 
     def test_local_named_tests_each_get_their_own_slot_in_manifest_order(self):

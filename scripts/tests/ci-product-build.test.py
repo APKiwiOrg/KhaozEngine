@@ -911,7 +911,9 @@ def check_linux_check_jobs():
     stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
     assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
     check_host_compiler_scope(host)
-    assert [ScopedRun({'inputs.tooling-only': only}).runs(host) for only in (False, True)] == [True, False]
+    starts = {name: [ScopedRun({'inputs.tooling-only': only}).runs(job) for only in (False, True)]
+              for name, job in wrapper['jobs'].items()}
+    assert starts == {'check': [True, True], 'host-compiler': [True, False]}, starts
     build = host['steps'][-1]['run']
     assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
     presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']

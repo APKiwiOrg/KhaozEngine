@@ -181,7 +181,7 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   mesh set is set and threads the fade band + LOD + the shadow policy through.
   `layer.WithHlod(sourceMeshes, hlodDistance, weldCell, crossfadeWidth = 0)` returns a copy with **HLOD** on: past
   `HlodDistance` the chunk cluster swaps its individual props for one merged coarse mesh (baked from `sourceMeshes`,
-  see `PropHlod`), crossfading the two across `HlodCrossfadeWidth`. Defaults off, so a layer without `WithHlod`
+  see `PropClusterRenderer`), crossfading the two across `HlodCrossfadeWidth`. Defaults off, so a layer without `WithHlod`
   always draws its props. A placement layer carries a frozen, author-supplied `IReadOnlyList<PropPlacement>`
   instead of a `ScatterConfig`/`CompanionConfig` - `Scene3DChunkSink` buckets it by chunk coord once at
   construction and streams it through the exact same per-chunk path, so every knob above applies unchanged.
@@ -311,10 +311,14 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   Native handles are never uploaded or freed by this owner. Legacy `Apply` retains its existing ownership.
 - **`PropClusterRenderer`** - the shared runtime owner for terrain and TileWorld prop clusters.
   `BuildCpu(PropClusterBuildRequest)` accepts detached placements, a stable `PropClusterKey` (including its optional caller-defined `Cohort` partition), a content
-  generation, a cluster area and its `PropLayer`. It performs the pure `PropHlod` merge on a worker with no GPU
-  access. `Apply(key, build)`, `Draw(focus)`, `Draw(focus, filter)`, `Invalidate(key)` and `Unload(key)` belong on
-  the scene thread. Apply
-  discards stale generations and results completed after unload. Across the HLOD band, individuals and the merged
+  generation, a cluster area and its `PropLayer`. On a worker and with no GPU access it merges and thins the cluster
+  by the rules of `PropHlod` in one native call, `khaoz_producers_prop_cluster`, which also makes the outline
+  normals, the narrow or wide indices and the bounds. `Apply(key, build)`, `Draw(focus)`, `Draw(focus, filter)`,
+  `Invalidate(key)` and `Unload(key)` belong on the scene thread. Apply only uploads the finished streams, and it
+  discards stale generations and results completed after unload. `PropClusterCpuBuild.MergedMesh` is made from the
+  streams when it is first read. The native merge fuses no sum, so its mesh is the same on every system. It differs
+  from `PropHlod.BuildMergedMesh` by the last bits of a position or normal, and where those move a vertex over the
+  border of a cell, also by the averages of the two cells. Across the HLOD band, individuals and the merged
   handle share one threshold with opposite keep sets in colour and shadow through `DissolveComplement`.
   Selected outlines use the same threshold and phase. With one active handoff, coincident surfaces have no gaps
   or doubled coverage. Overlapping individual LOD and HLOD bands retain the existing three-way gap composition.
@@ -365,9 +369,9 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   placement's exact surviving geometry from that same global weld, with unused vertices removed. This supports
   selected-object masks while preserving cell averages shared with neighboring placements. Missing or empty
   selected sources yield an empty mesh.
-  `PropClusterRenderer` runs it as a runtime build and keeps the accepted generation until invalidation or unload.
-  The same function remains offline-ready if a future artifact bake wants it. The
-  merged mesh keeps flat **vertex-colour** albedo (from the `PropLoader.LoadProp` source form), so it renders
+  `PropClusterRenderer` builds the clusters it draws in the native library by the same rules, and keeps the accepted
+  generation until invalidation or unload. The functions here serve selected outlines, map clusters and callers of
+  their own, and remain offline-ready if a future artifact bake wants them. The merged mesh keeps flat **vertex-colour** albedo (from the `PropLoader.LoadProp` source form), so it renders
   through the existing untextured `Scene3D.Draw` path with no atlas, no impostor card, and no new shader.
   Malformed source corners still collapse to a safe degenerate corner for live containment.
   `Scene3DChunkSink.MergeStats.MalformedCornersDropped` counts every contained corner exactly, alongside the

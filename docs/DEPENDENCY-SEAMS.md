@@ -1223,7 +1223,8 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
 ground cover instance. `KhaozEngine.Terrain.Render3D`, `KhaozEngine.TileWorld.Render3D`, `KhaozEngine.Dungeon` and
 `KhaozEngine.MapEditor` reach that turn, the internal `PortableTurn`, through the references they already have. A
-drawn prop, its merged mesh and its collider all take it.
+drawn prop, its merged mesh and its collider all take it. `KhaozEngine.Terrain.Render3D` also merges its prop
+clusters through the `producers` area, which belongs to the `render` domain and reads no world data.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
 World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the SHA-256
 instructions of the processor where it has them, and else the scalar HACL* implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)

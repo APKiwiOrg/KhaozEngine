@@ -749,7 +749,8 @@ cannot produce interior borders. Clustered objects follow the same full-to-LOD1 
 ordinary prop renderer. During the HLOD handoff, an on-demand mask mesh comes from
 `PropHlod.BuildPlacementMesh`, which runs the canonical cluster weld over every placement before retaining the
 selected placement's triangles. The selected border therefore follows the live merged geometry without adding
-object IDs to the retained HLOD draw.
+object IDs to the retained HLOD draw. The live mesh comes from the native merge, whose sums never fuse, so the two
+can differ by the last bits of a position, and by the averages of two cells where a vertex lies on their border.
 It is shaped exactly on what `Scene3D` and the prop renderer
 already offer, because its job is to let the view's bookkeeping run without a device, not to add an abstraction of
 its own. `Scene3DTileWorldScene` is the shipped implementation and forwards straight through, and a test drives a

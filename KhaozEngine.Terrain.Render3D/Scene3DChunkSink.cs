@@ -379,7 +379,7 @@ namespace KhaozEngine.Terrain
             /// being non-null is <see cref="Apply"/>'s signal that this build carries a fresh merge to swap in. Built
             /// off the analytic scatter (deterministic per chunk + field) for BOTH rings, since a decor chunk renders
             /// the merged mesh in place of the props it never scatters. CPU-only - the GPU upload happens in Apply.</summary>
-            public GltfMesh?[]? HlodMeshes;
+            public PropClusterMesh?[]? HlodMeshes;
             /// <summary>Shared-owner payloads, one per layer when that layer needs applying.</summary>
             internal PropClusterCpuBuild?[]? PropClusters;
             /// <summary>The request reason captured before this payload entered the async pipeline.</summary>
@@ -480,7 +480,7 @@ namespace KhaozEngine.Terrain
             // build carries no fresh merge and the uploaded handles must be kept as they are.
             var clusterBuilds = new PropClusterCpuBuild?[_layers.Length];
             bool anyClusterBuild = false;
-            GltfMesh?[]? hlod = buildHlod ? new GltfMesh?[_layers.Length] : null;
+            PropClusterMesh?[]? hlod = buildHlod ? new PropClusterMesh?[_layers.Length] : null;
             for (int i = 0; i < _layers.Length && !reusePlacements; i++)
             {
                 PropLayer layer = _layers[i];
@@ -507,7 +507,7 @@ namespace KhaozEngine.Terrain
                         preserveFilterPlacementBatch: !buildHlod && mergePlacements.Count == 0);
                 clusterBuilds[i] = cluster;
                 anyClusterBuild = true;
-                if (buildHlod && layer.HasHlod) hlod![i] = cluster.MergedMesh;
+                if (buildHlod && layer.HasHlod) hlod![i] = cluster.Merged;
             }
             cpu.PropClusters = anyClusterBuild ? clusterBuilds : null;
             cpu.HlodMeshes = hlod;

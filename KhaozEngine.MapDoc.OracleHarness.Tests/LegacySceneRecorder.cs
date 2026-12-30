@@ -223,6 +223,7 @@ internal sealed class LegacyRecordingScene : ITileWorldScene, IPropClusterRender
     }
     internal List<LegacySceneDraw> Draws { get; } = [];
     public MeshHandle LoadMesh(GltfMesh mesh) { var handle = new MeshHandle(++_next, 1); _meshes.Add(handle, mesh); return handle; }
+    MeshHandle IPropClusterRenderBackend.LoadMesh(PropClusterMesh mesh) => LoadMesh(mesh.Mesh);
     public void UnloadMesh(MeshHandle handle) { if (!_meshes.Remove(handle)) throw new InvalidOperationException("stale legacy handle"); }
     public IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts) => Array.AsReadOnly(parts.Select(p => LoadMesh(p.Mesh)).ToArray());
     public void UnloadPropMeshes(IReadOnlyList<MeshHandle> handles) { foreach (var handle in handles) UnloadMesh(handle); }
@@ -259,12 +260,12 @@ internal sealed class LegacyRecordingScene : ITileWorldScene, IPropClusterRender
     int IPropClusterRenderBackend.DrawShadowOnlyProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float dissolveFloor) => DrawLayer(placements, layer, focus, dissolveFloor, true);
     public void DrawMerged(MeshHandle handle, PropLayer layer, float dissolve, bool complement) => Merged(handle, layer, dissolve, complement, false);
     public void DrawShadowOnlyMerged(MeshHandle handle, PropLayer layer, float dissolve, bool complement) => Merged(handle, layer, dissolve, complement, true);
-    internal GltfMesh MergeProxy(IReadOnlyList<PropPlacement> placements, IReadOnlyDictionary<string, GltfMesh> meshes,
+    internal PropClusterMesh MergeProxy(IReadOnlyList<PropPlacement> placements, IReadOnlyDictionary<string, GltfMesh> meshes,
         float weldCell, out long malformedCornersDropped)
     {
-        if (weldCell > 0) return PropHlod.BuildMergedMeshMeasured(placements, meshes, weldCell, out malformedCornersDropped);
+        if (weldCell > 0) return new(PropHlod.BuildMergedMeshMeasured(placements, meshes, weldCell, out malformedCornersDropped));
         malformedCornersDropped = 0;
-        return SourceProxyGeometry.Build(placements, meshes, ClusterAnchor);
+        return new(SourceProxyGeometry.Build(placements, meshes, ClusterAnchor));
     }
     void Merged(MeshHandle handle, PropLayer layer, float dissolve, bool complement, bool hidden)
     {

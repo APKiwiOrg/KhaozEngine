@@ -156,10 +156,10 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
 
         void Collect(ImmutableSortedSet<TileKnownTime> times, ulong after, bool known)
         {
-            if (times.IsEmpty) return;
             List<TileKnownEntry>? changes = null;
-            foreach (var (at, key) in times.Reverse())
+            for (int i = times.Count - 1; i >= 0; i--)
             {
+                var (at, key) = times[i];
                 if (at <= after) break;
                 if (!known && world.GetRegion(key) is not null) continue;
                 (changes ??= []).Add(state.Entries[key]);

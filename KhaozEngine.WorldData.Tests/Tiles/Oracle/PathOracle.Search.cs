@@ -24,6 +24,39 @@ internal static partial class PathOracle
 
     internal readonly record struct Counters(long CellsExpanded, int SearchesRun);
 
+    internal static Found FindPath(MovementOracle.Map map, int plane, Tile start, Tile goal, int agentSize, int maxRadius, out Counters counters)
+    {
+        counters = default;
+        RequireRadius(maxRadius);
+        RequireRepresentableWindow(start, maxRadius);
+        if (start.X == goal.X && start.Z == goal.Z) return new([], true, new(start.X, start.Z, plane));
+
+        Window window = Open(start, maxRadius);
+        int endIndex = Flood(map, plane, agentSize, window, new(null, goal), out _, out counters);
+        bool reached = endIndex >= 0;
+        if (!reached) endIndex = NearestReachable(window, goal);
+        return Rebuild(window, endIndex, reached, start, plane);
+    }
+
+    private static int NearestReachable(Window w, Tile goal)
+    {
+        int best = -1, bestDist = int.MaxValue;
+        UInt128 bestSq = UInt128.MaxValue;
+        for (int i = 0; i < w.Cells; i++)
+        {
+            if (w.Dist[i] < 0) continue;
+            long ex = (long)w.OriginX + i % w.Side - goal.X;
+            long ez = (long)w.OriginZ + i / w.Side - goal.Z;
+            ulong ax = (ulong)Math.Abs(ex), az = (ulong)Math.Abs(ez);
+            UInt128 sq = (UInt128)ax * ax + (UInt128)az * az;
+            if (sq < bestSq || (sq == bestSq && w.Dist[i] < bestDist))
+            {
+                best = i; bestSq = sq; bestDist = w.Dist[i];
+            }
+        }
+        return best;
+    }
+
     internal static Found FindPathToAny(MovementOracle.Map map, int plane, Tile start, Tile[] goals, int agentSize, int maxRadius,
         out Counters counters, out int goalIndex)
     {

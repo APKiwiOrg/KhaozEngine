@@ -27,6 +27,7 @@ constexpr std::int32_t offset_tile(std::int32_t value, std::int32_t delta) noexc
     return static_cast<std::int32_t>(static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(delta));
 }
 
+// Both sides of every inner edge are read, since a map that was not baked may set only one of them.
 bool stand_with(auto&& flags, tile_coord tile, std::int32_t size) {
     using namespace collision_flag;
     if (size == 1)
@@ -64,6 +65,7 @@ bool step_with(auto&& flags, tile_coord tile, const crossing& way, std::int32_t 
         for (std::int32_t dx = 0; dx < size; ++dx)
             if (!step_one(flags, offset_tile(tile.x, dx), offset_tile(tile.z, dz), way))
                 return false;
+    // The single steps miss the inner edges that run along the move, so the body must also stand where it arrives.
     return stand_with(flags, {offset_tile(tile.x, way.dx), offset_tile(tile.z, way.dz), tile.plane}, size);
 }
 

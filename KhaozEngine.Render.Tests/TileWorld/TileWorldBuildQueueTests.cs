@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Terrain;
@@ -372,6 +373,33 @@ public class TileWorldBuildQueueTests
     }
 
     [Fact]
+    public void Every_requested_input_is_released_whether_it_ran_failed_or_was_dropped()
+    {
+        var dispatcher = new DroppingDispatcher();
+        var released = new HashSet<int>();
+        var queue = new TileWorldBuildQueue<int, int>(
+            request => request.Input == 3 ? throw new PlannedCleanupException() : request.Input, _ => { },
+            new TileWorldBuildQueueOptions { MaxConcurrentBuilds = 1 }, dispatcher, input => released.Add(input));
+
+        // 1 runs, 2 waits and is replaced by 3 which fails, 4 waits and is cancelled.
+        queue.Request(Request(1, TileWorldBuildKind.FullGround, 1));
+        queue.Request(Request(2, TileWorldBuildKind.FullGround, 1));
+        queue.Request(new(Request(2, TileWorldBuildKind.FullGround, 1).Key, 2, 3));
+        queue.Request(Request(4, TileWorldBuildKind.FullGround, 1));
+        queue.Cancel(Request(4, TileWorldBuildKind.FullGround, 1).Key);
+        Assert.Equal(new[] { 2, 4 }, released.Order());
+        dispatcher.RunNext();
+        Assert.Throws<InvalidOperationException>(() => { queue.Pump(default); dispatcher.RunNext(); queue.Pump(default); });
+        Assert.Equal(new[] { 1, 2, 3, 4 }, released.Order());
+
+        // 5 is scheduled and never run, 6 waits.
+        queue.Request(Request(5, TileWorldBuildKind.FullGround, 1));
+        queue.Request(Request(6, TileWorldBuildKind.FullGround, 1));
+        queue.Dispose();
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, released.Order());
+    }
+
+    [Fact]
     public void Interior_cut_has_an_independent_apply_budget_and_is_never_gameplay_primed_inline()
     {
         var dispatcher = new ManualTileBuildDispatcher();
@@ -448,6 +476,21 @@ public class TileWorldBuildQueueTests
             }
             if (tasks.Length > 0) Task.WaitAll(tasks);
         }
+    }
+
+    // Forgets what it has not run when it is drained.
+    sealed class DroppingDispatcher : IChunkBuildDispatcher
+    {
+        readonly Queue<Action> _scheduled = new();
+
+        public void Schedule(Action build) => _scheduled.Enqueue(build);
+
+        public void RunNext()
+        {
+            if (_scheduled.TryDequeue(out Action? build)) build();
+        }
+
+        public void Drain() => _scheduled.Clear();
     }
 
     sealed class PlannedCleanupException : Exception;

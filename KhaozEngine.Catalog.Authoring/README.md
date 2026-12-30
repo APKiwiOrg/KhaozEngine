@@ -44,7 +44,7 @@ ContentDraft draft = await store.ApplyEditsAsync(
     note: "autumn price pass");
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", draft.BaseVersion));
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", draft.BaseVersion) { ExpectedDraftHash = draft.Hash });
 ```
 
 `ContentAuthoringSchemaMode` governs initialization in the durable providers:
@@ -241,7 +241,7 @@ including the transaction that writes the new version.
 ```csharp
 var publisher = new ContentPublisher(store, idPersistence, registry);
 ContentPublishPlan plan = await publisher.PrepareAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12) { ExpectedDraftHash = reviewed.Hash },
     baseline);
 
 if (!plan.IsValid)
@@ -275,6 +275,16 @@ both publish the same draft: the second one's expectation is stale. The row publ
 `BaseVersionMoved`, with `ExpectedBaseVersion` and `ActualBaseVersion` beside the unchanged
 `base-version-moved` token.
 
+`ContentPublishRequest.ExpectedDraftHash` names the draft that was reviewed, and every caller has to set it. Take it
+from the `ContentDraft.Hash` of the draft the person saw. The store's freeze compares it in the step that reads what
+the publish takes and refuses any other draft with `FrozenDraftChanged` and nothing written, so an edit made since the
+review does not go out unseen. Null publishes whichever draft stands, which is right for a seed, an import or a test
+and says so at the call. `ContentDraft.Hash` is a SHA-256 in lower hex over the draft's opening, note, rows, text and
+languages, computed on each read. A freeze does not change it.
+
+A store wrapper passes the request on. One that builds a new request copies `ExpectedDraftHash`, and a store with a
+publish of its own compares the hash itself.
+
 ### Publication and rollback refusals
 
 The candidate builders, row publisher, pack writer, rebuild and `ContentRollback.Refusal` carry these
@@ -286,7 +296,7 @@ A consumer reads the reason and identifiers, never message wording.
 | `BaseVersionMoved` | A row or text publish, or an upgrade's draft, expecting another baseline version | `ExpectedBaseVersion`, `ActualBaseVersion` |
 | `NoPendingDraft` | A row publish with no open draft carrying pending edits | None |
 | `FrozenDraftLost` | A publish whose store no longer holds its draft frozen for this base | `ExpectedBaseVersion` |
-| `FrozenDraftChanged` | An upgrade's publish whose draft is not the one the run compared, or a row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
+| `FrozenDraftChanged` | A publish whose draft is not the one `ExpectedDraftHash` names, or a row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
 | `CandidateRejected` | A candidate rejected by validation | The complete owned read-only `Findings` snapshot |
 | `CandidateEditOperationUnsupported` | A candidate edit outside the four supported operations | `Type`, `Id`, `TypeKey`, `ActualOperation`, `EditOrdinal` |
 | `CandidateForkFlagInvalid` | A candidate fork flag absent from its schema or not Bool | `Type`, `Id`, `TypeKey`, `FieldName`, `EditOrdinal` |
@@ -600,7 +610,7 @@ a crash test throws from. Every value is declared and the steps after the manife
 ```csharp
 var commit = new ContentPublishCommit(store, packStore, publisher);
 ContentPublishResult published = await commit.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12));
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12) { ExpectedDraftHash = reviewed.Hash });
 ```
 
 **The ordering is the whole crash-safety property.** Step 9 writes every chunk file, the remap rule chunk
@@ -1174,7 +1184,7 @@ The run keeps the draft that the call returned. A draft is its own only when the
 version, the note and every edit are equal. The time is the one the store returned, because SQLite keeps milliseconds
 only.
 
-1. **Publish.** The run hands the draft it kept to the store with its publish request. The store's freeze compares the
+1. **Publish.** The run names the draft it kept in its publish request, by its hash. The store's freeze compares the
    two in the lock or transaction in which it reads what it publishes, so what was compared is what is published. The
    marker alone cannot promise that. It names no owner, and another publisher of the same version that fails takes it
    away. A draft that differs is refused with `FrozenDraftChanged` and nothing is written, not even a marker. If

@@ -140,7 +140,7 @@ public sealed class ItemCategoryAdoptionTests
     ];
 
     static ContentPublishRequest Request(int baseVersion)
-        => new("item-category-tests", "oid:tests", "adopt the category field", baseVersion, null, null);
+        => new("item-category-tests", "oid:tests", "adopt the category field", baseVersion, null, null) { ExpectedDraftHash = null };
 
     /// <summary>A publish whose refusal names every finding, because "3 finding(s)" is not a failure message.</summary>
     static async Task<int> PublishAsync(SqliteContentAuthoringStore store, int baseVersion)

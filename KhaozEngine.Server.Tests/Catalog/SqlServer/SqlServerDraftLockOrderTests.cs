@@ -17,7 +17,7 @@ public sealed class SqlServerDraftLockOrderTests
 {
     const int Base = 2;
 
-    /// <summary>A writer waits for a commit or an edit that is held inside its transaction, and then meets what it left.</summary>
+    /// <summary>A writer waits for a commit, an edit or a freeze that is held inside its transaction, and then meets what it left.</summary>
     [CatalogSqlServerTheory]
     [InlineData("commit", "row freeze", ContentAuthoringRefusal.BaseVersionMoved)]
     [InlineData("commit", "freeze", ContentAuthoringRefusal.BaseVersionMoved)]
@@ -32,22 +32,23 @@ public sealed class SqlServerDraftLockOrderTests
     [InlineData("edit", "row rollback", null)]
     [InlineData("edit", "rollback", null)]
     [InlineData("edit", "import", ContentAuthoringRefusal.DraftOpen)]
+    [InlineData("freeze", "row edits", ContentAuthoringRefusal.PublishInProgress)]
     public async Task ADraftWriterWaitsForTheOneBeforeIt(string holder, string writer, ContentAuthoringRefusal? met)
     {
         using var database = new SqlServerCatalogDatabase();
         using var inside = new ManualResetEventSlim();
         using var mayLeave = new ManualResetEventSlim();
-        int armed = 0;
+        int readingsLeft = 0;
         SqlServerContentAuthoringStore first = Store(database, "first", () =>
         {
-            if (Interlocked.CompareExchange(ref armed, 2, 1) == 1)
+            if (Interlocked.Decrement(ref readingsLeft) == 0)
             {
                 inside.Set();
                 Assert.True(mayLeave.Wait(SqlServerDraftOverlapTests.WaiterBound), "the case never let the first writer go on.");
             }
         });
         first.SetPublishStepHookForTests(
-            step => Interlocked.CompareExchange(ref armed, step == ContentPublishStep.BeforeCommit ? 1 : 0, 0), null, null);
+            step => readingsLeft = step == ContentPublishStep.BeforeCommit ? 1 : readingsLeft, null, null);
         SqlServerContentAuthoringStore setup = Store(database, "first", () => { });
         await setup.InitializeAsync(ContentAuthoringSchemaMode.AutoCreate);
         if (writer != "import")
@@ -62,10 +63,14 @@ public sealed class SqlServerDraftLockOrderTests
         }
 
         Func<Task> write = await ArrangeAsync(writer, Store(database, "second", () => { }));
-        armed = holder == "edit" ? 1 : 0;
-        Task holding = Task.Run(() => holder == "edit"
-            ? (Task)first.ApplyEditsAsync([Add("held")], Actor, Operator, "held")
-            : first.PublishAsync(Request(Base)));
+        // A freeze reads the clock once before its own transaction, to clear a marker nobody owns.
+        readingsLeft = holder switch { "edit" => 1, "freeze" => 2, _ => 0 };
+        Task holding = Task.Run(() => holder switch
+        {
+            "edit" => (Task)first.ApplyEditsAsync([Add("held")], Actor, Operator, "held"),
+            "freeze" => first.FreezeChangesAsync(Base),
+            _ => first.PublishAsync(Request(Base)),
+        });
         Assert.True(await Task.Run(() => inside.Wait(SqlServerDraftOverlapTests.WaiterBound)), "the first writer never paused.");
         Task late = Task.Run(write);
         bool waited = await SqlServerDraftOverlapTests.WaitsAsync(database, () => late.IsCompleted);

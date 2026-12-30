@@ -101,11 +101,11 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
         => FreezeCompleteAsync(expectedBaseVersion, null, cancellationToken);
 
     Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
-        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
-        => FreezeCompleteAsync(expectedBaseVersion, expected, cancellationToken);
+        int expectedBaseVersion, string expectedDraftHash, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expectedDraftHash, cancellationToken);
 
     async Task<ContentTextPublishSnapshot> FreezeCompleteAsync(
-        int expectedBaseVersion, ContentDraft? expected, CancellationToken cancellationToken)
+        int expectedBaseVersion, string? expectedDraftHash, CancellationToken cancellationToken)
     {
         await ClearStaleFreezeAsync(cancellationToken).ConfigureAwait(false);
         return await WriteInTurnAsync(
@@ -129,7 +129,7 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
                         ContentAuthoringException.NoOpenDraftReason);
                 }
 
-                ContentDraftFreezeRefusals.RequireExpected(expected, open, expectedBaseVersion);
+                ContentDraftFreezeRefusals.RequireExpected(expectedDraftHash, open, expectedBaseVersion);
 
                 // Read BEFORE the marker, so a base whose text is unknown refuses with nothing written.
                 ContentVersionTextSnapshot baselineText = await ReadTextSnapshotAtAsync(scope, active, token)

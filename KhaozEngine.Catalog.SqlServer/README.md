@@ -16,14 +16,14 @@ var store = new SqlServerContentAuthoringStore(
 
 await store.InitializeAsync(ContentAuthoringSchemaMode.ValidateOnly);
 
-await store.ApplyEditsAsync(
+ContentDraft draft = await store.ApplyEditsAsync(
     [ContentEdit.Add(itemType, new ContentKey("iron_sword"), fields)],
     actor: "admin-endpoint",
     operatorId: "oid:8f2c",
     note: "autumn pass");
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: 0));
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: 0) { ExpectedDraftHash = draft.Hash });
 ```
 
 The constructor opens nothing and touches no schema: that is `InitializeAsync`, because whether a database

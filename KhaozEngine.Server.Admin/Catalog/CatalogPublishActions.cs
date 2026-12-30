@@ -55,9 +55,11 @@ internal sealed class CatalogPublishActions(
     async Task<AdminActionResult> ValidateAsync(JsonElement? payload, CancellationToken cancellationToken)
     {
         ContentDraftCandidate candidate;
+        ContentDraft? draft;
         try
         {
-            candidate = await CandidateAsync(cancellationToken).ConfigureAwait(false);
+            draft = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
+            candidate = await CandidateAsync(draft, cancellationToken).ConfigureAwait(false);
         }
         catch (ContentAuthoringException failure)
         {
@@ -70,7 +72,8 @@ internal sealed class CatalogPublishActions(
             report.Findings.Count,
             CatalogRefusal.Render(report.Findings, registry),
             candidate.BaseVersion,
-            candidate.CandidateVersion));
+            candidate.CandidateVersion)
+        { DraftHash = draft?.Hash });
     }
 
     /// <summary>
@@ -120,18 +123,19 @@ internal sealed class CatalogPublishActions(
                 : await CatalogRequest.LiveRowsAsync(store, registry, from, cancellationToken).ConfigureAwait(false);
 
             ContentDiff diff;
+            ContentDraft? draft = null;
             bool provisional = to == 0;
             ContentVersionTextSnapshot? before = await CatalogTextReads
                 .SnapshotAsync(store, from, cancellationToken).ConfigureAwait(false);
             (IReadOnlyList<CatalogTextChangePayload> Changes, IReadOnlyList<CatalogTextLanguagePayload> Introduced)? text = null;
             if (provisional)
             {
-                ContentDraftCandidate candidate = await CandidateAsync(cancellationToken).ConfigureAwait(false);
+                draft = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
+                ContentDraftCandidate candidate = await CandidateAsync(draft, cancellationToken).ConfigureAwait(false);
                 diff = ContentDiff.Between(from, source, null, candidate.Rows, registry);
-                ContentVersionTextSnapshot? standing = from == active
+                ContentVersionTextSnapshot? standing = from == candidate.BaseVersion
                     ? before
-                    : await CatalogTextReads.SnapshotAsync(store, active, cancellationToken).ConfigureAwait(false);
-                ContentDraft? draft = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
+                    : await CatalogTextReads.SnapshotAsync(store, candidate.BaseVersion, cancellationToken).ConfigureAwait(false);
                 if (before is not null && standing is not null && draft is not { TextState: null })
                 {
                     text = CatalogTextReads.Pending(before, source, standing, candidate.Rows, draft, registry);
@@ -152,6 +156,7 @@ internal sealed class CatalogPublishActions(
 
             return AdminActionResult.Ok(Render(diff, provisional) with
             {
+                DraftHash = draft?.Hash,
                 TextKnown = text is not null,
                 TextChanges = text?.Changes ?? [],
                 LanguagesIntroduced = text?.Introduced ?? [],
@@ -201,6 +206,7 @@ internal sealed class CatalogPublishActions(
         if (!CatalogRequest.TryOperator(body, out string operatorId, out string? refusal)
             || !CatalogRequest.TryNote(body, out string note, out refusal)
             || !CatalogRequest.TryNullableCount(body, "expectedBaseVersion", out int? expected, out bool present, out refusal)
+            || !CatalogRequest.TryOptionalString(body, "expectedDraftHash", out string? expectedDraft, out refusal)
             || !CatalogRequest.TryNullableCount(body, "minimumServerBuild", out int? minimumServer, out _, out refusal)
             || !CatalogRequest.TryNullableCount(body, "minimumClientBuild", out int? minimumClient, out _, out refusal))
         {
@@ -213,6 +219,12 @@ internal sealed class CatalogPublishActions(
                 "'expectedBaseVersion' is REQUIRED optimistic concurrency and this request carries none. Two consoles cannot both publish the same draft, so a publish names the version its draft was opened against.");
         }
 
+        if (string.IsNullOrEmpty(expectedDraft))
+        {
+            return CatalogRefusal.Malformed(
+                "'expectedDraftHash' is REQUIRED and this request carries none. It names the draft that was reviewed, so an edit made since then is not published unseen. catalog-diff and catalog-validate return it as 'draftHash'.");
+        }
+
         try
         {
             ContentPublishResult result = await store
@@ -220,6 +232,7 @@ internal sealed class CatalogPublishActions(
                     new ContentPublishRequest(
                         CatalogAdminActions.Actor, operatorId, note, expected.Value, minimumServer, minimumClient)
                     {
+                        ExpectedDraftHash = expectedDraft,
                         PublishPolicy = publishPolicy,
                     },
                     cancellationToken)
@@ -262,15 +275,12 @@ internal sealed class CatalogPublishActions(
         }
     }
 
-    /// <summary>
-    /// The draft-applied candidate, which both the dry run and a diff against 0 are asked about. It reads
-    /// the baseline the way a publish does, so the two answer about one row set rather than two reads of it.
-    /// </summary>
-    async Task<ContentDraftCandidate> CandidateAsync(CancellationToken cancellationToken)
+    /// <summary>The draft-applied candidate, which both the dry run and a diff against 0 are asked about.</summary>
+    async Task<ContentDraftCandidate> CandidateAsync(ContentDraft? draft, CancellationToken cancellationToken)
     {
+        // The caller read the draft first. A publish in between consumed it, so its hash no longer publishes anything.
         ContentPublishBaseline baseline = await store
             .ReadPublishBaselineAsync(cancellationToken).ConfigureAwait(false);
-        ContentDraft? draft = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
         return ContentDraftCandidate.Build(baseline, draft?.Changes ?? new ContentChangeSet(), registry, publishPolicy);
     }
 

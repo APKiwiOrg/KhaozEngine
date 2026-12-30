@@ -479,6 +479,27 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         Assert.Contains(kept!.TextState!.Edits, static edit => edit.Target.Language == "fr");
     }
 
+    /// <summary>A rival translation landing during a diff is not in what the diff shows, and the draft it names is not published with it.</summary>
+    [Fact]
+    public async Task Diff_RacedByARivalTranslation_NamesTheDraftItShows()
+    {
+        int first = await PublishNamedSwordAsync("Stone Sword");
+        await _harness.OkAsync("catalog-edit", """
+        { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "a" } ] }
+        """);
+        string standing = (await _harness.Store.GetOpenDraftAsync())!.Hash;
+        ServerAdmin admin = CatalogActionHarness.NewSurface();
+        CatalogAdminActions.Register(admin, new RivalTextStore(_harness.Store), _harness.Registry);
+
+        JsonElement diff = CatalogActionHarness.Wire(await CatalogActionHarness.DispatchAsync(admin, "catalog-diff", """{ "to": 0 }"""));
+
+        Assert.Equal(standing, diff.GetProperty("draftHash").GetString());
+        Assert.Equal("a", Assert.Single(diff.GetProperty("textChanges").EnumerateArray()).GetProperty("after").GetString());
+        JsonElement refused = await _harness.ConflictAsync(
+            "catalog-publish", $$"""{ "expectedBaseVersion": {{first}}, "expectedDraftHash": "{{standing}}" }""");
+        Assert.Equal(ContentAuthoringException.FrozenDraftChangedReason, refused.GetProperty("reason").GetString());
+    }
+
     /// <summary>
     /// The published history reads back its text: the row's live values with their derived keys, and the
     /// language each audited text change was in.
@@ -523,7 +544,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         AssertTextDiff(provisional);
 
         JsonElement published = await _harness.OkAsync(
-            "catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+            "catalog-publish", await _harness.PublishBodyAsync(first));
         int second = published.GetProperty("version").GetInt32();
         JsonElement between = await _harness.OkAsync(
             "catalog-diff", $$"""{ "from": {{first}}, "to": {{second}} }""");
@@ -543,7 +564,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "fr", "value": "Epee" } ] }
         """);
-        await _harness.OkAsync("catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(first));
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "Stone Blade" } ] }
         """);
@@ -562,7 +583,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "Stone Blade" } ] }
         """);
-        await _harness.OkAsync("catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(first));
 
         JsonElement body = await _harness.OkAsync(
             "catalog-rollback", $$"""{ "operator": "oid:8f2c", "toVersion": {{first}} }""");
@@ -634,7 +655,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
           "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": {{JsonSerializer.Serialize(name)}} } ]
         }
         """);
-        JsonElement published = await _harness.OkAsync("catalog-publish", """{ "expectedBaseVersion": 0 }""");
+        JsonElement published = await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(0));
         return published.GetProperty("version").GetInt32();
     }
 

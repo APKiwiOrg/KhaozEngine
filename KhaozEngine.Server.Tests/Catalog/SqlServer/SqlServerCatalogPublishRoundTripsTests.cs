@@ -65,7 +65,7 @@ public sealed class SqlServerCatalogPublishRoundTripsTests
                 Key(UpdatedRows + index), CatalogFixtures.Fields(1))))
             .ToArray();
         await store.ApplyEditsAsync(initial, CatalogFixtures.Actor, CatalogFixtures.Operator, "seed");
-        await store.PublishAsync(new ContentPublishRequest(CatalogFixtures.Actor, CatalogFixtures.Operator, "seed", 0));
+        await store.PublishAsync(new ContentPublishRequest(CatalogFixtures.Actor, CatalogFixtures.Operator, "seed", 0) { ExpectedDraftHash = null });
 
         var changes = Enumerable.Range(1, UpdatedRows).Select(id => ContentEdit.Update(
                 type, id, Key(id), CatalogFixtures.Fields(2)))

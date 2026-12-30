@@ -145,7 +145,7 @@ public sealed partial class SqlServerContentAuthoringStore
             staged = true;
 
             ContentPublishResult published = await RequireCommit().PublishImportAsync(
-                new ContentPublishRequest(actor, operatorId, note, 0) { PublishPolicy = publishPolicy }, cancellationToken).ConfigureAwait(false);
+                new ContentPublishRequest(actor, operatorId, note, 0) { ExpectedDraftHash = null, PublishPolicy = publishPolicy }, cancellationToken).ConfigureAwait(false);
 
             await WriteAsync(
                 (scope, token) => AppendAuditAsync(

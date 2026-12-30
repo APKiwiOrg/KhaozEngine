@@ -1167,6 +1167,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
   (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
   anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** `catalog-publish` has a new required field, `expectedDraftHash`, which names the draft that was reviewed.
+  `catalog-diff` with `to` 0 and `catalog-validate` return it as `draftHash`. A console sends the hash of the diff the
+  operator saw, and a script without a reviewer calls `catalog-validate` first. Without the field the answer is a 400
+  under `malformed-request`. A draft that changed since then is a 409 under `frozen-draft-changed` with a remedy and
+  nothing published. Before, an edit that a second person made between the diff and the publish went out unseen. The
+  diff now reads the draft once, so its rows and its text always belong to the same draft.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- **Breaking.** `ContentPublishRequest` has a new required property, `ExpectedDraftHash`. Every caller sets it, to the
+  new `ContentDraft.Hash` of the draft that was reviewed or to null to publish whichever draft stands. The store
+  refuses any other draft with `ContentAuthoringRefusal.FrozenDraftChanged` and writes nothing. A store wrapper that
+  builds a new request copies the property, and a store with a publish of its own compares the hash itself. The admin
+  actions answer the reason `frozen-draft-changed` with 409 instead of 400.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
 - Two writes to a catalog draft on SQL Server at the same moment no longer end in a deadlock. The second one waits for
   the first. SQL Server used to end one of them with `ContentAuthoringRefusal.TransactionContended`, and that could be a
   publish that was already writing its version, or a person's save while a second console saved or discarded. Setting

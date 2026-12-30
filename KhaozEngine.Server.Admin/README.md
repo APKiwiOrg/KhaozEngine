@@ -128,9 +128,9 @@ The seven mutating actions:
 |---|---|---|---|
 | `catalog-edit` | POST | `{ operator, note, edits[], textEdits[] }` | `{ draft, applied, textApplied }` |
 | `catalog-discard` | POST | `{ operator }` | `{ discarded, editCount, textEditCount, languageIntroductionCount }` |
-| `catalog-validate` | POST | none | `{ valid, findingCount, findings[], baseVersion, candidateVersion }` |
-| `catalog-diff` | POST | `{ from, to }`, where `to` 0 is the draft-applied candidate | `{ from, to, provisionalIds, changes[], chunkSummary[], textKnown, textChanges[], languagesIntroduced[] }` |
-| `catalog-publish` | POST | `{ operator, note, expectedBaseVersion, minimumServerBuild, minimumClientBuild }` | `{ version, serverManifestHash, clientManifestHash, chunksWritten, chunksReused, bytesWritten, rulesAppended, elapsedMs }` |
+| `catalog-validate` | POST | none | `{ valid, findingCount, findings[], baseVersion, candidateVersion, draftHash }` |
+| `catalog-diff` | POST | `{ from, to }`, where `to` 0 is the draft-applied candidate | `{ from, to, provisionalIds, changes[], chunkSummary[], draftHash, textKnown, textChanges[], languagesIntroduced[] }` |
+| `catalog-publish` | POST | `{ operator, note, expectedBaseVersion, expectedDraftHash, minimumServerBuild, minimumClientBuild }` | `{ version, serverManifestHash, clientManifestHash, chunksWritten, chunksReused, bytesWritten, rulesAppended, elapsedMs }` |
 | `catalog-pin` | POST | `{ operator, version }`, or an explicit null version to clear the hold | `{ pinnedVersion, configPinnedVersion, warnings[] }` |
 | `catalog-rollback` | POST | `{ operator, toVersion, note }` | `{ draftCreated, editCount, blockedByRules[], textEditCount, languageIntroductionCount }` |
 
@@ -164,6 +164,14 @@ the same draft: the second one's expectation is stale and it gets a 409 naming B
 deliberately no validation override flag anywhere in these actions, because a publish that bypassed the
 validator would make boot the only real gate while boot fails closed. The repair path for a validator bug is
 an engine patch: export the failing candidate and replay it in a unit test.
+
+**`expectedDraftHash` on a publish is REQUIRED and names the draft that was reviewed.** `catalog-diff` with `to` 0 and
+`catalog-validate` return it as `draftHash`, or null when no draft is open. Send the hash of the diff the operator saw,
+and only when the dry run returned the same one. A script without a reviewer calls `catalog-validate` and sends its
+hash. A publish of any other draft is a 409 under `frozen-draft-changed` with a `remedy`, and nothing is written. The
+answer leaves out the hash that now stands, so the draft has to be read again. A request without the field is a 400
+under `malformed-request`. `catalog-edit` and `catalog-draft` return no hash, because neither shows the change against
+the live version. The hash is `ContentDraft.Hash`. It identifies a draft and grants nothing.
 
 `catalog-validate` builds the candidate and runs the full sweep without allocating an id and without writing
 a version or a row. A preview uses provisional new ids and never replaces the frozen publication check.
@@ -390,7 +398,8 @@ one console parser reads all of them. A 400 is `{ error, reason, findingCount, f
 empty when the refusal is about the REQUEST rather than about the content. A 409 carries `error`, `reason` and
 whatever the race needs: a stale publish adds `expectedBaseVersion` and `actualBaseVersion`, a draft a publish
 is holding adds a `remedy`, text state that changed under a discard or a commit adds a `remedy` under
-`text-state-mismatch`, and a blocked rollback adds `code`, `blockedByRules[]` and a `remedy`.
+`text-state-mismatch`, a draft that is not the reviewed one adds a `remedy` under `frozen-draft-changed`, and a
+blocked rollback adds `code`, `blockedByRules[]` and a `remedy`.
 
 The legacy `ContentAuthoringException.Reason` token controls this HTTP projection. Adding `Refusal`
 does not change a status, detail, remedy or payload shape, and a consumer-built exception with a null enum

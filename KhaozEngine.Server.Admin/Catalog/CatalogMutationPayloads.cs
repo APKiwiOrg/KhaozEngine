@@ -50,7 +50,11 @@ public sealed record CatalogValidatePayload(
     int FindingCount,
     IReadOnlyList<CatalogFindingPayload> Findings,
     int BaseVersion,
-    int CandidateVersion);
+    int CandidateVersion)
+{
+    /// <summary>The draft this answer is about, or null when none is open. A publish sends it back as <c>expectedDraftHash</c>.</summary>
+    public string? DraftHash { get; init; }
+}
 
 /// <summary>ONE field's before and after, rendered the way the audit renders the same value.</summary>
 /// <param name="Field">The schema field name.</param>
@@ -96,6 +100,9 @@ public sealed record CatalogDiffPayload(
     IReadOnlyList<CatalogDiffChangePayload> Changes,
     IReadOnlyList<CatalogChunkSummaryPayload> ChunkSummary)
 {
+    /// <summary>The draft this answer shows, or null when it shows none. A publish sends it back as <c>expectedDraftHash</c>.</summary>
+    public string? DraftHash { get; init; }
+
     /// <summary>
     /// True when <see cref="TextChanges"/> compares COMPLETE text on both sides. False when the store has no
     /// text companion or cannot prove a side's text, which is unknown rather than unchanged.

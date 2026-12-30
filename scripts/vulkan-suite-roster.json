@@ -844,6 +844,7 @@
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.APublishRefusesEveryDraftButTheOneItsCallerCompared",
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.AnUpgradesDraftHoldsExactlyItsChangesAndIsReturnedAsStored",
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.AnUpgradesDraftIsRefusedWholeWhenTheCatalogIsNotReadyForIt",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.EveryReadOfADraftReturnsTheSameHash",
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text01_MixedApplyIsAtomicAndItsAuditCarriesTheLanguage",
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text02_SetThenRemoveKeepsTheIntroductionAndOnlyAnUndeclaredRemoveIsRefused",
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text03_TheLastIntentWinsAndKeepsItsFirstOrdinal",

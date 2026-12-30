@@ -37,6 +37,7 @@ public sealed record ContentUpgradeDiagnostic(string Code, string Message)
 /// <summary>
 /// Every diagnostic code the runner emits. They are constants rather than an enum because a host logs the
 /// STRING and a log an operator greps has to keep reading the same after a value is inserted in the middle.
+/// A removed code is never given to another diagnostic, which holds for <c>KECU0016</c>.
 /// </summary>
 public static class ContentUpgradeCodes
 {
@@ -67,7 +68,7 @@ public static class ContentUpgradeCodes
     /// <summary>A publish failed and the ledger confirms the upgrade did not land.</summary>
     public const string PublishFailed = "KECU0009";
 
-    /// <summary>An interrupted run's own draft was found and discarded before planning.</summary>
+    /// <summary>INFORMATIONAL. Another run's draft holds exactly this build's plan and may still be in work. This run publishes it as it stands.</summary>
     public const string DraftRecovered = "KECU0010";
 
     /// <summary>The ledger shows that another runner applied an upgrade of this build. The run took that result and continued.</summary>
@@ -91,11 +92,4 @@ public static class ContentUpgradeCodes
     /// runs now, against the catalog as it stands.
     /// </summary>
     public const string PendingBelowApplied = "KECU0015";
-
-    /// <summary>
-    /// INFORMATIONAL. A draft stood between this run and its publish, every edit in it came from a plan this
-    /// run computed, so it was cleared and the upgrade was tried again. It is what a write that merged with
-    /// a second runner's leaves behind, and no operator work is ever cleared under it.
-    /// </summary>
-    public const string DraftCleared = "KECU0016";
 }

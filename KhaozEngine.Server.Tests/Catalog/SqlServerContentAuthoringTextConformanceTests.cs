@@ -86,8 +86,23 @@ public sealed class SqlServerContentAuthoringTextConformanceTests : ContentAutho
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
+    public override Task AnUpgradesDraftHoldsExactlyItsChangesAndIsReturnedAsStored()
+        => base.AnUpgradesDraftHoldsExactlyItsChangesAndIsReturnedAsStored();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnUpgradesDraftIsRefusedWholeWhenTheCatalogIsNotReadyForIt()
+        => base.AnUpgradesDraftIsRefusedWholeWhenTheCatalogIsNotReadyForIt();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
     public override Task AFailedOrdinaryPublishLeavesARunningTextImportsDraftClosed()
         => base.AFailedOrdinaryPublishLeavesARunningTextImportsDraftClosed();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task APersonsTextInARowOnlyUpgradesDraftIsLeftAndNamed()
+        => base.APersonsTextInARowOnlyUpgradesDraftIsLeftAndNamed();
 
     /// <inheritdoc />
     [CatalogSqlServerFact]

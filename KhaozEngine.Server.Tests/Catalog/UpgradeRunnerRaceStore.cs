@@ -16,23 +16,26 @@ public enum UpgradeRunnerStep
     /// <summary>The runner has read the upgrade ledger.</summary>
     LedgerRead,
 
+    /// <summary>The runner is about to open its draft.</summary>
+    DraftOpening,
+
     /// <summary>The runner's edits are in the draft.</summary>
     DraftWritten,
 
-    /// <summary>The runner is about to freeze the draft.</summary>
-    Freeze,
-
-    /// <summary>The runner's freeze is in the store.</summary>
-    Frozen,
-
-    /// <summary>The runner has compared its draft and hands it to the store's publish, which has not frozen it yet.</summary>
+    /// <summary>The runner hands its draft to the store's publish, which has not frozen and compared it yet.</summary>
     Publishing,
+
+    /// <summary>The publish has compared and frozen the draft.</summary>
+    Frozen,
 
     /// <summary>The pack is written and the version is not committed.</summary>
     Commit,
 
     /// <summary>The version is committed and nothing after it has run.</summary>
     Committed,
+
+    /// <summary>The publish failed and is about to release its freeze.</summary>
+    Releasing,
 
     /// <summary>The runner is about to discard a draft.</summary>
     Discard,
@@ -91,7 +94,7 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
                 _dead = true;
                 throw new RunnerDeath();
             },
-            step is UpgradeRunnerStep.Commit or UpgradeRunnerStep.Committed ? upgradeId : null);
+            step == UpgradeRunnerStep.Frozen ? null : upgradeId);
 
     Task AtAsync(UpgradeRunnerStep step, string? upgradeId = null)
     {
@@ -125,23 +128,20 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         return active;
     }
 
-    public override async Task<ContentDraft> ApplyEditsAsync(
-        IReadOnlyList<ContentEdit> edits,
+    public override async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
         string actor,
         string operatorId,
         string note,
         CancellationToken cancellationToken = default)
     {
-        ContentDraft written = await base.ApplyEditsAsync(edits, actor, operatorId, note, cancellationToken);
-        await AtAsync(UpgradeRunnerStep.DraftWritten);
-        return written;
-    }
-
-    public override async Task FreezeDraftAsync(int baseVersion, CancellationToken cancellationToken = default)
-    {
-        await AtAsync(UpgradeRunnerStep.Freeze);
-        await base.FreezeDraftAsync(baseVersion, cancellationToken);
-        await AtAsync(UpgradeRunnerStep.Frozen);
+        await AtAsync(UpgradeRunnerStep.DraftOpening, stamp.Id);
+        ContentDraft opened = await base.OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
+        await AtAsync(UpgradeRunnerStep.DraftWritten, stamp.Id);
+        return opened;
     }
 
     public override Task ClearDraftFreezeAsync(CancellationToken cancellationToken = default)
@@ -150,16 +150,17 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         return base.ClearDraftFreezeAsync(cancellationToken);
     }
 
-    public Task ClearDraftFreezeAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
+    public async Task ClearDraftFreezeAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
     {
         RequireAlive();
-        return ((IContentDraftFreezeStore)Inner).ClearDraftFreezeAsync(expectedBaseVersion, cancellationToken);
+        await AtAsync(UpgradeRunnerStep.Releasing);
+        await ((IContentDraftFreezeStore)Inner).ClearDraftFreezeAsync(expectedBaseVersion, cancellationToken);
     }
 
     public override async Task<ContentPublishResult> PublishAsync(
         ContentPublishRequest request, CancellationToken cancellationToken = default)
     {
-        await AtAsync(UpgradeRunnerStep.Publishing);
+        await AtAsync(UpgradeRunnerStep.Publishing, request.Upgrade?.Id);
         return await _commit.PublishAsync(request, cancellationToken);
     }
 
@@ -198,9 +199,14 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         int expectedBaseVersion, CancellationToken cancellationToken = default)
         => Text.FreezeChangesAsync(expectedBaseVersion, cancellationToken);
 
-    public Task<ContentTextPublishSnapshot> FreezeExpectedChangesAsync(
+    public async Task<ContentTextPublishSnapshot> FreezeExpectedChangesAsync(
         int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
-        => ((IContentExpectedDraftFreeze)Inner).FreezeExpectedChangesAsync(expectedBaseVersion, expected, cancellationToken);
+    {
+        ContentTextPublishSnapshot snapshot = await ((IContentExpectedDraftFreeze)Inner)
+            .FreezeExpectedChangesAsync(expectedBaseVersion, expected, cancellationToken);
+        await AtAsync(UpgradeRunnerStep.Frozen);
+        return snapshot;
+    }
 
     public Task<ContentVersionTextSnapshot> ReadTextSnapshotAsync(
         int versionNumber, CancellationToken cancellationToken = default)

@@ -74,6 +74,8 @@ keep `SchemaMetadataMissing` with no identifiers. Typed provider failures remain
 
 Schema version 2 adds `catalog_content_upgrade`, the content upgrade ledger behind `IContentUpgradeLedger`. An
 applied ledger row is written inside the publish commit, so a duplicate upgrade id refuses the whole publish.
+`OpenUpgradeDraftAsync` checks and opens an upgrade's draft in one immediate transaction, which also holds against a
+second process on the same file.
 
 Schema version 3 gives every catalog table a row creation time and every table whose rows change an update time,
 as nullable `INTEGER` Unix milliseconds named `created_at_utc` and `updated_at_utc`. A column that already is the

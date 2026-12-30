@@ -82,11 +82,22 @@ public interface IContentUpgradeLedger
 
     Task RecordUpgradeAsync(ContentUpgradeStamp stamp, ContentUpgradeDisposition disposition,
         string actor, string operatorId, CancellationToken cancellationToken = default);
+
+    Task<ContentDraft> OpenUpgradeDraftAsync(ContentUpgradeStamp stamp, ContentAuthoringChanges changes,
+        int expectedVersion, string actor, string operatorId, string note,
+        CancellationToken cancellationToken = default);
 }
 ```
 
 `RecordUpgradeAsync` accepts only `Adopted` and `Baseline`. It writes the ledger row and one audit row in one
 transaction, and recording an id that is already present is a no-op rather than an error.
+
+`OpenUpgradeDraftAsync` is the only way a run writes a draft. One transaction refuses while any draft is open, when the
+active version is not the expected one and when the ledger holds the upgrade, and otherwise opens the draft with
+exactly the given changes. The ordinary edit calls add to whatever draft is open, so a run that used them had to guess
+afterwards from the edits whose draft it was. The member is required rather than optional, because a store without it
+would need that guess again. SQL Server reads the draft row first with `UPDLOCK, HOLDLOCK`, so a second opener waits
+and is refused instead of deadlocking.
 
 `ContentPublishRequest` gains an optional init-only `Upgrade` property of type `ContentUpgradeStamp?`. It is
 a property and not a positional parameter so existing callers stay source and binary compatible. When it is
@@ -150,14 +161,11 @@ ordinals.
    under both. A draft that IS the runner's own is published as it stands, with the stamp, through the normal
    publish path. It is never discarded first and a marker found standing over it is never cleared on sight,
    because a marker naming the active version is a live publish or a dead one and nothing in the seam tells
-   them apart, while a publish is the store's own recovery for a dead one. The publish path freezes the draft
-   for itself and proves it again under that marker before taking it, which section 7.1 sets out. Carried ids
-   make two runners' plans for one definition identical,
+   them apart, while a publish is the store's own recovery for a dead one. The run that opened it may still be
+   alive, and the report says so. Carried ids make two runners' plans for one definition identical,
    so the commit's version confirmation lets exactly one win and the loser resolves through the ledger. Any
-   other open draft is operator work: outcome `OperatorDraftOpen`, draft untouched. The publish pre-flight
-   asks the same question, so a draft that appears after this step is answered the same way and only another
-   runner's is waited out. A draft carries TWO proofs and they answer different questions, which section 7.1
-   sets out.
+   other open draft is operator work: outcome `OperatorDraftOpen`, draft untouched. Section 7.1 says what happens to
+   a draft that appears after this step.
 6. A pin on another version gives `PinnedElsewhere`. A pin on the active version does not block the publish.
    The pin is never moved, and the report carries a `PinHeld` diagnostic naming the version to repin to.
 7. A supplied expected version that differs from the active version gives `BaselineMoved`, unless each version
@@ -166,15 +174,13 @@ ordinals.
 8. Each pending definition runs in ascending order and publishes as its own version, so immutable history
    shows each upgrade separately and an interruption between two upgrades resumes at the second. The minimum
    builds rise to at least the running build and never fall.
-9. A failed publish re-reads the ledger and reports the disposition the row actually holds, so a rival's
-   `adopted` row is reported as adopted rather than as published at a version. It discards its own draft only
-   under one of the two proofs of section 7.1, and a `publish-in-progress` refusal means a rival is live, so
-   the draft is left alone and the run stands off. A refusal over a draft that is NOT this plan says nothing
-   about this plan, so that draft is resolved and the upgrade is tried again rather than blamed. An exception after the commit point is resolved the same way,
-   by reading the ledger rather than assuming. Every re-read of the active version re-checks a supplied
-   expected version by the rule of step 7. The stand-off gives up only when the ledger, the active version and the open
-   draft are all unchanged across a whole attempt budget, so a loaded machine cannot turn a correct run into a
-   failure.
+9. A failed publish discards the run's own draft, then re-reads the ledger and reports the disposition the row
+   actually holds, so a rival's `adopted` row is reported as adopted rather than as published at a version. A draft
+   that another run has frozen in the meantime is left alone and the run stands off. An exception after the commit
+   point is resolved the same way, by reading the ledger rather than assuming. Every re-read of the active version
+   re-checks a supplied expected version by the rule of step 7. The stand-off gives up only when the ledger, the active
+   version and the open draft are all unchanged across a whole attempt budget, so a loaded machine cannot turn a
+   correct run into a failure.
 10. `Preview` writes nothing. It plans the first pending definition exactly and says which disposition an
     `Apply` would record for it: would publish a new version, or is already present and would only be
     recorded as adopted with no version published (19.12.0). The rest are listed as pending, because a later
@@ -184,74 +190,52 @@ Every refusal carries a stable diagnostic code, a message that names the catalog
 action an operator or developer takes next, and the report renders through the existing content boot line
 prefix. Hosts map a failed report to `ContentBootResult.ContentFailureExitCode`.
 
-### 7.1 The two draft proofs
+### 7.1 The run's own draft
 
-An open draft is compared two ways and the two answers authorise different acts.
+A run opens its draft with `IContentUpgradeLedger.OpenUpgradeDraftAsync`. One transaction checks that no draft is
+open, not even an empty or a frozen one, that the active version is the one the upgrade was planned on, and that the
+ledger does not hold the upgrade. Then it opens the draft with exactly the planned rows and texts and returns it as
+stored. So the edits of an upgrade never join another writer's draft, and two upgrades never share one.
 
-- **Publish takes the exact match.** `ContentUpgradeDraftMatch.IsPlan` asks whether the draft holds exactly
-  one definition's whole change set: the same count, one edit per planned target under the same type,
-  operation, definition id and key, and the same payload on each. Nothing added and nothing missing. A run
-  publishes a draft it did not write in this attempt only under this proof, alongside the actor and the note.
-- **Discard takes the known-plan subset.** `ContentUpgradeDraftMatch.IsKnownWork` asks whether EVERY edit the
-  draft holds is, by the same identity and payload comparison, an edit of some plan this run computed. The
-  known set is every plan the run computed during the run plus a fresh replan of each still-pending
-  definition. One edit outside it means the draft may hold work an operator authored, so the draft is left
-  untouched and the outcome is `OperatorDraftOpen`. A draft that is exactly the plan of a definition still
-  PENDING is not discarded either, because that is the shape a rival holds between its own write and its own
-  publish, and it is waited out instead. A frozen draft is never discarded at all.
+The run keeps the draft that the call returned. A draft is its own only when the opener, the opening time, the base
+version, the note and every edit are equal. The time is the one the store returned, because SQLite keeps milliseconds
+only.
 
-The discard proof is strictly weaker than the publish proof, and it destroys nothing an operator had authored
-**as of the read it was computed over**. That is what lets it clear the draft two runners' writes merged
-into, which is the draft it exists for: the write into a draft is not atomic with the read that found none,
-and the store's write APPENDS into whatever draft is open, so a rival that reached its own write inside that
-window leaves the one draft holding two definitions' edits under one actor and one note. It is nobody's plan,
-so nobody could publish it, and before the second proof nobody could discard it either. Both runners read it
-as the other's live work and stood off until their patience ran out.
+1. **Publish.** The run hands the draft it kept to the store with its publish request. The store's freeze compares the
+   two in the lock or transaction in which it reads what it publishes, so what was compared is what is published. The
+   marker alone cannot promise that. It names no owner, and another publisher of the same version that fails takes it
+   away. A draft that differs is refused with `FrozenDraftChanged` and nothing is written, not even a marker. If
+   another writer has changed the draft, the run leaves it open and unpublished, names it and stops with `KECU0004`.
+   A publish that fails after its freeze releases the marker, and repeats that after a deadlock, because nobody can
+   edit or discard a frozen draft. When the marker stays all the same, the message says that the draft is frozen and
+   what to do. Publishers of the same version share one marker, so what a failed one releases can be a rival's.
+   The rival's commit then refuses with nothing written. A rival run counts that as contention and tries again, a
+   console publish reports it and can be repeated.
+2. **Discard.** After a failed publish the run discards exactly the draft it kept. The store compares and deletes in
+   one step, so an edit that lands in that moment keeps the draft open, and the report names it. A deadlock is
+   repeated for as long as the run has patience. When the catalog refuses every discard, the run ends with `KECU0009`,
+   says that its draft is still open, and the next run publishes it.
 
-Three windows sit between a run's reads and its writes. One is closed and two are only narrowed.
+When another draft is open, the run reads that draft, the active version and the ledger. An upgrade that landed in
+the meantime is adopted and a catalog that moved is planned again. Otherwise the draft decides:
 
-1. **The publish window is CLOSED, by a freeze, a re-proof and a comparison inside the store.** Every publish
-   the runner performs calls `FreezeDraftAsync` with the version the plan was computed against, re-reads the
-   open draft under that marker, and goes on only when it is exactly this definition's plan on that base
-   version. While the marker stands the store refuses `ApplyEditsAsync` and `DiscardDraftAsync`, but another
-   publisher of the same version that fails takes the marker away. So the proved draft goes with the publish
-   request, and the store's freeze compares it in the lock or transaction in which it reads what it publishes.
-   Reading and comparing once more in the runner would only move the gap. A difference refuses with
-   `FrozenDraftChanged` and writes nothing. The marker rule is stated in full: the runner freezes only a draft
-   it has just read as exactly its own plan, and it releases the marker on every attempt that froze and did not
-   publish, including a
-   cancelled token and a fault of a type this package does not report on, because a run that stops for an
-   operator must not hand back a draft they can neither edit nor discard. `FreezeDraftAsync` refuses a base
-   version that is not active, so a runner that fell behind cannot take a later publisher's marker. Publishers
-   of the same version share one marker, so what the runner releases can be a rival's, whose commit then
-   refuses with nothing written.
-2. **The discard window is NARROWED and not closed.** `DiscardDraftAsync` is refused while a freeze stands,
-   so the marker that closes the publish window is the one thing that cannot guard this one, and the proof
-   stays check then act. It is made as narrow as the seam allows: the run re-reads the draft and re-proves
-   `IsKnownWork` over exactly what that read returned, with nothing awaited between the read and the discard.
-3. **The apply window is NARROWED and not closed.** The ledger is re-read for this definition immediately
-   before the write, so an id a rival recorded while this run was planning is adopted rather than written
-   again. The `ContentDraft` the write RETURNS decides what happens next rather than the edits that went in,
-   so a draft that is not exactly this plan, or that opened on a different base version, is never published.
-   A draft the run may not publish is resolved before it is judged, so only a draft it cannot prove is
-   classified as a rival's to wait out or an operator's to report.
+| The open draft | What the run does |
+|---|---|
+| Holds exactly the plan of the upgrade in work, on the active version, under the run's actor and note | Takes it over and publishes it. This finishes the work of a run that died. A run that is still alive publishes the same content, and the commit lets one of the two win. |
+| Holds anything else under the run's actor and the note of a pending upgrade | Waits for it. When nothing in the catalog moves for the whole patience, the run stops with `KECU0004` and names the draft, its opener and its note. |
+| Is anything else | Stops at once with `KECU0004`. |
 
-Two residues remain, each one store round trip wide.
+Three limits remain:
 
-1. An operator edit landing between the known-work proof and the discard it authorised is lost.
-2. An operator edit on the SAME target under the SAME operation as one of the run's planned edits, written
-   into the window where the run had seen no draft, is replaced by the run's own apply. A change set holds
-   one pending intent per row, so the second write of a target takes the first one's place.
+- A store without the text companion has no discard that compares. The run compares first and then calls
+  `DiscardDraftAsync`, so an edit that lands between those two calls is lost.
+- An engine before 25.0.0 that upgrades the same catalog at the same time still adds its edits to any open draft. The
+  run finds its own draft changed then, leaves it and names it.
+- `ContentPublishCommit` makes the comparison at the publish. A store that publishes in another way takes whatever
+  draft is open.
 
-They are accepted rather than closed because of where the runner runs. A hosted upgrade runs in a maintenance
-window with editing AND console publishing stopped, and a local automatic boot has no operator at the
-keyboard at all. A game whose admin console writes under the same actor string as its upgrade runner weakens
-every proof here, because the actor is the first half of each of them, so the upgrade actor must be dedicated
-to the runner and used by nothing else.
-
-Clearing a draft under the second proof is informational, not a failure: `DraftCleared` names the edit count
-and the version, and the upgrade is tried again against the re-read baseline. The worst an interleaving costs
-is a replan and a burnt version number.
+The upgrade actor belongs to the runner alone. A console that writes under the same actor can make a run wait for a
+person's draft, and under that actor a draft with exactly the plan and the note of an upgrade is published.
 
 ## 8. Host integration contract
 

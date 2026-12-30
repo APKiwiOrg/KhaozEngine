@@ -1136,14 +1136,26 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A catalog upgrade run that has fallen behind no longer takes the draft away from a run that is already publishing a
   later version. Both used to end with `KECU0009` or `KECU0007`. Two runs at the same time now normally publish every
   pending upgrade once and both succeed. The work of a run whose process died is finished by the next one without a
-  person. A few narrow cases in which a run still stops are in
-  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476). The catalog schema stays at version 4.
-  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+  person. The catalog schema stays at version 4. [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
 - A catalog upgrade no longer publishes an edit that another writer makes between the run's last check of its draft and
   the store's freeze. That needed a second publisher of the same version to fail in between, because its cleanup opens
   the shared draft. The store now compares the draft in the step that reads what it publishes and refuses any other
   with `ContentAuthoringRefusal.FrozenDraftChanged`, before it writes anything.
   [#2489](https://github.com/APKiwiOrg/KhaozEngine/issues/2489)
+- A failed catalog publish repeats the release of its draft freeze after a deadlock. The draft used to stay frozen then.
+- **Breaking.** `IContentUpgradeLedger` has a new required member, `OpenUpgradeDraftAsync`. An upgrade run opens its
+  draft with it instead of `ApplyEditsAsync`, in one transaction that refuses while any draft is open, when the active
+  version moved and when the ledger holds the upgrade. A store or wrapper that keeps an upgrade ledger has to implement
+  or forward it. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- A catalog upgrade run no longer guesses from the edits whose draft is open. It knows its own draft by opener, time,
+  base version, note and edits, and discards nothing else, so the edits of two upgrades or of an upgrade and a person
+  never end up in one draft. A deadlock in that discard is repeated. When a run stops at a draft, its message names the
+  draft, the opener and the note, and for a frozen one what to do about the freeze. `KECU0010` now says that another run
+  opened the draft and may still be running.
+  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
+  (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
+  anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

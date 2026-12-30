@@ -122,10 +122,6 @@ public sealed class TextUpgradeTests : IDisposable
             [french, ContentTextEdit.Remove(Target(DescriptionField, "it"))],
             [ContentTextLanguageDeclaration.Introduce("it")]);
         Assert.False(ContentUpgradeDraftMatch.IsPlan(rival, changes, declaresFrench));
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(rival, [], [french]));
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(Draft([french], [ContentTextLanguageDeclaration.Introduce("it")]), [], [french]));
-        Assert.True(ContentUpgradeDraftMatch.IsKnownWork(introducing, [], [french]));
-        Assert.True(ContentUpgradeDraftMatch.HoldsKnownWork(rival, [], [french]));
         Assert.False(ContentUpgradeDraftMatch.IsPlan(Draft([ContentTextEdit.Remove(Target(NameField, "fr"))], []), changes, declaresFrench));
     }
 
@@ -244,7 +240,7 @@ public sealed class TextUpgradeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_text_plan_is_refused_by_a_store_without_the_companion_and_old_proofs_claim_nothing()
+    public async Task A_text_plan_is_refused_by_a_store_without_the_companion()
     {
         InMemoryContentAuthoringStore store = await SeedAsync();
         CatalogFootprint before = await UpgradeFixtures.FootprintAsync(store);
@@ -256,10 +252,6 @@ public sealed class TextUpgradeTests : IDisposable
         Assert.Contains(ContentUpgradeTextReason, Assert.Single(report.Steps).Reason, StringComparison.Ordinal);
         Assert.Equal(before, await UpgradeFixtures.FootprintAsync(store));
 
-        var incomplete = new ContentDraft(1, UpgradeFixtures.Actor, DateTimeOffset.UnixEpoch, string.Empty, new ContentChangeSet());
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(incomplete, []));
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(incomplete, [], []));
-        Assert.True(ContentUpgradeDraftMatch.IsKnownWork(Draft([], []), []));
         Assert.Throws<ArgumentException>(() => ContentUpgradePlan.Changes(new ContentAuthoringChanges([], []), []));
         Assert.Throws<ArgumentException>(() => ContentUpgradePlan.Changes(Array.Empty<ContentEdit>(), []));
     }

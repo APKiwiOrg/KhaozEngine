@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Catalog;
 using KhaozEngine.Catalog.Authoring;
@@ -45,7 +46,7 @@ public abstract partial class ContentAuthoringStoreConformance
         RunnerHold beforeFreeze = race.Hold();
         RunnerHold afterFreeze = race.Hold();
         RunnerHold ahead = race.Hold();
-        race.Second.Once(UpgradeRunnerStep.Freeze, async () =>
+        race.Second.Once(UpgradeRunnerStep.Publishing, async () =>
         {
             await beforeFreeze.PauseAsync();
             race.Second.Once(UpgradeRunnerStep.LedgerRead, afterFreeze.PauseAsync);
@@ -209,64 +210,6 @@ public abstract partial class ContentAuthoringStoreConformance
         await AssertLedgerAsync(store, (RaceFirstId, 2), (RaceSecondId, 3));
     }
 
-    /// <summary>A deadlock in the runner's own discard ends the run with its draft open, and the next run finishes from there.</summary>
-    [Fact]
-    public virtual async Task ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne()
-    {
-        IContentAuthoringStore store = await RaceCatalogAsync();
-        await using var race = new RunnerRace(this, store, RaceSet(), null);
-        race.First.Once(UpgradeRunnerStep.Commit, () => throw Deadlock(), RaceFirstId);
-        race.First.Once(UpgradeRunnerStep.Discard, () => throw Deadlock());
-
-        ContentUpgradeReport failed = await race.FirstReportAsync();
-        Assert.Equal(ContentUpgradeOutcome.Failed, failed.Outcome);
-        Assert.Contains(failed.Diagnostics, line => line.Code == ContentUpgradeCodes.PublishFailed);
-        Assert.NotNull(await store.GetOpenDraftAsync());
-
-        ContentUpgradeReport next = await race.SecondReportAsync();
-        Assert.True(next.Success, Lines(next));
-        await AssertRaceSetPublishedOnceAsync(store);
-    }
-
-    /// <summary>A rival whose next upgrade lands in the late draft is no operator, so both runs still finish.</summary>
-    [Fact]
-    public virtual async Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
-    {
-        IContentAuthoringStore store = await RaceCatalogAsync();
-        await using var race = new RunnerRace(this, store, RaceSet(), null);
-        RunnerHold beforeWrite = race.Hold();
-        RunnerHold afterWrite = race.Hold();
-        RunnerHold rivalBeforeWrite = race.Hold();
-        RunnerHold rivalBeforeDiscard = race.Hold();
-        OnSecond(race.First, UpgradeRunnerStep.LedgerRead, beforeWrite.PauseAsync);
-        race.First.Once(UpgradeRunnerStep.DraftWritten, afterWrite.PauseAsync);
-        race.Second.Once(
-            UpgradeRunnerStep.Committed,
-            () =>
-            {
-                OnSecond(race.Second, UpgradeRunnerStep.LedgerRead, rivalBeforeWrite.PauseAsync);
-                return Task.CompletedTask;
-            },
-            RaceFirstId);
-        race.Second.Once(UpgradeRunnerStep.Discard, rivalBeforeDiscard.PauseAsync);
-
-        await race.StartFirstUntilAsync(beforeWrite);
-        await race.StartSecondUntilAsync(rivalBeforeWrite);
-        beforeWrite.Lift();
-        await race.FirstReachesAsync(afterWrite);
-        rivalBeforeWrite.Lift();
-        await race.SecondReachesAsync(rivalBeforeDiscard);
-        Assert.Equal(2, (await store.GetOpenDraftAsync())?.EditCount);
-        afterWrite.Lift();
-        ContentUpgradeReport first = await race.FirstReportAsync();
-        rivalBeforeDiscard.Lift();
-        ContentUpgradeReport second = await race.SecondReportAsync();
-
-        Assert.True(first.Success, Lines(first));
-        Assert.True(second.Success, Lines(second));
-        await AssertRaceSetPublishedOnceAsync(store);
-    }
-
     /// <summary>Runs an action the second time from now that a runner reaches a step.</summary>
     static void OnSecond(UpgradeRunnerRaceStore runner, UpgradeRunnerStep step, Func<Task> action)
         => runner.Once(step, () =>
@@ -396,10 +339,15 @@ public abstract partial class ContentAuthoringStoreConformance
 
     static async Task AssertLedgerAsync(IContentAuthoringStore store, params (string Id, int Version)[] applied)
     {
+        await AssertLedgerRowsAsync(store, applied);
+        Assert.Equal(applied.Length + 1, (await store.ListVersionsAsync()).Count);
+    }
+
+    static async Task AssertLedgerRowsAsync(IContentAuthoringStore store, params (string Id, int Version)[] applied)
+    {
         IReadOnlyList<ContentUpgradeRecord> ledger = await Ledger(store).ListUpgradesAsync();
         Assert.Equal(applied, ledger.Select(record => (record.Id, record.VersionNumber)));
         Assert.All(ledger, record => Assert.Equal(ContentUpgradeDisposition.Applied, record.Disposition));
-        Assert.Equal(applied.Length + 1, (await store.ListVersionsAsync()).Count);
     }
 
     static ContentAuthoringException Deadlock()
@@ -421,7 +369,7 @@ public abstract partial class ContentAuthoringStoreConformance
 
     static string Lines(ContentUpgradeReport report) => string.Join(" | ", report.Lines);
 
-    /// <summary>Two runners with the same actor, set and expected version over one store, as two replicas of a build are.</summary>
+    /// <summary>Two runners with the same actor and expected version over one store, as two replicas of a build are, unless the second ships its own set.</summary>
     sealed class RunnerRace : IAsyncDisposable
     {
         readonly List<RunnerHold> _holds = [];
@@ -430,20 +378,28 @@ public abstract partial class ContentAuthoringStoreConformance
         Task<ContentUpgradeReport>? _second;
 
         public RunnerRace(
-            ContentAuthoringStoreConformance owner, IContentAuthoringStore store, ContentUpgradeSet set, int? expectedVersion)
+            ContentAuthoringStoreConformance owner,
+            IContentAuthoringStore store,
+            ContentUpgradeSet set,
+            int? expectedVersion,
+            ContentUpgradeSet? secondSet = null)
         {
             First = new UpgradeRunnerRaceStore(store, owner.Registry);
             Second = new UpgradeRunnerRaceStore(store, owner.Registry);
             _run = (runner, waits) => Task.Run(() => ContentUpgradeRunner.RunAsync(
                 runner,
                 owner.Registry,
-                set,
-                UpgradeOptions(ContentUpgradeMode.Apply) with { ExpectedVersion = expectedVersion, Time = waits }));
+                ReferenceEquals(runner, Second) ? secondSet ?? set : set,
+                UpgradeOptions(ContentUpgradeMode.Apply) with { ExpectedVersion = expectedVersion, Time = waits },
+                ReferenceEquals(runner, First) ? FirstCancel.Token : default));
         }
 
         public UpgradeRunnerRaceStore First { get; }
 
         public UpgradeRunnerRaceStore Second { get; }
+
+        /// <summary>The token of the first runner's host.</summary>
+        public CancellationTokenSource FirstCancel { get; } = new();
 
         public CountedWaits FirstWaits { get; } = new();
 
@@ -491,6 +447,8 @@ public abstract partial class ContentAuthoringStoreConformance
                     await Task.WhenAny(run);
                 }
             }
+
+            FirstCancel.Dispose();
         }
     }
 }

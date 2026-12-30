@@ -24,7 +24,7 @@ internal sealed class InterleavedUpgradePublishStore : ScriptedUpgradeStore, ICo
         ContentTypeRegistry registry,
         UpgradePublishSequence sequence,
         bool older,
-        bool sweepFails) : base(inner, older ? 5 : 4, older ? 1 : 2)
+        bool sweepFails) : base(inner, older ? 4 : 3)
     {
         _sequence = sequence;
         _older = older;
@@ -45,7 +45,7 @@ internal sealed class InterleavedUpgradePublishStore : ScriptedUpgradeStore, ICo
     }
 
     /// <inheritdoc />
-    public override Task ClearDraftFreezeAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
+    public Task ClearDraftFreezeAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
         => CatalogPhaseWatch.ObserveAsync(CatalogPhase.ReleaseScopedPublishFreeze,
             () => ((IContentDraftFreezeStore)Inner).ClearDraftFreezeAsync(expectedBaseVersion, cancellationToken));
 

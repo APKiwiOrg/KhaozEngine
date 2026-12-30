@@ -18,6 +18,7 @@ from native_sub_builds import POSE_PASSES, WORLDMATH
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 from qualified_build import verify_build
 from test_native_pack import fixture, shipping_domains
+from test_sanitized_build import recipe_ccache
 
 MERGE = runpy.run_path(str(Path(__file__).with_name("check-stage.py")))["merge"]
 BUILD = runpy.run_path(str(Path(__file__).with_name("build-qualified.py")))["build_qualified"]
@@ -33,9 +34,10 @@ def native_project(root, above_floor=False):
     native = root / "native"
     native.mkdir()
     macos = platform.system() == "Darwin"
-    rid = "osx-arm64" if macos else "linux-x64"
-    baseline = "-march=armv8-a" if macos else "-march=x86-64"
-    higher = "-march=armv8.2-a" if macos else "-march=native"
+    arm64 = platform.machine() in ("aarch64", "arm64")
+    rid = "osx-arm64" if macos else ("linux-arm64" if arm64 else "linux-x64")
+    baseline = "-march=armv8-a" if arm64 else "-march=x86-64"
+    higher = "-march=armv8.2-a" if arm64 else "-march=native"
     cache = {"CMAKE_EXPORT_COMPILE_COMMANDS": True}
     if macos:
         cache.update(CMAKE_OSX_ARCHITECTURES="arm64", CMAKE_OSX_DEPLOYMENT_TARGET="15.0")
@@ -305,6 +307,47 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
         entries = {"win-x64": {"notice_inputs": ["third_party/core-math/src/binary32/sin/sinf.c"]}}
         self.assertIn(b"third_party/core-math/LICENSE", render_notices(NATIVE, {"gpu", "render"}, entries))
 
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX compiler driver")
+    def test_checkpoint_identity_tracks_build_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            checkpoint = source / "src/physics/checkpoint"
+            checkpoint.mkdir(parents=True)
+            shutil.copy2(NATIVE / "src/physics/checkpoint/CMakeLists.txt", checkpoint)
+            for name in ("checkpoint.cpp", "checkpoint_topology.cpp", "trace_settings.cpp",
+                         "contact_solve_trace.cpp", "trace_retained.cpp"):
+                (checkpoint / name).touch()
+            (source / "src/abi").mkdir()
+            (source / "src/abi/checkpoint_abi.cpp").touch()
+            (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.28)
+project(checkpoint_identity LANGUAGES C CXX)
+add_library(khaoz_native_physics_objects OBJECT)
+add_subdirectory(src/physics/checkpoint)
+""")
+            compiler = shutil.which("c++")
+            for variant in ("first", "second"):
+                driver = root / variant / "c++"
+                driver.parent.mkdir()
+                driver.write_text(f'#!/bin/sh\n# {variant} driver\nexec "{compiler}" "$@"\n')
+                driver.chmod(0o755)
+
+            def configure(name, driver="first", flags="", configuration="Release"):
+                build = root / name
+                subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
+                                f"-DCMAKE_CXX_COMPILER={root / driver / 'c++'}",
+                                f"-DCMAKE_CXX_FLAGS={flags}", f"-DCMAKE_BUILD_TYPE={configuration}"],
+                               check=True, capture_output=True)
+                return (build / f"src/physics/checkpoint/{configuration}/checkpoint_build.hpp").read_text()
+
+            first = configure("first-build")
+            self.assertEqual(first, configure("second-build"))
+            self.assertNotEqual(first, configure("different-flags", flags="-DCHANGED"))
+            self.assertNotEqual(first, configure("different-compiler", driver="second"))
+            self.assertNotEqual(first, configure("different-configuration", configuration="Debug"))
+            (checkpoint / "checkpoint.cpp").write_text("// changed source\n")
+            self.assertNotEqual(first, configure("different-source"))
+
     def test_a_build_with_precompiled_headers_is_never_qualified(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -315,6 +358,7 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             BUILD(rid, "fixture", root / "build", [], native)
             receipt = json.loads((root / "build/qualified-build.json").read_text())
             self.assertEqual(receipt["preset"], "fixture")
+            self.assertEqual(receipt["reused_objects"], 0)
 
     def test_receipt_binds_the_database_and_the_built_library(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -325,7 +369,7 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             library = build / LIBRARIES[rid]
             database.write_bytes(b"audited database")
             library.write_bytes(b"qualified library")
-            receipt = {"rid": rid, "source": source, "domains": [],
+            receipt = {"rid": rid, "source": source, "domains": [], "reused_objects": 2,
                        "compile_database_sha256": hashlib.sha256(database.read_bytes()).hexdigest(),
                        "build_library_sha256": hashlib.sha256(library.read_bytes()).hexdigest()}
             (build / "qualified-build.json").write_text(json.dumps(receipt))
@@ -337,6 +381,103 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                     with self.assertRaises(ValueError):
                         verify_build(build, rid, [], source)
                     path.write_bytes(original)
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_qualified_build_counts_reused_objects_and_compile_all_never_uses_them(self):
+        ccache = recipe_ccache(self)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            (native / "scripts").mkdir()
+            shutil.copy2(NATIVE / "scripts/preprocess-gcc-for-cache.py", native / "scripts")
+            (native / "ci").mkdir()
+            recipe = json.loads((NATIVE / "ci/build-recipe.json").read_text())
+            tools = recipe["shipping"][rid]["build_tools"]
+            tools["ccache"] = recipe["shipping"]["linux-arm64"]["build_tools"]["ccache"]
+            (native / "ci/build-recipe.json").write_text(json.dumps(recipe))
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "Install cache inputs")
+            build = root / "build"
+
+            def compile_fixture(*, compile_all=False):
+                BUILD(rid, "fixture", build, [], native, objects=root / "objects", compile_all=compile_all, ccache=ccache)
+                receipt = json.loads((build / "qualified-build.json").read_text())
+                shutil.rmtree(build)
+                return receipt
+
+            cold = compile_fixture()
+            self.assertEqual(cold["reused_objects"], 0)
+            warm = compile_fixture()
+            self.assertEqual(warm["reused_objects"], 2)
+            self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
+            fresh = compile_fixture(compile_all=True)
+            self.assertEqual(fresh["reused_objects"], 0)
+            self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
+
+            wrapper = root / "unreadable-stats" / "ccache"
+            wrapper.parent.mkdir()
+            wrapper.write_text(f'#!/bin/sh\n[ "$1" != "--print-log-stats" ] || exit 1\nexec "{ccache}" "$@"\n')
+            wrapper.chmod(0o755)
+            with self.assertRaises(subprocess.CalledProcessError):
+                BUILD(rid, "fixture", build, [], native, objects=root / "objects", ccache=wrapper)
+            self.assertFalse((build / "qualified-build.json").exists())
+
+    def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            build = Path(temp)
+            rid = "linux-x64"
+            source = {"commit": "a" * 40, "tree": "b" * 40, "native_inputs": "c" * 40}
+            digest = hashlib.sha256(b"").hexdigest()
+            (build / COMPILE_EVIDENCE).touch()
+            (build / LIBRARIES[rid]).touch()
+            receipt = {"rid": rid, "source": source, "domains": [],
+                       "compile_database_sha256": digest, "build_library_sha256": digest}
+            path = build / "qualified-build.json"
+            for count in ({}, {"reused_objects": -1}, {"reused_objects": True}, {"reused_objects": "0"}):
+                with self.subTest(count=count):
+                    path.write_text(json.dumps({**receipt, **count}))
+                    with self.assertRaises(ValueError):
+                        verify_build(build, rid, [], source)
+
+    def test_stage_inventory_rejects_invalid_reuse_counts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            domains = shipping_domains()
+            entries = fixture(stage, domains=domains)
+            rid = "linux-x64"
+            parts = stage / "parts"
+            split_fixture_parts(stage, entries, parts)
+            part = parts / f"khaoz-native-stage-{rid}"
+            self.assertEqual(validate(part, domains, {rid}, entries[rid]["source"]), {rid: entries[rid]})
+            for count in (-1, True, "0", None):
+                with self.subTest(count=count):
+                    entries[rid]["reused_objects"] = count
+                    write_inventory(part, {rid: entries[rid]})
+                    with self.assertRaises(ValueError):
+                        validate(part, domains, {rid}, entries[rid]["source"])
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX compiler driver")
+    def test_shipping_compile_audit_refuses_a_different_launcher(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, _ = native_project(root)
+            build = root / "build"
+            ccache = root / "ccache"
+            ccache.touch()
+            configure = ["cmake", "--preset", "fixture", "-B", str(build)]
+            for launcher in (ccache, root / "other" / "ccache"):
+                launcher.parent.mkdir(exist_ok=True)
+                launcher.touch()
+                subprocess.run([*configure, f"-DCMAKE_C_COMPILER_LAUNCHER={launcher}"],
+                               cwd=native, check=True, capture_output=True)
+                if launcher == ccache:
+                    entries = shipping_compile_commands(build, launcher=ccache)
+                    self.assertEqual({Path(entry["file"]).name for entry in entries}, {"core.c", "vendor.c"})
+                    self.assertTrue(all(str(launcher) not in entry.get("arguments", entry.get("command"))
+                                        for entry in entries))
+                else:
+                    with self.assertRaises(ValueError):
+                        shipping_compile_commands(build, launcher=ccache)
 
     def test_assembles_exactly_four_parts_before_copying(self):
         with tempfile.TemporaryDirectory() as temp:

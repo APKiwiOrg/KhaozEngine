@@ -6,6 +6,8 @@ using KhaozEngine.Catalog;
 using KhaozEngine.Catalog.Authoring;
 using KhaozEngine.Catalog.Sqlite;
 using KhaozEngine.Tests.Catalog.Publish;
+using Microsoft.Data.Sqlite;
+using SQLitePCL;
 using Xunit;
 using static KhaozEngine.Tests.Catalog.Authoring.TextAuthoringFixtures;
 
@@ -242,6 +244,28 @@ public sealed class SqliteTextAuthoringTests
         Assert.Equal("Sword", Assert.Single((await text.ReadTextSnapshotAsync(1)).Revisions).Value);
         Assert.Equal(chunk.Hash, Assert.Single((await text.ReadTextSnapshotAsync(1)).Languages).Hash);
         Assert.Null(await store.GetOpenDraftAsync());
+    }
+
+    /// <summary>A draft that another connection removes in the middle of a read is no draft without edits.</summary>
+    [Fact]
+    public async Task An_open_draft_is_read_whole_while_another_connection_removes_it()
+    {
+        using var database = new TemporaryCatalogDatabase();
+        using SqliteContentAuthoringStore store = await OpenAsync(database);
+        ContentDraft draft = await ApplyAsync(store, new[] { Add() }, ContentTextEdit.Set(Name, "Sword"));
+        using var other = new SqliteConnection(database.ConnectionString);
+        other.Open();
+        bool removed = false;
+        store.AfterDraftRowReadForTests = () =>
+        {
+            removed = true;
+            raw.sqlite3_exec(other.Handle, "BEGIN IMMEDIATE; DELETE FROM catalog_draft_edit; DELETE FROM catalog_draft; COMMIT;");
+        };
+
+        ContentDraft? read = await store.GetOpenDraftAsync();
+
+        Assert.True(removed);
+        Assert.True(read is not null && ContentTextCompatibility.SameDraft(draft, read));
     }
 
     [Fact]

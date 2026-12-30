@@ -98,6 +98,8 @@ public sealed partial class TileWorldView
             for (int plane = 0; plane < _planes && !handles.ProfileManaged; plane++)
                 if (GroundOnItsWay(region, plane, static (_, _) => true))
                     handedOver.Add((handles.FullGroundGenerations[plane], region, plane));
+        if (handedOver.Count == 0) return;
+        AskForWorld();
         handedOver.Sort(static (a, b) => a.Age.CompareTo(b.Age));
         for (int i = Math.Min(count, handedOver.Count) - 1; i >= 0; i--)
         {

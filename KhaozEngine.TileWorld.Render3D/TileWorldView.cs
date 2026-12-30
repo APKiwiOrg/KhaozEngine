@@ -225,9 +225,14 @@ public sealed partial class TileWorldView : IDisposable
         RememberInteriorLayers(validatedPropLayers);
         _interiorBuilds = new TileWorldBuildQueue<TileInteriorBuildInput, TileInteriorBuildOutput>(
             BuildInteriorCpu, ApplyInteriorBuild,
-            (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher);
+            (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher,
+            input => input.Lease.Dispose());
         _profileBuilds = new TileWorldBuildQueue<TileProfileBuildInput, TileProfileBuildOutput>(
-            BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher);
+            BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher, ReleaseProfileInput)
+        {
+            UploadBytes = UploadBytesOf,
+            UploadByteLimit = ProfileUploadByteLimit,
+        };
 
         // A throw part way through frees the sets already uploaded, because a constructor that throws never
         // produces the object whose Dispose would have freed them. The resolver is caller code and the upload is a
@@ -403,6 +408,7 @@ public sealed partial class TileWorldView : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var call = EnterExplicitCall();
         using var releases = _release.Enter();
+        AskForWorld();
         UnloadRegion(region);
         try
         {
@@ -421,15 +427,18 @@ public sealed partial class TileWorldView : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var releases = _release.Enter();
-        _interiorInputsDirty = true;
         if (residency == TileRegionResidencyState.Unloaded)
         {
+            _interiorInputsDirty = true;
             UnloadRegion(region);
             return;
         }
-        if (_loaded.TryGetValue(region, out RegionHandles? existing))
+        bool loaded = _loaded.TryGetValue(region, out RegionHandles? existing);
+        if (!loaded || existing!.Residency != residency) AskForWorld();
+        _interiorInputsDirty = true;
+        if (loaded)
         {
-            if (existing.Residency == residency) return;
+            if (existing!.Residency == residency) return;
             if (residency == TileRegionResidencyState.Decor)
             {
                 DemoteToDecor(region, existing);

@@ -60,7 +60,7 @@ jobs:
           python_cmd=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
           qualification="$RUNNER_TEMP/profile-stage.json"
-          if stage=$("$python_cmd" -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+          if stage=$("$python_cmd" -B scripts/resolve-native-stage.py --hosted-only --allow-reused-objects --single-rid \
               --gpu-suite-rid "$WSI_RID" --gpu-suite-qualification "$qualification" 2>"$RUNNER_TEMP/profile-stage.txt"); then
             echo "directory=$stage/lib/$WSI_RID" >> "$GITHUB_OUTPUT"
           else

@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RIDS = ('linux-x64', 'linux-arm64', 'osx-arm64', 'win-x64')
 NATIVE_BUILDS = {f'native-build-{rid}' for rid in RIDS}
 NATIVE_MANAGED = {f'native-managed-{rid}' for rid in RIDS}
+# Only a library run has these, and native-object-workflow.test.py holds its roster.
+LIBRARY_ONLY = {f'native-object-bytes-{rid}' for rid in ('linux-x64', 'linux-arm64')}
 
 
 def load_module(name, path):
@@ -166,13 +168,15 @@ def check_test_stage_routing(matcher, rules, scratch):
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid win-x64"'
-        '|"--host --rid linux-x64 --world-data") ;;\n'
-        '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    "--host --allow-reused-objects --rid linux-x64"|'
+        '"--host --allow-reused-objects --rid osx-arm64"|'
+        '"--host --allow-reused-objects --rid win-x64"|'
+        '"--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
+        '    "--host --allow-reused-objects --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/$3"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$4"\n'
     )
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
@@ -301,7 +305,7 @@ def check_tooling_stage_handoff(scratch):
             temp = scratch / 'runner'
             context = {f'inputs.{key}': value for key, value in inputs.items()}
             context.update({'runner.temp': str(temp), 'github.token': ''})
-            arguments = ['--host']
+            arguments = ['--host', '--allow-reused-objects']
             if mode == 'isolated':
                 arguments.extend(['--checkout', str(scratch)])
             if rid:
@@ -979,7 +983,8 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'}, (linux_only, skipped)
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'} | LIBRARY_ONLY, (
+            linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -994,8 +999,9 @@ def check_linux_check_jobs():
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
+        skippable = calls | LIBRARY_ONLY | {'metal-test-output', 'base-checks'}
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
-            calls | {jobs[name]['name'] for name in calls | {'metal-test-output', 'base-checks'}} | {'metal-test-output', 'base-checks'}
+            skippable | {jobs[name]['name'] for name in skippable}
         )
 
 
@@ -1156,8 +1162,9 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
-                                                      'push': {'metal-test-output', 'base-checks'}}[event], (event, skipped_ids)
+        assert skipped_ids == LIBRARY_ONLY | {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
+                                                                     'push': {'metal-test-output', 'base-checks'}}[event], (
+            event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
             path = ROOT / '.github/workflows' / filename
@@ -1227,7 +1234,7 @@ def merge_group_scope(scratch):
         '#!/bin/sh\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
         'case "$*" in\n'
-        '    "--host --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    "--host --allow-reused-objects --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'printf "%s\\n" "$FIXTURE_STAGE/lib/osx-arm64"\n'

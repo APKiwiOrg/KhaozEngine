@@ -19,7 +19,7 @@ resolve() {
 
 mkdir -p "$destination"
 while IFS= read -r rid; do
-  args=(--host --rid "$rid")
+  args=(--host --allow-reused-objects --rid "$rid")
   if [[ "$rid" == linux-x64 ]] && jq -e '(.world_data_tests | length) > 0' <<< "$plan" > /dev/null; then
     args+=(--world-data)
   fi

@@ -8,7 +8,7 @@ import subprocess
 
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_source import source_identity
-from native_stage import LIBRARIES, domain_set, sha256
+from native_stage import LIBRARIES, domain_set, object_reuse_count, sha256
 from ninja_qualification import COMPILE_EVIDENCE
 
 
@@ -16,6 +16,7 @@ def verify_build(build, rid, domains, source):
     receipt = json.loads((build / "qualified-build.json").read_text(encoding="utf-8"))
     if receipt["rid"] != rid or receipt["domains"] != domains or receipt["source"] != source:
         raise ValueError("Qualified build identity does not match the requested stage")
+    object_reuse_count(rid, receipt)
     if (sha256(build / COMPILE_EVIDENCE) != receipt["compile_database_sha256"]
             or sha256(build / LIBRARIES[rid]) != receipt["build_library_sha256"]):
         raise ValueError("Qualified compile database or library changed after the build")

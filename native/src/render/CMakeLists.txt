@@ -220,6 +220,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.MeshOutlineNormals 2 --test-suite=RenderMeshOutlineNormals)
 endif()
 
+include(producers/producers.cmake)
+
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)

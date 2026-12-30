@@ -7,14 +7,14 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>Profile cover shares the ground capture it is requested with, and the cover object index exists
-/// only once a view actually requests profile cover.</summary>
+/// <summary>Profile cover copies no ground where the published world serves it, a managed cover build shares one
+/// ground capture, and the cover object index exists only once a view makes a managed build.</summary>
 public sealed class TileWorldProfileCoverCaptureTests
 {
     static readonly RegionCoord Middle = new(1, 1);
 
     [Fact]
-    public void Promotion_captures_the_ground_ring_and_materials_once_per_region()
+    public void Promotion_captures_materials_once_per_region_and_copies_no_ground()
     {
         using var tmp = new TempDir();
         using var fixture = ProfileFixture.PrimedMeadow(tmp, new RegionCoord(5, 1));
@@ -27,8 +27,9 @@ public sealed class TileWorldProfileCoverCaptureTests
         fixture.Residency.Update(TileRenderTestData.CentreOf(new RegionCoord(4, 1)));
 
         Assert.All(promoted, r => Assert.Equal(TileRegionResidencyState.Gameplay, view.ResidencyOf(r)));
-        Assert.Equal(promoted.Length, view.GroundCaptures - groundBefore);
+        Assert.Equal(groundBefore, view.GroundCaptures);
         Assert.Equal(promoted.Length, view.MaterialCaptures - materialsBefore);
+        Assert.False(view.HasCoverObjectIndex);
 
         fixture.Settle(ProfileFixture.Focus(new RegionCoord(4, 1)));
         TileWorldBuildKey[] cover = fixture.Witness.Builds.Select(b => b.Key)
@@ -40,7 +41,7 @@ public sealed class TileWorldProfileCoverCaptureTests
     }
 
     [Fact]
-    public void Flush_requests_ground_and_cover_from_one_capture()
+    public void Flush_requests_ground_and_cover_from_the_published_world()
     {
         using var tmp = new TempDir();
         using var fixture = ProfileFixture.PrimedMeadow(tmp, new RegionCoord(3, 2));
@@ -53,7 +54,7 @@ public sealed class TileWorldProfileCoverCaptureTests
         view.MarkDirty(region, 0);
         view.Flush();
 
-        Assert.Equal(1, view.GroundCaptures - groundBefore);
+        Assert.Equal(groundBefore, view.GroundCaptures);
         Assert.Equal(1, view.MaterialCaptures - materialsBefore);
         fixture.Settle(ProfileFixture.Focus(region));
         Assert.Contains(fixture.Witness.Builds, b => b.Key == new TileWorldBuildKey(region, -1, TileWorldBuildKind.Cover));
@@ -98,10 +99,13 @@ public sealed class TileWorldProfileCoverCaptureTests
     }
 
     [Fact]
-    public void First_cover_request_after_edits_sees_current_objects()
+    public void A_managed_cover_build_shares_one_capture_and_sees_current_objects()
     {
         using var tmp = new TempDir();
-        TileWorldDocument doc = Grid(tmp, foliage: true);
+        // Tiles this small are served by the managed build only.
+        TileWorldDocument doc = Grid(tmp, foliage: false);
+        doc.TileSize = 0.005f;
+        doc.SetFoliageLayer(ProfileFixture.Meadow(3, 3, spacing: 0.005f));
         var scene = new RecordingTileWorldScene();
         var dispatcher = new ManualTileBuildDispatcher();
         using TileWorldView view = ProfileFixture.CreateView(scene, doc, dispatcher, new ProfileBuildWitness());
@@ -116,7 +120,9 @@ public sealed class TileWorldProfileCoverCaptureTests
         Assert.False(view.HasCoverObjectIndex);
         Assert.Equal(0, view.StaleCoverObjectRegions);
 
+        int groundBefore = view.GroundCaptures;
         view.LoadRegion(Middle, TileRegionResidencyState.Gameplay);
+        Assert.Equal(1, view.GroundCaptures - groundBefore);
         Assert.True(view.HasCoverObjectIndex);
         Assert.Equal(0, view.StaleCoverObjectRegions);
         Settle(view, dispatcher, scene);

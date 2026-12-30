@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install recipe CMake and Ninja for shipping builds."""
+"""Install the recipe tools for shipping builds."""
 
 import argparse
 from pathlib import Path

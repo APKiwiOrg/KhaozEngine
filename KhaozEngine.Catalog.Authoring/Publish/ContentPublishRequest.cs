@@ -49,6 +49,9 @@ public sealed record ContentPublishRequest(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IContentPublishPolicy? PublishPolicy { get; init; }
+
+    /// <summary>The draft the caller compared, or null when it compared none. The store's freeze refuses any other.</summary>
+    internal ContentDraft? ExpectedDraft { get; init; }
 }
 
 /// <summary>

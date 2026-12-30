@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/scripts"))
 from native_notices import NOTICE_FILE
-from native_stage import LIBRARIES, read_inventory, sha256
+from native_stage import LIBRARIES, StageRefusal, read_inventory, require_fresh_objects, sha256
 
 PUBLIC_SOURCE = "https://api.nuget.org/v3/index.json"
 NATIVE = "KhaozEngine.Native"
@@ -61,6 +61,10 @@ def read_feed(feed, manifest_path, rid):
     check_hash(contained_file(feed, "inventory.json"), manifest["inventory_sha256"], "INVENTORY_HASH")
     inventory = read_inventory(feed)
     require(set(inventory) == set(LIBRARIES), "INVENTORY_RIDS", actual=sorted(inventory))
+    try:
+        require_fresh_objects(inventory)
+    except StageRefusal as error:
+        raise CellRefusal(error.reason.removeprefix("KHAOZ_STAGE_"), **error.identifiers) from error
     entry = inventory[rid]
     require(entry["abi"] == manifest["abi"] and entry["source"] == manifest["source"] and "gpu" in entry["domains"],
             "INVENTORY_IDENTITY", rid=rid)

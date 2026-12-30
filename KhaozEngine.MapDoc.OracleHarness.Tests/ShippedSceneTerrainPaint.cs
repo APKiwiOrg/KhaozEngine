@@ -30,7 +30,7 @@ internal static class ShippedSceneTerrainPaint
     static IEnumerable<SceneSurfacePoint> Samples(SceneTerrainFace source)
     {
         var t = source.Triangle;
-        // These are the released TileOverlayFeatherMesh sample locations, derived from source faces and
+        // These are the sample locations of the released overlay feather, derived from source faces and
         // mesher options. Scene inputs require one-metre tiles. Native triangle vertices select no samples.
         int divisions = 1;
         if (source.Boundary is not null)

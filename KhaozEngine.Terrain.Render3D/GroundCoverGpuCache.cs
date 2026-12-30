@@ -18,7 +18,7 @@ internal sealed class GroundCoverGpuCache
         if (settings.QualityDensity == 0f) return 0;
         if (!_entries.TryGetValue(cover, out Entry? entry))
         {
-            entry = new Entry(cover);
+            entry = new Entry(new GroundCoverGpuBindings(cover));
             _entries.Add(cover, entry);
         }
         bool changed = entry.Bindings.Refresh(meshes, options);
@@ -33,14 +33,27 @@ internal sealed class GroundCoverGpuCache
         return scene.DrawFoliage(batch, focus, settings, interactors[..count]);
     }
 
+    /// <summary>Keeps a finished expansion as the cover's batch, or nothing and null when its capture is stale.</summary>
+    public FoliageBatch? Adopt(Scene3D scene, GroundCoverFoliage prepared,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> meshes, GroundCoverRenderOptions options)
+    {
+        if (prepared.Bindings.Refresh(meshes, options)) return null;
+        if (scene.TryCreateFoliageBatch(prepared.Product) is not { } batch) return null;
+        Release(prepared.Cover);
+        _entries.Add(prepared.Cover, new Entry(prepared.Bindings) { Batch = batch });
+        return batch;
+    }
+
     public void Release(GroundCoverBatch cover)
     {
         if (_entries.Remove(cover, out Entry? entry)) entry.Batch?.Dispose();
     }
 
+    internal static bool Retains(GroundCoverRenderOptions options) =>
+        options.UseGpuBatches && options.FadeMode == GroundCoverFadeMode.HeightScale;
+
     internal static bool CanRetain(IReadOnlyList<GroundCoverInstance> cover, GroundCoverRenderOptions options) =>
-        options.UseGpuBatches && cover is GroundCoverBatch &&
-        options.FadeMode == GroundCoverFadeMode.HeightScale;
+        cover is GroundCoverBatch && Retains(options);
 
     internal static FoliageRenderSettings ReadOptions(GroundCoverRenderOptions options, Vector3 focus,
         Span<FoliageInteractor> interactors, out int count)
@@ -75,9 +88,9 @@ internal sealed class GroundCoverGpuCache
         return settings;
     }
 
-    sealed class Entry(GroundCoverBatch cover)
+    sealed class Entry(GroundCoverGpuBindings bindings)
     {
-        public GroundCoverGpuBindings Bindings { get; } = new(cover);
+        public GroundCoverGpuBindings Bindings { get; } = bindings;
         public FoliageBatch? Batch { get; set; }
     }
 }

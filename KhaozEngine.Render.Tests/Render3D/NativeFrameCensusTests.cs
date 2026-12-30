@@ -165,12 +165,8 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
         scene.UnloadMesh(stale);
         MeshHandle replacement = scene.LoadMesh(MeshPrimitives.Box());
         Assert.Equal(stale.Index, replacement.Index);
-        scene.Draw(replacement, Matrix4x4.Identity);
-        if (live)
-        {
-            scene.Draw(ground, Matrix4x4.Identity);
-            scene.Draw(new RigidInstanceDraw(replacement, Matrix4x4.Identity) { Dissolve = .4f });
-        }
+        scene.Draw(new RigidInstanceDraw(replacement, Matrix4x4.Identity) { Dissolve = live ? .4f : 0f });
+        if (live) scene.Draw(ground, Matrix4x4.Identity);
 
         scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
 

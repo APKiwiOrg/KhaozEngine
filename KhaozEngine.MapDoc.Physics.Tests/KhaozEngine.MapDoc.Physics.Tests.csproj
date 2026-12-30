@@ -14,8 +14,6 @@
     <!-- The package, which brings MapDoc, Physics, Movement and Locomotion with it. -->
     <ProjectReference Include="../KhaozEngine.MapDoc.Physics/KhaozEngine.MapDoc.Physics.csproj" />
     <ProjectReference Include="../KhaozEngine.MapDoc.Render3D/KhaozEngine.MapDoc.Render3D.csproj" />
-    <!-- Read by the portable math guard only. -->
-    <ProjectReference Include="../KhaozEngine.TileWorld.Render3D/KhaozEngine.TileWorld.Render3D.csproj" />
     <!-- The shipped backend, so shapes are proven against a real IPhysicsWorld rather than a test double. -->
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
@@ -25,6 +23,7 @@
   <ItemGroup>
     <Compile Include="../KhaozEngine.MapDoc.Tests/**/*Fixtures.cs" Link="MapDocFixtures/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
+    <Compile Include="../test-shared/PortableMathGuard.cs" Link="Shared/PortableMathGuard.cs" />
   </ItemGroup>
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

@@ -20,6 +20,7 @@ public sealed partial class TileWorldDocument
     {
         _regions.Begin();
         _regionChanges.Begin();
+        EditMemory!.Begin();
         UnloadedRegionHashes.Begin();
     }
 
@@ -27,6 +28,7 @@ public sealed partial class TileWorldDocument
     {
         UnloadedRegionHashes.End();
         _regionChanges.End();
+        EditMemory!.End();
         _regions.End();
     }
 

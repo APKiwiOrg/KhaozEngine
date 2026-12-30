@@ -771,8 +771,6 @@ differences before repinning:
 - If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
   To use the managed renderer, select it before recreating the scene. The constructor has no automatic fallback
   for a failed native startup.
-- `DebugReadSplatAlbedoMip` requires the managed renderer. On a native scene it throws
-  `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
 - A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
   prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
   window framebuffer again before recording later passes on the list. `GameApp3D` does both.
@@ -22908,7 +22906,7 @@ not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
 with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
-`Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
+`Scene3D.DebugReadSplatAlbedoMip`, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
 submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`

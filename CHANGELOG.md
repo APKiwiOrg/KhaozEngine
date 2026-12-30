@@ -684,9 +684,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `Render3DSnapshot.CaptureWithGpuTime`, `Render3DSnapshot.CaptureSequenceWithGpuTime` and
   `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime` fill `Render3DCapture.GpuTimeMs` with the GPU time of the scene,
   or null where the device cannot tell it. `Render3DCapture.Renderer` names the renderer of every capture.
-- On a native scene equipment coverage answers with `CoverageFailureCode.UnsupportedAdapter`, and
-  `Scene3D.DebugReadSplatAlbedoMip` refuses with `NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged`. A textured
-  billboard whose texture was unloaded before the draw is skipped, where the managed renderer throws.
+- On a native scene equipment coverage answers with `CoverageFailureCode.UnsupportedAdapter`. A textured billboard whose
+  texture was unloaded before the draw is skipped, where the managed renderer throws.
 - Calls that prepare, advance, cancel or release an upload, and `LoadSurfaceMaps`, `UnloadSurfaceMaps` and
   `UnloadSharedTexture`, refuse off the thread of a native scene before they change anything, so its owner can repeat them.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock

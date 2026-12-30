@@ -35,9 +35,6 @@ sees differently.
 the feature, asset kind and field, program identifiers and native reason code when available.
 Callers can inspect the typed properties on `NativeRendererException`.
 
-`DebugReadSplatAlbedoMip` raises `NativeRendererException` with
-`SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
-
 A native scene owns its native renderer, CPU scene state and a host retirement queue. Meshes, skins,
 images, ground materials, water domains and plants use native GPU resources, including assets published
 by admitted uploads. Shared images and ground materials are uploaded once for their dependent meshes.
@@ -532,10 +529,9 @@ golden bake requires the managed renderer.
   use their own lists, which cannot be opened inside the frame's recording. Dependent buffer dispatches
   themselves can now share one list without a drain. The calls that refuse mid-frame
   are a mipped `LoadTexture`, `LoadSplatMaterial`, a mipped `LoadTileGroundMaterial`, `DebugReadShadowMap`,
-  `DebugReadSplatAlbedoMip` on the managed renderer,
-  `Render3DPreview.Capture`, `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion
-  fences (its retire barrier submits). Every one of them frees whatever it had already built before it was
-  refused, so catching the exception and moving the call costs nothing. **`Scene3D.Begin`'s refusal is
+  `DebugReadSplatAlbedoMip`, `Render3DPreview.Capture`, `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a
+  device with GPU completion fences (its retire barrier submits). Every one of them frees whatever it had already
+  built before it was refused, so catching the exception and moving the call costs nothing. **`Scene3D.Begin`'s refusal is
   data-dependent and the others are not**: the retire barrier only runs when something was retired since the
   previous `Begin`, so a mis-phased host boots clean and throws on the first mesh unload, which can be minutes
   into a session rather than on frame one.

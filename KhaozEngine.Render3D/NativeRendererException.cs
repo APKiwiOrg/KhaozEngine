@@ -56,7 +56,6 @@ public enum NativeRendererRefusal
     SkinBoneIndex,
     AssetIncomplete,
     AssetSubmitted,
-    SplatAlbedoReadbackRequiresManaged,
 }
 
 /// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>

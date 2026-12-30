@@ -35,6 +35,25 @@ void charge(std::uint64_t& used, std::uint64_t more, std::optional<std::uint64_t
     used = meter.used;
 }
 
+// The managed closure already holds every payload, so a second copy is kept only where this side decodes it later.
+bool decoded_later(asset_resource_kind kind) noexcept {
+    using enum asset_resource_kind;
+    switch (kind) {
+    case collider:
+    case selection:
+    case surface:
+    case light:
+    case prefab:
+        return true;
+    case manifest:
+    case mesh:
+    case material:
+    case lod:
+        break;
+    }
+    return false;
+}
+
 } // namespace
 
 class asset_request_draft {
@@ -76,8 +95,7 @@ class asset_request_draft {
                        .expected_hash(std::string_view(address.sha256))
                        .path(std::string_view(address.path)));
         charge(bytes_, bytes->size(), limits_.bytes, "AssetBytes", address);
-        node.bytes_.assign(bytes->begin(), bytes->end());
-        const auto actual = hex_text(sha256(node.bytes_));
+        const auto actual = hex_text(sha256(*bytes));
         if (actual != address.sha256)
             reject(refusal(reason::digest_mismatch)
                        .digest_kind("resource bytes")
@@ -86,9 +104,13 @@ class asset_request_draft {
                        .expected_hash(std::string_view(address.sha256))
                        .actual_hash(std::string_view(actual)));
 
+        node.byte_count_ = bytes->size();
+        if (decoded_later(node.declaration_.kind))
+            node.payload_.assign(bytes->begin(), bytes->end());
+
         pending_.erase(pending_.begin());
         if (node.declaration_.kind == asset_resource_kind::manifest) {
-            auto result = read_asset_manifest(node.bytes_, address.id, entries_);
+            auto result = read_asset_manifest(*bytes, address.id, entries_);
             if (const auto* error = std::get_if<refusal>(&result))
                 reject(*error);
             register_manifest(index, std::move(*std::get_if<asset_manifest>(&result)));

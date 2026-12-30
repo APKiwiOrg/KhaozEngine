@@ -22,6 +22,7 @@ no-opening	refused|46|patch=6365696c696e67,26,56|record_id=6e6f7768657265|operat
 no-opening-kind	refused|46|patch=666c6f6f72,26,56|record_id=612d63617665|operation=50726570617265426f756e6473|slot_cell=788
 context-patches	refused|103|patch=666c6f6f72,26,56|budget=4d6178436f6e7465787450617463686573|actual_count=2|limit=1|surface_id=666c6f6f72
 context-faces	refused|103|patch=666c6f6f72,26,56|budget=4d6178436f6e746578744661636573|actual_count=4|limit=2|surface_id=666c6f6f72
+scene-faces	MaxPreparedFaces|6|3
 present-cell	refused|165|patch=6365696c696e67,26,56|actual_integer=787|cell_x=0|cell_z=0|slot_cell=787
 outside-cell	refused|144|patch=6365696c696e67,26,56|actual_integer=0|cell_x=-19|cell_z=-12|slot_cell=0
 present-opening	refused|165|patch=6365696c696e67,26,56|actual_integer=788|cell_x=1|cell_z=0|slot_cell=788

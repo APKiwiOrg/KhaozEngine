@@ -20,6 +20,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
     [InlineData("rooms")]
     [InlineData("shore")]
     [InlineData("stacked")]
+    [InlineData("yard")]
     public void Scene_windows_record_the_managed_peak_of_accepted_acquisitions(string name)
     {
         string folder = Path.Combine(MapScenesStorage.Fixtures, name);

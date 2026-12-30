@@ -18,11 +18,12 @@ namespace KhaozEngine.Tests.WorldData.MapScenes;
 
 internal static class MapScenesBuilder
 {
-    internal static IReadOnlyList<string> Names { get; } = ["cave", "river", "rooms", "shore", "stacked"];
+    internal static IReadOnlyList<string> Names { get; } = ["cave", "river", "rooms", "shore", "stacked", "yard"];
     internal static MapResolveOptions Options { get; } = new("public-map-scenes", 1, "map-scenes/1", 2);
 
     internal static (MapDocument Document, MapAssetClosure Assets, IMapAssetSource Source) Build(string name)
     {
+        if (name == "yard") return MapScenesYard.Build();
         MapDocument document = name switch
         {
             "cave" => Cave(),
@@ -32,16 +33,7 @@ internal static class MapScenesBuilder
             "stacked" => Stacked(),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
-        for (int i = 0; i < document.Surfaces.Refs.Count; i++)
-        {
-            MapSurfaceRef surface = document.Surfaces.Refs[i];
-            document.Surfaces.Refs[i] = surface with
-            {
-                SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, document.Surfaces.Patches
-                    .Where(p => p.Key.SurfaceId == surface.Id).Select(p => new KeyValuePair<MapPatchKey, string>(p.Key,
-                        MapSurfaceSemantics.PatchDigest(p.Value)))),
-            };
-        }
+        Seal(document);
         document.Id = name;
         document.TileSize = 16;
         var (roots, source) = Assets(document.Prefabs is not null);
@@ -53,6 +45,20 @@ internal static class MapScenesBuilder
         }
         document.NativeAssets = roots.ToList();
         return (document, assets, source);
+    }
+
+    internal static void Seal(MapDocument document)
+    {
+        for (int i = 0; i < document.Surfaces.Refs.Count; i++)
+        {
+            MapSurfaceRef surface = document.Surfaces.Refs[i];
+            document.Surfaces.Refs[i] = surface with
+            {
+                SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface, document.Surfaces.Patches
+                    .Where(p => p.Key.SurfaceId == surface.Id).Select(p => new KeyValuePair<MapPatchKey, string>(p.Key,
+                        MapSurfaceSemantics.PatchDigest(p.Value)))),
+            };
+        }
     }
 
     static MapDocument Cave()

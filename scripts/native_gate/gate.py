@@ -15,6 +15,8 @@ from .tools import Tools, host_rid, in_ci
 from .tree import GateError, Tree, digest, is_compiled, matches
 
 STATE = "native/out/gate"
+# The end of a preset that adds precompiled headers to the ordinary one of a host.
+DEV = "-dev"
 GATE_SCRIPTS = ("scripts/native-gate.py", "scripts/native_gate/")
 NATIVE = ("native/", "build/", ".config/dotnet-tools.json", *GATE_SCRIPTS)
 SCRIPTS = ("scripts/", "native/scripts/", "native/ci/", ".github/", ".githooks/", ".claude/", ".codex/")
@@ -63,11 +65,13 @@ class Gate:
         recipe = json.loads((self.root / "native/ci/build-recipe.json").read_text(encoding="utf-8"))
         ordinary = recipe["shipping"][self.rid]["preset"]
         presets = json.loads((self.root / "native/CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
-        fast = f"{ordinary}-dev"
-        # The precompiled headers of the dev preset hide a missing include, so its build is never evidence.
-        if self.options.final or self.ci or fast not in {preset["name"] for preset in presets}:
-            return ordinary
-        return fast
+        fast = f"{ordinary}{DEV}"
+        return ordinary if self.ci or fast not in {preset["name"] for preset in presets} else fast
+
+    @property
+    def hides_includes(self):
+        """Tell whether the build has precompiled headers, with which a source compiles although it misses an include."""
+        return self.preset.endswith(DEV)
 
     @property
     def build(self):

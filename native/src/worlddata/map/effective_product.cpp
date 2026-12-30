@@ -3,6 +3,7 @@
 #include "effective_annotation_geometry.hpp"
 #include "effective_product_paint.hpp"
 #include "map_text.hpp"
+#include "scene_preparation_inventory.hpp"
 #include "verified_assets.hpp"
 
 #include <stdexcept>
@@ -99,8 +100,11 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         if (seating.seated_transforms.empty())
             output.transforms_.assign(transforms.begin(), transforms.end());
         context.reset();
-        if (request.construction)
-            request.construction->keep(roof_capture_workspace(*roofs));
+        const auto kept = request.construction ? scene_kept_geometry(output.context()) : 0;
+        if (request.construction) {
+            request.construction->keep(kept);
+            request.construction->reserve(roof_capture_workspace(*roofs));
+        }
         std::optional<scene_acquisition_admission::workspace> roof_work;
         if (request.product_rows) {
             roof_work.emplace(request.product_rows->subscope());
@@ -123,7 +127,7 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         roof_draft.reset();
         roofs.reset();
         if (request.construction)
-            request.construction->keep(0);
+            request.construction->keep(kept);
         if (roof_work && request.product_rows) {
             roof_work->keep(final_roof_bytes);
             roof_work->transfer_to(*request.product_rows, final_roof_bytes);
@@ -140,6 +144,8 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         output.paint_ = std::move(*paint_rows);
         output.seating_ = std::move(seating);
         output.prepare_membership_and_plants();
+        if (request.construction && request.product_rows)
+            request.construction->transfer_to(*request.product_rows, kept);
         return std::shared_ptr<const effective_product>(std::move(product));
     } catch (refusal_error& error) {
         return std::move(error.detail);

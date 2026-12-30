@@ -3,6 +3,7 @@
 #include "surface_patch.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -13,6 +14,8 @@ class patch_storage_budget final : public std::pmr::memory_resource {
   public:
     patch_storage_budget(std::pmr::memory_resource& upstream, std::size_t input_size) noexcept
         : upstream_(upstream), limit_(128 * input_size + 8192) {}
+
+    [[nodiscard]] std::size_t live() const noexcept { return live_; }
 
   private:
     void* do_allocate(std::size_t bytes, std::size_t alignment) override {
@@ -59,6 +62,10 @@ class patch_storage {
         return patch.storage_->encoded_bytes_;
     }
 
+    [[nodiscard]] static std::size_t retained_bytes(const surface_patch& patch) noexcept {
+        return sizeof(patch_storage) + patch.storage_->budget_.live();
+    }
+
     [[nodiscard]] static surface_patch finish(std::unique_ptr<patch_storage> storage) noexcept {
         storage->view.records = storage->records;
         return surface_patch(std::move(storage));
@@ -70,11 +77,20 @@ class patch_storage {
         return surface_patch(std::move(storage));
     }
 
+    /// Holds one record of its own, so replacing the patch frees it.
+    [[nodiscard]] static surface_patch retain_record(surface_patch_view view, const topology_record& record) {
+        auto storage = std::make_unique<patch_storage>(*std::pmr::get_default_resource(), patch_storage_layout{0});
+        storage->view = view;
+        storage->records.push_back(record);
+        return finish(std::move(storage));
+    }
+
     [[nodiscard]] std::string_view intern(std::string_view text) {
-        const auto at = strings.lower_bound(text);
-        if (at != strings.end() && *at == text)
+        auto& texts = strings ? *strings : strings.emplace(&area);
+        const auto at = texts.lower_bound(text);
+        if (at != texts.end() && *at == text)
             return *at;
-        return *strings.emplace_hint(at, text);
+        return *texts.emplace_hint(at, text);
     }
 
     template <typename T> [[nodiscard]] T* allocate(std::size_t count) {
@@ -87,7 +103,8 @@ class patch_storage {
     surface_patch_view view{};
 
   private:
-    std::pmr::set<std::pmr::string, std::less<>> strings{&area};
+    // An empty set of Microsoft's library already allocates a node, and so the first block of the arena.
+    std::optional<std::pmr::set<std::pmr::string, std::less<>>> strings;
 };
 
 } // namespace khaoz::worlddata::map

@@ -79,17 +79,20 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `macos-arm64-dev` | Repeated local builds and tests, and the working and final gates on a Mac. It cannot show a missing include |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate in CI or on a host without a dev preset |
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
-that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
-`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
-refuses the variable, and its receipt names the preset it used.
+A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
+build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+`Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
+into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
+qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
 
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
-between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
+the objects of the top folder as well, so the next build compiles them again.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -125,8 +128,8 @@ or compiled without the precompiled header:
 The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
 and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
 more than 400 units read.
-`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
-C# and the tests of the scripts are left out, because no native build reads them.
+`--most-units` changes that number. `Build: native-osx-arm64` of Product CI decides about every `UNCHECKED` and
+`TOO MANY` path. Markdown, C# and the tests of the scripts are left out, because no native build reads them.
 
 The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
 headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
@@ -414,7 +417,9 @@ its imports and shared binding attributes once. Optional domains register source
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
 `khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
-`khaoz_native_warnings` to first-party targets.
+`khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
+another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
+parameters that are named like their field.
 
 CMake derives the linker allowlist from the selected areas. The ABI checker compares the linked
 exports with that same selection. Pass its `--domains` argument the configured
@@ -4543,7 +4548,7 @@ The result borrows descriptors in first-arrival order and holds each verified pa
 and digest in key order. Directory, index and payload cells keep their usual generation
 ownership. The reader makes no additional cache of completed windows.
 
-`worlddata.MapSceneNative` compares 42 managed answers on five public maps, a dense tiled map
+`worlddata.MapSceneNative` compares 44 managed answers on six public maps, a dense tiled map
 and a resident record chain. It checks three patch damages and their precedence, keys
 covered by one window, and tight scope, page, patch and record allowances. The allocation
 suite sweeps the native reader and checks that another call can still use the same generation.
@@ -4556,7 +4561,8 @@ one outward representable step, and leaves Y unbounded. Placement discovery unio
 and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
 verified collision or selection resource. The traversal checks counts against remaining bytes,
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
-Dependency visitation preserves declared order and repetitions.
+Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
+`nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
@@ -4565,10 +4571,14 @@ then charge the same index metadata. Tile metadata charges the file size before 
 reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
 of each sculpt delta array, which the metadata scan charges in tile Z then X order.
 
-Published scenes keep their descriptors, transforms, storey text and child payloads in counted
-arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
+Published scenes keep their descriptors, transforms and storey text in counted arrays. The scene
 admission charges the owned source rows, published view and lookup storage with fixed native row
-sizes. Generation and asset storage stays shared across scene acquisitions.
+sizes. The child rows of placed buildings belong to the enumeration and are freed with it as soon as
+the annotations, markers, seats and roofs are built. The product keeps only what its views still
+read of them: the patches with their records, the names and the lists. These stay charged from then
+until the publication takes them over. A child row leaves out its reference list, which
+`remapped_prefab_slots` makes again. Generation and asset storage stays shared across scene
+acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
 immutable text and fixed owners, which the managed inventory excludes.
 Decoded tiled patches share a payload debit while their owners share the decoded bytes.
@@ -4717,8 +4727,10 @@ surface bounds required by seating.
 
 The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
 generation, keeps the first selected pose and water medium per key, filters roof references
-through the selected resources, and includes the root storeys. Placement seats run before support-marker seats. A support-marker point is converted to exact
-coordinates when its owner is visited. Foliage metadata still validates marker points during
+through the selected resources, and includes the root storeys. Placement seats run before
+support-marker seats. A seat charges the faces of the cells that it compiles to the scene admission,
+in patch order and before each compile. A support-marker point is converted to exact coordinates when
+its owner is visited. Foliage metadata still validates marker points during
 capture. Once a generated surface names a native surface dependency, the bounds query admits
 patches whose surfaces match any dependency ID. The managed trace includes zero-channel foliage
 requests, resource limits, delayed marker refusals and a record that shares a native surface ID.
@@ -4792,8 +4804,8 @@ The map reader admits payload-1 manifests with exact member and resource-kind sp
 asset metadata and dependency lists in authored order during validation. Each round requests the
 lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
 sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
-Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
-manifest. Two IDs with the same path and digest still produce separate reads.
+Paths are opaque to the graph. The reader hashes the lent bytes of each reply and parses a manifest
+from them, without a copy. Two IDs with the same path and digest still produce separate reads.
 
 After all reads, the reader checks descriptor references and dependencies, then removes nodes with
 no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
@@ -4860,7 +4872,8 @@ Allocation sweeps cover child remapping, asset annotations and support splits.
 
 **Verified prefab assets**
 
-A verified asset graph retains the submitted resource bytes and their manifest declarations.
+A verified asset graph retains the manifest declarations and the bytes of the resources that a later
+step decodes: colliders, selections, surfaces, lights and prefabs.
 The typed closure opens support and light leaves in asset ID order, using each descriptor's
 authored attachment order. It then admits prefab definitions in resource registration order.
 Each definition passes closure-free checks before resolving its implicit support and light
@@ -5240,6 +5253,15 @@ cell center and a door search with targeted doors each charge 1 plus one unit fo
 prepared rows. Both readers charge one unit before evaluating a hit in the original level and rank order
 and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
 pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
+
+`scene_plant_window` makes the plants of one window, one chunk per call, all under one byte allowance. The
+inputs go with the last chunk and the finished rows stay. A refused chunk ends the window: its rows and inputs
+go, and every later call returns the same refusal. The capture compares `map.json` with the opened map at its
+start and again after its last read, so a change in between refuses the window.
+
+`summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
+bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers
+equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chunk without plants has no summary.
 
 **Ground shapes and answers**
 
@@ -6848,7 +6870,7 @@ checks both passes.
 
 ### Public map oracles
 
-`tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic
+`tests/fixtures/map/maps/` holds six generated scenes. Each scene has a monolithic
 `whole.json`, a paged `tiled/` directory and the shared asset root at the scene
 directory. The managed builder also supplies the original in-memory document.
 WorldData.Tests checks the bytes regenerated by that builder, reads the same
@@ -6881,7 +6903,10 @@ The point queries run in world frame zero. Ground selection allows a 60 m drop
 and zero step up. The grid visits X first, then Z, then elevation. Exact border
 probes follow the grid. The scenes cover a portal, shaft and room in a cave
 column, a river spanning four patches, rotated two-storey prefab copies with a
-roof group, shore plants on two supports and a flooded cave below a river.
+roof group, shore plants on two supports and a flooded cave below a river. Yard holds what the others
+lack: lights, spawns, areas, attachments, transfers, an indoor floor, every cell flag, changed and
+unpacked buildings and water that was moved with one. Its full window is larger, and two more windows
+lie on the moved pool and on the place it left.
 
 Each answer row starts with map, product and part. Both tables sort all rows
 by that key using ordinal comparison at each level, including refusals.
@@ -7931,13 +7956,22 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
-run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
-two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
-platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
-landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
-for any other reason reports no difference.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+
+The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
+such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
+request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
+library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
+one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
+library run counts only while no newer one is done. One job works at a time.
+
+It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
+entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
+before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
+every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
+no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -7961,8 +7995,9 @@ honest partner. Once the artifact of the landing has expired, after seven days, 
 compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
 issue still holds reuse off until someone closes it.
 
-The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
-Only the trimming and that message depend on `native-library.yml`.
+The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
+record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
+run that ends.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

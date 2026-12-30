@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Check a branch of native work: build, native tests, managed and GPU suites, lint and guards.
 
-The gate compares the working tree with the commit the branch left --base at. A working run builds with the dev
-preset and takes the steps that the change seems to reach. --final checks a commit with the ordinary preset and takes
-all that Product CI cannot show. Only that counts as evidence, together with a green Product CI.
+The gate compares the working tree with the commit the branch left --base at and builds with the dev preset where the
+host has one. A working run takes the steps that the change seems to reach. --final checks a commit and takes all that
+Product CI cannot show. Only that counts as evidence, together with a green Product CI.
 
-It exits with 0 when all steps passed, 1 when one failed, 2 when it could not run and 3 when it left steps out.
+The precompiled headers of the dev preset hide a missing include. A final run with them asks Product CI once for the job
+that compiles the same commit without them, and never waits for it. Run it again when the job was not done.
+
+It exits with 0 when all steps passed, 1 when one failed or that job did, 2 when it could not run, 3 when it left steps
+out and 4 when only the answer of that job is missing.
 """
 
 import argparse
@@ -30,7 +34,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="origin/main", help="the branch or commit this branch left, default origin/main")
     parser.add_argument("--final", action="store_true",
-                        help="the evidence for a merge, on the ordinary preset and a tree without uncommitted files")
+                        help="the evidence for a merge, on a tree without uncommitted files")
     parser.add_argument("--skip", type=names, default=[], metavar="GROUPS",
                         help=f"leave out groups of steps, and say so: {', '.join(GROUPS)}")
     parser.add_argument("--go-on", default="", metavar="REASON",

@@ -32,6 +32,8 @@ struct scene_foliage_demand {
     std::span<const scene_dependency_key> owners;
     std::span<const space_scope> seats;
     std::uint64_t prepared_bytes = 0;
+    /// The window's plan compared map.json before its first read, so the acquisition's start does not.
+    bool manifest_checked = false;
 };
 
 [[nodiscard]] std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) noexcept;
@@ -42,13 +44,6 @@ struct scene_foliage_limits {
     std::int32_t placements = 65'536;
     std::int32_t patches = 65'536;
     std::int32_t paint_targets = 4096;
-};
-
-struct scene_foliage_discovery_work {
-    std::uint64_t source_bytes{};
-    std::uint64_t chunks{};
-    std::uint64_t placements{};
-    std::uint64_t patches{};
 };
 
 struct scene_demand_limits {

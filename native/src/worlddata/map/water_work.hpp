@@ -14,10 +14,6 @@
 namespace khaoz::worlddata::map {
 
 struct water_domain;
-struct membership_context_preparation;
-
-[[nodiscard]] membership_context_preparation
-scene_bound_preparation(scene_acquisition_admission::workspace* scene) noexcept;
 
 struct water_work_limits {
     std::int32_t pieces = 65'536;

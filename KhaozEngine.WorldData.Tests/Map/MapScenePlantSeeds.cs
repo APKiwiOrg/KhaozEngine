@@ -15,7 +15,7 @@ internal static class MapScenePlantSeeds
         var authored = shore["foliage"]!.DeepClone();
         var layer = authored["layers"]![0]!;
         var dice = new MapGroundRandom(0x504c414e5453UL, seed);
-        var surface = scene == "rooms" ? "floor" : "outer";
+        var surface = scene switch { "rooms" or "river" => "floor", "stacked" => "seabed", _ => "outer" };
         layer["seed"] = dice.Below(int.MaxValue);
         layer["edgeFade"] = 0.5f + 0.125f * dice.Below(4);
         layer["excludeSolidObjects"] = true;

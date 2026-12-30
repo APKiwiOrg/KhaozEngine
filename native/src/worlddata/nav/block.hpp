@@ -4,6 +4,7 @@
 #include "map.hpp"
 #include "row_marks.hpp"
 
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -24,12 +25,25 @@ class surface_columns {
   public:
     explicit surface_columns(const column_facts& facts);
 
-    [[nodiscard]] surface_span column(int x, int z) const noexcept {
+    /// The columns along X at one Z.
+    struct row {
+        uint32_t first{};
+        const uint16_t* offsets{};
+
+        [[nodiscard]] surface_span column(std::size_t x) const noexcept {
+            if (!offsets)
+                return {first + static_cast<uint32_t>(x), 1};
+            return {first + offsets[x], static_cast<uint32_t>(offsets[x + 1] - offsets[x])};
+        }
+    };
+    [[nodiscard]] row row_at(int z) const noexcept {
         if (offsets_.empty())
-            return {static_cast<uint32_t>(column_index(x, z)), 1};
-        const auto row = static_cast<std::size_t>(z);
-        const auto at = row * (block_side + 1) + static_cast<std::size_t>(x);
-        return {rows_[row] + offsets_[at], static_cast<uint32_t>(offsets_[at + 1] - offsets_[at])};
+            return {static_cast<uint32_t>(column_index(0, z)), nullptr};
+        const auto at = static_cast<std::size_t>(z);
+        return {rows_[at], &offsets_[at * (block_side + 1)]};
+    }
+    [[nodiscard]] surface_span column(int x, int z) const noexcept {
+        return row_at(z).column(static_cast<std::size_t>(x));
     }
     /// The lowest surface of a column.
     [[nodiscard]] uint32_t first(int x, int z) const noexcept {
@@ -40,7 +54,11 @@ class surface_columns {
     }
     [[nodiscard]] std::size_t size() const noexcept { return heights_.size(); }
     [[nodiscard]] float height(uint32_t surface) const noexcept { return heights_[surface]; }
-    [[nodiscard]] khaoz_nav_surface surface(uint32_t surface) const noexcept;
+    [[nodiscard]] khaoz_nav_surface surface(uint32_t surface) const noexcept {
+        if (covered_.at(surface))
+            return covered(surface);
+        return {heights_[surface], std::numeric_limits<float>::infinity(), 0};
+    }
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
   private:
@@ -48,6 +66,8 @@ class surface_columns {
         float headroom;
         uint32_t areas;
     };
+
+    [[nodiscard]] khaoz_nav_surface covered(uint32_t surface) const noexcept;
 
     /// Each row starts anew, so that 16 bits are enough. Both are empty when every column has one surface.
     std::vector<uint32_t> rows_;

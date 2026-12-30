@@ -46,21 +46,6 @@ segment_request<Ground>::segment_request(const Ground& ground, khaoz_nav_segment
     : ground_(&ground), segment_(segment), walk_(walk), stage_(walk ? stage::from : stage::sweep),
       endpoint_(ground, segment.from), sweep_(ground.columns(), segment, ground.areas()) {}
 
-template <class Ground> operation segment_request<Ground>::next() const noexcept {
-    switch (stage_) {
-    case stage::from:
-    case stage::to:
-        return endpoint_.next();
-    case stage::sweep:
-        return sweep_.next();
-    case stage::crossing:
-        return operation::cell_crossing;
-    case stage::done:
-        return operation::done;
-    }
-    return operation::done;
-}
-
 template <class Ground> uint64_t segment_request<Ground>::advance(uint32_t quota) noexcept {
     const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
     uint64_t spent = 0;

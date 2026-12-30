@@ -5,8 +5,7 @@
 
 namespace khaoz::worlddata::nav {
 
-/// The columns of the loaded blocks for one body, with what a footprint asks of map_columns. It remembers the first
-/// block that an answer needed and did not find loaded.
+/// The columns of the loaded blocks for one body. It remembers the first missing block that an answer needed.
 class world_columns {
   public:
     struct column {
@@ -38,6 +37,33 @@ class world_columns {
             return {};
         return {read_, read_->column(in_block_of(x), in_block_of(z))};
     }
+    /// Reads the columns of one row one after the other.
+    class row {
+      public:
+        void begin(const world_columns& columns, int z) noexcept {
+            columns_ = &columns;
+            z_ = z;
+            if (const auto in_block = static_cast<unsigned>(z - begin_z_); in_block < block_side)
+                row_ = read_->row_at(static_cast<int>(in_block));
+            else
+                begin_x_ = nowhere;
+        }
+        [[nodiscard]] column at(int x) noexcept {
+            if (static_cast<unsigned>(x - begin_x_) >= block_side && !enter(x))
+                return {};
+            return {read_, row_.column(static_cast<unsigned>(x - begin_x_))};
+        }
+
+      private:
+        [[nodiscard]] bool enter(int x) noexcept;
+
+        const world_columns* columns_{};
+        const surface_columns* read_{};
+        surface_columns::row row_;
+        // Counted from the edge, where no block begins, so the first column enters its own.
+        static constexpr int nowhere = std::numeric_limits<int>::max();
+        int z_{}, begin_x_{nowhere}, begin_z_{nowhere};
+    };
     /// The body in the block of a column of the path world, or nothing for a column that is empty or not loaded.
     [[nodiscard]] const block_body* body_at(int x, int z) const noexcept {
         return enter(block_of(x, z)) ? &block_->bodies[body_] : nullptr;

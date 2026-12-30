@@ -140,16 +140,17 @@ bool world_ground::stair(node from, node to) const noexcept {
 }
 
 std::optional<node> world_ground::walked(node from, direction step) const noexcept {
-    const auto stand = open(footing_at(from), from);
+    const auto stand = open({columns_.body_at(from.x, from.z), false}, from);
     if (waits())
         return std::nullopt;
     const auto to = direction_to(step);
+    if ((stand.body->steps(stand.surface) >> to & 1u) != 0)
+        return neighbour(stand, from, to);
     const auto rank = stand.body->same_layer(stand.surface, stand.at, to);
     if (rank == no_rank)
         return std::nullopt;
     const auto next = beside(from, to, rank);
-    const bool stepped = (stand.body->steps(stand.surface) >> to & 1u) != 0;
-    return stepped || stair(from, next) ? std::optional(next) : std::nullopt;
+    return stair(from, next) ? std::optional(next) : std::nullopt;
 }
 
 std::optional<node> world_ground::joined(node cell, direction step) const noexcept {

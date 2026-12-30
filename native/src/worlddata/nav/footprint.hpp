@@ -81,6 +81,19 @@ class map_columns {
     [[nodiscard]] direction size() const noexcept { return {owner_->columns.width, owner_->columns.height}; }
     /// A column, counted from the edge. It is empty beyond the last one.
     [[nodiscard]] column at(int x, int z) const noexcept { return {owner_->columns.column(x, z)}; }
+    /// Reads the columns of one row one after the other.
+    class row {
+      public:
+        void begin(const map_columns& columns, int z) noexcept {
+            captured_ = &columns.owner_->columns;
+            z_ = z;
+        }
+        [[nodiscard]] column at(int x) const noexcept { return {captured_->column(x, z_)}; }
+
+      private:
+        const capture* captured_{};
+        int z_{};
+    };
     /// Whether an answer waits for something that is not loaded.
     [[nodiscard]] static constexpr bool waits() noexcept { return false; }
 
@@ -106,7 +119,8 @@ template <class Columns> class footprint_request {
     [[nodiscard]] uint32_t step_columns(uint32_t count) noexcept;
     void finish_row() noexcept;
     void finish(bool accepted) noexcept;
-    [[nodiscard]] bool accepts_column() const noexcept;
+    [[nodiscard]] bool accepts(const typename Columns::column& column) const noexcept;
+    [[nodiscard]] bool fits(const khaoz_nav_surface& surface, double low, double high) const noexcept;
 
     const Columns* columns_;
     khaoz_nav_segment sweep_;
@@ -116,6 +130,7 @@ template <class Columns> class footprint_request {
     bool accepted_{};
     cell_box bounds_;
     footprint_rows rows_;
+    typename Columns::row row_;
     int x_{}, z_{}, last_{};
     double low_y_{}, high_y_{}, bottom_{};
 };

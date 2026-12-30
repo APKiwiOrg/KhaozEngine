@@ -43,7 +43,20 @@ template <class Ground> class endpoint_request {
 template <class Ground> class segment_request {
   public:
     segment_request(const Ground& ground, khaoz_nav_segment segment, bool walk) noexcept;
-    [[nodiscard]] operation next() const noexcept;
+    [[nodiscard]] operation next() const noexcept {
+        switch (stage_) {
+        case stage::from:
+        case stage::to:
+            return endpoint_.next();
+        case stage::sweep:
+            return sweep_.next();
+        case stage::crossing:
+            return operation::cell_crossing;
+        case stage::done:
+            break;
+        }
+        return operation::done;
+    }
     [[nodiscard]] bool accepted() const noexcept { return accepted_; }
     uint64_t advance(uint32_t quota = 0) noexcept;
     // As the step of an endpoint.

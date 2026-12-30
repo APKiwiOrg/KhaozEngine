@@ -62,9 +62,7 @@ surface_columns::surface_columns(const column_facts& facts) {
     }
 }
 
-khaoz_nav_surface surface_columns::surface(uint32_t surface) const noexcept {
-    if (!covered_.at(surface))
-        return {heights_[surface], std::numeric_limits<float>::infinity(), 0};
+khaoz_nav_surface surface_columns::covered(uint32_t surface) const noexcept {
     const auto [headroom, areas] = covers_[covered_.number(surface)];
     return {heights_[surface], headroom, areas};
 }

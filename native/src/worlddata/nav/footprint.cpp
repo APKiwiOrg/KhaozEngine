@@ -67,6 +67,7 @@ template <class Columns> uint32_t footprint_request<Columns>::step(uint32_t colu
     case operation::footprint_row: {
         bottom_ = columns_->extent().min_z + z_ * static_cast<double>(columns_->extent().cell_size);
         const auto span = rows_.at(bottom_, bounds_.x0, bounds_.x1);
+        row_.begin(*columns_, z_);
         x_ = span.first;
         last_ = span.last;
         if (x_ > last_)
@@ -84,31 +85,47 @@ template <class Columns> uint32_t footprint_request<Columns>::step(uint32_t colu
 }
 
 template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint32_t count) noexcept {
-    const auto& extent = columns_->extent();
-    const auto size = static_cast<double>(extent.cell_size);
-    for (uint32_t taken = 1;; ++taken) {
-        // Nearly every column is accepted, so its rule runs before the dearer geometry.
-        const bool accepts = accepts_column();
-        if (columns_->waits())
-            return taken - 1;
-        if (!accepts && touches(sweep_, {extent.min_x + x_ * size, bottom_, size}, columns_->body().radius)) {
-            finish(false);
-            return taken;
+    const bool full = rule_ == footprint_rule::full;
+    auto x = x_;
+    for (uint32_t taken = 1;; ++taken, ++x) {
+        // Nearly every column holds one surface and is accepted, so its rule runs here and before the dearer geometry.
+        const auto column = row_.at(x);
+        const bool accepted = full && column.size() == 1 ? fits(column.surface(0), low_y_, high_y_) : accepts(column);
+        if (!accepted) {
+            x_ = x;
+            if (columns_->waits())
+                return taken - 1;
+            const auto& extent = columns_->extent();
+            const auto size = static_cast<double>(extent.cell_size);
+            if (touches(sweep_, {extent.min_x + x * size, bottom_, size}, columns_->body().radius)) {
+                finish(false);
+                return taken;
+            }
         }
-        if (x_ == last_) {
+        if (x == last_) {
             finish_row();
             return taken;
         }
-        ++x_;
-        if (taken == count)
+        if (taken == count) {
+            x_ = x + 1;
             return taken;
+        }
     }
 }
 
-template <class Columns> bool footprint_request<Columns>::accepts_column() const noexcept {
-    constexpr double infinity = std::numeric_limits<double>::infinity();
-    const auto column = columns_->at(x_, z_);
+/// Whether the part of the way between two heights that belongs to a surface fits on it.
+template <class Columns>
+bool footprint_request<Columns>::fits(const khaoz_nav_surface& surface, double low, double high) const noexcept {
     const auto& body = columns_->body();
+    return !(surface.height - low > body.surface_reach || high - surface.height > body.surface_reach ||
+             (body.checks_headroom && surface.headroom < body.height) || (surface.areas & areas_) != 0 ||
+             (surface.areas & body.required_areas) != body.required_areas ||
+             (surface.areas & body.excluded_areas) != 0);
+}
+
+template <class Columns>
+bool footprint_request<Columns>::accepts(const typename Columns::column& column) const noexcept {
+    constexpr double infinity = std::numeric_limits<double>::infinity();
     const auto size = column.size();
     const bool exclusions_only = rule_ == footprint_rule::exclusions;
     if (size == 0)
@@ -125,14 +142,7 @@ template <class Columns> bool footprint_request<Columns>::accepts_column() const
         if (high_y_ < lower || low_y_ > upper)
             continue;
         matched = true;
-        const auto& surface = column.surface(i);
-        if ((surface.areas & areas_) != 0)
-            return false;
-        const double selected_low = maximum(low_y_, lower);
-        const double selected_high = minimum(high_y_, upper);
-        if (height - selected_low > body.surface_reach || selected_high - height > body.surface_reach ||
-            (body.checks_headroom && surface.headroom < body.height) ||
-            (surface.areas & body.required_areas) != body.required_areas || (surface.areas & body.excluded_areas) != 0)
+        if (!fits(column.surface(i), maximum(low_y_, lower), minimum(high_y_, upper)))
             return false;
     }
     // The shared midpoints and unbounded outer bands leave no gaps in a nonempty column.

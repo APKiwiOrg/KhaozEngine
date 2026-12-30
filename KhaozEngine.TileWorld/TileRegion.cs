@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
@@ -27,6 +28,7 @@ public sealed partial class TileRegion
         get;
         set
         {
+            if (!IsNoted) BeforeWrite(content: false);
             field = value;
             World?.NoteDirtyWrite();
         }
@@ -34,7 +36,8 @@ public sealed partial class TileRegion
 
     /// <summary>The world that holds the region, or null outside of one.</summary>
     internal TileWorldDocument? World { get; private set; }
-    internal int Slot { get; set; } = -1;
+    internal LinkedListNode<TileRegion>? ChangeNode { get; set; }
+    internal TileRegionTable.Entry? OrderEntry { get; set; }
     /// <summary>The time at which the region joined <see cref="World"/>.</summary>
     internal ulong JoinedAt { get; private set; }
     /// <summary>The time of the last change that C++ has to hear about.</summary>
@@ -74,14 +77,18 @@ public sealed partial class TileRegion
     internal void Touch()
     {
         _stepMark = null;
-        if (World is not null) EditedAt = ChangedAt = World.TickAuthored();
+        if (World is not { } world) return;
+        EditedAt = ChangedAt = world.TickAuthored();
+        world.RegionChanged(this);
     }
 
     /// <summary>The same for a change that leaves the file as it is.</summary>
     internal void TouchKeepingFile()
     {
         _stepMark = null;
-        if (World is not null) ChangedAt = World.Tick();
+        if (World is not { } world) return;
+        ChangedAt = world.Tick();
+        world.RegionChanged(this);
     }
 
     /// <summary>The region joins a world, which counts as a change, or leaves it.</summary>
@@ -89,6 +96,7 @@ public sealed partial class TileRegion
     {
         World = world;
         if (world is null) return;
+        _markedForStep = world.StepMarkVersion;
         JoinedAt = ChangedAt = arrival == TileArrival.Loaded ? world.Tick() : world.TickAuthored();
         EditedAt = arrival == TileArrival.Loaded ? 0 : JoinedAt;
         if (arrival == TileArrival.Loaded)

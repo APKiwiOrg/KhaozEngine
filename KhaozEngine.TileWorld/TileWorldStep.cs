@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -11,6 +12,8 @@ internal sealed class TileWorldStep : IDisposable
     private readonly TileWorldStart _start;
     private readonly int _indexPlace;
     private Dictionary<TileRegion, TileRegionJoin>? _joined;
+    private TileRegionStart? _first;
+    private Dictionary<TileRegion, TileRegionStart>? _others;
     private TileRollbackItems _items = TileRollbackItems.Originals;
     private bool _kept, _disposed;
 
@@ -22,12 +25,38 @@ internal sealed class TileWorldStep : IDisposable
         _parent = document.Step;
         _start = document.MarkForStep();
         _indexPlace = document.BeginObjectIndexNotes();
+        document.BeginRegionChangeNotes();
         document.SetStep(this);
     }
 
     internal object? Context { get; set; }
 
     internal bool IsUntouched => _start.At == _document.Now && _start.DirtyWrites == _document.DirtyWrites;
+
+    /// <summary>How many regions of the world this step or a step around it may have to put back.</summary>
+    internal int NotedRegions => _parent?.NotedRegions ?? (_first is null ? 0 : 1) + (_others?.Count ?? 0);
+
+    internal void NoteWriting(TileRegion region)
+    {
+        if (Previous(region) is not null) return;
+        _parent?.NoteWriting(region);
+        if (region.Markers.Count != 0) _document.MarkerDirectory.Reserve(checked(NotedRegions + 1));
+        var start = region.CaptureStart();
+        if (_first is null) _first = start;
+        else (_others ??= []).Add(region, start);
+    }
+
+    private IEnumerable<TileRegionStart> StartsInArrivalOrder()
+    {
+        if (_first is not { } first) yield break;
+        if (_others is null)
+        {
+            yield return first;
+            yield break;
+        }
+        foreach (var start in _others.Values.Append(first).OrderBy(static start => start.JoinedAt))
+            yield return start;
+    }
 
     internal void NoteJoining(TileRegion region, TileArrival arrival) => ReserveJoin(region.CaptureStart(), arrival, new());
 
@@ -60,17 +89,12 @@ internal sealed class TileWorldStep : IDisposable
 
     private TileRegionStart? Previous(TileRegion region)
     {
-        if ((uint)region.Slot < (uint)_start.Starts.Length)
-        {
-            var candidate = _start.Starts[region.Slot];
-            if (ReferenceEquals(candidate.Region, region)) return candidate;
-        }
-        foreach (var start in _start.Starts)
-            if (ReferenceEquals(start.Region, region)) return start;
+        if (_first is { } first && ReferenceEquals(first.Region, region)) return first;
+        if (_others?.TryGetValue(region, out var start) == true) return start;
         return _joined is not null && _joined.TryGetValue(region, out var joined) ? joined.Start : null;
     }
 
-    internal TileWorldChange Record() => TileChangeRecorder.Record(_document, _start, _joined);
+    internal TileWorldChange Record() => TileChangeRecorder.Record(_document, _start, StartsInArrivalOrder(), _joined);
 
     internal void Keep() => _kept = true;
 
@@ -80,6 +104,7 @@ internal sealed class TileWorldStep : IDisposable
         _disposed = true;
         _document.SetStep(_parent);
         if (!_kept) PutBack();
+        _document.EndRegionChangeNotes();
         _document.EndObjectIndexNotes();
         Context = null;
     }
@@ -90,11 +115,19 @@ internal sealed class TileWorldStep : IDisposable
 
         if (_joined is not null)
             foreach (var (_, join) in _joined) Release(join.Start);
-        foreach (var start in _start.Starts) Release(start);
+        if (_first is { } first) Release(first);
+        if (_others is not null)
+            foreach (var (_, start) in _others) Release(start);
         if (_joined is not null)
             foreach (var (_, join) in _joined) Restore(join.Start, null);
-        foreach (var start in _start.Starts) Restore(start, _document);
+        if (_first is { } original) Restore(original, _document);
+        if (_others is not null)
+            foreach (var (_, start) in _others) Restore(start, _document);
         _document.PutBack(_start, _indexPlace);
+        // The table comes first. A thread that looks a marker up too early would drop the names of a deleted region.
+        if (_first is { } written) NoteMarkers(written.Region);
+        if (_others is not null)
+            foreach (var (region, _) in _others) NoteMarkers(region);
         if (_joined is not null)
             foreach (var (region, join) in _joined)
                 for (var step = _parent; step is not null; step = step._parent)
@@ -112,7 +145,11 @@ internal sealed class TileWorldStep : IDisposable
         var region = start.Region;
         if (region.NeedsRollback(start)) region.PutBack(start.Mark, _items);
         region.PutBackTimes(start, world);
-        if (world is null) region.Slot = -1;
+    }
+
+    private void NoteMarkers(TileRegion region)
+    {
+        if (region.Markers.Count != 0) _document.MarkerDirectory.Stale(region.Coord);
     }
 }
 

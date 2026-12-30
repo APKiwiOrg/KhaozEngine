@@ -55,9 +55,11 @@ editing.MarkSaved();                  // records the current history position an
 
 ## The command contract
 
-Each apply takes a mark of the world. If the command, its preparation or its merge throws, the world returns
-to the mark and the history keeps both stacks. The object id allocator only advances. Catalog edits, files,
-other worlds and a game's command fields are outside the mark.
+Each apply marks the world's metadata and captures a region before the first write to it, including
+writes through a layer, object or list. Nested edits capture their own first-write state. If the command,
+its preparation or its merge throws, the world returns to the mark and the history keeps both stacks.
+The object id allocator only advances. Catalog edits, files, other worlds and a game's command fields
+are outside the mark.
 
 Engine commands record what they changed. Undo checks the values the step left before restoring the previous
 ones. Redo checks the previous values before restoring the recorded effect, including object ids. A write

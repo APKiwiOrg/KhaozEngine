@@ -57,10 +57,11 @@ foliage layers, the clearance settings and the marker index of the source. Layer
 object or a marker count whether or not anything is marked dirty. The writer tests changes against the last committed revision.
 
 A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
-the document since then and the catalog when the selection has other values. The first one sends everything. A region
-goes with its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the
-document and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a
-shared layer goes into new memory, so a version keeps what it was handed.
+the document since then and the catalog when the selection has other values. It uses change clocks to select the
+affected regions and sends loaded regions in arrival order. The first hand-over sends everything. A region goes with
+its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the document
+and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a shared
+layer goes into new memory, so a version keeps what it was handed.
 
 ### Renderer lease
 
@@ -287,6 +288,13 @@ The [editing package](../KhaozEngine.TileWorld.Editing/README.md) adds atomic st
 Read queries inside a step see the edits made so far. After a failed step the next query sees the restored world,
 and the object id allocator keeps advancing. Save and publication entry points refuse an active step with
 `StepRunning`. Call them after the command completes.
+
+A step, a hand-over, a dirty check and a marker lookup cost what was written, not what is loaded. A step notes each
+region at its first write and journals what it has to take back. The write itself notes its region for the dirty
+check, since a layer counts a new time only on the first write after it was lent. Saving, loading, a change of the
+plane count, tile size, plane height or foliage, and the first step of a document still walk every region. So does a
+replay of object ids after object lists were written directly. A dirty check and a marker lookup bring what they keep up
+to date, so several threads may ask while nobody writes, and none may ask during a write.
 
 Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
 UTF-16 surrogate. Replay restores the original authored text. If either side has multiple rows with the

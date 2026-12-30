@@ -124,14 +124,19 @@ public sealed partial class TileWorldDocument
     {
         if (_regions.ContainsKey(region.Coord)) throw new ArgumentException("A region already occupies that coordinate.", nameof(region));
         _regions.Reserve();
+        _regionChanges.ReserveMembership();
+        var change = new LinkedListNode<TileRegion>(region);
         if (region.Objects.Count != 0) _objectIndex.Reserve(region.Objects.Count);
-        UnloadedRegionHashes.MakeWritable();
+        var known = UnloadedRegionHashes.PrepareArrival(region.Coord);
         var memory = EditMemory?.PrepareArrival(region, arrival);
+        if (region.Markers.Count != 0) MarkerDirectory.Reserve(checked((Step?.NotedRegions ?? 0) + 1));
         NoteJoining(region, arrival);
         _regions.AddReserved(region);
         region.SetWorld(this, arrival);
-        UnloadedRegionHashes.Arrived(region.Coord);
-        EditMemory?.Arrived(region.Coord, memory);
+        if (region.Markers.Count != 0) MarkerDirectory.Stale(region.Coord);
+        _regionChanges.Add(change);
+        UnloadedRegionHashes.Arrived(region.Coord, known);
+        if (memory is not null) EditMemory!.Apply(memory);
         foreach (TileObject o in region.Objects) _objectIndex.Set(o, region, added: true);
     }
 
@@ -156,25 +161,20 @@ public sealed partial class TileWorldDocument
 
     // The source's final detach after it has captured the region state. Kept separate from the public path so
     // TileWorldSource.Unload does not recurse through itself.
-    internal bool DetachRegion(RegionCoord c, bool deleted = false)
+    internal bool DetachRegion(RegionCoord c, bool deleted = false, string? savedHash = null)
     {
         if (_regions.Find(c) is not { } r) return false;
         // Without a source nothing can bring the region back, so its removal is an edit.
         bool edited = deleted || Source is null;
-        UnloadedRegionHashes.ReserveDeparture();
+        var known = UnloadedRegionHashes.PrepareDeparture(c, r.EditedAt, edited, deleted, savedHash);
         _objectIndex.ReserveNotes(r.Objects.Count);
-        TileWorldMemory.Rows? rows = null;
-        if (EditMemory is { } memory)
-        {
-            if (edited) memory.PrepareDelete();
-            else rows = memory.PrepareDeparture(r);
-        }
+        var memory = edited ? EditMemory?.PrepareDelete(c) : EditMemory?.PrepareDeparture(r);
         NoteLeaving(r);
+        _regionChanges.ReserveMembership();
         _regions.Remove(c, out _);
-        if (deleted) UnloadedRegionHashes.Deleted(c);
-        else UnloadedRegionHashes.Left(r, edited);
-        if (rows is { } left) EditMemory!.Left(c, left);
-        else EditMemory?.Deleted(c);
+        _regionChanges.Remove(r);
+        UnloadedRegionHashes.Departed(c, known, edited, becomesKnown: savedHash is not null);
+        if (memory is not null) EditMemory!.Apply(memory);
         r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
         return true;
@@ -182,9 +182,9 @@ public sealed partial class TileWorldDocument
 
     internal void DeleteUnloadedRegion(RegionCoord key)
     {
-        EditMemory?.PrepareDelete();
+        var memory = EditMemory?.PrepareDelete(key);
         UnloadedRegionHashes.Deleted(key);
-        EditMemory?.Deleted(key);
+        if (memory is not null) EditMemory!.Apply(memory);
     }
 
     /// <summary>The region holding world tile (x, z), or null when it is not in memory.</summary>

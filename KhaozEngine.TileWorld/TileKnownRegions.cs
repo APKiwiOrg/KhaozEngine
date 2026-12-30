@@ -1,8 +1,10 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -12,213 +14,213 @@ internal readonly record struct TileDeparture(ulong At, bool Known, string? File
 /// <summary>The known region hashes in arrival order and the history of regions that left.</summary>
 internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDictionary<RegionCoord, string>
 {
-    // A world that loads takes these out from the front, for which an OrderedDictionary moves all the others each time.
-    private LinkedList<KeyValuePair<RegionCoord, TileDeparture>> _order = [];
-    private Dictionary<RegionCoord, LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>> _known = [];
-    private LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>? _spare;
-    private Dictionary<RegionCoord, ulong> _departed = [];
-    private Dictionary<RegionCoord, ulong> _edits = [];
-    private ulong _forgottenThrough;
+    private TileKnownState _state = TileKnownState.Empty;
+    private readonly TileEditNotes<RegionCoord> _notes = new();
     private bool _shared;
 
-    internal TileKnownState Capture()
+    internal TileKnownMark Capture()
     {
         _shared = true;
-        return new(_order, _known, _departed, _edits, _forgottenThrough);
+        return new(_state, _notes.Count);
     }
 
-    internal void PutBack(TileKnownState mark)
+    internal void Begin() => _notes.Begin();
+    internal void End() => _notes.End();
+    internal ReadOnlySpan<RegionCoord> Affected(TileKnownMark mark) => _notes.Since(mark.Notes);
+
+    internal void PutBack(TileKnownMark mark)
     {
-        (_order, _known, _departed, _edits, _forgottenThrough) =
-            (mark.Order, mark.Known, mark.Departed, mark.Edits, mark.ForgottenThrough);
+        _state = mark.State;
+        _notes.Discard(mark.Notes);
         _shared = true;
     }
 
-    internal void MakeWritable()
-    {
-        if (!_shared) return;
-        var order = new LinkedList<KeyValuePair<RegionCoord, TileDeparture>>(_order);
-        var known = new Dictionary<RegionCoord, LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>>(_known.Count);
-        for (var node = order.First; node is not null; node = node.Next) known.Add(node.Value.Key, node);
-        var departed = new Dictionary<RegionCoord, ulong>(_departed);
-        var edits = new Dictionary<RegionCoord, ulong>(_edits);
-        (_order, _known, _departed, _edits) = (order, known, departed, edits);
-        _shared = false;
-    }
+    private TileKnownState Writable() =>
+        _shared && !_state.FreeDepartures.IsEmpty ? _state with { FreeDepartures = ImmutableStack<ulong>.Empty } : _state;
 
-    public int Count => _known.Count;
-    public IEnumerable<RegionCoord> Keys
-    {
-        get
-        {
-            foreach (var entry in _order) yield return entry.Key;
-        }
-    }
-    public IEnumerable<string> Values
-    {
-        get
-        {
-            foreach (var entry in _order) yield return entry.Value.FileHash!;
-        }
-    }
+    public int Count => _state.Order.Count;
+    public IEnumerable<RegionCoord> Keys => _state.Order.Values;
+    public IEnumerable<string> Values => Entries(_state).Select(static entry => entry.Value);
 
     public string this[RegionCoord key]
     {
-        get => _known[key].Value.Value.FileHash!;
+        get => TryGetValue(key, out var hash) ? hash : throw new KeyNotFoundException();
         set => WriteKnown(key, value);
     }
 
-    public bool ContainsKey(RegionCoord key) => _known.ContainsKey(key);
+    public bool ContainsKey(RegionCoord key) => _state.Entries.TryGetValue(key, out var entry) && entry.Row.Known;
 
     public bool TryGetValue(RegionCoord key, [MaybeNullWhen(false)] out string value)
     {
-        bool found = _known.TryGetValue(key, out var row);
-        value = row?.Value.Value.FileHash!;
+        bool found = _state.Entries.TryGetValue(key, out var entry) && entry.Row.Known;
+        value = found ? entry.Row.FileHash! : null;
         return found;
     }
 
-    public Enumerator GetEnumerator() => new(_order.GetEnumerator());
-
-    IEnumerator<KeyValuePair<RegionCoord, string>> IEnumerable<KeyValuePair<RegionCoord, string>>.GetEnumerator() => GetEnumerator();
+    public IEnumerator<KeyValuePair<RegionCoord, string>> GetEnumerator() => Entries(_state).GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    internal struct Enumerator(LinkedList<KeyValuePair<RegionCoord, TileDeparture>>.Enumerator rows) :
-        IEnumerator<KeyValuePair<RegionCoord, string>>
+    private static IEnumerable<KeyValuePair<RegionCoord, string>> Entries(TileKnownState state)
     {
-        private LinkedList<KeyValuePair<RegionCoord, TileDeparture>>.Enumerator _rows = rows;
-
-        public KeyValuePair<RegionCoord, string> Current
-        {
-            get
-            {
-                var row = _rows.Current;
-                return new(row.Key, row.Value.FileHash!);
-            }
-        }
-
-        object IEnumerator.Current => Current;
-        public bool MoveNext() => _rows.MoveNext();
-        void IEnumerator.Reset() => throw new NotSupportedException();
-        public readonly void Dispose() { }
+        foreach (var key in state.Order.Values) yield return new(key, state.Entries[key].Row.FileHash!);
     }
 
     internal void Add(RegionCoord key, string hash)
     {
-        if (_known.ContainsKey(key)) throw new ArgumentException("The region is known already.", nameof(key));
+        if (ContainsKey(key)) throw new ArgumentException("The region is known already.", nameof(key));
         WriteKnown(key, hash);
     }
 
     internal bool Remove(RegionCoord key)
     {
-        if (!_known.ContainsKey(key)) return false;
-        MakeWritable();
-        _departed.EnsureCapacity(checked(_departed.Count + 1));
-        TakeOut(key);
-        _departed[key] = world.Tick();
+        if (!ContainsKey(key)) return false;
+        var state = Prepare(key).Set(key, new(world.Now + 1, false, null));
+        world.Tick();
         world.RegionMembershipChanged();
+        Apply(key, state);
         return true;
     }
 
     internal void Clear()
     {
         if (Count == 0) return;
-        MakeWritable();
-        _departed.EnsureCapacity(checked(_departed.Count + Count));
-        ulong at = world.Tick();
-        foreach (var entry in _order) _departed[entry.Key] = at;
-        _known.Clear();
-        _order.Clear();
+        _notes.Reserve(Count);
+        var state = Writable();
+        ulong at = world.Now + 1;
+        foreach (var key in _state.Order.Values)
+        {
+            world.NoteSavedRegion(key);
+            state = state.Set(key, new(at, false, null));
+        }
+        world.Tick();
         world.RegionMembershipChanged();
+        foreach (var key in _state.Order.Values) _notes.Add(key);
+        Install(state);
     }
 
-    internal void ReserveKnown()
-    {
-        MakeWritable();
-        _known.EnsureCapacity(checked(Count + 1));
-        _spare ??= new(default);
-    }
+    internal TileKnownState PrepareArrival(RegionCoord key) => Prepare(key).Remove(key);
 
-    internal void ReserveDeparture()
+    internal void Arrived(RegionCoord key, TileKnownState state)
     {
-        MakeWritable();
-        _departed.EnsureCapacity(checked(_departed.Count + 1));
-        _edits.EnsureCapacity(checked(_edits.Count + 1));
-    }
-
-    internal void Arrived(RegionCoord key)
-    {
-        MakeWritable();
-        _departed.Remove(key);
-        if (TakeOut(key)) world.Tick();
+        if (ContainsKey(key)) world.Tick();
         world.RegionMembershipChanged();
+        Apply(key, state);
     }
 
-    internal void Left(TileRegion region, bool edited)
+    internal TileKnownState PrepareDeparture(RegionCoord key, ulong editedAt, bool edited, bool deleted, string? savedHash)
     {
-        ReserveDeparture();
-        RegionCoord key = region.Coord;
-        ulong at = edited ? world.TickAuthored() : world.Tick();
-        if (_known.TryGetValue(key, out var known)) known.Value = new(key, known.Value.Value with { At = at });
-        else _departed[key] = at;
-        ulong edit = edited ? at : region.EditedAt;
-        if (edit > _forgottenThrough && edit > _edits.GetValueOrDefault(key)) _edits[key] = edit;
+        ulong at = world.Now + 1;
+        var state = Prepare(key);
+        TileDeparture row = !deleted && ContainsKey(key) ? state.Entries[key].Row with { At = at } : new(at, false, null);
+        state = state.Set(key, row);
+
+        ulong edit = edited ? at : editedAt;
+        if (deleted || edit > state.ForgottenThrough && edit > state.Edits.GetValueOrDefault(key))
+            state = state.SetEdit(key, edit);
+        return savedHash is null ? state : state.Set(key, new(at + 1, true, savedHash));
+    }
+
+    internal void Departed(RegionCoord key, TileKnownState state, bool edited, bool becomesKnown)
+    {
+        if (edited) world.TickAuthored();
+        else world.Tick();
         world.RegionMembershipChanged();
+        if (becomesKnown)
+        {
+            if (!ContainsKey(key)) world.RegionMembershipChanged();
+            world.Tick();
+        }
+        Apply(key, state);
     }
 
     internal void Deleted(RegionCoord key)
     {
-        ReserveDeparture();
-        TakeOut(key);
-        ulong at = world.TickAuthored();
-        _departed[key] = at;
-        _edits[key] = at;
-        world.RegionMembershipChanged();
+        var state = PrepareDeparture(key, 0, edited: true, deleted: true, savedHash: null);
+        Departed(key, state, edited: true, becomesKnown: false);
     }
 
     internal IReadOnlyDictionary<RegionCoord, TileDeparture> Since(ulong? time)
     {
         Dictionary<RegionCoord, TileDeparture>? result = null;
-        foreach (var (key, row) in _order)
-            if (time is null || row.At > time) (result ??= []).Add(key, row);
-        if (time is ulong after)
-            foreach (var (key, at) in _departed)
-                if (at > after && world.GetRegion(key) is null)
-                    (result ??= []).Add(key, new(at, false, null));
+        var state = _state;
+        if (time is null)
+        {
+            foreach (var key in state.Order.Values) (result ??= []).Add(key, state.Entries[key].Row);
+        }
+        else
+        {
+            Collect(state.KnownChanges, time.Value, known: true);
+            Collect(state.Departures, time.Value, known: false);
+        }
         return result is null ? ReadOnlyDictionary<RegionCoord, TileDeparture>.Empty : result;
+
+        void Collect(ImmutableSortedSet<TileKnownTime> times, ulong after, bool known)
+        {
+            if (times.IsEmpty) return;
+            List<TileKnownEntry>? changes = null;
+            foreach (var (at, key) in times.Reverse())
+            {
+                if (at <= after) break;
+                if (!known && world.GetRegion(key) is not null) continue;
+                (changes ??= []).Add(state.Entries[key]);
+            }
+            if (changes is null) return;
+            changes.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+            foreach (var entry in changes) (result ??= []).Add(entry.Key, entry.Row);
+        }
     }
 
     internal bool EditedSince(RegionCoord key, ulong time) =>
-        world.GetRegion(key)?.EditedAt > time || _edits.GetValueOrDefault(key) > time;
+        world.GetRegion(key)?.EditedAt > time || _state.Edits.GetValueOrDefault(key) > time;
 
     internal void Forget(ulong upTo)
     {
-        MakeWritable();
-        _forgottenThrough = Math.Max(_forgottenThrough, upTo);
-        foreach (var (key, at) in _departed)
-            if (at <= upTo) _departed.Remove(key);
-        foreach (var (key, at) in _edits)
-            if (at <= upTo) _edits.Remove(key);
-    }
-
-    private void WriteKnown(RegionCoord key, string? hash)
-    {
-        MakeWritable();
-        if (!_known.TryGetValue(key, out var node))
+        var state = Writable();
+        List<TileKnownEntry>? expired = null;
+        foreach (var (at, key) in state.Departures)
         {
-            ReserveKnown();
-            (node, _spare) = (_spare!, null);
-            _known.Add(key, node);
-            _order.AddLast(node);
-            world.RegionMembershipChanged();
+            if (at > upTo) break;
+            (expired ??= []).Add(state.Entries[key]);
         }
-        node.Value = new(key, new(world.Tick(), true, hash));
-        _departed.Remove(key);
+        if (expired is not null)
+        {
+            expired.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+            foreach (var entry in expired) state = state.Remove(entry.Key);
+        }
+        if (!state.EditTimes.IsEmpty)
+            foreach (var (at, key) in state.EditTimes)
+            {
+                if (at > upTo) break;
+                state = state.RemoveEdit(key);
+            }
+        if (upTo > state.ForgottenThrough) state = state with { ForgottenThrough = upTo };
+        Install(state);
     }
 
-    private bool TakeOut(RegionCoord key)
+    private void WriteKnown(RegionCoord key, string hash)
     {
-        if (!_known.Remove(key, out var node)) return false;
-        _order.Remove(node);
-        return true;
+        var state = Prepare(key).Set(key, new(world.Now + 1, true, hash));
+        if (!ContainsKey(key)) world.RegionMembershipChanged();
+        world.Tick();
+        Apply(key, state);
+    }
+
+    private TileKnownState Prepare(RegionCoord key)
+    {
+        _notes.Reserve();
+        world.NoteSavedRegion(key);
+        return Writable();
+    }
+
+    private void Apply(RegionCoord key, TileKnownState state)
+    {
+        _notes.Add(key);
+        Install(state);
+    }
+
+    private void Install(TileKnownState state)
+    {
+        _state = state;
+        _shared = false;
     }
 }

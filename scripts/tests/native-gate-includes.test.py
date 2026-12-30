@@ -28,6 +28,8 @@ class Answers(GateCase):
                  "runs/2/job/21000"),
                 ("a newer run without the job", [hosted_run(COMMIT, [hosted_job()]), hosted_run(COMMIT, [LEFT_OUT])], "green",
                  "runs/1/job/11000"),
+                ("a newer run took the library over", [hosted_run(COMMIT, [hosted_job()]), hosted_run(COMMIT, [took_over])], "green",
+                 "runs/1/job/11000"),
                 ("not finished", [hosted_run(COMMIT, [hosted_job(None)], status="in_progress")], "open", "runs/1/job/11000"),
                 ("not started", [hosted_run(COMMIT, [], status="in_progress")], "open", "runs/1"),
                 ("a newer run is not finished", [hosted_run(COMMIT, [hosted_job()]), hosted_run(COMMIT, [], status="queued")], "open", "runs/2"),

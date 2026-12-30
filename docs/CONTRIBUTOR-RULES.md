@@ -448,8 +448,9 @@ only. After a change of nothing but prose it runs the checks of the documents an
 **Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
 One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
 that preset therefore asks GitHub once, at its end, for `Build: native-osx-arm64` of Product CI, which compiles without
-the headers. It reads the newest run of exactly the commit it checked that has the job, and the newest attempt of that
-run. A red step fails the run whatever the answer is.
+the headers. It reads the newest run of exactly the commit it checked whose job compiled, and the newest attempt of that
+run. A library run takes the Mac's library over from another run, so an older run answers for it. A red step fails the
+run whatever the answer is.
 
 | Include check | When | Exit code |
 |---|---|---|

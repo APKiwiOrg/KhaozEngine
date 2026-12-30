@@ -41,21 +41,28 @@ def ask(rid, commit, native):
 
 
 def _newest(name, commit, native):
-    """The answer of the newest run that has the job. A run whose plan leaves the job out says nothing about it."""
+    """The answer of the newest run whose job compiled. One that was left out or took a library over says nothing."""
     runs = [run for run in _pages(f"actions/workflows/{WORKFLOW}/runs?head_sha={commit}&per_page=100", "workflow_runs")
             if run["head_sha"] == commit]
     if not runs:
         return Answer(OPEN, f"Product CI has no run of {commit[:12]} yet")
     runs.sort(key=lambda run: (run["created_at"], run["id"]), reverse=True)
+    silent = Answer(OPEN, f"Product CI left {name} out of its run of {commit[:12]}", runs[0]["html_url"])
     for run in runs:
         jobs = _pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", "jobs")
         # GitHub adds the raw matrix expression to the name of a job that it skipped.
         job = next((job for job in jobs if job["name"] == name and job["conclusion"] != "skipped"), None)
-        if job:
+        if job and job["conclusion"] == "success" and not _compiles(job):
+            silent = Answer(OPEN, f"{name} passed for {commit[:12]} without compiling anything", job["html_url"])
+        elif job:
             return _judge(name, job, commit, native)
-        if run["status"] != "completed":
+        elif run["status"] != "completed":
             return Answer(OPEN, f"{name} has not started for {commit[:12]}", run["html_url"])
-    return Answer(OPEN, f"Product CI left {name} out of its run of {commit[:12]}", runs[0]["html_url"])
+    return silent
+
+
+def _compiles(job):
+    return any(step["name"].startswith(COMPILES) and step["conclusion"] == "success" for step in job["steps"])
 
 
 def _judge(name, job, commit, native):
@@ -66,8 +73,6 @@ def _judge(name, job, commit, native):
         return Answer(RED, f"{name} failed for {commit[:12]}, and it compiles without the precompiled headers", address)
     if result != "success":
         return Answer(OPEN, f"{name} ended as {result} for {commit[:12]}", address)
-    if not any(step["name"].startswith(COMPILES) and step["conclusion"] == "success" for step in job["steps"]):
-        return Answer(OPEN, f"{name} passed for {commit[:12]} without compiling anything", address)
     return Answer(GREEN, f"{name} passed for {commit[:12]}. It compiled {_compiled(job, commit, native)}", address)
 
 

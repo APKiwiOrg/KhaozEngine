@@ -16,6 +16,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -100,8 +101,9 @@ void scene_acquisition_admission::before_resource(std::string_view kind, std::st
     const auto limit = ledger.limits.demand.selected_resources;
     if (ledger.resources.size() >= static_cast<std::size_t>(limit))
         exhausted("MaxSelectedResources", uint128::from(ledger.resources.size() + 1), limit);
-    const auto* row = std::ranges::find(resource_ceilings, kind, &resource_ceiling::kind);
-    const auto counted = row != resource_ceilings.end();
+    const std::span ceilings(resource_ceilings);
+    const auto row = std::ranges::find(ceilings, kind, &resource_ceiling::kind);
+    const auto counted = row != ceilings.end();
     if (counted && ledger.limits.demand.foliage) {
         const auto maximum = (*ledger.limits.demand.foliage).*(row->maximum);
         const auto used = ledger.foliage.*(row->count);

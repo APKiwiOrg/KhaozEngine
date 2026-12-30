@@ -12,10 +12,10 @@ namespace KhaozEngine.Terrain;
 /// <summary>Merges and thins the props of one cluster in one native call.</summary>
 internal static unsafe class PropClusterNative
 {
-    // Room for most thinned clusters. A short buffer reports what it needs, and a merge that keeps every vertex
-    // has the counts of its sources.
-    const int FirstVertices = 1 << 13;
-    const int FirstIndices = 1 << 15;
+    // Room for a thinned forest cluster of 16,000 triangles. A short buffer reports what it needs, and a merge that
+    // keeps every vertex has the counts of its sources.
+    const int FirstVertices = 1 << 14;
+    const int FirstIndices = 1 << 16;
 
     internal static PropClusterMesh Build(IReadOnlyList<PropPlacement> placements,
         IReadOnlyDictionary<string, GltfMesh> sourceMeshes, float weldCell, out long malformedCornersDropped)

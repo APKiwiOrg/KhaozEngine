@@ -26,6 +26,9 @@ public sealed class PropClusterNativeParityTests
     [InlineData("large", 0f)]
     [InlineData("large", 0.01f)]
     [InlineData("large", 2f)]
+    // The last vertex that a narrow index names, and the first one that it does not.
+    [InlineData("border", 0f)]
+    [InlineData("past the border", 0f)]
     [InlineData("unknown", 0f)]
     [InlineData("unknown", 1.5f)]
     [InlineData("nothing", 1.5f)]
@@ -135,6 +138,12 @@ public sealed class PropClusterNativeParityTests
             case "large":
                 sources["tree"] = Painted(MeshPrimitives.Sphere(1.4f, rings: 40, segments: 60), 0.3f);
                 return (Spread(30, "tree"), sources);
+            case "border":
+                sources["tree"] = Reaching(65_536);
+                return (Spread(1, "tree"), sources);
+            case "past the border":
+                sources["tree"] = Reaching(65_537);
+                return (Spread(1, "tree"), sources);
             case "unknown":
                 return (Spread(3, "missing"), sources);
             case "nothing":
@@ -170,6 +179,14 @@ public sealed class PropClusterNativeParityTests
             vertices[i].Tangent = new Vector4(1f, 0f, 0f, -1f);
         }
         return new GltfMesh(vertices, mesh.Indices32.ToArray());
+    }
+
+    static GltfMesh Reaching(int vertexCount)
+    {
+        GltfMesh box = Painted(MeshPrimitives.Box(0.8f), 0.7f);
+        var vertices = new ModelVertex[vertexCount];
+        for (int i = 0; i < vertexCount; i++) vertices[i] = box.Vertices[i % box.Vertices.Length];
+        return new GltfMesh(vertices, [.. box.Indices32, 0u, 1u, (uint)vertexCount - 1u]);
     }
 
     static GltfMesh Joined(GltfMesh first, GltfMesh second) => new([.. first.Vertices, .. second.Vertices],

@@ -4,7 +4,7 @@ using System.Threading;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Physics;
 using Xunit;
-using static KhaozEngine.Tests.Navigation.GridSearchRequestFixtures;
+using static KhaozEngine.Tests.Navigation.GridPathRequestFixtures;
 
 namespace KhaozEngine.Tests.Navigation;
 
@@ -228,10 +228,8 @@ public class PathPlanWorkspacesTests
         Finish(first, int.MaxValue);
     }
 
-    [Theory]
-    [InlineData(12)]
-    [InlineData(8)]
-    public void ThrowingPredicateCancelsAndReleasesExactlyOnce(int firstQuota)
+    [Fact]
+    public void ThrowingPredicateCancelsAndReleasesExactlyOnce()
     {
         var planner = Incremental(Corridor());
         using var pool = planner.CreateWorkspaces(1, PathQueryBudget.Default);
@@ -247,12 +245,9 @@ public class PathPlanWorkspacesTests
         using var next = Begin(planner, pool);
         using var later = Begin(planner, pool);
 
-        // Both schedules reject x=13 before the cut. The eight-unit cut leaves x=14 for the throwing advance.
-        owner.Advance(new PathWorkBudget(firstQuota));
-        Assert.Equal(firstQuota, owner.WorkSpent);
-        Assert.Equal(firstQuota == 12 ? new[] { 14.5f } : Array.Empty<float>(), visits);
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => owner.Advance(new PathWorkBudget(int.MaxValue))));
-        Assert.Equal(12, owner.WorkSpent);
+        // The first advance asks the function for every cell of its square, whatever its quota.
+        Assert.Empty(visits);
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => owner.Advance(new PathWorkBudget(1))));
         Assert.Equal(new[] { 14.5f, 15.5f }, visits);
         Assert.Equal(PathPlanState.Cancelled, owner.State);
         owner.Cancel();

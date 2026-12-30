@@ -90,7 +90,7 @@ internal static class TextAuthoringFixtures
         => (await store.ListAuditAsync(default, 0, 0, 500)).Count;
 
     public static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "text publish", expectedBaseVersion);
+        => new(Actor, Operator, "text publish", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>A UTF-8 value of exactly <paramref name="bytes"/> bytes carrying one astral character.</summary>
     public static string Utf8Value(int bytes)

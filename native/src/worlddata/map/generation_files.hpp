@@ -46,6 +46,8 @@ class generation_files {
     [[nodiscard]] tile_payload tile(map_tile_coord coord) const;
     [[nodiscard]] generation_byte_count tile_bytes(map_tile_coord coord) const noexcept;
     [[nodiscard]] generation_byte_count page_bytes(surface_file_kind kind, std::string_view digest) const noexcept;
+    /// The length of the file that a patch read opens. Zero for a one-file map and for a length no read accepts.
+    [[nodiscard]] std::uint64_t patch_file_bytes(std::string_view digest) const;
 
   private:
     generation_files(map_lease lease, std::shared_ptr<const resident_pages> resident);

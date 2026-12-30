@@ -66,6 +66,9 @@ namespace KhaozEngine.Render3D
             return !_free[index] && _generations[index] == generation;
         }
 
+        /// <summary>The generation of the live mesh in a slot, or null for a freed one.</summary>
+        internal int? LiveGeneration(int index) => _free[index] ? null : _generations[index];
+
         internal void CancelUnpublished(int index, int previousSlotCount)
         {
             if (index == previousSlotCount)

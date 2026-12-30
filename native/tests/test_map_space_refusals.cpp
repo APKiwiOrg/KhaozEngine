@@ -7,6 +7,8 @@
 #include "worlddata/map/membership_prism.hpp"
 #include "worlddata/map/prism_coverage_domain.hpp"
 #include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/scene_bound_preparation.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 
 #include <doctest/doctest.h>
 
@@ -227,6 +229,20 @@ TEST_SUITE("map_spaces") {
         demand("no-opening-kind", view, std::array{request{{floor, slot}, cave}});
         demand("context-patches", view, std::array{good, plain}, {1, 4096});
         demand("context-faces", view, std::array{good, plain}, {64, 2});
+        map::scene_acquisition_limits scene_limits;
+        scene_limits.prepared_faces = 3;
+        map::scene_acquisition_admission admission(scene_limits);
+        auto workspace = admission.begin();
+        try {
+            demand("scene-faces", view,
+                   std::array{plain, request{{floor, slot - 1}, {}}, request{{ceiling, slot - 1}, {}}},
+                   {64, 4096, nullptr, false, map::scene_bound_preparation(&workspace)});
+        } catch (const map::refusal_error& failure) {
+            const auto& refused = failure.detail;
+            rows.emplace("scene-faces", std::string(refused.budget().view()) + "|" +
+                                            std::to_string(refused.actual_count()) + "|" +
+                                            std::to_string(refused.limit()));
+        }
         const auto& patch = view.reads[ceiling].payload->data();
         rows.emplace("present-cell", row_of(map::find_opening_cell(patch, slot - 1)));
         rows.emplace("outside-cell", row_of(map::find_opening_cell(patch, 0)));

@@ -184,7 +184,7 @@ TEST_CASE("public water windows keep canonical cells and typed scope limits" *
         compare_window(*map, *acquired.scene, witness, scope, row, rows, at, columns<9>(receipts[checked], '\t'));
         ++checked;
     }
-    CHECK(checked == 30);
+    CHECK(checked == 36);
 }
 
 TEST_CASE("generated shaped water retains exact cells and fragment digests" *

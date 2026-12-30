@@ -109,7 +109,7 @@ public sealed class AuthoredPackGenerationTests
             // pointer lands last.
             _ = await store.ApplyEditsAsync(Rows(), Actor, "oid:tests", "the authored pack fact");
             ContentPublishResult published = await store.PublishAsync(
-                new ContentPublishRequest(Actor, "oid:tests", "the authored pack fact", 0, ServerBuild, 1));
+                new ContentPublishRequest(Actor, "oid:tests", "the authored pack fact", 0, ServerBuild, 1) { ExpectedDraftHash = null });
             Assert.Equal(1, published.VersionNumber);
             Assert.True(published.ChunksWritten > 0);
             Assert.True(await pack.ExistsAsync(published.ServerManifestHash));

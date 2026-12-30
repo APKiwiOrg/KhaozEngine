@@ -133,7 +133,7 @@ bool admitted_scope(const space_scope& scope, const membership_frame_point& poin
 
 support_outcome select_support(const membership_cold_view& input, const support_request& request,
                                bool named_surface_only, std::optional<exact_point> exact,
-                               const membership_bound_context* shared) {
+                               const membership_bound_context* shared, membership_context_preparation preparation) {
     const auto& view = input.source();
     const fp::FpScope fp;
     const auto fail = [&](support_status status, std::optional<space_refusal> failure = {}) {
@@ -178,7 +178,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
 
         const auto xz = horizontal(point);
         const auto floors = all_floor_cells(fp, input.indexed(), xz);
-        auto membership = query_cold_membership(input, request.point, exact, floors, shared, false, shared != nullptr);
+        auto membership =
+            query_cold_membership(input, request.point, exact, floors, shared, false, shared != nullptr, preparation);
         require_memory(membership.observation);
         const auto* context = shared != nullptr ? shared : membership.prepared ? &*membership.prepared : nullptr;
         if (!membership.context_available || context == nullptr)

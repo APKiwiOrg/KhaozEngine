@@ -2899,6 +2899,9 @@ brings its plants, its patches and its anchor, and the renderer fills the block 
 `Ready` includes completion of the final GPU fence. Observing completion disposes the transfer-only fence and
 command list, then calls `ISceneUploadReservation.TransferCompleted` to return GPU staging credit. Devices
 without completion fences use the existing idle wait. Publication refuses until ready and succeeds once.
+A foliage upload drops its plant rows at the end of preparation, once they are packed. `MapScene3DSink` therefore
+lends its rows to preparation without a copy, while a `SceneFoliageSource` built by a caller always copies them, so
+later changes to the caller's arrays do not reach the upload.
 Completion releases detached inputs and all transfer-row backing storage before publication. `InputsReleased` settles CPU
 to an independent inventory of surviving owner metadata, GPU wrappers, foliage arrays and both retained temporal
 uniform snapshots. Compact value metadata preserves mesh bounds and material settings for publication. The ownership list

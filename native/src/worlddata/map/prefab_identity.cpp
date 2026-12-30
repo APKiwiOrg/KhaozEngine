@@ -72,6 +72,9 @@ class identity_registry {
                 reject(failed(refusal_reason::identity_duplicate, key, "prefab transfer", transfer.instance_id,
                               &transfer.binding.child));
         }
+        for (const auto& row : set.attachments)
+            if (!row.retired)
+                attached_.try_emplace(row.placement_id, false);
     }
 
     void globals(const map_root& root) {
@@ -111,8 +114,8 @@ class identity_registry {
     void placement(const prefab_identity_placement& row) {
         const identity_key key{"Placement", row.id};
         const auto* transfer = add(key);
-        if (!set_.attachments.empty())
-            placements_.insert(row.id);
+        if (const auto wanted = attached_.find(row.id); wanted != attached_.end())
+            wanted->second = true;
         if (transfer && row.numeric_id != transfer->binding.numeric_id) {
             auto error = failed(refusal_reason::authored_ownership_mismatch, key, "standalone owner",
                                 transfer->instance_id, &transfer->binding.child);
@@ -199,7 +202,7 @@ class identity_registry {
                 pins.try_emplace(identity_key{pose.kind, pose.owner_id}, pose.source_digest);
         std::set<identity_key> producers;
         for (const auto& row : set_.attachments) {
-            if (!row.retired && !placements_.contains(row.placement_id))
+            if (!row.retired && !attached_.find(row.placement_id)->second)
                 reject(failed(refusal_reason::authored_ownership_mismatch, {"Placement", row.placement_id},
                               "attachment owner")
                            .placement_id(row.placement_id));
@@ -234,7 +237,8 @@ class identity_registry {
     std::map<identity_key, reservation> bound_;
     std::map<identity_key, transfer_owner> transfers_;
     std::map<std::string_view, patch_key_view> anchors_;
-    std::set<std::string_view> placements_;
+    // Keyed by the attachment's own text, because the text of a tile's placement ends with its tile.
+    std::map<std::string_view, bool> attached_;
 };
 
 template <typename Work> std::optional<refusal> guard_identity(Work work) noexcept {

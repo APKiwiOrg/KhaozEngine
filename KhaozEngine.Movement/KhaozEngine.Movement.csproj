@@ -2,6 +2,7 @@
   <PropertyGroup>
     <!-- FloatUlp steps without a JIT-visible subnormal constant (#1832, KEFP001). -->
     <KhaozFloatUlp>true</KhaozFloatUlp>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackageId>KhaozEngine.Movement</PackageId>
     <Version>$(KhaozEngineVersion)</Version>
     <Description>Opt-in composition of locomotion, navigation and physics with exact 3D body reach geometry.</Description>
@@ -15,5 +16,6 @@
     <ProjectReference Include="../KhaozEngine.Navigation/KhaozEngine.Navigation.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
   </ItemGroup>
 </Project>

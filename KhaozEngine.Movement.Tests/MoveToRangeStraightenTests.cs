@@ -35,7 +35,8 @@ public class MoveToRangeStraightenTests
         var legacy = new MoveToRange(legacyPlanner, space, Open);
         var stated = new MoveToRange(statedPlanner, space, Open, null, new RouteApproachOptions { StraightenRoutes = false });
         // The control: the same comparison sees a straightening mover on this fixture, so the equality above can fail.
-        var straight = new MoveToRange(new GridPathPlanner(space), space, Open, null, Straighten);
+        var straight = new MoveToRange(new ManagedRouteStraightener(new GridPathPlanner(space), space, Open),
+            space, Open, null, Straighten);
         ReachTarget target = Point(StairEnd);
         MoveState body = Body(StairStart.X, StairStart.Y);
         MoveState straightBody = body;
@@ -76,11 +77,11 @@ public class MoveToRangeStraightenTests
     [Fact]
     public void HeadingChangesOnceAtEachKeptCornerOfAConvexObstacle()
     {
-        // The obstacle of RouteStraightenerTests.ConvexObstacleKeepsItsCorner. It is four cells wide, so the route
+        // An obstacle four cells wide, so the route
         // keeps both corners on the side it passes.
         Func<int, int, bool> standable = (x, z) => x < 10 || x > 13 || z < 5 || z > 11;
         NavSpace space = Surfaces(-4f, -4f, standable);
-        var guard = new RouteStraightenerTests.Sampled(standable, -4f, -4f);
+        var guard = new SampledGuard(standable, -4f, -4f);
         Vector2 start = CellCentre(-4f, 4, 8), end = CellCentre(-4f, 20, 8);
         var drive = new Driver(space, guard.Allows, Straighten, start);
 
@@ -161,7 +162,7 @@ public class MoveToRangeStraightenTests
         // The L corridor of MoveToRangeCarryTests.CarryStopsAtAMandatoryCorner.
         Func<int, int, bool> standable = (x, z) => (z == 16 && x is >= 13 and <= 24) || (x == 24 && z is >= 16 and <= 24);
         NavSpace space = Surfaces(-4f, -4f, standable);
-        var guard = new RouteStraightenerTests.Sampled(standable, -4f, -4f);
+        var guard = new SampledGuard(standable, -4f, -4f);
         var corner = new Vector2(2.125f, 0.125f);
         var start = new Vector2(-0.125f, 0.125f);
         var drive = new Driver(space, guard.Allows,
@@ -184,7 +185,7 @@ public class MoveToRangeStraightenTests
     {
         NavSpace space = Surfaces(146f, 146f);
         var cells = new SeenCells(146f);
-        var guard = new RouteStraightenerTests.Sampled(cells.Contains, 146f, 146f);
+        var guard = new SampledGuard(cells.Contains, 146f, 146f);
         var drive = new Driver(space, (from, to) =>
         {
             if (!cells.Armed) return true;
@@ -202,10 +203,10 @@ public class MoveToRangeStraightenTests
         return drive;
     }
 
-    // Kept waypoints of a RouteStraightener over the raw plan, without the final one.
+    // Kept waypoints of a straightener over the raw plan, without the final one.
     static IReadOnlyList<Vector2> Bends(NavSpace space, NavPath raw, Vector2 start, Func<Vector3, Vector3, bool> guard)
     {
-        var straightener = new RouteStraightener(new ScriptPlanner((_, _) => raw), space, guard);
+        var straightener = new ManagedRouteStraightener(new ScriptPlanner((_, _) => raw), space, guard);
         NavPath kept = straightener.FindPath(new Vector3(start.X, 0f, start.Y), new NavGoalRegion(Vector3.Zero, 1f, _ => true),
             Tuning.CapsuleRadius, PathQueryBudget.Default);
         return kept.Waypoints.Take(kept.Waypoints.Count - 1).Select(w => w.Position).ToArray();
@@ -260,7 +261,7 @@ public class MoveToRangeStraightenTests
         {
             _context = context ?? Flat;
             Recorder = new RecordingPlanner(new GridPathPlanner(space));
-            Mover = new MoveToRange(Recorder, space, guard, null, options);
+            Mover = new MoveToRange(new ManagedRouteStraightener(Recorder, space, guard), space, guard, null, options);
             Body = MoveToRangeTests.Body(start.X, start.Y);
             Bodies.Add(Body);
         }
@@ -320,7 +321,7 @@ public class MoveToRangeStraightenTests
                 var from = new Vector2(Recorder.Starts[_synced].X, Recorder.Starts[_synced].Z);
                 foreach (NavWaypoint waypoint in Recorder.Plans[_synced].Waypoints)
                 {
-                    foreach ((double px, double pz) in RouteStraightenerTests.PointsAlong(from, waypoint.Position))
+                    foreach ((double px, double pz) in SampledGuard.PointsAlong(from, waypoint.Position))
                         _cells.Add(((int)Math.Floor((px - origin) / 0.25d), (int)Math.Floor((pz - origin) / 0.25d)));
                     from = waypoint.Position;
                 }

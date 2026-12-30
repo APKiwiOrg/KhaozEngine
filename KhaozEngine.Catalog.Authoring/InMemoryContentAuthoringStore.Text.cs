@@ -125,10 +125,10 @@ public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthorin
         => FreezeCompleteAsync(expectedBaseVersion, null);
 
     Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
-        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
-        => FreezeCompleteAsync(expectedBaseVersion, expected);
+        int expectedBaseVersion, string expectedDraftHash, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expectedDraftHash);
 
-    Task<ContentTextPublishSnapshot> FreezeCompleteAsync(int expectedBaseVersion, ContentDraft? expected)
+    Task<ContentTextPublishSnapshot> FreezeCompleteAsync(int expectedBaseVersion, string? expectedDraftHash)
     {
         lock (_gate)
         {
@@ -149,7 +149,7 @@ public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthorin
                     ContentAuthoringException.NoOpenDraftReason);
             }
 
-            ContentDraftFreezeRefusals.RequireExpected(expected, open, expectedBaseVersion);
+            ContentDraftFreezeRefusals.RequireExpected(expectedDraftHash, open, expectedBaseVersion);
             ContentVersionTextSnapshot baselineText = TextSnapshotAt(_activeVersion);
             ContentDraft frozen = Reframe(open, open.BaseVersion, open.Changes, _activeVersion);
             var snapshot = new ContentTextPublishSnapshot(_storeEpoch, ReadBaseline(), baselineText, frozen)

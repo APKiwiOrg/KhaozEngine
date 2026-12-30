@@ -125,11 +125,8 @@ prefab_child record_child(split_resource& resource, topology_record record, patc
     const auto anchor = visit.key(prefab_path{}, "/anchor", key);
     auto mapped = visit.record(prefab_path("/value"), record);
     mapped.id = resource.compound(record.id);
-    prefab_child child{{"Record", mapped.id},
-                       prefab_record_child{retain_remapped_record(mapped, resource.memory), anchor},
-                       identity,
-                       {},
-                       "Record"};
+    prefab_child child{
+        {"Record", mapped.id}, prefab_record_child{retain_remapped_record(mapped), anchor}, identity, {}, "Record"};
     child.references = remapped_prefab_slots(child, resource.memory, false);
     return child;
 }
@@ -177,6 +174,7 @@ prefab_remap_result split_support(std::string_view placement_id, std::string_vie
             for (std::size_t k = 0; k < records.size(); ++k)
                 children.push_back(record_child(resource, *records[k], patch.key, i, k));
         }
+        output.storage().seal();
         return std::unique_ptr<const prefab_child_product>(std::move(output.product));
     } catch (refusal_error& error) {
         return std::move(error.detail);

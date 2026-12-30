@@ -26,7 +26,7 @@ internal static class MapScenesOracle
     {
         var parts = Digests(document, assets, stored).ToList();
         var captured = MapScenesWindow.Open(source, assets);
-        var whole = captured.Acquire(MapScenesWindow.Full);
+        var whole = captured.Acquire(MapScenesWindow.Whole(map));
         var border = captured.Acquire(MapScenesWindow.Border(map));
         var scene = MapScenesWindow.Require(map, whole);
         _ = MapScenesWindow.Require(map + " border", border);

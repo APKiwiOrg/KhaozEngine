@@ -101,7 +101,7 @@ public sealed partial class SqlServerCatalogRowTimestampTests
     static ContentTypeRegistry Registry() => CatalogFixtures.Registry(CatalogFixtures.ThingSpec);
 
     static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "row timestamps", expectedBaseVersion);
+        => new(Actor, Operator, "row timestamps", expectedBaseVersion) { ExpectedDraftHash = null };
 
     [CatalogSqlServerFact]
     public async Task Fresh_catalog_carries_every_version_3_nullable_timestamp_column()

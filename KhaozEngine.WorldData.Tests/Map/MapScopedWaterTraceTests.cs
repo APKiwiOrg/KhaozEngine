@@ -23,7 +23,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
     {
         var rows = new StringBuilder();
         var receipts = new StringBuilder();
-        foreach (string name in new[] { "cave", "river", "rooms", "shore", "stacked" })
+        foreach (string name in new[] { "cave", "river", "rooms", "shore", "stacked", "yard" })
         {
             string folder = Path.Combine(MapScenesStorage.Fixtures, name);
             var document = MapDocumentFile.Load(Path.Combine(folder, "whole.json"));
@@ -32,7 +32,7 @@ public sealed partial class MapSceneAcquisitionTraceTests
             {
                 using var source = Open(folder, document, storage);
                 var ready = Assert.IsType<MapSceneSource>(MapSceneSource.Capture(source, assets).Source);
-                var border = MapScenesWindow.Border(name);
+                var border = name == "yard" ? MapScenesWindow.MovedPool : MapScenesWindow.Border(name);
                 Trace(name, storage, "border", ready, border, 2, new(), rows, receipts);
                 Trace(name, storage, "padded", ready, border with { MotionPaddingMetres = .75 }, 2, new(), rows, receipts);
                 Trace(name, storage, "limited", ready, border, 2, new(MaxPairChecks: 8), rows, receipts);

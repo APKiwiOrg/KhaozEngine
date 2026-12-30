@@ -29,7 +29,7 @@ internal static class SqlServerCatalogResetHarness
 
     /// <summary>A publish request expecting the named base version.</summary>
     internal static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "sql server reset tests", expectedBaseVersion);
+        => new(Actor, Operator, "sql server reset tests", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>A store opened over the fixture's database, creating the schema when there is none.</summary>
     internal static async Task<SqlServerContentAuthoringStore> OpenAsync(SqlServerCatalogDatabase database)

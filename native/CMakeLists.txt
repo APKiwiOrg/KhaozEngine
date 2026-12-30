@@ -51,6 +51,8 @@ else()
     target_compile_options(khaoz_native_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
+add_subdirectory(probes/water-draw)
+
 find_package(Threads REQUIRED)
 add_library(khaoz_native_objects OBJECT src/abi/abi_version.cpp src/abi/last_error.cpp)
 set_target_properties(khaoz_native_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)

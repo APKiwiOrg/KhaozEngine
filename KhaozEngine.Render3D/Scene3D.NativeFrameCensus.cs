@@ -76,29 +76,36 @@ public sealed partial class Scene3D
         AddFoliageFeatures(ref features);
         features.AddWhen(_viewInteriorCut is not null, NativeRendererFeature.InteriorCut);
 
-        var items = _instances.Items;
-        for (int i = 0; i < items.Count; i++)
+        using var queue = _instances.Read();
+        MeshHandle stretch = default;
+        bool started = false, live = false;
+        foreach (ref readonly var instance in queue.Rows)
         {
-            var instance = items[i];
-            if (!_slots.IsValid(instance.Mesh.Index, instance.Mesh.Generation) ||
-                _meshes[instance.Mesh.Index] is not { } mesh) continue;
-
-            features.AddWhen(instance.Dissolving, Dissolve);
-            var resource = NativeResource(instance.Mesh);
-            features.AddResourceGap(resource.Gap);
-            features.AddWhen(mesh.SplatMaterial >= 0, Splat);
-            features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
-            features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-            features.AddWhen(mesh.ExtendedMaterial, MaterialMaps);
+            if (!started || !instance.Mesh.Equals(stretch))
+            {
+                (stretch, started) = (instance.Mesh, true);
+                live = AddMeshFeatures(ref features, stretch);
+            }
+            if (live) features.AddWhen(instance.Dissolving, Dissolve);
         }
+    }
+
+    bool AddMeshFeatures(ref NativeFrameFeatures features, MeshHandle handle)
+    {
+        if (!_slots.IsValid(handle.Index, handle.Generation) || _meshes[handle.Index] is not { } mesh) return false;
+        features.AddResourceGap(NativeResource(handle).Gap);
+        features.AddWhen(mesh.SplatMaterial >= 0, Splat);
+        features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
+        features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
+        features.AddWhen(mesh.ExtendedMaterial, MaterialMaps);
+        return true;
     }
 
     void AddSkinnedFeatures(ref NativeFrameFeatures features)
     {
-        var items = _skinnedInstances.Items;
-        for (int i = 0; i < items.Count; i++)
+        using var queue = _skinnedInstances.Read();
+        foreach (ref readonly var instance in queue.Rows)
         {
-            var instance = items[i];
             if (!_skinnedSlots.IsValid(instance.Mesh.Index, instance.Mesh.Generation) ||
                 _skinnedMeshes[instance.Mesh.Index] is not { } mesh) continue;
 

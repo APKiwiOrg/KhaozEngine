@@ -328,6 +328,70 @@ public sealed class NativeFramePacketTests
     }
 
     [Fact]
+    public void QueuedRigidRowsReachThePacketInOrderWithTheirVisibility()
+    {
+        using var rig = new MotionTestScene();
+        Scene3D scene = rig.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.InteriorCut = InteriorCutShadowTests.Field();
+        MeshHandle box = scene.LoadMesh(MeshPrimitives.Box()), ball = scene.LoadMesh(MeshPrimitives.Sphere(.5f, 6, 8));
+        MeshHandle stale = scene.LoadMesh(MeshPrimitives.Box());
+        Matrix4x4 near = Matrix4x4.CreateRotationY(.3f), far = Matrix4x4.CreateTranslation(400f, 1f, 2f);
+        var anchor = new RenderAnchor(1, -1, 2);
+        var dissolving = new RigidInstanceDraw(ball, near)
+        {
+            Tint = new Color(.25f, .5f, .75f), Material = new Material(new Color(.5f, 0f, .25f), .125f, 64f),
+            Dissolve = .4f, DissolveEdgeWidth = .1f, DissolveEdgeColor = new Color(0f, .25f, 1f), DissolveComplement = .75f,
+            InvertShadowDissolve = true, ShadowMobility = ShadowCasterMobility.Dynamic,
+        };
+        // Motion starts before the last two rows, so a keyed row before them leaves no motion.
+        NativeRigidDraw[] expected =
+        [
+            Row(new(box, near)),
+            Row(new(box, far), mainPassCulled: true),
+            Row(new(box, far) { CastsShadows = false }, earlyCulled: true),
+            Row(new(ball, near) { CastsShadows = false }),
+            Row(new(ball, far), mainPassCulled: true),
+            Row(new(stale, far)),
+            Row(new(stale, far) { CastsShadows = false }),
+            Row(new(box, far) { ShadowOnly = true, Motion = MotionKey.From(1) }),
+            Row(dissolving),
+            Row(dissolving with { World = far, Motion = MotionKey.From(2) }, mainPassCulled: true, skipMotionWrite: true),
+            Row(new(box, Matrix4x4.Identity) { CutInsideInteriors = true }),
+            Row(new(box, near) { Motion = MotionKey.From(3) }, skipMotionWrite: true),
+            Row(new(box, near) { Motion = MotionKey.From(4) }),
+            Row(new(ball, near) { Motion = MotionKey.From(5) }) with { Anchor = anchor },
+        ];
+
+        scene.Begin();
+        for (int i = 0; i < expected.Length; i++)
+        {
+            scene.ForceTemporalForTests = i >= expected.Length - 2;
+            if (expected[i].Anchor is { } at) scene.DrawAnchored(expected[i].Draw, at);
+            else scene.Draw(expected[i].Draw);
+        }
+        scene.UnloadMesh(stale);
+        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 640, 360, Vector3.Zero, false, 0);
+        Assert.Equal(Rows(new NativeFramePacketWriter().Write(in view, in output, expected)), Rows(scene.LastManagedFramePacket));
+
+        static NativeRigidDraw Row(RigidInstanceDraw draw, bool earlyCulled = false, bool mainPassCulled = false,
+            bool skipMotionWrite = false) =>
+            new(NativeSceneAssets.MeshKey(draw.Mesh), draw, null, earlyCulled, mainPassCulled, skipMotionWrite);
+
+        static string[] Rows(ReadOnlySpan<byte> packet)
+        {
+            var block = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_RIGID_INSTANCES);
+            var rows = new string[block.count];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = Convert.ToHexString(packet.Slice((int)(block.offset + i * block.stride), (int)block.stride));
+            return rows;
+        }
+    }
+
+    [Fact]
     public void WarmWriterAllocatesNoManagedBytes()
     {
         var writer = new NativeFramePacketWriter();

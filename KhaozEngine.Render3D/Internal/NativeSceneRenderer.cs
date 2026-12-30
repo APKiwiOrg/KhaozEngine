@@ -80,7 +80,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         _renderer.CopyPointShadowAtlas(transient, destination);
 
     internal void Write(in FrameView view, in NativeFrameViewInputs inputs,
-        IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
+        ReadOnlySpan<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
         NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water, NativeDebugEffects debugEffects)

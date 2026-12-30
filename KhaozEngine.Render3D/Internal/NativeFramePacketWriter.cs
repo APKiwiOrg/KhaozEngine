@@ -63,16 +63,16 @@ internal sealed unsafe class NativeFramePacketWriter
     }
 
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
-        IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
+        ReadOnlySpan<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
         in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
         NativeGroundDecals decals = default, NativeWater water = default, NativeDebugEffects debugEffects = default)
     {
         _rigid.Clear();
-        for (int i = 0; i < instances.Count; i++)
+        for (int i = 0; i < instances.Length; i++)
         {
-            var instance = instances[i];
+            ref readonly var instance = ref instances[i];
             MeshHandle mesh = instance.Mesh;
 
             var draw = new RigidInstanceDraw(mesh, instance.Anchored?.Local ?? instance.World)

@@ -149,6 +149,34 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EachStretchOfRowsContributesTheFeaturesOfItsOwnMesh(bool live)
+    {
+        using var rig = new MotionTestScene();
+        Scene3D scene = rig.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        MeshHandle ground = scene.LoadMesh(GroundLayerImages.FlatTileMesh(),
+            scene.LoadSplatMaterial(1, 1, GroundLayerImages.FlatSplatLayers(1)));
+        MeshHandle stale = scene.LoadMesh(MeshPrimitives.Box());
+        scene.Begin();
+        scene.Draw(new RigidInstanceDraw(stale, Matrix4x4.Identity) { Dissolve = .4f });
+        scene.UnloadMesh(stale);
+        MeshHandle replacement = scene.LoadMesh(MeshPrimitives.Box());
+        Assert.Equal(stale.Index, replacement.Index);
+        scene.Draw(replacement, Matrix4x4.Identity);
+        if (live)
+        {
+            scene.Draw(ground, Matrix4x4.Identity);
+            scene.Draw(new RigidInstanceDraw(replacement, Matrix4x4.Identity) { Dissolve = .4f });
+        }
+
+        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+
+        Assert.Equal((live, live), (RequiresFeature(scene, Feature.Dissolve), RequiresFeature(scene, Feature.Terrain)));
+    }
+
     [Fact]
     public void SkinnedOutlinesRequireALiveSubmissionAfterSlotReuse()
     {

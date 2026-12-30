@@ -42,8 +42,8 @@ public sealed partial class Scene3D
                 next++;
             }
         }
-        var layout = FoliagePatchLayout.Build(instances, FoliageBounds, anchor: source.Anchor, absoluteRoots: roots,
-            meshOrder: FoliageMeshOrder);
+        var layout = FoliagePatchLayout.BuildPacked(instances, FoliageMesh, out var packed, anchor: source.Anchor,
+            absoluteRoots: roots);
         var ordered = new SceneFoliageExpandedPart[count];
         for (int i = 0; i < count; i++) ordered[i] = parts[layout.InputOrder[i]];
         var patches = new SceneFoliagePatch[layout.Patches.Length];
@@ -56,25 +56,7 @@ public sealed partial class Scene3D
             double z = roots is not null ? roots[original].Y : (double)source.Anchor.Z + transform.M43;
             patches[i] = new(Math.Floor(x / 8), Math.Floor(z / 8), patch.Mesh, patch.CastsShadows, patch.Start, patch.Count);
         }
-        var packed = PackFoliage(layout);
         return new(source.Anchor, ordered, patches, MemoryMarshal.AsBytes(packed.AsSpan()).ToArray(), demand) { Layout = layout, PointStream = FoliagePointShadowStream.Build(layout.Instances, FoliageBounds, source.Anchor) };
-    }
-    ModelRenderer.FoliageInstanceData[] PackFoliage(FoliagePatchLayout layout)
-    {
-        var data = new ModelRenderer.FoliageInstanceData[layout.Instances.Length];
-        for (int i = 0; i < data.Length; i++)
-        {
-            var item = layout.Instances[i];
-            Mesh mesh = _meshes[item.Mesh.Index]!.Value;
-            float height = mesh.Bounds.Max.Y - mesh.Bounds.Min.Y;
-            data[i] = new()
-            {
-                Model = item.Transform,
-                Motion = item.Motion.ToVector4(),
-                Parameters = new(item.ThinningRank, mesh.Bounds.Min.Y, height > .00001f ? 1f / height : 0f, mesh.AlphaCutoff)
-            };
-        }
-        return data;
     }
     void RequireFoliageParts(ScenePreparedFoliage prepared)
     {

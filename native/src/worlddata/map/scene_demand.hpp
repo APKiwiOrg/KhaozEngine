@@ -32,6 +32,8 @@ struct scene_foliage_demand {
     std::span<const scene_dependency_key> owners;
     std::span<const space_scope> seats;
     std::uint64_t prepared_bytes = 0;
+    /// The window's plan compared map.json before its first read, so only the acquisition's end compares it again.
+    bool manifest_checked = false;
 };
 
 [[nodiscard]] std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) noexcept;

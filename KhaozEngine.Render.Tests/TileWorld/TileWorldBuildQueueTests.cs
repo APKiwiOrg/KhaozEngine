@@ -179,8 +179,9 @@ public class TileWorldBuildQueueTests
             request => request.Input, applied.Add, new TileWorldBuildQueueOptions(), new ManualTileBuildDispatcher());
         queue.UploadBytes = bytes => bytes;
         queue.UploadByteLimit = 1;
-        queue.Request(Request(0, TileWorldBuildKind.FullGround, 1));
-        queue.Request(Request(1, TileWorldBuildKind.Cover, 1));
+        // Each uploads as many bytes as its column, so both count against the limit.
+        queue.Request(Request(1, TileWorldBuildKind.FullGround, 1));
+        queue.Request(Request(2, TileWorldBuildKind.Cover, 1));
 
         queue.PrimeForCapture(default);
 

@@ -52,6 +52,8 @@ else()
 endif()
 
 find_package(Threads REQUIRED)
+# The domains add their objects as sources. As link items each would be opened by CMake on macOS to read an install name,
+# minutes for every configure of a finished build folder.
 add_library(khaoz_native_objects OBJECT src/abi/abi_version.cpp src/abi/last_error.cpp)
 set_target_properties(khaoz_native_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_native_objects PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

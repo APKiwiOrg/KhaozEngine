@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.TileWorld;
 [Collection("AllocSensitive")]
 public sealed class TileRollbackRepairTests
 {
-    public enum Part { Tile, Object, Marker, Region, Header, Foliage, Return, ManyRegions, ManyMarkers, ManyArrivals, ManyReplaced, ManyFromTheOuterStep }
+    public enum Part { Tile, Object, Marker, Region, Header, Foliage, Return, ManyRegions, ManyMarkers, ManyArrivals, ManyReplaced, ManyFromTheOuterStep, ManyFirstMarkers }
 
     [NativeTheory]
     [InlineData(Part.Tile)]
@@ -25,6 +25,7 @@ public sealed class TileRollbackRepairTests
     [InlineData(Part.ManyArrivals)]
     [InlineData(Part.ManyReplaced)]
     [InlineData(Part.ManyFromTheOuterStep)]
+    [InlineData(Part.ManyFirstMarkers)]
     public void DiscardingAStepDoesNotAllocate(Part part)
     {
         BeginChangedStep().Dispose();
@@ -44,7 +45,9 @@ public sealed class TileRollbackRepairTests
             world.SetFoliageLayer(Foliage("first", 1));
             const int many = 100;
             var others = Marked(1, part >= Part.ManyRegions ? many : 0);
-            var later = Marked(1 + many, part is Part.ManyArrivals or Part.ManyFromTheOuterStep ? 2 * many : 0);
+            var later = Marked(1 + many, part == Part.ManyArrivals ? 2 * many : 0);
+            if (part == Part.ManyFirstMarkers)
+                for (int i = 0; i < 2 * many; i++) world.GetOrCreateRegion(new(i, 1));
             foreach (var region in others)
             {
                 world.AttachRegion(region);
@@ -67,14 +70,20 @@ public sealed class TileRollbackRepairTests
                     break;
                 case Part.ManyReplaced:
                     foreach (var region in others) world.DeleteRegion(region.Coord);
-                    world.GetOrCreateRegion(new(0, 1));
-                    world.SetMarker("new", 1, TileRegion.Size + 1, 0);
+                    for (int i = 0; i < 2 * many; i++) AddMarker(new(i, 1));
                     break;
                 case Part.ManyFromTheOuterStep:
-                    foreach (var region in later) world.AttachRegion(region);
-                    world.FindMarker("gate");
+                    for (int i = 0; i < 2 * many; i++)
+                    {
+                        world.GetOrCreateRegion(new(i, 1));
+                        world.SetMarker("outer" + i, i * TileRegion.Size, TileRegion.Size, 0);
+                    }
                     edit = TileWorldStep.Begin(world);
-                    foreach (var region in later) world.DeleteRegion(region.Coord);
+                    for (int i = 0; i < 2 * many; i++) world.DeleteRegion(new(i, 1));
+                    break;
+                case Part.ManyFirstMarkers:
+                    foreach (var region in others) world.DeleteRegion(region.Coord);
+                    for (int i = 0; i < 2 * many; i++) AddMarker(new(i, 1));
                     break;
                 case Part.Tile: world.SetUnderlay(0, 0, 0, 4); break;
                 case Part.Object: world.RemoveObject(id); break;
@@ -87,6 +96,10 @@ public sealed class TileRollbackRepairTests
                 case Part.Foliage: world.RemoveFoliageLayer("first"); break;
             }
             return edit;
+
+            // Not SetMarker, which looks the name up and so uses up what the writes before it have noted.
+            void AddMarker(RegionCoord region) =>
+                world.GetOrCreateRegion(region).Markers.Add(new() { Name = "new" + region.Rx, X = region.OriginX, Z = region.OriginZ });
         }
 
         // One of two departed regions that hold the same object id comes back.

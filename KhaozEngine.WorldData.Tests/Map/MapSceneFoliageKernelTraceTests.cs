@@ -192,7 +192,12 @@ public sealed class MapSceneFoliageKernelTraceTests
         var centre = new MapFoliageChunkKey(0, 0);
         var limits = new MapFoliageLimits();
         foreach (var key in keys.Append(new(10_000, 10_000)))
-            CaptureChunk(trace, window, layer.Id, key, limits);
+        {
+            var batch = CaptureChunk(trace, window, layer.Id, key, limits).Batch;
+            if (batch.Status == MapFoliageStatus.Complete)
+                Row(trace, "B", layer.Id, Number(key.X), Number(key.Z),
+                    MapFoliageBatchScope.Digest(window, layer, key, batch.DependencyDigest));
+        }
         if (!boundaries || !keys.Contains(centre)) return;
         long bytes = 0, peak = 0;
         var measured = MapFoliageDistribution.GenerateInstances(window, layer.Id, centre, limits with

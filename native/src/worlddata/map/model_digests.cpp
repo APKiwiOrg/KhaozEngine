@@ -1,0 +1,196 @@
+#include "model_digests.hpp"
+
+#include "folder_digests.hpp"
+#include "folder_hash.hpp"
+#include "folder_shapes.hpp"
+#include "prefab_child_codec.hpp"
+#include "refusal_error.hpp"
+#include "scene_shape_reach.hpp"
+
+#include <algorithm>
+#include <set>
+#include <variant>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+void write_point(form_writer& out, const std::array<float, 3>& point) {
+    out.object({{"x", [&] { out.number(point[0]); }}, {"y", [&] { out.number(point[1]); }}, {"z", [&] {
+                                                                                                 out.number(point[2]);
+                                                                                             }}});
+}
+
+void write_bounds(form_writer& out, const std::optional<asset_bounds>& bounds) {
+    if (!bounds)
+        return out.null();
+    out.object(
+        {{"min", [&] { write_point(out, bounds->minimum); }}, {"max", [&] { write_point(out, bounds->maximum); }}});
+}
+
+template <typename Body> std::string model_digest(const fp::FpScope& scope, std::string_view name, const Body& body) {
+    return short_hex(hash_named_list(scope, name, body));
+}
+
+void write_texts(form_writer& out, std::span<const std::string_view> texts) {
+    out.array([&] {
+        for (const auto text : texts)
+            out.text(text);
+    });
+}
+
+} // namespace
+
+std::string model_boxes_digest(const fp::FpScope& scope, const asset_descriptor& asset, double radius,
+                               model_attachments attached) {
+    return model_digest(scope, "kemap/model-boxes/1", [&](form_writer& out) {
+        out.number(asset.source_units_to_metres);
+        write_bounds(out, asset.render_bounds);
+        write_bounds(out, asset.lod_bounds);
+        write_bounds(out, asset.light_bounds);
+        out.number(radius);
+        write_texts(out, attached.supports);
+        write_texts(out, attached.lights);
+    });
+}
+
+std::string model_solid_digest(const fp::FpScope& scope, const asset_descriptor& asset,
+                               std::optional<std::string_view> collider, std::span<const std::string_view> supports) {
+    return model_digest(scope, "kemap/model-solid/1", [&](form_writer& out) {
+        out.number(asset.source_units_to_metres);
+        if (collider)
+            out.text(*collider);
+        else
+            out.null();
+        write_texts(out, supports);
+    });
+}
+
+const asset_descriptor& model_digests::asset(std::string_view id) const {
+    const auto* found = assets_.graph().find_asset(id);
+    if (found == nullptr)
+        reject(refusal(refusal_reason::reference_missing).asset_id(id));
+    return *found;
+}
+
+const prefab_asset& model_digests::prefab(std::string_view id) const {
+    const auto* found = assets_.find_prefab(id);
+    if (found == nullptr)
+        reject(refusal(refusal_reason::reference_missing).resource_id(id));
+    return *found;
+}
+
+std::string_view model_digests::resource_sha256(std::string_view id) const {
+    const auto* found = assets_.graph().find_resource(id);
+    if (found == nullptr)
+        reject(refusal(refusal_reason::reference_missing).resource_id(id));
+    return found->declaration().reference.sha256;
+}
+
+double model_digests::radius(const asset_descriptor& asset) const {
+    double radius = 0;
+    for (const auto* id : {&asset.collision_resource_id, &asset.selection_resource_id}) {
+        if (!*id)
+            continue;
+        const auto* resource = assets_.graph().find_resource(**id);
+        if (resource == nullptr)
+            reject(refusal(refusal_reason::reference_missing).resource_id(std::string_view(**id)));
+        const auto reach = read_scene_shape_reach(resource->bytes());
+        if (const auto* error = std::get_if<refusal>(&reach))
+            reject(*error);
+        radius = std::max(radius, std::get<double>(reach));
+    }
+    return radius;
+}
+
+std::vector<std::string_view> model_digests::resource_hashes(const std::vector<std::string>& ids) const {
+    std::vector<std::string_view> hashes;
+    hashes.reserve(ids.size());
+    for (const auto& id : ids)
+        hashes.push_back(resource_sha256(id));
+    return hashes;
+}
+
+const std::string& model_digests::asset_boxes(std::string_view id) {
+    if (const auto known = boxes_.find(id); known != boxes_.end())
+        return known->second;
+    const auto& model = asset(id);
+    const auto supports = resource_hashes(model.support_resource_ids),
+               lights = resource_hashes(model.light_resource_ids);
+    return boxes_.emplace(id, model_boxes_digest(scope_, model, radius(model), {supports, lights})).first->second;
+}
+
+const std::string& model_digests::asset_solid(std::string_view id) {
+    if (const auto known = solids_.find(id); known != solids_.end())
+        return known->second;
+    const auto& model = asset(id);
+    std::optional<std::string_view> collider;
+    if (model.collision_resource_id)
+        collider = resource_sha256(*model.collision_resource_id);
+    return solids_.emplace(id, model_solid_digest(scope_, model, collider, resource_hashes(model.support_resource_ids)))
+        .first->second;
+}
+
+std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefab) const {
+    std::set<std::string_view, ordinal_less> assets;
+    for (const auto& child : prefab.children)
+        if (const auto* placement = std::get_if<prefab_placement>(&child.value);
+            placement != nullptr && placement->asset_id && !placement->asset_id->empty())
+            assets.insert(*placement->asset_id);
+    return {assets.begin(), assets.end()};
+}
+
+std::string model_digests::prefab_boxes(std::string_view id) {
+    return model_digest(scope_, "kemap/model-boxes/1", [&](form_writer& out) {
+        out.text(resource_sha256(id));
+        out.array([&] {
+            for (const auto name : assets_in(prefab(id)))
+                out.array([&] {
+                    out.text(name);
+                    out.text(asset_boxes(name));
+                });
+        });
+    });
+}
+
+std::string model_digests::prefab_solid(std::string_view id) {
+    const auto& definition = prefab(id);
+    return model_digest(scope_, "kemap/model-solid/1", [&](form_writer& out) {
+        out.array([&] {
+            for (const auto& child : definition.children) {
+                std::string text;
+                form_writer written(scope_, text, member_order::written);
+                prefab_wire::converter<prefab_child>::write(written, child);
+                write_child_shape(out, text);
+            }
+        });
+        out.array([&] {
+            for (const auto& captured : definition.materialized_attachments) {
+                if (captured.kind != "Support")
+                    continue;
+                out.array([&] {
+                    out.text(captured.placement.id);
+                    out.text(captured.resource_id);
+                    out.text(captured.resource_sha256);
+                    prefab_wire::write_effective_transform(out, captured.placement_frame);
+                    out.array([&] {
+                        for (const auto& child : captured.children)
+                            out.array([&] {
+                                out.text(child.child.kind);
+                                out.text(child.child.id);
+                                prefab_wire::write_effective_transform(out, child.owner_local_pose);
+                            });
+                    });
+                });
+            }
+        });
+        out.array([&] {
+            for (const auto name : assets_in(definition))
+                out.array([&] {
+                    out.text(name);
+                    out.text(asset_solid(name));
+                });
+        });
+    });
+}
+
+} // namespace khaoz::worlddata::map

@@ -1861,3 +1861,19 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/canonical_text.cpp map/folder_digests.cpp
+    map/folder_shapes.cpp map/model_digests.cpp map/thing_digests.cpp)
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" APPEND PROPERTY COMPILE_OPTIONS
+        ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapFolderDigests 5 --test-suite=map_folder_digests)
+    set_tests_properties(worlddata.MapFolderDigests PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    file(GLOB_RECURSE folder_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10"
+        "${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10/*")
+    foreach(file IN LISTS folder_files)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10/${file}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/format-10/${file}" COPYONLY)
+    endforeach()
+endif()

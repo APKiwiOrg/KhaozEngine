@@ -6872,6 +6872,38 @@ file when running `MapScenesRenderTests` to emit the render answers, or set
 `KE_MAP_SCENES_RENDER_PRINT` to `map|product|part` with detailed console test
 logging to print a specific underlying render stream.
 
+### Map folder digests
+
+Map format 10 stores a map as squares of 64 m and gives every square one digest for each kind of
+content: `ground`, `solid`, `water`, `rooms`, `looks`, `plants`, `paint`, `lights` and `game`. A path
+file depends on the first four, so a new colour or a new name does not make it old. The native code
+computes the digests from rows of the format. No reader of the format exists yet.
+
+A digest is SHA-256 over one JSON list in one line whose first element is the name, for example
+`["kemap/water/1",...]`. The values are copied as the exact bytes of the checked rows, never written
+again. The digests of kinds, things and models keep only the first 16 bytes, because they only say
+whether something changed.
+
+| Digest | Changes with |
+|---|---|
+| `kemap/square/1`, `region/1`, `world/1` | the digests of what they contain, for the world also the settings |
+| `kemap/settings/1` | `map.json` without display name and number mark |
+| `kemap/walk-settings/1`, `surface-settings/1` | what paths read from the settings |
+| `kemap/thing/1`, `reach/1` | things of other squares that reach into a square. Lights are not in `reach` |
+| `kemap/model-boxes/1`, `model-solid/1` | the reach of a model, and what a path can meet of it |
+| `kemap/foliage-authored/2` | the settings and the plants that a window can read |
+| `kemap/native-authored/3` | the world digest, in place of root digest, content digest and patch list |
+| `kemap/foliage-batch/3` | as `/2`, but only with the raster samples that the chunk can read |
+
+A layer with a number comes from format 10 and gets `foliage-batch/3`. A cut corner counts in the
+ground digest only under an overlay, and a quarter and a three quarter cut count the same, because
+they have the same triangles.
+
+`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against
+the kinds that they may change, the digest of every thing in the six public maps, and all digests in
+the pages of these maps in `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of
+`foliage-batch/3` from the parts of today's digest.
+
 ### Tile region read interface v1
 
 [`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)

@@ -1,0 +1,3 @@
+{"formatVersion":10,"map":"stacked","page":"region","x":0,"z":-1}
+{"square":{"x":0,"z":-1,"things":["b9231b09ecd67ed2359e4bcd1756d89bb4dce281e0f33bfdbc3bbc3c82614476",918],"ground":["18be2fd7f3f7752f54262be8484a53de1e0af8611835e30af6a3c63521d48893",8591],"digests":{"ground":"3d74d9cefd481922614f0b9bea0ddbb8","water":"c850cab6e7708735c37a829ea77a0b0d","rooms":"0388557cc55a763fd3c63d33b00bb047","looks":"dcd02fde028df03e0a078a849d28b45a","paint":"ac24b964f71042e5a360194c20e95e38"}}}
+{"end":true}

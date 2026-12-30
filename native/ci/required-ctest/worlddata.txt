@@ -241,3 +241,4 @@ worlddata.MapTerrainWindow
 worlddata.MapTerrainWindowAllocations
 worlddata.MapRoomDoors
 worlddata.TilesTextHash
+worlddata.MapFolderDigests

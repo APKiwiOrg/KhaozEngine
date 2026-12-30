@@ -65,7 +65,7 @@ struct drawn_mask {
             for (const char cell : row)
                 cells.push_back(cell == '#' ? 1 : 0);
         desc = {static_cast<std::uint32_t>(sizeof(desc)),
-                KHAOZ_NATIVE_ABI_VERSION,
+                khaoz_native_abi_version(),
                 nullptr,
                 static_cast<std::uint32_t>(cells.size()),
                 static_cast<std::int32_t>(rows.begin()->size()),

@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
 #include "worlddata/tiles/format_copy.hpp"
@@ -226,7 +227,7 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
                        khaoz_tiles_refusal* refusal, Read read) {
     if (!clear_source_outputs(input, info, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (input->abi_version != khaoz::current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     if (!input->path_bytes || !valid_span(input->path, input->path_bytes) || !valid_span(input->bytes, input->count))
         return KHAOZ_ERROR_INVALID_ARGUMENT;

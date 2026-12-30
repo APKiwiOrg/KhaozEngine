@@ -27,9 +27,9 @@ def copy_validation(repo):
         "native_source.py", "native_stage.py", "native_sub_builds.py",
     ):
         shutil.copy2(NATIVE_SCRIPTS / name, scripts)
-    header = repo / "native/include/khaoz/khaoz_core.h"
+    header = repo / "native/include/khaoz/khaoz_abi_version.h"
     header.parent.mkdir(parents=True)
-    shutil.copy2(ROOT / "native/include/khaoz/khaoz_core.h", header)
+    shutil.copy2(ROOT / "native/include/khaoz/khaoz_abi_version.h", header)
     shutil.copy2(ROOT / "native/areas.txt", repo / "native/areas.txt")
     shutil.copytree(ROOT / "native/notices", repo / "native/notices")
     recipe = repo / "native/ci/build-recipe.json"

@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
 #include "worldstore_document.hpp"
@@ -84,7 +85,7 @@ khaoz_status KHAOZ_CALL khaoz_worldstore_create_document(const khaoz_worldstore_
     const khaoz::fp::FpScope fp;
     if (!tiles::clear_output(token, {tiles::output_range(desc)}) || !tiles::sized_descriptor(desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (desc->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (desc->abi_version != khaoz::current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     static document_lineages lineages;
     return khaoz::abi::guard([&] { return lineages.create(documents(), *token); });

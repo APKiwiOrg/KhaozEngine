@@ -126,6 +126,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         'native/src/physics/shapes/shape_store.hpp',
         'native/src/abi/abi_version.cpp',
         'native/include/khaoz/khaoz_core.h',
+        'native/include/khaoz/khaoz_abi_version.h',
     ):
         full, segments, _ = matcher.select(rules, [path])
         assert not full
@@ -873,6 +874,27 @@ def check_linux_branch_scope(matcher, checkout, scratch, base, head):
     assert result['candidate'] and not result['native'] and not result['pr_routes'], result
 
 
+def check_host_compiler_scope(host):
+    changed, = [step for step in host['steps'] if step.get('id') == 'changed']
+    assert host['steps'][-1]['if'] == "steps.changed.outputs.native == 'true'"
+    with tempfile.TemporaryDirectory() as directory:
+        checkout, output = Path(directory) / 'checkout', Path(directory) / 'output'
+        git = ['git', '-C', str(checkout), '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null']
+        subprocess.run(['git', 'init', '-q', str(checkout)], check=True)
+        subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'main'], check=True)
+        subprocess.run([*git, 'update-ref', 'refs/remotes/origin/main', 'HEAD'], check=True)
+        for path, native in (('docs/notes.txt', 'false'), ('native/tests/test_map.cpp', 'false'), ('native/README.md', 'false'),
+                             ('native/src/map.cpp', 'true')):
+            (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / path).write_text('changed\n')
+            subprocess.run([*git, 'add', path], check=True)
+            subprocess.run([*git, 'commit', '-q', '-m', path], check=True)
+            output.write_text('')
+            subprocess.run(['bash', '-e', '-c', changed['run']], cwd=checkout, check=True, capture_output=True,
+                           env={**os.environ, 'GITHUB_OUTPUT': str(output)})
+            assert output.read_text() == f'native={native}\n', (path, output.read_text())
+
+
 def check_linux_check_jobs():
     wrapper_path = ROOT / '.github/workflows/linux-check.yml'
     wrapper = Document(wrapper_path.name, wrapper_path.read_text()).read()
@@ -880,9 +902,20 @@ def check_linux_check_jobs():
     dispatch_input = wrapper['on']['workflow_dispatch']['inputs']['tooling-only']
     assert dispatch_input['type'] == 'boolean' and dispatch_input['default'] is False
     assert wrapper['concurrency']['cancel-in-progress'] is True
-    assert set(wrapper['jobs']) == {'check'}
+    assert set(wrapper['jobs']) == {'check', 'host-compiler'}
     caller = wrapper['jobs']['check']
     assert caller['uses'] == './.github/workflows/product-ci.yml'
+    foliage = Document('foliage-conformance.yml', (ROOT / '.github/workflows/foliage-conformance.yml').read_text()).read()
+    host, conformance = wrapper['jobs']['host-compiler'], foliage['jobs']['conformance']
+    assert host['runs-on'] in conformance['strategy']['matrix']['runner']
+    stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
+    assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
+    check_host_compiler_scope(host)
+    assert [ScopedRun({'inputs.tooling-only': only}).runs(host) for only in (False, True)] == [True, False]
+    build = host['steps'][-1]['run']
+    assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
+    presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']
+    assert '--build --preset linux-x64 ' in build and {'name': 'base', 'hidden': True, 'nativeToolOptions': ['-k', '0']} in presets
     workflow = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()
     inputs = workflow['on']['workflow_call']['inputs']
     assert inputs['linux-only']['type'] == 'boolean'
@@ -910,7 +943,6 @@ def check_linux_check_jobs():
         started = {name for name, result in results.items() if result == 'success'}
         assert started == {'tooling'}, started
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
-    abi, = [step for step in jobs['native-lint']['steps'] if 'check-native-abi-bump.py' in step.get('run', '')]
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
         f'native-{kind}-{rid}' for kind in ('build', 'managed') for rid in ('osx-arm64', 'win-x64')
     } | {
@@ -945,7 +977,7 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos'}) | {'metal-test-output'}, (linux_only, skipped)
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'}, (linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -956,13 +988,12 @@ def check_linux_check_jobs():
                     assert runners and all(runner.startswith('ubuntu') for runner in runners), (name, runners)
                 else:
                     assert job['runs-on'].startswith('ubuntu'), name
-        assert run.holds(run.condition(abi['if'])) == bool(linux_only), 'A Linux check must find a missing ABI bump'
         assert run.value(finish['full']) == ('false' if linux_only else 'true')
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
-            calls | {jobs[name]['name'] for name in calls} | {'metal-test-output', jobs['metal-test-output']['name']}
+            calls | {jobs[name]['name'] for name in calls | {'metal-test-output', 'base-checks'}} | {'metal-test-output', 'base-checks'}
         )
 
 
@@ -1123,7 +1154,8 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == {'terrain-pr-macos'} | (set() if event == 'merge_group' else {'metal-test-output'}), (event, skipped_ids)
+        assert skipped_ids == {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
+                                                      'push': {'metal-test-output', 'base-checks'}}[event], (event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
             path = ROOT / '.github/workflows' / filename
@@ -1230,7 +1262,7 @@ def check_merge_group_reuse(scratch):
     outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
         ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert json.loads(outputs['test-parts']) == [], outputs
@@ -1255,11 +1287,11 @@ def check_partial_merge_group_reuse(scratch):
     scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
     outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets'], outputs
-    assert 'Runs Test: secrets.' in outputs['reason'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks'], outputs
+    assert 'Runs Test: secrets, Test: against the base.' in outputs['reason'], outputs
     assert 'test-secrets' in summary, summary
 
 
@@ -1312,7 +1344,7 @@ def check_merge_group_jobs(scratch):
                    'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
                    'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
         results = full_scope_run('merge_group', outputs).with_results(jobs, {})
-        expected = {'scope', 'test-secrets', 'ci-passed'}
+        expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
         if renderer:

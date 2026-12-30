@@ -16,7 +16,6 @@ namespace {
 
 using namespace khaoz::worlddata::tiles;
 
-constexpr auto abi_version = KHAOZ_NATIVE_ABI_VERSION;
 constexpr uint32_t byte_view_size = sizeof(khaoz_tiles_byte_view);
 constexpr khaoz_tiles_refusal missing_region{.present = 1,
                                              .family = KHAOZ_TILES_FAMILY_WORLD,
@@ -47,7 +46,7 @@ struct owned_detail {
 TEST_SUITE("tiles_wire") {
     TEST_CASE("ByteHashAcceptsCountedBytesAndRestoresHostileFp") {
         constexpr auto source_count = static_cast<uint32_t>(source.size());
-        const khaoz_tiles_byte_view input{byte_view_size, abi_version, source.data(), source_count, 0};
+        const khaoz_tiles_byte_view input{byte_view_size, khaoz_native_abi_version(), source.data(), source_count, 0};
         khaoz_tiles_digest256 result{};
         REQUIRE(khaoz::test::with_hostile_fp([&] { return khaoz_tiles_hash_bytes(&input, &result); }) == KHAOZ_OK);
 
@@ -59,7 +58,7 @@ TEST_SUITE("tiles_wire") {
     }
 
     TEST_CASE("InvalidHashDescriptorClearsDigest") {
-        khaoz_tiles_byte_view input{byte_view_size, abi_version, nullptr, 0, 0};
+        khaoz_tiles_byte_view input{byte_view_size, khaoz_native_abi_version(), nullptr, 0, 0};
         khaoz_tiles_digest256 digest{};
         REQUIRE(khaoz_tiles_hash_bytes(&input, &digest) == KHAOZ_OK);
         REQUIRE_FALSE(std::ranges::equal(digest.bytes, khaoz_tiles_digest256{}.bytes));

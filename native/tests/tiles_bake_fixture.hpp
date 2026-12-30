@@ -128,7 +128,7 @@ inline tiles::catalog_data oak_catalog(tiles::tile_dimensions size) {
 inline khaoz_tiles_collision_request full_request() {
     khaoz_tiles_collision_request request{};
     request.byte_size = static_cast<std::uint32_t>(sizeof(request));
-    request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    request.abi_version = khaoz_native_abi_version();
     return request;
 }
 

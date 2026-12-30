@@ -56,6 +56,8 @@ python3 -B scripts/tests/native-gate-builds.test.py
 python3 -B scripts/tests/native-gate-driver.test.py
 python3 -B scripts/tests/native-gate-final.test.py # slow
 python3 -B scripts/tests/native-gate-managed.test.py
+python3 -B scripts/tests/native-gate-scripts.test.py
+python3 -B scripts/tests/native-gate-suites.test.py
 python3 -B scripts/tests/ci-product-trx.test.py
 python3 -B scripts/tests/tests-without-a-run.test.py
 python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py

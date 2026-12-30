@@ -10,13 +10,31 @@ namespace KhaozEngine.TileWorld;
 /// <summary>The reach questions of KhaozEngine.TileWorld.Netcode, answered by C++ on the live map.</summary>
 internal static unsafe class TileLiveReach
 {
+    private const int FewAnchors = 64;
+
     /// <summary>The tiles to act on a footprint from, in their order.</summary>
     internal static TileCoord[] Anchors(TileCollisionMap map, TileRect footprint, int plane, int agentSize, byte policy)
     {
         var question = Question(KHAOZ_TILES_REACH_ANCHORS, footprint, plane, agentSize, policy, default, 0);
-        TilePathfinderScratch? held = null;
-        var answer = Ask(map, footprint, question, ref held);
-        return held is null ? [] : TileLiveSearch.Tiles(held.Live.Targets.AsSpan(0, (int)answer.anchor_count));
+        // Without room C++ would look for all of them only to count them, and then once more.
+        khaoz_tiles_tile_coord* few = stackalloc khaoz_tiles_tile_coord[FewAnchors];
+        var call = Call(question);
+        call.anchors = few;
+        call.anchor_capacity = FewAnchors;
+        khaoz_tiles_reach_answer answer;
+        khaoz_tiles_path_needs needs;
+        int status = map.Live.FindReach(&call, &answer, &needs);
+        if (status == (int)KHAOZ_OK)
+        {
+            Check(footprint, answer);
+            return TileLiveSearch.Tiles(new(few, (int)answer.anchor_count));
+        }
+        if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileLiveCollisionMap.Check(status);
+
+        TilePathfinderScratch? held = TilePathfinderScratch.OneOff();
+        held.Live.ReserveTargets(checked((int)needs.goals));
+        answer = Ask(map, footprint, question, ref held);
+        return TileLiveSearch.Tiles(held!.Live.Targets.AsSpan(0, (int)answer.anchor_count));
     }
 
     /// <summary>Whether the tile is one of them. It builds no list.</summary>

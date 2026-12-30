@@ -74,7 +74,9 @@ internal static class TileProductFixture
         Assert.NotNull(actual);
         Assert.Equal(expected.GetType(), actual.GetType());
         Assert.Equal((expected as ArgumentException)?.ParamName, (actual as ArgumentException)?.ParamName);
-        Assert.Equal((expected as ArgumentOutOfRangeException)?.ActualValue, (actual as ArgumentOutOfRangeException)?.ActualValue);
+        // An outcome carries the value of a refused growth only.
+        if (outcome.parameter == (byte)khaoz_tiles_outcome_parameter.KHAOZ_TILES_PARAMETER_N)
+            Assert.Equal(((ArgumentOutOfRangeException)expected).ActualValue, ((ArgumentOutOfRangeException)actual).ActualValue);
     }
 
     /// <summary>Runs one attempt on a borrow, which no lambda can capture, and returns its failure.</summary>

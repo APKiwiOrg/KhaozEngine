@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
@@ -22,6 +23,23 @@ public sealed class TileReachParityTests
     [MemberData(nameof(Scenes))]
     public void TheNearestAnchorMatchesTheFrozenWalk(string name) =>
         TileReachComparison.TheNearestAnchorAndItsWalkAgree(name, TileLiveReach.TryNearest, new TilePathfinderScratch());
+
+    /// <summary>A list of up to 64 anchors comes from the first call, a longer one from a second.</summary>
+    [NativeFact]
+    public void AListOfAnchorsIsWholeOnBothSidesOfTheRoomOfTheFirstCall()
+    {
+        var scene = TileReachScenes.Build("open");
+        List<int> counts = [];
+        for (int width = 28; width <= 34; width++)
+        {
+            var expected = ReachOracle.Set(scene.Frozen, new(10, 10, width, 1), 0, 1, 0);
+            counts.Add(expected.Count);
+            Assert.Equal(expected.ConvertAll(tile => new TileCoord(tile.X, tile.Z, tile.Plane)),
+                TileLiveReach.Anchors(scene.Product, new(10, 10, width, 1), 0, 1, 0));
+        }
+        Assert.Contains(64, counts);
+        Assert.Contains(66, counts);
+    }
 
     [NativeFact]
     public void AVeryWideTargetKeepsTheAnchorsOfALargerBody()

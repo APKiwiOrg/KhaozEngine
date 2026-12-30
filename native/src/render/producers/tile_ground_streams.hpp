@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/fp_scope.hpp"
 #include "khaoz/khaoz_core.h"
 #include "tile_ground_vertex.hpp"
 
@@ -18,6 +19,7 @@ struct ground_streams {
 };
 
 /// Outline normals as the model upload builds them, then the merge of ExactGroundMeshReuse.
-[[nodiscard]] khaoz_status prepare_ground_streams(std::span<const ground_mesh_vertex> source, ground_streams& into);
+[[nodiscard]] khaoz_status prepare_ground_streams(const fp::FpScope& scope, std::span<const ground_mesh_vertex> source,
+                                                  ground_streams& into);
 
 } // namespace khaoz::render::producers

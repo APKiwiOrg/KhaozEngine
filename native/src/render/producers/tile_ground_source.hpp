@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/fp_scope.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tile_ground_vertex.hpp"
 
@@ -38,7 +39,8 @@ struct missing_slot : std::exception {
 /// The channels of one region and plane, read by tile and corner coordinates local to the region.
 class tile_ground_source {
   public:
-    tile_ground_source(const worlddata::tiles::ground_channel& ground, const worlddata::tiles::height_channel& height,
+    tile_ground_source(const fp::FpScope& scope, const worlddata::tiles::ground_channel& ground,
+                       const worlddata::tiles::height_channel& height,
                        const worlddata::tiles::materials_channel& materials, const tile_ground_settings& settings,
                        std::int32_t plane);
 

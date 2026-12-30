@@ -1,5 +1,8 @@
 #include "tile_ground_feather.hpp"
 
+// Its strict FP flags apply inside the mesher's scope, and the FP audit asks each such source to name it.
+#include "common/fp_scope.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstddef>

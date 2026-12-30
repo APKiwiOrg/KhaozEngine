@@ -1,5 +1,7 @@
 #include "tile_ground_source.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -24,9 +26,9 @@ std::size_t corner_index(std::int32_t x, std::int32_t z) noexcept {
 
 } // namespace
 
-tile_ground_source::tile_ground_source(const tiles::ground_channel& ground, const tiles::height_channel& height,
-                                       const tiles::materials_channel& materials, const tile_ground_settings& settings,
-                                       std::int32_t plane)
+tile_ground_source::tile_ground_source(const fp::FpScope&, const tiles::ground_channel& ground,
+                                       const tiles::height_channel& height, const tiles::materials_channel& materials,
+                                       const tile_ground_settings& settings, std::int32_t plane)
     : ground_(ground), height_(height), settings_(settings), plane_(plane) {
     for (const auto& row : materials.materials)
         materials_.emplace(row.key, &row);

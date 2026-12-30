@@ -1,5 +1,6 @@
 #include "tile_ground_streams.hpp"
 
+#include "common/fp_scope.hpp"
 #include "khaoz/khaoz_assets.h"
 
 #include <array>
@@ -8,7 +9,6 @@
 #include <cstring>
 #include <limits>
 #include <map>
-#include <numeric>
 
 namespace khaoz::render::producers {
 namespace {
@@ -69,7 +69,8 @@ class tuple_table {
 
 khaoz_status outline_normals(std::span<const ground_mesh_vertex> source, std::vector<xyz>& into) {
     std::vector<std::uint32_t> indices(source.size());
-    std::iota(indices.begin(), indices.end(), 0U);
+    for (std::uint32_t i = 0; i < indices.size(); ++i)
+        indices[i] = i;
     into.resize(source.size());
     khaoz_assets_outline_part part{};
     part.vertices = source.data();
@@ -91,7 +92,8 @@ khaoz_status outline_normals(std::span<const ground_mesh_vertex> source, std::ve
 
 } // namespace
 
-khaoz_status prepare_ground_streams(std::span<const ground_mesh_vertex> source, ground_streams& into) {
+khaoz_status prepare_ground_streams(const fp::FpScope&, std::span<const ground_mesh_vertex> source,
+                                    ground_streams& into) {
     into = {};
     if (source.empty())
         return KHAOZ_OK;

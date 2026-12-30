@@ -78,7 +78,7 @@ template <class From, class To> void copy_rows(const std::vector<From>& rows, To
         std::memcpy(into, rows.data(), rows.size() * sizeof(From));
 }
 
-khaoz_status build(const khaoz::fp::FpScope&, khaoz_worldstore_token lease,
+khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease,
                    const khaoz_producers_tile_ground_desc& desc, const khaoz_producers_tile_ground_buffers& targets,
                    khaoz_producers_tile_ground_result& result) {
     std::vector<material_slot> slots;
@@ -117,8 +117,8 @@ khaoz_status build(const khaoz::fp::FpScope&, khaoz_worldstore_token lease,
                                         desc.jitter_amplitude, desc.feather_width_metres, slots};
     ground_mesh mesh;
     try {
-        tile_ground_source source(*products.ground, *products.height, *products.materials, settings, desc.plane);
-        mesh = mesh_tile_ground(source);
+        tile_ground_source source(scope, *products.ground, *products.height, *products.materials, settings, desc.plane);
+        mesh = mesh_tile_ground(scope, source);
     } catch (const missing_slot& missing) {
         const auto message = "Tile ground: the slot table has no slot for material " + std::to_string(missing.material);
         khaoz::abi::set_last_error(message.c_str());
@@ -127,7 +127,7 @@ khaoz_status build(const khaoz::fp::FpScope&, khaoz_worldstore_token lease,
     if (mesh.vertices.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
         return KHAOZ_ERROR_OUT_OF_MEMORY;
     ground_streams streams;
-    if (const auto status = prepare_ground_streams(mesh.vertices, streams); status != KHAOZ_OK)
+    if (const auto status = prepare_ground_streams(scope, mesh.vertices, streams); status != KHAOZ_OK)
         return status;
 
     const khaoz_producers_tile_ground_result counts{static_cast<std::uint32_t>(mesh.vertices.size()),

@@ -1,5 +1,6 @@
 #include "tile_ground_mesher.hpp"
 
+#include "common/fp_scope.hpp"
 #include "tile_ground_feather.hpp"
 
 #include <array>
@@ -203,7 +204,7 @@ std::uint32_t add_coarse_cell(ground_triangles& into, tile_ground_source& source
 
 } // namespace
 
-ground_mesh mesh_tile_ground(tile_ground_source& source) {
+ground_mesh mesh_tile_ground(const fp::FpScope&, tile_ground_source& source) {
     ground_mesh mesh;
     ground_triangles into(mesh.vertices, source.settings().smooth_normals);
     const std::int32_t step = source.settings().coarse ? coarse_size : 1;

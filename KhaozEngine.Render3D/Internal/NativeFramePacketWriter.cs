@@ -48,8 +48,6 @@ internal sealed unsafe class NativeFramePacketWriter
     // The packet ABI requires an eight-byte-aligned base even when the caller sends an empty rigid stream.
     private ulong[] _arena = [];
 
-    private readonly List<NativeRigidDraw> _rigid = new();
-
     internal ReadOnlySpan<byte> Packet => MemoryMarshal.AsBytes(_arena.AsSpan())[.._packetBytes];
 
     /// <summary>Computes the managed reference digest for the last written packet.</summary>
@@ -63,54 +61,22 @@ internal sealed unsafe class NativeFramePacketWriter
     }
 
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
-        ReadOnlySpan<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
-        in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
-        ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
-        in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
-        NativeGroundDecals decals = default, NativeWater water = default, NativeDebugEffects debugEffects = default)
-    {
-        _rigid.Clear();
-        for (int i = 0; i < instances.Length; i++)
-        {
-            ref readonly var instance = ref instances[i];
-            MeshHandle mesh = instance.Mesh;
-
-            var draw = new RigidInstanceDraw(mesh, instance.Anchored?.Local ?? instance.World)
-            {
-                Tint = instance.Tint,
-                Material = instance.Material,
-                Dissolve = instance.DissolveThreshold,
-                DissolveEdgeWidth = instance.DissolveEdgeWidth,
-                DissolveEdgeColor = (Color)instance.DissolveEdge,
-                DissolveComplement = instance.DissolveComplement,
-                CastsShadows = instance.CastsShadows,
-                InvertShadowDissolve = instance.InvertShadowDissolve,
-                ShadowOnly = instance.ShadowOnly,
-                ShadowMobility = instance.ShadowMobility,
-                Motion = instance.Motion,
-                CutInsideInteriors = instance.CutInsideInteriors,
-            };
-            ulong meshKey = NativeSceneAssets.MeshKey(mesh);
-            bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
-            bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
-                && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
-            bool skipMotionWrite = !draw.Motion.IsNone && !draw.ShadowOnly && inputs.InactiveMotion.Contains(i);
-            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled, skipMotionWrite));
-        }
-
-        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), settings, features, lines,
-            lights, in pointClusterView, effects, decals, water, debugEffects);
-    }
-
-    /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
-    internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings = default,
         NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
         in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
-        NativeGroundDecals decals = default, NativeWater water = default, NativeDebugEffects debugEffects = default)
+        NativeGroundDecals decals = default, NativeWater water = default, NativeDebugEffects debugEffects = default) =>
+        Write(in view, in inputs, new NativeRigidRows(draws), in settings, features, lines, lights, in pointClusterView,
+            effects, decals, water, debugEffects);
+
+    /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
+    internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
+        NativeRigidRows rigid, in NativeFrameSettings settings, NativeFrameFeatures features,
+        ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
+        in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals,
+        NativeWater water, NativeDebugEffects debugEffects)
     {
-        var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines,
+        var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, rigid, in settings, features, lines,
             lights, in pointClusterView, effects, decals, water, debugEffects);
         int headerBytes = sizeof(khaoz_render_packet_header);
         Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];

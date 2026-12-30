@@ -91,8 +91,9 @@ public sealed partial class Scene3D
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var water = CaptureNativeWater(in settings);
         using (var queue = _instances.Read())
-            packet.Write(in _currentFrameView, in inputs, queue.Rows, CapturePacketVisibility(), in settings,
-                features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
+            packet.Write(in _currentFrameView, in inputs,
+                new NativeRigidRows(queue.Rows, CapturePacketVisibility(), inputs.InactiveMotion), in settings, features,
+                CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
                 CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water, CaptureNativeEffects());
         NotePacketDraws();
         _lastManagedPacketDigest = packet.ComputeDigest();
@@ -184,8 +185,9 @@ public sealed partial class Scene3D
         native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
         var debugEffects = CaptureNativeEffects();
         using (var queue = _instances.Read())
-            native.Write(in _currentFrameView, in inputs, queue.Rows, visibility, in settings,
-                features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
+            native.Write(in _currentFrameView, in inputs,
+                new NativeRigidRows(queue.Rows, visibility, inputs.InactiveMotion), in settings, features,
+                CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
                 CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water, debugEffects);
         NotePacketDraws();
         native.Assets.ReportFailures();

@@ -89,14 +89,7 @@ public sealed class GroundCoverCandidateEvaluator
             normal.X, normal.Y, normal.Z, 0f,
             forward.X, forward.Y, forward.Z, 0f,
             0f, 0f, 0f, 1f);
-        // Matrix4x4.CreateRotationY with portable sine and cosine, so every system draws the same plant.
-        float sin = PortableMath.Sin(yaw), cos = PortableMath.Cos(yaw);
-        var turn = new Matrix4x4(
-            cos, 0f, -sin, 0f,
-            0f, 1f, 0f, 0f,
-            sin, 0f, cos, 0f,
-            0f, 0f, 0f, 1f);
-        return FusedProduct(FusedProduct(FusedProduct(Matrix4x4.CreateScale(scale), turn), alignment), Matrix4x4.CreateTranslation(position));
+        return FusedProduct(FusedProduct(FusedProduct(Matrix4x4.CreateScale(scale), PortableTurn.Matrix(yaw)), alignment), Matrix4x4.CreateTranslation(position));
     }
 
     // Operator * fuses these sums only where the processor can, cover_transform.cpp does it everywhere.

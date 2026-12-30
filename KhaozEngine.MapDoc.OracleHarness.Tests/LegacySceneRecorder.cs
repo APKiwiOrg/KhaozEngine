@@ -45,8 +45,7 @@ internal static class LegacySceneRecorder
         foreach (var obj in document.AllObjects().OrderBy(o => o.Id))
         {
             var archetype = catalogs.Archetype(obj.ArchetypeId)!;
-            var position = TileObjectProps.AnchorPosition(document, archetype, obj);
-            var transform = Matrix4x4.CreateRotationY(TileObjectProps.YawRadians(archetype, obj.Rotation)) * Matrix4x4.CreateTranslation(position);
+            var transform = TileObjectPlacement.LocalToWorld(document, archetype, obj);
             var mapping = mappings[obj.Id];
             var tiers = mapping.Lods.Select(l => originalParts[l.SourcePath]).ToArray();
             var points = tiers.SelectMany(t => t).SelectMany(p => p.Mesh.Vertices).Select(v => Vector3.Transform(v.Position, transform));
@@ -224,6 +223,7 @@ internal sealed class LegacyRecordingScene : ITileWorldScene, IPropClusterRender
     }
     internal List<LegacySceneDraw> Draws { get; } = [];
     public MeshHandle LoadMesh(GltfMesh mesh) { var handle = new MeshHandle(++_next, 1); _meshes.Add(handle, mesh); return handle; }
+    MeshHandle IPropClusterRenderBackend.LoadMesh(PropClusterMesh mesh) => LoadMesh(mesh.Mesh);
     public void UnloadMesh(MeshHandle handle) { if (!_meshes.Remove(handle)) throw new InvalidOperationException("stale legacy handle"); }
     public IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts) => Array.AsReadOnly(parts.Select(p => LoadMesh(p.Mesh)).ToArray());
     public void UnloadPropMeshes(IReadOnlyList<MeshHandle> handles) { foreach (var handle in handles) UnloadMesh(handle); }
@@ -253,19 +253,19 @@ internal sealed class LegacyRecordingScene : ITileWorldScene, IPropClusterRender
         }
         return count;
     }
-    internal static Matrix4x4 Transform(PropPlacement prop) => Matrix4x4.CreateScale(prop.Scale) * Matrix4x4.CreateRotationY(prop.Yaw) * Matrix4x4.CreateTranslation(prop.X, prop.Y, prop.Z);
+    internal static Matrix4x4 Transform(PropPlacement prop) => NativePropClusterTransform.Binary32Matrix(prop);
     internal int DrawLayer(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float floor, bool hidden = false) =>
         hidden && !layer.CastsShadows ? 0 : Emit(placements, layer.PartMeshes!, layer.LodPartMeshes, layer.LodDistance, layer.LodCrossfadeWidth, focus, layer.DrawRadius, hidden, layer.CastsShadows, floor, layer.FadeBandWidth);
     int IPropClusterRenderBackend.DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float dissolveFloor) => DrawLayer(placements, layer, focus, dissolveFloor);
     int IPropClusterRenderBackend.DrawShadowOnlyProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float dissolveFloor) => DrawLayer(placements, layer, focus, dissolveFloor, true);
     public void DrawMerged(MeshHandle handle, PropLayer layer, float dissolve, bool complement) => Merged(handle, layer, dissolve, complement, false);
     public void DrawShadowOnlyMerged(MeshHandle handle, PropLayer layer, float dissolve, bool complement) => Merged(handle, layer, dissolve, complement, true);
-    internal GltfMesh MergeProxy(IReadOnlyList<PropPlacement> placements, IReadOnlyDictionary<string, GltfMesh> meshes,
+    internal PropClusterMesh MergeProxy(IReadOnlyList<PropPlacement> placements, IReadOnlyDictionary<string, GltfMesh> meshes,
         float weldCell, out long malformedCornersDropped)
     {
-        if (weldCell > 0) return PropHlod.BuildMergedMeshMeasured(placements, meshes, weldCell, out malformedCornersDropped);
+        if (weldCell > 0) return new(PropHlod.BuildMergedMeshMeasured(placements, meshes, weldCell, out malformedCornersDropped));
         malformedCornersDropped = 0;
-        return SourceProxyGeometry.Build(placements, meshes, ClusterAnchor);
+        return new(SourceProxyGeometry.Build(placements, meshes, ClusterAnchor));
     }
     void Merged(MeshHandle handle, PropLayer layer, float dissolve, bool complement, bool hidden)
     {

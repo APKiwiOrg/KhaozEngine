@@ -514,9 +514,9 @@ On macOS, the local working and final gates can reuse SDL's compiler and SDK pro
 worktree. Each preset has its own answers. The store holds boolean results from successful clean configures
 under `$XDG_CACHE_HOME/khaozengine/native-gate/configure-probes`, with `~/.cache` as the default cache home.
 The lookup runs only when the gate has to configure. For a configured working build, Ninja handles listing
-edits. A final build uses the same folder and configures from scratch when its configure inputs changed, its CMake cache
-was edited or CMake ran there since for anything else, such as a working run. A working run accepts the configure of a
-final run.
+edits. An edit of a source or a header runs no configure. A final build uses the same folder and configures from
+scratch when its configure inputs changed, its CMake cache was edited or CMake ran there since for anything else, such
+as a working run. A working run accepts the configure of a final run.
 The gate removes the cache and CMake's own files itself, because `cmake --fresh` deletes the objects of the top folder
 with them. Ninja then compiles only what changed.
 

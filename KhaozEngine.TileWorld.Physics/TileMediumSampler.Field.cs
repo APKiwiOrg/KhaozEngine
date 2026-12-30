@@ -65,6 +65,7 @@ public sealed partial class TileMediumSampler
             Ground = captured.Ground;
             var prisms = new List<TileWaterPrism>();
             var columns = new List<TileWaterColumn>();
+            var lists = new TileWaterSharedLists();
             using var semantic = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             semantic.AppendData(Encoding.UTF8.GetBytes(Ground.Fingerprint));
             semantic.AppendData(Encoding.UTF8.GetBytes($"tile-water-drawn-v2/{worldId.Length}/{worldId}/{Bits(document.TileSize)}\n"));
@@ -96,7 +97,7 @@ public sealed partial class TileMediumSampler
                             {
                                 joinedTriangleBoundaryId ??= TileWaterPrism.CaptureJoinedTriangleBoundaryId(column);
                                 prisms.Add(new(column, triangle, tile.X, tile.Z, document.TileSize, columns.Count - 1,
-                                    joinedTriangleBoundaryId));
+                                    joinedTriangleBoundaryId, lists));
                             }
                             string geometry = FormattableString.Invariant($"{(int)triangle.PlanA}/{(int)triangle.PlanB}/{(int)triangle.PlanC}/{Bits(triangle.A.Y)}/{Bits(triangle.B.Y)}/{Bits(triangle.C.Y)}\n");
                             semantic.AppendData(Encoding.UTF8.GetBytes(geometry));
@@ -134,7 +135,7 @@ public sealed partial class TileMediumSampler
             Extent = new(min, max);
             SemanticIdentity = "tile-water-drawn-v2/" + Convert.ToHexString(semantic.GetHashAndReset());
             Prisms = prisms.ToArray();
-            Faces = TileWaterPrismFaces.Build(Prisms).OrderBy(f => Prisms[f.Prism].ColumnIndex).ThenBy(f => f.Prism).ToArray();
+            Faces = TileWaterPrismFaces.Build(Prisms, lists).OrderBy(f => Prisms[f.Prism].ColumnIndex).ThenBy(f => f.Prism).ToArray();
             PrismStarts = Starts(Columns.Length, Prisms.Select(p => p.ColumnIndex));
             FaceStarts = Starts(Columns.Length, Faces.Select(f => Prisms[f.Prism].ColumnIndex));
         }

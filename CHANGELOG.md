@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
+  from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
+  identities are unchanged.
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
 

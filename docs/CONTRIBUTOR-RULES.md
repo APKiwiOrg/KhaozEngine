@@ -598,8 +598,11 @@ window tests of the Metal leg run in the merge queue and not in a pull request. 
 presentation on Metal or the close of a device the verdict names a Metal run with the ordinary renderer for them as
 well, because `renderer=native` skips them. After any other native change it names no run, since the landing runs the full
 Metal suite, windows included. Start the runs by hand once the whole Product CI run of the commit is
-green, because they take its native build and most of their jobs fail at once without it. Start one after the other,
-since a new run on a branch cancels the last one.
+green, because they take its native build and most of their jobs fail at once without it. A new run on a branch cancels
+the last one, so a second run at the same time needs a second branch at the same commit.
+
+The jobs of `windows-vulkan-native` take 48 to 126 minutes. Start that run together with the final gate and not after
+it. A change of code that draws enters the merge queue once the run is finished and green.
 
 | Exit code | Meaning |
 |---|---|

@@ -8,8 +8,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>The refusals of the tile ground door. A refusal writes nothing, and a short buffer says what it
-/// needs.</summary>
+/// <summary>The refusals of the tile ground door.</summary>
 public sealed unsafe class TileGroundDoorTests
 {
     // One drawn tile of grass, two triangles.
@@ -20,9 +19,13 @@ public sealed unsafe class TileGroundDoorTests
     [InlineData("stale lease", (int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE)]
     [InlineData("region not loaded", (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)]
     [InlineData("short buffer", (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)]
+    [InlineData("short range buffer", (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)]
+    [InlineData("another world", (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)]
+    [InlineData("another catalog", (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)]
+    [InlineData("reserved slot field", (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)]
     [InlineData("slot table with a hole", (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)]
     [InlineData("jitter out of range", (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)]
-    public void A_refusal_writes_no_vertex_and_no_range(string fault, int expected)
+    public void A_refusal_writes_nothing_and_a_short_buffer_only_its_counts(string fault, int expected)
     {
         var doc = new TileWorldDocument();
         doc.GetOrCreateRegion(new RegionCoord(0, 0));
@@ -40,10 +43,14 @@ public sealed unsafe class TileGroundDoorTests
 
         Assert.Equal(expected, status);
         Assert.All(refused.Vertices, vertex => Assert.Equal(default, vertex.Position));
+        Assert.All(refused.Merged, vertex => Assert.Equal(default, vertex.Position));
+        Assert.All(refused.Outlines, normal => Assert.Equal(default, normal));
         Assert.All(refused.Indices, index => Assert.Equal(Untouched, index));
         Assert.Equal(Untouched, refused.Ranges[0].first);
-        Assert.Equal(fault == "short buffer" ? (uint)Drawn : 0u, refused.Result.vertex_count);
-        Assert.Equal(fault == "short buffer" ? (uint)TileRegion.TileCount : 0u, refused.Result.range_count);
+        bool counts = expected == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        Assert.Equal(counts ? (uint)Drawn : Untouched, refused.Result.vertex_count);
+        Assert.Equal(counts ? 0u : Untouched, refused.Result.merged_count);
+        Assert.Equal(counts ? (uint)TileRegion.TileCount : Untouched, refused.Result.range_count);
     }
 
     static ulong EndedLease()
@@ -59,6 +66,8 @@ public sealed unsafe class TileGroundDoorTests
     sealed class Output
     {
         internal ModelVertex[] Vertices { get; } = new ModelVertex[Drawn];
+        internal ModelVertex[] Merged { get; } = new ModelVertex[Drawn];
+        internal Vector3[] Outlines { get; } = new Vector3[Drawn];
         internal uint[] Indices { get; } = Enumerable.Repeat(Untouched, Drawn).ToArray();
         internal khaoz_producers_ground_range[] Ranges { get; } =
             new khaoz_producers_ground_range[TileRegion.TileCount];
@@ -70,18 +79,28 @@ public sealed unsafe class TileGroundDoorTests
         var slots = new[]
         {
             new khaoz_producers_material_slot { material = 0, slot = 0 },
-            new khaoz_producers_material_slot { material = TileRenderTestData.Grass, slot = 1 },
+            new khaoz_producers_material_slot
+            {
+                material = TileRenderTestData.Grass,
+                slot = 1,
+                reserved0 = (ushort)(fault == "reserved slot field" ? 1 : 0),
+            },
         };
         output = new Output();
         output.Ranges[0].first = Untouched;
-        var merged = new ModelVertex[Drawn];
-        var outlines = new Vector3[Drawn];
-        khaoz_producers_tile_ground_result result = default;
+        if (fault == "another world") context.expected_lineage++;
+        if (fault == "another catalog") context.expected_binding++;
+        var result = new khaoz_producers_tile_ground_result
+        {
+            vertex_count = Untouched,
+            merged_count = Untouched,
+            range_count = Untouched,
+        };
         int status;
         fixed (khaoz_producers_material_slot* slotPointer = slots)
         fixed (ModelVertex* vertexPointer = output.Vertices)
-        fixed (ModelVertex* mergedPointer = merged)
-        fixed (Vector3* outlinePointer = outlines)
+        fixed (ModelVertex* mergedPointer = output.Merged)
+        fixed (Vector3* outlinePointer = output.Outlines)
         fixed (uint* indexPointer = output.Indices)
         fixed (khaoz_producers_ground_range* rangePointer = output.Ranges)
         {
@@ -104,7 +123,7 @@ public sealed unsafe class TileGroundDoorTests
                 indices = indexPointer,
                 ranges = rangePointer,
                 vertex_capacity = (uint)(fault == "short buffer" ? Drawn - 1 : Drawn),
-                range_capacity = (uint)output.Ranges.Length,
+                range_capacity = (uint)(output.Ranges.Length - (fault == "short range buffer" ? 1 : 0)),
                 vertex_stride = (uint)sizeof(ModelVertex),
                 range_stride = (uint)sizeof(khaoz_producers_ground_range),
             };

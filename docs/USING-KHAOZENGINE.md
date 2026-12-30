@@ -16260,6 +16260,12 @@ an object's yaw is NEGATIVE per quarter turn, which is what makes `Matrix4x4.Cre
 from above with north up. Both are the price of one thing worth having: (east, north, up) = (+x, -z, +y) is a
 right-handed triple, so a single top-down view has north UP and east RIGHT instead of trading one for the other.
 
+**Ground comes finished from the build.** The view calls `ITileWorldScene.LoadGround(prepared, material)`, and the
+shipped scene only copies the streams it gets. The default of the interface uploads `prepared.Mesh` through
+`LoadMesh(mesh, material)`, which computes the outline normals and merges the vertices on the scene thread again. A
+scene that wraps `Scene3DTileWorldScene` therefore forwards `LoadGround` too. `TileGroundMesher.Build` hands the
+document to its native side, so call it on the thread that owns the document.
+
 **The view coalesces, the residency streams.** `MarkDirty` grows a tile rect by a 2-tile margin before turning it
 into region marks, because corner heights, central-difference normals and the four-tile corner blend all read ACROSS
 region borders, so an edit one tile inside a border changes the neighbour's mesh. `Flush` then rebuilds oldest first

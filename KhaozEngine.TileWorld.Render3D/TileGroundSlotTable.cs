@@ -13,7 +13,8 @@ internal static class TileGroundSlotTable
     internal static ushort[] MaterialsOf(TileWorldDocument doc, RegionCoord region, int plane)
     {
         var ids = new HashSet<ushort> { 0 };
-        if (doc.GetRegion(region)?.Plane(plane) is { } rows)
+        // By coordinate as the mesher reads, because the origin of a far region key wraps onto another region.
+        if (doc.RegionAt(region.OriginX, region.OriginZ)?.Plane(plane) is { } rows)
         {
             Collect(rows.Underlay, ids);
             Collect(rows.Overlay, ids);

@@ -3,9 +3,7 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Records the audit of a native ground mesh from its ranges: one per tile or coarse cell, with the height
-/// reads the mesh of that range rests on, in the order the mesher defines them. The document is the one the mesh was
-/// built from, unchanged.</summary>
+/// <summary>Records the audit of a native ground mesh from its ranges and the unchanged document it was built from.</summary>
 internal static class TileGroundAuditReplay
 {
     // The range flags of khaoz_producers.h.

@@ -83,7 +83,7 @@ public sealed partial class TileWorldView
     // captures that follow meet the same version.
     void AskForWorld() => TileGroundLease.Take(_doc, _catalogs).Dispose();
 
-    // The queue calls this once for every request, run or dropped.
+    // The queue calls this for every request, run or dropped, and twice for one that it ran inline.
     static void ReleaseProfileInput(TileProfileBuildInput input) => (input as TileGroundBuildInput)?.Capture.Dispose();
 
     void ApplyProfileBuild(TileWorldBuildResult<TileProfileBuildOutput> result)

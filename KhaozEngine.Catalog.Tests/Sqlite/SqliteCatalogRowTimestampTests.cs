@@ -95,7 +95,7 @@ public sealed partial class SqliteCatalogRowTimestampTests
     static ContentTypeRegistry Registry() => PublishFixtures.Registry(PublishFixtures.Thing);
 
     static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "row timestamps", expectedBaseVersion);
+        => new(Actor, Operator, "row timestamps", expectedBaseVersion) { ExpectedDraftHash = null };
 
     [Fact]
     public async Task Fresh_catalog_carries_every_version_3_nullable_timestamp_column()

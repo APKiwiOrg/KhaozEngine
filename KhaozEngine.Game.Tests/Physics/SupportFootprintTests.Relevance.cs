@@ -75,30 +75,11 @@ public partial class SupportFootprintTests
             Assert.Equal(0UL, joins[slopeIndex * result.JoinWordsPerRow + index / 64] & (1UL << (index % 64)));
     }
 
-    [Fact]
-    public void WarmBelowBandTraversalAllocatesNothing()
-    {
-        using var scene = new SupportFootprintScene();
-        scene.Install(RelevanceFan(300, -0.4005f), Pose.Identity);
-        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
-        var request = Request(lower: -(double)0.4f);
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        IPhysicsSupportFootprint capability = Capability(scene.Physics);
-        Assert.Equal(CapsuleFeatureStatus.Complete, capability.QuerySupportFootprint(lease, request, members, joins).Status);
-        SupportFootprintResult warm = default;
-        long bytes = AllocationMeasurement.Measure(nameof(WarmBelowBandTraversalAllocatesNothing), () =>
-            warm = capability.QuerySupportFootprint(lease, request, members, joins));
-        Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
-        Assert.Equal(0, warm.Members);
-        Assert.Equal(0, bytes);
-    }
-
     static PhysicsShape RelevanceSlope(float height, float gradient) => new TriangleMeshShape(
         [new(-0.5f, height - 0.5f * gradient, -0.5f), new(-0.5f, height - 0.5f * gradient, 0.5f),
             new(0.5f, height + 0.5f * gradient, 0)], [0, 2, 1]);
 
-    static PhysicsShape RelevanceFan(int count, float height)
+    internal static PhysicsShape RelevanceFan(int count, float height)
     {
         var vertices = new Vector3[count * 3];
         var indices = new int[vertices.Length];

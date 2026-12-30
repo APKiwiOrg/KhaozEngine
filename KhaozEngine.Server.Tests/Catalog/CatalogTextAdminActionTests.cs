@@ -464,7 +464,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "a" } ] }
         """);
-        var rival = new RivalTextStore(_harness.Store);
+        var rival = new CatalogRivalStore(_harness.Store, CatalogRivalMoment.Draft, CatalogRivalStore.TranslateAsync);
         ServerAdmin admin = CatalogActionHarness.NewSurface();
         CatalogAdminActions.Register(admin, rival, _harness.Registry);
 
@@ -523,7 +523,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         AssertTextDiff(provisional);
 
         JsonElement published = await _harness.OkAsync(
-            "catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+            "catalog-publish", await _harness.PublishBodyAsync(first));
         int second = published.GetProperty("version").GetInt32();
         JsonElement between = await _harness.OkAsync(
             "catalog-diff", $$"""{ "from": {{first}}, "to": {{second}} }""");
@@ -534,7 +534,8 @@ public sealed class CatalogTextAdminActionTests : IDisposable
     /// <summary>
     /// A candidate diff from an OLDER version compares that version's text with the active text plus the
     /// draft, so a string published in between is shown just as the row half shows a row published in
-    /// between, and a pending value replaces the published one.
+    /// between, and a pending value replaces the published one. It names no draft, because what publishing would
+    /// change is the difference to the active version.
     /// </summary>
     [Fact]
     public async Task Diff_FromAnOlderVersionToTheCandidate_IncludesTextPublishedSince()
@@ -543,12 +544,14 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "fr", "value": "Epee" } ] }
         """);
-        await _harness.OkAsync("catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(first));
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "Stone Blade" } ] }
         """);
 
-        AssertTextDiff(await _harness.OkAsync("catalog-diff", $$"""{ "from": {{first}}, "to": 0 }"""));
+        JsonElement older = await _harness.OkAsync("catalog-diff", $$"""{ "from": {{first}}, "to": 0 }""");
+        AssertTextDiff(older);
+        Assert.Equal(JsonValueKind.Null, older.GetProperty("draftHash").ValueKind);
     }
 
     /// <summary>
@@ -562,7 +565,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "Stone Blade" } ] }
         """);
-        await _harness.OkAsync("catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(first));
 
         JsonElement body = await _harness.OkAsync(
             "catalog-rollback", $$"""{ "operator": "oid:8f2c", "toVersion": {{first}} }""");
@@ -634,7 +637,7 @@ public sealed class CatalogTextAdminActionTests : IDisposable
           "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": {{JsonSerializer.Serialize(name)}} } ]
         }
         """);
-        JsonElement published = await _harness.OkAsync("catalog-publish", """{ "expectedBaseVersion": 0 }""");
+        JsonElement published = await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(0));
         return published.GetProperty("version").GetInt32();
     }
 
@@ -681,49 +684,4 @@ public sealed class CatalogTextAdminActionTests : IDisposable
 
     /// <summary>A store that forwards every row-only member and implements NO text companion.</summary>
     sealed class RowOnlyStore(IContentAuthoringStore inner) : ForwardingContentAuthoringStore(inner);
-
-    /// <summary>
-    /// A complete text store whose draft read lets a rival translation land right after it, which is the
-    /// window between a discard's read and its atomic expected-draft comparison.
-    /// </summary>
-    sealed class RivalTextStore(InMemoryContentAuthoringStore inner)
-        : ForwardingContentAuthoringStore(inner), IContentTextAuthoringStore
-    {
-        readonly InMemoryContentAuthoringStore _text = inner;
-
-        public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
-        {
-            ContentDraft? read = await _text.GetOpenDraftAsync(cancellationToken);
-            var target = new ContentTextTarget(CatalogActionHarness.Thing, new ContentKey("stone_sword"), "name", "fr");
-            await _text.ApplyChangesAsync(
-                new ContentAuthoringChanges([], [ContentTextEdit.Set(target, "rival")]), "rival", "oid:rival", string.Empty, cancellationToken);
-            return read;
-        }
-
-        public Task<ContentDraft> ApplyChangesAsync(
-            ContentAuthoringChanges changes, string actor, string operatorId, string note, CancellationToken cancellationToken = default)
-            => _text.ApplyChangesAsync(changes, actor, operatorId, note, cancellationToken);
-
-        public Task<ContentTextPublishSnapshot> FreezeChangesAsync(int expectedBaseVersion, CancellationToken cancellationToken = default)
-            => _text.FreezeChangesAsync(expectedBaseVersion, cancellationToken);
-
-        public Task<ContentVersionTextSnapshot> ReadTextSnapshotAsync(int versionNumber, CancellationToken cancellationToken = default)
-            => _text.ReadTextSnapshotAsync(versionNumber, cancellationToken);
-
-        public Task<ContentVersionRecord> CommitTextPublishAsync(
-            ContentTextPublishPlan plan, ContentPublishRequest request, IPackVersionPointerStore? pointers, CancellationToken cancellationToken = default)
-            => _text.CommitTextPublishAsync(plan, request, pointers, cancellationToken);
-
-        public Task<bool> TryDiscardChangesAsync(
-            ContentDraft expected, string actor, string operatorId, CancellationToken cancellationToken = default)
-            => _text.TryDiscardChangesAsync(expected, actor, operatorId, cancellationToken);
-
-        public Task<ContentPublishResult> ImportTextBundleAsync(
-            ContentBundle bundle, string actor, string operatorId, string note, CancellationToken cancellationToken = default)
-            => _text.ImportTextBundleAsync(bundle, actor, operatorId, note, cancellationToken);
-
-        public Task<ContentDraft> RollbackTextToAsync(
-            int targetVersion, string actor, string operatorId, string note, CancellationToken cancellationToken = default)
-            => _text.RollbackTextToAsync(targetVersion, actor, operatorId, note, cancellationToken);
-    }
 }

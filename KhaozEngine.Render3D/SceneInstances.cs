@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D
 {
@@ -12,24 +13,29 @@ namespace KhaozEngine.Render3D
     /// </summary>
     public sealed class SceneInstances
     {
-        readonly List<Instance> _items = new();
-        public IReadOnlyList<Instance> Items => _items;
+        readonly DrawRows<Instance> _rows = new();
+        public IReadOnlyList<Instance> Items => _rows.Items;
 
-        public void Begin() => _items.Clear();
-        public void Add(MeshHandle mesh, Matrix4x4 world, Color tint) => _items.Add(new Instance(mesh, world, tint));
-        public void Add(MeshHandle mesh, Matrix4x4 world, Color tint, Material material) => _items.Add(new Instance(mesh, world, tint, material));
+        internal DrawRows<Instance>.Reading Read() => _rows.Read();
+
+        public void Begin() => _rows.Change().Clear();
+        public void Add(MeshHandle mesh, Matrix4x4 world, Color tint) => _rows.Change().Add(new Instance(mesh, world, tint));
+        public void Add(MeshHandle mesh, Matrix4x4 world, Color tint, Material material) => _rows.Change().Add(new Instance(mesh, world, tint, material));
 
         /// <summary>Queue one instance from its descriptor: every knob plus the motion key. The shadow-only and
         /// opt-out pair is refused exactly as the <see cref="Instance"/> constructor refuses it. The key rides as data
         /// only: motion history is recorded by <see cref="Scene3D.Draw(in RigidInstanceDraw)"/>, so a key queued on a
         /// standalone queue is never recorded.</summary>
-        public void Add(in RigidInstanceDraw draw) => _items.Add(new Instance(in draw));
+        public void Add(in RigidInstanceDraw draw) => _rows.Change().Add(new Instance(in draw));
 
         internal void Add(in RigidInstanceDraw draw, bool relevantCut, AnchoredRigidTransform? anchored = null) =>
-            _items.Add(new Instance(in draw, relevantCut) { Anchored = anchored });
+            _rows.Change().Add(new Instance(in draw, relevantCut) { Anchored = anchored });
 
-        internal void SetInteriorCut(int index, bool relevantCut) =>
-            _items[index] = _items[index] with { CutInsideInteriors = relevantCut };
+        internal void SetInteriorCut(int index, bool relevantCut)
+        {
+            List<Instance> rows = _rows.Change();
+            rows[index] = rows[index] with { CutInsideInteriors = relevantCut };
+        }
 
         /// <summary>Queue one instance with rigid-dissolve params (issue #253). Mirrors the
         /// <see cref="SkinnedSceneInstances"/> dissolve overload: <paramref name="dissolveThreshold"/> 0 = fully
@@ -37,7 +43,7 @@ namespace KhaozEngine.Render3D
         /// <paramref name="dissolveEdge"/> as the edge colour (it rides InstanceData.Emissive engine-side).</summary>
         public void Add(MeshHandle mesh, Matrix4x4 world, Color tint, Material material,
             float dissolveThreshold, float dissolveEdgeWidth, Color dissolveEdge)
-            => _items.Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge));
+            => _rows.Change().Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge));
 
         /// <summary>As the dissolve overload, plus the per-instance shadow-caster opt-out (issue #287):
         /// <paramref name="castsShadows"/> false keeps this instance out of the shadow depth pass entirely (it still
@@ -45,7 +51,7 @@ namespace KhaozEngine.Render3D
         /// unchanged default every other overload queues.</summary>
         public void Add(MeshHandle mesh, Matrix4x4 world, Color tint, Material material,
             float dissolveThreshold, float dissolveEdgeWidth, Color dissolveEdge, bool castsShadows)
-            => _items.Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge, castsShadows));
+            => _rows.Change().Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge, castsShadows));
 
         /// <summary>As the dissolve + opt-out overload, plus the inverted SHADOW dither (issue #391):
         /// <paramref name="invertShadowDissolve"/> true draws this instance's depth through the inverted dissolve
@@ -54,7 +60,7 @@ namespace KhaozEngine.Render3D
         /// colour untouched. LOD and HLOD handoffs use the shared complement phase instead.</summary>
         public void Add(MeshHandle mesh, Matrix4x4 world, Color tint, Material material,
             float dissolveThreshold, float dissolveEdgeWidth, Color dissolveEdge, bool castsShadows, bool invertShadowDissolve)
-            => _items.Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge,
+            => _rows.Change().Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge,
                 castsShadows, invertShadowDissolve));
 
         /// <summary>As the dissolve overload, plus the complementary coverage phase used by a LOD handoff.
@@ -63,7 +69,7 @@ namespace KhaozEngine.Render3D
         public void Add(MeshHandle mesh, Matrix4x4 world, Color tint, Material material,
             float dissolveThreshold, float dissolveEdgeWidth, Color dissolveEdge, bool castsShadows,
             bool invertShadowDissolve, float dissolveComplement)
-            => _items.Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge,
+            => _rows.Change().Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge,
                 castsShadows, invertShadowDissolve, dissolveComplement));
 
         /// <summary>Queue one SHADOW-ONLY instance (issue #974): it writes depth into the key light's cascade
@@ -71,7 +77,7 @@ namespace KhaozEngine.Render3D
         /// the eye. The queued instance still casts, so it is never an opt-out, and the opposite pair (shadow-only
         /// with <c>castsShadows</c> false) is a contradiction the <see cref="Instance"/> constructor refuses.</summary>
         public void AddShadowOnly(MeshHandle mesh, Matrix4x4 world)
-            => _items.Add(new Instance(mesh, world, Color.White, Material.None, shadowOnly: true));
+            => _rows.Change().Add(new Instance(mesh, world, Color.White, Material.None, shadowOnly: true));
 
         public readonly struct Instance
         {

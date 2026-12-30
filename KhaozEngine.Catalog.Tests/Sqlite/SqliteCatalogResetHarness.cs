@@ -28,7 +28,7 @@ internal static class SqliteCatalogResetHarness
 
     /// <summary>A publish request expecting the named base version.</summary>
     internal static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "sqlite reset tests", expectedBaseVersion);
+        => new(Actor, Operator, "sqlite reset tests", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>The named rows added and published, which is the smallest store with a version and an audit trail.</summary>
     internal static async Task Seed(SqliteContentAuthoringStore store, params string[] keys)

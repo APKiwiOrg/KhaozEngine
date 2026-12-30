@@ -188,7 +188,7 @@ public sealed partial class ShaderManifestTests : IDisposable
                 "--manifest", root,
                 "--out", Path.Combine(_folder, "bundle.json"),
                 "--pins", Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"),
-                "--slangc", BundleBuildTests.PinnedSlangc.Value,
+                "--slangc", BundleBuildCase.PinnedSlangc.Value,
             ],
             TextWriter.Null,
             error);

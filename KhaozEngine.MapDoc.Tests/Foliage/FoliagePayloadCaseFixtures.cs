@@ -114,10 +114,12 @@ internal static partial class FoliageFixtures
         ("ceiling-density", MapDocumentRefusal.WorkCapacityExceeded, "$.layers[4].chunks"),
     ];
 
+    static readonly Lazy<string> DecoratedText = new(() => MapDocumentFile.SaveText(Create("decorated").Document));
+
     // The decorated document's saved text with one named defect.
     internal static string Malformed(string variant)
     {
-        var root = JsonNode.Parse(MapDocumentFile.SaveText(Create("decorated").Document))!.AsObject();
+        var root = JsonNode.Parse(DecoratedText.Value)!.AsObject();
         JsonObject foliage = root["foliage"]!.AsObject();
         JsonObject layer = root["foliage"]!["layers"]![0]!.AsObject();
         JsonObject rule = layer["clearanceRules"]![0]!.AsObject();

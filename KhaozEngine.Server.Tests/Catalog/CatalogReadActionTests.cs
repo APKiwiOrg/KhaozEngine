@@ -574,7 +574,7 @@ public sealed class CatalogReadActionTests : IDisposable
         int baseVersion = await _store.GetActiveVersionAsync();
         await _store.ApplyEditsAsync(edits, Actor, Operator, "read actions");
         ContentPublishResult result = await _store.PublishAsync(
-            new ContentPublishRequest(Actor, Operator, "read actions", baseVersion));
+            new ContentPublishRequest(Actor, Operator, "read actions", baseVersion) { ExpectedDraftHash = null });
         return result.VersionNumber;
     }
 

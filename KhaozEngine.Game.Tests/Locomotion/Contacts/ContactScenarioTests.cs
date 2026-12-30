@@ -173,17 +173,20 @@ public class ContactScenarioTests
 
     static void JumpFromTheBand(string ground, int hz, bool run)
     {
+        const float LaunchX = 0.5f;
         float grade = MathF.Tan(Radians(47));
         Vector3 normal = RisingNormal(grade);
         using Ground g = Make(ground, v => RisingFace(v, 47, 0, 4), (x, _) => x < 0 ? 0 : grade * x,
             (x, _) => x < 0 ? Vector3.UnitY : normal);
         float dt = 1f / hz;
         MoveState s = Standing(new Vector3(-0.2f, 0, 0));
-        for (int tick = 0; tick < 4 * hz && Feet(s).X < 0.5f; tick++)
+        for (int tick = 0; tick < 4 * hz && Feet(s).X < LaunchX; tick++)
         {
             s = g.Step(s, Vector2.UnitX, run, false, dt, Tuning);
             if (!s.Grounded) Assert.Fail($"tick {tick} lost footing on the bank: {Show(s)}");
         }
+        if (!(Feet(s).X >= LaunchX)) Assert.Fail($"the walker never reached x {LaunchX}: {Show(s)}");
+        if (!(Feet(s).Y >= grade * Feet(s).X - HalfSkin)) Assert.Fail($"the walker is not on the bank: {Show(s)}");
         s = g.Step(s, Vector2.UnitX, run, true, dt, Tuning);
         if (s.VerticalVelocity != Tuning.JumpSpeed) Assert.Fail($"the walker did not jump: {Show(s)}");
         float launch = Feet(s).Y;

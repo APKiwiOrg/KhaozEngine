@@ -41,8 +41,8 @@ internal static unsafe class TileNativeRegionHash
         finally
         {
             GC.KeepAlive(layers);
-            GC.KeepAlive(objects);
-            GC.KeepAlive(markers);
+            objects?.Return();
+            markers?.Return();
         }
     }
 }

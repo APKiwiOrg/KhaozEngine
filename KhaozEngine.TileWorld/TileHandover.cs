@@ -13,7 +13,7 @@ internal readonly record struct TileHandedRegion(TileRegion Region, bool Arrived
     internal ReadOnlyMemory<TileNativeBlock?> Layers { get; init; }
 }
 
-/// <summary>The changes for one native handover, with ownership of every captured block.</summary>
+/// <summary>The changes for one native handover, with a hold on every captured block.</summary>
 internal sealed class TileHandover
 {
     internal TileVersion? Base { get; init; }
@@ -21,6 +21,16 @@ internal sealed class TileHandover
     internal IReadOnlyList<TileHandedRegion> Loaded { get; init; } = [];
     internal required IReadOnlyDictionary<RegionCoord, TileDeparture> Departed { get; init; }
     internal int Parts { get; init; }
+
+    /// <summary>Gives the rows back once native code has its own share of them.</summary>
+    internal void ReturnRows()
+    {
+        foreach (var region in Loaded)
+        {
+            region.Objects?.Return();
+            region.Markers?.Return();
+        }
+    }
 
     [ThreadStatic]
     private static bool _failNext;

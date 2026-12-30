@@ -24,7 +24,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         if (IsMarked || List.Count != 0)
             throw new InvalidOperationException("Loaded tile rows require a fresh list.");
         List.AddItems(items);
-        _rows = rows?.MarkShared();
+        _rows = rows?.MarkShared().Borrow();
         Mark();
     }
 
@@ -51,16 +51,19 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         _end = Math.Max(_end, end);
         if (!IsMarked) return;
         IsMarked = false;
+        _rows?.Return();
         _rows = null;
         Region.Touch();
     }
 
-    /// <summary>Holds the packed rows and marks the list once the block is ready.</summary>
+    /// <summary>Lends the packed rows and marks the list once the block is ready. A returned block ends with the next write.</summary>
     internal TileNativeBlock? Lend(TileRowWriter writer)
     {
-        if (_rows is null && List.Count > 0) _rows = Write(writer).MarkShared();
+        // Several threads may pack at once. A block that loses its place here is left to the garbage collector.
+        var rows = _rows;
+        if (rows is null && List.Count > 0) _rows = rows = Write(writer).MarkShared();
         IsMarked = true;
-        return _rows;
+        return rows?.Borrow();
     }
 
     public void Take(ReadOnlySpan<T> items)
@@ -90,7 +93,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
     {
         var mark = _stepMark as TileListMark<T, TValue>;
         if (mark is not null && _first == int.MaxValue) return mark;
-        var result = new TileListMark<T, TValue>(List.Items, capture, mark, _first, _end) { Rows = _rows };
+        var result = new TileListMark<T, TValue>(List.Items, capture, mark, _first, _end) { Rows = _rows?.Borrow() };
         IsMarked = true;
         _stepMark = result;
         (_first, _end) = (int.MaxValue, 0);
@@ -113,7 +116,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 
     internal void PutBackBlock(TileNativeBlock? block)
     {
-        _rows = block;
+        _rows = block?.Borrow();
         IsMarked = true;
     }
 

@@ -142,6 +142,7 @@ internal sealed unsafe partial class TileNativeWorld
         {
             GC.KeepAlive(handover);
             GC.KeepAlive(writer);
+            handover.ReturnRows();
             if (invoked) HandoversForTests = (HandoversForTests.Count + 1, handover.Loaded.Count + handover.Departed.Count);
             if (!installed)
             {

@@ -433,8 +433,8 @@ public sealed class TileLayerTests
         Assert.Equal(customFlags.Values.ToArray(), normalFlags.Values.ToArray());
     }
 
-    /// <summary>Counts what the runtime is told about native memory, for blocks of one size.</summary>
-    private sealed class ChargeListener(long bytes) : EventListener
+    /// <summary>Counts how often the runtime is told about at least this much native memory.</summary>
+    private sealed class ChargeListener(long atLeast) : EventListener
     {
         private readonly ManualResetEventSlim _ended = new();
         private int _added, _removed;
@@ -450,15 +450,15 @@ public sealed class TileLayerTests
             bool added = e.EventName == "IncreaseMemoryPressure";
             if (!added && e.EventName != "DecreaseMemoryPressure") return;
             long charge = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
-            if (charge == bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
-            else if (charge == bytes + 1 && !added) _ended.Set();
+            if (charge >= atLeast) Interlocked.Increment(ref (added ? ref _added : ref _removed));
+            else if (charge == 1 && !added) _ended.Set();
         }
 
         /// <summary>The counts once every event before this call has come in.</summary>
         internal (int Added, int Removed) Finish()
         {
-            GC.AddMemoryPressure(bytes + 1);
-            GC.RemoveMemoryPressure(bytes + 1);
+            GC.AddMemoryPressure(1);
+            GC.RemoveMemoryPressure(1);
             Assert.True(_ended.Wait(TimeSpan.FromMinutes(1)), "The runtime reported no memory pressure.");
             return (Volatile.Read(ref _added), Volatile.Read(ref _removed));
         }
@@ -471,10 +471,10 @@ public sealed class TileLayerTests
     public void EachBufferIsChargedOnceAndGivenBackOnce()
     {
         Settle();
-        using var charges = new ChargeListener(2 * Odd);
-        ChargeFiveBuffers();
+        long before = TileNativePressure.Process.Held;
+        Assert.Equal(before + 5 * 2 * Odd, HeldWithFiveBuffers());
         Settle();
-        Assert.Equal((5, 5), charges.Finish());
+        Assert.Equal(before, TileNativePressure.Process.Held);
     }
 
     [NativeFact]
@@ -482,26 +482,45 @@ public sealed class TileLayerTests
     {
         Settle();
         const int textUnits = 2873;
-        using var charges = new ChargeListener(40 + 2 * textUnits);
-        ChargeRowBlock(textUnits);
+        long before = TileNativePressure.Process.Held;
+        Assert.Equal(before + 40 + 2 * textUnits, HeldWithARowBlock(textUnits));
+        Settle();
+        Assert.Equal(before, TileNativePressure.Process.Held);
+    }
+
+    [NativeFact]
+    public void TheRuntimeHearsOfALargeBufferAndOfItsEnd()
+    {
+        Settle();
+        using var charges = new ChargeListener(2 * TileNativePressure.Slack);
+        ChargeOneBuffer(3 * (int)TileNativePressure.Slack);
         Settle();
         Assert.Equal((1, 1), charges.Finish());
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ChargeRowBlock(int textUnits)
+    private static void ChargeOneBuffer(int bytes) => GC.KeepAlive(new TileLayer<byte>(bytes));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long HeldWithARowBlock(int textUnits)
     {
         TileObject[] items = [new() { ArchetypeId = new string('a', textUnits) }];
-        GC.KeepAlive(new TileRowWriter().Write(items));
+        var block = new TileRowWriter().Write(items);
+        long held = TileNativePressure.Process.Held;
+        GC.KeepAlive(block);
+        return held;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ChargeFiveBuffers()
+    private static long HeldWithFiveBuffers()
     {
         var layers = Enumerable.Range(0, 4).Select(_ => new TileLayer<short>(Odd)).ToArray();
-        _ = layers[0].Copy();
+        var copy = layers[0].Copy();
         layers[0][1] = 5;
+        long held = TileNativePressure.Process.Held;
         GC.KeepAlive(layers);
+        GC.KeepAlive(copy);
+        return held;
     }
 
     [NativeFact]

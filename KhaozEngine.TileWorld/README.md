@@ -434,7 +434,8 @@ Three objects keep that safe:
 | Object | Rule |
 | --- | --- |
 | The native buffer | Holds the values, counted in native code. It goes with its last holder, on any thread |
-| `TileNativeBlock`, internal | One native share. It never points to other memory. The share ends when no code can reach the block any more, also after the finalizer of another object handed its layer back |
+| `TileNativeBlock`, internal | One native share. It never points to other memory. Packed rows count their holders, and the last `Return` ends the share at once, so a door that turns leaves nothing behind. A holder that never returns them, and every layer, leaves the end to the garbage collector. The share then ends when no code can reach the block any more, also after the finalizer of another object handed its layer back |
+| `TileNativePressure`, internal | Tells the garbage collector how much native memory is held. The runtime adds up every report since its last full collection and never subtracts, so only growth is reported |
 | `TileLayer<T>` | The only object that can move to another buffer, and only on the thread that writes the document |
 
 - `Lend` and `Copy()` mark the block on the writing thread. The first write to a marked block takes a new block and

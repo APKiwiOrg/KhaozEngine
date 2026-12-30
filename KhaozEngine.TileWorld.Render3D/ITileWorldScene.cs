@@ -174,6 +174,11 @@ public interface ITileWorldScene
     /// model path.</summary>
     MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material) => LoadMesh(mesh);
 
+    /// <summary>Uploads a ground that a build of the view finished and returns its handle. Defaults to the mesh upload
+    /// above, so a scene of a host's own keeps working. <see cref="Scene3DTileWorldScene"/> takes the finished
+    /// streams and does no work on the mesh here.</summary>
+    MeshHandle LoadGround(PreparedTileGround ground, TileGroundMaterialHandle material) => LoadMesh(ground.Mesh, material);
+
     /// <summary>Uploads one archetype's mesh parts and returns the per-part handles, one textured sub-mesh per
     /// source material.</summary>
     IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts);
@@ -444,6 +449,13 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
 
     /// <inheritdoc />
     public MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material) => _scene.LoadMesh(mesh, material);
+
+    /// <inheritdoc />
+    public MeshHandle LoadGround(PreparedTileGround ground, TileGroundMaterialHandle material)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        return _scene.LoadPreparedGround(ground.Mesh, ground.Upload, material);
+    }
 
     /// <inheritdoc />
     public IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts) => _scene.LoadPropMeshes(parts);

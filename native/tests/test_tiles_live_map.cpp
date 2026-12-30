@@ -48,6 +48,10 @@ class region_owner {
 
 constexpr khaoz_tiles_tile_coord origin{0, 0, 0};
 
+std::shared_ptr<native_block> clear_plane() {
+    return std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, static_cast<std::uint32_t>(plane_tiles));
+}
+
 std::uint8_t can_stand(const map_owner& map, khaoz_tiles_tile_coord tile) {
     const khaoz_tiles_move_question query{tile, 1, KHAOZ_TILES_MOVE_STAND, 0, {}};
     std::uint8_t allowed = 255;
@@ -173,8 +177,8 @@ TEST_SUITE("tiles_live_map") {
 
     TEST_CASE("A held search reads one region table across removal and replacement") {
         live_map map(1);
-        const auto region = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, plane_tiles);
-        const auto blocked = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, plane_tiles);
+        const auto region = clear_plane();
+        const auto blocked = clear_plane();
         write_live_flag(static_cast<std::uint16_t*>(blocked->data())[1], blocked_flags);
         const live_map_change add{{0, 0}, region}, remove{{0, 0}, {}}, replace{{0, 0}, blocked};
         map.set_regions(std::span(&add, 1));
@@ -210,7 +214,7 @@ TEST_SUITE("tiles_live_map") {
 
     TEST_CASE("An exchange waits for a held path and restores the live flag") {
         live_map map(1);
-        const auto region = std::make_shared<native_block>(KHAOZ_TILES_BLOCK_SHORTS, plane_tiles);
+        const auto region = clear_plane();
         const live_map_change add{{0, 0}, region};
         map.set_regions(std::span(&add, 1));
         auto change = map.prepare({});

@@ -1,0 +1,189 @@
+#include "window_plants.hpp"
+
+#include "scene_foliage_kernel.hpp"
+#include "scene_preparation_inventory.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+// The charges of what a window keeps, each below the managed one for the same thing.
+constexpr std::uint64_t chunk_row_bytes = 24, name_row_bytes = 32, key_row_bytes = 64, digest_bytes = 64,
+                        shared_row_bytes = 32, plant_row_bytes = 96;
+
+static_assert(sizeof(std::shared_ptr<const window_plant_chunk>) <= chunk_row_bytes);
+static_assert(sizeof(scene_resource_identity) <= key_row_bytes);
+
+window_status window_status_of(plant_status status) noexcept {
+    switch (status) {
+    case plant_status::complete:
+        return window_status::complete;
+    case plant_status::missing_support:
+        return window_status::missing_support;
+    case plant_status::unavailable:
+        return window_status::incomplete;
+    case plant_status::partial_residency:
+        return window_status::partial_residency;
+    case plant_status::ambiguous:
+        return window_status::ambiguous;
+    case plant_status::capacity_exceeded:
+        return window_status::capacity_exceeded;
+    case plant_status::not_representable:
+        return window_status::not_representable;
+    case plant_status::invalid:
+        return window_status::invalid;
+    }
+    return window_status::invalid;
+}
+
+std::uint64_t name_bytes(const std::vector<std::string>& names) noexcept {
+    std::uint64_t bytes = 0;
+    for (const auto& name : names)
+        bytes += name_row_bytes + name.size();
+    return bytes;
+}
+
+scene_foliage_window plan(window_inputs& window, std::int32_t owner_candidates,
+                          scene_acquisition_admission::workspace& charge, scene_foliage_discovery_work& work) {
+    auto planned = plan_scene_foliage(window.manifest(), window.generation(), window.scope(),
+                                      window.ledger().limits().demand, owner_candidates, &charge);
+    if (const auto* failed = std::get_if<scene_foliage_window_failure>(&planned)) {
+        work.chunks = failed->chunk_descriptors;
+        throw window_refused(window_status_of(failed->status), failed->detail);
+    }
+    auto& result = *std::get_if<scene_foliage_window>(&planned);
+    work.chunks = result.chunk_descriptors;
+    return std::move(result);
+}
+
+} // namespace
+
+window_plant_capture capture_window_plants(window_inputs& window, std::int32_t owner_candidates,
+                                           scene_foliage_discovery_work& work) {
+    auto& ledger = window.ledger();
+    const auto before = window.held();
+    window_plant_capture result{ledger.begin(), {}, {}, {}, {}, {}};
+    const auto planned = plan(window, owner_candidates, result.charge, work);
+    // The acquisition charges what the plan prepared.
+    result.charge.release(result.charge.bytes());
+
+    auto acquired = acquire_scene(window.manifest(), window.generation(), planned.dependency_scope, ledger.limits(),
+                                  scene_acquisition_foliage{planned.demand(), planned.chunks}, &ledger);
+    const auto planned_chunks = work.chunks;
+    work = acquired.work.foliage;
+    work.chunks = std::max(work.chunks, planned_chunks);
+    if (!acquired.scene)
+        throw window_refused(window_status_of(acquired.status), std::move(acquired.detail),
+                             std::move(acquired.capacity));
+    result.witness = std::move(acquired.witness);
+    result.witness.scope_digest = planned.scope_digest;
+    result.witness.whole_world_complete = false;
+
+    const auto& scene = *acquired.scene;
+    const foliage_window_witness counts{result.witness.required.size(), result.witness.present.size(),
+                                        result.witness.known_empty.size(), result.witness.unavailable.size(),
+                                        scene_product_inventory(scene.product())};
+    const auto allowance = static_cast<std::uint64_t>(ledger.limits().demand.prepared_bytes) - before;
+    auto built = build_scene_foliage_kernel(planned, scene.product_owner(), scene.foliage_owner(), counts,
+                                            static_cast<std::size_t>(allowance));
+    if (const auto* failed = std::get_if<scene_foliage_window_failure>(&built))
+        throw window_refused(window_status_of(failed->status), failed->detail);
+    result.kernel = std::move(*std::get_if<std::shared_ptr<const scene_foliage_kernel>>(&built));
+    result.snapshot = result.kernel->snapshot_id();
+
+    result.chunks.reserve(planned.chunks.size());
+    for (const auto& chunk : planned.chunks) {
+        // The planner gives the chunks layer by layer.
+        if (result.layers.empty() || result.layers.back() != chunk.layer_id)
+            result.layers.emplace_back(chunk.layer_id);
+        result.chunks.push_back({static_cast<std::uint32_t>(result.layers.size() - 1), chunk.key});
+    }
+
+    // The scene goes here, and the charge covers what the kernel still holds of it.
+    acquired.scene.reset();
+    const auto modeled = static_cast<std::uint64_t>(result.kernel->inventory_bytes());
+    const auto own = window.held() - before;
+    if (modeled > own)
+        result.charge.reserve(modeled - own);
+    return result;
+}
+
+bool window_plants::joins(window_step step) const noexcept {
+    return step == window_step::plant_inputs || step == window_step::plant_rows;
+}
+
+bool window_plants::advance(window_step step, window_inputs& window) {
+    if (step == window_step::plant_inputs) {
+        capture_ =
+            std::make_unique<window_plant_capture>(capture_window_plants(window, limits_.owner_candidates, work_));
+        rows_ = std::make_unique<window_plant_rows>(window_plant_rows{window.ledger().begin()});
+        rows_->chunks.reserve(capture_->chunks.size());
+        return true;
+    }
+    if (rows_->chunks.size() < capture_->chunks.size())
+        make_chunk(window);
+    if (rows_->chunks.size() < capture_->chunks.size())
+        return false;
+    release_inputs();
+    return true;
+}
+
+void window_plants::discard() noexcept {
+    rows_.reset();
+    capture_.reset();
+}
+
+scene_plant_limits window_plants::chunk_limits(window_inputs& window) const {
+    constexpr std::int64_t face_bytes = 2560;
+    const auto& ceilings = window.ledger().limits();
+    const auto counts = window.admitted();
+    const auto available = ceilings.demand.prepared_bytes - static_cast<std::int64_t>(window.held());
+    auto limits = limits_.declared.value_or(scene_plant_limits{});
+    auto& chunk = limits.chunk;
+    if (!limits_.declared)
+        chunk.prepare_scopes = chunk.faces = std::numeric_limits<std::int32_t>::max();
+    chunk.prepare_scopes = std::min(chunk.prepare_scopes, ceilings.patch_scopes - counts.patch_scopes);
+    chunk.faces = static_cast<std::int32_t>(
+        std::min({std::int64_t{chunk.faces}, ceilings.prepared_faces - static_cast<std::int64_t>(counts.prepared_faces),
+                  available / face_bytes}));
+    chunk.query_samples -= samples_;
+    limits.bytes = std::min(limits.bytes - static_cast<std::int64_t>(chunk_bytes_), available);
+    limits.admission = &window.ledger();
+    return limits;
+}
+
+void window_plants::make_chunk(window_inputs& window) {
+    const auto key = capture_->chunks[rows_->chunks.size()];
+    auto batch =
+        generate_scene_plant_chunk(*capture_->kernel, capture_->layers[key.layer], key.chunk, chunk_limits(window));
+    if (batch.status != plant_status::complete)
+        throw window_refused(window_status_of(batch.status),
+                             batch.refusal ? std::optional(refusal(*batch.refusal)) : std::nullopt,
+                             std::move(batch.capacity));
+    auto charge = window.ledger().begin();
+    charge.reserve(sizeof(window_plant_chunk) + shared_row_bytes + digest_bytes +
+                   plant_row_bytes * batch.columns.xs.size() + name_bytes(batch.columns.models) +
+                   name_bytes(batch.columns.supports));
+    samples_ += static_cast<std::int64_t>(batch.columns.xs.size());
+    chunk_bytes_ += charge.bytes();
+    rows_->chunks.push_back(std::make_shared<const window_plant_chunk>(
+        window_plant_chunk{std::move(charge), key, std::move(batch.columns), batch.work, std::move(batch.digest)}));
+}
+
+void window_plants::release_inputs() {
+    rows_->witness = std::move(capture_->witness);
+    rows_->snapshot = std::move(capture_->snapshot);
+    rows_->layers = std::move(capture_->layers);
+    capture_.reset();
+    // The lists stay, inside the charge that just went.
+    const auto& witness = rows_->witness;
+    const auto keys =
+        witness.required.size() + witness.present.size() + witness.known_empty.size() + witness.unavailable.size();
+    rows_->charge.reserve(chunk_row_bytes * rows_->chunks.size() + key_row_bytes * keys + digest_bytes +
+                          name_bytes(rows_->layers));
+}
+
+} // namespace khaoz::worlddata::map

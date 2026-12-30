@@ -20,6 +20,7 @@ struct scene_foliage_discovery_work {
     std::uint64_t chunks{};
     std::uint64_t placements{};
     std::uint64_t patches{};
+    std::uint64_t paint_targets{};
 };
 
 struct scene_admission_counts {
@@ -114,6 +115,8 @@ class scene_acquisition_admission {
     void before_scope();
     void before_resource(std::string_view kind, std::string_view id);
     void before_patch(patch_key_view key);
+    /// Counts a target once over all acquisitions.
+    void before_paint_target(std::string_view id);
     /// Refuses source bytes over the context ceiling. record_source counts them once they are admitted.
     void require_source(std::uint64_t bytes) const;
     void record_source(std::uint64_t bytes);

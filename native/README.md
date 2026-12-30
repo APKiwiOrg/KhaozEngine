@@ -5071,10 +5071,14 @@ prepared rows. Both readers charge one unit before evaluating a hit in the origi
 and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
 pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
 
-`scene_plant_window` makes the plants of one window, one chunk per call, all under one byte allowance. The
-inputs go with the last chunk and the finished rows stay. A refused chunk ends the window: its rows and inputs
-go, and every later call returns the same refusal. The capture compares `map.json` with the opened map at its
-start and again after its last read, so a change in between refuses the window.
+`window_preparation` makes the products of one window, or none. `window_inputs` holds what they share: the generation,
+the scope, one ledger and `window_manifest`, which compares `map.json` with the opened map before the first read and
+again after the last read of the whole window. An acquisition on its own still compares at both ends itself. The steps
+come in the order of `MapRenderResidency.Build`. Each `advance` does one piece, so a window can be given up in between.
+A refusal ends the window: every product gives its rows and inputs back, and nothing can be read. After the last piece
+the products are whole and no longer change.
+`window_plants` is the first product: one capture of the inputs, then one chunk for each piece. The inputs go with the
+last chunk. Every chunk of a whole window carries its own charge, so it can go before the window or stay after it.
 
 `summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
 bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers

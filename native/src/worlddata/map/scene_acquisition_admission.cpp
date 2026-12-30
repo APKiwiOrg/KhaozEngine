@@ -66,6 +66,7 @@ struct scene_acquisition_admission::state {
     mutable std::recursive_mutex mutex;
     std::set<std::pair<std::string, std::string>, resource_less> resources;
     std::map<const surface_patch*, std::weak_ptr<const retention>> patches;
+    std::set<std::string, ordinal_less> painted;
     scene_foliage_discovery_work foliage;
     std::int32_t scopes = 0;
     std::uint64_t faces = 0;
@@ -116,6 +117,18 @@ void scene_acquisition_admission::before_resource(std::string_view kind, std::st
 }
 
 void scene_acquisition_admission::before_patch(patch_key_view key) { before_resource("Patch", scene_patch_id(key)); }
+
+void scene_acquisition_admission::before_paint_target(std::string_view id) {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    if (ledger.painted.contains(id))
+        return;
+    auto& used = ledger.foliage.paint_targets;
+    if (const auto maximum = ledger.limits.paint_targets; maximum && std::cmp_greater_equal(used, *maximum))
+        exhausted("MaxPaintTargets", uint128::from(used + 1), *maximum);
+    ledger.painted.emplace(id);
+    ++used;
+}
 
 void scene_acquisition_admission::require_source(std::uint64_t bytes) const {
     const auto& ledger = *control_;

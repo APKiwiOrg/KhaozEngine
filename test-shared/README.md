@@ -123,8 +123,9 @@ controls and use `IlCallGraph`.
 
 `PortableMathGuard.cs` reads the member references of an assembly and fails on platform math whose bits
 differ between systems, such as `MathF.Sin` or `Matrix4x4.CreateRotationY`. An allowance names one member
-of one assembly, and an allowance that nothing uses fails too. MapDoc.Physics.Tests runs it over the map and
-terrain assemblies, Render.Tests over the assemblies that place props.
+of one assembly, and an allowance that nothing uses fails too. Calls into other assemblies are not followed, so
+platform math behind a method of an assembly that is not listed passes. MapDoc.Physics.Tests runs it over the map
+and terrain assemblies, Render.Tests over the assemblies that place props, Game.Tests over the dungeon assembly.
 
 ## Items benchmark fixtures
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """When the nightly Mac run works, what it runs and what it does to its issue."""
 
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -94,10 +95,10 @@ class ReportTests(unittest.TestCase):
         values = {"suite": "failure", "conclusion": "failure", **values}
         self.github.run(50, sha=self.commits[-1], status="in_progress", **values)
 
-    def report(self, green=False, **settings):
+    def report(self, green=False, red_job=False, **settings):
         code, summary, _ = launch(SCRIPT, self.github, "report", folder=self.checkout, GITHUB_SHA=self.commits[-1],
                                   GREEN=str(green).lower(), **settings)
-        self.assertEqual(0, code)
+        self.assertEqual(int(red_job), code)
         return summary
 
     def body(self, *command):
@@ -190,7 +191,7 @@ class ReportTests(unittest.TestCase):
             with self.subTest(case):
                 self.github = GitHub()
                 self.tonight(**jobs)
-                self.report(green=True)
+                self.report(green=True, red_job=True)
                 self.body("create")
 
     def test_the_rerun_of_an_older_run_leaves_the_issue_to_the_later_result(self):
@@ -293,12 +294,12 @@ class WorkflowTests(unittest.TestCase):
                     calls if cancelled else set())
                 self.assertEqual(expected, ran)
 
-    def test_a_result_is_green_only_when_both_calls_passed(self):
+    def test_a_result_is_green_only_when_scope_and_both_calls_passed(self):
         step = self.jobs["report"]["steps"][-1]
         for metal in ("success", "failure", "cancelled", "skipped"):
-            for tooling in ("success", "failure"):
-                run = ScopedRun({"needs.metal.result": metal, "needs.tooling.result": tooling})
-                self.assertEqual(str(metal == tooling == "success").lower(), run.text(step["env"]["GREEN"]))
+            for tooling, scope in product(("success", "failure"), repeat=2):
+                run = ScopedRun({"needs.changes.result": scope, "needs.metal.result": metal, "needs.tooling.result": tooling})
+                self.assertEqual(str(metal == tooling == scope == "success").lower(), run.text(step["env"]["GREEN"]))
 
     def test_a_cancelled_run_says_that_it_has_no_result(self):
         step, = self.jobs["cancelled"]["steps"]

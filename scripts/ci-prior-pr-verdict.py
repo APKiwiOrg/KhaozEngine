@@ -173,13 +173,17 @@ def group_run_problem(run, repo, number, head, group):
     return base_problem(bases[0], group)
 
 
+# A job that picks the others, builds for them or sums them up passes without a test.
+NO_TEST = re.compile(r' / (?:select(?: legs)?|Build: .*|[a-z-]+-result)$')
+
+
 def route_problem(jobs, run_id, route, wrapper):
     calls = [job for job in jobs if job['name'] == wrapper or job['name'].startswith(f'{wrapper} / ')]
     if any(job['run_id'] != run_id for job in calls):
         raise ValueError('Route job belongs to another run')
     if not calls or any(job['name'] == wrapper for job in calls):
         return f'The prior attempt skipped the {route} route this merge group selects.'
-    if (not any(job['conclusion'] == 'success' for job in calls)
+    if (not any(job['conclusion'] == 'success' and not NO_TEST.search(job['name']) for job in calls)
             or any((job['status'], job['conclusion']) not in (('completed', 'success'), ('completed', 'skipped'))
                    for job in calls)):
         return f'The prior attempt did not pass the {route} route.'

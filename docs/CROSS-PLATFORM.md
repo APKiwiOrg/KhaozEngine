@@ -728,7 +728,7 @@ their own, as Sunday does.
   names the command that makes one, and the tooling call builds its own library.
 - `Report` opens an issue with the label `nightly-mac-red` when the run is red, or adds a comment to the open one. It names
   the run, the red jobs and the commits since the last green run. A green run closes the issue. Red is also a run whose
-  complete Metal suite did not run. When an older run is rerun after a later one has a result, the issue stays with the
+  `Scope` failed or whose complete Metal suite did not run, and `Report` then fails too. When an older run is rerun after a later one has a result, the issue stays with the
   later one.
 - A cancelled run counts as neither and says so in its summary. A job that hit its time limit is red.
 - A run on another branch tests that branch and leaves the issue alone.

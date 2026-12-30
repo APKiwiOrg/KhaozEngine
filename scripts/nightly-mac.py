@@ -19,7 +19,7 @@ LISTED = 100
 
 def last_green():
     """The newest nightly run on main that passed. A run that found nothing to do has no suite and does not count."""
-    listed, _ = suites.runs(NIGHTLY, "branch=main&status=success")
+    listed = suites.runs(NIGHTLY, "branch=main&status=success")
     for run in listed:
         if run["head_branch"] == "main" and run["conclusion"] == "success" and suites.passed(
                 suites.complete_suite(NIGHTLY, suites.jobs(run["id"], run["run_attempt"]))):
@@ -48,7 +48,7 @@ def due(_args):
 
 def later_result(run_id):
     """A later nightly run on main with a result. The rerun of an older one then says nothing about main."""
-    listed, _ = suites.runs(NIGHTLY, "branch=main&status=completed")
+    listed = suites.runs(NIGHTLY, "branch=main&status=completed")
     for run in listed:
         if run["id"] > run_id and (run["conclusion"] == "failure" or run["conclusion"] == "success" and
                                    suites.complete_suite(NIGHTLY, suites.jobs(run["id"], run["run_attempt"]))):
@@ -119,11 +119,12 @@ def report_red(body):
 
 
 def report(_args):
+    """Returns 1 for a run that is red although each call passed, so that the run itself shows it."""
     run_id, attempt = int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
     head = os.environ["GITHUB_SHA"]
     if later := later_result(run_id):
         summarize(f"The later nightly run {url(later['id'])} has a result, so this one changes no issue.")
-        return
+        return 0
     green = os.environ["GREEN"] == "true"
     try:
         listed = suites.jobs(run_id, attempt)
@@ -133,12 +134,13 @@ def report(_args):
         listed = None
     if not green or not suites.passed(suites.complete_suite(NIGHTLY, listed)):
         summarize(report_red(red_body(run_id, attempt, head, listed)))
-        return
+        return int(green)
     numbers = open_issues()
     for number in numbers:
         suites.gh("issue", "close", str(number), "--repo", suites.repository(), "--reason", "completed", "--comment",
                   f"The nightly Mac run {url(run_id, attempt)} at {head[:10]} is green.")
     summarize("The run is green." + "".join(f" It closed issue #{number}." for number in numbers))
+    return 0
 
 
 def main():
@@ -147,7 +149,7 @@ def main():
     commands.add_parser("due", help="Write run=false when the last green run tested this commit").set_defaults(run=due)
     commands.add_parser("report", help="Open, extend or close the issue of the nightly run").set_defaults(run=report)
     args = parser.parse_args()
-    args.run(args)
+    return args.run(args)
 
 
 if __name__ == "__main__":

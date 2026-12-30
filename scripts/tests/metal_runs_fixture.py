@@ -29,19 +29,20 @@ def run_url(run_id):
 class GitHub:
     def __init__(self):
         self.runs, self.jobs, self.issues, self.written = [], {}, [], []
-        self.broken, self.unlisted = None, 0
+        self.broken, self.unlisted, self.unlisted_runs = None, 0, 0
 
     def run(self, run_id, *, workflow=NIGHTLY, sha=HEAD, event="schedule", branch="main", status="completed",
             conclusion="success", attempt=1, repository=REPO, **jobs):
         self.runs.append({
             "id": run_id, "path": f".github/workflows/{workflow}", "event": event, "head_sha": sha, "head_branch": branch,
             "status": status, "conclusion": conclusion if status == "completed" else None, "run_attempt": attempt,
+            "updated_at": f"2026-12-31T{jobs.get('at') or run_id:02d}:00:00Z",
             "repository": {"full_name": REPO}, "head_repository": {"full_name": repository}})
         self.suite(run_id, workflow=workflow, attempt=attempt, **jobs)
 
-    def suite(self, run_id, *, workflow=NIGHTLY, attempt=1, suite="success", rest="success", at=None, others=()):
+    def suite(self, run_id, *, workflow=NIGHTLY, attempt=1, suite="success", rest="success", at=None, others=(), scope="success"):
         """The jobs of one attempt. A suite of None did not run, and one that is `queued` has no result."""
-        named = [("Scope", "success"), (CALLER[workflow] + REST, rest), (CALLER[workflow] + SUITE, suite), *others]
+        named = [("Scope", scope), (CALLER[workflow] + REST, rest), (CALLER[workflow] + SUITE, suite), *others]
         self.jobs[run_id, attempt] = [
             {"id": run_id * 1000 + number, "name": name, "html_url": f"{run_url(run_id)}/job/{number}",
              "status": "queued" if conclusion == "queued" else "completed",
@@ -71,12 +72,15 @@ class GitHub:
             found = [run for run in self.runs if run["path"].endswith(f"/{match[1]}")
                      and all(run[wanted[name]] == value for name, value in asked.items())
                      and status in (None, run["status"], run["conclusion"])]
-            return {"total_count": len(found), "workflow_runs": found[-100:]}
+            newest = found[::-1]
+            pages = [{"total_count": len(found) + self.unlisted_runs, "workflow_runs": newest[at:at + 100]}
+                     for at in range(0, len(found) or 1, 100)]
+            return pages if options == ("--paginate", "--slurp") else pages[0]
         if match := re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)/jobs", path):
             assert options == ("--paginate", "--slurp"), options
             jobs = self.jobs[int(match[1]), int(match[2])]
             return [{"total_count": len(jobs) + self.unlisted, "jobs": jobs[at:at + 100]}
-                    for at in range(0, len(jobs), 100)]
+                    for at in range(0, len(jobs) or 1, 100)]
         assert path == "issues" and asked["state"] == "open", (path, asked)
         return [issue for issue in self.issues if asked["labels"] in issue["labels"]]
 

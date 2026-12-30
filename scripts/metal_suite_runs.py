@@ -29,22 +29,25 @@ def url(run, attempt=None):
     return f"https://github.com/{repository()}/actions/runs/{run}" + (f"/attempts/{attempt}" if attempt else "")
 
 
-def runs(workflow, query):
-    """Up to 100 runs of a workflow that match a query, newest first, and how many match."""
-    answer = api(f"actions/workflows/{workflow}/runs?{query}&per_page=100")
-    listed = answer["workflow_runs"]
-    for run in listed:
+def runs(workflow, query, every=False):
+    """The runs of a workflow that match a query, newest first. The newest 100, or every one."""
+    path = f"actions/workflows/{workflow}/runs?{query}&per_page=100"
+    pages = api(path, "--paginate", "--slurp") if every else [api(path)]
+    listed = {run["id"]: run for page in pages for run in page["workflow_runs"]}
+    if every and len(listed) != pages[-1]["total_count"]:
+        raise ValueError(f"The runs of {workflow} are not all listed")
+    for run in listed.values():
         origin = run["path"], run["repository"]["full_name"], run["head_repository"]["full_name"]
         if origin != (f".github/workflows/{workflow}", repository(), repository()):
             raise ValueError(f"GitHub listed run {run['id']} of {origin} for {workflow}")
-    return sorted(listed, key=lambda run: run["id"], reverse=True), answer["total_count"]
+    return [listed[number] for number in sorted(listed, reverse=True)]
 
 
-def jobs(run, attempt):
+def jobs(run, attempt, may_be_empty=False):
     # A rerun of the failed jobs lists the others again under its own attempt.
     pages = api(f"actions/runs/{run}/attempts/{attempt}/jobs?per_page=100", "--paginate", "--slurp")
     listed = [job for page in pages for job in page["jobs"]]
-    if not listed or len({job["id"] for job in listed}) != pages[0]["total_count"]:
+    if not (listed or may_be_empty) or len({job["id"] for job in listed}) != pages[0]["total_count"]:
         raise ValueError(f"The jobs of {url(run, attempt)} are not all listed")
     return listed
 

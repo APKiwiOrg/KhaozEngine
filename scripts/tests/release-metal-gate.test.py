@@ -15,6 +15,7 @@ from packed_gpu_gate_workflows import Document
 SCRIPT = "release-metal-gate.py"
 ScopedRun = runpy.run_path(str(Path(__file__).with_name("ci-product-build.test.py")))["ScopedRun"]
 TAG, MAIN = "refs/tags/v1.2.3", "refs/heads/main"
+NOT_STARTED = dict(conclusion="cancelled", scope=None, rest=None, suite=None)
 HAND = dict(workflow=GPU, event="workflow_dispatch")
 RED = dict(conclusion="failure", suite="failure")
 WORKING = dict(status="in_progress", suite="queued")
@@ -23,9 +24,9 @@ WORKING = dict(status="in_progress", suite="queued")
 class GateTests(unittest.TestCase):
     def check(self, green, github, *phrases):
         """The verdict on a tag, and that a dispatch away from one never fails."""
-        for ref in (TAG, MAIN):
+        for ref in (TAG, TAG.replace("v1", "V1"), MAIN):
             code, summary, _ = launch(SCRIPT, github, GITHUB_REF=ref)
-            self.assertEqual(1 if ref == TAG and not green else 0, code, summary)
+            self.assertEqual(0 if ref == MAIN or green else 1, code, summary)
             for phrase in phrases:
                 self.assertIn(phrase, summary)
         return summary
@@ -48,6 +49,9 @@ class GateTests(unittest.TestCase):
             ("no result yet", [(1, dict(HAND, **WORKING))], False),
             ("a first attempt beside a green suite", [(1, {}), (2, dict(HAND, **WORKING))], True),
             ("a rerun beside a green suite", [(1, {}), (2, dict(HAND, attempt=2, **WORKING))], False),
+            ("green after a run cancelled before its first job", [(1, dict(HAND, **NOT_STARTED)), (2, {})], True),
+            ("a run cancelled before its first job after green", [(1, {}), (2, dict(HAND, **NOT_STARTED))], False),
+            ("no job of a run that passed", [(1, dict(NOT_STARTED, conclusion="success")), (2, HAND)], False),
         ):
             with self.subTest(case):
                 github = GitHub()
@@ -74,8 +78,11 @@ class GateTests(unittest.TestCase):
         github.unlisted = 1
         self.check(False, github)
         github = GitHub()
-        for number in range(1, 102):
-            github.run(number, at=1, **HAND)
+        github.run(1, at=9, **HAND)
+        for number in range(2, 103):
+            github.run(number, at=1, **HAND, **RED)
+        self.check(True, github, run_url(1))
+        github.unlisted_runs = 1
         self.check(False, github)
 
     def test_the_answer_names_the_commands_that_help(self):
@@ -124,7 +131,7 @@ class WorkflowTests(unittest.TestCase):
                 shutil.copy(ROOT / name, Path(folder, name))
             interpreter, *flags, script = step["run"].split()
             self.assertEqual(("python3", ["-B"]), (interpreter, flags))
-            done = launch_process(folder, script, '{"total_count":0,"workflow_runs":[]}', GITHUB_REF=TAG)
+            done = launch_process(folder, script, '[{"total_count":0,"workflow_runs":[]}]', GITHUB_REF=TAG)
             self.assertEqual((1, ""), (done.returncode, done.stderr))
             self.assertIn("gh workflow run", Path(folder, "GITHUB_STEP_SUMMARY").read_text(encoding="utf-8"))
 

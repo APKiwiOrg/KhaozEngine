@@ -429,7 +429,7 @@ five-slot macOS pool. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issue
 ### The tests of a landing that need a Mac
 
 A merge group runs on Metal what only a Mac can show, and leaves out the ordinary tests, which passed on Linux in the
-pull request. In merge group `52763819474` those were 36,833 of the 58,754 tests that passed on Metal. In
+pull request. In merge group `52763819474` those were 36,855 of the 58,754 tests that passed on Metal. In
 the 75 failed Product CI runs between 6 and 31 December 2026 no ordinary test was red on the Mac alone. The three shards
 have the plan `metal-landing` in [`gpu-test-shards.py`](../../scripts/gpu-test-shards.py). It takes
 
@@ -447,7 +447,6 @@ have the plan `metal-landing` in [`gpu-test-shards.py`](../../scripts/gpu-test-s
 | Floating point controls of Physics | `TileWaterTraceMemoEnvironmentTests` | less than 1 |
 | Crash reports and start failures of Game | `GameAppCrashReportTests`, `StartupFailureMessageTests`, `StartupFailureProcessTests` | 11 |
 | Directory sync of MapDoc | `MapTiledDurabilityTests` | 10 |
-| Files that nobody may delete in the pack store of Catalog | `FileSystemPackStoreTests` | 1 |
 | File rules in the saves of TileWorld | `VersionedSaveDeletionTests`, `VersionedSaveRefusalTests`, `VersionedPrefabAndHashTests` | 1 |
 | Foliage and terrain results that have to be equal on every system | `FoliagePlatformPinsTests`, `ContactTerrainGoldenTests` | 1 |
 
@@ -459,7 +458,10 @@ The convention check `mac tests of a landing` turns red for a shipped file that 
 macOS while no test of the set names its project. Give the class that covers it the trait
 `[Trait("MacLanding", "KhaozEngine.Project")]`. `RENDER_COVERS` in
 [`check-mac-tests.py`](../../scripts/check-mac-tests.py) names the projects that `Render.Tests` covers.
-The check reads names of projects, so it does not see whether a test reaches the new branch.
+The check reads names of projects, so it does not see whether a test reaches the new branch. It also refuses the trait
+for a project whose change alone starts no Metal job, because the landing would not run the test. `FileSystemPackStoreTests`
+of Catalog has none for that reason. Catalog ships no code for macOS. Only the test uses a file flag of macOS, and the
+nightly run covers it.
 
 A fault that only managed code on a Mac shows, in a test outside the set, is found by the nightly run on a Mac. That run,
 the weekly schedule and a dispatch keep the whole solution, `rest` included. A selected push without queue coverage does too.
@@ -699,6 +701,7 @@ reports the state and passes.
 - The newest result decides, so a red run after a green one refuses and a rerun of the failed jobs can turn it green. A
   rerun that has no result yet refuses, because it took back the result of its run. A first attempt that still works
   changes nothing when another run has a result.
+- A run that was cancelled before its first job is a red result too. A later green suite replaces it.
 - An API error, a list that is cut off or a run of another repository refuses.
 
 The refusal names the command that starts a suite on the tag. It has no switch to publish without one. A dispatch with

@@ -14,15 +14,19 @@ def newest_result(sha):
     """The state of the newest complete Metal suite at a commit, the reason, and the run it belongs to."""
     results, unfinished = [], []
     for workflow, events in EVENTS.items():
-        listed, total = suites.runs(workflow, f"head_sha={sha}")
-        if total != len(listed) or any(run["head_sha"] != sha for run in listed):
-            raise ValueError(f"GitHub did not list exactly the runs of {workflow} at this commit")
+        listed = suites.runs(workflow, f"head_sha={sha}", every=True)
+        if any(run["head_sha"] != sha for run in listed):
+            raise ValueError(f"GitHub listed runs of {workflow} at another commit")
         for run in listed:
             if run["event"] not in events:
                 continue
-            job = suites.complete_suite(workflow, suites.jobs(run["id"], run["run_attempt"]))
+            started = suites.jobs(run["id"], run["run_attempt"], may_be_empty=run["conclusion"] == "cancelled")
+            job = suites.complete_suite(workflow, started)
             if job and job["status"] == "completed":
                 results.append((job["completed_at"], run["id"], job["conclusion"]))
+            elif not started:
+                # Cancelled before its first job. Like any other cancelled suite it is red until a later one is green.
+                results.append((run["updated_at"], run["id"], run["conclusion"]))
             elif run["status"] != "completed":
                 unfinished.append(run)
     # A rerun takes back the result of its run, and another one must not stand in for it.
@@ -53,7 +57,8 @@ def next_steps(state, run_id, ref, release):
 
 def main():
     sha, ref = os.environ["GITHUB_SHA"], os.environ["GITHUB_REF"]
-    release = ref.startswith("refs/tags/v")
+    # The publish step of ci.yml asks with GitHub's startsWith, which ignores case.
+    release = ref.lower().startswith("refs/tags/v")
     try:
         state, reason, run_id = newest_result(sha)
     except UNREADABLE as error:

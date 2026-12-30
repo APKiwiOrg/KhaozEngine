@@ -259,6 +259,13 @@ print(json.dumps(pages))
                 ('no device tooling on a Mac', dict(jobs={(10, 1): without('Tooling validation macOS / renderer (macos-26)')}), 2),
                 ('failed device tooling on a Mac', dict(jobs={(10, 1): replaced(
                     'Tooling validation macOS / renderer (macos-26)', job(10, 'Tooling validation macOS / renderer (macos-26)', 'failure'))}), 2),
+                *((f'{wrapper} with its selection alone', dict(jobs={(10, 1): [
+                    *(entry for entry in product_jobs(10) if not entry['name'].startswith(f'{wrapper} / ')),
+                    *(job(10, f'{wrapper} / {helper}') for helper in helpers), job(10, f'{wrapper} / {skipped}', 'skipped')]}), 2)
+                  for wrapper, helpers, skipped in (
+                      ('Tooling validation macOS', ('select', 'renderer-result'), 'renderer (macos-26)'),
+                      ('GPU Metal', ('select legs',), 'macos-26 / metal-native'),
+                      ('GPU', ('select legs', 'Build: Linux x64 native stage'), 'ubuntu-latest / vulkan-native'))),
                 ('tooling route without its suites', dict(suites=()), 2),
                 ('held GPU route', dict(jobs={(10, 1): [*held_gpu, job(10, 'GPU', 'skipped')]}), 2),
                 ('failed GPU route', dict(jobs={(10, 1): replaced(

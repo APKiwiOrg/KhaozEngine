@@ -845,6 +845,8 @@ check "a project with its first test that draws has to run in a landing" 1 "$(ru
 git -C "$S" checkout -q -- KhaozEngine.Movement.Tests/Paths.cs
 
 echo "check-mac-tests: shipped code for macOS needs a test on the Mac of a landing"
+mkdir -p "$S/.github"
+printf '# render: Gone/**\nsql: Lib/**\nrender: Lib/** tools/Other/**\n' > "$S/.github/ci-scope.txt"
 check_mac_tests() { # solution. Echoes the exit code
   _rc=0
   python3 -B "$here/../check-mac-tests.py" "$1" > "$OUTFILE" 2>&1 || _rc=$?
@@ -878,6 +880,12 @@ check "a comment about macOS needs no test" 0 "$(other_code '    // OperatingSys
 run solution metal-landing projects-1 "$S/Other.slnx" "$S/output/deep.slnx" --others > /dev/null
 check "a project below another folder is found too" 1 "$(grep -c 'tools/Deep.Tests/Deep.Tests.csproj' "$S/output/deep.slnx")"
 check "a trait that names no shipped project fails" 1 "$(mac_code 'return;' KhaozEngine.Gone)"
+for scope in '# render: Lib/**' 'sql: Lib/**' 'render: Library/**'; do
+  printf '%s\n' "$scope" > "$S/.github/ci-scope.txt"
+  check "a trait for a project that starts no Metal job fails with $scope" 1 "$(mac_code 'return;' Lib)"
+done
+printf 'full: Lib/**\n' > "$S/.github/ci-scope.txt"
+check "a project that selects every route starts the Metal jobs" 0 "$(mac_code 'return;' Lib)"
 
 echo "build configuration: transitive references must stay in Release"
 _rc=0

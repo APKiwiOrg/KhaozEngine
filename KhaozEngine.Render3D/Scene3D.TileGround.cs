@@ -225,12 +225,14 @@ namespace KhaozEngine.Render3D
         public MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material)
         {
             if (!material.IsValid) return LoadMesh(mesh);
-            var needs = _nativeRenderer is { } native
-                ? native.Assets.GroundLayerPrograms(new(material.ListIndex, Splat: false))
-                : material.ListIndex < _tileGroundMaterials.Count ? _tileGroundMaterials[material.ListIndex]?.LayerPrograms : null;
+            var needs = GroundLayerNeeds(material);
             TileGroundProgram program = needs is null ? TileGroundProgram.Plain : TileGroundPrograms.ForMesh(mesh.Vertices, needs);
             return LoadMeshInternal(mesh, null, tileGroundMaterial: material.ListIndex, tileGroundProgram: program);
         }
+
+        TileGroundProgram[]? GroundLayerNeeds(TileGroundMaterialHandle material) => _nativeRenderer is { } native
+            ? native.Assets.GroundLayerPrograms(new(material.ListIndex, Splat: false))
+            : material.ListIndex < _tileGroundMaterials.Count ? _tileGroundMaterials[material.ListIndex]?.LayerPrograms : null;
 
         /// <summary>Number of tile-ground material slots still holding a live material. For tests.</summary>
         internal int LiveTileGroundMaterialCount

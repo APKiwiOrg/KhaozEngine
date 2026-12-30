@@ -187,6 +187,9 @@ Skipping a parent-certified rejecting prefix also stays research: its increment 
 needs its own exact-window certificate. A specialized fixed-arity clip evaluator measured slower and is not built.
 Trace coverage uses water prisms bounded by those triangles and clipped at the body's free surface, including
 exposed patches and dry volume. Internal triangle and same-body tile edges contribute no dry wall.
+A face takes the independent plane sets of its prism, because rank ignores the sign and order of normals and
+the planes a face adds are mostly parallel to prism planes. Equal set lists and projection maps of one capture
+are one array. The table that finds them lives only while the capture is built, so it never grows with the process.
 For the canonical coplanar triangle pair in one raw column, a grazing bed-diagonal root can partition an
 already continuously intersected boundary. Its path-width error is redundant only after directed bounds prove
 a represented, strictly wet bed point inside the actual capsule throughout that root's clamped uncertainty window.

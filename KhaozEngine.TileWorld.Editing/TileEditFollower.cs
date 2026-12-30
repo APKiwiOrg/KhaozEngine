@@ -39,15 +39,17 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
 
         var ordered = _areas.Ordered;
         if (ordered.Count == 0) return;
+        _pending.EnsureCapacity(checked(_pending.Count + ordered.Count));
         var dirty = new (TileRect Rect, int Plane)[ordered.Count];
-        for (int i = 0; i < dirty.Length; i++)
+        int solid = 0;
+        for (int i = 0; i < ordered.Count; i++)
         {
             TileDirtyRect area = ordered[i];
-            dirty[i] = (area.Rect, area.Plane);
+            if (area.FoliageLayerId is null) dirty[solid++] = (area.Rect, area.Plane);
         }
+        if (solid == 0) return;
         _asked = true;
-        _edit = TileBakeAdapter.Stage(_editing.Document, _editing.Catalogs, _editing.Collision, dirty);
-        _pending.EnsureCapacity(checked(_pending.Count + ordered.Count));
+        _edit = TileBakeAdapter.Stage(_editing.Document, _editing.Catalogs, _editing.Collision, dirty.AsSpan(0, solid));
     }
 
     void AddRecord(TileEditRecord record)
@@ -64,6 +66,10 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
             TileChangedArea area = areas[i];
             AddArea(area.Objects ? area.Rect.Expand(RegionMargin()) : area.Rect, area.Plane);
         }
+        if (change.Parts is { } parts)
+            foreach (var layer in TileChangeParts.ChangedFoliage(parts.FoliageBefore, parts.FoliageAfter))
+                foreach (TileDirtyRect area in TileFoliageAreas.Extents(layer.Before, layer.After, _editing.Document.TileSize))
+                    _areas.AddDerived(area with { FoliageLayerId = (layer.After ?? layer.Before)!.Id });
         foreach (var row in change.Objects)
         {
             if (row.Before is { } before && row.RegionBefore is RegionCoord from) AddObject(before, from);

@@ -76,7 +76,7 @@ public sealed class TileEditHistory
             using var step = TileWorldStep.Begin(doc);
             var frame = new TileEditFrame();
             TileEditRecord record = TileEditRecord.Capture(doc, command, frame);
-            TileDirtyRect[] named = command.DirtyRects.ToArray();
+            TileDirtyRect[] named = TileFoliageAreas.Declared(command).ToArray();
             long catalogWrites = TileCatalogWrites.Count;
             follower?.Prepare(named, record);
 
@@ -181,7 +181,7 @@ public sealed class TileEditHistory
             if (undo) record.Undo(doc);
             else record = record.Redo(doc);
             IReadOnlyList<TileDirtyRect> named = HasGamePart(record)
-                ? [.. entry.Areas.Concat(record.Command.DirtyRects).Distinct()]
+                ? [.. entry.Areas.Concat(TileFoliageAreas.Declared(record.Command)).Distinct()]
                 : entry.Areas;
             follower?.Prepare(named, record, undo ? null : entry.Record);
             IReadOnlyList<TileDirtyRect> areas = follower?.PreparedAreas ?? named;

@@ -42,9 +42,7 @@ public sealed partial class RouteCalibrationDiagnosticsTests(ITestOutputHelper o
         List<string> invalidWindows = [];
         foreach (var fixture in RouteCalibrationFixture.SearchRows())
             ReportFixture(fixture, sliced: false);
-        foreach (var fixture in RouteCalibrationFixture.StraighteningRows())
-            ReportFixture(fixture, sliced: false);
-        foreach (var fixture in RouteCalibrationFixture.WholeRoutes())
+        foreach (var fixture in RouteCalibrationFixture.WholeRoutes().Where(row => row.Planner is GridPathPlanner))
             ReportFixture(fixture, sliced: true);
 
         ReportPhases<TClock>(invalidWindows);
@@ -75,7 +73,7 @@ public sealed partial class RouteCalibrationDiagnosticsTests(ITestOutputHelper o
 
     static string DescribeWork(RouteCalibrationFixture fixture, PathPlanWorkspaces pool)
     {
-        using var request = fixture.Begin(pool);
+        using var request = fixture.BeginGrid(pool);
         var work = new PathWorkByKind();
         request.AdvanceForTests(new(int.MaxValue), work);
         Assert.Equal(PathPlanState.Ready, request.State);

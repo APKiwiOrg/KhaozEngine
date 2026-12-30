@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
@@ -56,6 +57,38 @@ internal sealed class ReachGoalSnapshot : NavGoalPredicate
     internal override bool Contains(Vector3 feet)
         => ReachGeometry.Within(new MovementBody(feet + new Vector3(0f, _halfHeight, 0f), _radius, _halfHeight),
             _target, _range);
+
+    /// <summary>Writes this reach into a native goal. False when only <see cref="Contains"/> can judge it, as
+    /// for a capsule that the reach test itself refuses.</summary>
+    internal bool TryDescribe(ref khaoz_nav_goal goal)
+    {
+        if (!(_radius > 0f && float.IsFinite(_radius) && _halfHeight >= _radius && float.IsFinite(_halfHeight) &&
+            _range >= 0f && float.IsFinite(_range))) return false;
+        switch (_target.Kind)
+        {
+            case ReachTargetKind.Capsule:
+                goal.kind = (byte)khaoz_nav_goal_kind.KHAOZ_NAV_GOAL_CAPSULE;
+                goal.target_radius = _target.Body.Radius;
+                goal.target_half_height = _target.Body.HalfHeight;
+                break;
+            case ReachTargetKind.Box:
+                goal.kind = (byte)khaoz_nav_goal_kind.KHAOZ_NAV_GOAL_BOX;
+                goal.target_half_extents = GroundQuery.Vector(_target.HalfExtents);
+                goal.yaw_cosine = Math.Cos(_target.YawRadians);
+                goal.yaw_sine = Math.Sin(_target.YawRadians);
+                break;
+            case ReachTargetKind.Point:
+                goal.kind = (byte)khaoz_nav_goal_kind.KHAOZ_NAV_GOAL_REACH_POINT;
+                break;
+            default:
+                return false;
+        }
+        goal.target = GroundQuery.Vector(_target.Centre);
+        goal.range = _range;
+        goal.body_radius = _radius;
+        goal.body_half_height = _halfHeight;
+        return true;
+    }
 
     /// <summary>Whether this snapshot holds the same bits as the given reach, so its predicate answers exactly as
     /// one made from them would.</summary>

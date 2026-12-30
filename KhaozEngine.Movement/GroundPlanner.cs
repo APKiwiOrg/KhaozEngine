@@ -1,0 +1,93 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Navigation;
+
+namespace KhaozEngine.Movement;
+
+/// <summary>A profile's ground planner over the native search, with or without straightening.</summary>
+internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten)
+    : IStraighteningPlanner, IIncrementalRegionPathPlanner
+{
+    private bool _fallBack;
+
+    internal GroundNavigation Navigation => navigation;
+
+    public NavPath? LastStraightened { get; private set; }
+
+    public void FallBackOnce() => _fallBack = true;
+
+    public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
+    {
+        ValidateRadius(agentRadius);
+        bool straight = BeginRoute();
+        var query = GroundQuery.ToPoint(navigation, start, goal, budget, straight);
+        return Publish(navigation.Ask(query));
+    }
+
+    public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+        ValidateRadius(agentRadius);
+        RequireSurfaces();
+        bool straight = BeginRoute();
+        var query = GroundQuery.ToRegion(navigation, start, goal, budget, straight);
+        return Publish(navigation.Ask(query));
+    }
+
+    /// <summary>Clears the visible straightened route and captures the one-shot fallback for this plan.</summary>
+    internal bool BeginRoute()
+    {
+        LastStraightened = null;
+        if (!straighten) return false;
+        if (!_fallBack) return true;
+        _fallBack = false;
+        return false;
+    }
+
+    /// <summary>Records the published route only if straightening removed a waypoint.</summary>
+    internal void Record(NavPath? straightened) => LastStraightened = straightened;
+
+    private NavPath Publish(GroundRoute route)
+    {
+        Record(route.Straightened ? route.Path : null);
+        return route.Path;
+    }
+
+    private void ValidateRadius(float radius)
+    {
+        if (radius != navigation.AgentRadius)
+            throw new ArgumentException("Query radius must equal the baked profile radius.", nameof(radius));
+    }
+
+    private void RequireSurfaces()
+    {
+        if (!navigation.SupportsPlanningRequests)
+            throw new ArgumentException("Region queries require surface heights on every grid.", "goal");
+    }
+
+    bool IIncrementalRegionPathPlanner.SupportsRequests => navigation.SupportsPlanningRequests;
+
+    NavSpace IIncrementalRegionPathPlanner.Space => navigation.Space;
+
+    PathPlanWorkspaces IIncrementalRegionPathPlanner.CreateWorkspaces(int count, PathQueryBudget largestBudget)
+        => navigation.CreatePlanningWorkspaces(count, largestBudget);
+
+    void IIncrementalRegionPathPlanner.ValidateWorkspaces(PathPlanWorkspaces workspaces, PathQueryBudget budget)
+    {
+        if (!navigation.SupportsPlanningRequests)
+            throw new ArgumentException("This profile requires synchronous queries.", nameof(workspaces));
+        GroundPlanningWorkspaces.Require(workspaces).Validate(navigation, budget);
+    }
+
+    PathPlanRequest IIncrementalRegionPathPlanner.BeginPath(Vector3 start, NavGoalRegion goal, float agentRadius,
+        PathQueryBudget budget, PathPlanWorkspaces workspaces)
+    {
+        if (!navigation.SupportsPlanningRequests)
+            throw new NotSupportedException("This ground navigation profile requires synchronous planning.");
+        return GroundPlanningWorkspaces.Require(workspaces).Begin(this, start, goal, agentRadius, budget, () =>
+        {
+            ArgumentNullException.ThrowIfNull(goal);
+            ValidateRadius(agentRadius);
+        });
+    }
+}

@@ -1,15 +1,11 @@
 # Ground navigation answers
 
-The committed sets record the managed ground planner and its footprint rules for the native port.
-`GroundCorpusTests.RecordedAnswersMatchToday` reads the cases and compares map inputs, answers and
-the shipped set roster. Its map inputs come from the same fixtures as the other Movement tests.
+The committed sets hold the answers that the first managed ground planner and its footprint rules gave.
+`GroundCorpusTests.RecordedAnswersMatchToday` reads the cases and compares map inputs, answers and the
+shipped set roster. Its map inputs come from the same fixtures as the other Movement tests.
 
-Set `KHAOZ_GROUND_CORPUS_WRITE` to an output directory and select `GroundCorpusTests.RecordFixtures`
-to regenerate the fixture sets. Compare a second run before replacing the files in `Sets`.
-For a private bake, set `KHAOZ_GROUND_CORPUS_BAKE` to the bake file and
-`KHAOZ_GROUND_CORPUS_REAL_WRITE` to an output directory, then select
-`GroundCorpusTests.RecordRealMap`. It records the player profile, including melee reach queries. Both recorders have
-`Category=Diagnostic`.
+The sets are frozen. Nothing writes them, because a set written again from the running search would only
+agree with itself. A change that moves an answer on purpose has to say so and replace the set with a reason.
 
 ## KENC version 1
 
@@ -56,14 +52,10 @@ definition. Cells are in increasing Z order, then increasing X.
      Candidate, SideOffsets, KeepAnchor, StraighteningAllocate, StraighteningCopy.
 4. The last answer ends the file.
 
-The recorder sums the raw route's widened float edge prices in order. It reads the synchronous
-planner's expansion and certificate counters around each query and confirms the expansion count
-against the sliced work, when available. The fixture quotas are 31 and 193. The private melee
-reach queries with sliced work use 4,096 and 24,576 units. Area-excluding views and ordinary
-point queries run synchronously. The aquatic set stores its baked swim layers and derived float
-surfaces in the same map fields as every other profile.
+A price is the sum of the raw route's widened float edge prices in order. The fixture quotas are 31 and
+193. A native request reports the sum of its work units, so sliced runs are compared by their ready call
+and their total. Area-excluding views and ordinary point queries were recorded synchronously. The aquatic
+set stores its baked swim layers and derived float surfaces in the same map fields as every other profile.
 
-The fixture reader compares input and answer bits exactly, including signed zero. Only body
-support reach and layer and goal yaw sine and cosine inputs may differ by one representable
-step. Recording replays every question at the adjacent lower and upper support reach values
-and checks that the answers agree, including sliced work where requested.
+The fixture reader compares input and answer bits exactly, including signed zero. Only body support reach
+and layer and goal yaw sine and cosine inputs may differ by one representable step.

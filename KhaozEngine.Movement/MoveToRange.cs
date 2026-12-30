@@ -13,7 +13,7 @@ public sealed partial class MoveToRange
     private readonly GroundNavigation? _navigation;
     private ContactDropFollower? _drop;
     private readonly PathFollower _follower;
-    private readonly RouteStraightener? _straightener;
+    private readonly IStraighteningPlanner? _straightener;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly StepAdmission _admits;
     private readonly RouteApproachOptions _options;
@@ -35,37 +35,31 @@ public sealed partial class MoveToRange
     /// <exception cref="ObjectDisposedException">The planning pool is disposed.</exception>
     /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options)
-        : this((navigation ?? throw new ArgumentNullException(nameof(navigation))).Planner,
+        : this(CreatePlanner(navigation, options),
             navigation.Space, navigation.AllowsSegment, follow, options, navigation)
     {
         if (options.SteerWhileSwimming && !navigation.Aquatic)
             throw new ArgumentException("Steering swimmers needs an aquatic profile.", nameof(options));
     }
 
-    /// <summary>The caller supplies equivalent guarded region planning and segment admission.</summary>
-    /// <exception cref="ArgumentException">Fixed-quota planning requires a compatible engine planner and workspace
-    /// pool, and the query budget must fit the pool. <paramref name="space"/> must be the exact instance used by
-    /// the request planner.</exception>
-    /// <exception cref="ObjectDisposedException">The planning pool is disposed.</exception>
-    /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
+    // Friend tests give their own planner and segment admission.
+    internal MoveToRange(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null)
         : this(planner, space, allowsSegment, follow, RouteApproachOptions.Default)
     {
     }
 
-    /// <summary>The caller supplies equivalent guarded region planning and segment admission, with opt-in
-    /// <paramref name="options"/>.</summary>
-    /// <exception cref="ArgumentException">Fixed-quota planning requires a compatible engine planner and workspace
-    /// pool, and the query budget must fit the pool. <paramref name="space"/> must be the exact instance used by
-    /// the request planner. Combining fixed-quota planning with <see cref="RouteApproachOptions.StraightenRoutes"/>
-    /// requires the navigation-profile overload.</exception>
-    /// <exception cref="ObjectDisposedException">The planning pool is disposed.</exception>
-    /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
+    internal MoveToRange(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options)
         : this(planner, space, allowsSegment, follow, options, navigation: null)
     {
+    }
+
+    private static IRegionPathPlanner CreatePlanner(GroundNavigation? navigation, RouteApproachOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        // A straightening mover owns its planner, which holds the one-time fallback of this body.
+        return options is { StraightenRoutes: true } ? new GroundPlanner(navigation, straighten: true) : navigation.Planner;
     }
 
     private MoveToRange(IRegionPathPlanner planner, NavSpace space,
@@ -77,9 +71,9 @@ public sealed partial class MoveToRange
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _navigation = navigation;
-        _straightener = CreateStraightener(planner, space, allowsSegment, follow, options, navigation);
+        _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
-        _follower = new PathFollower(_straightener ?? planner,
+        _follower = new PathFollower(planner,
             StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), space);
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
         _admits = AllowsStep;

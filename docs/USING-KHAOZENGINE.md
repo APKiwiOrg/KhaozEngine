@@ -10547,7 +10547,9 @@ raw surface ownership band still apply. Legacy footprints retain captured headro
 `MaxLayerCells` before dense arrays, emits Stair seams and never creates Hop links. An opted-in Contact profile additionally proves one-way Drop links after ordinary traversal.
 `Space.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
 `Planner` and `AllowsSegment`. The planner requires the exact profile radius and returns unsmoothed cell-centre
-waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`.
+waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`. Both ask the native
+ground search, described in the
+[Movement package guide](../KhaozEngine.Movement/README.md#the-native-ground-search) with its load-time costs.
 
 `AllowsSegment` is a pure endpoint and segment guard. It refuses unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and admits a cross-layer segment only
@@ -10930,7 +10932,7 @@ Round 2 D adds the driver layer in the same opt-in package. Keep the package ref
 <PackageReference Include="KhaozEngine.Movement" Version="25.0.0" />
 ```
 
-`MoveToRange` consumes a `GroundNavigation` profile or an equivalent guarded `IRegionPathPlanner` composition.
+`MoveToRange` consumes a `GroundNavigation` profile.
 It observes the mover's current capsule against the target's exact capsule, box or point shape with zero client
 tolerance. `MoveState.Position` is the mover's capsule centre. Navigation receives feet, using the mover's own
 half-height, and a capsule target uses its own half-height. The tick validates and evaluates current reach, then
@@ -10957,10 +10959,6 @@ public sealed class MoveToRange
 {
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow = null);
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
     public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);
@@ -11221,8 +11219,8 @@ target death, action dispatch and any final authoritative tolerance check.
 
 Use `PathFollowConfig.Planning` to spread region planning over simulation ticks. Check
 `GroundNavigation.SupportsPlanningRequests` and create a pool with
-`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile and every straightener bound
-to it, including the one `MoveToRange` creates when straightening is enabled. Use one workspace per
+`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile or view and every mover of it,
+including a `MoveToRange` with straightening enabled. Use one workspace per
 sharing follower or mover to avoid queueing. Prewarm for the largest expansion and snap limits the
 owners will use. Keep the pool alive while its owners use it, reset them before dropping them, and
 dispose the pool last. Serialize ticks, resets, reads and disposal for each pool. The
@@ -11234,7 +11232,7 @@ operation weight. The first operation always runs and later operations must fit 
 `PathPlanningConfig.MinimumQuotaUnits` covers the largest weight, so a configured follower or mover
 stays within its quota. With the same engine version, equal frozen inputs and equal workspace stamp
 history spend equal total units under any quota schedule, on every machine whose numeric kernel makes
-the same planning decisions. A waiting request spends nothing. Once it holds a workspace, it completes on the
+the same planning decisions. A ground profile's native search has no stamp history. A waiting request spends nothing. Once it holds a workspace, it completes on the
 call that runs its last operation, or on its first call if it has no operations. For total work W
 greater than zero, completion needs at most W planning calls, and at fixed quota q at least the largest
 weight L it needs at most `ceil(W / (q - L + 1))` calls. A quota bounds work. Elapsed time varies
@@ -11258,8 +11256,8 @@ and returning `InRange` also drops it. If the capsule no longer matches the navi
 tick refuses it before any cancellation, so reset the old mover and use a compatible profile. The
 result has the same status and waypoint bits as
 synchronous planning for the same frozen start, goal, radius and query budget, including the
-straightening fallback captured at the start. Leave `Planning` unset for point queries, custom
-planners and views with query-time area exclusions. They plan synchronously.
+straightening fallback captured at the start. Point queries plan synchronously. A request whose goal is your
+own function judges the goal's cells in one go on its first advance, outside the quota.
 
 Publication depends on the ordered operations and their weights, the sequence of owner calls and
 quotas, the workspace grant and the adoption rule. For equal publication ticks, keep simulation inputs,

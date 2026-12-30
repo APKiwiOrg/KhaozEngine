@@ -13,8 +13,11 @@ namespace KhaozEngine.Tests.Movement;
 internal sealed record RouteCalibrationFixture(string Name, IIncrementalRegionPathPlanner Planner,
     Vector3 Start, NavGoalRegion Destination, PathQueryBudget Budget, float Radius = 0f)
 {
-    internal GridPathPlanner.GridSearchRequest Begin(PathPlanWorkspaces pool)
-        => (GridPathPlanner.GridSearchRequest)Planner.BeginPath(Start, Destination, Radius, Budget, pool);
+    internal PathPlanRequest Begin(PathPlanWorkspaces pool)
+        => Planner.BeginPath(Start, Destination, Radius, Budget, pool);
+
+    internal GridPathPlanner.GridSearchRequest BeginGrid(PathPlanWorkspaces pool)
+        => (GridPathPlanner.GridSearchRequest)Begin(pool);
 
     internal PathPlanWorkspaces CreatePool() => Planner.CreateWorkspaces(1, Budget);
 
@@ -78,7 +81,7 @@ internal sealed record RouteCalibrationFixture(string Name, IIncrementalRegionPa
     }
 
     static RouteCalibrationFixture Straightened(string name, GroundNavigation navigation, Vector3 start, Vector3 goal)
-        => new(name, new RouteStraightener(navigation), start, Goal(goal), PathQueryBudget.Default, navigation.AgentRadius);
+        => new(name, new GroundPlanner(navigation, straighten: true), start, Goal(goal), PathQueryBudget.Default, navigation.AgentRadius);
 
     static RouteCalibrationFixture Search(string name, NavSpace space, Vector3 start, NavGoalRegion goal,
         int expansions, float snapRadius = 0f)

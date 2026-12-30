@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Movement.GroundCorpus;
 
-public sealed class GroundCorpusTests(ITestOutputHelper output)
+public sealed class GroundCorpusTests
 {
     private const string ResourcePrefix = "GroundCorpus.";
     private const string Extension = ".kenc";
@@ -43,72 +41,9 @@ public sealed class GroundCorpusTests(ITestOutputHelper output)
         Assert.Equal(expectedQuestions.Length, count);
     }
 
-    [Fact]
-    [Trait("Category", "Diagnostic")]
-    public void RecordFixtures()
-    {
-        string? directory = Environment.GetEnvironmentVariable("KHAOZ_GROUND_CORPUS_WRITE");
-        if (string.IsNullOrEmpty(directory)) return;
-        Directory.CreateDirectory(directory);
-        foreach (string name in CorpusFixtures.Names)
-        {
-            var fixture = CorpusFixtures.Create(name);
-            Write(Path.Combine(directory, name + Extension), fixture, FixtureQuestions.Create(name, fixture.Map));
-        }
-    }
-
-    [Fact]
-    [Trait("Category", "Diagnostic")]
-    public void RecordRealMap()
-    {
-        string? bake = Environment.GetEnvironmentVariable("KHAOZ_GROUND_CORPUS_BAKE");
-        string? directory = Environment.GetEnvironmentVariable("KHAOZ_GROUND_CORPUS_REAL_WRITE");
-        if (string.IsNullOrEmpty(bake) && string.IsNullOrEmpty(directory)) return;
-        if (string.IsNullOrEmpty(bake) || string.IsNullOrEmpty(directory))
-            throw new InvalidOperationException("Set both KHAOZ_GROUND_CORPUS_BAKE and KHAOZ_GROUND_CORPUS_REAL_WRITE.");
-        Directory.CreateDirectory(directory);
-        var stopwatch = Stopwatch.StartNew();
-        var map = RealCorpus.Load(bake);
-        Write(Path.Combine(directory, "player" + Extension),
-            new(map, map.Identity.Tuning), RealCorpus.Questions(map), narrowQuota: 4096, wideQuota: 24_576);
-        output.WriteLine($"Loaded and recorded player in {stopwatch.Elapsed.TotalSeconds:F2} s.");
-    }
-
-    private void Write(string path, CorpusFixture fixture, CorpusQuestion[] questions, int narrowQuota = 31, int wideQuota = 193)
-    {
-        var results = new int[3];
-        int certified = 0, observed = 0;
-        using var stability = new CorpusReachStability(fixture.Map, narrowQuota, wideQuota);
-        long bytes;
-        string temporary = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
-        try
-        {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024))
-            {
-                CorpusFile.Write(stream, fixture.Map, fixture.Tuning, questions, narrowQuota, wideQuota, (question, answer) =>
-                {
-                    stability.Check(question, observed++, answer);
-                    if (answer is not RouteAnswer route) return;
-                    results[(int)route.Status]++;
-                    if (route.Certificate == 1) certified++;
-                });
-                bytes = stream.Length;
-            }
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-        string counts = string.Join(", ", questions.GroupBy(q => q.Kind == QuestionKind.Path ? q.Goal.Kind.ToString()
-            : q.Kind.ToString()).Select(group => $"{group.Key}={group.Count()}"));
-        output.WriteLine($"{Path.GetFileName(path)} {bytes} bytes. {counts}. Complete/partial/unreachable " +
-            $"{string.Join('/', results)}, certified={certified}, sliced={questions.Count(q => q.Slice)}.");
-    }
-
     private static string ResourceName(string name) => ResourcePrefix + name + Extension;
 
-    internal static void Compare(CorpusQuestion question, int index, CorpusAnswer expected, CorpusAnswer actual)
+    private static void Compare(CorpusQuestion question, int index, CorpusAnswer expected, CorpusAnswer actual)
     {
         string label = $"Question {index}: {question.Kind} {question.Goal.Kind} {question.From} to {question.To}";
         if (expected is SegmentAnswer segment)
@@ -130,7 +65,7 @@ public sealed class GroundCorpusTests(ITestOutputHelper output)
         {
             Assert.Equal(oldRoute.Slices[i].Quota, route.Slices[i].Quota);
             Assert.True(oldRoute.Slices[i].ReadyCall == route.Slices[i].ReadyCall, $"{label}. Ready call changed.");
-            Assert.True(oldRoute.Slices[i].Work.SequenceEqual(route.Slices[i].Work), $"{label}. Work by kind changed.");
+            Assert.True(oldRoute.Slices[i].Work.Sum() == route.Slices[i].Work.Sum(), $"{label}. Work units changed.");
         }
     }
 }

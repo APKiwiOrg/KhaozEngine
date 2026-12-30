@@ -11,12 +11,30 @@ Ordinary contact configuration refusals use the shared
 `MovementConfigurationException` preserves `ArgumentException` catches and `MovementCapabilityException`
 preserves `NotSupportedException` catches. Head admission and movement arithmetic are unchanged.
 
+## The native ground search
+
+`GroundNavigation` answers through the native search of `KhaozEngine.Native`: `Planner`, `AllowsSegment`,
+planning workspaces, `MoveToRange` and `GroundPursuit`. It needs the `khaoz_native` library on the running
+RID (see the Native package).
+
+- A profile copies its grids, columns and links into one native map, shared by its views. The map is made at
+  the first question, and `GroundNavigationBake.Load` makes it before it returns, so no tick pays for it.
+  A profile that nobody asks makes none. The map is freed when the profile and its views are collected.
+- `ExcludingAreas` builds the view's refusals in the call. That takes tens of milliseconds for a new area and
+  as much once for the rule without an area, so call it at load.
+- A reach goal from a mover or pursuit goes to the search as numbers. A `NavGoalRegion` with your own
+  function is asked once for each open cell of its square, before the search starts.
+- Concurrent questions on one profile each use their own native search. A predicate can ask the planner
+  again.
+
+The bake's proofs and drops, and plain grids in `KhaozEngine.Navigation`, run in managed code.
+
 ## Fixed-quota region planning
 
 `MoveToRange` plans across calls when `PathFollowConfig.Planning` is set. Check the profile's
 `SupportsPlanningRequests` and create one `GroundNavigation.CreatePlanningWorkspaces` pool per
-profile. It serves the profile planner and every straightener bound to that profile, including the
-one a mover creates with `RouteApproachOptions.StraightenRoutes`. One workspace per sharing mover
+profile or view. It serves that profile's planner and every mover of it, including the movers that
+straighten with `RouteApproachOptions.StraightenRoutes`. One workspace per sharing mover
 prevents queueing. A smaller pool lends workspaces to the oldest waiter first, so the other owners'
 tick order affects when a route is adopted.
 
@@ -61,25 +79,24 @@ cancels the old request, and returning `InRange` also drops it. If the capsule n
 navigation profile, the tick refuses it before any cancellation, so reset the old mover and use a
 compatible profile.
 
-Use synchronous planning for custom planners, profiles with query-time area exclusions and
-`GroundPursuit`. The area check can scan an entire footprint within a search operation, so those
-views decline workspace creation. The delegate mover overload requires the request planner's exact
-navigation space when configured for planning. Straightened requests use the profile overload.
+A workspace holds one native search. It grows with what its questions need and keeps that storage, and
+nothing in it has the size of the map. The declared budget sizes nothing, but a query above it is refused.
+A request whose goal is your own function judges the goal's cells in one go on its first advance, outside
+the quota. `GroundPursuit` plans synchronously, because its caller decides on the answer.
 
 ## Ground pursuit for committed travel
 
 `GroundPursuit` plans and steers one active pursuit without stepping physics or writing actor state. Construct it
-with `GroundNavigation` and optional `PathFollowConfig`, or supply equivalent `IRegionPathPlanner`, `NavSpace`
-and supported-walk segment admission. The convenience constructor checks the actual capsule and resolved
-`GroundMoveContext` binding against the baked profile. The lower-level caller owns equivalent compatibility.
+with `GroundNavigation` and optional `PathFollowConfig`. It checks the actual capsule and resolved
+`GroundMoveContext` binding against the baked profile.
 
 `Admit(in MoveState, in MoveTuning, in ReachTarget, in GroundPursuitSettings, GroundMoveContext)` checks current
 exact 3D reach first, then the shape-distance `TriggerRange`. It requires a Complete, nonempty route whose endpoint
 belongs to current reach, whose waypoints are all Walk and whose horizontal length fits `MaximumPathLength`.
 Hop, Drop and unknown transitions refuse. Pursuit sets `PathQueryBudget.WalkOnly` on admission and every replan,
-so a drop-enabled profile can choose a longer walking detour. It also checks returned waypoint kinds for planners
-that ignore that option. `RouteStraightener` drops only guarded walking shortcuts. Actual-to-route entry and every
-kept segment use the supplied supported-walk guard.
+so a drop-enabled profile can choose a longer walking detour. It also checks every returned waypoint kind.
+Straightening drops only guarded walking shortcuts. Actual-to-route entry and every kept segment use the
+profile's supported-walk guard.
 
 For an ability that refuses an area the actor may otherwise enter, pass
 `navigation.ExcludingAreas(wetSurfaceBit)` to `GroundPursuit`. The mask uses the game's captured `uint` area
@@ -97,7 +114,7 @@ against the original baked profile with the same budget. A complete, valid origi
 `GroundPursuitDetail.ExcludedArea`. Otherwise the filtered query's existing detail is retained. This diagnostic
 can consume one extra query budget and never supplies steering or authorizes travel. Default construction
 without a narrowed view retains its existing behavior.
-Use the profile constructor for area-specific diagnostics. The lower-level constructor has no original
+The diagnostic needs the source profile of a view. The lower-level constructor has no original
 profile policy to compare.
 
 `GroundPursuitSettings(triggerRange, maximumPathLength, stopDistance)` requires finite positive trigger and path

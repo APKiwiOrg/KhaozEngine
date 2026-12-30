@@ -49,18 +49,6 @@ public sealed partial class MoveToRangePlanningTests
         _ = new MoveToRange(planner, wrongSpace, (_, _) => true, null, RouteApproachOptions.Default);
     }
 
-    [Fact]
-    public void DelegateMoverWithItsOwnRawPoolRefusesSlicedStraightening()
-    {
-        var space = Flat(3, 1, Tuning.CapsuleRadius).Space;
-        var planner = new GridPathPlanner(space);
-        using var pool = ((IIncrementalRegionPathPlanner)planner).CreateWorkspaces(1, PathQueryBudget.Default);
-        var follow = Follow(pool, 7);
-        _ = new MoveToRange(planner, space, (_, _) => true, follow);
-
-        Assert.Throws<ArgumentException>("follow", () => new MoveToRange(planner, space, (_, _) => true, follow, Straight));
-    }
-
     static (NavSpace Space, NavSpace WrongSpace) CrossLayerDropSpaces()
     {
         var upper = NavGrid.FromBlockedSurfaces(1, 1, 1f, 0f, 0f, [false], [4f]);

@@ -45,22 +45,14 @@ public sealed class GroundNativeMapTests
     }
 
     [Fact]
-    public void AViewKeepsAnsweringAfterItsSourceIsCollected()
-    {
-        (GroundNavigation view, WeakReference source) = ViewOfADroppedSource();
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
-        Assert.False(source.IsAlive);
-        Assert.True(view.AllowsSegment(From, new Vector3(0.75f, 0f, 0.5f)));
-        Assert.False(view.AllowsSegment(From, To));
-    }
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static (GroundNavigation, WeakReference) ViewOfADroppedSource()
+    public void AViewOutlivesItsSourcesNativeHandle()
     {
         GroundNavigation source = Flat(3, 1, 0f, (x, _) => x == 1 ? 1u : 0u);
-        return (source.ExcludingAreas(1u), new WeakReference(source));
+        GroundNavigation view = source.ExcludingAreas(1u);
+
+        source.NativeView.Dispose();
+
+        Assert.True(view.AllowsSegment(From, new Vector3(0.75f, 0f, 0.5f)));
+        Assert.False(view.AllowsSegment(From, To));
     }
 }

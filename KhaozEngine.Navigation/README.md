@@ -68,13 +68,13 @@ dungeon floor, joined by directed `NavLink` pairs at every stair run.
 ## Fixed-quota region following
 
 Set `PathFollowConfig.Planning` to plan a region route across ticks. Use `GroundNavigation.Planner`
-from a Movement profile that reports `SupportsPlanningRequests`. Create one pool per profile and
+from a Movement profile that reports `SupportsPlanningRequests`. Create one pool per profile or view and
 allow one workspace per follower or mover sharing it. The pool must be live and prewarmed for at
 least the follower's expansion and snap limits. If you supply a navigation space, use the exact
 space of the profile's planner.
 
-Point queries, custom planners and profiles with query-time area exclusions use synchronous
-planning. Leave `Planning` unset for these callers. Supply at least
+Point queries and custom planners use synchronous planning. Leave `Planning` unset for these callers.
+Supply at least
 `PathPlanningConfig.MinimumQuotaUnits` per planning tick. For one follower:
 
 ```csharp
@@ -123,7 +123,7 @@ This lets a caller request a longer walking route when a cheaper Drop would othe
 non-Complete result if no walking route exists. Other `IRegionPathPlanner` implementations may ignore the option,
 so a caller requiring walking also checks every returned waypoint kind.
 
-`GroundNavigation.Planner` and Movement's `RouteStraightener` forward the budget unchanged. Movement's
+`GroundNavigation.Planner` forwards the budget unchanged to the native ground search. Movement's
 `GroundPursuit` sets WalkOnly at admission and on every replan, while retaining its own non-Walk refusal guard.
 The [forced movement rationale](../docs/design/FORCED-MOVEMENT.md#guarded-pursuit) explains why a cheaper
 non-walking route must not hide an available walking detour.
@@ -423,18 +423,11 @@ with the final paid operation. A query that needs no paid operation publishes on
 lease. Stamp wrap clears fixed blocks and adds work according to the leased
 workspace's generation. The planner's buffers never grow during an advance. Publishing a nonempty result
 allocates its path storage, and caller predicates may allocate their own storage.
-The same work table defines the charges for Movement's segment admission cursor. Its
-endpoint layer, footprint row, footprint column and directed edge checks each spend a fixed
-number of work units. A column's surface count affects execution time without changing its charge.
-Movement can keep the same lease through start admission and straightening, including a charged
-allocation and copy of the changed route. A planner with a traversal constraint supports
-synchronous queries only. Area excluding views use that constraint, which can scan a whole footprint
-inside one search operation, so even direct workspace construction and begin require an unconstrained
-planner. The pool validates and freezes each query against its declared limits. A pending request must
-carry that exact admission to take or wait for a lease. Raw grid pools start raw search. Pools created for
-an adapter require requests from that adapter instance. The begin hook applies the adapter's begin
-effects after ownership checks and must leave the request pending and detached. The pool refuses a
-request that violates this contract before granting or queueing it. A request may use workspace scratch
+A planner with a traversal constraint supports synchronous queries only, since the constraint can scan an
+arbitrary amount inside one search operation. Movement's ground profiles do not use this planner: their
+native search has its own pool, under the same lease rules and work units.
+The pool validates and freezes each query against its declared limits. A pending request must
+carry that exact admission to take or wait for a lease. A request may use workspace scratch
 only while holding its lease and must drop every scratch reference when it completes, is cancelled or
 is disposed.
 

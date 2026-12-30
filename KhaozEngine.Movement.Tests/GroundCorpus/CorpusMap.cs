@@ -12,45 +12,41 @@ internal static class CorpusMap
     internal static void Write(BinaryWriter writer, GroundNavigation navigation, MoveTuning tuning,
         List<CorpusPrecision.MathField>? mathFields = null)
     {
-        var footprint = navigation.Footprint;
-        writer.Write(footprint.Radius);
-        writer.Write((double)navigation.AgentHeight);
+        var body = GroundNativeMapBuilder.Body(navigation);
+        writer.Write(body.radius);
+        writer.Write(body.height);
         MarkMath(writer, mathFields, sizeof(double));
-        writer.Write(footprint.SurfaceReach);
-        writer.Write((double)tuning.StepHeight);
-        writer.Write(footprint.Areas.Required);
-        writer.Write(footprint.Areas.Excluded | footprint.ExcludedAreas);
-        writer.Write(tuning.Controller != MovementControllerKind.Contact);
+        writer.Write(body.surface_reach);
+        writer.Write(body.step);
+        writer.Write(body.required_areas);
+        writer.Write(body.excluded_areas);
+        writer.Write(body.checks_headroom != 0);
         writer.Write(PlannerWalkingPrices.Cost(1f, diagonal: true));
 
-        uint areas = WriteColumns(writer, footprint.Columns);
+        WriteColumns(writer, navigation.Footprint.Columns);
         writer.Write(navigation.Graph.Layers.Count);
         for (int i = 0; i < navigation.Graph.Layers.Count; i++)
             WriteLayer(writer, navigation.Space.Layers[i], navigation.Graph.Layers[i], mathFields);
 
-        writer.Write(navigation.Graph.Links.Count);
-        var prices = navigation.SupportsPlanningRequests ? navigation.RequestGrid
-            : new GridPathPlanner(navigation.Space, navigation.Graph);
-        if (navigation.Terrain is { } terrainSource)
-            areas |= EvidenceAreas(terrainSource.Evidence);
-        var views = new GroundNavigation?[32];
-        foreach (NavLink link in navigation.Graph.Links)
+        // The links are the product's own, so the recorded sets judge what the native map is given.
+        var links = GroundNativeMapBuilder.Links(navigation);
+        writer.Write(links.Length);
+        foreach (var link in links)
         {
-            bool terrain = navigation.Terrain?.Route(link) == ContactDropRoute.Terrain;
-            writer.Write(link.FromLayer);
-            writer.Write(link.FromX);
-            writer.Write(link.FromZ);
-            writer.Write(link.ToLayer);
-            writer.Write(link.ToX);
-            writer.Write(link.ToZ);
-            writer.Write(prices.LinkCostMetersForTests(link));
-            writer.Write(terrain ? TerrainAreas(navigation, link, areas, views) : 0u);
-            writer.Write((byte)link.Kind);
-            writer.Write(terrain);
+            writer.Write(link.from_layer);
+            writer.Write(link.from_x);
+            writer.Write(link.from_z);
+            writer.Write(link.to_layer);
+            writer.Write(link.to_x);
+            writer.Write(link.to_z);
+            writer.Write(link.cost);
+            writer.Write(link.areas);
+            writer.Write(link.kind);
+            writer.Write(link.terrain != 0);
         }
     }
 
-    private static uint WriteColumns(BinaryWriter writer, PhysicsNavColumns columns)
+    private static void WriteColumns(BinaryWriter writer, PhysicsNavColumns columns)
     {
         var options = columns.Options;
         writer.Write(columns.Width);
@@ -60,7 +56,6 @@ internal static class CorpusMap
         writer.Write(options.MaxX);
         writer.Write(options.MaxZ);
         writer.Write(options.CellSize);
-        uint areas = 0;
         for (int z = 0; z < columns.Height; z++)
             for (int x = 0; x < columns.Width; x++)
             {
@@ -71,10 +66,8 @@ internal static class CorpusMap
                     writer.Write(surface.Height);
                     writer.Write(surface.Headroom);
                     writer.Write(surface.Areas);
-                    areas |= surface.Areas;
                 }
             }
-        return areas;
     }
 
     private static void WriteLayer(BinaryWriter writer, NavGrid grid, NavTraversalLayer traversal,
@@ -112,29 +105,4 @@ internal static class CorpusMap
 
     private static void MarkMath(BinaryWriter writer, List<CorpusPrecision.MathField>? mathFields, int width)
         => mathFields?.Add(new(checked((int)writer.BaseStream.Position), width));
-
-    private static uint EvidenceAreas(PhysicsNavDescentEvidence evidence)
-    {
-        uint areas = 0;
-        for (int z = 0; z < evidence.Height; z++)
-            for (int x = 0; x < evidence.Width; x++)
-            {
-                if (evidence.StoredCoverage(x, z) == DescentCoverage.Excluded) continue;
-                foreach (var entry in evidence.Column(x, z)) areas |= entry.Areas;
-            }
-        return areas;
-    }
-
-    private static uint TerrainAreas(GroundNavigation navigation, NavLink link, uint areas, GroundNavigation?[] views)
-    {
-        uint denied = 0;
-        for (int i = 0; i < views.Length; i++)
-        {
-            uint bit = 1u << i;
-            if ((areas & bit) == 0) continue;
-            views[i] ??= navigation.ExcludingAreas(bit);
-            if (!ContactTerrainAreaExclusions.Allows(views[i]!, link)) denied |= bit;
-        }
-        return denied;
-    }
 }

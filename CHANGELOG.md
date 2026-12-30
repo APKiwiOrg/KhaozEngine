@@ -8,6 +8,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,
+  `AllowsSegment`, planning workspaces, `MoveToRange` and `GroundPursuit`. Routes, statuses and prices are
+  unchanged. `KhaozEngine.Movement` now depends on `KhaozEngine.Native`.
+- **Breaking.** The `MoveToRange` and `GroundPursuit` constructors that take an `IRegionPathPlanner`, a
+  `NavSpace` and a segment guard are removed. Construct them with a `GroundNavigation` profile.
+- A view from `GroundNavigation.ExcludingAreas` supports planning requests and its own workspace pool. The
+  call builds the view's native refusals, which takes tens of milliseconds for a new area, so call it at load.
+- A planning request whose goal is the caller's own function judges the goal's cells in one go on its first
+  advance and spends fewer units, so its route can be ready a call earlier.
+- A planning pool no longer sizes anything by its declared budget, and no longer refuses a budget that
+  would need a frontier larger than an array. It still refuses a query above the budget.
+
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
 - **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)

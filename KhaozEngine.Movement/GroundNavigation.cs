@@ -26,6 +26,7 @@ public sealed partial class GroundNavigation
             tuning.SwimSurfaceSubmersionFraction);
         _footprint = footprint;
         _nativeGate = new();
+        _searches = [];
         Aquatic = aquatic;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;
@@ -35,7 +36,7 @@ public sealed partial class GroundNavigation
             MaxDropMetres = MaxDropMetres,
             AllowTerrainDescents = allowTerrainDescents
         }.ResolveKind(), tuning, MaxDropMetres, allowTerrainDescents);
-        Planner = new ProfilePlanner(this, new GridPathPlanner(graph.Space, graph));
+        Planner = new GroundPlanner(this, straighten: false);
     }
 
     /// <summary>True when the profile was baked aquatic, with float nodes where its body rests while swimming.</summary>
@@ -77,40 +78,6 @@ public sealed partial class GroundNavigation
     /// call <see cref="Validate(EffectiveMovementBinding)"/> with their runtime binding.</summary>
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet) => CheckWalkSegment(fromFeet, toFeet);
 
-    private bool Resolve(Vector3 feet, out Node node)
-    {
-        node = default;
-        if (!_footprint.Accepts(feet)) return false;
-        double best = double.PositiveInfinity;
-        for (int layer = 0; layer < Space.Layers.Count; layer++)
-            ProbeEndpointLayer(feet, layer, ref best, ref node);
-        return AcceptsEndpoint(best, node);
-    }
-
     private readonly record struct ProfileTuning(float Radius, float HalfHeight, float Slope, float Step);
     private readonly record struct SwimFractions(float Enter, float Exit, float Submersion);
-
-    private sealed partial class ProfilePlanner(GroundNavigation navigation, GridPathPlanner planner) : IIncrementalRegionPathPlanner
-    {
-        public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
-        {
-            ValidateRadius(agentRadius);
-            return navigation.Resolve(start, out _) && navigation.Resolve(goal, out _)
-                ? planner.FindPath(start, goal, agentRadius, budget) : NavPath.Unreachable;
-        }
-
-        public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
-        {
-            ArgumentNullException.ThrowIfNull(goal);
-            ValidateRadius(agentRadius);
-            return navigation.Resolve(start, out _)
-                ? planner.FindPath(start, goal, agentRadius, budget) : NavPath.Unreachable;
-        }
-
-        private void ValidateRadius(float radius)
-        {
-            if (radius != navigation.AgentRadius)
-                throw new ArgumentException("Query radius must equal the baked profile radius.", nameof(radius));
-        }
-    }
 }

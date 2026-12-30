@@ -1,5 +1,3 @@
-using KhaozEngine.Navigation;
-
 namespace KhaozEngine.Movement;
 
 public sealed partial class GroundNavigation
@@ -29,12 +27,12 @@ public sealed partial class GroundNavigation
         _swim = source._swim;
         _footprint = source._footprint.ExcludingAreas(excludedAreas);
         _nativeGate = source._nativeGate;
+        _searches = source._searches;
         Aquatic = source.Aquatic;
         MaxDropMetres = source.MaxDropMetres;
         AllowTerrainDescents = source.AllowTerrainDescents;
         Identity = source.Identity;
         AreaExclusionSource = source.AreaExclusionSource ?? source;
-        Planner = new ProfilePlanner(this, new GridPathPlanner(Graph.Space, Graph,
-            link => ContactTerrainAreaExclusions.Allows(this, link)));
+        Planner = new GroundPlanner(this, straighten: false);
     }
 }

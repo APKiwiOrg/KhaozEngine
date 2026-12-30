@@ -48,15 +48,25 @@ public sealed class GroundNavigationPlanningWorkspaceTests
     }
 
     [Fact]
-    public void CountOnlyFactoryRefusesAreaExcludingViews()
+    public void AnAreaExcludingViewLeasesItsOwnWorkspaces()
     {
-        var navigation = Flat(2, 1, 0f, (x, _) => x == 1 ? 1u : 0u);
+        var navigation = Flat(3, 2, 0f, (x, z) => x == 1 && z == 0 ? 1u : 0u);
         var view = navigation.ExcludingAreas(1u);
-        using var accepted = navigation.CreatePlanningWorkspaces(1);
+        using var source = navigation.CreatePlanningWorkspaces(1);
+        using var excluded = view.CreatePlanningWorkspaces(1);
+        var planner = (IIncrementalRegionPathPlanner)view.Planner;
+        var start = new Vector3(0.5f, 0f, 0.5f);
+        var goal = Goal(new Vector3(2.5f, 0f, 0.5f));
 
-        Assert.Throws<NotSupportedException>(() =>
+        using var request = planner.BeginPath(start, goal, 0f, PathQueryBudget.Default, excluded);
+        request.Advance(new PathWorkBudget(int.MaxValue));
+
+        var route = Assert.IsType<NavPath>(request.Result);
+        Assert.Equal(NavPathStatus.Complete, route.Status);
+        Assert.Contains(route.Waypoints, step => step.Position.Y > 1f);
+        Assert.Throws<ArgumentException>("workspaces", () =>
         {
-            using var excluded = view.CreatePlanningWorkspaces(1);
+            using var foreign = planner.BeginPath(start, goal, 0f, PathQueryBudget.Default, source);
         });
     }
 }

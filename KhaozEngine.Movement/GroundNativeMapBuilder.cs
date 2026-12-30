@@ -66,7 +66,7 @@ internal static unsafe class GroundNativeMapBuilder
             surface_reach = footprint.SurfaceReach,
             step = navigation.StepHeight,
             required_areas = footprint.Areas.Required,
-            excluded_areas = footprint.Areas.Excluded,
+            excluded_areas = footprint.Areas.Excluded | footprint.ExcludedAreas,
             checks_headroom = footprint.ChecksHeadroom ? (byte)1 : (byte)0,
         };
     }

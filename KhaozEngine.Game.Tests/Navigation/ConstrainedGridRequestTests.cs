@@ -2,8 +2,6 @@ using System;
 using KhaozEngine.Navigation;
 using Xunit;
 using GridPlanningWorkspaces = KhaozEngine.Navigation.GridPathPlanner.GridSearchRequest.GridPlanningWorkspaces;
-using GridSearchRequest = KhaozEngine.Navigation.GridPathPlanner.GridSearchRequest;
-using RequestAdmission = KhaozEngine.Navigation.GridPathPlanner.GridSearchRequest.GridPlanningWorkspaces.RequestAdmission;
 using static KhaozEngine.Tests.Navigation.GridSearchRequestFixtures;
 
 namespace KhaozEngine.Tests.Navigation;
@@ -51,36 +49,4 @@ public sealed class ConstrainedGridRequestTests
         Assert.Throws<NotSupportedException>(() =>
             pointOnly.BeginPath(Start, End(3), 0f, PathQueryBudget.Default, foreign));
     }
-
-    [Fact]
-    public void PoolRejectsARequestCreatedByAnotherPool()
-    {
-        var planner = new GridPathPlanner(NavSpace.Single(DisconnectedPlannerFixture.Grid(1, 1, (_, _) => true)));
-        PathQueryBudget budget = PathQueryBudget.Default;
-        var adapter = new RequestAdapter(planner);
-        using var first = new GridPlanningWorkspaces(adapter, 1, budget);
-        using var second = new GridPlanningWorkspaces(adapter, 1, budget);
-        using var foreign = adapter.CreateRequest(RequestAdmission.Admit(first, Start, End(1), 0f, budget));
-        adapter.Foreign = foreign;
-
-        Assert.Throws<ArgumentException>("adapter", () => second.BeginAdapted(adapter, Start, End(1), 0f, budget));
-
-        adapter.Foreign = null;
-        using var next = second.BeginAdapted(adapter, Start, End(1), 0f, budget);
-        next.Advance(new(1));
-        Assert.True(next.WorkSpent > 0);
-        Assert.Equal(0, second.Waits);
-    }
-
-    sealed class RequestAdapter(GridPathPlanner planner) : IGridRequestAdapter
-    {
-        internal GridSearchRequest? Foreign { get; set; }
-
-        GridPathPlanner IGridRequestAdapter.RequestGrid => planner;
-
-        public GridSearchRequest CreateRequest(RequestAdmission admission) => Foreign ?? new AdaptedRequest(admission, this);
-    }
-
-    sealed class AdaptedRequest(RequestAdmission admission, IGridRequestAdapter adapter)
-        : GridSearchRequest(admission, adapter);
 }

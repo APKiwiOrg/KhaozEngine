@@ -111,7 +111,10 @@ the public constructors.
 
 ## Planner
 
-`GridPathPlanner` implements `IPathPlanner` over a `NavSpace`:
+Baked ground profiles of `KhaozEngine.Movement` do not use this planner at run time. They ask the native
+ground search (`khaoz_nav`), which follows the same proven exits and links and returns the same routes and
+prices in slices or in one go. `GridPathPlanner` serves plain grids, such as the dungeon's, and the bake's
+checks. It implements `IPathPlanner` over a `NavSpace`:
 
 - **Fast path first.** When no link undercuts the spatial bound and `GridRay.IsClear` from start to goal at the agent's clearance, return the
   trivial two-point path with no A* at all. Open-terrain chase, the overwhelmingly common case, costs

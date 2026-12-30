@@ -758,12 +758,17 @@ through its `Terrain.Render3D` edge. The document-level non-edge between `TileWo
 
 ```
 KhaozEngine.Movement -> KhaozEngine.Locomotion
+KhaozEngine.Movement -> KhaozEngine.Native
 KhaozEngine.Movement -> KhaozEngine.Navigation
 KhaozEngine.Movement -> KhaozEngine.Physics
 KhaozEngine.Movement -> KhaozEngine.Primitives
 ```
 
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
+The Native edge carries the ground search (`khaoz_nav`, the `worlddata` domain). Movement copies each baked
+profile into a native map and asks it every run-time ground question. The managed types stay the public
+surface, and no native type appears in it. Navigation has no edge to the native library: its grid planner
+serves plain grids in managed code.
 Movement and Render3D use the internal Primitives fraction for exact binary64 terrain and binary32 water
 geometry. Primitives grants both assemblies friend access and has no dependencies. Movement stays free
 of backend, input, rendering, ECS, NetWorld and TileWorld dependencies. The caller composes the physics

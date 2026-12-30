@@ -8,13 +8,14 @@ namespace KhaozEngine.Tests.Movement;
 public sealed class RouteCalibrationWeightsTests
 {
     [Fact]
-    public void LargestWeightMatchesEveryRequestCharge()
+    public void TheMinimumQuotaCoversTheLargestOperationOfEitherSearch()
     {
         int largest = Enum.GetValues<PathWorkKind>()
-            .Where(kind => kind != PathWorkKind.Count)
+            .Where(kind => kind <= PathWorkKind.Copy)
             .Max(CalibrationWork.WeightOf);
 
-        Assert.Equal(7, largest);
-        Assert.Equal(PathWorkWeights.Largest, largest);
+        // A native ground operation costs up to seven units, above the largest of the grid search.
+        Assert.Equal(7, PathWorkWeights.Largest);
+        Assert.True(largest <= PathWorkWeights.Largest);
     }
 }

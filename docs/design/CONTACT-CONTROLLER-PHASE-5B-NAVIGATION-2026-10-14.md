@@ -67,7 +67,7 @@ Facts verified against `ee6016aae`:
    the static geometry generation. `PhysicsNavBake` records only the origin.
 9. The only v1 byte pin is the identity fingerprint golden. No full-file golden exists.
 10. Eleven production call sites read `NavGrid.SurfaceHeightAt`. Pose readers: `GroundNavigation.Resolve`,
-    `RouteStraightener.TryFeet`, `PhysicsNavBake.Feet`, `GridPathPlanner.CellFeet` and `NavSpace.LayerAt`, which the
+    route straightening, `PhysicsNavBake.Feet`, `GridPathPlanner.CellFeet` and `NavSpace.LayerAt`, which the
     path follower uses. Raw identity readers: `PhysicsNavBake.IsFloatNode`, `GroundNavigationBake.WriteProfile`,
     `NavLayerLinks.GenerateCore` and `NavHopLinks.Generate`. `StepMask`, layer extraction and layer bands read the raw
     sample arrays directly, and `NavAreaFootprint` reads captured columns.
@@ -351,7 +351,7 @@ Every other legacy behavioural, round-trip and byte-identity test passes unchang
 returns the resting height where one is set and the surface height otherwise, so legacy grids behave and serialize
 exactly as today.
 
-- Pose readers move to `RestingHeightAt`: `GroundNavigation.Resolve`, `RouteStraightener.TryFeet`,
+- Pose readers move to `RestingHeightAt`: `GroundNavigation.Resolve`, route straightening,
   `PhysicsNavBake.Feet` (proof endpoints), `GridPathPlanner.CellFeet` (goal membership and search progress) and
   `NavSpace.LayerAt` (used by the planners and the path follower).
 - Raw identity readers keep `SurfaceHeightAt`: `PhysicsNavBake.IsFloatNode`, `GroundNavigationBake.WriteProfile`,

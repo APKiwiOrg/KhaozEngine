@@ -7,32 +7,17 @@ namespace KhaozEngine.Navigation;
 public sealed partial class GridPathPlanner
 {
     /// <summary>Frozen raw region query. Only an advance by an owner holding a lease starts or resumes the stepper.</summary>
-    internal partial class GridSearchRequest : PathPlanRequest
+    internal sealed partial class GridSearchRequest : LeasedPathRequest
     {
         readonly RequestAdmission _admission;
-        readonly IGridRequestAdapter? _adapter;
         RequestStepper _stepper;
         bool _started;
-        RequestScratch? _leasedScratch;
-        int _leaseSlot = -1;
-        GridSearchRequest? _previousWaiter;
-        GridSearchRequest? _nextWaiter;
 
         GridSearchRequest(RequestAdmission admission)
-            => _admission = admission ?? throw new ArgumentNullException(nameof(admission));
-
-        private protected GridSearchRequest(RequestAdmission admission, IGridRequestAdapter adapter) : this(admission)
-            => _adapter = adapter;
+            : base((admission ?? throw new ArgumentNullException(nameof(admission))).Pool)
+            => _admission = admission;
 
         GridPlanningWorkspaces Pool => _admission.Pool;
-
-        /// <summary>Whether the pool has granted this request a slot.</summary>
-        private protected bool HasLease => _leaseSlot >= 0;
-
-        /// <summary>Applies only the adapter's begin effects, such as consuming a fallback flag or clearing
-        /// the visible straightened route, after the pool checks adapter and query ownership.
-        /// The hook must leave the request pending and detached. It may not complete, cancel or dispose it.</summary>
-        private protected virtual void OnBegin() { }
 
         /// <summary>Reports whether the stepper holds the staged result array before publication.</summary>
         internal bool HasStagedResultArrayForTests => _stepper.HasStagedResultArrayForTests;
@@ -53,25 +38,18 @@ public sealed partial class GridPathPlanner
             }
         }
 
-        /// <summary>The query feet supplied to both the raw search and its profile stages.</summary>
-        private protected Vector3 Start => _admission.Start;
+        /// <summary>The query feet of the search.</summary>
+        Vector3 Start => _admission.Start;
 
-        /// <summary>The raw search's selected start layer, available once it returns a nonempty route.</summary>
-        private protected int StartLayer => _stepper.StartLayer;
-
-        /// <summary>Use this scratch only while holding the lease. Drop every reference to it when the request
-        /// completes, is cancelled or is disposed, including references held by profile stages.</summary>
-        private protected RequestScratch Scratch => _leasedScratch!;
+        // Valid only while the request holds its lease.
+        RequestScratch Scratch => Pool.ScratchAt(Slot);
 
         public override bool StartsFrom(Vector3 feet)
         {
             if (SameBits(Start.X, feet.X) && SameBits(Start.Y, feet.Y) && SameBits(Start.Z, feet.Z)) return true;
             var planner = Pool.Planner;
-            return AdmitsStartChange(feet) && Resolve(planner, Start) is { } original && Resolve(planner, feet) == original;
+            return Resolve(planner, Start) is { } original && Resolve(planner, feet) == original;
         }
-
-        /// <summary>Checks profile start admission before comparing two different feet against the grid start.</summary>
-        private protected virtual bool AdmitsStartChange(Vector3 feet) => true;
 
         (int Layer, int X, int Z)? Resolve(GridPathPlanner planner, Vector3 feet)
         {
@@ -87,39 +65,7 @@ public sealed partial class GridPathPlanner
         static bool SameBits(float first, float second)
             => BitConverter.SingleToInt32Bits(first) == BitConverter.SingleToInt32Bits(second);
 
-        private protected sealed override void RunGuardedCall(PathWorkBudget? budget)
-            => ((IRequestPool)Pool).RunCall(this, budget);
-
-        void RunOwnedCall(PathWorkBudget? budget) => base.RunGuardedCall(budget);
-
-        private protected sealed override void AdvanceCore(PathWorkBudget budget)
-        {
-            if (!HasLease) return;
-            try
-            {
-                int spent = 0;
-                NavPath? path;
-                try
-                {
-                    path = RunSlice(budget.Units, ref spent);
-                }
-                finally
-                {
-                    if (spent > 0) Spend(spent);
-                }
-
-                if (path is not null) Complete(path);
-            }
-            catch
-            {
-                CancelPending();
-                throw;
-            }
-        }
-
-        /// <summary>Runs the search with any prior effort in this advance included in <paramref name="spent"/>.
-        /// Profile requests may do work before search and hold its result while preparing their final route.</summary>
-        private protected virtual NavPath? RunSlice(int quota, ref int spent)
+        private protected override NavPath? RunSlice(int quota, ref int spent)
         {
             if (!_started)
             {
@@ -136,7 +82,7 @@ public sealed partial class GridPathPlanner
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(budget.Units, 1);
             ArgumentNullException.ThrowIfNull(work);
-            ((IRequestPool)Pool).RunMeasuredCall(this, budget, work);
+            Pool.RunMeasuredCall(this, budget, work);
         }
 
         // Keep the measured dispatch off the ordinary lease, publication and cancellation path.
@@ -165,7 +111,7 @@ public sealed partial class GridPathPlanner
             }
         }
 
-        private protected virtual NavPath? RunMeasuredSlice(int quota, ref int spent, PathWorkByKind work)
+        NavPath? RunMeasuredSlice(int quota, ref int spent, PathWorkByKind work)
         {
             if (!_started)
             {
@@ -177,26 +123,6 @@ public sealed partial class GridPathPlanner
             return _stepper.Result;
         }
 
-        private protected sealed override void Release()
-        {
-            ((IRequestPool)Pool).Release(this);
-            _leaseSlot = -1;
-            _leasedScratch = null;
-            _stepper = default;
-            ClearProfileStages();
-        }
-
-        /// <summary>Discards any cursor references to the released workspace and unpublished route.</summary>
-        private protected virtual void ClearProfileStages() { }
-
-        /// <summary>Only this request type can call into the pool to run a guarded operation or release a lease.</summary>
-        interface IRequestPool
-        {
-            void RunCall(GridSearchRequest request, PathWorkBudget? budget);
-
-            void Release(GridSearchRequest request);
-
-            void RunMeasuredCall(GridSearchRequest request, PathWorkBudget budget, PathWorkByKind work);
-        }
+        private protected override void ClearLease() => _stepper = default;
     }
 }

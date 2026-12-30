@@ -16,31 +16,6 @@ internal static class CorpusFile
     private const int Version = 1;
     internal const int FixtureByteLimit = 300_000;
 
-    internal static void Write(Stream stream, GroundNavigation navigation, MoveTuning tuning,
-        IReadOnlyList<CorpusQuestion> questions, int narrowQuota, int wideQuota, Action<CorpusQuestion, CorpusAnswer> observe)
-    {
-        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        writer.Write(Magic);
-        writer.Write(Version);
-        long sizePosition = stream.Position;
-        writer.Write(0L);
-        CorpusMap.Write(writer, navigation, tuning);
-        long endOfMap = stream.Position;
-        stream.Position = sizePosition;
-        writer.Write(endOfMap - sizePosition - sizeof(long));
-        stream.Position = endOfMap;
-
-        writer.Write(questions.Count);
-        using var replay = new CorpusReplay(navigation, narrowQuota, wideQuota);
-        foreach (var question in questions)
-        {
-            WriteQuestion(writer, navigation, question);
-            var answer = replay.Answer(question);
-            WriteAnswer(writer, answer);
-            observe(question, answer);
-        }
-    }
-
     internal static void ReplayFixture(Stream stream, GroundNavigation navigation, MoveTuning tuning,
         Action<int, CorpusQuestion, CorpusAnswer> compare)
     {
@@ -132,31 +107,6 @@ internal static class CorpusFile
         return new(kind, excluded, from, goal, budget, ReadFlag(reader), ReadFlag(reader));
     }
 
-    private static void WriteAnswer(BinaryWriter writer, CorpusAnswer answer)
-    {
-        if (answer is SegmentAnswer segment)
-        {
-            writer.Write(segment.Allowed);
-            return;
-        }
-
-        var route = (RouteAnswer)answer;
-        writer.Write((byte)route.Status);
-        writer.Write(route.PriceBits);
-        writer.Write(route.Expanded);
-        writer.Write((sbyte)route.Certificate);
-        WriteWaypoints(writer, route.Raw);
-        WriteWaypoints(writer, route.Final);
-        writer.Write(route.Slices.Length);
-        foreach (var slice in route.Slices)
-        {
-            writer.Write(slice.Quota);
-            writer.Write(slice.ReadyCall);
-            writer.Write(slice.Work.Length);
-            foreach (long units in slice.Work) writer.Write(units);
-        }
-    }
-
     private static RouteAnswer ReadRoute(BinaryReader reader)
     {
         var status = (NavPathStatus)reader.ReadByte();
@@ -174,18 +124,6 @@ internal static class CorpusFile
             slices[i] = new(quota, readyCall, work);
         }
         return new(status, priceBits, expanded, certified, raw, final, slices);
-    }
-
-    private static void WriteWaypoints(BinaryWriter writer, WaypointBits[] waypoints)
-    {
-        writer.Write(waypoints.Length);
-        foreach (var waypoint in waypoints)
-        {
-            writer.Write(waypoint.X);
-            writer.Write(waypoint.Z);
-            writer.Write(waypoint.Layer);
-            writer.Write((byte)waypoint.Kind);
-        }
     }
 
     private static WaypointBits[] ReadWaypoints(BinaryReader reader)

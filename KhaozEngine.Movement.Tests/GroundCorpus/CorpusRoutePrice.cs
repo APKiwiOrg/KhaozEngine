@@ -13,8 +13,7 @@ internal sealed class CorpusRoutePrice
     internal CorpusRoutePrice(GroundNavigation navigation)
     {
         _links = navigation.Graph.Links.ToLookup(link => (link.FromLayer, link.FromX, link.FromZ));
-        _prices = navigation.SupportsPlanningRequests ? navigation.RequestGrid
-            : new(navigation.Space, navigation.Graph);
+        _prices = new(navigation.Space, navigation.Graph);
     }
 
     internal double Sum(GroundNavigation view, CorpusQuestion question, NavPath path)

@@ -222,7 +222,8 @@ the wait for its neighbours. The planner gives the heaviest assembly to the ligh
 equal weights by project path. This keeps long assemblies from accumulating on one runner. The shared
 `product-build` action sets up and builds Release for these jobs and guards the package graph and Debug
 outputs. Each test part keeps solution-level parallelism and verifies a TRX for every selected
-assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
+assembly. It lists the assemblies with the minutes that each ran, the longest first, and like `Linux x64 product`
+it prints its processor. Both are a report and set no limit. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
 Set the weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
 factor of two, so a part that takes long says as much about its machine as about its tests. The tool reads the test
@@ -303,7 +304,9 @@ stage and managed fixtures. `Package: native` needs all four builds. Linux and W
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
 fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`
-and the world data job in `native-worlddata-results-<rid>`.
+and the world data job in `native-worlddata-results-<rid>`. The archive of the build also holds
+`shipping-objects.txt`, the SHA-256 and path of each object that it compiled for the library, so that
+two builds can be compared without the identifiers and time stamps that a linker adds.
 The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
 `native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
@@ -711,10 +714,7 @@ Windows Vulkan golden, Showcase and size jobs share one authenticated feed. The 
 publish inventories from every headless RID. The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt)
 runs locally to keep physical evidence private. Its fixtures run in the full Product CI tooling step.
 The full PR verdict allows the skipped setup and dispatch-only caller jobs by display name through
-`FULL_PR_NON_TEST_SKIPS`. This includes the Metal window fixture build, which a current-stage GPU
-call skips because the native macOS build already uploads the pair. Dispatches and retained-stage
-calls build the pair when they select the Cocoa window contracts. Route inputs and receipts are documented
-in the cross-platform guide for
+`FULL_PR_NON_TEST_SKIPS`. Route inputs and receipts are documented in the cross-platform guide for
 the [headless routes](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification) and the
 [packed desktop cells](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 

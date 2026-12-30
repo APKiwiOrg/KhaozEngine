@@ -665,14 +665,14 @@ class RepositoryTests(unittest.TestCase):
         workflow = WORKFLOWS["product-ci.yml"]
         rids = ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")
         for job, kind, expected in (
-                *((f"native-build-{rid}", "native", "ctest*.xml") for rid in rids),
-                *((f"native-managed-{rid}", "native-managed", "native-results") for rid in rids),
-                ("native-worlddata", "native-worlddata", "ctest*.xml"),
-                ("native-physics", "native-physics", "native-results")):
+                *((f"native-build-{rid}", "native", ["ctest*.xml", "shipping-objects.txt"]) for rid in rids),
+                *((f"native-managed-{rid}", "native-managed", ["native-results"]) for rid in rids),
+                ("native-worlddata", "native-worlddata", ["ctest*.xml"]),
+                ("native-physics", "native-physics", ["native-results"])):
             with self.subTest(job=job):
                 keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))
                 self.assertEqual(f"{kind}-results-${{{{ matrix.rid }}}}", keep["with"]["name"])
-                self.assertEqual(expected, keep["with"]["path"].rsplit("/", 1)[1])
+                self.assertEqual(expected, [path.rsplit("/", 1)[1] for path in keep["with"]["path"].splitlines()])
 
     def test_pr_and_landing_censuses_run_before_the_full_marker(self):
         workflow = WORKFLOWS["product-ci.yml"]

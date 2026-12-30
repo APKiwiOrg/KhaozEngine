@@ -185,26 +185,14 @@ sys.exit(not listing and os.environ["FAILS"] in names)
 
 
 class StageTests(unittest.TestCase):
-    def test_cocoa_contracts_have_a_gpu_product_image_when_the_hosted_stage_is_unavailable(self):
+    def test_the_part_with_the_cocoa_contracts_fetches_or_builds_its_pair_and_no_other_part_waits(self):
         repo = Path(__file__).resolve().parents[2]
         workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
-        fallback = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  # FXC", 1)[0]
+        jobs = Document("cross-platform-gpu.yml", workflow).read()["jobs"]
+        golden = jobs["gpu-golden"]
         product = (repo / ".github/workflows/product-ci.yml").read_text()
         native = product.split("\n  native-build-linux-x64:\n", 1)[1].split("\n  native-build-linux-arm64:\n", 1)[0]
-        calls = NativeLibraryTests()
-        for trigger, inputs, builds in (
-            ("workflow_call", {"pr-stage-source": "current", "legs": "metal-native"}, False),
-            ("workflow_call", {"pr-stage-source": "retained", "legs": "metal-native"}, True),
-            ("workflow_dispatch", {"legs": "metal-native"}, True),
-        ):
-            with self.subTest(trigger=trigger, inputs=inputs):
-                call = calls.call("cross-platform-gpu.yml", trigger, **inputs)
-                self.assertEqual(builds, call.runs("metal-window-fixture"))
-                self.assertTrue(call.runs("gpu-golden"))
-
-        fetch = workflow.split("      - name: Fetch the Metal Cocoa test fixture\n", 1)[1]
-        fetch, run = fetch.split("      - name: 'Test: Metal Cocoa window contracts'\n", 1)
-        run = run.split("\n      # Linux:", 1)[0]
+        self.assertEqual([], [job for job in golden["needs"] if "macos" in jobs[job]["runs-on"]])
 
         legs = [{"os": "macos-26", "runner": "macos-26", "backend": "metal-native", "fullSuite": "landing"}]
         outputs = subprocess.run([sys.executable, repo / "scripts/gpu-test-shards.py", "expand"],
@@ -213,25 +201,39 @@ class StageTests(unittest.TestCase):
                                       "RENDERER": "ordinary", "PHYSICS_STAGE_AVAILABLE": "false"},
                                  input=json.dumps(legs), text=True, check=True, capture_output=True).stdout
         plan = dict(line.split("=", 1) for line in outputs.splitlines())
-        self.assertEqual("true", plan["metal_window_contracts"])
-        self.assertEqual({"control", "candidate"}, {row["provider"] for row in json.loads(plan["matrix"])["include"]
-                                                      if row.get("metalWindowContracts")})
-        for row in json.loads(plan["matrix"])["include"]:
+        rows = json.loads(plan["matrix"])["include"]
+        self.assertEqual({"control", "candidate"}, {row["provider"] for row in rows if row.get("metalWindowContracts")})
+        for row in rows:
             self.assertEqual(bool(row.get("metalWindowContracts")),
                              row["testFilter"].endswith("&Category!=MetalWindowQualification"))
 
-        for step in (fetch, run):
-            self.assertEqual("if: matrix.metalWindowContracts", step.splitlines()[0].strip())
-        artifact = next(line.strip()[len("name: "):] for line in fetch.splitlines()
-                        if line.strip().startswith("name: "))
-        fallback_upload = fallback.split(f"          name: {artifact}\n", 1)[1]
-        product_upload = native.split(f"          name: {artifact}\n", 1)[1]
-        self.assertIn("if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}\n        with:", native.split(f"          name: {artifact}\n")[0])
-        for variable, library in (("KE_METAL_WINDOW_PRODUCT_LIBRARY", "libkhaoz_native.dylib"),
-                                  ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
-            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", fallback_upload)
+        scoped_run = runpy.run_path(str(repo / "scripts/tests/ci-product-build.test.py"))["ScopedRun"]
+        names = ["Fetch the Metal Cocoa test fixture", "Install the pinned native build tools",
+                 "Build the Metal Cocoa test fixture", "Test: Metal Cocoa window contracts"]
+        steps = [step for step in golden["steps"] if step.get("name") in names]
+        self.assertEqual(names, [step["name"] for step in steps])
+        for found, contracts, expected in (("true", True, [names[0], names[3]]), ("false", True, names), ("", True, names),
+                                           ("", False, [])):
+            context = scoped_run({"matrix.metalWindowContracts": contracts, "steps.window-fixture.outputs.found": found})
+            with self.subTest(found=found, contracts=contracts):
+                self.assertEqual(expected, [step["name"] for step in steps if context.holds(context.condition(step["if"]))])
+        fetch, _, build, contracts = steps
+        run = contracts["run"]
+        # The receipt and the library folder come from the physics-test-stage action, which every Product CI call runs before.
+        self.assertIn('metal-window-fixture.py "${KE_PHYSICS_STAGE_QUALIFICATION:-}" "${KhaozNativeLibPath:-}"', fetch["run"])
+        self.assertIn('"$RUNNER_TEMP/metal-window-fixture" >> "$GITHUB_OUTPUT"', fetch["run"])
+        self.assertIn('-B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64', build["run"])
+
+        lookup = runpy.run_path(str(repo / "scripts/metal-window-fixture.py"))
+        product_upload = native.split(f"          name: {lookup['ARTIFACT']}\n", 1)[1]
+        self.assertIn("if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}\n        with:",
+                      native.split(f"          name: {lookup['ARTIFACT']}\n")[0])
+        pair = {"KE_METAL_WINDOW_PRODUCT_LIBRARY": "libkhaoz_native.dylib",
+                "KE_METAL_WINDOW_FIXTURE_LIBRARY": "libkhaoz_gpu_window_fixture.dylib"}
+        self.assertEqual(set(pair.values()), lookup["LIBRARIES"])
+        for variable, library in pair.items():
             self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{library}", product_upload)
-            self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
+            self.assertEqual(contracts["env"][variable], f"${{{{ runner.temp }}}}/metal-window-fixture/{library}")
 
         required = runpy.run_path(str(repo / "native/scripts/check-required-tests.py"))["REQUIRED"]
         for roster, suite in (("window_qualification", "managed-metal-window-qualification"),

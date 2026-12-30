@@ -73,6 +73,7 @@ python3 -B scripts/tests/native-gate-lint-tests.test.py
 python3 -B scripts/tests/native-gate-suites.test.py
 python3 -B scripts/tests/native-gate-splits.test.py
 python3 -B scripts/tests/ci-product-trx.test.py
+python3 -B scripts/tests/metal-window-fixture.test.py
 python3 -B scripts/tests/ci-test-weights.test.py
 python3 -B scripts/tests/ci-product-output.test.py
 python3 -B scripts/tests/tests-without-a-run.test.py

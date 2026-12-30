@@ -903,6 +903,7 @@ jobs:
             fi
             "$BUILD_PYTHON" -B scripts/report-sdl-build.py "$build" --rid "$RID"
           fi
+          "$BUILD_PYTHON" -B scripts/list-shipping-objects.py "$build" "$build/shipping-objects.txt"
           OFFLINE
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" --without-tests worlddata
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
@@ -946,7 +947,7 @@ jobs:
           python3 -B "$build/source/native/scripts/check-native-fp-scope.py" "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
             --test-compile-commands "$build/compile_commands.json"
-          (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
+          (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -j 3 -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID" --require-cocoa --require-save-kills
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
@@ -996,7 +997,7 @@ jobs:
             -Dumps "$env:RUNNER_TEMP/native-dumps"
           & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
             -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --without-tests worlddata
 
@@ -1069,12 +1070,18 @@ jobs:
             "$PYTHON" -B "$snapshot/scripts/report-sdl-build.py" "$BUILD_DIR" --rid "$RID"
           fi
           sh "$snapshot/scripts/refresh-third-party.sh" --check
+          # The Linux build is listed in its container, because its folder belongs to root.
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            "$PYTHON" -B "$snapshot/scripts/list-shipping-objects.py" "$BUILD_DIR" "$BUILD_DIR/shipping-objects.txt"
+          fi
       - name: 'Keep test results: native-results-${{ matrix.rid }}'
         if: ${{ !matrix.takeover && !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-results-${{ matrix.rid }}
-          path: ${{ env.BUILD_DIR }}/ctest*.xml
+          path: |
+            ${{ env.BUILD_DIR }}/ctest*.xml
+            ${{ env.BUILD_DIR }}/shipping-objects.txt
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
@@ -1112,7 +1119,7 @@ jobs:
             ${{ env.BUILD_DIR }}/libkhaoz_native.dylib
             ${{ env.BUILD_DIR }}/libkhaoz_gpu_window_fixture.dylib
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
       - name: Archive managed native fixtures
         if: ${{ !matrix.takeover }}
@@ -1301,7 +1308,7 @@ jobs:
             -Dumps "$env:RUNNER_TEMP/native-dumps"
           & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
             -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --require-save-kills
       - name: Report where Windows native tests crashed

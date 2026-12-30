@@ -420,7 +420,6 @@ jobs:
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
       metal_candidate: ${{ steps.pick.outputs.metal_candidate }}
       metal_test_output: ${{ steps.pick.outputs.metal_test_output }}
-      metal_window_contracts: ${{ steps.pick.outputs.metal_window_contracts }}
       # The legs whose full suite this run shards, as [{leg, os, backend}], read by the per-backend `full suite`
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
@@ -709,45 +708,8 @@ jobs:
           path: ${{ runner.temp }}/metal-suite-native/
           if-no-files-found: error
 
-  metal-window-fixture:
-    name: 'Build: Metal window fixture'
-    needs: legs
-    if: inputs.pr-stage-source != 'current' && needs.legs.outputs.metal_window_contracts == 'true'
-    runs-on: macos-26
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned native build tools
-        id: tools
-        shell: bash
-        run: python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
-      - name: Build the Apple GPU library and fixture
-        env:
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-        shell: bash
-        run: |
-          "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
-            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform;render" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
-          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
-          python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
-            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform;render"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: metal-cocoa-test-fixture
-          path: |
-            ${{ runner.temp }}/metal-window-fixture/libkhaoz_native.dylib
-            ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: ${{ github.run_attempt > 1 }}
-
   gpu-golden:
-    needs: [legs, vulkan-stage, metal-stage, metal-window-fixture, macos-physics-stage, windows-physics-stage, metal-test-output]
+    needs: [legs, vulkan-stage, metal-stage, macos-physics-stage, windows-physics-stage, metal-test-output]
     if: >-
       !cancelled() && needs.legs.result == 'success' &&
       (inputs.pr-stage-source != '' || needs.legs.outputs.metal_test_output != 'true' || needs.metal-test-output.result == 'success')
@@ -1228,12 +1190,33 @@ jobs:
           python3 -B scripts/metal-suite-evidence.py stage "$evidence/libkhaoz_native.dylib" "$evidence/qualification.json"
           echo "KhaozNativeLibPath=" >> "$GITHUB_ENV"
 
+      # The one part that runs the window contracts gets or builds the pair itself, so no other part waits for it.
       - name: Fetch the Metal Cocoa test fixture
+        id: window-fixture
         if: matrix.metalWindowContracts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: metal-cocoa-test-fixture
-          path: ${{ runner.temp }}/metal-window-fixture
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B scripts/metal-window-fixture.py "${KE_PHYSICS_STAGE_QUALIFICATION:-}" "${KhaozNativeLibPath:-}"
+          "$RUNNER_TEMP/metal-window-fixture" >> "$GITHUB_OUTPUT"
+      - name: Install the pinned native build tools
+        id: window-fixture-tools
+        if: matrix.metalWindowContracts && steps.window-fixture.outputs.found != 'true'
+        shell: bash
+        run: python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
+      - name: Build the Metal Cocoa test fixture
+        if: matrix.metalWindowContracts && steps.window-fixture.outputs.found != 'true'
+        env:
+          CMAKE_EXE: ${{ steps.window-fixture-tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.window-fixture-tools.outputs.ninja }}
+        shell: bash
+        run: |
+          "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
+            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform;render" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
+          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
+          python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
+            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform;render"
       - name: 'Test: Metal Cocoa window contracts'
         if: matrix.metalWindowContracts
         env:

@@ -2,8 +2,8 @@
 
 #include <doctest/doctest.h>
 
-#include <chrono>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <system_error>
 
@@ -23,8 +23,7 @@ inline fs::path long_path(const fs::path& path) {
 class scratch_folder {
   public:
     scratch_folder()
-        : path(fs::temp_directory_path() /
-               ("khaoz-map-pages-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
+        : path(fs::temp_directory_path() / ("khaoz-map-pages-" + std::to_string(std::random_device{}()))),
           cleanup_(long_path(path)) {
         REQUIRE(fs::create_directory(path));
     }

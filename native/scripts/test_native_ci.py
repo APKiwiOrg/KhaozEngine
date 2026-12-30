@@ -603,6 +603,31 @@ class NativeCiTests(unittest.TestCase):
         cocoa = {name for name in REQUIRED_TEST_GATE["COCOA_TESTS"] if name.startswith("gpu.")}
         self.assertEqual(registered, abi | driver | metal | cocoa)
 
+    def test_ctest_gives_metal_and_the_window_server_to_one_case_at_a_time(self):
+        native = SCRIPTS.parent
+        rosters = {path.stem: REQUIRED_TEST_GATE["domain_ctest_names"](path.stem, native)
+                   for path in (native / "ci/required-ctest").glob("*.txt")}
+        shared = rosters["gpu-metal"] | REQUIRED_TEST_GATE["COCOA_TESTS"] | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"]
+        names = sorted(shared.union(*rosters.values()))
+        with tempfile.TemporaryDirectory() as directory:
+            source, build = Path(directory) / "source", Path(directory) / "build"
+            source.mkdir()
+            (source / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.28)\nproject(rosters LANGUAGES NONE)\nenable_testing()\n"
+                f'include("{(native / "cmake/Doctest.cmake").as_posix()}")\n'
+                + "".join(f"khaoz_add_doctest({name} 1)\n" for name in names))
+            subprocess.run(["cmake", "-S", source, "-B", build, "-G", "Ninja"], capture_output=True, check=True)
+            listing = json.loads(subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"]))
+        locks = {test["name"]: [value for row in test["properties"] if row["name"] == "RESOURCE_LOCK" for value in row["value"]]
+                 for test in listing["tests"]}
+        self.assertEqual(sorted(locks), names)
+        self.assertEqual({name for name, held in locks.items() if held}, shared)
+        self.assertEqual(len({tuple(held) for held in locks.values() if held}), 1)
+
+        registration = "".join(path.read_text(encoding="utf-8") for path in (native / "src").rglob("CMakeLists.txt"))
+        direct = re.findall(r"add_test\(\s*NAME\s+\"?([\w.]*[.](?:Metal[.]|Cocoa)[\w.]*)", registration)
+        self.assertEqual(direct, re.findall(r"khaoz_lock_mac_display\(([\w.]+)\)", registration))
+
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
                      if line.startswith(("gpu.Device.", "gpu.Wait."))]

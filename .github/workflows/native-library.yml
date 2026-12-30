@@ -34,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/dispatches"
-          -f ref=main -F 'inputs[native-library]=true'
+          -f ref=main -f 'inputs[native-library]=true'
 
   maintain:
     name: 'Deploy: native object caches'

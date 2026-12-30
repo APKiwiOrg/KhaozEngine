@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import shutil
 import stat
 import subprocess
@@ -783,6 +784,15 @@ def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_packag
     return hosted_stage(cache, domains, source)
 
 
+def dispatch_ref():
+    """The ref the reader is on, or the branch of a pull request, whose merge ref GitHub cannot dispatch."""
+    if os.environ.get("GITHUB_ACTIONS") == "true" and (
+            ref := os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME")):
+        return ref
+    branch = subprocess.run([*git_command(NATIVE), "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True)
+    return branch.stdout.strip() or "<branch>"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -871,9 +881,10 @@ def main():
         if args.allow_reused_objects or args.gpu_suite_rid:
             print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)
         else:
-            print(f"Make a library from nothing with: gh workflow run {WORKFLOW} --ref main -f native-library=true\n"
-                  f"If that run is red on a byte difference, run: gh workflow run {WORKFLOW} --ref main",
-                  file=sys.stderr)
+            # A branch name can hold what a shell would run.
+            dispatch = f"gh workflow run {WORKFLOW} --ref {shlex.quote(dispatch_ref())}"
+            print(f"Make a library from nothing with: {dispatch} -f native-library=true\n"
+                  f"If that run is red on a byte difference, run: {dispatch}", file=sys.stderr)
         return 22
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
         print(f"native-stage: refused: {error}", file=sys.stderr)

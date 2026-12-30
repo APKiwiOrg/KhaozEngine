@@ -332,6 +332,24 @@ sys.exit(main())
                 archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
         log.write_text(log.read_text().replace(before, sha256(archive)))
 
+    def test_a_miss_names_a_ref_that_can_be_dispatched(self):
+        self.git("switch", "-qc", "feature/local")
+        for case, expected, environment in (
+            ("a checkout", "feature/local", {}),
+            ("a run on a branch", "feature/run", {"GITHUB_REF_NAME": "feature/run"}),
+            ("a release", "v1.2.3", {"GITHUB_REF_NAME": "v1.2.3"}),
+            ("a pull request", "feature/head", {"GITHUB_REF_NAME": "12/merge", "GITHUB_HEAD_REF": "feature/head"}),
+            ("a name the shell would run", "a$(id)", {"GITHUB_REF_NAME": "a$(id)"}),
+        ):
+            with self.subTest(case):
+                if environment:
+                    environment["GITHUB_ACTIONS"] = "true"
+                hint = self.resolve(hosted_only=True, code=22, **{"GITHUB_HEAD_REF": "", **environment})
+                commands = [line[line.index("gh workflow run"):] for line in hint.splitlines() if "gh workflow run" in line]
+                called = subprocess.check_output(["bash", "-c", "\n".join(
+                    ['gh() { while [ "$1" != --ref ]; do shift; done; printf "%s\\n" "$2"; }', *commands])], text=True)
+                self.assertEqual({expected}, set(called.splitlines()))
+
     def test_existing_full_stage_cache_supplies_host_rid(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
         shutil.copytree(self.stage, cache)

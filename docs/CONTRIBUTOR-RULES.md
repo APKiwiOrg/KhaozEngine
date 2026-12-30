@@ -808,6 +808,9 @@ unavailable, because that run was replaced or its artifacts expired, dispatch it
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
+The refusal prints this command with the ref you are on, or with the branch of the pull request on a merge ref.
+A library run on another branch builds and compares, and saves no objects.
+
 A library run that is red on a byte difference offers no stage. Dispatch `product-ci.yml` without the input
 then, which compiles everything and compares nothing. Product CI retains the artifacts for seven days. The
 release workflow resolves the same stage before packing.

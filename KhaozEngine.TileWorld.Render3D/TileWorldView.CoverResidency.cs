@@ -4,8 +4,8 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.TileWorld;
 
-// Background cover ownership for profile-managed regions. Capture reads the live document on the frame thread
-// and the build runs on a worker against the detached input. The legacy synchronous path stays in
+// Background cover ownership for profile-managed regions. The frame thread takes a lease on the published world,
+// or captures the live document where only the managed build serves the region, and a worker builds from that. The legacy synchronous path stays in
 // TileWorldView.Foliage.cs.
 public sealed partial class TileWorldView
 {
@@ -22,11 +22,11 @@ public sealed partial class TileWorldView
 
     internal int StaleCoverObjectRegions => _coverObjectsStale.Count;
 
-    /// <summary>Queues one gameplay region's cover against the ground ring and materials captured for its ground
-    /// request, which are read-only once captured, and its current exclusions. A world with no foliage layer has
-    /// no cover to build, so the region's cover is simply cleared.</summary>
-    void RequestCover(RegionCoord region, RegionHandles handles, TileWorldDocument ground,
-                      TileWorldCatalogs materials)
+    /// <summary>Queues one gameplay region's cover. A managed build shares the ground ring and materials already
+    /// captured for the region's ground, and captures what is missing. A world with no foliage layer has no cover to
+    /// build, so the region's cover is simply cleared.</summary>
+    void RequestCover(RegionCoord region, RegionHandles handles, TileWorldDocument? ground,
+                      TileWorldCatalogs? materials)
     {
         if (_doc.FoliageLayers.Count == 0)
         {
@@ -34,11 +34,20 @@ public sealed partial class TileWorldView
             ReplaceCover(handles, Array.Empty<GroundCoverInstance>());
             return;
         }
-        TileCoverObjectIndex objects = CoverObjects();
+        GroundCoverFoliageCapture? foliage =
+            _scene.CaptureGroundCover(_propMeshes, _options.GroundCover, FoliageModelIds());
+        TileCoverJob job = TileCoverRowsInput.Take(_doc, _catalogs, region, _mesher.SmoothNormals) is { } rows
+            ? rows
+            : TileCoverBuildInput.Capture(_doc.FoliageLayers, ground ?? CaptureGround(region),
+                materials ?? CaptureMaterials(), region, _mesher.SmoothNormals, CoverObjects());
         long generation = NextProfileGeneration();
         handles.CoverGeneration = generation;
-        TileCoverBuildInput input = TileCoverBuildInput.Capture(_doc.FoliageLayers, ground, materials, region,
-            _mesher.SmoothNormals, objects);
+        TileCoverJob input = job with
+        {
+            Foliage = foliage,
+            Held = handles.Cover.Count > 0 ? handles.Cover : null,
+        };
+        if (input is TileCoverRowsInput taken) CoverTaken?.Invoke(taken);
         _profileBuilds.Request(new TileWorldBuildRequest<TileProfileBuildInput>(CoverKey(region), generation, input));
     }
 
@@ -49,16 +58,30 @@ public sealed partial class TileWorldView
         if (_loaded.TryGetValue(region, out RegionHandles? handles)) handles.CoverGeneration = 0;
     }
 
+    IEnumerable<string> FoliageModelIds()
+    {
+        foreach (TileFoliageLayer layer in _doc.FoliageLayers)
+            foreach (TileFoliageArchetype archetype in layer.Archetypes)
+                yield return archetype.Id;
+    }
+
     // Cover lands only on the gameplay generation that asked for it. The batch it replaces is released here,
     // on the scene thread, exactly once.
-    void ApplyCover(RegionCoord region, long generation, IReadOnlyList<GroundCoverInstance> cover)
+    void ApplyCover(RegionCoord region, long generation, TileCoverBuildOutput built)
     {
         if (!_loaded.TryGetValue(region, out RegionHandles? handles) ||
             handles.Residency != TileRegionResidencyState.Gameplay || handles.CoverGeneration != generation)
             return;
         using var releases = _release.Enter();
         handles.CoverGeneration = 0;
-        ReplaceCover(handles, cover);
+        // A finished batch whose models or policy changed meanwhile is never drawn. The held cover stays until the
+        // region is built again.
+        if (built.Foliage is { } foliage && !_scene.AdoptGroundCover(foliage, _propMeshes, _options.GroundCover))
+        {
+            RequestCover(region, handles, null, null);
+            return;
+        }
+        ReplaceCover(handles, built.Cover);
     }
 
     void ReplaceCover(RegionHandles handles, IReadOnlyList<GroundCoverInstance> cover)

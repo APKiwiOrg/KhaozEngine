@@ -221,6 +221,14 @@ public interface ITileWorldScene
                         IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts,
                         Vector3 focus, GroundCoverRenderOptions options) => 0;
 
+    // What a build needs to finish a cover batch off the scene thread, or null when this scene draws cover without one.
+    internal GroundCoverFoliageCapture? CaptureGroundCover(IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts,
+        GroundCoverRenderOptions options, IEnumerable<string> modelIds) => null;
+
+    // Keeps a finished batch as the cover's next draw, or returns false when its capture no longer holds.
+    internal bool AdoptGroundCover(GroundCoverFoliage foliage,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts, GroundCoverRenderOptions options) => false;
+
     /// <summary>Releases retained draw resources for one ground-cover batch. Defaults to a no-op for
     /// scenes that use immediate draws or implement the older scene seam.</summary>
     void ReleaseGroundCover(IReadOnlyList<GroundCoverInstance> cover) { }
@@ -495,6 +503,14 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
 
     /// <inheritdoc />
     public void ReleaseGroundCover(IReadOnlyList<GroundCoverInstance> cover) => _scene.ReleaseGroundCover(cover);
+
+    GroundCoverFoliageCapture? ITileWorldScene.CaptureGroundCover(
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts, GroundCoverRenderOptions options,
+        IEnumerable<string> modelIds) => _scene.CaptureGroundCover(parts, options, modelIds);
+
+    bool ITileWorldScene.AdoptGroundCover(GroundCoverFoliage foliage,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts, GroundCoverRenderOptions options) =>
+        _scene.AdoptGroundCover(foliage, parts, options) is not null;
 
     /// <inheritdoc />
     public void DrawWater(in WaterPlane plane) => _scene.DrawWater(plane);

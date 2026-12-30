@@ -790,7 +790,12 @@ catalog archetype up front, so a region load is placements alone.
   decorative objects remain eligible. `LoadRegion` builds `GroundCoverInstance` values once in a
   `GroundCoverBatch` with cached range bounds. Dirty flushes rebuild affected caches and `UnloadRegion`
   drops them. Distant ranges are rejected before individual placements are visited. `GeneratedCoverCount` and `LastDrawnCover` expose the
-  cached and submitted counts. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
+  cached and submitted counts.
+  Under a residency profile the cover is built off the frame thread, so it can appear some frames after its ground.
+  The native library expands the plants from the published world. Where only the managed rules serve a region, the
+  frame thread captures the ground around it and the build runs those rules. A rebuild whose plants are the ones
+  already shown keeps them, with their uploaded batch. With `UseGpuBatches` the worker also lays out and packs the
+  draw batch, and a batch whose models, motion or policy changed meanwhile is built again instead of shown. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
   distant thinning, fade mode, per-instance fade width and shadow policy without regenerating positions. A world with no foliage performs no
   distribution work.
 

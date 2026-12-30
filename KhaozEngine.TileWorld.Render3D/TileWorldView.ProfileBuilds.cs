@@ -25,8 +25,9 @@ internal sealed record TileGroundBuildInput(
 /// <summary>A built ground mesh, null when the region-plane has no drawable tile.</summary>
 internal sealed record TileGroundBuildOutput(TileGroundCpuBuild Ground, TileWaterPreparation Water) : TileProfileBuildOutput;
 
-/// <summary>A built region cover batch.</summary>
-internal sealed record TileCoverBuildOutput(IReadOnlyList<GroundCoverInstance> Cover) : TileProfileBuildOutput;
+/// <summary>A built region cover batch, and its finished draw batch where the scene asked for one.</summary>
+internal sealed record TileCoverBuildOutput(IReadOnlyList<GroundCoverInstance> Cover, GroundCoverFoliage? Foliage)
+    : TileProfileBuildOutput;
 
 // The one background owner of profile ground and cover. Every request carries a view-wide generation, so a
 // result can only land on the residency, plane and kind that asked for it, even across demotion and reload.
@@ -48,6 +49,8 @@ public sealed partial class TileWorldView
     internal int MaterialCaptures { get; private set; }
 
     internal Action<TileGroundCapture>? GroundCaptured { get; set; }
+
+    internal Action<TileCoverRowsInput>? CoverTaken { get; set; }
 
     long NextProfileGeneration() => ++_profileGeneration;
 
@@ -73,7 +76,7 @@ public sealed partial class TileWorldView
             TileGroundBuildInput ground => new TileGroundBuildOutput(TileGroundCpuBuild.Build(ground.Capture,
                 ground.Witness, ground.Catalogs, ground.Region, ground.Plane, ground.Lod, ground.Options),
                 ground.Water),
-            TileCoverBuildInput cover => new TileCoverBuildOutput(cover.Build()),
+            TileCoverJob cover => cover.Run(),
             TileWaterCertificationInput certification => certification.Build(_proofs.Permit()),
             _ => throw new InvalidOperationException($"Unknown profile build input {request.Input.GetType().Name}."),
         };
@@ -84,7 +87,11 @@ public sealed partial class TileWorldView
     void AskForWorld() => TileGroundLease.Take(_doc, _catalogs).Dispose();
 
     // The queue calls this once for every request, run or dropped.
-    static void ReleaseProfileInput(TileProfileBuildInput input) => (input as TileGroundBuildInput)?.Capture.Dispose();
+    static void ReleaseProfileInput(TileProfileBuildInput input)
+    {
+        (input as TileGroundBuildInput)?.Capture.Dispose();
+        (input as TileCoverJob)?.Release();
+    }
 
     void ApplyProfileBuild(TileWorldBuildResult<TileProfileBuildOutput> result)
     {
@@ -94,7 +101,7 @@ public sealed partial class TileWorldView
                 ApplyGround(result.Key, result.Generation, ground.Ground, ground.Water);
                 break;
             case TileCoverBuildOutput cover:
-                ApplyCover(result.Key.Region, result.Generation, cover.Cover);
+                ApplyCover(result.Key.Region, result.Generation, cover);
                 break;
             case TileWaterCertificationOutput certification:
                 ApplyProof(result.Key, result.Generation, certification);

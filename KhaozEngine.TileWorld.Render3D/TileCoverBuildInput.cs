@@ -5,8 +5,9 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Exclusively owned cover inputs. Workers never read the source document, catalog or index.</summary>
-internal sealed record TileCoverBuildInput : TileProfileBuildInput
+/// <summary>Exclusively owned inputs of a managed cover build. Workers never read the source document, catalog or
+/// index.</summary>
+internal sealed record TileCoverBuildInput : TileCoverJob
 {
     readonly TileWorldDocument _document;
     readonly TileWorldCatalogs _catalogs;
@@ -49,7 +50,7 @@ internal sealed record TileCoverBuildInput : TileProfileBuildInput
             smoothNormals);
     }
 
-    internal IReadOnlyList<GroundCoverInstance> Build() => Generate(_document, _catalogs, _region,
+    internal override IReadOnlyList<GroundCoverInstance> Build() => Generate(_document, _catalogs, _region,
         _smoothNormals, _layers, _exclusions);
 
     internal static IReadOnlyList<GroundCoverInstance> Generate(TileWorldDocument document,

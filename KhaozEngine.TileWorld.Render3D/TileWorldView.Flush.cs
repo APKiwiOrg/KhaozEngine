@@ -126,8 +126,7 @@ public sealed partial class TileWorldView
     void SubmitRebuild(RegionCoord region, RegionHandles handles, int plane)
     {
         TileWorldDocument? snapshot = null;
-        bool needsSnapshot = GroundSurfaceRequested || handles.Residency != TileRegionResidencyState.Decor;
-        if (needsSnapshot && !_flushSnapshots.TryGetValue(region, out snapshot))
+        if (GroundSurfaceRequested && !_flushSnapshots.TryGetValue(region, out snapshot))
         {
             snapshot = CaptureGround(region);
             _flushSnapshots.Add(region, snapshot);
@@ -141,7 +140,7 @@ public sealed partial class TileWorldView
         RequestGroundPlane(region, handles, plane, TileGroundLod.Full, snapshot, _flushMaterials, marked: true);
         handles.Props[plane] = _propClusters.Build(_doc, region, plane, OverrideLookup());
         _propClusters.Request(handles.Props[plane]);
-        if (_flushCover.Add(region)) RequestCover(region, handles, snapshot!, _flushMaterials);
+        if (_flushCover.Add(region)) RequestCover(region, handles, snapshot, _flushMaterials);
         ReleaseAnimatedFoliage(handles, plane);
     }
 

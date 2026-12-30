@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
@@ -50,15 +49,8 @@ public partial class SupportFootprintTests
         using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var capability = Capability(view);
         var result = capability.QuerySupportFootprint(lease, Request(), [], []);
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try { capability.AssertFootprintCurrent(result, lease); }
-            catch (Exception failure) { error = failure; }
-        });
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(5)));
-        Assert.IsAssignableFrom<InvalidOperationException>(error);
+        var thread = BoundedThread.Start(() => capability.AssertFootprintCurrent(result, lease));
+        Assert.IsAssignableFrom<InvalidOperationException>(thread.JoinFailure());
         lease.Dispose();
         view.Dispose();
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();

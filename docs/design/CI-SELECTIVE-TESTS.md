@@ -214,8 +214,10 @@ The default-filter tests run in parallel jobs named `Test: product (N)`. Scope a
 `scripts/ci-product-build.py` for one part per started 1,200 seconds of selected weight, capped at
 three and at the number of test assemblies. A selection with no test assembly runs no parts. The
 planner uses each test segment's optional `seconds` weight in `.github/ci-projects.json`, or 30 when
-absent. It gives the heaviest assembly to the lightest part first, breaking equal weights by project
-path. This keeps long assemblies from accumulating on one runner. The shared `product-build` action
+absent. A weight is the processor time that the tests of the assembly get on a hosted runner, times 2.5.
+Do not use the sum of their durations: up to twelve tests share four processors, so a duration also holds
+the wait for its neighbours. The planner gives the heaviest assembly to the lightest part first, breaking
+equal weights by project path. This keeps long assemblies from accumulating on one runner. The shared `product-build` action
 sets up and builds Release for both jobs and guards the package graph and Debug outputs. Each test
 part builds its own roots, keeps solution-level parallelism and verifies a TRX for every selected
 assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.

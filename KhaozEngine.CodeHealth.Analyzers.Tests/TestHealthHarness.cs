@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Immutable;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,28 +13,12 @@ namespace KhaozEngine.Tests.CodeHealth;
 
 internal static class TestHealthHarness
 {
-    private static readonly string[] PlatformReferences =
-        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Where(path => path.Length > 0 &&
-            !Path.GetFileNameWithoutExtension(path).StartsWith("xunit", StringComparison.OrdinalIgnoreCase))
-        .ToArray();
-
     public static async Task<ImmutableArray<Diagnostic>> Run(
         (string Path, string Content)[] sources, string? baseline, string? mode = null, bool withXunit = true)
     {
-        var referencePaths = withXunit
-            ? PlatformReferences.Concat(new[]
-            {
-                typeof(Xunit.Assert).Assembly.Location,
-                typeof(Xunit.FactAttribute).Assembly.Location,
-            })
-            : PlatformReferences;
-        var references = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(path => MetadataReference.CreateFromFile(path));
         var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Content, path: source.Path));
         var compilation = CSharpCompilation.Create(
-            "TestHealthHarness", trees, references,
+            "TestHealthHarness", trees, SampleReferences.For(withXunit),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var additional = baseline is null

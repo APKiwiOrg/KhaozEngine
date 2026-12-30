@@ -5,7 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-public sealed partial class BundleBuildTests
+public sealed class BundleBuildSourceDiagnosticsTests : BundleBuildCase
 {
     const string VertexEntry = """
         [shader("vertex")]

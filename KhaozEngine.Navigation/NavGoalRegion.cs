@@ -16,8 +16,9 @@ public sealed class NavGoalRegion
     public float HorizontalExtent { get; }
 
     /// <summary>
-    /// Creates a region with a finite anchor and finite nonnegative extent. The predicate must be
-    /// pure throughout each query and include only feet positions within the horizontal bound.
+    /// Creates a region with a finite anchor and finite nonnegative extent. The predicate must be pure and include only
+    /// feet positions within the horizontal bound. A query asks it once for each open cell of the square, before it
+    /// searches, and a planning request does so within its first call and outside its quota.
     /// </summary>
     public NavGoalRegion(Vector3 anchor, float horizontalExtent, Func<Vector3, bool> contains)
         : this(anchor, horizontalExtent, (object)(contains ?? throw new ArgumentNullException(nameof(contains))))
@@ -39,6 +40,9 @@ public sealed class NavGoalRegion
         HorizontalExtent = horizontalExtent;
         _predicate = predicate;
     }
+
+    /// <summary>The engine-owned predicate, null when the caller gave a function.</summary>
+    internal NavGoalPredicate? Predicate => _predicate as NavGoalPredicate;
 
     /// <summary>Tests membership using the caller's exact candidate feet position.</summary>
     public bool Contains(Vector3 feetPosition) => _predicate is Func<Vector3, bool> contains

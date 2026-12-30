@@ -12,6 +12,7 @@
 #include "khaoz_gpu.h"
 #include "khaoz_image.h"
 #include "khaoz_map.h"
+#include "khaoz_nav.h"
 #include "khaoz_platform.h"
 #include "khaoz_producers.h"
 #include "khaoz_render.h"

@@ -254,13 +254,13 @@ public class GridPathPlannerRegionTests
         var start = new Vector3(2.5f, 0f, 0.5f);
         // Discovery visits disconnected x=0 first, then the start's own x=2 member. Checking only
         // the first label would falsely certify, since the start already has zero progress.
-        NavPath expected = planner.FindPathWithoutCertificateForTests(start, region, 0f, Budget);
+        NavPath expected = new ReferenceGridPathPlanner(space).FindPath(start, region, 0f, Budget);
         NavPath actual = planner.FindPath(start, region, 0f, Budget);
         Assert.Equal(NavPathStatus.Complete, actual.Status);
         Assert.Equal(expected.Status, actual.Status);
         Assert.Equal(expected.Waypoints, actual.Waypoints);
         Assert.Equal(new[] { new NavWaypoint(new Vector2(2.5f, 0.5f), 0) }, actual.Waypoints);
-        Assert.Equal((2, 0), planner.WorkForTests);
+        Assert.False(planner.Ask(start, region, 0f, Budget).Certified);
     }
 
     [Fact]

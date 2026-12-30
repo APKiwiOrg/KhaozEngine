@@ -25,6 +25,8 @@ enum class token_kind : uint64_t {
     map_lease = 0x4d00009000000000ULL,
     map_refusal = 0x4d0000a000000000ULL,
     tile_file = 0x570000f000000000ULL,
+    nav_map = 0x5710008000000000ULL,
+    nav_search = 0x5710009000000000ULL,
 };
 
 struct token_emplace {

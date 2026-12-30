@@ -107,13 +107,13 @@ Terrain, tile worlds, native maps, navigation, physics and character movement.
 | [KhaozEngine.MapDoc.Physics](../KhaozEngine.MapDoc.Physics/README.md) | Static colliders, physical queries and residency identities for native map documents. | MapDoc, Physics, Movement, Locomotion | Opt-in |
 | [KhaozEngine.MapDoc.Render3D](../KhaozEngine.MapDoc.Render3D/README.md) | Native map drawing, snapshots, selected decode, extent proofs, atomic residency and four roof channels. | MapDoc, Render3D, Terrain.Render3D | Opt-in |
 | [KhaozEngine.MapEditor](../KhaozEngine.MapEditor/README.md) | In-engine map authoring with viewport tools, property editing, undo, redo, settings and prefab workflows. | Dungeon, MapDoc, Gui, Persistence, Terrain.Render3D, Render3D, Game, Game.Render3D | Opt-in |
-| [KhaozEngine.Navigation](../KhaozEngine.Navigation/README.md) | Clearance-aware navigation grids, layered paths and NPC steering for deterministic world movement. | Primitives, Collision, Terrain | Every umbrella |
+| [KhaozEngine.Navigation](../KhaozEngine.Navigation/README.md) | Clearance-aware navigation grids, layered paths and NPC steering for deterministic world movement. | Primitives, Collision, Terrain, Native | Every umbrella |
 | [KhaozEngine.Dungeon](../KhaozEngine.Dungeon/README.md) | Deterministic multi-level dungeons with rooms, corridors, stairs, ceilings, map output and navigation. | Primitives, MapDoc, Physics, Navigation | Every umbrella |
 | [KhaozEngine.Collision](../KhaozEngine.Collision/README.md) | Provides deterministic collision queries, spatial broadphase, static-world push-out, and walkable prop surfaces. | None | Every umbrella |
 | [KhaozEngine.Physics](../KhaozEngine.Physics/README.md) | Defines headless 3D physics, rigid bodies, joints, collision queries, baked shapes, and static evidence. | None | Every umbrella |
 | [KhaozEngine.Physics.Jolt](../KhaozEngine.Physics.Jolt/README.md) | Headless Jolt rigid bodies and collision queries through the shared native runtime. | Physics, Native | Opt-in |
 | [KhaozEngine.Locomotion](../KhaozEngine.Locomotion/README.md) | Shared character movement for local control, server simulation and prediction, including collision, jumping, slopes, wading and swimming. | Primitives, Physics | Every umbrella |
-| [KhaozEngine.Movement](../KhaozEngine.Movement/README.md) | Body-aware reach, absolute ground movement, physics-backed navigation profiles, exact range steering and committed ground pursuit. | Locomotion, Navigation, Physics, Primitives | Opt-in |
+| [KhaozEngine.Movement](../KhaozEngine.Movement/README.md) | Body-aware reach, absolute ground movement, physics-backed navigation profiles, exact range steering and committed ground pursuit. | Locomotion, Native, Navigation, Physics, Primitives | Opt-in |
 | [KhaozEngine.SegmentRig](../KhaozEngine.SegmentRig/README.md) | Procedural poses, action strokes, skeleton transforms and held-item sockets for rigid-segment humanoids and quadrupeds. | None | Every umbrella |
 
 ## Gameplay and content

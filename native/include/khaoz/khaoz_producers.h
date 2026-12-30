@@ -476,7 +476,8 @@ typedef struct khaoz_producers_foliage_refusal {
 } khaoz_producers_foliage_refusal;
 
 /* One patch per square cell, mesh and shadow policy, by rank with equal ranks in input order, packed for drawing. */
-/* A refused instance writes only the refusal. Buffers of instance_count entries always suffice. */
+/* A refused instance writes only the refusal. Both capacities have to be at least instance_count, which a short */
+/* buffer gets as both counts before the layout starts. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_producers_foliage_desc* desc,
                                                                   const khaoz_producers_foliage_buffers* buffers,
                                                                   khaoz_producers_foliage_result* result,

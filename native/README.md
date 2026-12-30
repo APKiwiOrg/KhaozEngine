@@ -2704,10 +2704,11 @@ mesh that was made from it.
 per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
 instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
 refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
-order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
-patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
-add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
-around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
+order, from which the facade raises its `ArgumentException`. Both capacities have to be at least the instance count,
+the most that a layout can need. The order of the instances, the packed bytes and the patch table are those of the C#
+code it replaced. The one exception is the patch bounds. .NET fuses the multiply and add of `Vector3.Transform` on
+processors that can and not on others, so the library computes both and keeps the box around them. A bound can
+therefore be a few units in the last place wider than the managed one and never narrower.
 
 `khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
 mesh, thins it when a cell is given and returns what the upload copies: the vertices, their outline normals and the

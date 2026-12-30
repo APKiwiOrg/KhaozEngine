@@ -690,6 +690,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   library, off the frame thread. One `Draw` applies at most about 8 MiB of ground and cover, ground first, so dense
   cover can appear some frames after its ground. The longest frame of a border crossing with 25,600 plants a region
   takes 1.3 ms instead of 10.8 ms on an Apple M2 Max (#2449).
+- The native ground cover of a region reads each tile and corner normal once for all its plants. It is faster than the
+  managed build on x64 too now, and the plants are the same in every bit.
 - The interior cut of a tile world is made in the native library from the published world. After an edit or a load the
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.

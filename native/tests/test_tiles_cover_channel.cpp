@@ -384,7 +384,7 @@ std::size_t downward_normals(const test::product_input& input) {
             for (const float beside : {-8e-6F, 0.0F, 8e-6F}) {
                 const planar_point point{(static_cast<float>(column) + on.x) * view.geometry.tile_size,
                                          -(static_cast<float>(row) + on.z + beside) * view.geometry.tile_size};
-                downward += sample_cover(scope, view, source, point, outcome).normal.y <= 0.0F ? 1U : 0U;
+                downward += cover_sampler(scope, view).sample(source, point, outcome).normal.y <= 0.0F ? 1U : 0U;
             }
     }
     REQUIRE_FALSE(outcome.failed());
@@ -568,8 +568,9 @@ TEST_SUITE("tiles_cover_channel") {
             for (const auto& row : channel->instances) {
                 planted.push_back({row.layer, row.position.x, row.position.z});
                 const auto& layer = required_row(layers.at(row.layer));
-                const auto alone = sample_cover(scope, from.view, {layer, objects.on(layer.plane), smooth},
-                                                {row.position.x, row.position.z}, outcome);
+                const auto alone =
+                    cover_sampler(scope, from.view)
+                        .sample({layer, objects.on(layer.plane), smooth}, {row.position.x, row.position.z}, outcome);
                 const auto normal = terrain::normalize_dotnet({alone.normal.x, alone.normal.y, alone.normal.z});
                 different += row.position.y != alone.height || row.normal != vec3{normal.x, normal.y, normal.z};
             }

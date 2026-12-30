@@ -103,8 +103,4 @@ class cover_sampler {
     tile_slots<vec3> normals_;
 };
 
-/// One sample on its own, which keeps nothing.
-[[nodiscard]] cover_sample sample_cover(const fp::FpScope& scope, const product_view& view, const cover_source& source,
-                                        planar_point at, product_outcome& outcome);
-
 } // namespace khaoz::worlddata::tiles

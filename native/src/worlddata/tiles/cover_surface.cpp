@@ -257,9 +257,4 @@ cover_sample cover_sampler::sample(const cover_source& source, planar_point at, 
     return outcome.failed() ? cover_sample{} : sample;
 }
 
-cover_sample sample_cover(const fp::FpScope& scope, const product_view& view, const cover_source& source,
-                          planar_point at, product_outcome& outcome) {
-    return cover_sampler(scope, view).sample(source, at, outcome);
-}
-
 } // namespace khaoz::worlddata::tiles

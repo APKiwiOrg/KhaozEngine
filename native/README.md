@@ -3023,7 +3023,9 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 Ground navigation maps copy row-major layer and capture data into native storage. Layers use
 64 by 64 cell pages and leave fully blocked pages unallocated. Each cell retains its directed
-exits and the order of its outgoing links. Release the opaque map token with
+exits. A map with columns sorts the links of a cell by kind (stair, hop, drop) and then by the Z, X and
+height of the target. The order breaks price ties, so it must not depend on the numbers of the layers,
+which an edit far away can change. The other maps keep the caller's order. Release the opaque map token with
 `khaoz_nav_map_release` when the caller is finished. A view returned by `khaoz_nav_map_exclude`
 shares the map and holds its own token. The first view to request an area builds its refusal bits
 once, retaining only pages with refusals. Every nonzero exclusion also refuses cells and edges

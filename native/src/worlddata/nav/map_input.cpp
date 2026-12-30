@@ -1,3 +1,4 @@
+#include "link_order.hpp"
 #include "map.hpp"
 #include "map_admission.hpp"
 #include "search_bound.hpp"
@@ -180,12 +181,14 @@ bool copy_links(const khaoz_nav_map_desc& input, map& dst) {
         page_for(dst, layer, link.from_x, link.from_z).links.push_back(link);
     }
     const auto offset = [](const khaoz_nav_link& link) { return page::offset(link.from_x, link.from_z); };
+    const bool ranked = dst.kind == map_kind::baked;
     for (auto& layer : dst.layers)
         for (auto& entry : layer.pages) {
             if (!entry || entry->links.empty())
                 continue;
-            std::stable_sort(entry->links.begin(), entry->links.end(),
-                             [&](const auto& a, const auto& b) { return offset(a) < offset(b); });
+            std::stable_sort(entry->links.begin(), entry->links.end(), [&](const auto& a, const auto& b) {
+                return offset(a) != offset(b) ? offset(a) < offset(b) : ranked && precedes(dst, a, b);
+            });
             for (uint32_t i = 0; i < entry->links.size();) {
                 const uint32_t first = i++;
                 const auto from = offset(entry->links[first]);

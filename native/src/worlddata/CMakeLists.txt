@@ -9,6 +9,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/footprint.cpp
     nav/footprint_geometry.cpp
     nav/goal_cells.cpp
+    nav/link_order.cpp
     nav/map.cpp
     nav/map_input.cpp
     nav/route_pull.cpp
@@ -875,7 +876,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 12 --test-suite=map_pages)
-    khaoz_add_doctest(worlddata.NavMap 1 --test-suite=nav_map)
+    khaoz_add_doctest(worlddata.NavMap 2 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavGrids 22 --test-suite=nav_grids)
     khaoz_add_doctest(worlddata.NavQueries 11 --test-suite=nav_queries)

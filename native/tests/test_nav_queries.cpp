@@ -329,8 +329,11 @@ TEST_SUITE("nav_queries") {
         REQUIRE(page);
         const auto first = page->links_at(0);
         REQUIRE(first.size() == 3);
-        CHECK(first[0].kind == KHAOZ_NAV_LINK_DROP);
+        CHECK(first[0].kind == KHAOZ_NAV_LINK_STAIR);
+        CHECK(first[0].to_x == 2);
         CHECK(first[1].kind == KHAOZ_NAV_LINK_STAIR);
+        CHECK(first[1].to_x == 3);
+        CHECK(first[2].kind == KHAOZ_NAV_LINK_DROP);
         CHECK(shell.hold()->refuses_link(*page, 0));
         CHECK_FALSE(shell.hold()->refuses_link(*page, 1));
         CHECK(shell.hold()->refuses_link(*page, 2));

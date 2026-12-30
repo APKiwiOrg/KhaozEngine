@@ -36,7 +36,8 @@ typedef struct khaoz_nav_layer {
 
 enum khaoz_nav_link_kind { KHAOZ_NAV_LINK_STAIR = 0, KHAOZ_NAV_LINK_HOP = 1, KHAOZ_NAV_LINK_DROP = 2 };
 
-/* The price is the caller's too. Links of one cell are tried in the order of the list. */
+/* The price is the caller's too. A map with columns tries the links of a cell by kind and then by the Z, X and */
+/* height of the target, whatever their order here. The others try them in the order of the list. */
 typedef struct khaoz_nav_link {
     int32_t from_layer, from_x, from_z;
     int32_t to_layer, to_x, to_z;

@@ -8030,7 +8030,8 @@ them mapped, and windows share the window server and the pasteboard. `khaoz_add_
 `khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
 folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way
 on Windows. It is set for the program and not for one process, Windows names each dump after its process, and the
-largest case keeps about 315,000 blocks alive, under 3 GB at two pages each.
+largest case keeps about 315,000 blocks alive, under 3 GB at two pages each. The presets stop a case after 300 s. On
+Windows `worlddata.TilesSaveModel` has 600 s, because it takes over four minutes there even alone.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

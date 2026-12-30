@@ -68,6 +68,17 @@ class Failures(GateCase):
         self.fixture.git("checkout", "-q", "docs/notes.md")
         self.assertEqual(self.listed(*HERE).keys(), WHOLE_TREE - {"whitespace"})
 
+    def test_a_base_that_moves_on_while_the_gate_runs_stays_what_it_was_at_the_start(self):
+        start = self.fixture.git("rev-parse", "base")
+        self.addCleanup(self.fixture.git, "branch", "-f", "base", start)
+        self.fixture.write("scripts/check-doc-versions.sh", "git branch -f base\n")
+        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
+        self.fixture.commit("branch")
+        run = self.fixture.gate(*without("guards", "managed"))
+        self.assertEqual((run.states("failed") | run.states("not run"), run.summary["base"]), (set(), start), run.output)
+        self.assertIn("Plain.Tests ordinary", run.states("passed"))
+        self.assertNotEqual(self.fixture.git("rev-parse", "base"), start)
+
     def test_a_part_that_never_ran_or_was_killed_fails(self):
         self.fixture.append("docs/notes.md", "More\n")
         run = self.fixture.gate(*HERE, jobs=True, FIXTURE_LOST="guards-1")

@@ -64,11 +64,6 @@ class Receipts(GateCase):
         before = read_results(plan.parent, part)
         with self.fixture.inside(), self.assertRaisesRegex(GateError, "has ended"):
             run_planned_part(self.fixture.root, part, plan)
-        self.fixture.git("commit", "-q", "--allow-empty", "-m", "later")
-        self.fixture.git("branch", "-f", "base")
-        self.addCleanup(self.fixture.git, "branch", "-f", "base", "HEAD~2")
-        with self.fixture.inside(), self.assertRaisesRegex(GateError, "The base moved"):
-            run_planned_part(self.fixture.root, part, plan)
         self.assertEqual(read_results(plan.parent, part), before)
 
 

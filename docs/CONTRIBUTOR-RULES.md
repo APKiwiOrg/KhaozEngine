@@ -449,7 +449,8 @@ A pull request that changes `hosted-timing.yml` runs it once by itself, on both 
 ### Native gate
 
 `python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree,
-new files included, with the commit the branch left `--base` at, `origin/main` unless you name another.
+new files included, with the commit the branch left `--base` at, `origin/main` unless you name another. It looks that
+commit up once, prints it at the start and in the verdict, and keeps it to the end when a merge moves `--base` meanwhile.
 
 | Run | Preset | Steps | Use |
 |---|---|---|---|

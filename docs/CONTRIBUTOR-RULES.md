@@ -494,8 +494,9 @@ What else a later change needs to miss gets into the key like this:
 
 Both compiles, with the cache and without, set `SOURCE_DATE_EPOCH` to 0 unless the caller set it, so `__DATE__`
 and `__TIME__` cannot carry one build's date into another. A file that uses `__TIMESTAMP__` is compiled every time.
-ccache runs in preprocessor mode, so a taken over object still reads every header it includes and saves the rest of
-the compile.
+ccache runs in preprocessor mode. A taken over object still reads every header it includes, and an object that is
+not in the store pays that reading twice, once to look it up and once to compile it. On a host where compiles mostly
+wait for file access this makes a build slower, so time a hit and a miss there before installing ccache.
 
 The launcher hands the compiler paths relative to the build folder, records every source path as `native/...` and
 the compilation folder as `.`, so the same source gives the same object in every worktree and no shared object or

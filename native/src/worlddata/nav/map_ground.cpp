@@ -122,7 +122,7 @@ bool map_ground::stair(node from, node to) const noexcept {
 
 std::optional<node> map_ground::walked(node from, direction step) const noexcept {
     const node to{from.layer, from.x + step.x, from.z + step.z};
-    const bool stepped = (owner().cell(from).exits >> direction_to(step) & 1u) != 0;
+    const bool stepped = (unsigned{owner().cell(from).exits} >> direction_to(step) & 1u) != 0;
     return stepped || stair(from, to) ? std::optional(to) : std::nullopt;
 }
 

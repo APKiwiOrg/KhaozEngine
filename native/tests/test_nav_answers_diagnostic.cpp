@@ -1,5 +1,6 @@
 #include "nav_answer_judge.hpp"
 #include "nav_corpus_reader.hpp"
+#include "nav_level_map.hpp"
 #include "nav_random_questions.hpp"
 
 #include <array>
@@ -11,6 +12,8 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <random>
 #include <string>
 
 namespace {
@@ -86,7 +89,7 @@ tally ask_random(khaoz_worldstore_token map, const nav_test::whole_map& whole, r
     constexpr int batch = 500;
     std::vector<khaoz_nav_segment> segments;
     std::vector<khaoz_nav_vector> feet;
-    for (const uint32_t rule : {KHAOZ_NAV_SEGMENT_FOOTPRINT, KHAOZ_NAV_SEGMENT_WALK})
+    for (const auto rule : {uint32_t{KHAOZ_NAV_SEGMENT_FOOTPRINT}, uint32_t{KHAOZ_NAV_SEGMENT_WALK}})
         for (int asked = 0; asked < run.segments; asked += batch) {
             segments.clear();
             for (int i = 0; i < batch; ++i)
@@ -184,6 +187,36 @@ class height_walker {
     walked_heights found_;
 };
 
+void report(const std::string& name, const walked_heights& found) {
+    CHECK(found.lost == 0);
+    CHECK(found.elsewhere == 0);
+    std::cout << "ANSWERS walks " << name << " lines " << found.lines << " points " << found.points << " lost "
+              << found.lost << " elsewhere " << found.elsewhere << " most_for_10_cm " << found.for_ten
+              << " most_for_1_mm " << found.for_one << " most_between_centres " << found.between_centres << '\n';
+}
+
+/// Ground with height in it: a slope, flights of steps, and uneven ground whose dearer steps are walls.
+std::map<std::string, nav_test::level_map> uneven_maps(unsigned seed) {
+    std::map<std::string, nav_test::level_map> maps;
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<float> bump(0.0F, 0.5F);
+    for (const std::string name : {"slope", "steps", "uneven"}) {
+        nav_test::level_map map(40, 40);
+        for (int z = 0; z < 40; ++z)
+            for (int x = 0; x < 40; ++x) {
+                const int flight = x / 3;
+                map.at({0, x, z}) = name == "slope"   ? 0.1F * static_cast<float>(x) - 0.05F * static_cast<float>(z)
+                                    : name == "steps" ? 0.35F * static_cast<float>(flight)
+                                                      : bump(random);
+            }
+        maps.emplace(name, map);
+    }
+    auto bridge = nav_test::footbridge();
+    bridge.radius = 0.1;
+    maps.emplace("ramp", bridge);
+    return maps;
+}
+
 template <class Work> double microseconds(Work work) {
     const auto started = std::chrono::steady_clock::now();
     work();
@@ -261,9 +294,9 @@ void time_heights(const nav::map& map, nav_test::world_token& world, int rounds)
     std::vector<khaoz_nav_rest> rests(200);
     std::vector<uint8_t> admitted(200);
     REQUIRE(khaoz_nav_find_rests(world.value(), feet.data(), 200, rests.data(), admitted.data()) == KHAOZ_OK);
-    std::vector<khaoz_nav_rest_point> points;
+    std::vector<khaoz_nav_rest_point> points(feet.size());
     for (std::size_t i = 0; i < feet.size(); ++i)
-        points.push_back({feet[i].x + 0.06F, feet[i].z - 0.04F, rests[i].stand});
+        points[i] = {feet[i].x + 0.06F, feet[i].z - 0.04F, rests[i].stand};
     double heights = std::numeric_limits<double>::infinity();
     double searched = heights;
     for (int round = 0; round < rounds * 20; ++round) {
@@ -302,13 +335,13 @@ TEST_SUITE("nav_answers_diagnostic") {
             const int width = corpus.capture.width / 2;
             height_walker walker(token.value, {{token.hold()}, {}, {}, {-width, 60}, {}}, 9);
             walker.walk(std::stoi(lines));
-            const auto& found = walker.found();
-            CHECK(found.lost == 0);
-            CHECK(found.elsewhere == 0);
-            std::cout << "ANSWERS walks " << file.stem().string() << " lines " << found.lines << " points "
-                      << found.points << " lost " << found.lost << " elsewhere " << found.elsewhere
-                      << " most_for_10_cm " << found.for_ten << " most_for_1_mm " << found.for_one
-                      << " most_between_centres " << found.between_centres << '\n';
+            report(file.stem().string(), walker.found());
+        }
+        for (const auto& [name, map] : uneven_maps(3)) {
+            const nav_test::held_map held(map, {-20, 44});
+            height_walker walker(held.token.value, held.whole, 9);
+            walker.walk(std::stoi(lines) * 10);
+            report(name, walker.found());
         }
     }
 

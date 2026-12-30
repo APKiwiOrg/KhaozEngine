@@ -71,8 +71,8 @@ void replay(const corpus_map& map, const nav_test::whole_map& whole, const nav_t
         CHECK(answers.blocks().route.size() == path.answer.final_route.size());
     }
     for (const auto& probe : map.corpus.segments) {
-        const auto rule =
-            probe.kind == nav_corpus::question_kind::walk ? KHAOZ_NAV_SEGMENT_WALK : KHAOZ_NAV_SEGMENT_FOOTPRINT;
+        const auto rule = probe.kind == nav_corpus::question_kind::walk ? uint32_t{KHAOZ_NAV_SEGMENT_WALK}
+                                                                        : uint32_t{KHAOZ_NAV_SEGMENT_FOOTPRINT};
         CHECK(answers.compare(std::span(&probe.segment, 1), probe.exclusions, rule) == 0);
     }
 }

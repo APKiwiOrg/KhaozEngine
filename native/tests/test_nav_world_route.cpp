@@ -110,7 +110,7 @@ TEST_SUITE("nav_world_route") {
         for (const auto first : beside_and_on_borders) {
             CAPTURE(first.x);
             judged_world world(map, first);
-            for (const uint32_t rule : {KHAOZ_NAV_SEGMENT_FOOTPRINT, KHAOZ_NAV_SEGMENT_WALK}) {
+            for (const auto rule : {uint32_t{KHAOZ_NAV_SEGMENT_FOOTPRINT}, uint32_t{KHAOZ_NAV_SEGMENT_WALK}}) {
                 CAPTURE(rule);
                 // The line lies on the border between column 5 and 6, and the hole on one side of it.
                 CHECK(world.allowed({world.at(1.5F, 0.4F), world.at(1.5F, 2.25F)}, rule));

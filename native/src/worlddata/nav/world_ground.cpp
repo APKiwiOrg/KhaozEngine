@@ -144,7 +144,7 @@ std::optional<node> world_ground::walked(node from, direction step) const noexce
     if (waits())
         return std::nullopt;
     const auto to = direction_to(step);
-    if ((stand.body->steps(stand.surface) >> to & 1u) != 0)
+    if ((unsigned{stand.body->steps(stand.surface)} >> to & 1u) != 0)
         return neighbour(stand, from, to);
     const auto rank = stand.body->same_layer(stand.surface, stand.at, to);
     if (rank == no_rank)
@@ -165,7 +165,9 @@ std::optional<node> world_ground::joined(node cell, direction step) const noexce
     if (const auto rank = from.body->same_layer(from.surface, from.at, to); rank != no_rank && rank < stands) {
         const auto next = beside(cell, to, rank);
         const auto there = open(footing_at(next), next);
-        if (((from.body->steps(from.surface) >> to | there.body->steps(there.surface) >> back) & 1u) != 0)
+        const unsigned out = from.body->steps(from.surface);
+        const unsigned in = there.body->steps(there.surface);
+        if (((out >> to | in >> back) & 1u) != 0)
             return next;
     }
     for (int32_t rank = 0; rank < stands; ++rank)

@@ -11,15 +11,22 @@ class corner_cells {
   public:
     corner_cells(const world_ground& ground, node stand, direction side) noexcept : side_(side) {
         cells_[0] = stand;
-        std::array<std::size_t, 4> reached{};
-        for (std::size_t next = 0, count = 1; next < count; ++next)
+        struct arrival {
+            std::size_t place;
+            node cell;
+        };
+        std::array<arrival, 4> reached{{{0, stand}}};
+        for (std::size_t next = 0, count = 1; next < count; ++next) {
+            const auto [from, cell] = reached[next];
             for (std::size_t place = 1; place < cells_.size(); ++place) {
                 if (cells_[place])
                     continue;
-                cells_[place] = ground.joined(*cells_[reached[next]], step(reached[next], place));
-                if (cells_[place])
-                    reached[count++] = place;
+                if (const auto found = ground.joined(cell, step(from, place))) {
+                    cells_[place] = found;
+                    reached[count++] = {place, *found};
+                }
             }
+        }
     }
     [[nodiscard]] const std::optional<node>& opposite() const noexcept { return cells_[3]; }
     [[nodiscard]] double mean_height(const world_ground& ground) const noexcept {

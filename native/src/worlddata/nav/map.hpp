@@ -45,7 +45,7 @@ inline constexpr std::array<direction, 8> directions{
 /// The number of the direction that leads by one cell or none along each axis, not by none along both.
 [[nodiscard]] constexpr std::size_t direction_to(direction step) noexcept {
     constexpr std::array<uint8_t, 9> numbers{7, 3, 5, 1, 8, 0, 6, 2, 4};
-    return numbers[static_cast<std::size_t>((step.z + 1) * 3 + step.x + 1)];
+    return numbers[static_cast<std::size_t>(step.z + 1) * 3 + static_cast<std::size_t>(step.x + 1)];
 }
 
 struct cell_state {

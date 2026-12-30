@@ -3,7 +3,8 @@
 
 #include <array>
 #include <cmath>
-#include <functional>
+#include <memory>
+#include <optional>
 
 using nav_test::level_map;
 using nav_test::nav::direction;
@@ -21,7 +22,7 @@ class resting_world {
         const auto rows = map.capture(true);
         held_.whole.ground = rows.columns;
         held_.whole.water = water_;
-        world_.emplace(nav_test::cut_and_read(held_.whole));
+        world_ = std::make_unique<nav_test::world_token>(nav_test::cut_and_read(held_.whole));
         first_ = first;
         cell_ = map.cell;
         corner_ = {rows.columns.min_x, rows.columns.min_z};
@@ -70,7 +71,7 @@ class resting_world {
   private:
     nav_test::held_map held_;
     std::vector<khaoz_nav_water> water_;
-    std::optional<nav_test::world_token> world_;
+    std::unique_ptr<nav_test::world_token> world_;
     direction first_{};
     float cell_{};
     nav::ground_point corner_{};
@@ -103,8 +104,7 @@ TEST_SUITE("nav_world_rest") {
             }
             // 7 cm for each column is 0.28 mm for a millimetre, and the way goes over borders and corners.
             const auto steepest = world.steepest({0, 1, 1}, {2.2F, 2.0F});
-            REQUIRE(steepest);
-            CHECK(*steepest < 0.0004F);
+            CHECK(steepest.value_or(1.0F) < 0.0004F);
         }
     }
 
@@ -121,8 +121,7 @@ TEST_SUITE("nav_world_rest") {
             }
             // The way up leads over the stair at the foot of the ramp and never jumps.
             const auto up = world.steepest({0, 0, 4}, {3.1F, 1.125F});
-            REQUIRE(up);
-            CHECK(*up < 0.0017F);
+            CHECK(up.value_or(1.0F) < 0.0017F);
             // Nothing joins the ground with the deck over it, and beside the ramp no step leads up.
             CHECK(world.near_stand({0, 11, 3}, 2.80F, 1.10F).stand.rank == 0);
             CHECK(world.near_stand({0, 4, 3}, 1.125F, 1.10F).state == KHAOZ_NAV_REST_NONE);
@@ -153,8 +152,7 @@ TEST_SUITE("nav_world_rest") {
             CHECK(beside == doctest::Approx(0.3F).epsilon(0.01));
             CHECK(last == doctest::Approx(0.3F).epsilon(0.01));
             const auto past = world.steepest({0, 2, 2}, {0.80F, 0.74F});
-            REQUIRE(past);
-            CHECK(*past < 0.005F);
+            CHECK(past.value_or(1.0F) < 0.005F);
         }
         // A stair that leads up only still joins its two ends.
         level_map one_way(6, 3, 2);

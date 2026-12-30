@@ -37,9 +37,8 @@ khaoz_nav_goal described(const nav::search_goal& goal, uint32_t first) {
 
 world_token::world_token(const cut_pieces& pieces) {
     const auto identity = identity_of(pieces);
-    std::vector<khaoz_nav_square_body> bodies;
-    for (const auto& body : identity.bodies)
-        bodies.push_back(described(body));
+    std::vector<khaoz_nav_square_body> bodies(identity.bodies.size());
+    std::ranges::transform(identity.bodies, bodies.begin(), [](const auto& body) { return described(body); });
     const auto& [cell_size, origin_x, origin_z, edge] = identity.frame;
     std::vector<khaoz_nav_world_square> squares;
     std::vector<khaoz_worldstore_token> blocks;

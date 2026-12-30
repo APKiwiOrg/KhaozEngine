@@ -14,8 +14,9 @@ public static class TileCollisionBaker
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
+        int planes = TileBakeAdapter.PlanesToBake(doc);
         using var world = TileNativeWorld.Of(doc).HoldCurrent(catalogs);
-        return TileBakeAdapter.Bake(world, doc.PlaneCount);
+        return TileBakeAdapter.Bake(world, planes);
     }
 
     /// <summary>Bakes every loaded region and plane with a caller-owned ground blocking rule, then applies the

@@ -175,6 +175,7 @@ alone. A `Regions` view taken before a rebake stays valid.
 - A bake or rebake of a world with a region of another plane count throws `TileWorldException` with
   `RegionPlaneCountMismatch`, also when that region is far from the rectangle. A rebake of a map with another plane count
   than the document throws it with `CollisionPlaneCountMismatch`. Set the plane count before you add regions.
+- A bake of a document with a plane count of zero or less throws `ArgumentOutOfRangeException` for `planeCount`.
 - A result past the 32-bit counts throws `NotSupportedException`.
 - A refused read throws `TileAdmissionException`. A stale edit throws the same exception with `KHAOZ_TILES_STALE_BASE`.
 - A rebake that fails changes nothing. Coordinates that do not fit and a plane that the map does not have throw

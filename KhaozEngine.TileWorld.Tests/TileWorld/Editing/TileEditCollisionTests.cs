@@ -47,6 +47,20 @@ public sealed class TileEditCollisionTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, true)]
+    public void A_bake_of_loaded_regions_refuses_a_plane_count_that_no_map_has(int planes, bool groundRule)
+    {
+        var doc = TileWorldTestData.FlatWorld(1);
+        doc.PlaneCount = planes;
+        var catalogs = TileWorldCatalogs.Greybox();
+
+        Assert.Throws<ArgumentOutOfRangeException>("planeCount", () => groundRule
+            ? TileCollisionBaker.Bake(doc, catalogs, (_, _, _) => false)
+            : TileCollisionBaker.Bake(doc, catalogs));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void A_bake_inside_a_step_sees_its_edits_and_the_next_one_how_the_step_ended(bool fails)

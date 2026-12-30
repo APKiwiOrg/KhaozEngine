@@ -18,13 +18,20 @@ internal static unsafe class TileBakeAdapter
     internal static TileCollisionMap Bake(in TileVersionHold world, int planes)
         => Bake(world, planes, default);
 
+    /// <summary>The plane count of the document, refused as an argument when a map cannot have it.</summary>
+    internal static int PlanesToBake(TileWorldDocument document)
+    {
+        int planeCount = document.PlaneCount;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(planeCount);
+        return planeCount;
+    }
+
     /// <summary>Captures a game's ground rule before handing the authored world and the masks to the native bake.</summary>
     internal static TileCollisionMap Bake(TileWorldDocument document, TileWorldCatalogs catalogs,
         Func<int, int, int, bool> groundBlocked)
     {
         const int side = TileRegion.Size;
-        int planes = document.PlaneCount;
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(planes, "planeCount");
+        int planes = PlanesToBake(document);
         var masks = new ulong[checked(document.Regions.Count * planes * side)];
         int row = 0;
         foreach (TileRegion region in document.Regions.Values)

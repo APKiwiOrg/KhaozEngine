@@ -27,7 +27,7 @@ class StageRefusal(ValueError):
 
 
 def abi_version(native=NATIVE):
-    header = (native / "include/khaoz/khaoz_core.h").read_text(encoding="utf-8")
+    header = (native / "include/khaoz/khaoz_abi_version.h").read_text(encoding="utf-8")
     return int(re.search(r"^#define KHAOZ_NATIVE_ABI_VERSION ([0-9]+)u$", header, re.MULTILINE)[1])
 
 

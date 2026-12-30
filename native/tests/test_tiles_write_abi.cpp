@@ -62,7 +62,7 @@ std::string hash_of(const khaoz_tiles_digest256& digest) {
 khaoz_tiles_byte_view view_of(std::string_view rows) {
     khaoz_tiles_byte_view view{};
     view.byte_size = static_cast<std::uint32_t>(sizeof(view));
-    view.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    view.abi_version = khaoz_native_abi_version();
     view.bytes = bytes_of(rows);
     view.count = length(rows);
     return view;
@@ -112,7 +112,7 @@ class loaded_world {
     explicit loaded_world(const std::string& manifest) {
         const std::string_view name = "world.json";
         const khaoz_tiles_manifest_desc input{static_cast<std::uint32_t>(sizeof(input)),
-                                              KHAOZ_NATIVE_ABI_VERSION,
+                                              khaoz_native_abi_version(),
                                               bytes_of(name),
                                               bytes_of(manifest),
                                               length(name),
@@ -127,7 +127,7 @@ class loaded_world {
     void load(region_coord key, const std::string& text) {
         const std::string_view name = "region";
         const khaoz_tiles_region_input input{static_cast<std::uint32_t>(sizeof(input)),
-                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             khaoz_native_abi_version(),
                                              bytes_of(name),
                                              bytes_of(text),
                                              length(name),
@@ -187,7 +187,7 @@ TEST_SUITE("tiles_write_abi") {
         REQUIRE_FALSE(target.refusal.present);
         khaoz_tiles_save_version_input input{};
         input.byte_size = sizeof(input);
-        input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        input.abi_version = khaoz_native_abi_version();
         input.lease = small.lease.token;
         input.expected_lineage = small.context.expected_lineage;
         input.flags = KHAOZ_TILES_SAVE_CREATE;
@@ -388,7 +388,7 @@ TEST_SUITE("tiles_write_abi") {
         SUBCASE("The reply overlaps the row descriptor") {}
         SUBCASE("The reply overlaps the row data") { reply_at = bytes_at; }
         test::arena storage(512);
-        khaoz_tiles_byte_view view{sizeof(view), KHAOZ_NATIVE_ABI_VERSION, storage.at<std::uint8_t>(bytes_at), 16, 0};
+        khaoz_tiles_byte_view view{sizeof(view), khaoz_native_abi_version(), storage.at<std::uint8_t>(bytes_at), 16, 0};
         storage.put(descriptor_at, view);
         const auto before = storage.bytes();
         CHECK(khaoz_tiles_save_prefab(&target.path, storage.at<khaoz_tiles_byte_view>(descriptor_at),

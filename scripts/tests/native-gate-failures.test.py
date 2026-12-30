@@ -24,7 +24,7 @@ class Failures(GateCase):
         fixture.replace(RENDER_TESTS.replace("/Tests", "/MetalMemoryTests"), "X.MetalMemoryTests.A ", "X.MetalMemoryTests.A outcome=Failed ")
         for name in ("V.One.A", "V.Wait.A"):
             fixture.replace(VULKAN_TESTS, f"{name} ", f"{name} outcome=Failed ")
-        run = fixture.gate(*HERE)
+        run = fixture.gate(*HERE, "--go-on", "every kind of step has a fault")
         self.assertEqual(run.code, 1)
         failed = {
             *DOCUMENTS, *ON_NATIVE, *lint("src/render/render.cpp"), "Plain.Tests ordinary", "Render.Tests ordinary",

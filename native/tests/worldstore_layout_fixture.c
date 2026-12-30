@@ -1,3 +1,4 @@
+#include "khaoz/khaoz_abi_version.h"
 #include "khaoz/khaoz_worldstore.h"
 
 #include <stddef.h>

@@ -75,6 +75,8 @@ internal static class JoltTileWaterBakePins
         [("terrain-pool", WaterTraversalMode.WadeOnly)] = "f3837b747f368405dfcb16214bde98f2998fb32a618b6ec4739eb61d7bea5b0f",
     };
 
+    internal static IEnumerable<(string World, WaterTraversalMode Mode, string Drops)> Cases => ByCase.Keys;
+
     internal static string ForCase(string world, WaterTraversalMode mode, string drops) =>
         drops == "terrain-drop" && !OperatingSystem.IsMacOS()
             ? LinuxTerrainDrops[(world, mode)]

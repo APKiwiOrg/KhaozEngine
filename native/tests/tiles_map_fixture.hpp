@@ -70,7 +70,7 @@ struct map_request {
         for (const auto region : input.order)
             order.push_back({region.rx, region.rz});
         patch.byte_size = static_cast<std::uint32_t>(sizeof(patch));
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.abi_version = khaoz_native_abi_version();
         patch.lineage = base.lineage;
         patch.expected_base = base.generation;
         patch.regions = regions.data();

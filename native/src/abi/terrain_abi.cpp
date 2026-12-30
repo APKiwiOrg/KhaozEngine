@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
@@ -29,7 +30,7 @@ constexpr uint32_t all_channels =
 template <class Desc> khaoz_status descriptor_status(const Desc* desc) noexcept {
     if (!desc || desc->byte_size != sizeof(*desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    return desc->abi_version == KHAOZ_NATIVE_ABI_VERSION ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
+    return desc->abi_version == khaoz::current_abi_version() ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
 }
 
 template <class Edit> khaoz_status edit_document(khaoz_worldstore_token token, Edit edit) noexcept {

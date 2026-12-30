@@ -45,7 +45,7 @@ if args[0] == "api":
         subprocess.run(["jq", "-r", expression], input=json.dumps(page), text=True, check=True)
 else:
     assert args[:5] == ["workflow", "run", "linux-check.yml", "--repo", "fixture/engine"]
-    flag, branch = args[5:]
+    flag, branch, *fields = args[5:]
     assert flag == "--ref"
     if os.environ.get("FIXTURE_FAIL") == "dispatch":
         sys.exit(9)
@@ -53,6 +53,7 @@ else:
     assert actual.strip()
     with (fixture / "starts").open("a") as stream:
         stream.write(f"{branch}\n")
+    (fixture / "dispatch-fields").write_text(json.dumps(fields))
     print("https://github.com/fixture/engine/actions/runs/4")
 """
 
@@ -120,16 +121,20 @@ class LinuxCheckTests(unittest.TestCase):
             self.assertEqual(code, result.returncode, result.stderr)
         self.assertFalse((self.fixture / "starts").exists())
 
-    def assert_dispatched(self, result):
+    def assert_dispatched(self, result, *, fields=()):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(RUN_URL, result.stdout)
         self.assertIn(self.git("rev-parse", "HEAD"), result.stdout)
         self.assertEqual([BRANCH], (self.fixture / "starts").read_text().splitlines())
+        self.assertEqual(list(fields), json.loads((self.fixture / "dispatch-fields").read_text()))
         self.assertEqual(self.git("rev-parse", "HEAD"),
                          self.git("--git-dir", str(self.remote), "rev-parse", f"refs/heads/{BRANCH}"))
 
     def test_pushes_head_and_dispatches_below_the_hosted_job_limit(self):
         self.assert_dispatched(self.launch())
+
+    def test_tooling_dispatch_sets_the_tooling_only_input(self):
+        self.assert_dispatched(self.launch("--tooling"), fields=("-f", "tooling-only=true"))
 
     def test_waits_until_capacity_is_available(self):
         (self.fixture / "busy").write_text("40")

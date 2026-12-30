@@ -118,16 +118,19 @@ def scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline, workflo
     return checkout_log_sha(job_log_rows(log), checkout['name'], repo)
 
 
-def commit_tree(repo, commit, deadline):
-    local = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'{commit}^{{tree}}'],
+def tree_and_parents(repo, commit, deadline):
+    local = subprocess.run(['git', 'show', '--no-patch', '--format=%T %P', commit],
                            capture_output=True, text=True, env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'})
-    if local.returncode == 0 and SHA.fullmatch(local.stdout.strip()):
-        return local.stdout.strip()
-    entry = json.loads(read_api(f'repos/{repo}/git/commits/{commit}', deadline))
-    tree = entry['tree']['sha']
-    if entry['sha'] != commit or not SHA.fullmatch(tree):
-        raise ValueError('GitHub returned a different commit or tree')
-    return tree
+    if local.returncode == 0:
+        names = local.stdout.split()
+    else:
+        entry = json.loads(read_api(f'repos/{repo}/git/commits/{commit}', deadline))
+        if entry['sha'] != commit:
+            raise ValueError('GitHub returned a different commit')
+        names = [entry['tree']['sha'], *(parent['sha'] for parent in entry['parents'])]
+    if not names or not all(map(SHA.fullmatch, names)):
+        raise ValueError('Invalid commit')
+    return names[0], names[1:]
 
 
 def same_repository(owner, repo):
@@ -137,13 +140,34 @@ def same_repository(owner, repo):
             and type(base.get('id')) is int and head.get('id') == base.get('id'))
 
 
+def git(*args):
+    return subprocess.run(['git', *args], capture_output=True, check=True, env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'}).stdout
+
+
+def base_problem(base, group):
+    """Say why a run whose pull request had this base selected less than the merge group does."""
+    if base == group['base']:
+        return None
+    if not SHA.fullmatch(base):
+        raise ValueError('Invalid pull request base')
+    if git('merge-base', '--all', base, group['base']).decode().split() != [base]:
+        return f"The prior run's pull request base {base} is no ancestor of the merge group base {group['base']}."
+    selected, landing = (set(git('diff', '--name-only', '--no-renames', '-z', commit, group['tree']).split(b'\0'))
+                         for commit in (base, group['base']))
+    if missed := sorted(landing - selected):
+        return (f"The prior run's pull request did not change {len(missed)} files that the merge group changes, "
+                f'such as {os.fsdecode(missed[0])}.')
+    return None
+
+
 def group_run_problem(run, repo, number, head, group):
     if not same_repository(run, repo):
         return 'The prior run did not come from this repository.'
-    if not any(pr['number'] == number and (pr.get('base') or {}).get('sha') == group['base']
-               and (pr.get('head') or {}).get('sha') == head for pr in run['pull_requests']):
-        return f"The prior run's pull request base is not the merge group base {group['base']}."
-    return None
+    bases = [(pr.get('base') or {}).get('sha') for pr in run['pull_requests']
+             if pr['number'] == number and (pr.get('head') or {}).get('sha') == head]
+    if len(bases) != 1:
+        return f'The prior run names no single base of pull request {number}.'
+    return base_problem(bases[0], group)
 
 
 def route_problem(jobs, run_id, route, wrapper):
@@ -163,9 +187,14 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
     checkout = scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline, workflow)
     if checkout is None:
         return 'The prior attempt has no successful scoped checkout.'
-    tree = commit_tree(repo, checkout, deadline)
+    tree, parents = tree_and_parents(repo, checkout, deadline)
     if tree != group['tree']:
         return f"The prior attempt tested tree {tree}, not the merge group tree {group['tree']}."
+    if len(parents) != 2:
+        return 'The prior attempt did not test a merge of the pull request into its base.'
+    # GitHub reports the base that a pull request has today, and the tested merge keeps the one it had.
+    if problem := base_problem(parents[0], group):
+        return problem
     product_tests = tuple(f'Test: product ({part})' for part in group['product_test_parts'])
     for name in (*GROUP_REQUIRED_JOBS.get(workflow, ()), *product_tests):
         matching = [job for job in jobs if job['name'] == name]
@@ -236,7 +265,7 @@ def merge_group_request(repo, event_path, routes):
     head = pull['head']['sha']
     if pull['number'] != number or not SHA.fullmatch(head):
         raise ValueError('GitHub returned a different pull request')
-    binding = dict(base=group['base_sha'], tree=commit_tree(repo, group['head_sha'], deadline), routes=routes)
+    binding = dict(base=group['base_sha'], tree=tree_and_parents(repo, group['head_sha'], deadline)[0], routes=routes)
     return number, head, binding, same_repository(pull, repo)
 
 

@@ -76,8 +76,8 @@ test::region_draft level_soil(std::size_t corners = tile_count) {
 }
 
 khaoz_tiles_height_request request_at(float world_x, float world_z, std::int32_t plane = 0) {
-    return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_height_request)), KHAOZ_NATIVE_ABI_VERSION, world_x, world_z,
-            plane};
+    return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_height_request)), khaoz_native_abi_version(), world_x,
+            world_z, plane};
 }
 
 } // namespace

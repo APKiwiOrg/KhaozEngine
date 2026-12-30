@@ -60,7 +60,7 @@ struct ground_document {
         const khaoz_terrain_biome_band band{-infinity, infinity, height, 0, 0, {}};
         khaoz_terrain_config_desc config{};
         config.byte_size = sizeof(config);
-        config.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        config.abi_version = khaoz_native_abi_version();
         config.bands = &band;
         config.band_count = 1;
         REQUIRE(khaoz_terrain_set_config(document.token, &config) == KHAOZ_OK);

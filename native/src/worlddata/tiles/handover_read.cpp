@@ -1,6 +1,7 @@
 #include "handover.hpp"
 
 #include "../json/utf16_text.hpp"
+#include "abi/abi_version.hpp"
 #include "catalog_rows.hpp"
 #include "layer_list.hpp"
 #include "manifest_rows.hpp"
@@ -240,7 +241,7 @@ khaoz_status read_handover(const version& base, const khaoz_tiles_handover& inpu
                            refusal_detail& refusal) {
     if (input.byte_size != sizeof(input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (input.abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (input.abi_version != current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     if (!valid_header(input.header) || (!input.header && !tile_part<manifest>(base, geometry_kind)) ||
         !valid_span(input.regions, input.region_count))

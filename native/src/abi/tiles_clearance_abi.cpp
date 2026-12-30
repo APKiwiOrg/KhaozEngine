@@ -1,3 +1,4 @@
+#include "abi_version.hpp"
 #include "tiles_clearance.hpp"
 
 #include "abi_guard.hpp"
@@ -44,7 +45,7 @@ bool is_clear(std::span<const std::uint8_t> reserved) noexcept {
 }
 
 khaoz_status check_versions(const clearance_inputs& inputs) noexcept {
-    const auto current = [](const auto& row) { return row.abi_version == KHAOZ_NATIVE_ABI_VERSION; };
+    const auto current = [](const auto& row) { return row.abi_version == khaoz::current_abi_version(); };
     return current(inputs.math) && std::ranges::all_of(inputs.meshes, current) ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
 }
 

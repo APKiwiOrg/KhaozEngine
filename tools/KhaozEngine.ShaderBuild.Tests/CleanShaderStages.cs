@@ -4,7 +4,7 @@ using KhaozEngine.ShaderBuild;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-/// <summary>The stages one class's builds share, refused manifests included, and the model output bundle it reads twice.</summary>
+/// <summary>The stages one class's builds share, refused manifests included, and the model output bundle, built once on first use.</summary>
 public sealed class CleanShaderStages : IDisposable
 {
     private readonly string _folder =

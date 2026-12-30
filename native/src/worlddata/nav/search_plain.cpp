@@ -2,49 +2,76 @@
 
 namespace khaoz::worlddata::nav {
 
+template <> void basic_search<map_ground>::begin_rings() {
+    if (plain_.rings.emplace(ground_.rings(endpoint(), levels_[endpoint_], request_.snap_radius)).done())
+        finish();
+}
+
+template <> uint64_t basic_search<map_ground>::snap_rings(uint64_t most) {
+    if (!plain_.rings)
+        return 1;
+    auto& rings = *plain_.rings;
+    const auto taken = rings.step(most);
+    if (!rings.done())
+        return taken;
+    if (!rings.found()) {
+        finish();
+        return taken;
+    }
+    const auto point = endpoint();
+    // Only a goal whose own cell won keeps its exact position.
+    const auto place = endpoint_ != 0 && rings.own_cell() ? ground_point{point.x, point.z} : rings.center();
+    (endpoint_ == 0 ? plain_.start : plain_.goal) = place;
+    const auto layer = levels_[endpoint_];
+    const auto cell = ground_.owner().layer_at(layer)->managed_cell_of(place.x, place.z);
+    arrive({layer, cell.x, cell.z});
+    return taken;
+}
+
 // A point goal in sight of the start needs no search. A link cheaper than its length could still be shorter.
-void ground_search::look_at_goal() {
-    if (!plain_ || view_.owner->bound->scale() != 1.0 || endpoint_layers_[0] != endpoint_layers_[1]) {
+template <> void basic_search<map_ground>::look_at_goal() {
+    if (!ground_.plain() || ground_.owner().bound->scale() != 1.0 || levels_[0] != levels_[1]) {
         begin_certificate();
         return;
     }
-    line_.emplace(*view_.owner->layer_at(endpoint_layers_[0]), request_.radius, sight_ends{start_point_, goal_point_});
-    if (line_->done())
+    plain_.line.emplace(*ground_.owner().layer_at(levels_[0]), request_.radius, sight_ends{plain_.start, plain_.goal});
+    if (plain_.line->done())
         go_straight();
     else
         phase_ = search_phase::sight;
 }
 
-uint64_t ground_search::sight(uint64_t most) {
-    if (!line_)
+template <> uint64_t basic_search<map_ground>::sight(uint64_t most) {
+    if (!plain_.line)
         return 1;
-    const auto taken = line_->step(most);
-    if (!line_->done())
+    auto& line = *plain_.line;
+    const auto taken = line.step(most);
+    if (!line.done())
         return taken;
-    if (line_->clear())
+    if (line.clear())
         go_straight();
     else
         begin_certificate();
     return taken;
 }
 
-void ground_search::go_straight() {
+template <> void basic_search<map_ground>::go_straight() {
     const auto& goal = workspace_.members_.front().cell;
-    workspace_.route_.push_back({goal, goal_point_.x, goal_point_.z, incoming_edge::walk});
+    workspace_.route_.push_back({goal, plain_.goal.x, plain_.goal.z, incoming_edge::walk});
     answer_.raw_count = 1;
-    answer_.price = world_distance(start_point_, goal_point_);
+    answer_.price = world_distance(plain_.start, plain_.goal);
     finish(search_status::complete);
 }
 
-void ground_search::begin_pull() {
-    pull_.begin(*view_.owner, request_.radius, workspace_.decoded_,
-                reached_ ? std::optional(goal_point_) : std::nullopt, workspace_.route_);
+template <> void basic_search<map_ground>::begin_pull() {
+    plain_.pull.begin(ground_.owner(), request_.radius, workspace_.decoded_,
+                      reached_ ? std::optional(plain_.goal) : std::nullopt, workspace_.route_);
     phase_ = search_phase::pull_run;
 }
 
-uint64_t ground_search::pull(uint64_t most) {
-    const auto taken = pull_.step(most);
-    switch (pull_.next()) {
+template <> uint64_t basic_search<map_ground>::pull(uint64_t most) {
+    const auto taken = plain_.pull.step(most);
+    switch (plain_.pull.next()) {
     case pull_operation::run:
         phase_ = search_phase::pull_run;
         break;
@@ -55,7 +82,7 @@ uint64_t ground_search::pull(uint64_t most) {
         phase_ = search_phase::pull_cell;
         break;
     case pull_operation::done:
-        answer_.pulled = pull_.shortened();
+        answer_.pulled = plain_.pull.shortened();
         finish(reached_ ? search_status::complete : search_status::partial);
         break;
     }

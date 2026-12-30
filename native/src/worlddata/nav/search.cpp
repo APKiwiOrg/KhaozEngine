@@ -1,6 +1,5 @@
 #include "search.hpp"
-#include "footprint_geometry.hpp"
-#include "search_topology.hpp"
+#include "search_prepare.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -22,24 +21,6 @@ constexpr auto repeats = [] {
         result[static_cast<std::size_t>(phase)] = true;
     return result;
 }();
-constexpr uint8_t every_exit = 0xff;
-constexpr unsigned orthogonals = 4;
-// The exits that the open orthogonal neighbours leave: a diagonal needs both of its companions.
-constexpr auto corners = [] {
-    std::array<uint8_t, std::size_t{1} << orthogonals> result{};
-    for (unsigned open = 0; open < result.size(); ++open) {
-        unsigned exits = (1u << orthogonals) - 1;
-        for (unsigned i = orthogonals; i < directions.size(); ++i) {
-            const unsigned x = directions[i].x > 0 ? 0 : 1;
-            const unsigned z = directions[i].z > 0 ? 2 : 3;
-            if ((open >> x & 1u) != 0 && (open >> z & 1u) != 0)
-                exits |= 1u << i;
-        }
-        result[open] = static_cast<uint8_t>(exits);
-    }
-    return result;
-}();
-
 double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     const double dx = static_cast<double>(a.x) - b.x;
     const double dy = static_cast<double>(a.y) - b.y;
@@ -52,7 +33,7 @@ double min_or_nan(double a, double b) noexcept { return std::isnan(a) || std::is
 
 } // namespace
 
-uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_before) {
+template <class Ground> uint64_t basic_search<Ground>::run(uint64_t quota, search_work* work, uint64_t spent_before) {
     const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
     uint64_t spent = spent_before;
     while (phase_ != search_phase::done) {
@@ -64,7 +45,7 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
         uint64_t operations = 1;
         switch (phase_) {
         case search_phase::layer:
-            probe_layer();
+            probe_level();
             break;
         case search_phase::snap:
             operations = snap(most);
@@ -109,16 +90,11 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
         case search_phase::copy:
             copy();
             break;
-        case search_phase::sight:
-            operations = sight(most);
-            break;
-        case search_phase::pull_run:
-        case search_phase::pull_line:
-        case search_phase::pull_cell:
-            operations = pull(most);
-            break;
         default:
-            std::abort();
+            if constexpr (Ground::whole_map)
+                operations = phase_ == search_phase::sight ? sight(most) : pull(most);
+            else
+                std::abort();
         }
         const auto units = weight * operations;
         spent += units;
@@ -128,56 +104,53 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
     return spent - spent_before;
 }
 
-search_result ground_search::result() const noexcept {
+template <class Ground> search_result basic_search<Ground>::result() const noexcept {
     auto result = answer_;
     if (result.state == search_state::ready)
         result.route = workspace_.route_;
     return result;
 }
 
-void ground_search::finish(search_status status) noexcept {
+template <class Ground> void basic_search<Ground>::finish(search_status status) noexcept {
     answer_.state = search_state::ready;
     answer_.status = status;
-    workspace_.release_blocks();
-    rings_.reset();
-    line_.reset();
-    view_ = {};
+    workspace_.release_patches();
+    if constexpr (Ground::whole_map)
+        plain_.release();
+    ground_ = {};
     phase_ = search_phase::done;
 }
 
-void ground_search::refuse(search_state reason) noexcept {
+template <class Ground> void basic_search<Ground>::refuse(search_state reason) noexcept {
     finish();
     answer_.state = reason;
 }
 
-void ground_search::begin_certificate() {
-    const auto& topology = *view_.owner->topology;
-    label_ = topology.component(grid(start_), start_);
-    if (label_ != no_component) {
-        component_ = topology.members(label_);
-        if (!component_.empty() && workspace_.members_.size() <= certificate_comparison_limit / component_.size()) {
-            component_index_ = 0;
-            progress_index_ = 0;
-            phase_ = search_phase::certificate_label;
-            return;
-        }
-    }
+template <class Ground> void basic_search<Ground>::begin_certificate() {
     phase_ = search_phase::seed;
+    area_ = ground_.area_of(start_);
+    if (area_ == no_component)
+        return;
+    const auto cells = ground_.small_area(area_);
+    if (cells == 0 || workspace_.members_.size() > certificate_comparison_limit / cells)
+        return;
+    walk_ = ground_.walk(area_);
+    progress_index_ = 0;
+    phase_ = search_phase::certificate_label;
 }
 
-void ground_search::certificate_label() {
-    const auto cell = workspace_.members_[progress_index_++].cell;
-    const auto label = view_.owner->topology->component(grid(cell), cell);
-    if (label == no_component || label == label_)
+template <class Ground> void basic_search<Ground>::certificate_label() {
+    const auto area = ground_.area_of(workspace_.members_[progress_index_++].cell);
+    if (area == no_component || area == area_)
         phase_ = search_phase::seed;
     else if (progress_index_ == workspace_.members_.size())
-        begin_progress(start_, progress_use::certificate_start);
+        begin_progress(ground_.feet(start_), progress_use::certificate_start);
 }
 
-void ground_search::begin_progress(node cell, progress_use use) {
+template <class Ground> void basic_search<Ground>::begin_progress(khaoz_nav_vector feet, progress_use use) {
     progress_use_ = use;
-    progress_feet_ = feet(cell);
-    nan_progress_ = nan_members_ || (!baked_ && !finite(progress_feet_));
+    progress_feet_ = feet;
+    nan_progress_ = nan_members_ || !ground_.measurable(feet);
     progress_ = std::numeric_limits<double>::infinity();
     progress_index_ = 0;
     phase_ = use == progress_use::certificate_start || use == progress_use::certificate_node
@@ -185,7 +158,7 @@ void ground_search::begin_progress(node cell, progress_use use) {
                  : search_phase::search_progress;
 }
 
-uint64_t ground_search::compare_progress(uint64_t most) {
+template <class Ground> uint64_t basic_search<Ground>::compare_progress(uint64_t most) {
     const auto& members = workspace_.members_;
     const auto operations = std::min<uint64_t>(members.size() - progress_index_, most);
     const auto end = progress_index_ + static_cast<std::size_t>(operations);
@@ -217,66 +190,73 @@ uint64_t ground_search::compare_progress(uint64_t most) {
     return operations;
 }
 
-void ground_search::certificate_progress() {
-    if (!std::isfinite(progress_) || progress_ < start_progress_) {
+template <class Ground> void basic_search<Ground>::certificate_progress() {
+    if (!std::isfinite(progress_) || progress_ < start_progress_)
         phase_ = search_phase::seed;
-        return;
-    }
-    if (component_index_ < component_.size() && component_[component_index_] == start_)
-        ++component_index_;
-    if (component_index_ == component_.size()) {
+    else
+        walk_area(1);
+}
+
+template <class Ground> uint64_t basic_search<Ground>::walk_area(uint64_t most) {
+    uint64_t columns = 0;
+    std::optional<node> cell;
+    do
+        cell = walk_.next(most - columns, columns);
+    while (cell && *cell == start_);
+    if (cell) {
+        begin_progress(ground_.feet(*cell), progress_use::certificate_node);
+    } else if (walk_.over()) {
         answer_.certified = true;
+        finish();
+    }
+    return std::max<uint64_t>(1, columns);
+}
+
+template <class Ground> void basic_search<Ground>::seed() {
+    // A start that rounded out of its grid is measured where it is and searched from the cell that its index names.
+    const auto measured = ground_.feet(start_);
+    const auto cell = ground_.searched_cell(start_);
+    if (!cell) {
         finish();
         return;
     }
-    begin_progress(component_[component_index_++], progress_use::certificate_node);
-}
-
-void ground_search::seed() {
-    // A start that rounded out of its grid is measured where it is and searched from the cell that its index names.
-    const auto measured = start_;
-    if (!grid(start_).contains(start_.x, start_.z)) {
-        const auto named = indexed_cell(start_);
-        if (!named) {
-            finish();
-            return;
-        }
-        start_ = *named;
-    }
-    closest_ = workspace_.locate(view_, start_);
-    auto& block = workspace_.blocks_[closest_.block];
-    block.prices[closest_.offset] = 0.0;
-    block.parents[closest_.offset] = no_parent;
-    block.edges[closest_.offset] = incoming_edge::walk;
-    block.states[closest_.offset] = search_workspace::cell_phase::open;
+    start_ = *cell;
+    closest_ = workspace_.locate(ground_, start_);
+    auto& patch = workspace_.patches_[closest_.patch];
+    patch.prices[closest_.offset] = 0.0;
+    patch.parents[closest_.offset] = no_parent;
+    patch.edges[closest_.offset] = incoming_edge::walk;
+    patch.states[closest_.offset] = cell_phase::open;
     workspace_.push(closest_, priority(start_));
     begin_progress(measured, progress_use::search_start);
 }
 
-void ground_search::next_pop() {
+template <class Ground> void basic_search<Ground>::next_pop() {
     if (!workspace_.queue_.empty() && answer_.expanded < request_.cell_limit)
         phase_ = search_phase::pop;
     else
         begin_route();
 }
 
-void ground_search::pop() {
-    current_ = workspace_.pop();
-    auto& block = workspace_.blocks_[current_.block];
-    auto& state = block.states[current_.offset];
-    if (state == search_workspace::cell_phase::closed) {
+template <class Ground> void basic_search<Ground>::pop() {
+    current_ = workspace_.queue_.front().cell;
+    workspace_.pop();
+    auto& patch = workspace_.patches_[current_.patch];
+    auto& state = patch.states[current_.offset];
+    if (state == cell_phase::closed) {
         next_pop();
         return;
     }
-    state = search_workspace::cell_phase::closed;
+    state = cell_phase::closed;
     current_parent_ = answer_.expanded;
     ++answer_.expanded;
     workspace_.expanded_.push_back(current_);
     current_node_ = workspace_.position(current_);
-    begin_progress(current_node_, progress_use::popped_node);
+    stand_ = ground_.open(patch.footing, current_node_);
+    begin_progress(ground_.feet(stand_, current_node_), progress_use::popped_node);
 }
 
-void ground_search::finish_pop() {
+template <class Ground> void basic_search<Ground>::finish_pop() {
     if (progress_ < closest_progress_) {
         closest_progress_ = progress_;
         closest_ = current_;
@@ -287,63 +267,24 @@ void ground_search::finish_pop() {
         begin_route();
         return;
     }
-    const auto& block = workspace_.blocks_[current_.block];
-    const auto offset = page::offset(current_node_.x, current_node_.z);
-    current_price_ = block.prices[current_.offset];
-    exits_ = block.map_page ? block.map_page->cells[offset].exits : 0;
-    if (view_.areas != 0)
-        exits_ &= static_cast<uint8_t>(~block.refusals.at(offset).exits);
-    // A start can round into a blocked cell, and a plain search leaves it in every direction.
-    else if (plain_ && !(block.map_page && block.map_page->cells[offset].accepted))
-        exits_ = every_exit;
-    if (exits_ != 0)
-        exits_ = open_exits(exits_);
-    walking_ = view_.owner->bound->walking(current_node_.layer);
+    current_price_ = workspace_.patches_[current_.patch].prices[current_.offset];
+    exits_ = ground_.exits(stand_, current_node_);
+    walking_ = ground_.walking(current_node_);
     direction_ = 0;
     phase_ = search_phase::neighbor;
 }
 
-bool ground_search::allowed(node cell) const noexcept {
-    const auto* layer = view_.owner->layer_at(cell.layer);
-    const auto* page = layer ? layer->page_at(cell.x, cell.z) : nullptr;
-    if (!page)
-        return false;
-    const auto offset = page::offset(cell.x, cell.z);
-    const auto& state = page->cells[offset];
-    if (plain_)
-        return state.passable(layer->grid.cell_size, request_.radius);
-    return state.accepted && (view_.areas == 0 || !view_.refused(*page, offset).cell);
-}
-
-uint8_t ground_search::open_exits(unsigned exits) const noexcept {
-    const auto open = [&](unsigned i) {
-        return allowed({current_node_.layer, current_node_.x + directions[i].x, current_node_.z + directions[i].z});
-    };
-    unsigned around = 0;
-    for (unsigned i = 0; i < orthogonals; ++i)
-        around |= static_cast<unsigned>(open(i)) << i;
-    exits &= corners[around];
-    // An admitted exit already certifies the target on the base map for the baked body.
-    if (judges_targets_)
-        for (unsigned i = 0; i < directions.size(); ++i)
-            if ((exits >> i & 1u) != 0 && !(i < orthogonals ? (around >> i & 1u) != 0 : open(i)))
-                exits &= ~(1u << i);
-    return static_cast<uint8_t>(exits);
-}
-
-uint64_t ground_search::neighbors(uint64_t most) {
+template <class Ground> uint64_t basic_search<Ground>::neighbors(uint64_t most) {
     const auto operations = std::min<uint64_t>(directions.size() - direction_, most);
     const auto end = direction_ + static_cast<unsigned>(operations);
-    const auto [layer, x, z] = current_node_;
     for (; direction_ < end; ++direction_)
         if ((exits_ & (1u << direction_)) != 0)
-            relax({layer, x + directions[direction_].x, z + directions[direction_].z},
+            relax(ground_.neighbour(stand_, current_node_, direction_),
                   current_price_ + (direction_ < orthogonals ? walking_.orthogonal : walking_.diagonal),
                   incoming_edge::walk);
     if (direction_ < directions.size())
         return operations;
-    const auto* page = workspace_.blocks_[current_.block].map_page;
-    links_ = page ? page->links_at(page::offset(x, z)) : std::span<const khaoz_nav_link>{};
+    links_ = ground_.links(stand_);
     if (links_.empty())
         next_pop();
     else {
@@ -353,49 +294,61 @@ uint64_t ground_search::neighbors(uint64_t most) {
     return operations;
 }
 
-void ground_search::link() {
-    const auto& source = workspace_.blocks_[current_.block];
+template <class Ground> void basic_search<Ground>::link() {
     const auto& link = links_[link_index_++];
-    const node target{link.to_layer, link.to_x, link.to_z};
-    if ((!request_.walk_only || link.kind == KHAOZ_NAV_LINK_STAIR) && allowed(target) &&
-        (view_.areas == 0 ||
-         !source.refusals.refuses_link(static_cast<std::size_t>(&link - source.map_page->links.data()))))
-        relax(target, current_price_ + link.cost, static_cast<incoming_edge>(link.kind + 1));
+    if ((!request_.walk_only || link.kind == KHAOZ_NAV_LINK_STAIR) && ground_.enters(stand_, current_node_, link))
+        relax(ground_.target(current_node_, link), current_price_ + ground_.price(link),
+              static_cast<incoming_edge>(link.kind + 1));
     if (link_index_ == links_.size())
         next_pop();
 }
 
-void ground_search::relax(node target, double price, incoming_edge edge) {
+template <class Ground> void basic_search<Ground>::relax(node target, double price, incoming_edge edge) {
     if (!std::isfinite(price))
         return;
-    const auto cell = workspace_.locate(view_, target, current_.block);
-    auto& block = workspace_.blocks_[cell.block];
+    const auto cell = workspace_.locate(ground_, target, current_.patch);
+    auto& patch = workspace_.patches_[cell.patch];
     const auto i = cell.offset;
-    const auto state = block.states[i];
-    if (state == search_workspace::cell_phase::closed ||
-        (state == search_workspace::cell_phase::open && !(price < block.prices[i])))
+    const auto state = patch.states[i];
+    if (state == cell_phase::closed || (state == cell_phase::open && !(price < patch.prices[i])))
         return;
-    block.prices[i] = price;
-    block.parents[i] = current_parent_;
-    block.edges[i] = edge;
-    block.states[i] = search_workspace::cell_phase::open;
+    patch.prices[i] = price;
+    patch.parents[i] = current_parent_;
+    patch.edges[i] = edge;
+    patch.states[i] = cell_phase::open;
     workspace_.push(cell, price + priority(target));
 }
 
-void ground_search::begin_route() {
+template <class Ground> bool basic_search<Ground>::is_goal(node cell) const noexcept {
+    const auto& members = workspace_.members_;
+    if (members.size() == 1)
+        return members.front().cell == cell;
+    const auto at = std::ranges::lower_bound(members, cell, Ground::before, &search_member::cell);
+    return at != members.end() && at->cell == cell;
+}
+
+template <class Ground> double basic_search<Ground>::priority(node cell) const noexcept {
+    if constexpr (Ground::whole_map)
+        if (!ground_.shared_frame())
+            return ground_.world_bound(cell, request_.goal, workspace_.members_.front().feet);
+    return ground_.steps_bound(cell, {cell.layer, std::clamp(cell.x, member_bounds_.x0, member_bounds_.x1),
+                                      std::clamp(cell.z, member_bounds_.z0, member_bounds_.z1)});
+}
+
+template <class Ground> void basic_search<Ground>::begin_route() {
     if (!reached_ && workspace_.position(closest_) == start_) {
         finish();
         return;
     }
     route_cell_ = closest_;
-    answer_.price = workspace_.blocks_[closest_.block].prices[closest_.offset];
+    answer_.price = workspace_.patches_[closest_.patch].prices[closest_.offset];
     waypoint_ = 0;
     phase_ = search_phase::parent;
 }
 
-void ground_search::route_parent() {
+template <class Ground> void basic_search<Ground>::route_parent() {
     workspace_.chain_.push_back(route_cell_);
-    const auto parent = workspace_.blocks_[route_cell_.block].parents[route_cell_.offset];
+    const auto parent = workspace_.patches_[route_cell_.patch].parents[route_cell_.offset];
     if (parent != no_parent)
         route_cell_ = workspace_.expanded_[parent];
     else if (workspace_.chain_.size() > 1)
@@ -404,19 +357,19 @@ void ground_search::route_parent() {
         begin_decode();
 }
 
-void ground_search::reverse() {
+template <class Ground> void basic_search<Ground>::reverse() {
     auto& chain = workspace_.chain_;
     std::swap(chain[waypoint_], chain[chain.size() - 1 - waypoint_]);
     if (++waypoint_ == chain.size() / 2)
         begin_decode();
 }
 
-void ground_search::begin_decode() {
+template <class Ground> void basic_search<Ground>::begin_decode() {
     const auto& chain = workspace_.chain_;
     waypoint_ = 0;
     if (chain.size() > 1) {
         const auto first_edge = chain[1];
-        if (workspace_.blocks_[first_edge.block].edges[first_edge.offset] == incoming_edge::walk)
+        if (workspace_.patches_[first_edge.patch].edges[first_edge.offset] == incoming_edge::walk)
             waypoint_ = 1;
     }
     answer_.raw_count = static_cast<uint32_t>(chain.size() - waypoint_);
@@ -426,29 +379,32 @@ void ground_search::begin_decode() {
     phase_ = search_phase::decode;
 }
 
-void ground_search::decode() {
+template <class Ground> void basic_search<Ground>::decode() {
     const auto cell = workspace_.chain_[waypoint_++];
     const auto position = workspace_.position(cell);
-    const auto center = feet(position);
-    workspace_.decoded_.push_back({position, center.x, center.z, workspace_.blocks_[cell.block].edges[cell.offset]});
+    const auto center = ground_.feet(position);
+    workspace_.decoded_.push_back({position, center.x, center.z, workspace_.patches_[cell.patch].edges[cell.offset]});
     if (waypoint_ != workspace_.chain_.size())
         return;
-    if (pulls())
-        begin_pull();
-    else
-        phase_ = search_phase::allocate;
+    phase_ = search_phase::allocate;
+    if constexpr (Ground::whole_map)
+        if (pulls())
+            begin_pull();
 }
 
-void ground_search::allocate() {
+template <class Ground> void basic_search<Ground>::allocate() {
     workspace_.route_.resize(workspace_.decoded_.size());
     waypoint_ = 0;
     phase_ = search_phase::copy;
 }
 
-void ground_search::copy() {
+template <class Ground> void basic_search<Ground>::copy() {
     workspace_.route_[waypoint_] = workspace_.decoded_[waypoint_];
     if (++waypoint_ == workspace_.route_.size())
         finish(reached_ ? search_status::complete : search_status::partial);
 }
+
+template class basic_workspace<map_ground>;
+template class basic_search<map_ground>;
 
 } // namespace khaoz::worlddata::nav

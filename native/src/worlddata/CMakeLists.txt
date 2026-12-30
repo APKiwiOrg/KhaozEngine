@@ -16,6 +16,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/link_order.cpp
     nav/map.cpp
     nav/map_cut.cpp
+    nav/map_ground.cpp
     nav/map_input.cpp
     nav/relied_blocks.cpp
     nav/route_pull.cpp
@@ -24,10 +25,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/search_bound.cpp
     nav/search_goal.cpp
     nav/search_plain.cpp
-    nav/search_prepare.cpp
-    nav/search_start.cpp
     nav/search_topology.cpp
-    nav/search_workspace.cpp
     nav/segment.cpp
     nav/sight_line.cpp
     nav/square_check.cpp

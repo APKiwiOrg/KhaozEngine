@@ -3092,10 +3092,16 @@ in the goal's bounded window on each layer. Each map builds
 weak components from every admitted exit and link once. Excluding areas leaves those labels valid
 because it only removes edges. Components above 32,768 cells omit the member list.
 
-Each search takes a reusable workspace of 16 by 16 cell blocks. Discovery and reconstruction touch
-the blocks reached by the request. The open queue orders by estimated price and then by insertion.
+Each search takes a reusable workspace of patches of 16 by 16 cells. Discovery and reconstruction touch
+the patches reached by the request. The open queue orders by estimated price and then by insertion.
 Each search returns an answer backed by workspace storage, valid until the next request on that
 workspace.
+
+The search is a template over its ground, and [`search.cpp`](src/worlddata/nav/search.cpp) instantiates it.
+The ground class answers what lies at a place: the open cells of a column, the exits, links and areas of a
+cell, and the bound of a price. Everything that decides a route exists once in the search: the goals, the
+push order, the prices, the limits, the slices, partial ends and the way back. `map_ground` answers for
+whole maps of all three kinds.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the

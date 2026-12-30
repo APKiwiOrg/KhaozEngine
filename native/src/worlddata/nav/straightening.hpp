@@ -1,6 +1,6 @@
 #pragma once
 
-#include "search_workspace.hpp"
+#include "search_question.hpp"
 #include "segment.hpp"
 
 namespace khaoz::worlddata::nav {

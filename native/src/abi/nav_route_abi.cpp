@@ -250,10 +250,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, cons
         const bool baked = owner.kind == map_kind::baked;
         if (owner.layers.empty() || (baked && !owner.bound->shared_frame()))
             return KHAOZ_ERROR_UNSUPPORTED;
-        search_workspace workspace;
-        ground_search search(workspace);
         for (uint32_t i = 0; i < count; ++i) {
-            const auto start = search.start_cell(*held, {feet[i], {}, 0, false, radius, snap_radius});
+            const auto start = ground_search::start_cell(*held, {feet[i], {}, 0, false, radius, snap_radius});
             cells[i] = start ? khaoz_nav_cell{start->layer, start->x, start->z,
                                               owner.layer_at(start->layer)->feet(start->x, start->z)}
                              : khaoz_nav_cell{-1, -1, -1, {}};

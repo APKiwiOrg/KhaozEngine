@@ -36,8 +36,8 @@ public sealed class SharedStageCacheTests : IDisposable
     [InlineData("a/khaoz/shared.slang", false)]
     public void Checkouts_with_an_edited_or_shadowing_module_each_keep_their_own_entries(string module, bool sharesOtherStages)
     {
-        var original = Build(Checkout("original"));
-        var edited = Checkout("edited", EditModule);
+        var original = Build(LinkedCheckout("original"));
+        var edited = LinkedCheckout("edited", EditModule);
 
         var changed = Build(edited);
 
@@ -45,8 +45,8 @@ public sealed class SharedStageCacheTests : IDisposable
         Assert.Equal(sharesOtherStages, changed.Stages.Shared > 0);
         Assert.Equal(BuildUncached(edited), changed.Bundle);
         Assert.NotEqual(original.Bundle, changed.Bundle);
-        var originalAgain = Build(Checkout("original-again"));
-        var editedAgain = Build(Checkout("edited-again", EditModule));
+        var originalAgain = Build(LinkedCheckout("original-again"));
+        var editedAgain = Build(LinkedCheckout("edited-again", EditModule));
         Assert.Equal((0, 0), (originalAgain.Stages.Compiled, editedAgain.Stages.Compiled));
         Assert.Equal(original.Bundle, originalAgain.Bundle);
         Assert.Equal(changed.Bundle, editedAgain.Bundle);
@@ -87,13 +87,13 @@ public sealed class SharedStageCacheTests : IDisposable
     [Fact]
     public async Task Checkouts_building_at_once_share_one_cache()
     {
-        string[] checkouts = [Checkout("first"), Checkout("second")];
+        string[] checkouts = [LinkedCheckout("first"), LinkedCheckout("second")];
         var clean = BuildUncached(checkouts[0]);
 
         var builds = await Task.WhenAll(checkouts.Select(checkout => Task.Run(() => Build(checkout))));
 
         Assert.All(builds, build => Assert.Equal(clean, build.Bundle));
-        var reused = Build(Checkout("third"));
+        var reused = Build(LinkedCheckout("third"));
         Assert.Equal(0, reused.Stages.Compiled);
         Assert.Equal(clean, reused.Bundle);
     }
@@ -116,8 +116,8 @@ public sealed class SharedStageCacheTests : IDisposable
     [Fact]
     public void Cached_diagnostics_name_the_checkout_being_built()
     {
-        var first = Checkout("first", AddWarning);
-        var second = Checkout("second", AddWarning);
+        var first = WarningCheckout("first");
+        var second = WarningCheckout("second");
         Assert.Contains(first + Path.DirectorySeparatorChar, Build(first).Diagnostics);
 
         var reused = Build(second);
@@ -126,8 +126,12 @@ public sealed class SharedStageCacheTests : IDisposable
         Assert.Contains(second + Path.DirectorySeparatorChar, reused.Diagnostics);
         Assert.DoesNotContain(first + Path.DirectorySeparatorChar, reused.Diagnostics);
 
-        static void AddWarning(string checkout) =>
+        string WarningCheckout(string checkoutName)
+        {
+            var checkout = FamilyCheckout(checkoutName, "a.one");
             File.AppendAllText(Path.Combine(checkout, "a", "one.slang"), "\n#if UNDEFINED_DIAGNOSTIC_PROBE\n#endif\n");
+            return checkout;
+        }
     }
 
     [Fact]
@@ -221,9 +225,14 @@ public sealed class SharedStageCacheTests : IDisposable
             SlangStageCache.ToolSources, StringComparer.OrdinalIgnoreCase);
     }
 
-    private string Checkout(string name, Action<string>? edit = null)
+    private string Checkout(string name) => BundleBuildTests.CopyComputeFixture(Path.Combine(_folder, name));
+
+    private string FamilyCheckout(string name, params string[] programs) => BundleBuildTests.KeepFamilyPrograms(
+        BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, name)), programs);
+
+    private string LinkedCheckout(string name, Action<string>? edit = null)
     {
-        var checkout = BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, name));
+        var checkout = FamilyCheckout(name, "a.one", "a.resource-base1");
         edit?.Invoke(checkout);
         return checkout;
     }

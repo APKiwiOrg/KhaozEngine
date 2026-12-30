@@ -150,9 +150,7 @@ internal sealed class TileCollisionRegions
         _heads = heads;
     }
 
-    private static int Head(RegionCoord region, int heads)
-    {
-        uint mixed = ((uint)region.Rx * 0x9E3779B1u) ^ ((uint)region.Rz * 0x85EBCA77u);
-        return (int)((mixed ^ (mixed >> 15)) & (uint)(heads - 1));
-    }
+    // The upper bits of one product over both coordinates. Mixing two products put neighbours into one chain.
+    private static int Head(RegionCoord region, int heads) =>
+        (int)((((ulong)(uint)region.Rz << 32 | (uint)region.Rx) * 0x9E3779B97F4A7C15UL) >> 40) & (heads - 1);
 }

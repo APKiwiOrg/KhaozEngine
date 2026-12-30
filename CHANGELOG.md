@@ -350,6 +350,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native ABI 61 adds five producers: `khaoz_producers_foliage_patches`, `khaoz_producers_ground_cover`,
   `khaoz_producers_tile_interiors_generation`, `khaoz_producers_tile_interiors_meshes` and
   `khaoz_producers_tile_interiors`. The first reads no world data, so every render library has it.
+- Native ABI 63 adds the `nav` area to the `worlddata` domain. `khaoz_nav_map_create` and `khaoz_nav_search_create` hold
+  a map and a search, `khaoz_nav_find_paths` answers many path questions in one call, and `khaoz_nav_check_segments`,
+  `khaoz_nav_find_starts`, `khaoz_nav_list_cells` and `khaoz_nav_read_columns` answer what a mover asks beside them.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -845,7 +848,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 61 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 63 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

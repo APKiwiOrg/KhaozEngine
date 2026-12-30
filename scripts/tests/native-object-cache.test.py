@@ -14,6 +14,8 @@ import unittest
 from side_by_side import SideBySide
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import native_object_policy as policy
 from native_stage import LIBRARIES, library_path, read_inventory, sha256, symbol_path, write_inventory
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -295,9 +297,151 @@ class TakeOverTests(Fixture):
                 world_data.update(original)
 
 
+class ReportTests(unittest.TestCase):
+    """The maintenance of main after a library run, with the findings of that run as untrusted data."""
+
+    GH = """#!{python}
+import json, os, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+host = Path(os.environ['FIXTURE_HOST'])
+call = list(args)
+if '--body-file' in args:
+    call.append(Path(args[args.index('--body-file') + 1]).read_text())
+with (host / 'calls').open('a') as stream:
+    print(json.dumps(call), file=stream)
+if args[:1] == ['api'] and '-X' not in args:
+    name = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/').split('&sort')[0].replace('/', '_')
+    print((host / name).read_text() if (host / name).exists() else json.dumps([]) if name.startswith('issues') else
+          json.dumps(dict(actions_caches=[], workflow_runs=[], jobs=[])))
+"""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name).resolve()
+        self.host = self.temp / "github"
+        self.findings = self.temp / "findings"
+        for folder in (self.host, self.findings, self.temp / "bin"):
+            folder.mkdir()
+        gh = self.temp / "bin/gh"
+        gh.write_text(self.GH.format(python=sys.executable))
+        gh.chmod(0o755)
+        self.git("init", "-q")
+        self.good = self.commit("Start")
+        self.commit("Merge pull request #12 from someone/@everyone-look")
+        self.head = self.commit("Merge pull request #13 from someone/branch")
+        for job in ("build", "worlddata"):
+            for offset, rid in enumerate(LINUX):
+                start = 100 * offset + (10 if job == "worlddata" else 0)
+                entries = [dict(id=start + age, key=f"native-objects-v1-{job}-{rid}-hash-{age}") for age in (1, 2, 3, 4)]
+                self.answer(f"actions/caches?key=native-objects-v1-{job}-{rid}-&ref=refs/heads/main",
+                            {"actions_caches": entries})
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+             "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", *args], cwd=self.temp, text=True).strip()
+
+    def commit(self, subject):
+        self.git("commit", "-qm", subject, "--allow-empty")
+        return self.git("rev-parse", "HEAD")
+
+    def answer(self, endpoint, value):
+        (self.host / endpoint.replace("/", "_")).write_text(json.dumps(value))
+
+    def finding(self, platform=RID, status="different", **changes):
+        rid = platform
+        record = {"rid": rid, "status": status, "commit": self.head,
+                  "differences": [library_path(rid)] if status == "different" else [],
+                  "partner": {"run": 7, "attempt": 1, "commit": self.good, "reused_objects": 40}, **changes}
+        folder = self.findings / f"native-object-compare-{rid}"
+        folder.mkdir(exist_ok=True)
+        (folder / f"native-object-compare-{rid}.json").write_text(json.dumps(record))
+
+    def report(self, code=0):
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"), str(self.findings)], cwd=self.temp,
+            env={**os.environ, "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                 "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine",
+                 "LIBRARY_RUN_ID": "900", "LIBRARY_HEAD_SHA": self.head, "PYTHONDONTWRITEBYTECODE": "1"},
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+        calls = [json.loads(line) for line in (self.host / "calls").read_text().splitlines()]
+        deleted = {int(call[-1].rpartition("/")[2]) for call in calls if "DELETE" in call}
+        return calls, deleted
+
+    def opened(self, calls):
+        return [call for call in calls if call[:2] in (["issue", "create"], ["issue", "comment"])]
+
+    def test_without_a_difference_the_two_newest_entries_of_each_prefix_stay(self):
+        for case, statuses in (("equal", "equal"), ("no partner", "no-partner"), ("a red run without findings", None)):
+            with self.subTest(case):
+                (self.host / "calls").unlink(missing_ok=True)
+                shutil.rmtree(self.findings)
+                self.findings.mkdir()
+                if statuses:
+                    self.finding(status=statuses)
+                calls, deleted = self.report()
+                self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, deleted)
+                self.assertEqual([], self.opened(calls))
+
+    def test_a_difference_deletes_the_platform_and_opens_the_switch(self):
+        self.finding()
+        self.finding("linux-arm64", status="equal")
+        self.answer("actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=50",
+                    {"workflow_runs": [
+                        dict(id=850, head_sha=self.head, display_title="Product CI native library"),
+                        dict(id=800, head_sha=self.good, display_title="Product CI native library")]})
+        for run, conclusion in ((850, "skipped"), (800, "success")):
+            self.answer(f"actions/runs/{run}/jobs?per_page=100", {"jobs": [
+                dict(name=f"Test: native-object-bytes-{RID}",
+                     steps=[dict(name="Record a byte-equal library", conclusion=conclusion)])]})
+        calls, deleted = self.report()
+        self.assertEqual({1, 2, 3, 4, 11, 12, 13, 14, 103, 104, 113, 114}, deleted)
+        issue, = self.opened(calls)
+        self.assertEqual(["issue", "create"], issue[:2])
+        labels = [issue[index + 1] for index, argument in enumerate(issue) if argument == "--label"]
+        self.assertIn("native-object-cache-off", labels)
+        self.assertIn("confidence/verified", labels)
+        self.assertEqual({RID}, policy.switched_off([{"title": issue[issue.index("--title") + 1]}]))
+        body = issue[-1]
+        for expected in (library_path(RID), "#12", "#13", self.head[:10], "actions/runs/7", "actions/runs/900"):
+            self.assertIn(expected, body)
+        # A branch name of a landing is text from outside, and the issue carries none of it.
+        self.assertNotIn("@everyone", body)
+
+    def test_an_open_switch_gets_a_comment_instead_of_a_second_issue(self):
+        self.finding()
+        self.answer("issues?labels=native-object-cache-off&state=open&per_page=100",
+                    [{"number": 31, "title": "linux-x64 differs"}])
+        calls, _ = self.report()
+        issue, = self.opened(calls)
+        self.assertEqual(["issue", "comment", "31"], issue[:3])
+
+    def test_a_finding_that_is_not_what_the_check_writes_is_refused(self):
+        for case, changes in (
+            ("another commit", {"commit": "0" * 40}),
+            ("another platform", {"rid": "linux-arm64"}),
+            ("a path outside the platform", {"differences": ["lib/linux-x64/../../x"]}),
+            ("markup as a path", {"differences": ["lib/linux-x64/`@everyone`"]}),
+            ("a difference without files", {"differences": []}),
+            ("an extra field", {"note": "run this"}),
+            ("a run that is no number", {"partner": {"run": "7; x", "attempt": 1, "commit": "0" * 40,
+                                                     "reused_objects": 1}}),
+        ):
+            with self.subTest(case):
+                (self.host / "calls").unlink(missing_ok=True)
+                self.finding(**changes)
+                calls, deleted = self.report(code=1)
+                self.assertEqual([], self.opened(calls))
+                self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, deleted)
+
+
 def load_tests(loader, _tests, _pattern):
     return SideBySide(loader.loadTestsFromTestCase(case)
-                      for case in (SwitchTests, CompareTests, TakeOverTests))
+                      for case in (SwitchTests, CompareTests, TakeOverTests, ReportTests))
 
 
 if __name__ == "__main__":

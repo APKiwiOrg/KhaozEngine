@@ -7,9 +7,9 @@ namespace KhaozEngine.Navigation;
 /// navigation profile the followers or movers use. Synchronous queries use the planner's own working memory.
 /// </summary>
 /// <remarks>
-/// <para>A pool belongs to its creating profile and serves that profile and its bound route straighteners.
-/// A follower or mover constructor rejects a pool from another profile. Keep it alive while its owners use it,
-/// and reset each owner before discarding it. Dispose the pool last.</para>
+/// <para>A pool belongs to the profile or planner that created it. A follower or mover constructor rejects another
+/// pool. Keep it alive while its owners use it, and reset each owner before discarding it. Dispose the pool
+/// last.</para>
 /// <para>Serialize construction of owners, ticks, resets, pool reads and disposal for each shared pool, and
 /// keep region predicates pure. The pool detects only a call that overlaps another call into the pool itself,
 /// such as a region predicate that reads the pool while a request advances, or a second thread that enters
@@ -21,10 +21,8 @@ namespace KhaozEngine.Navigation;
 /// waiting. In a smaller pool, new requests queue in order and spend no work until granted a workspace.
 /// Completion or reset passes the workspace immediately to the oldest waiter, which can spend its quota on
 /// its next tick. Tick order determines whether that happens in the same simulation tick or the next.</para>
-/// <para>Each workspace preallocates node and membership storage for every layer cell, reconstruction storage
-/// up to the smaller of the node count and the expansion limit, and frontier storage for possible pushes
-/// within that limit. These buffers stay fixed during planning. Publishing a nonempty route allocates its
-/// result.</para>
+/// <para>A workspace is a native search that grows with what its queries need, never with the map, and keeps that
+/// storage. Publishing a nonempty route allocates its result.</para>
 /// </remarks>
 public abstract class PathPlanWorkspaces : IDisposable
 {

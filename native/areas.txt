@@ -8,6 +8,7 @@ gltf render
 gpu gpu
 image image
 map worlddata
+nav worlddata
 platform platform
 producers render
 render render

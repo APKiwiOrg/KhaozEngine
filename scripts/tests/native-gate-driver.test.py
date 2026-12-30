@@ -18,38 +18,39 @@ class Driver(GateCase):
         self.fixture.append(VULKAN_TESTS, "class More { }\n")
         return self.fixture.gate(*HERE, *without("gpu"))
 
-    def only(self, run, step, name):
-        """The run failed in one step alone, which names the test."""
-        self.assertEqual(run.states("failed"), {step}, run.output)
-        self.assertIn(name, run.steps[step]["reason"])
+    def only(self, run, steps):
+        """The run failed in these steps alone, and each names its test."""
+        self.assertEqual(run.states("failed"), steps.keys(), run.output)
+        for step, name in steps.items():
+            self.assertIn(name, run.steps[step]["reason"])
 
-    def test_tests_that_the_driver_cannot_run_are_left_to_product_ci(self):
+    def test_tests_that_the_driver_cannot_run_are_left_to_product_ci_and_a_known_failure_is_excused(self):
         run = self.gate()
         self.assertEqual(run.states("failed"), set(), run.output)
         self.assertEqual(run.steps["Vulkan candidate"]["data"]["tests"], 1)
         self.assertIn("2 rows of 1 tests in Vulkan candidate: no driver here", run.summary["left to Product CI"])
+        self.assertIn("1 known failures", run.output)
 
     def test_a_left_out_name_that_no_test_has_fails_the_suite(self):
-        self.only(self.gate(candidate={"absent": ["V.Absent.A", "V.Gone.A"]}), "Vulkan candidate", "V.Gone.A")
+        self.only(self.gate(candidate={"absent": ["V.Absent.A", "V.Gone.A"]}), {"Vulkan candidate": "V.Gone.A"})
 
     def test_another_required_test_that_is_missing_still_fails_the_suite(self):
         self.fixture.replace(VULKAN_TESTS, "// test V.One.A ", "// test V.Other.A ")
-        self.only(self.gate(), "Vulkan candidate", "V.One.A")
+        self.only(self.gate(), {"Vulkan candidate": "V.One.A"})
 
     def test_a_known_failure_is_excused_for_its_text_alone(self):
-        self.assertIn("1 known failures", self.gate().output)
-        self.only(self.gate(faults={"failures": {"F.Two.A": "golden 'two' regressed"}}), "Vulkan renderer faults 2", "F.Two.A")
+        self.only(self.gate(faults={"failures": {"F.Two.A": "golden 'two' regressed"}}), {"Vulkan renderer faults 2": "F.Two.A"})
         run = self.gate(faults={"failures": {"F.Two.A": ""}})
         self.assertEqual((run.code, run.steps), (2, {}), run.output)
 
     def test_a_known_failure_that_no_test_has_fails_the_suite(self):
-        self.only(self.gate(faults={"failures": {"F.Two.A": "golden 'one' regressed", "F.Gone.A": "golden"}}),
-                  "Vulkan renderer faults roster", "F.Gone.A")
-        self.only(self.gate(renderer={"failures": {"G.Gone.A": "golden"}}), "Vulkan renderer roster", "G.Gone.A")
+        run = self.gate(faults={"failures": {"F.Two.A": "golden 'one' regressed", "F.Gone.A": "golden"}},
+                        renderer={"failures": {"G.Gone.A": "golden"}})
+        self.only(run, {"Vulkan renderer faults roster": "F.Gone.A", "Vulkan renderer roster": "G.Gone.A"})
 
     def test_a_known_failure_that_did_not_run_fails_the_suite(self):
         self.fixture.replace(RENDER_TESTS, "F.Two.A outcome=Failed", "F.Two.A outcome=NotExecuted")
-        self.only(self.gate(), "Vulkan renderer faults roster", "F.Two.A")
+        self.only(self.gate(), {"Vulkan renderer faults roster": "F.Two.A"})
 
     def test_a_known_failure_that_passes_is_named(self):
         run = self.gate(renderer={"failures": {"G.One.A": "golden"}})

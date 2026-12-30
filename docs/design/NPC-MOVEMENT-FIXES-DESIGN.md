@@ -54,7 +54,7 @@ speed. `MoveToRange.Tick` caps the command at the active waypoint (`MoveToRange.
 `RangeApproachCore.cs:34-40`) and discards the leftover travel. With the 1e-5 m accept radius every 0.25 m cell centre
 is landed on exactly, so one tick in four ends short: 0.0667, 0.0667, 0.0667, then 0.05 m. The follower advances
 only by proximity (`PathFollower.Region.cs:129-146`). The route builder drops the start cell when the first step is a
-grid step (`GridPathPlanner.Traversal.cs:62-63`), so waypoint 0 is the first cell after the body's own.
+grid step, so waypoint 0 is the first cell after the body's own.
 
 ### Low lip (#1253)
 

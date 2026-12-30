@@ -20,7 +20,7 @@ public sealed class PathPlanningConfig
     /// <exception cref="ArgumentNullException"><paramref name="workspaces"/> is null.</exception>
     public PathPlanningConfig(PathWorkBudget quota, PathPlanWorkspaces workspaces)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(quota.Units, PathWorkWeights.Largest, nameof(quota));
+        ArgumentOutOfRangeException.ThrowIfLessThan(quota.Units, MinimumQuotaUnits, nameof(quota));
         Quota = quota;
         Workspaces = workspaces ?? throw new ArgumentNullException(nameof(workspaces));
     }
@@ -28,7 +28,10 @@ public sealed class PathPlanningConfig
     /// <summary>The smallest accepted quota in work units. It covers the largest indivisible operation.</summary>
     /// <remarks>Work units and this minimum can change between engine versions. Read it at run time, and check a
     /// stored or tuned quota against it after an upgrade.</remarks>
-    public static int MinimumQuotaUnits => PathWorkWeights.Largest;
+    public static int MinimumQuotaUnits => LargestOperationUnits;
+
+    // A footprint column and a straightening candidate, the largest weights of the native search.
+    const int LargestOperationUnits = 7;
 
     /// <summary>
     /// The work quota per planning call, including the first call if a workspace is free.

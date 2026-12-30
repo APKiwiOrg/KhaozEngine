@@ -50,9 +50,10 @@ DESKTOP_DEPENDENCIES = {
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 PARTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
+PRODUCT_TEST_PARTS = runpy.run_path(str(ROOT / "scripts/ci-product-build.py"))["full_test_parts"]()
 TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
              "Test: native-lint", "Test: native-sanitized-linux-x64", "Build: GPU test output",
-             *(f"Test: product ({part})" for part in (1, 2, 3)),
+             "Build: product test output", *(f"Test: product ({part})" for part in PRODUCT_TEST_PARTS),
              *(f"Test: native-tidy ({part})" for part in (1, 2, 3)),
              "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
              *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
@@ -133,12 +134,14 @@ class ProductFixture:
             script.chmod(0o755)
         STAGE_FIXTURE["copy_validation"](self.repo)
         shutil.copy2(NATIVE_SCRIPTS / "check-native-package.py", self.repo / "native/scripts")
-        for script in ("qualify-desktop-feed.py", "qualification_product_run.py",
+        for script in ("qualify-desktop-feed.py", "qualification_product_run.py", "ci-product-build.py",
                        "pack-local-feed.sh", "pack-packages.sh", "pack-standard.sh", "tag-standard.sh",
                        "check-shader-package-graph.py", "check-doc-versions.sh"):
             path = ROOT / "scripts" / script
             if path.exists():
                 shutil.copy2(path, scripts)
+        (self.repo / ".github").mkdir(exist_ok=True)
+        shutil.copy2(ROOT / ".github/ci-projects.json", self.repo / ".github")
         self.artifacts = root / "artifacts"
         self.artifacts.mkdir()
         self.repack = root / "repack"

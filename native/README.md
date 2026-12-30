@@ -79,17 +79,20 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `macos-arm64-dev` | Repeated local builds and tests, and the working and final gates on a Mac. It cannot show a missing include |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate in CI or on a host without a dev preset |
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
-that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
-`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
-refuses the variable, and its receipt names the preset it used.
+A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
+build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+`Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
+into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
+qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
 
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
-between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
+the objects of the top folder as well, so the next build compiles them again.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -125,8 +128,8 @@ or compiled without the precompiled header:
 The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
 and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
 more than 400 units read.
-`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
-C# and the tests of the scripts are left out, because no native build reads them.
+`--most-units` changes that number. `Build: native-osx-arm64` of Product CI decides about every `UNCHECKED` and
+`TOO MANY` path. Markdown, C# and the tests of the scripts are left out, because no native build reads them.
 
 The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
 headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
@@ -413,7 +416,9 @@ its imports and shared binding attributes once. Optional domains register source
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
 `khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
-`khaoz_native_warnings` to first-party targets.
+`khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
+another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
+parameters that are named like their field.
 
 CMake derives the linker allowlist from the selected areas. The ABI checker compares the linked
 exports with that same selection. Pass its `--domains` argument the configured
@@ -3031,6 +3036,91 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 [trace tooling tests](../tools/PhysicsTrace.Tests/) run in tooling validation without a native library.
 
 ## World data domain
+
+Ground navigation maps copy row-major layer and capture data into native storage. Layers use
+64 by 64 cell pages and leave fully blocked pages unallocated. Each cell retains its directed
+exits and the order of its outgoing links. Release the opaque map token with
+`khaoz_nav_map_release` when the caller is finished. A view returned by `khaoz_nav_map_exclude`
+shares the map and holds its own token. The first view to request an area builds its refusal bits
+once, retaining only pages with refusals. Every nonzero exclusion also refuses cells and edges
+where the captured footprint is missing. An integral image over the captured columns clears
+unaffected cells and exits before the exact footprint check.
+
+`khaoz_nav_check_segments` checks a swept capsule footprint against the captured surface bands.
+Its walk rule also resolves both endpoints and follows the directed exits or a cross-layer stair.
+Within the engine the same checks can be advanced one operation at a time for quota-based work.
+`khaoz_nav_list_cells` returns admitted goal candidates in layer, Z and X order, and
+`khaoz_nav_read_columns` returns the column prefixes and surface rows for an in-bounds rectangle.
+Both report the required count before writing when capacity is insufficient. Additional exclusions,
+segment checks and column reads require a capture. The native parity test reads the committed Managed
+GroundCorpus sets directly.
+Qualified source snapshots include those sets from the same commit.
+
+What a map holds makes one of three kinds, and one search class serves them all:
+
+| Kind | Layers | Columns | Ends of a question | Radius | Route of a point question |
+| --- | --- | --- | --- | --- | --- |
+| Baked | `accepted`, `exits` | Yes | Admitted by the footprint, then their own cell | The baked one | Cell centres, straightened when asked |
+| Guarded | `accepted`, `exits` | No | Their own cell | The baked one | Cell centres |
+| Plain | Neither | No | Snapped to an open cell | Any, for each question | Pulled tight |
+
+A map without columns may have layers of different origin, cell size or yaw. Its price bound then counts
+metres in the world and not steps. The map measures every step and link once when it is made, because
+rounded centres can lie farther apart than a step costs. A cheap link lowers the bound to the next double
+below its ratio, also when it ends on a closed cell. A link of infinite price turns the bound off.
+Between layers of one frame a region is bounded by its members, otherwise by the square around its anchor.
+A baked map refuses layers of different frames.
+
+A plain map answers every question of `GridPathPlanner`. Its rules, down to the rounding:
+
+- An end snaps ring by ring around its own cell, up to the snap radius in cells, rounded up. The first ring
+  with an open cell wins, in it the nearest centre, and on a tie the earlier cell in Z then X. A goal whose
+  own cell wins keeps its exact position. A snap radius below minus one cell finds nothing, and one that is
+  not a number looks only at the own cell.
+- A goal on the start's layer in a clear line needs no search while the bound is one, so no link is cheaper
+  than its length. Such an answer has no opened cells, and its price is the length of the line.
+- The pull keeps the farthest cell in sight within a run of walked cells. It never passes a link. A stair
+  or hop landing in the goal's cell moves to the exact goal. A drop keeps its landing, and the goal follows.
+- Far from the origin the centre of a snapped start can round into another cell, which the search then
+  starts from, even when it is closed. A cell past the end of its row is the next one in the map's order.
+  Past the last cell the answer is unreachable.
+
+A goal of chosen cells walks its square like any other region on a map without columns, so it costs the
+same units.
+
+The internal ground search uses the same cursor for bounded slices and an uninterrupted request.
+It follows directed exits and the stored link order, keeps exact accumulated prices and returns raw
+cell-center routes. It resolves start and point-goal layers in map order, and tests reach membership
+in the goal's bounded window on each layer. Each map builds
+weak components from every admitted exit and link once. Excluding areas leaves those labels valid
+because it only removes edges. Components above 32,768 cells omit the member list.
+
+Each search takes a reusable workspace of 16 by 16 cell blocks. Discovery and reconstruction touch
+the blocks reached by the request. The open queue orders by estimated price and then by insertion.
+Each search returns an answer backed by workspace storage, valid until the next request on that
+workspace.
+
+`khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
+with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
+body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
+lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
+judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
+stay. Nothing is moved or added.
+
+A `work_limit` stops a question between two operations and `resume` goes on with it, in the work units
+and the order of the managed requests. Every goal and every view can be stopped this way. A point question
+of a plain map has no managed units. It pays the units of the search, 2 for each cell that a line of sight
+tests, 3 for each line that the pull tries and 1 for each cell of its runs. A search
+holds one question at a time and a new start gives it up. It keeps its view alive while it computes,
+so the caller may release the view in between. A second call on a search that is in use is refused,
+never queued. A route that does not fit the waypoint buffer waits in its search, and a resume with
+more room copies it without new work. A refused question names its reason in its answer and leaves
+the rest of the batch alone. A warmed search allocates nothing for an equal batch.
+
+`khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
+whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
+body that has moved.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
@@ -7845,13 +7935,22 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
-run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
-two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
-platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
-landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
-for any other reason reports no difference.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+
+The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
+such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
+request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
+library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
+one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
+library run counts only while no newer one is done. One job works at a time.
+
+It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
+entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
+before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
+every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
+no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -7875,8 +7974,9 @@ honest partner. Once the artifact of the landing has expired, after seven days, 
 compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
 issue still holds reuse off until someone closes it.
 
-The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
-Only the trimming and that message depend on `native-library.yml`.
+The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
+record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
+run that ends.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

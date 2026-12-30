@@ -3038,7 +3038,8 @@ directory inside a caller-selected content root. It follows safe links and retur
 code units without a terminator. A short buffer gets the required count and no path prefix.
 
 `khaoz_tiles_lock_world` takes the save lock of a world folder without waiting and can create the folder. `exclusive`
-is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`. `khaoz_tiles_finish_save`
+is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`, which frees it even while
+a child process started in between still has the lock file open. `khaoz_tiles_finish_save`
 completes a stopped save under that lock. `REPAIR` promotes staged regions whose exact names and bytes match the
 manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
 checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region

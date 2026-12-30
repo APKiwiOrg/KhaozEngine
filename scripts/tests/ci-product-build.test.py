@@ -126,6 +126,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         'native/src/physics/shapes/shape_store.hpp',
         'native/src/abi/abi_version.cpp',
         'native/include/khaoz/khaoz_core.h',
+        'native/include/khaoz/khaoz_abi_version.h',
     ):
         full, segments, _ = matcher.select(rules, [path])
         assert not full

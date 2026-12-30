@@ -20,12 +20,15 @@ while IFS=' ' read -r area _ || [ -n "$area" ]; do
     title=$(printf '%.1s' "$area" | tr '[:lower:]' '[:upper:]')${area#?}
     file="KhaozNative.$title.g.cs"
     set -- file-scoped-namespaces
+    headers=$header
     if [ "$area" = core ]; then
         set -- "$@" helper-types generated-code=type
+        headers="$header native/include/khaoz/khaoz_abi_version.h"
     fi
 
+    # shellcheck disable=SC2086 # The core area has two headers, and no path here holds a space.
     dotnet tool run ClangSharpPInvokeGenerator -- \
-        --file "$header" --traverse "$header" --output "$output_dir/$file" \
+        --file $headers --traverse $headers --output "$output_dir/$file" \
         --language c --std c11 --resource-directory "$resource_dir" \
         --additional=--target=x86_64-pc-windows-msvc --additional=-ffreestanding \
         --namespace KhaozEngine.Native.Interop --method-class-name KhaozNative \

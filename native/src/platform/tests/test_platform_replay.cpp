@@ -1,3 +1,4 @@
+#include "khaoz/khaoz_abi_version.h"
 #include "khaoz/khaoz_platform.h"
 #include "platform/platform_state.hpp"
 #include "platform/platform_video_driver.hpp"

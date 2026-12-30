@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
 #include "worlddata/tiles/tile_identity.hpp"
@@ -32,7 +33,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_token token, 
             context->byte_size != sizeof(*context) || kind < KHAOZ_TILES_IDENTITY_WORLD ||
             kind > KHAOZ_TILES_IDENTITY_COMBINED || (kind == KHAOZ_TILES_IDENTITY_CATALOGS && count != 0))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (context->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+        if (context->abi_version != khaoz::current_abi_version())
             return KHAOZ_ERROR_UNSUPPORTED;
         for (const auto& row : cases)
             if (row.present > 1 || (!row.present && row.count != 0) || !valid_span(row.raw, row.count) ||

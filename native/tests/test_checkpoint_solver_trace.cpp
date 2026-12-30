@@ -19,7 +19,7 @@ constexpr khaoz_quat identity_rotation{0, 0, 0, 1};
 class TraceWorld {
   public:
     TraceWorld() {
-        const khaoz_world_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, {}, 16, 64, 64,
+        const khaoz_world_desc desc{sizeof(desc), khaoz_native_abi_version(), {}, 16, 64, 64,
                                     1024 * 1024,  KHAOZ_WORKER_SINGLE};
         REQUIRE(khaoz_physics_world_create(&desc, &token) == KHAOZ_OK);
     }

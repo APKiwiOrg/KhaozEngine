@@ -32,7 +32,7 @@ std::string hex_hash(std::string_view bytes) { return digest_hex(sha256(std::as_
 
 struct identity_store {
     OwnedWorldDocument doc;
-    khaoz_tiles_read_context context{static_cast<uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, 0, 0};
+    khaoz_tiles_read_context context{static_cast<uint32_t>(sizeof(context)), khaoz_native_abi_version(), 0, 0};
     khaoz_tiles_publication_info info{};
     khaoz_tiles_refusal refusal{};
 
@@ -48,7 +48,7 @@ struct identity_store {
             json += R"(,{"rx":1,"rz":0,"hash":")" + hex_hash(canonical_b) + R"("})";
         json += "]}";
         khaoz_tiles_manifest_desc desc{static_cast<uint32_t>(sizeof(desc)),
-                                       KHAOZ_NATIVE_ABI_VERSION,
+                                       khaoz_native_abi_version(),
                                        bytes_of("world"),
                                        bytes_of(json),
                                        5,
@@ -60,7 +60,7 @@ struct identity_store {
         context.expected_lineage = info.lineage;
         auto load = [&](int32_t x, std::string_view bytes) {
             khaoz_tiles_region_input input{static_cast<uint32_t>(sizeof(input)),
-                                           KHAOZ_NATIVE_ABI_VERSION,
+                                           khaoz_native_abi_version(),
                                            bytes_of("body"),
                                            bytes_of(bytes),
                                            4,

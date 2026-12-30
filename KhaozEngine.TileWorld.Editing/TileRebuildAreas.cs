@@ -12,19 +12,33 @@ sealed class TileRebuildAreas
     readonly List<TileDirtyRect> _ordered = [];
     HashSet<TileDirtyRect>? _exact;
     Dictionary<Extent, List<TileRect>>? _byExtent;
+    Dictionary<(string Layer, int Plane), int>? _layers;
     int _widest, _tallest;
 
     internal IReadOnlyList<TileDirtyRect> Ordered => _ordered;
 
     internal void AddNamed(TileDirtyRect area)
     {
-        if (!Contains(area)) Add(area);
+        if (area.FoliageLayerId is { } layer) AddLayer(area, layer);
+        else if (!Contains(area)) Add(area);
     }
 
     internal void AddDerived(TileDirtyRect area)
     {
-        // An area of a foliage layer says what to grow again, so ground never stands in for it, nor it for ground.
-        if (!Contains(area) && (area.FoliageLayerId is not null || !IsCovered(area))) Add(area);
+        if (area.FoliageLayerId is { } layer) AddLayer(area, layer);
+        else if (!Contains(area) && !IsCovered(area)) Add(area);
+    }
+
+    /// <summary>A layer is grown again as one area on each plane. Ground never stands in for it, nor it for ground.</summary>
+    void AddLayer(TileDirtyRect area, string layer)
+    {
+        if ((_layers ??= []).TryGetValue((layer, area.Plane), out int at))
+        {
+            _ordered[at] = area with { Rect = _ordered[at].Rect.Union(area.Rect) };
+            return;
+        }
+        _layers.Add((layer, area.Plane), _ordered.Count);
+        _ordered.Add(area);
     }
 
     bool Contains(TileDirtyRect area) => _exact?.Contains(area) ?? _ordered.Contains(area);

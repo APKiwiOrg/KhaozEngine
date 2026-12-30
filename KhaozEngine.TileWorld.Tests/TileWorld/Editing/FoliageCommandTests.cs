@@ -101,6 +101,7 @@ public class FoliageCommandTests
     /// <summary>A rebake clears what a game wrote into a tile, so the tiles that lost it count the rebaked regions.</summary>
     [Theory]
     [InlineData("layer", 0)]
+    [InlineData("layer set twice", 0)]
     [InlineData("layer inside a game command", 0)]
     [InlineData("layer and a tile in another region", 1)]
     [InlineData("tiles far away, the layer and a tile under it, inside a game command", 2)]
@@ -120,6 +121,7 @@ public class FoliageCommandTests
         AssertStep(() => editing.Execute(edit switch
         {
             "layer" => layer,
+            "layer set twice" => new CompositeCommand(edit, [layer, new SetFoliageLayerCommand(doc, Layer(originX: 34f, originZ: -4.5f))]),
             "layer inside a game command" => new GameCommand(layer),
             "layer and a tile in another region" => new CompositeCommand(edit, [layer, Block(5 * TileRegion.Size + 4)]),
             "tiles far away, the layer and a tile under it, inside a game command" =>
@@ -135,10 +137,24 @@ public class FoliageCommandTests
             editing.AcknowledgeRebuilds();
             step();
             Assert.Equal(rebaked, regions.Count(region => !editing.Collision.Get(region.OriginX + 4, 4, 0).HasFlag(ofTheGame)));
-            Assert.Equal(new TileDirtyRect(new(4, 4, 2, 1), 0) { FoliageLayerId = "meadow" },
+            Assert.Equal(new TileDirtyRect(new(4, 4, edit == "layer set twice" ? 32 : 2, 1), 0) { FoliageLayerId = "meadow" },
                 Assert.Single(editing.PendingRebuilds, area => area.FoliageLayerId is not null));
             Assert.Equal(rebaked, editing.PendingRebuilds.Count - 1);
         }
+    }
+
+    [Fact]
+    public void A_layer_that_changes_its_plane_in_a_composite_is_named_once_on_each_plane()
+    {
+        TileEditingDocument editing = Editing(out TileWorldDocument doc);
+        editing.Execute(new CompositeCommand("Move the layer",
+        [
+            new SetFoliageLayerCommand(doc, Layer(plane: 0)), new SetFoliageLayerCommand(doc, Layer(plane: 1)),
+            new SetFoliageLayerCommand(doc, Layer("shore", plane: 1)),
+        ]));
+
+        Assert.Equal([("meadow", 0), ("meadow", 1), ("shore", 1)],
+            editing.PendingRebuilds.Select(area => (area.FoliageLayerId, area.Plane)).Order());
     }
 
     /// <summary>Declares nothing, so the editor learns of the parts from their records.</summary>

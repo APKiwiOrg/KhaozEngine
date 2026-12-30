@@ -107,7 +107,8 @@ ground there. `PendingRebuilds` is a read-only view. Consume it and call
 Create a fresh editing document after changing the world to a different plane count.
 
 A changed foliage layer is one entry of `PendingRebuilds` with its id in `FoliageLayerId`, or two when it changed its
-plane. The rect covers the old and the new raster, so a listener can grow only that layer again. Collision does not
+plane. The rect covers the old and the new raster, and every raster between them when one edit changes the layer more than
+once, so a listener can grow only that layer again. Collision does not
 depend on foliage and skips these entries. An edit that also changes tiles has its tile areas beside them, with a null
 `FoliageLayerId`. The `DirtyRects` of a command do not carry the id.
 

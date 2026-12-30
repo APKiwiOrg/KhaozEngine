@@ -5,20 +5,10 @@ using System.Threading.Tasks;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace KhaozEngine.Tests.MapEditTool;
 
-/// <summary>Every test class that starts an in-process MCP server. They run one at a time, so a slow call is not
-/// stretched by other servers starting and serving beside it.</summary>
-[CollectionDefinition(Name, DisableParallelization = true)]
-public sealed class McpWireCollection
-{
-    public const string Name = "McpWire";
-}
-
-/// <summary>Gives each MCP request its own timeout, sized for one call. A whole workflow has no shared budget, and its
-/// work is bounded by the work-counting tests. A timeout names the request that stalled.</summary>
+/// <summary>Gives each MCP request its own timeout, which only names a request that hangs.</summary>
 internal static class McpWire
 {
     internal static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(60);

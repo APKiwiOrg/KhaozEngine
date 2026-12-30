@@ -21,7 +21,6 @@ using Xunit;
 namespace KhaozEngine.Tests.MapEditTool;
 
 /// <summary>map_open with caller marker options and map_summary markers match the service, refusals included.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class MarkerConsumerWireTests
 {
     const string OptionsJson =

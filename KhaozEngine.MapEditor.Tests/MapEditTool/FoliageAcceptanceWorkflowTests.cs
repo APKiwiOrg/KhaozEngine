@@ -20,7 +20,6 @@ namespace KhaozEngine.Tests.MapEditTool;
 /// <summary>The authoring workflow over real MCP calls on the stacked prefab-cave acceptance fixture: discovery, previews
 /// that keep each domain on its own support, edits whose wire effects equal the public boundary's and name only their
 /// own layer, undo to the opened bytes, and a tiled save that verifies whole.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class FoliageAcceptanceWorkflowTests
 {
     static readonly (string Layer, string Kind, string Owner)[] Domains =

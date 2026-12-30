@@ -18,7 +18,6 @@ namespace KhaozEngine.Tests.MapDoc;
 
 /// <summary>A standalone placement rename carries the foliage rows that name it, through the one authoritative walker,
 /// every write-set boundary, replay and both storage forms. A placement no foliage row names never writes the root.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class NativeFoliageRenameTests
 {
     static readonly MapPrefabReference Q = FoliageFixtures.Owner("q");

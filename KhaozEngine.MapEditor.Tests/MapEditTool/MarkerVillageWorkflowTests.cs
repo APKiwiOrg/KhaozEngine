@@ -22,7 +22,6 @@ namespace KhaozEngine.Tests.MapEditTool;
 
 /// <summary>The invented marker village through the shared commands on one session and the real MCP verbs on another,
 /// with identical documents, effects, refusals and history at every step, then save and reopen.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class MarkerVillageWorkflowTests
 {
     [Fact]

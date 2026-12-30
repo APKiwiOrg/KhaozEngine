@@ -12,16 +12,9 @@ namespace KhaozEngine.TileWorld;
 /// <summary>Which interiors one published version has. A managed only world has none here.</summary>
 internal readonly record struct TileInteriorState(ulong Lineage, ulong Binding, ulong Generation, bool ManagedOnly);
 
-/// <summary>What one native field call wrote beside its texels.</summary>
-internal readonly record struct TileInteriorNativeField(InteriorEncoding Encoding, int MergedCells,
-    int OutOfRangeCells, khaoz_producers_interior_issue[] Issues, string Text);
-
-/// <summary>The native interior calls over one leased version.</summary>
+/// <summary>The native interior calls. The caller owns each result.</summary>
 internal static unsafe class TileInteriorNative
 {
-    // A short buffer reports what it needs.
-    const int FirstNames = 64, FirstIssues = 64, FirstText = 4096;
-
     internal static TileInteriorState State(TileRendererLease lease)
     {
         khaoz_tiles_read_context context = ContextOf(lease);
@@ -32,47 +25,30 @@ internal static unsafe class TileInteriorNative
             (state.flags & KHAOZ_PRODUCERS_INTERIORS_MANAGED_ONLY) != 0);
     }
 
-    /// <summary>The mesh keys that the roofs name, each once. A roof without a key names the empty text.</summary>
-    internal static string[] MeshNames(TileRendererLease lease)
+    /// <summary>Builds the interiors of the leased version, which the token keeps for every field.</summary>
+    internal static khaoz_producers_interior_meshes_result Collect(TileRendererLease lease)
     {
         khaoz_tiles_read_context context = ContextOf(lease);
-        var ranges = new khaoz_producers_text_range[FirstNames];
-        var text = new char[FirstText];
         khaoz_producers_interior_meshes_result result = default;
-        while (true)
-        {
-            int status;
-            fixed (khaoz_producers_text_range* rangePointer = ranges)
-            fixed (char* textPointer = text)
-            {
-                var buffers = new khaoz_producers_interior_meshes_buffers
-                {
-                    names = rangePointer,
-                    text = (ushort*)textPointer,
-                    name_capacity = (uint)ranges.Length,
-                    text_capacity = (uint)text.Length,
-                };
-                status = khaoz_producers_tile_interiors_meshes(lease.Token, &context, &buffers, &result);
-            }
-            if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY
-                && (result.name_count > (uint)ranges.Length || result.text_count > (uint)text.Length))
-            {
-                ranges = new khaoz_producers_text_range[result.name_count];
-                text = new char[result.text_count];
-                continue;
-            }
-            Check(status);
-            GC.KeepAlive(lease);
-            var names = new string[result.name_count];
-            for (int i = 0; i < names.Length; i++)
-                names[i] = new string(text, (int)ranges[i].offset, (int)ranges[i].count);
-            return names;
-        }
+        Check(khaoz_producers_tile_interiors_meshes(lease.Token, &context, &result));
+        GC.KeepAlive(lease);
+        return result;
     }
 
-    /// <summary>Writes the field from the meshes of <see cref="MeshNames"/>, null for an unreadable one.</summary>
-    internal static TileInteriorNativeField Build(TileRendererLease lease, InteriorWindow window,
-        IReadOnlyList<ClearanceMesh?> meshes, byte[] texels)
+    /// <summary>The mesh keys that the roofs name, each once. A roof without a key names the empty text.</summary>
+    internal static string[] MeshNames(NativeProducerResult interiors, in khaoz_producers_interior_meshes_result result)
+    {
+        ReadOnlySpan<khaoz_producers_text_range> ranges = interiors.Rows(result.names, result.name_count);
+        ReadOnlySpan<char> text = interiors.Rows((char*)result.text, result.text_count);
+        var names = new string[ranges.Length];
+        for (int i = 0; i < names.Length; i++)
+            names[i] = new string(text.Slice((int)ranges[i].offset, (int)ranges[i].count));
+        return names;
+    }
+
+    /// <summary>Makes the field from the meshes of <see cref="MeshNames"/>, null for an unreadable one.</summary>
+    internal static khaoz_producers_tile_interiors_result Build(NativeProducerResult interiors, InteriorWindow window,
+        IReadOnlyList<ClearanceMesh?> meshes)
     {
         var rows = new khaoz_producers_interior_mesh[meshes.Count];
         int positionCount = 0, indexCount = 0;
@@ -102,7 +78,6 @@ internal static unsafe class TileInteriorNative
         {
             byte_size = (uint)sizeof(khaoz_producers_tile_interiors_desc),
             abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            context = ContextOf(lease),
             window_min_x = window.Min.X,
             window_min_z = window.Min.Y,
             cell_metres = window.CellSize,
@@ -112,47 +87,17 @@ internal static unsafe class TileInteriorNative
             position_count = (uint)positionCount,
             index_count = (uint)indexCount,
         };
-        var issues = new khaoz_producers_interior_issue[FirstIssues];
-        var text = new char[FirstText];
         khaoz_producers_tile_interiors_result result = default;
-        while (true)
+        fixed (khaoz_producers_interior_mesh* meshPointer = rows)
+        fixed (Vector3* positionPointer = positions)
+        fixed (int* indexPointer = indices)
         {
-            int status;
-            fixed (khaoz_producers_interior_mesh* meshPointer = rows)
-            fixed (Vector3* positionPointer = positions)
-            fixed (int* indexPointer = indices)
-            fixed (byte* texelPointer = texels)
-            fixed (khaoz_producers_interior_issue* issuePointer = issues)
-            fixed (char* textPointer = text)
-            {
-                desc.meshes = meshPointer;
-                desc.positions = (float*)positionPointer;
-                desc.indices = indexPointer;
-                var buffers = new khaoz_producers_tile_interiors_buffers
-                {
-                    texels = texelPointer,
-                    issues = issuePointer,
-                    text = (ushort*)textPointer,
-                    texel_capacity = (uint)texels.Length,
-                    issue_capacity = (uint)issues.Length,
-                    text_capacity = (uint)text.Length,
-                    issue_stride = (uint)sizeof(khaoz_producers_interior_issue),
-                };
-                status = khaoz_producers_tile_interiors(lease.Token, &desc, &buffers, &result);
-            }
-            if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY
-                && (result.issue_count > (uint)issues.Length || result.text_count > (uint)text.Length))
-            {
-                issues = new khaoz_producers_interior_issue[result.issue_count];
-                text = new char[result.text_count];
-                continue;
-            }
-            Check(status);
-            GC.KeepAlive(lease);
-            return new TileInteriorNativeField(new InteriorEncoding(result.base_y, result.step_y),
-                result.merged_cells, result.out_of_range_cells,
-                issues.AsSpan(0, (int)result.issue_count).ToArray(), new string(text, 0, (int)result.text_count));
+            desc.meshes = meshPointer;
+            desc.positions = (float*)positionPointer;
+            desc.indices = indexPointer;
+            Check(khaoz_producers_tile_interiors(interiors.Token, &desc, &result));
         }
+        return result;
     }
 
     static khaoz_tiles_read_context ContextOf(TileRendererLease lease) => TileNativeWriter.ContextOf(

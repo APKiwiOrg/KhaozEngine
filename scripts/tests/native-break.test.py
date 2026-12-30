@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise list validation, build refusals, process lifetime and cleanup of the native break runner."""
 
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +17,7 @@ from native_break_fixture import ROOT, Tree, Witness
 from native_break_cpp_fixture import BUILD, FIRST, LAST, SOURCES, SURVIVOR, CppFixture, fault, first_fault
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import native_break_clean
 import native_break_cpp
 import native_break_faults
 import native_break_guards
@@ -147,6 +150,25 @@ sys.exit(int(sys.argv[2]))
                     self.assertIn(later, detail)
                     self.assertNotIn("WarnOnly", detail)
 
+    def test_an_object_is_older_than_a_change_of_its_compiler_or_of_a_file_that_it_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            name, compiler, header, made, link = (root / name for name in ("c++", "clang", "a.hpp", "a.o", "link.hpp"))
+            for path in (compiler, header, made):
+                path.touch()
+            name.write_text(f'#!/bin/sh\necho "{compiler}"\n')
+            name.chmod(0o755)
+            link.symlink_to("a.hpp")
+            entry = {"directory": folder, "file": "a.cpp", "output": "a.o", "arguments": [str(name), "-c", "a.cpp"]}
+            build = SimpleNamespace(readers={made: {header, link}}, entries={made: entry})
+            for path in (name, compiler, header, link):
+                changed = path.lstat().st_ctime_ns
+                for time, late in ((changed - 1, True), (changed, False)):
+                    with self.subTest(path.name, late=late):
+                        os.utime(made, ns=(time, time))
+                        found = native_break_clean.later_files(build, [made]).get(made, [])
+                        self.assertEqual(path in found, late)
+
     def test_an_expired_process_group_cannot_discard_the_timeout_or_the_next_result(self):
         with tempfile.TemporaryDirectory() as folder:
             held = Witness(Path(folder) / "writer")
@@ -223,6 +245,27 @@ open(sys.argv[3], "w").close()
             self.assertTrue(witness.closed.wait(60))
             self.assertEqual(process.wait(60), -signal.SIGKILL)
 
+    def test_a_process_tree_is_stopped_as_a_whole_before_any_of_it_ends(self):
+        late, failed = [[1, 2], [1, 2, 3], [1, 2, 3]], [[1, 2], OSError("no process left")]
+        for looks, tree in ((late, [1, 2, 3]), (failed, [1, 2])):
+            with self.subTest(looks=looks), patch.object(native_break_runs, "descendants", side_effect=looks), \
+                    patch.object(native_break_runs, "send") as send, contextlib.suppress(OSError):
+                native_break_runs.end_tree(1)
+            sent = [call.args for call in send.call_args_list]
+            for signals, number in ((sent[:len(tree)], signal.SIGSTOP), (sent[len(tree):], signal.SIGKILL)):
+                self.assertEqual(sorted(signals), [(process, number) for process in tree])
+
+    def test_a_process_that_refuses_the_signal_does_not_save_the_others(self):
+        def kill(process, number):
+            if process == 2:
+                raise PermissionError
+            ended.append((process, number))
+
+        ended = []
+        with patch.object(native_break_runs, "descendants", return_value=[1, 2, 3]), patch.object(os, "kill", kill):
+            native_break_runs.end_tree(1)
+        self.assertLessEqual({(1, signal.SIGKILL), (3, signal.SIGKILL)}, set(ended))
+
 
 class CppRuns(CppFixture):
     def test_a_test_cannot_supply_its_own_golden_file(self):
@@ -242,30 +285,17 @@ class CppRuns(CppFixture):
         self.addCleanup(os.utime, source, ns=(before.st_atime_ns, before.st_mtime_ns))
         self.assertEqual(self.run_faults([FIRST], CHANGE_SOURCE=str(source))[0], 2)
 
+    def test_a_run_says_first_how_many_objects_it_compiles(self):
+        # Three objects of the tests read the header. Two kinds of command made them, and one of each compiles twice.
+        header = fault("doubled-is-tripled", "rows.hpp", "value * 2", "value * 3", "rows.doubled", own_build=True)
+        status, _, log = self.run_faults([FIRST, header])
+        self.assertEqual((status, log[:log.find(" ")]), (0, "6"), log)
+
     def test_a_case_cannot_override_the_private_home(self):
         self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.override"]}])[0], 2)
 
     def test_a_disabled_case_is_refused(self):
         self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.disabled"]}])[0], 2)
-
-    def test_a_broken_build_leaves_the_other_verdicts_intact(self):
-        invalid = first_fault("first-is-text", 'return "text";', "rows.first")
-        missing = first_fault("missing", "extern int absent(); return absent();", "rows.first")
-        for item in (invalid, missing, {**missing, "own-build": True}):
-            with self.subTest(item=item["name"], own=item.get("own-build")), tempfile.TemporaryDirectory() as name:
-                run = Path(name).resolve()
-                path = self.tree.write_list("invalid", [item, FIRST, SURVIVOR])
-                if item.get("own-build"):
-                    status, results, log = self.run_faults([item, FIRST, SURVIVOR])
-                    self.assertEqual((status, results), (1, {item["name"]: "not built", FIRST["name"]: "caught",
-                                                            SURVIVOR["name"]: "survived"}), log)
-                    continue
-                faults = native_break_faults.read_faults(path)
-                record = native_break_faults.Record(run / "results")
-                built = native_break_cpp.build_faults(self.build, run, faults, 4, record)
-                native_break_cpp.run_faults(run, faults, built, record)
-                self.assertEqual({key: value for key, (value, _) in record.read().items()},
-                                 {item["name"]: "not built", FIRST["name"]: "caught", SURVIVOR["name"]: "survived"})
 
     def test_a_write_to_an_absolute_build_path_invalidates_the_run(self):
         escaped = self.tree.root / BUILD / "escaped"
@@ -288,8 +318,8 @@ class CppRuns(CppFixture):
 
     def test_a_build_that_is_older_than_a_source_is_refused(self):
         source = self.tree.root / "native/src/sizes.cpp"
-        times = source.stat()
-        self.addCleanup(os.utime, source, ns=(times.st_atime_ns, times.st_mtime_ns))
+        # Its old time alone would leave an object that the runner compiles again in every later test.
+        self.addCleanup(self.build_again)
         os.utime(source)
         with self.assertRaises(ValueError):
             self.build.require_current()

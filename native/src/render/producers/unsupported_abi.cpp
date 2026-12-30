@@ -8,7 +8,6 @@ khaoz_status KHAOZ_CALL khaoz_producers_terrain_chunk(khaoz_worldstore_token, co
 }
 
 khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token, const khaoz_producers_tile_ground_desc*,
-                                                    const khaoz_producers_tile_ground_buffers*,
                                                     khaoz_producers_tile_ground_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
@@ -20,20 +19,17 @@ khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_generation(khaoz_worldsto
 }
 
 khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_meshes(khaoz_worldstore_token, const khaoz_tiles_read_context*,
-                                                              const khaoz_producers_interior_meshes_buffers*,
                                                               khaoz_producers_interior_meshes_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
 
-khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_worldstore_token,
+khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_producers_token,
                                                        const khaoz_producers_tile_interiors_desc*,
-                                                       const khaoz_producers_tile_interiors_buffers*,
                                                        khaoz_producers_tile_interiors_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
 
 khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token, const khaoz_producers_ground_cover_desc*,
-                                                     const khaoz_producers_ground_cover_buffers*,
                                                      khaoz_producers_ground_cover_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }

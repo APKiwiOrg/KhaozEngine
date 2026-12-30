@@ -19,6 +19,10 @@ digest256 patch_hash(const patch_digest_result& result) {
 
 } // namespace
 
+std::uint64_t effective_patch_payload::row_bytes() const noexcept {
+    return sizeof(surface_patch) * generated.capacity() + sizeof(std::vector<topology_record>) * records.capacity();
+}
+
 void effective_patch_storage::add_surface(const prefab_surface_child& child) {
     for (const auto& patch : child.patches) {
         auto [at, inserted] = patches_.try_emplace(patch.data().key);
@@ -57,14 +61,11 @@ void effective_patch_storage::add_record(const effective_child& child) {
 
 void effective_patch_storage::seal_generated() {
     for (auto& [key, row] : patches_) {
-        if (row.records.empty()) {
-            row.hash = patch_hash(surface_patch_digest(*row.source));
-        } else {
-            auto view = row.source->data();
+        auto view = row.source->data();
+        if (!row.records.empty())
             view.records = row.records;
-            row.installed.emplace(patch_storage::retain_view(view));
-            row.hash = patch_hash(surface_patch_digest(*row.installed));
-        }
+        row.installed.emplace(patch_storage::retain_view(view));
+        row.hash = patch_hash(surface_patch_digest(*row.installed));
         row.digest = hex_text(row.hash);
     }
 }
@@ -97,15 +98,18 @@ void effective_patch_storage::put_authored(const surface_patch& patch, const pat
 
 effective_patch_payload effective_patch_storage::finish() && {
     effective_patch_payload result;
-    result.supplemented.reserve(static_cast<std::size_t>(
+    result.generated.reserve(static_cast<std::size_t>(
         std::ranges::count_if(patches_, [](const auto& entry) { return entry.second.installed.has_value(); })));
+    result.records.reserve(static_cast<std::size_t>(
+        std::ranges::count_if(patches_, [](const auto& entry) { return !entry.second.records.empty(); })));
     result.digests.reserve(patches_.size());
     result.rows.reserve(patches_.size());
     for (auto& [key, row] : patches_) {
         const surface_patch* patch = row.source;
         if (auto* installed = row.installed ? &*row.installed : nullptr) {
-            auto& owned = result.supplemented.emplace_back(std::move(row.records), std::move(*installed));
-            patch = &owned.patch;
+            patch = &result.generated.emplace_back(std::move(*installed));
+            if (!row.records.empty())
+                result.records.push_back(std::move(row.records));
         }
         result.rows.push_back({patch, result.digests.emplace_back(std::move(row.digest))});
     }

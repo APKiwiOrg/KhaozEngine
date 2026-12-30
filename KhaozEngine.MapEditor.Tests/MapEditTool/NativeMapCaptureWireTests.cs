@@ -18,7 +18,8 @@ using ModelContextProtocol.Protocol;
 
 namespace KhaozEngine.Tests.MapEditTool;
 
-[Collection(McpWireCollection.Name)]
+/// <summary>Native captures over the wire. The GPU cases create real devices, so the class runs alone.</summary>
+[Collection("NativeDeviceLifecycle")]
 public sealed partial class NativeMapCaptureWireTests
 {
     [Fact]

@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Native.Interop;
@@ -12,21 +11,13 @@ namespace KhaozEngine.TileWorld;
 /// <summary>Expands one region's ground cover in one native call over one leased version.</summary>
 internal static unsafe class TileCoverNative
 {
-    // Grass at the usual spacing over one region. A short buffer reports what it needs.
-    const int FirstPlants = 4096, FirstModels = 64, FirstText = 1024;
-
     /// <summary>False where only the managed build serves the region.</summary>
     internal static bool Serves(TileRendererLease lease, RegionCoord region, bool smoothNormals)
     {
         khaoz_producers_ground_cover_desc desc = Describe(lease, region, smoothNormals);
         desc.flags |= KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY;
-        var buffers = new khaoz_producers_ground_cover_buffers
-        {
-            plant_stride = (uint)sizeof(khaoz_producers_cover_plant),
-            model_stride = (uint)sizeof(khaoz_producers_text_range),
-        };
         khaoz_producers_ground_cover_result result = default;
-        int status = khaoz_producers_ground_cover(lease.Token, &desc, &buffers, &result);
+        int status = khaoz_producers_ground_cover(lease.Token, &desc, &result);
         GC.KeepAlive(lease);
         if (status == (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED) return false;
         Check(status);
@@ -36,54 +27,12 @@ internal static unsafe class TileCoverNative
     internal static GroundCoverBatch Build(TileRendererLease lease, RegionCoord region, bool smoothNormals)
     {
         khaoz_producers_ground_cover_desc desc = Describe(lease, region, smoothNormals);
-        int plantCapacity = FirstPlants, modelCapacity = FirstModels, textCapacity = FirstText;
-        while (true)
-        {
-            var plants = ArrayPool<khaoz_producers_cover_plant>.Shared.Rent(plantCapacity);
-            var models = ArrayPool<khaoz_producers_text_range>.Shared.Rent(modelCapacity);
-            var text = ArrayPool<char>.Shared.Rent(textCapacity);
-            try
-            {
-                khaoz_producers_ground_cover_result result = default;
-                int status;
-                fixed (khaoz_producers_cover_plant* plantPointer = plants)
-                fixed (khaoz_producers_text_range* modelPointer = models)
-                fixed (char* textPointer = text)
-                {
-                    var buffers = new khaoz_producers_ground_cover_buffers
-                    {
-                        plants = plantPointer,
-                        models = modelPointer,
-                        text = (ushort*)textPointer,
-                        plant_capacity = (uint)plantCapacity,
-                        model_capacity = (uint)modelCapacity,
-                        text_capacity = (uint)textCapacity,
-                        plant_stride = (uint)sizeof(khaoz_producers_cover_plant),
-                        model_stride = (uint)sizeof(khaoz_producers_text_range),
-                    };
-                    status = khaoz_producers_ground_cover(lease.Token, &desc, &buffers, &result);
-                }
-                if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY
-                    && (result.plant_count > (uint)plantCapacity || result.model_count > (uint)modelCapacity
-                        || result.text_length > (uint)textCapacity))
-                {
-                    plantCapacity = Math.Max(plantCapacity, checked((int)result.plant_count));
-                    modelCapacity = Math.Max(modelCapacity, checked((int)result.model_count));
-                    textCapacity = Math.Max(textCapacity, checked((int)result.text_length));
-                    continue;
-                }
-                Check(status);
-                GC.KeepAlive(lease);
-                return Batch(plants.AsSpan(0, (int)result.plant_count), models.AsSpan(0, (int)result.model_count),
-                    text);
-            }
-            finally
-            {
-                ArrayPool<khaoz_producers_cover_plant>.Shared.Return(plants);
-                ArrayPool<khaoz_producers_text_range>.Shared.Return(models);
-                ArrayPool<char>.Shared.Return(text);
-            }
-        }
+        khaoz_producers_ground_cover_result result = default;
+        Check(khaoz_producers_ground_cover(lease.Token, &desc, &result));
+        using var owner = new NativeProducerResult(result.token);
+        GC.KeepAlive(lease);
+        return Batch(owner.Rows(result.plants, result.plant_count), owner.Rows(result.models, result.model_count),
+            owner.Rows((char*)result.text, result.text_length));
     }
 
     static khaoz_producers_ground_cover_desc Describe(TileRendererLease lease, RegionCoord region,
@@ -102,11 +51,11 @@ internal static unsafe class TileCoverNative
         };
 
     static GroundCoverBatch Batch(ReadOnlySpan<khaoz_producers_cover_plant> plants,
-        ReadOnlySpan<khaoz_producers_text_range> models, char[] text)
+        ReadOnlySpan<khaoz_producers_text_range> models, ReadOnlySpan<char> text)
     {
         var ids = new string[models.Length];
         for (int i = 0; i < ids.Length; i++)
-            ids[i] = new string(text, (int)models[i].offset, (int)models[i].count);
+            ids[i] = new string(text.Slice((int)models[i].offset, (int)models[i].count));
         var rows = new GroundCoverInstance[plants.Length];
         for (int i = 0; i < plants.Length; i++)
         {

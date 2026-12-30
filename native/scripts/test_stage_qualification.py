@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import runpy
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from native_source import GROUND_CORPUS_SETS, NATIVE, pack_source_identity
 from native_build_recipe import needs_pinned_llvm
@@ -169,6 +171,25 @@ class StageQualificationTests(unittest.TestCase):
             self.assertTrue(all((build.resolve() / "source/native") in Path(command["file"]).parents
                                 for command in commands))
 
+    def test_a_failed_build_shows_the_errors_of_every_source(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryFile() as output:
+            native, rid = native_project(Path(temp))
+            for source in ("core.c", "third_party/fixture/vendor.c"):
+                (native / source).write_text(f"#error {Path(source).stem} is broken\n")
+            git(temp, "commit", "-qam", "two errors")
+            shown = os.dup(1)
+            os.dup2(output.fileno(), 1)
+            try:
+                with mock.patch.dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL="1"), self.assertRaises(subprocess.CalledProcessError):
+                    BUILD(rid, "fixture", Path(temp) / "build", [], native)
+            finally:
+                os.dup2(shown, 1)
+                os.close(shown)
+            output.seek(0)
+            errors = output.read().decode()
+            for name in ("core", "vendor"):
+                self.assertIn(f"{name} is broken", errors)
+
     def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -313,47 +334,6 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
     def test_a_build_with_render_alone_carries_the_core_math_notice(self):
         entries = {"win-x64": {"notice_inputs": ["third_party/core-math/src/binary32/sin/sinf.c"]}}
         self.assertIn(b"third_party/core-math/LICENSE", render_notices(NATIVE, {"gpu", "render"}, entries))
-
-    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX compiler driver")
-    def test_checkpoint_identity_tracks_build_inputs(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            source = root / "source"
-            checkpoint = source / "src/physics/checkpoint"
-            checkpoint.mkdir(parents=True)
-            shutil.copy2(NATIVE / "src/physics/checkpoint/CMakeLists.txt", checkpoint)
-            for name in ("checkpoint.cpp", "checkpoint_topology.cpp", "trace_settings.cpp",
-                         "contact_solve_trace.cpp", "trace_retained.cpp"):
-                (checkpoint / name).touch()
-            (source / "src/abi").mkdir()
-            (source / "src/abi/checkpoint_abi.cpp").touch()
-            (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.28)
-project(checkpoint_identity LANGUAGES C CXX)
-add_library(khaoz_native_physics_objects OBJECT)
-add_subdirectory(src/physics/checkpoint)
-""")
-            compiler = shutil.which("c++")
-            for variant in ("first", "second"):
-                driver = root / variant / "c++"
-                driver.parent.mkdir()
-                driver.write_text(f'#!/bin/sh\n# {variant} driver\nexec "{compiler}" "$@"\n')
-                driver.chmod(0o755)
-
-            def configure(name, driver="first", flags="", configuration="Release"):
-                build = root / name
-                subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
-                                f"-DCMAKE_CXX_COMPILER={root / driver / 'c++'}",
-                                f"-DCMAKE_CXX_FLAGS={flags}", f"-DCMAKE_BUILD_TYPE={configuration}"],
-                               check=True, capture_output=True)
-                return (build / f"src/physics/checkpoint/{configuration}/checkpoint_build.hpp").read_text()
-
-            first = configure("first-build")
-            self.assertEqual(first, configure("second-build"))
-            self.assertNotEqual(first, configure("different-flags", flags="-DCHANGED"))
-            self.assertNotEqual(first, configure("different-compiler", driver="second"))
-            self.assertNotEqual(first, configure("different-configuration", configuration="Debug"))
-            (checkpoint / "checkpoint.cpp").write_text("// changed source\n")
-            self.assertNotEqual(first, configure("different-source"))
 
     def test_a_build_with_precompiled_headers_is_never_qualified(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -1,19 +1,34 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/building_intent.hpp"
+#include "worlddata/map/effective_annotation_digest.hpp"
 #include "worlddata/map/effective_product.hpp"
+#include "worlddata/map/prefab_reconcile.hpp"
+#include "worlddata/map/prefab_reference_edit.hpp"
+#include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/scene_acquisition_admission.hpp"
 #include "worlddata/map/scene_merge.hpp"
+#include "worlddata/map/scene_preparation_inventory.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <ostream>
+#include <set>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace {
 
@@ -109,7 +124,7 @@ template <typename T, typename... Other> T accepted(const std::variant<T, refusa
 std::shared_ptr<const effective_context> initial_context(const std::shared_ptr<const map_root>& root,
                                                          std::string_view scene,
                                                          const std::shared_ptr<const map_lease>& native = {}) {
-    const auto assets = accepted(verify_assets(source(*root, scene)));
+    const auto assets = accepted(verify_assets(source(*root, scene, "fixtures/map/prefab-instance-files.json")));
     effective_enumeration_options options;
     options.root_digest = "product-trace";
     if (native) {
@@ -122,6 +137,102 @@ std::shared_ptr<const effective_context> initial_context(const std::shared_ptr<c
         return accepted(build_effective_context(accepted(enumerate_effective_children(root, assets, options))));
     }
     return accepted(build_effective_context(accepted(enumerate_effective_children(root, assets, options))));
+}
+
+/// A building with a water body and a medium of its own. The public one with water stands unpacked.
+std::string packed_water_root() {
+    std::ifstream rows("fixtures/map/effective-children.tsv");
+    std::string line;
+    while (std::getline(rows, line) && !line.starts_with("authored-and-prefab-water\t")) {
+    }
+    std::string text(columns<6>(line, '\t')[3]);
+    const auto add = [&](std::string_view before, std::string_view row) {
+        const auto at = text.find(before);
+        REQUIRE(at != std::string::npos);
+        text.insert(at, row);
+    };
+    add(R"({"type":"Add","child":{"kind":"WaterBody")",
+        R"({"type":"Add","child":{"kind":"WaterMedium","key":"steam"},"value":{"type":"WaterMedium",)"
+        R"("key":{"kind":"WaterMedium","key":"steam"},"value":{"key":"steam","kind":"Water","wadeSpeedScale":1}}},)");
+    add(R"({"child":{"kind":"WaterBody","key":"pool"},"worldId")",
+        R"({"child":{"kind":"WaterMedium","key":"steam"},"worldId":"east/steam","numericId":null,"removed":false},)");
+    return text;
+}
+
+constexpr std::string_view junk = "overwritten";
+
+/// Child rows in memory of their own, so that a test can overwrite them as freed memory may be.
+struct lent_rows {
+    std::vector<prefab_child> rows;
+    std::vector<topology_record> records;
+
+    explicit lent_rows(std::span<effective_child> children) {
+        rows.reserve(children.size());
+        records.reserve(children.size());
+        for (auto& child : children) {
+            auto& row = rows.emplace_back(prefab_document::borrow_prefab_child(*child.payload));
+            if (auto* record = std::get_if<prefab_record_child>(&row.value)) {
+                auto view = record->envelope.data();
+                view.records = {&records.emplace_back(view.records.front()), 1};
+                record->envelope = retain_remapped_patch(view);
+            }
+            child.payload = &row;
+        }
+        // No public map gives a building's own surface the tags of a storey span.
+        const auto tagged = std::ranges::find_if(
+            rows, [](const auto& row) { return std::holds_alternative<prefab_surface_child>(row.value); });
+        REQUIRE(tagged != rows.end());
+        auto& surface = std::get<prefab_surface_child>(tagged->value);
+        REQUIRE_FALSE(surface.patches.empty());
+        surface.surface.indoor_span =
+            prefab_indoor_span{"span", {"space", surface.patches.front().data().key}, 0, 4, {"attic", "loft"}};
+    }
+
+    void overwrite() {
+        for (auto& row : rows) {
+            std::visit(
+                []<typename T>(T& value) {
+                    if constexpr (requires { value.tags; })
+                        std::ranges::fill(value.tags, junk);
+                    if constexpr (requires { value.rooms; })
+                        std::ranges::fill(value.rooms, prefab_reference{junk, junk, junk});
+                    if constexpr (requires { value.groups; })
+                        std::ranges::fill(value.groups, prefab_reference{junk, junk, junk});
+                    if constexpr (std::is_same_v<T, prefab_surface_child>) {
+                        if (auto& span = value.surface.indoor_span; span)
+                            std::ranges::fill(span->domain_tags, junk);
+                        for (auto& patch : value.patches)
+                            patch = retain_remapped_patch({});
+                    }
+                },
+                row.value);
+            row = prefab_child{};
+        }
+        std::ranges::fill(records, topology_record{});
+    }
+};
+
+/// What a finished product shows of its child rows, read again through its views.
+std::vector<std::string> read_again(const effective_product& value) {
+    const auto columns = answer(value);
+    std::vector<std::string> parts(columns.begin(), columns.end());
+    const auto text = [](std::string_view row) { return std::string(row); };
+    parts.push_back(accepted(effective_annotations_digest(value.building_intent().view(), value.annotations().lights,
+                                                          value.markers().markers)));
+    const auto source = value.context().source();
+    parts.push_back(join(source.patches, ';', [](const auto& row) {
+        return std::string(row.patch->data().key.surface_id) + "," +
+               hex_text(accepted(surface_patch_digest(*row.patch)));
+    }));
+    parts.push_back(join(value.seating().placements, ';', [&](const auto& row) {
+        return text(row.kind) + "," + text(row.asset.value_or("")) + "," + join(row.tags, ',', text);
+    }));
+    if (const auto& water = value.annotations().water; water)
+        parts.push_back(join(water->media, ';', [&](const auto& row) { return text(row.key); }));
+    parts.push_back(join(source.surfaces, ';', [&](const auto& row) {
+        return text(row.ground.id) + "," + (row.indoor ? join(row.indoor->domain_tags, ',', text) : std::string{});
+    }));
+    return parts;
 }
 
 void compare_products(bool seeded) {
@@ -207,6 +318,50 @@ TEST_CASE("a seated context shares patch and storey storage while its poses and 
     before.reset();
     CHECK(next.surfaces.front().ground.id == id);
     CHECK(next.patches.front().patch->data().key.surface_id == original.patches.front().patch->data().key.surface_id);
+}
+
+TEST_CASE("a product reads nothing of the child rows that it was built from" *
+          doctest::test_suite("map_effective_product")) {
+    std::set<std::string> kinds;
+    for (const std::string_view scene : {"rooms", "yard", "packed-implicit"}) {
+        CAPTURE(scene);
+        const auto path = std::string("fixtures/map/maps/").append(scene).append("/whole.json");
+        const auto root = accepted(read_map_root(scene == "packed-implicit" ? packed_water_root() : file(path)));
+        const auto enumeration = std::make_shared<effective_enumeration>(initial_context(root, scene)->enumeration());
+        lent_rows lent(enumeration->children);
+        for (const auto& child : enumeration->children)
+            kinds.emplace(child.key.kind);
+        const auto product = accepted(
+            build_effective_product(accepted(build_effective_context(enumeration)),
+                                    {.native = {}, .limits = {}, .authored_water_present = root->water() != nullptr}));
+        const auto before = read_again(*product);
+        lent.overwrite();
+        const auto after = read_again(*product);
+        for (std::size_t part = 0; part < before.size(); ++part) {
+            CAPTURE(part);
+            CHECK(after[part] == before[part]);
+        }
+        CHECK(before.back().find("attic,loft") != std::string::npos);
+    }
+    CHECK(kinds == std::set<std::string>{"Light", "Marker", "Placement", "Record", "RoofGroup", "RoofLink", "Storey",
+                                         "Surface", "WaterBody", "WaterMedium"});
+}
+
+TEST_CASE("what a product keeps of its child rows stays charged until it is published" *
+          doctest::test_suite("map_effective_product")) {
+    const auto root = accepted(read_map_root(file("fixtures/map/maps/rooms/whole.json")));
+    auto context = initial_context(root, "rooms");
+    scene_acquisition_admission admission(scene_acquisition_limits{});
+    auto rows = admission.begin();
+    auto construction = rows.subscope();
+    construction.reserve(scene_context_workspace(context->enumeration()));
+    const auto product = accepted(build_effective_product(std::move(context), {.native = {},
+                                                                               .limits = {},
+                                                                               .authored_water_present = false,
+                                                                               .construction = &construction,
+                                                                               .product_rows = &rows}));
+    CHECK(construction.bytes() == 0);
+    CHECK(rows.bytes() >= scene_kept_geometry(product->context()));
 }
 
 TEST_CASE("a placement cannot seat on its own floor or a later unresolved provider" *

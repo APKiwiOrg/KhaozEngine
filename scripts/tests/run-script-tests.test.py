@@ -188,18 +188,20 @@ class FixtureTests(unittest.TestCase):
 
     def test_local_named_tests_each_get_their_own_slot_in_manifest_order(self):
         first = self.fixture("first", "from pathlib import Path\nimport os\n"
-                             "assert os.environ['FIXTURE_SLOT'] == 'script-test:first.test.py'\n"
+                             "assert os.environ['FIXTURE_SLOT'] == 'test script-test:first.test.py'\n"
                              "Path('first-finished').touch()\n")
-        second = self.fixture("second", "from pathlib import Path\nimport os\n"
-                              "assert os.environ['FIXTURE_SLOT'] == 'script-test:second.test.py'\n"
+        second = self.fixture("second-break", "from pathlib import Path\nimport os\n"
+                              "assert os.environ['FIXTURE_SLOT'] == 'break script-test:second-break.test.py'\n"
                               "assert Path('first-finished').is_file()\n")
+        third = self.fixture("third_mutation", "import os\n"
+                             "assert os.environ['FIXTURE_SLOT'] == 'break script-test:third_mutation.test.py'\n")
         slot = self.bin / "build-slot"
         slot.write_text("#!/bin/sh\n"
-                        '[ "$1 $2 $3 $5" = "--kind test --label --" ] || exit 2\n'
-                        'export FIXTURE_SLOT="$4"\nshift 5\nexec "$@"\n', encoding="utf-8")
+                        '[ "$1 $3 $5" = "--kind --label --" ] || exit 2\n'
+                        'export FIXTURE_SLOT="$2 $4"\nshift 5\nexec "$@"\n', encoding="utf-8")
         slot.chmod(0o755)
-        self.manifest(f"python3 {first}", f"python3 {second}")
-        self.assert_ran(self.run_runner("second.test.py", first), first, second)
+        self.manifest(f"python3 {first}", f"python3 {second}", f"python3 {third}")
+        self.assert_ran(self.run_runner(third, "second-break.test.py", first), first, second, third)
 
 
 class Inventory(unittest.TestCase):

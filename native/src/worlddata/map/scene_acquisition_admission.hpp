@@ -14,6 +14,14 @@ struct scene_acquisition_limits;
 class map_root;
 class surface_patch;
 
+/// What MapSceneAdmission counts against the foliage context ceilings.
+struct scene_foliage_discovery_work {
+    std::uint64_t source_bytes{};
+    std::uint64_t chunks{};
+    std::uint64_t placements{};
+    std::uint64_t patches{};
+};
+
 struct scene_admission_counts {
     std::int32_t patch_scopes;
     std::uint64_t prepared_faces;
@@ -21,6 +29,7 @@ struct scene_admission_counts {
     std::uint64_t transient_bytes;
     std::uint64_t retained_bytes;
     std::uint64_t peak_bytes;
+    scene_foliage_discovery_work foliage{};
 };
 
 /// One caller's cumulative scene work and the inventory of the snapshots it still holds.
@@ -105,6 +114,9 @@ class scene_acquisition_admission {
     void before_scope();
     void before_resource(std::string_view kind, std::string_view id);
     void before_patch(patch_key_view key);
+    /// Refuses source bytes over the context ceiling. record_source counts them once they are admitted.
+    void require_source(std::uint64_t bytes) const;
+    void record_source(std::uint64_t bytes);
     [[nodiscard]] patch_hold retain_patch(const map_root& root, const surface_patch& patch);
     [[nodiscard]] workspace begin() const;
     [[nodiscard]] scene_admission_counts counts() const;

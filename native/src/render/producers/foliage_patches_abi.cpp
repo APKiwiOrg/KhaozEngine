@@ -50,6 +50,11 @@ khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_producers_fo
         const auto targets = *buffers;
         if (!valid_desc(settings) || !valid_buffers(targets))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto count = settings.instance_count;
+        if (targets.instance_capacity < count || targets.patch_capacity < count) {
+            *result = {count, count};
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        }
 
         const foliage_input input{{settings.instances, settings.instance_count},
                                   {settings.meshes, settings.mesh_count},
@@ -64,15 +69,8 @@ khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_producers_fo
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         }
 
-        const khaoz_producers_foliage_result counts{static_cast<uint32_t>(layout.input_order.size()),
-                                                    static_cast<uint32_t>(layout.patches.size())};
-        if (targets.instance_capacity < counts.instance_count || targets.patch_capacity < counts.patch_count) {
-            *result = counts;
-            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-        }
-
         // Nothing below can fail, so a refusal above has written nothing.
-        *result = counts;
+        *result = {static_cast<uint32_t>(layout.input_order.size()), static_cast<uint32_t>(layout.patches.size())};
         pack_foliage(scope, input, layout.input_order, targets.packed);
         std::copy(layout.input_order.begin(), layout.input_order.end(), targets.input_order);
         std::copy(layout.patches.begin(), layout.patches.end(), targets.patches);

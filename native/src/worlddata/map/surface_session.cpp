@@ -3,6 +3,7 @@
 #include "scene_acquisition_admission.hpp"
 
 #include "answer_errors.hpp"
+#include "refusal_error.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -31,6 +32,8 @@ template <typename Result, typename Work> lattice_result<Result> guarded(const W
         return reached.detail;
     } catch (const not_exact& error) {
         return error.status;
+    } catch (const refusal_error& error) {
+        return error.detail;
     } catch (...) {
         return refusal(reason::out_of_memory);
     }
@@ -168,6 +171,12 @@ patch_answer surface_session::payload(const candidate& found) {
     served_[entry.key] = std::span(entry.incident_records);
     payloads_.record(surface_file_kind::patch, entry.payload_sha256);
     auto read = files_.patch(entry, *found.cell);
+    // C# counts the file on every read, also where this side still holds the patch.
+    if (scene_admission_) {
+        const auto bytes = files_.patch_file_bytes(entry.payload_sha256);
+        scene_admission_->require_source(bytes);
+        scene_admission_->record_source(bytes);
+    }
     patch_answer result{entry.key, surface_patch_status::present, {}, entry.semantic_sha256, {}};
     if (auto* failure = std::get_if<surface_storage_failure>(&read)) {
         result.status = failure->status;

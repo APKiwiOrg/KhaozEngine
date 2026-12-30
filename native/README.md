@@ -79,17 +79,24 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `macos-arm64-dev` | Repeated local builds and tests, and the working and final gates on a Mac. It cannot show a missing include |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate in CI or on a host without a dev preset |
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
-that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
-`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
-refuses the variable, and its receipt names the preset it used.
+A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
+build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+`Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
+into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
+qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
+
+Pass the objects of an object library on with `target_sources(<target> INTERFACE $<TARGET_OBJECTS:...>)` and never with
+`target_link_libraries`. On macOS CMake opens each link item to look for an install name, so a configure of a finished
+build folder would take minutes longer.
 
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
-between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
+the objects of the top folder as well, so the next build compiles them again.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -110,7 +117,8 @@ changed file that the build reads. An ignored input outside this build folder is
 lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
-- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- Ninja's dependency log names the units that read a file, whatever kind of file it is. The hash of a file for the
+  [checkpoint identity](#checkpoint-area) counts as no reader.
 - A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
   every unit.
 - The includes and the build files of the whole folder name the readers that this build does not compile, such as the
@@ -125,8 +133,8 @@ or compiled without the precompiled header:
 The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
 and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
 more than 400 units read.
-`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
-C# and the tests of the scripts are left out, because no native build reads them.
+`--most-units` changes that number. `Build: native-osx-arm64` of Product CI decides about every `UNCHECKED` and
+`TOO MANY` path. Markdown, C# and the tests of the scripts are left out, because no native build reads them.
 
 The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
 headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
@@ -160,10 +168,48 @@ The checkout comparison excludes its top-level `.worktrees/` folder. Check any r
 since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
 packages and exits after writing the results, even if a foreground thread is still running.
 
+A C++ fault is compiled with the dev build's own commands and an overlay that names the changed copy of its file.
+Only objects that a named test links and that read the file are compiled. A fault counts as `not built` only when one
+of those does not compile with it, or an image does not link with it. An error in a step of the runner itself ends the
+run without a verdict. The first line of a run gives the number of objects to compile. More follow when a guard does not
+build, when an object does not compile and when a fault changes what an object includes.
+
+The clean side of a fault with a build of its own is the dev build's own objects, so a fault that changes neither code
+nor line information gives the same bytes. Ninja calls an object current by its command and by the modification times
+of its files, which leaves cases where the command would give something else now. The runner therefore compiles these
+objects again without the fault, and ends the run when the bytes differ:
+
+- The smallest object of each kind of command, which is one language, compiler, set of options and precompiled header.
+- Each object that is older than the last change (`ctime`) of a file it read, of its compiler or of a symbolic link on
+  the way to either. A file that is moved in or copied with its time looks old to Ninja. The message names the file.
+- Each object that read other files with the fault than Ninja recorded, as when an include now finds a new file.
+
+A change of one of these files while the faults compile ends the run as well.
+
+It refuses to run while a variable is set that Clang reads for include folders or options and that no command shows,
+such as `CPATH` or `CCC_OVERRIDE_OPTIONS`. `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` count too, unless every command
+names the SDK or the target. The commands of the dev build name only the target.
+
+The marks that tell whether a process loaded a changed object and ended normally are an object of their own, linked in
+front of the first changed one. An object in an archive gets them by a partial link instead, because a program takes
+only what it needs from an archive.
+
+Objects use their precompiled header as in the dev build. A header that itself holds the changed file cannot show the
+fault, so the objects that use it are compiled without it, once with the fault and once clean. An object without a
+header takes several times as long, because it opens about a thousand library headers and each of them can take 10 ms
+or more on a busy Mac. Eight compilers run at a time, since they wait for files more than for the processor. The runner
+makes no header of its own for such objects, because one changes what the compiler inlines.
+
 Limits on the evidence include the following.
 
 - A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
   test cases ran. None of these guarantees that a particular line executed.
+- A library that a program loads at run time by a path in its own code is not linked again. The verdict is `survived`
+  although the fault never ran.
+- A folder that was renamed into place after the dev build is not seen when its files are older than the build. Clean
+  the dev build first.
+- A dev build made with a variable that is gone now passes as clean when neither the compiled objects nor the list of
+  files that an object read shows it.
 - Fixed ports, external services, absolute paths and processes that escape the test can still share state.
 - Tests that search parent directories of the output for the repository can fail on the clean run and give
   `unclear` because the working folder is outside the checkout.
@@ -399,7 +445,13 @@ descriptor asks `khaoz_native_abi_version()`. Error codes carry the stable failu
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
 fallback for invalid UTF-8. C++ status-returning entry points use the ABI guard to translate
 exceptions. Domain APIs use sized, versioned descriptors and checked opaque handles owned by the
-native allocator. Core queries initialize no domain state.
+native allocator. Core queries initialize no domain state. A call that answers "too small" has either
+not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
+
+The maps, sets and lists of the Microsoft library allocate when they are built empty and when they are moved. A
+`noexcept` constructor or function that builds one outside a `try` ends the process on Windows when that allocation
+fails, and every test on a Mac still passes. So leave `noexcept` off a constructor that holds such a container, and
+build it where the guard can turn the failure into a refusal.
 
 Changes to the public headers, export lists or area manifest require `KHAOZ_NATIVE_ABI_VERSION` to
 rise above the base. Product CI compares each pull request and merge group commit with the commit it
@@ -413,7 +465,9 @@ its imports and shared binding attributes once. Optional domains register source
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
 `khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
-`khaoz_native_warnings` to first-party targets.
+`khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
+another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
+parameters that are named like their field.
 
 CMake derives the linker allowlist from the selected areas. The ABI checker compares the linked
 exports with that same selection. Pass its `--domains` argument the configured
@@ -2689,10 +2743,29 @@ producer that reads the world does so through the C++ headers in `khaoz/worlddat
 `KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
 that reads no world data works in every render library.
 
-Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
-exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
-the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
-the leased version, so the caller may release the lease once the call returns.
+Every door takes a sized, versioned descriptor or read context. All pointers, counts and strides are checked before
+use and no exception leaves a call. A door may run on any thread. A door that reads the world takes a lease token and
+its own share of the leased version, so the caller may release the lease once the call returns.
+
+No door does work that it throws away. The size of a result is known only when it is made, so a caller that brought
+the buffers would guess, and a wrong guess would cost the whole calculation again. Two kinds of door make rows:
+
+| Door | Result |
+| --- | --- |
+| `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`, `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors`, `khaoz_producers_prop_cluster` | A `khaoz_producers_token`, the counts and pointers to the finished rows |
+| `khaoz_producers_terrain_chunk`, `khaoz_producers_foliage_patches` | Written into the caller's buffers, whose size follows from the descriptor and is checked before the work |
+
+`khaoz_producers_tile_interiors_generation` makes none and answers with a fixed size.
+
+The rows of a token stay readable and unchanged until `khaoz_producers_release`, which every render library exports.
+Threads may hold any number of results side by side. A token holds the finished rows and never the lease or a version,
+so an old world does not stay in memory with it. `KHAOZ_OK` always comes with a token, also for a result without rows.
+The one exception is a call that only asks and makes no result. A refusal writes nothing and hands out no token, except
+that a short buffer writes the counts it needs. An ended or repeated token answers `KHAOZ_ERROR_STALE_HANDLE` and a
+token of another area `KHAOZ_ERROR_WRONG_KIND`, as in [`worldstore_tokens.hpp`](src/abi/worldstore_tokens.hpp), whose
+table [`producer_results.cpp`](src/render/producers/producer_results.cpp) uses. In C# `NativeProducerResult` of
+`KhaozEngine.Render3D` ends the token with its scope. Its callers copy the rows once into the arrays they keep.
+`render.Cpu.ProducersMemory` makes each allocation of these calls fail in turn and finds no token and no memory left.
 
 `khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
 and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
@@ -2704,39 +2777,40 @@ mesh that was made from it.
 per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
 instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
 refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
-order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
-patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
-add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
-around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
+order, from which the facade raises its `ArgumentException`. Both capacities have to be at least the instance count,
+the most that a layout can need. The order of the instances, the packed bytes and the patch table are those of the C#
+code it replaced. The one exception is the patch bounds. .NET fuses the multiply and add of `Vector3.Transform` on
+processors that can and not on others, so the library computes both and keeps the box around them. A bound can
+therefore be a few units in the last place wider than the managed one and never narrower.
 
 `khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
-mesh, thins it when a cell is given and returns what the upload copies: the vertices, their outline normals and the
+mesh, thins it when a cell is given and hands over what the upload copies: the vertices, their outline normals and the
 indices in their final width, with the bounds, a flag that every first attribute component is finite and the number of
 corners that named a missing vertex. The rules are those of `PropHlod`, with one difference. No sum fuses, so every
 system gives the same mesh, while `Vector3.Transform` fuses on processors that can. A vertex can therefore differ from
 `PropHlod` by its last bits, and one that lies on the border of a cell can join the next cell. The turn is that of
-`PortableTurn`. A caller sizes its buffers by the source counts, or guesses for a thinned cluster and calls again with
-the counts that a short buffer reports. A cell is looked up in a fixed number of probes and then in a tree, and one
-pass over the merged vertices is all that a thinning does. `render.Cpu.ProducersProps` runs both paths on props built
-by hand. The tile ground and the merged props share [`outline_normals.cpp`](src/render/producers/outline_normals.cpp).
+`PortableTurn`. A cell is looked up in a fixed number of probes and then in a tree, and one pass over the merged
+vertices is all that a thinning does. `render.Cpu.ProducersProps` runs both paths on props built by hand. The tile
+ground and the merged props share [`outline_normals.cpp`](src/render/producers/outline_normals.cpp).
 
 `khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
 `height` and `materials` channels, with the same bits as the managed rules that the test reference of
 `TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the
 region on the other side for the material and jitter of its far corners, and the channel reads nothing there. The host keeps the material slot map and passes it as a table sorted by material, so a
-material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+material without a row is refused. Besides the mesh in triangle order the call hands over what the upload copies: the
 vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
 mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
-replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
-then in a tree, so no set of positions makes it quadratic.
+replays. The merge looks a vertex up in a fixed number of probes and then in a tree, so no set of positions makes it
+quadratic.
 
 The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
 as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
-[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
-`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
-geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
-needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
-call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls.
+`khaoz_producers_tile_interiors_meshes` builds the interiors and names the mesh keys, and its token keeps both.
+`khaoz_producers_tile_interiors` takes that token and the geometry of the meshes, so the interiors of a world are built
+once for each build. It refuses another number of meshes than names. `khaoz_producers_tile_interiors_generation`
+builds nothing and is what a frame asks first. A world that needs the managed collector is an answer of that call and
+not a refusal. A mesh is checked and sampled once per call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
 fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
 triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
 [package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
@@ -2747,7 +2821,7 @@ triangle visits only the cells of its own bounds. Where the result differs from 
 UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
 last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
 outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
-`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without building anything.
 
 ## Audio and image domains
 
@@ -3003,6 +3077,20 @@ ideal box face planes for every authored quarter turn.
 The checkpoint area captures a world between steps for restore by the same native build identity and
 schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
 configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+
+The inputs are all headers and C++ sources under `include`, `src` and Jolt, and the CMake files that go with them. The
+[rules](src/physics/checkpoint/CMakeLists.txt) sort their names during the configure and cut the list into pieces of 50
+files. The build hashes each piece ([`hash_inputs.cmake`](src/physics/checkpoint/hash_inputs.cmake)) and joins the pieces
+with the compiler and the settings of the configure into `checkpoint_build.hpp`
+([`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)). An edit hashes one piece again, compiles
+`checkpoint.cpp` and runs no configure. A new, renamed or deleted file runs one, because the glob notices it.
+[`test_checkpoint_identity.py`](scripts/test_checkpoint_identity.py) holds the identity of a small tree. The order and
+form of what is hashed must not change, because a checkpoint stores the result.
+
+Only `checkpoint.cpp` includes the header, so an object cache loses that one object to an edit. A tool that parses the
+sources of a folder that was only configured has to build the target `khaoz_checkpoint_identity` first, as the lint jobs
+of Product CI do. A qualified build accepts exactly these commands in the library's closure and refuses any other text.
+
 The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
@@ -4522,7 +4610,7 @@ The result borrows descriptors in first-arrival order and holds each verified pa
 and digest in key order. Directory, index and payload cells keep their usual generation
 ownership. The reader makes no additional cache of completed windows.
 
-`worlddata.MapSceneNative` compares 42 managed answers on five public maps, a dense tiled map
+`worlddata.MapSceneNative` compares 44 managed answers on six public maps, a dense tiled map
 and a resident record chain. It checks three patch damages and their precedence, keys
 covered by one window, and tight scope, page, patch and record allowances. The allocation
 suite sweeps the native reader and checks that another call can still use the same generation.
@@ -4535,7 +4623,8 @@ one outward representable step, and leaves Y unbounded. Placement discovery unio
 and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
 verified collision or selection resource. The traversal checks counts against remaining bytes,
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
-Dependency visitation preserves declared order and repetitions.
+Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
+`nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
@@ -4544,10 +4633,14 @@ then charge the same index metadata. Tile metadata charges the file size before 
 reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
 of each sculpt delta array, which the metadata scan charges in tile Z then X order.
 
-Published scenes keep their descriptors, transforms, storey text and child payloads in counted
-arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
+Published scenes keep their descriptors, transforms and storey text in counted arrays. The scene
 admission charges the owned source rows, published view and lookup storage with fixed native row
-sizes. Generation and asset storage stays shared across scene acquisitions.
+sizes. The child rows of placed buildings belong to the enumeration and are freed with it as soon as
+the annotations, markers, seats and roofs are built. The product keeps only what its views still
+read of them: the patches with their records, the names and the lists. These stay charged from then
+until the publication takes them over. A child row leaves out its reference list, which
+`remapped_prefab_slots` makes again. Generation and asset storage stays shared across scene
+acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
 immutable text and fixed owners, which the managed inventory excludes.
 Decoded tiled patches share a payload debit while their owners share the decoded bytes.
@@ -4696,8 +4789,10 @@ surface bounds required by seating.
 
 The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
 generation, keeps the first selected pose and water medium per key, filters roof references
-through the selected resources, and includes the root storeys. Placement seats run before support-marker seats. A support-marker point is converted to exact
-coordinates when its owner is visited. Foliage metadata still validates marker points during
+through the selected resources, and includes the root storeys. Placement seats run before
+support-marker seats. A seat charges the faces of the cells that it compiles to the scene admission,
+in patch order and before each compile. A support-marker point is converted to exact coordinates when
+its owner is visited. Foliage metadata still validates marker points during
 capture. Once a generated surface names a native surface dependency, the bounds query admits
 patches whose surfaces match any dependency ID. The managed trace includes zero-channel foliage
 requests, resource limits, delayed marker refusals and a record that shares a native surface ID.
@@ -4771,8 +4866,8 @@ The map reader admits payload-1 manifests with exact member and resource-kind sp
 asset metadata and dependency lists in authored order during validation. Each round requests the
 lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
 sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
-Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
-manifest. Two IDs with the same path and digest still produce separate reads.
+Paths are opaque to the graph. The reader hashes the lent bytes of each reply and parses a manifest
+from them, without a copy. Two IDs with the same path and digest still produce separate reads.
 
 After all reads, the reader checks descriptor references and dependencies, then removes nodes with
 no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
@@ -4839,7 +4934,8 @@ Allocation sweeps cover child remapping, asset annotations and support splits.
 
 **Verified prefab assets**
 
-A verified asset graph retains the submitted resource bytes and their manifest declarations.
+A verified asset graph retains the manifest declarations and the bytes of the resources that a later
+step decodes: colliders, selections, surfaces, lights and prefabs.
 The typed closure opens support and light leaves in asset ID order, using each descriptor's
 authored attachment order. It then admits prefab definitions in resource registration order.
 Each definition passes closure-free checks before resolving its implicit support and light
@@ -5219,6 +5315,15 @@ cell center and a door search with targeted doors each charge 1 plus one unit fo
 prepared rows. Both readers charge one unit before evaluating a hit in the original level and rank order
 and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
 pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
+
+`scene_plant_window` makes the plants of one window, one chunk per call, all under one byte allowance. The
+inputs go with the last chunk and the finished rows stay. A refused chunk ends the window: its rows and inputs
+go, and every later call returns the same refusal. The capture compares `map.json` with the opened map at its
+start and again after its last read, so a change in between refuses the window.
+
+`summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
+bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers
+equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chunk without plants has no summary.
 
 **Ground shapes and answers**
 
@@ -6827,7 +6932,7 @@ checks both passes.
 
 ### Public map oracles
 
-`tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic
+`tests/fixtures/map/maps/` holds six generated scenes. Each scene has a monolithic
 `whole.json`, a paged `tiled/` directory and the shared asset root at the scene
 directory. The managed builder also supplies the original in-memory document.
 WorldData.Tests checks the bytes regenerated by that builder, reads the same
@@ -6860,7 +6965,10 @@ The point queries run in world frame zero. Ground selection allows a 60 m drop
 and zero step up. The grid visits X first, then Z, then elevation. Exact border
 probes follow the grid. The scenes cover a portal, shaft and room in a cave
 column, a river spanning four patches, rotated two-storey prefab copies with a
-roof group, shore plants on two supports and a flooded cave below a river.
+roof group, shore plants on two supports and a flooded cave below a river. Yard holds what the others
+lack: lights, spawns, areas, attachments, transfers, an indoor floor, every cell flag, changed and
+unpacked buildings and water that was moved with one. Its full window is larger, and two more windows
+lie on the moved pool and on the place it left.
 
 Each answer row starts with map, product and part. Both tables sort all rows
 by that key using ordinal comparison at each level, including refusals.
@@ -7931,13 +8039,22 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
-run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
-two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
-platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
-landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
-for any other reason reports no difference.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+
+The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
+such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
+request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
+library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
+one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
+library run counts only while no newer one is done. One job works at a time.
+
+It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
+entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
+before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
+every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
+no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -7961,8 +8078,9 @@ honest partner. Once the artifact of the landing has expired, after seven days, 
 compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
 issue still holds reuse off until someone closes it.
 
-The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
-Only the trimming and that message depend on `native-library.yml`.
+The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
+record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
+run that ends.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

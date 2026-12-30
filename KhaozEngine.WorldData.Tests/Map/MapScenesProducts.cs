@@ -46,6 +46,8 @@ internal static class MapScenesProducts
         var view = scene.SurfaceView;
         foreach (var read in view.Witness.Present)
         {
+            // A paint surface has no faces of its own.
+            if (view.Surfaces.Any(s => s.Id == read.Key.SurfaceId && s.Role == MapSurfaceRole.PaintOverride)) continue;
             MapCompiledPatch patch = MapEffectiveGeometry.Patch(view, read.Key);
             using var ownership = patch.PreparationOwnership;
             var writer = new MapScenesWriter();

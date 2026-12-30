@@ -107,6 +107,8 @@ public sealed class SceneResourceUpload : IDisposable
         }
         _stage.OpenCompletion();
         if (_transfers.Count == 0 && _fills.TrueForAll(fill => fill.Written)) CompleteTransfer();
+        // Packing has copied every plant row, and a borrowed row must not outlive this call.
+        if (data.Foliage is not null) _data = null;
     }
 
     void Stream(SceneUploadStream stream, byte[] bytes) =>

@@ -113,7 +113,7 @@ public abstract class ContactTileWaterNavigationBaselineTests(ITestOutputHelper 
 
     internal static IEnumerable<(string World, WaterTraversalMode Mode, string Drops)> RecordedCases => Baselines.Keys;
 
-    internal static readonly WaterTraversalMode[] TraversalModes =
+    private static readonly WaterTraversalMode[] TraversalModes =
         [WaterTraversalMode.SurfaceSwimmer, WaterTraversalMode.WadeOnly, WaterTraversalMode.DryOnly];
 
     internal string BakeWorld => bakeWorld;

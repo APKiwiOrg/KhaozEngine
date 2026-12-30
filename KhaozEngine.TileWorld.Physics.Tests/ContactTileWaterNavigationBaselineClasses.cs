@@ -1,6 +1,7 @@
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using System;
 using System.Linq;
+using KhaozEngine.Locomotion;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -59,9 +60,10 @@ public class ContactTileWaterNavigationBaselineCoverageTests
     public void BaselineClassesCoverEveryPinnedCaseOnce()
     {
         var covered = typeof(ContactTileWaterNavigationBaselineTests).Assembly.GetTypes()
-            .Where(type => type.IsSealed && type.IsSubclassOf(typeof(ContactTileWaterNavigationBaselineTests)))
+            .Where(type => type.IsPublic && !type.IsAbstract &&
+                type.IsSubclassOf(typeof(ContactTileWaterNavigationBaselineTests)))
             .Select(type => (ContactTileWaterNavigationBaselineTests)Activator.CreateInstance(type, [null])!)
-            .SelectMany(_ => ContactTileWaterNavigationBaselineTests.TraversalModes,
+            .SelectMany(_ => ContactTileWaterNavigationBaselineTests.Modes().Select(row => (WaterTraversalMode)row[0]),
                 (test, mode) => (World: test.BakeWorld, Mode: mode, Drops: test.DropSetting))
             .Order()
             .ToArray();

@@ -16,7 +16,7 @@ from packed_gpu_sizes import collect as collect_sizes
 import packed_gpu_window
 from packed_gpu_window import PROFILES, check_window_receipt
 from gpu_suite_stage import check_qualification
-from native_stage import abi_version, domain_set
+from native_stage import abi_version, domain_set, require_fresh_objects
 
 
 def product_identity(identity, evidence, branch):
@@ -62,6 +62,7 @@ def feed_proof(archives, source):
 
 
 def bind_stage(stage, identity, rid):
+    require_fresh_objects({rid: stage})
     producer = identity["producer"]
     actual = stage["producer"]
     require(stage["consumer_source"] == stage["producer_source"] == identity["source"]

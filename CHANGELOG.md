@@ -319,7 +319,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native ABI 61 adds five producers: `khaoz_producers_foliage_patches`, `khaoz_producers_ground_cover`,
   `khaoz_producers_tile_interiors_generation`, `khaoz_producers_tile_interiors_meshes` and
   `khaoz_producers_tile_interiors`. The first reads no world data, so every render library has it.
-- Native ABI 62 adds live collision maps whose memory a caller lends, with `khaoz_tiles_map_create`,
+- Native ABI 64 adds live collision maps whose memory a caller lends, with `khaoz_tiles_map_create`,
   `khaoz_tiles_map_release`, `khaoz_tiles_map_set_regions`, `khaoz_tiles_map_can_move`, `khaoz_tiles_map_bake`,
   `khaoz_tiles_map_rebake`, `khaoz_tiles_map_exchange_bake` and `khaoz_tiles_map_release_bake`. It also adds
   `khaoz_tiles_find_paths` and `khaoz_tiles_find_reach`, which search such a map.
@@ -818,7 +818,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 62 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 64 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1183,9 +1183,29 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A catalog upgrade run that has fallen behind no longer takes the draft away from a run that is already publishing a
   later version. Both used to end with `KECU0009` or `KECU0007`. Two runs at the same time now normally publish every
   pending upgrade once and both succeed. The work of a run whose process died is finished by the next one without a
-  person. A few narrow cases in which a run still stops are in
-  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476). The catalog schema stays at version 4.
-  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+  person. The catalog schema stays at version 4. [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- A catalog upgrade no longer publishes an edit that another writer makes between the run's last check of its draft and
+  the store's freeze. That needed a second publisher of the same version to fail in between, because its cleanup opens
+  the shared draft. The store now compares the draft in the step that reads what it publishes and refuses any other
+  with `ContentAuthoringRefusal.FrozenDraftChanged`, before it writes anything.
+  [#2489](https://github.com/APKiwiOrg/KhaozEngine/issues/2489)
+- A failed catalog publish repeats the release of its draft freeze after a deadlock. The draft used to stay frozen then.
+- `GetOpenDraftAsync` of the SQLite and SQL Server catalog stores never returns a draft without its edits because
+  another connection removed it during the read. An upgrade run could stop with `KECU0004` over a draft that another run
+  had just discarded. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** `IContentUpgradeLedger` has a new required member, `OpenUpgradeDraftAsync`. An upgrade run opens its
+  draft with it instead of `ApplyEditsAsync`, in one transaction that refuses while any draft is open, when the active
+  version moved and when the ledger holds the upgrade. A store or wrapper that keeps an upgrade ledger has to implement
+  or forward it. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- A catalog upgrade run no longer guesses from the edits whose draft is open. It knows its own draft by opener, time,
+  base version, note and edits, and discards nothing else, so the edits of two upgrades or of an upgrade and a person
+  never end up in one draft. A deadlock in that discard is repeated. When a run stops at a draft, its message names the
+  draft, the opener and the note, and for a frozen one what to do about the freeze. `KECU0010` now says that another run
+  opened the draft and may still be running.
+  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
+  (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
+  anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

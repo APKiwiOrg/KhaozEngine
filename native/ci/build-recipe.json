@@ -81,6 +81,12 @@
         "image": "quay.io/pypa/manylinux_2_28_x86_64@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53"
       },
       "build_tools": {
+        "ccache": {
+          "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-x86_64-musl-static.tar.gz",
+          "sha256": "0bc8e7d2f7f23a9c31d824955d51e6b61eb4ffbe32ae2615696769d87c3a07a2",
+          "bin": "ccache-4.14.4-linux-x86_64-musl-static",
+          "version": "4.14.4"
+        },
         "cmake": {
           "url": "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-linux-x86_64.tar.gz",
           "sha256": "ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0",
@@ -106,6 +112,12 @@
         "image": "quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246"
       },
       "build_tools": {
+        "ccache": {
+          "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-aarch64-musl-static.tar.gz",
+          "sha256": "9d0232495e07dc10ba498b33a3650db339b8970ed022f254af6d8270250be490",
+          "bin": "ccache-4.14.4-linux-aarch64-musl-static",
+          "version": "4.14.4"
+        },
         "cmake": {
           "url": "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-linux-aarch64.tar.gz",
           "sha256": "301d5063ab259577c1b57ce5490b1aab9ea5c56dc4c822f73499553dab94925f",

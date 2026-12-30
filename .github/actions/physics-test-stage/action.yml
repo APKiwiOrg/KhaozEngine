@@ -61,7 +61,7 @@ runs:
         set -euo pipefail
         python=python3
         if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
-        args=(--host)
+        args=(--host --allow-reused-objects)
         resolver=scripts/resolve-native-stage.py
         if [[ -n "$STAGE_CHECKOUT" ]]; then
           resolver="$GITHUB_ACTION_PATH/../../../scripts/resolve-native-stage.py"

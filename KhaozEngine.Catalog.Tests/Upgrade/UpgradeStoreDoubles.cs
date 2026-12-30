@@ -201,6 +201,18 @@ internal abstract class ForwardingContentAuthoringStore(IContentAuthoringStore i
         int versionNumber,
         CancellationToken cancellationToken = default)
         => inner.ExportBundleAsync(versionNumber, cancellationToken);
+
+    /// <summary>Forwards to the inner ledger, for every double that also implements <see cref="IContentUpgradeLedger"/>.</summary>
+    public virtual Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
+        => ((IContentUpgradeLedger)inner).OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
 }
 
 /// <summary>
@@ -212,7 +224,7 @@ internal sealed class LedgerlessStore(IContentAuthoringStore inner) : Forwarding
 }
 
 /// <summary>
-/// Counts the runner's reads and the four writes it can make to the one draft, so a test can say what the
+/// Counts the runner's draft reads and the writes it can make to the one draft, so a test can say what the
 /// runner did rather than only what the catalog ended up holding.
 /// <para>
 /// The counters see the RUNNER's calls only. A store's own publish pipeline runs against the inner store, so
@@ -226,8 +238,8 @@ internal sealed class CountingContentAuthoringStore(InMemoryContentAuthoringStor
     /// <summary>How many times the runner read the open draft.</summary>
     public int OpenDraftReads { get; private set; }
 
-    /// <summary>How many times the runner wrote edits into the draft.</summary>
-    public int EditWrites { get; private set; }
+    /// <summary>How many times the runner opened a draft of its own.</summary>
+    public int DraftsOpened { get; private set; }
 
     /// <summary>How many times the runner discarded the draft.</summary>
     public int Discards { get; private set; }
@@ -253,15 +265,19 @@ internal sealed class CountingContentAuthoringStore(InMemoryContentAuthoringStor
     public int FreezeClearsBeforeFirstPublish { get; private set; }
 
     /// <inheritdoc />
-    public override Task<ContentDraft> ApplyEditsAsync(
-        IReadOnlyList<ContentEdit> edits,
+    public override async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
         string actor,
         string operatorId,
         string note,
         CancellationToken cancellationToken = default)
     {
-        EditWrites++;
-        return base.ApplyEditsAsync(edits, actor, operatorId, note, cancellationToken);
+        ContentDraft opened = await base.OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
+        DraftsOpened++;
+        return opened;
     }
 
     /// <inheritdoc />
@@ -397,38 +413,56 @@ internal sealed class DatabaseFaultStore(
 
 /// <summary>
 /// A store where a draft appears AFTER the runner's step 5 gate, which is the window an operator's console
-/// and a second runner both really open one in. The draft is injected on the second look at the draft, which
-/// is the publish pre-flight, and optionally withdrawn on a later one the way a rival publisher's goes away.
+/// and a second runner both really open one in. The draft is injected right before the runner opens its own,
+/// and optionally withdrawn on a later look the way a rival publisher's goes away.
 /// </summary>
 /// <param name="inner">The store behind the double.</param>
-/// <param name="actor">The identity that opens the injected draft.</param>
-/// <param name="note">The note the injected draft carries.</param>
+/// <param name="injectedActor">The identity that opens the injected draft.</param>
+/// <param name="injectedNote">The note the injected draft carries.</param>
 /// <param name="edit">The edit the injected draft holds.</param>
 /// <param name="withdrawAtLook">The look the draft is discarded on, or 0 to leave it standing.</param>
 /// <param name="churn">Whether the injected draft GROWS between looks, which is a rival making progress.</param>
 internal sealed class DraftAppearsAfterTheGateStore(
     InMemoryContentAuthoringStore inner,
-    string actor,
-    string note,
+    string injectedActor,
+    string injectedNote,
     ContentEdit edit,
     int withdrawAtLook = 0,
     bool churn = false)
     : ForwardingContentAuthoringStore(inner), IContentUpgradeLedger
 {
+    bool _injected;
+
     /// <summary>How many times the RUNNER looked at the open draft, which is how a stand-off is counted.</summary>
     public int Looks { get; private set; }
+
+    /// <inheritdoc />
+    public override async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_injected)
+        {
+            _injected = true;
+            await inner.ApplyEditsAsync([edit], injectedActor, "oid:injected", injectedNote, cancellationToken);
+        }
+
+        return await base.OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
+    }
 
     /// <inheritdoc />
     public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
     {
         Looks++;
-        if (Looks == 2)
+        if (withdrawAtLook > 0 && Looks == withdrawAtLook)
         {
-            await inner.ApplyEditsAsync([edit], actor, "oid:injected", note, cancellationToken);
-        }
-        else if (withdrawAtLook > 0 && Looks == withdrawAtLook)
-        {
-            await inner.DiscardDraftAsync(actor, "oid:injected", cancellationToken);
+            await inner.DiscardDraftAsync(injectedActor, "oid:injected", cancellationToken);
         }
         else if (churn && Looks > 2 && (withdrawAtLook == 0 || Looks < withdrawAtLook))
         {
@@ -437,9 +471,9 @@ internal sealed class DraftAppearsAfterTheGateStore(
                     edit.Type,
                     new ContentKey("churn_" + Looks.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     edit.Fields)],
-                actor,
+                injectedActor,
                 "oid:injected",
-                note,
+                injectedNote,
                 cancellationToken);
         }
 

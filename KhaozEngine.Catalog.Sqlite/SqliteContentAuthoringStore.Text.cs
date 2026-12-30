@@ -24,7 +24,7 @@ namespace KhaozEngine.Catalog.Sqlite;
 /// intents, so a Set replaced by a Remove still publishes its language.
 /// </para>
 /// </summary>
-public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringStore
+public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringStore, IContentExpectedDraftFreeze
 {
     /// <inheritdoc />
     public async Task<ContentDraft> ApplyChangesAsync(
@@ -100,9 +100,17 @@ public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringS
     }
 
     /// <inheritdoc />
-    public async Task<ContentTextPublishSnapshot> FreezeChangesAsync(
+    public Task<ContentTextPublishSnapshot> FreezeChangesAsync(
         int expectedBaseVersion,
         CancellationToken cancellationToken = default)
+        => FreezeCompleteAsync(expectedBaseVersion, null, cancellationToken);
+
+    Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
+        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expected, cancellationToken);
+
+    async Task<ContentTextPublishSnapshot> FreezeCompleteAsync(
+        int expectedBaseVersion, ContentDraft? expected, CancellationToken cancellationToken)
     {
         using SqliteStoreLease lease = await _connection.EnterAsync(cancellationToken).ConfigureAwait(false);
         await ClearStaleFreezeAsync(cancellationToken).ConfigureAwait(false);
@@ -124,6 +132,8 @@ public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringS
                 0,
                 ContentAuthoringException.NoOpenDraftReason);
         }
+
+        ContentDraftFreezeRefusals.RequireExpected(expected, open, expectedBaseVersion);
 
         // Read BEFORE the marker, so a base whose text is unknown refuses with nothing written.
         ContentVersionTextSnapshot baselineText = await ReadTextSnapshotAtAsync(active, transaction, cancellationToken)

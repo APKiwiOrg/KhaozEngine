@@ -75,6 +75,9 @@ ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
 python3 -B scripts/check-native-dev-sources.py
 ```
 
+Builds of the other macOS preset can share objects between worktrees through the
+[object cache on a Mac](../docs/CONTRIBUTOR-RULES.md#object-cache-on-a-mac).
+
 The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
 
 | Preset | Use |

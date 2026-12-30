@@ -462,6 +462,52 @@ test helpers, and Product CI probes for itself. Qualified builds and direct conf
 run their own probes. To clear a configured folder's answers, run its CMake configure with `--fresh` directly or delete the
 build folder. The gate starts a fresh unseeded configure if the same folder later runs in CI.
 
+#### Object cache on a Mac
+
+With [ccache](https://ccache.dev/) installed, the gate's build on a Mac takes over objects that another worktree of
+the computer compiled from the same input. All worktrees use one store, `khaozengine/objects` under
+`$XDG_CACHE_HOME`, with `~/.cache` as the default, and ccache evicts from it above 10 GB. Without ccache the gate
+compiles everything, and the native build line of the summary says so. The working gate's dev preset shares
+nothing, because its precompiled headers hold paths of their worktree. Jolt's own precompiled header keeps its
+objects out for the same reason, about 140 of 1740.
+
+A direct build of another preset opts in at configure time:
+
+```sh
+cd native
+cmake --preset macos-arm64 -DCMAKE_PROJECT_khaoz_native_INCLUDE=../scripts/native_gate/local_object_cache.cmake
+```
+
+`KHAOZ_OBJECT_CACHE=off` compiles without the cache for that one call, with the same command otherwise. Objects
+already in the folder stay. For a build with nothing taken over, delete the build folder first.
+
+The rules are those of the [sanitizer cache](../native/README.md#sanitizer-cache): no direct mode, the compiler
+checked by content, a failed compile never stored, no configuration file and no `CCACHE_` variable of the caller.
+What else a later change needs to miss gets into the key like this:
+
+| Change | How it enters the key |
+| --- | --- |
+| Compile flag or define | The whole command, except the worktree path inside the path maps |
+| Source or header, a comment or an SDK header included | The text of Clang's `-frewrite-includes`: every file read, with comments and unexpanded macros |
+| Compiler or SDK | The bytes of the clang behind `/usr/bin/c++` and of the SDK's `SDKSettings.json` |
+| `CCC_*`, `CLANG_*`, `SDKROOT`, include path, deployment target and date variables | Their values, listed in `local_object_inputs.py` |
+
+Both compiles, with the cache and without, set `SOURCE_DATE_EPOCH` to 0 unless the caller set it, so `__DATE__`
+and `__TIME__` cannot carry one build's date into another. A file that uses `__TIMESTAMP__` is compiled every time.
+ccache runs in preprocessor mode, so a taken over object still reads every header it includes and saves the rest of
+the compile.
+
+The launcher hands the compiler paths relative to the build folder, records every source path as `native/...` and
+the compilation folder as `.`, so the same source gives the same object in every worktree and no shared object or
+dependency file names one. A debugger or sanitizer report shows `native/src/...`, which
+resolves from the repository root. LLDB also finds a breakpoint set by full path through
+`target.auto-source-map-relative`. The flags are added as the compiler starts and stay out of
+`compile_commands.json`, so the flag audits and the checkpoint id do not change. Product CI and qualified builds
+never include the file.
+
+A final run may use the cache, because an object with an equal key is the object a compile would give. Its receipt
+and summary count the objects in the build folder that were taken over.
+
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the
 other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of

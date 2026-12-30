@@ -7,6 +7,7 @@ import time
 
 from .gate import STATE, Gate, Options
 from .jobs import choose_runner
+from .local_objects import describe
 from .locks import run_lock
 from .parts import read_results, receipt_path, run_part
 from .planner import Plan, Planner, make_step, native_part
@@ -86,12 +87,13 @@ class Summary:
 
     @staticmethod
     def _detail(row):
+        data = row.get("data") or {}
+        objects = f", {describe(data['objects'])}" if data.get("objects") else ""
         if row["state"] == "unchanged":
-            return f": passed {row['passed']} at {row['head'][:9]}, {row['receipt']}"
+            return f": passed {row['passed']} at {row['head'][:9]}, {row['receipt']}{objects}"
         if row["state"] == "not run":
             return f": {row['reason']}"
-        detail = f": {row['seconds']:.1f}s"
-        data = row.get("data") or {}
+        detail = f": {row['seconds']:.1f}s{objects}"
         if "tests" in data:
             skipped = f", {data['skipped']} skipped" if data.get("skipped") else ""
             detail += f", {data['tests']} tests{skipped}"

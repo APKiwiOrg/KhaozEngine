@@ -1,0 +1,27 @@
+# The gate includes this through CMAKE_PROJECT_khaoz_native_INCLUDE, and a direct build may. No build file of native/
+# names it, so Product CI and qualified builds never read it.
+block()
+    cmake_path(GET CMAKE_BINARY_DIR PARENT_PATH builds)
+    cmake_path(GET CMAKE_SOURCE_DIR PARENT_PATH root)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+        set(state "not-apple-clang")
+    elseif(KHAOZ_NATIVE_PRECOMPILED_HEADERS)
+        set(state "precompiled-headers")
+    elseif(CMAKE_C_COMPILER_LAUNCHER OR CMAKE_CXX_COMPILER_LAUNCHER OR CMAKE_OBJCXX_COMPILER_LAUNCHER)
+        set(state "other-launcher")
+    elseif(NOT builds STREQUAL "${CMAKE_SOURCE_DIR}/out/build")
+        set(state "build-folder")
+    else()
+        find_program(KHAOZ_CCACHE ccache)
+        if(KHAOZ_CCACHE)
+            set(state "on")
+            # A rule launcher stays out of compile_commands.json, which the flag audits and lint read.
+            set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE
+                "/bin/bash \"${CMAKE_CURRENT_LIST_DIR}/local_object_cache.sh\" \"${KHAOZ_CCACHE}\" \"${root}\" \"${CMAKE_BINARY_DIR}\"")
+        else()
+            set(state "no-ccache")
+        endif()
+    endif()
+    set(KHAOZ_OBJECT_CACHE_STATE "${state}" CACHE INTERNAL "What the object cache does in this build folder")
+    message(STATUS "Object cache: ${state}")
+endblock()

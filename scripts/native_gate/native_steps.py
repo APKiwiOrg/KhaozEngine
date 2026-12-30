@@ -7,6 +7,7 @@ import time
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
+from .local_objects import LocalObjects
 from .native_build import DATABASE
 from .receipts import read_json, write_json
 from .sources import renew
@@ -60,14 +61,17 @@ class NativeCompile(Step):
         self.call(log, "cmake", "--build", "--preset", gate.preset, "-j", jobs, folder=gate.root / "native", budget=left)
         self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
         gate.trust_build()
-        return {"outputs": gate.built}
+        report = LocalObjects(gate).report(folder)
+        return {"outputs": gate.built, **({"objects": report} if report else {})}
 
     def _configure(self, log, folder):
         """Refresh a changed configure and share SDL probe answers between local builds."""
         gate = self.gate
         record = gate.state / f"configured-{gate.preset}.json"
         files, read = gate.tree.files, LISTINGS if gate.options.final else PRESETS
-        wanted = [3, gate.ci, self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}]
+        objects = LocalObjects(gate)
+        wanted = [3, gate.ci, self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)},
+                  *objects.configure_inputs()]
         cache = folder / "CMakeCache.txt"
 
         def settings():
@@ -81,7 +85,7 @@ class NativeCompile(Step):
         probes = ProbeAnswers.for_gate(gate)
         fresh = ["--fresh"] if cache.exists() or (folder / "CMakeFiles").exists() else []
         hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
-        options = [f"-DCMAKE_PROJECT_SDL3_INCLUDE={hook}"] if probes else []
+        options = [*([f"-DCMAKE_PROJECT_SDL3_INCLUDE={hook}"] if probes else []), *objects.configure_options()]
         self.call(log, "cmake", "--preset", gate.preset, *fresh, *options,
                   f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native",
                   environment=probes.environment() if probes else None)

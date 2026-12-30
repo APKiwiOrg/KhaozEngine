@@ -262,6 +262,16 @@ def full_test_parts():
     return part_numbers(partition_tests(tests, manifest))
 
 
+def product_outputs(full, tests, outside, overlays, manifest):
+    """The projects whose compiled output the steps of Linux x64 product read after its build."""
+    if full:
+        # scripts/tests-without-a-run.py lists the test names of all of these.
+        return sorted({*tests, *(root for root in outside if root.endswith('.Tests.csproj'))})
+    steps = {PHYSICS_CANARY, *manifest['foundation']['roots'], *manifest['floating-point']['roots']}
+    return sorted(steps.intersection(tests).union(
+        *(manifest[name]['roots'] for name in overlays if name.startswith('sql-'))))
+
+
 def test_part(text):
     match = re.fullmatch(r'([1-9][0-9]*)/([1-9][0-9]*)', text)
     if not match:
@@ -306,11 +316,12 @@ def plan(args, repository):
         build = sorted(set(build) | {PHYSICS_CANARY})
         tests = sorted(set(tests) | {PHYSICS_CANARY})
     parts = partition_tests(tests, manifest)
+    outputs = product_outputs(full, tests, outside.intersection(build), overlays, manifest)
     if args.test_part:
         index, total = args.test_part
         if total != len(parts) or index > total:
             raise ValueError(f'Expected one of {len(parts)} test parts, got part {index} of {total}')
-        tests = build = sorted(parts[index - 1])
+        tests = build = outputs = sorted(parts[index - 1])
         physics_rids = ['linux-x64'] if uses_physics(graph, tests) else []
     build_paths = [ROOT / root for root in build]
     world_data_tests = [project.relative_to(ROOT).as_posix() for project in test_projects(build_paths)]
@@ -320,6 +331,7 @@ def plan(args, repository):
         args.solutions.mkdir(parents=True, exist_ok=True)
         write_solution(args.solutions / 'product.slnx', build)
         write_solution(args.solutions / 'tests.slnx', tests)
+        write_solution(args.solutions / 'output.slnx', outputs)
         write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
     routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
     tooling_rids = []
@@ -333,7 +345,8 @@ def plan(args, repository):
         if pr_full:
             pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
     return {'build_roots': build, 'test_roots': tests, 'test_parts': part_numbers(parts),
-            'test_part_roots': [sorted(part) for part in parts], 'shader_build': SHADER_BUILD in closure(graph, tests),
+            'test_part_roots': [sorted(part) for part in parts], 'output_roots': outputs,
+            'shader_build': bool(args.test_part) and SHADER_BUILD in closure(graph, tests),
             'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
             'valid_rules': valid_rules, 'reuse': reuse, 'native': ordinary and native_build,
             'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],

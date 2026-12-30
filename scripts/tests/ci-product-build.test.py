@@ -3,11 +3,13 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import redirect_stderr
 from copy import deepcopy
 from functools import cache
 from graphlib import TopologicalSorter
 from hashlib import sha256
 import importlib.util
+import io
 import json
 import multiprocessing
 import os
@@ -1166,7 +1168,7 @@ def check_product_test_output(matcher, jobs):
         assert run.runs(jobs['product-test-output']) == (ready == 'true')
         needs = run.with_results(jobs, {'product-test-output': result})
         works = ready == 'false' or result == 'success'
-        assert needs['product-tests'] == ('success' if works else 'skipped'), (ready, full, result)
+        assert {needs[job] for job in ('linux', 'product-tests')} == {'success' if works else 'skipped'}, (ready, full, result, needs)
         allowed = finish.parse_allowed(run.text(gate['allow-skipped']))
         always = finish.parse_allowed(run.text(gate['allow-skipped-always']), api_names=True)
         passed, problems = finish.verdict({name: {'result': needs[name]} for name in jobs['ci-passed']['needs']},
@@ -1850,7 +1852,7 @@ def check_product_test_parts(scratch):
             roots = output['test_roots']
             assert roots, (segments, index)
             actual.extend(roots)
-            assert output['build_roots'] == roots == selection['test_part_roots'][index - 1], (segments, index)
+            assert output['build_roots'] == output['output_roots'] == roots == selection['test_part_roots'][index - 1], (segments, index)
             assert output['shader_build'] == (shader_tests in roots), (segments, index)
             assert sorted(projects(scratch / 'product.slnx')) == sorted(projects(scratch / 'tests.slnx')) == roots
             reordered = planned([full, json.dumps(segments[::-1]), '--include-candidate-gate', *part],
@@ -1860,10 +1862,45 @@ def check_product_test_parts(scratch):
         count = len(expected_parts)
         for part in (f'{count + 1}/{count}', f'1/{count + 1}', f'0/{count}'):
             try:
-                module.plan(module.argument_parser().parse_args([*options, '--test-part', part]), repository)
+                with redirect_stderr(io.StringIO()):
+                    module.plan(module.argument_parser().parse_args([*options, '--test-part', part]), repository)
             except (SystemExit, ValueError):
                 continue
             raise AssertionError(f'Accepted test part {part} of {count} for {segments}')
+
+
+def check_product_outputs(scratch):
+    """Linux x64 product takes the output of every project that one of its steps reads, and builds nothing else."""
+    _, repository = planner()
+    job = workflow_job((ROOT / '.github/workflows/product-ci.yml').read_text(), 'linux')
+    canary = re.search(r'^project=(.+)$', (ROOT / 'scripts/test-native-physics-stage.sh').read_text(), re.M)[1]
+    sql = (ROOT / 'scripts/ci-product-sql.sh').read_text()
+    steps = {'physics': {canary}, 'determinism': set(re.findall(r'ci-product-test\.sh determinism (\S+)', job))}
+    steps |= {suite: set(re.findall(r'KhaozEngine\.\w+\.Tests(?= )', sql.split(f'  {suite})\n', 1)[1].split(';;', 1)[0]))
+              for suite in ('sql-catalog', 'sql-accounts', 'sql-server')}
+    paths = {Path(root).stem: root for root in repository.graph}
+    read = {step: {paths.get(name, name) for name in names} for step, names in steps.items()}
+    assert all(read.values()), read
+    selected = ['map-doc', 'foundation', 'floating-point', 'accounts', 'server', 'sql-accounts', 'sql-catalog', 'sql-server']
+    for segments, expected in (
+        (selected, set().union(*read.values())),
+        (['map-doc', 'foundation', 'catalog'], {root for root in read['determinism'] if 'Foundation' in root}),
+        (['map-doc', 'server', 'sql-catalog', 'sql-server'], read['sql-catalog'] | read['sql-server'] | read['physics']),
+        (['map-doc', 'catalog'], set()),
+    ):
+        output = planned(['false', json.dumps(segments), '--include-candidate-gate', '--solutions', str(scratch)])
+        assert set(output['output_roots']) == expected, (segments, output['output_roots'])
+        assert set(projects(scratch / 'output.slnx')) == expected, segments
+    full = planned(['true', '[]', '--include-candidate-gate'])
+    names = load_module('tests_without_a_run', ROOT / 'scripts/tests-without-a-run.py')
+    listed = []
+    selection = scratch / 'selection.json'
+    selection.write_text(json.dumps(full))
+    with patch.object(names, 'list_names', lambda roots, *_: listed.extend(roots)), \
+            patch.object(sys, 'argv', ['tests-without-a-run.py', 'list', str(selection), str(scratch / 'names')]):
+        names.main()
+    assert listed and set(listed) | set().union(*read.values()) == set(full['output_roots']), set(listed) ^ set(full['output_roots'])
+    assert set(full['output_roots']) <= set(full['build_roots'])
 
 
 def check_product_test_weights():
@@ -1997,6 +2034,7 @@ def main():
         lambda scratch: check_merge_group_reuse(scratch),
         lambda scratch: check_solutions(matcher, rules, manifest, canonical, scratch),
         check_product_test_parts,
+        check_product_outputs,
         check_product_archive,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),

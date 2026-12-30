@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Archive the compiled tests of every Product CI part, and unpack one archive in the part that runs it."""
+"""Archive the compiled tests of a Product CI run once, and unpack what one job of the run reads."""
 import argparse
 import json
 import os
@@ -9,15 +9,21 @@ import subprocess
 OUTPUT = Path('bin/Release/net10.0')
 
 
-def describe(part, total, projects):
-    return {'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
-            'run': os.environ['GITHUB_RUN_ID'], 'part': part, 'total': total, 'projects': sorted(projects),
-            # Tests find their fixtures through CallerFilePath, which keeps the path of the compile.
-            'workspace': str(Path.cwd())}
+def planned_archives(selection):
+    """The manifest of one archive per test part, and of one with the outputs that only Linux x64 product reads."""
+    parts = selection['test_part_roots']
+    archives = {f'part-{number}': projects for number, projects in enumerate(parts, 1)}
+    if rest := set(selection['output_roots']).difference(*parts):
+        archives['product'] = rest
+    run = {'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+           'run': os.environ['GITHUB_RUN_ID'], 'parts': len(parts),
+           # Tests find their fixtures through CallerFilePath, which keeps the path of the compile.
+           'workspace': str(Path.cwd())}
+    return {name: {**run, 'archive': name, 'projects': sorted(projects)} for name, projects in archives.items()}
 
 
 def output_folders(projects):
-    folders = {project: Path(project).parent / OUTPUT for project in sorted(projects)}
+    folders = {project: Path(project).parent / OUTPUT for project in projects}
     if missing := [project for project, folder in folders.items() if not (folder / f'{Path(project).stem}.dll').is_file()]:
         raise ValueError(f'No compiled Release output of {", ".join(missing)}')
     return [str(folder) for folder in folders.values()]
@@ -31,42 +37,37 @@ def pipe(source, sink):
         raise ValueError(f'{source[0]} exited with {producer.returncode} and {sink[0]} with {consumer.returncode}')
 
 
-def files(folder, part):
-    return folder / f'part-{part}.json', folder / f'part-{part}.tar.zst'
-
-
 def pack(selection, folder):
     folder.mkdir(parents=True)
-    parts = selection['test_part_roots']
-    for part, projects in enumerate(parts, 1):
-        manifest, archive = files(folder, part)
-        pipe(['tar', '-cf', '-', *output_folders(projects)], ['zstd', '-q', '-T0', '--long=27', '-o', archive])
-        manifest.write_text(json.dumps(describe(part, len(parts), projects), indent=2) + '\n')
-        print(f'Part {part} of {len(parts)}: {len(projects)} projects, {archive.stat().st_size} bytes')
+    for name, manifest in planned_archives(selection).items():
+        archive = folder / f'{name}.tar.zst'
+        pipe(['tar', '-cf', '-', *output_folders(manifest['projects'])], ['zstd', '-q', '-T0', '--long=27', '-o', archive])
+        (folder / f'{name}.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        print(f'{name}: {len(manifest["projects"])} projects, {archive.stat().st_size} bytes')
 
 
-def unpack(selection, folder, part):
-    manifest, archive = files(folder, part)
-    packed, expected = json.loads(manifest.read_text()), describe(part, len(selection['test_parts']), selection['test_roots'])
-    if packed != expected:
-        wrong = sorted(key for key in packed.keys() | expected.keys() if packed.get(key) != expected.get(key))
-        raise ValueError(f'The archive is not the output of this part. It differs in {", ".join(wrong)}')
-    pipe(['zstd', '-q', '--long=27', '-dc', archive], ['tar', '-xf', '-'])
-    output_folders(selection['test_roots'])
+def take(selection, folder):
+    roots = selection['output_roots']
+    needed = {name: manifest for name, manifest in planned_archives(selection).items() if set(roots).intersection(manifest['projects'])}
+    for name, expected in needed.items():
+        packed = json.loads((folder / f'{name}.json').read_text())
+        if packed != expected:
+            wrong = sorted(key for key in packed.keys() | expected.keys() if packed.get(key) != expected.get(key))
+            raise ValueError(f'The archive {name} is not the one this job planned. It differs in {", ".join(wrong)}')
+    for name in needed:
+        pipe(['zstd', '-q', '--long=27', '-dc', folder / f'{name}.tar.zst'], ['tar', '-xf', '-'])
+        print(f'Unpacked {name}')
+    output_folders(roots)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--part', type=int, help='Unpack the archive of this part instead of packing every part')
+    parser.add_argument('command', choices=('pack', 'take'))
     parser.add_argument('selection', type=Path, help='The plan that scripts/ci-product-build.py wrote for this job')
-    parser.add_argument('folder', type=Path)
+    parser.add_argument('folder', type=Path, help='Where the archives are')
     args = parser.parse_args()
     try:
-        selection = json.loads(args.selection.read_text())
-        if args.part is None:
-            pack(selection, args.folder)
-        else:
-            unpack(selection, args.folder, args.part)
+        {'pack': pack, 'take': take}[args.command](json.loads(args.selection.read_text()), args.folder)
     except (KeyError, OSError, subprocess.CalledProcessError, ValueError) as error:
         parser.exit(1, f'{error}\n')
 

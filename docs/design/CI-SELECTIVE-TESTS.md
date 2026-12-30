@@ -203,9 +203,9 @@ not cancel a Linux check of the same branch.
 
 ## Decision 5: product and release validation
 
-The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected
-test and compile-only roots. A full run includes every canonical solution root and every tracked
-project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
+The job `Linux x64 product` of `product-ci.yml` builds one Release solution, or takes the output of the compile
+job described below. The solution combines selected test and compile-only roots. A full run includes every
+canonical solution root and every tracked project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
 that share a root compile it once in that solution. This job also checks conventions, runs the native
 physics canary and lists test names for full landings. Foundation and FloatingPoint determinism rerun
 under tiering 0 and 1 when their assemblies are selected.
@@ -223,21 +223,28 @@ part keeps solution-level parallelism and verifies a TRX for every selected
 assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
 When a run builds the Linux library and has more than one part, `Build: product test output` compiles the
-selected roots once while the native build runs, so the parts have nothing to compile when they start. Scope
-decides this in its output `ready-build`, after the lookup of retained stages, because a missing stage still
-turns the native build on. In every other run each part compiles its own roots, and the job is skipped.
-`CI passed` accepts that skip only when `ready-build` is false.
+selected roots once while the native build runs, so the parts and `Linux x64 product` have nothing to compile when
+they start. Scope decides this in its output `ready-build`, after the lookup of retained stages, because a missing
+stage still turns the native build on. In every other run each of these jobs compiles its own roots, and the compile
+job is skipped. `CI passed` accepts that skip only when `ready-build` is false. The compile job builds every root that
+`Linux x64 product` builds without it, also those that no test uses, so nothing goes uncompiled.
 
 The job compiles with `KhaozNativeStageLater=true`, and
 [`ci-product-output.py`](../../scripts/ci-product-output.py) packs the Release output of each part's test
-projects. All archives are in one artifact, `product-test-output`, because a workflow cannot repeat an upload
-step and a list of uploads would name the number of parts again. It lives for one day, so rerunning only failed
-parts works for that long, and a rerun of the job replaces it. A part reads the artifact of its own run. It
-refuses an archive whose manifest has another commit, run, part, total, project list or checkout path than its
-own plan. The path counts because tests find their fixtures through `CallerFilePath`. The manifest leaves out the
-run attempt, because a rerun of the parts alone uses the output of the first attempt.
+projects. `Linux x64 product` reads the outputs of its canary, determinism and SQL suites, and in a full run those of
+every test project, `tools/` included, because it lists their test names. The planner names them as `output_roots`.
+Its own archive, `product`, holds only the ones that no part has, and the job unpacks the archives of the parts for the
+rest. An archive of all of them would hold every part a second time.
 
-The part then restores its test projects and runs the target `StageNativeTestOutput`. It puts the library where a build
+All archives are in one artifact, `product-test-output`, because a workflow cannot repeat an upload
+step and a list of uploads would name the number of parts again. It lives for one day, so rerunning only failed
+jobs works for that long, and a rerun of the compile job replaces it. A job reads the artifact of its own run. It
+refuses an archive whose manifest has another commit, run, name, number of parts, project list or checkout path than
+its own plan, and an archive that is missing or lacks a project. The path counts because tests find their fixtures
+through `CallerFilePath`. The manifest leaves out the run attempt, because a rerun of some jobs alone uses the output
+of the first attempt.
+
+The job then restores the projects it took and runs the target `StageNativeTestOutput`. It puts the library where a build
 of the project would have put it and checks the required domains of each output before the first test starts. Only
 the part with the shader build tests installs spirv-val and restores slangc, because those tests run both.
 `KHAOZ_REQUIRE_SPIRV_VAL` stays set in every part, so a missing tool fails.
@@ -288,7 +295,7 @@ failed full run to `ci-scope`, so a red library run makes the next push to `main
 Linux product builds stage a verified host part when they include a physics test or a test project
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
 candidate build roots as well as selected test roots. The ARM64 water build receives its own
-host part. `Build: product test output` stages none, and its parts do it. Native build jobs upload current parts.
+host part. `Build: product test output` stages none, and the jobs that take its output do it. Native build jobs upload current parts.
 Scope reuses verified retained parts where
 possible and schedules a native build on a lookup miss. `Linux x64 product` runs the Jolt canary to
 verify its staged library. Each test part stages the domains its own roots require. Physics, ABI and

@@ -268,7 +268,7 @@ jobs:
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
-            # Whether one job compiles the tests for every part while the native library builds. Decided here only,
+            # Whether one job compiles for the product jobs while the native library builds. Decided here only,
             # because a stage miss above can still turn the native build on.
             echo "ready-build=$(jq -r '.reuse != true and .group_reuse == null and .native and (.test_parts | length > 1)' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
@@ -417,10 +417,11 @@ jobs:
 
   linux:
     name: Linux x64 product
-    needs: [scope, native-build-linux-x64]
+    needs: [scope, native-build-linux-x64, product-test-output]
     if: >-
       ${{ !inputs.native-library && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           needs.scope.outputs.group-reuse != 'true' &&
+          (needs.scope.outputs.ready-build != 'true' || needs.product-test-output.result == 'success') &&
           (needs.scope.outputs.native == 'false' || needs.native-build-linux-x64.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 75
@@ -456,6 +457,7 @@ jobs:
           full: ${{ needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          output: ${{ needs.scope.outputs.ready-build == 'true' && 'take' || '' }}
       - name: 'Test: native physics canary'
         if: needs.scope.outputs.physics == 'true'
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
@@ -506,7 +508,7 @@ jobs:
 
   product-test-output:
     name: 'Build: product test output'
-    # It compiles without the library, so it runs beside the native build that the parts wait for.
+    # It compiles without the library, so it runs beside the native build that the product jobs wait for.
     needs: scope
     if: >-
       ${{ !inputs.native-library && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' &&

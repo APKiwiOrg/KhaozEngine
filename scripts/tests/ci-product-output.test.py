@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The test parts of Product CI: the archives they take, the steps that make and use them, and their one count."""
+"""The compiled output that product jobs share: its archives, the steps that make and use it, and the one count of the parts."""
 import json
 import os
 from pathlib import Path
@@ -10,14 +10,14 @@ import sys
 import tempfile
 import unittest
 
-from packed_gpu_gate_workflows import Document
+from packed_gpu_gate_workflows import Document, execute
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/ci-product-output.py'
 SCOPED_RUN = runpy.run_path(str(Path(__file__).with_name('ci-product-build.test.py')))['ScopedRun']
 WORKFLOW = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
 ACTION = Document('action.yml', (ROOT / '.github/actions/product-build/action.yml').read_text()).read()
-A, B, C = (f'{name}.Tests/{name}.Tests.csproj' for name in ('Alpha', 'Beta', 'Gamma'))
+A, B, C, D = (f'{name}.Tests/{name}.Tests.csproj' for name in ('Alpha', 'Beta', 'Gamma', 'Delta'))
 PARTS = [[A, B], [C]]
 
 
@@ -34,7 +34,7 @@ class ArchiveTests(unittest.TestCase):
         self.checkout.mkdir()
         self.git('init', '-q')
         self.git('commit', '-q', '--allow-empty', '-m', 'the tested commit')
-        for project in (A, B, C):
+        for project in (A, B, C, D):
             dll = self.checkout / library(project)
             dll.parent.mkdir(parents=True)
             dll.write_text(f'compiled {project}')
@@ -43,102 +43,124 @@ class ArchiveTests(unittest.TestCase):
         subprocess.run(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null',
                         '-c', 'commit.gpgSign=false', *arguments], cwd=self.checkout, check=True)
 
-    def output(self, *options, run='7', checkout=None, **selection):
+    def output(self, command, roots, *, parts=PARTS, run='7', checkout=None):
         path = self.scratch / 'selection.json'
-        path.write_text(json.dumps(selection))
-        return subprocess.run([sys.executable, '-B', str(SCRIPT), *options, str(path), str(self.archives)],
+        path.write_text(json.dumps({'test_part_roots': parts, 'output_roots': roots}))
+        return subprocess.run([sys.executable, '-B', str(SCRIPT), command, str(path), str(self.archives)],
                               cwd=checkout or self.checkout, env={**os.environ, 'GITHUB_RUN_ID': run, 'COPYFILE_DISABLE': '1'},
                               capture_output=True, text=True)
 
     def pack(self):
-        packed = self.output(test_part_roots=PARTS)
+        packed = self.output('pack', [A, C, D])
         self.assertEqual(0, packed.returncode, packed.stderr)
-        for project in (A, B, C):
-            shutil.rmtree(self.checkout / Path(project).parent)
+        self.clear()
 
-    def take(self, part, roots, total=2, **options):
-        return self.output('--part', str(part), test_parts=list(range(1, total + 1)), test_roots=roots, **options)
+    def clear(self):
+        for project in (A, B, C, D):
+            shutil.rmtree(self.checkout / Path(project).parent, ignore_errors=True)
 
     def unpacked(self, checkout=None):
-        return {project for project in (A, B, C) if ((checkout or self.checkout) / library(project)).is_file()}
+        return {project for project in (A, B, C, D) if ((checkout or self.checkout) / library(project)).is_file()}
 
-    def test_each_part_gets_the_output_of_its_own_projects(self):
+    def refused(self, named, *arguments, **options):
+        result = self.output('take', *arguments, **options)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(named, result.stderr)
+        self.assertEqual(set(), self.unpacked())
+
+    def test_a_job_gets_the_archives_that_hold_what_it_reads(self):
         self.pack()
-        for part, projects in enumerate(PARTS, 1):
-            before = self.unpacked()
-            taken = self.take(part, projects)
-            self.assertEqual(0, taken.returncode, taken.stderr)
-            self.assertEqual(set(projects), self.unpacked() - before)
-        self.assertEqual(f'compiled {C}', (self.checkout / library(C)).read_text())
+        for case, roots, expected in (('a part', PARTS[0], {A, B}), ('another part', PARTS[1], {C}),
+                                      ('the product job', [A, C, D], {A, B, C, D}), ('some of its steps', [C, D], {C, D})):
+            with self.subTest(case):
+                taken = self.output('take', roots)
+                self.assertEqual(0, taken.returncode, taken.stderr)
+                self.assertEqual(expected, self.unpacked())
+                self.assertEqual(f'compiled {roots[0]}', (self.checkout / library(roots[0])).read_text())
+                self.clear()
 
-    def test_a_part_refuses_an_archive_that_is_not_its_own_and_unpacks_nothing(self):
+    def test_a_job_refuses_archives_that_differ_from_its_plan_and_unpacks_nothing(self):
         self.pack()
         elsewhere = self.scratch / 'elsewhere'
         shutil.copytree(self.checkout, elsewhere)
-        for case, key, taken in (
-            ('another run', 'run', lambda: self.take(1, PARTS[0], run='8')),
-            ('another number of parts', 'total', lambda: self.take(1, PARTS[0], total=3)),
-            ('other projects', 'projects', lambda: self.take(1, PARTS[1])),
-            ('another workspace', 'workspace', lambda: self.take(1, PARTS[0], checkout=elsewhere)),
-        ):
-            with self.subTest(case):
-                result = taken()
-                self.assertEqual(1, result.returncode, result.stderr)
-                self.assertIn(key, result.stderr)
-                self.assertEqual(set(), self.unpacked() | self.unpacked(elsewhere))
-        with self.subTest('the archive of another part'):
-            for suffix in ('json', 'tar.zst'):
-                (self.archives / f'part-2.{suffix}').replace(self.archives / f'part-1.{suffix}')
-            self.assertEqual(1, self.take(1, PARTS[1]).returncode)
-            self.assertEqual(1, self.take(2, PARTS[1]).returncode)
-            self.assertEqual(set(), self.unpacked())
+        for job, roots in (('part', [C]), ('product', [A, C, D])):
+            for case, key, options in (
+                ('another run', 'run', {'run': '8'}),
+                ('another number of parts', 'parts', {'parts': [*PARTS, ['Later.Tests/Later.Tests.csproj']]}),
+                ('other projects', 'projects', {'parts': [[A], [B, C]]}),
+                ('another workspace', 'workspace', {'checkout': elsewhere}),
+            ):
+                with self.subTest(case, job=job):
+                    self.refused(key, roots, **options)
+        self.assertEqual(set(), self.unpacked(elsewhere))
+        with self.subTest('another commit'):
+            self.git('commit', '-q', '--allow-empty', '-m', 'a later commit')
+            self.refused('commit', PARTS[0])
 
-    def test_a_part_refuses_the_archive_of_another_commit(self):
+    def test_a_job_refuses_an_archive_that_is_missing_or_is_another_one(self):
         self.pack()
-        self.git('commit', '-q', '--allow-empty', '-m', 'a later commit')
-        self.assertEqual(1, self.take(1, PARTS[0]).returncode)
-        self.assertEqual(set(), self.unpacked())
+        for suffix in ('json', 'tar.zst'):
+            for name in ('product', 'part-2'):
+                moved = self.archives / f'{name}.{suffix}'
+                moved.rename(self.scratch / 'aside')
+                with self.subTest(f'no {name}.{suffix}'):
+                    self.assertEqual(1, self.output('take', [A, C, D]).returncode)
+                    if suffix == 'json':
+                        self.assertEqual(set(), self.unpacked())
+                    self.clear()
+                (self.scratch / 'aside').rename(moved)
+        for suffix in ('json', 'tar.zst'):
+            (self.archives / f'part-1.{suffix}').replace(self.archives / f'part-2.{suffix}')
+        self.refused('archive', [C])
 
-    def test_a_test_project_without_compiled_output_fails_the_pack_and_the_part(self):
-        (self.checkout / library(B)).unlink()
-        packed = self.output(test_part_roots=PARTS)
-        self.assertEqual(1, packed.returncode)
-        self.assertIn(B, packed.stderr)
-        shutil.rmtree(self.archives)
-        (self.checkout / library(B)).write_text('')
+    def test_a_test_project_without_compiled_output_fails_the_pack_and_the_job(self):
+        for project, archive in ((B, 'part-1'), (D, 'product')):
+            with self.subTest(archive):
+                (self.checkout / library(project)).unlink(missing_ok=True)
+                packed = self.output('pack', [A, C, D])
+                self.assertEqual(1, packed.returncode)
+                self.assertIn(project, packed.stderr)
+                shutil.rmtree(self.archives)
+                (self.checkout / library(project)).write_text('')
         self.pack()
-        subprocess.run(['sh', '-c', 'tar -cf - -T /dev/null | zstd -q -f -o "$0"', str(self.archives / 'part-1.tar.zst')], check=True)
-        taken = self.take(1, PARTS[0])
-        self.assertEqual(1, taken.returncode)
-        self.assertIn(B, taken.stderr)
+        for archive, roots in (('part-1', PARTS[0]), ('product', [A, C, D])):
+            subprocess.run(['sh', '-c', 'tar -cf - -T /dev/null | zstd -q -f -o "$0"', str(self.archives / f'{archive}.tar.zst')], check=True)
+            taken = self.output('take', roots)
+            self.assertEqual(1, taken.returncode)
+            self.assertIn(roots[-1], taken.stderr)
+            self.clear()
 
 
 class StepTests(unittest.TestCase):
-    def steps(self, output, *, shader_build='false'):
-        run = SCOPED_RUN({'inputs.output': output, 'inputs.test-part': '1/2' if output == 'take' else '',
+    def steps(self, output, *, shader_build='false', takes=None):
+        run = SCOPED_RUN({'inputs.output': output, 'steps.plan.outputs.takes': takes or str(output == 'take').lower(),
                           'steps.plan.outputs.native-test-stage': 'true', 'steps.plan.outputs.shader-build': shader_build})
         return run, [step for step in ACTION['runs']['steps'] if run.holds(run.condition(step.get('if', True)))]
 
     def holding(self, steps, key, text):
         return [index for index, step in enumerate(steps) if text in step.get(key, '')]
 
-    def test_a_part_that_takes_an_output_stages_it_and_compiles_nothing(self):
+    def test_a_job_that_takes_an_output_stages_it_and_compiles_nothing(self):
         for shader_build in ('true', 'false'):
             with self.subTest(shader_build=shader_build):
                 _, steps = self.steps('take', shader_build=shader_build)
                 self.assertFalse(self.holding(steps, 'run', 'dotnet build') + self.holding(steps, 'uses', 'upload-artifact'))
                 order = [self.holding(steps, key, text) for key, text in (
-                    ('uses', 'physics-test-stage'), ('uses', 'download-artifact'), ('run', 'ci-product-output.py --part'),
-                    ('run', 'dotnet restore'), ('run', '-t:StageNativeTestOutput'))]
+                    ('uses', 'physics-test-stage'), ('uses', 'download-artifact'), ('run', 'ci-product-output.py take'),
+                    ('run', 'dotnet restore obj/ci-product/output.slnx'), ('run', 'obj/ci-product/output.slnx -t:StageNativeTestOutput'))]
                 self.assertEqual([1] * len(order), [len(found) for found in order])
                 self.assertEqual(sorted(order), order)
                 for key, text in (('run', 'spirv-tools'), ('uses', 'slangc-cache')):
                     self.assertEqual(shader_build == 'true', bool(self.holding(steps, key, text)))
         self.assertEqual('1', WORKFLOW['product-tests']['env']['KHAOZ_REQUIRE_SPIRV_VAL'])
 
-    def test_the_packing_job_compiles_without_the_library_and_keeps_its_archives_for_a_day(self):
+    def test_a_job_whose_steps_read_no_output_takes_and_compiles_nothing(self):
+        _, steps = self.steps('take', takes='false')
+        self.assertFalse(self.holding(steps, 'uses', '-artifact') + self.holding(steps, 'run', 'dotnet '))
+
+    def test_the_packing_job_compiles_every_root_without_the_library_and_keeps_its_archives_for_a_day(self):
         run, steps = self.steps('pack')
-        compile_step, = self.holding(steps, 'run', 'dotnet build')
+        compile_step, = self.holding(steps, 'run', 'dotnet build obj/ci-product/product.slnx')
         self.assertEqual('true', run.text(steps[compile_step]['env']['KhaozNativeStageLater']))
         for check in ('check-shader-package-graph.py', 'Unexpected Debug outputs'):
             self.assertIn(check, steps[compile_step]['run'])
@@ -147,23 +169,45 @@ class StepTests(unittest.TestCase):
         upload, = self.holding(steps, 'uses', 'upload-artifact')
         self.assertEqual((1, '${{ github.run_attempt > 1 }}'),
                          (steps[upload]['with']['retention-days'], steps[upload]['with']['overwrite']))
+        # Linux x64 product compiled these roots itself before, and still does without a ready output.
+        product, output = (step['with'] for name in ('linux', 'product-test-output') for step in WORKFLOW[name]['steps']
+                           if step.get('name') == 'Build')
+        for given in ('full', 'segments', 'test-part'):
+            self.assertEqual(product.get(given), output.get(given), given)
 
     def test_a_job_that_compiles_for_itself_stages_the_library_first_and_shares_nothing(self):
         run, steps = self.steps('')
         stage, = self.holding(steps, 'uses', 'physics-test-stage')
-        compile_step, = self.holding(steps, 'run', 'dotnet build')
+        compile_step, = self.holding(steps, 'run', 'dotnet build obj/ci-product/product.slnx')
         self.assertLess(stage, compile_step)
         self.assertEqual('false', run.text(steps[compile_step]['env']['KhaozNativeStageLater']))
         self.assertFalse(self.holding(steps, 'uses', '-artifact') + self.holding(steps, 'run', 'ci-product-output.py'))
 
     def test_the_jobs_ask_for_the_output_that_scope_decided(self):
-        build, = [step for step in WORKFLOW['product-tests']['steps'] if step.get('name') == 'Build']
-        for ready, output in (('true', 'take'), ('false', '')):
-            run = SCOPED_RUN({'needs.scope.outputs.ready-build': ready})
-            self.assertEqual(output, run.text(build['with']['output']))
-        uses = {name: step['with'].get('output', '') for name, job in WORKFLOW.items() for step in job.get('steps', [])
-                if step.get('uses') == './.github/actions/product-build' and name != 'product-tests'}
-        self.assertEqual({'linux': '', 'product-test-output': 'pack'}, {name: uses[name] for name in ('linux', 'product-test-output')})
+        for job in ('linux', 'product-tests'):
+            build, = [step for step in WORKFLOW[job]['steps'] if step.get('name') == 'Build']
+            for ready, output in (('true', 'take'), ('false', '')):
+                run = SCOPED_RUN({'needs.scope.outputs.ready-build': ready})
+                self.assertEqual(output, run.text(build['with']['output']), job)
+        build, = [step for step in WORKFLOW['product-test-output']['steps'] if step.get('name') == 'Build']
+        self.assertEqual('pack', build['with']['output'])
+
+    def test_the_product_job_learns_the_same_suites_on_both_ways(self):
+        """Its later steps ask these outputs of the action which suites to run."""
+        suites = ('sql-catalog', 'sql-accounts', 'sql-server', 'Foundation', 'FloatingPoint')
+        build, = [step['with'] for step in WORKFLOW['linux']['steps'] if step.get('name') == 'Build']
+        for full, segments, expected in (('true', [], set(suites)), ('false', ['foundation', 'map-doc', 'sql-accounts'], {'Foundation', 'sql-accounts'})):
+            answers = []
+            for ready in ('true', 'false'):
+                scope = SCOPED_RUN({'needs.scope.outputs.ready-build': ready, 'needs.scope.outputs.full': full,
+                                    'needs.scope.outputs.segments': json.dumps(segments), 'needs.scope.outputs.native': 'true'})
+                run = SCOPED_RUN({f'inputs.{name}': scope.text(value) for name, value in build.items()} | {'inputs.test-part': ''})
+                plan, = [step for step in ACTION['runs']['steps'] if step.get('id') == 'plan' and run.holds(run.condition(step.get('if', True)))]
+                planned = execute(ROOT, plan['shell'], plan['run'], tuple((key, run.text(value)) for key, value in plan['env'].items()))
+                answered = SCOPED_RUN({f'steps.plan.outputs.{name}': value for name, value in planned.items()})
+                answers.append({name: answered.text(ACTION['outputs'][name]['value']) for name in suites})
+            self.assertEqual(answers[0], answers[1])
+            self.assertEqual(expected, {name for name, value in answers[0].items() if value == 'true'})
 
 
 class PartCountTests(unittest.TestCase):

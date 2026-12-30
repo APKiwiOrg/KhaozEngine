@@ -1,18 +1,13 @@
 #include "plant_chunk_summary.hpp"
 
+#include "flat_array_digest.hpp"
 #include "managed_order.hpp"
 #include "map_text.hpp"
 #include "plant_row_bounds.hpp"
-#include "root_surfaces.hpp"
 
-#include "../common/sha256.hpp"
-#include "../json/js_escape.hpp"
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
-#include <array>
-#include <bit>
-#include <charconv>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -21,57 +16,6 @@
 
 namespace khaoz::worlddata::map {
 namespace {
-
-/// Utf8JsonWriter's indented form of one flat array, hashed as it grows.
-class row_digest {
-  public:
-    row_digest() { text_.push_back('['); }
-
-    void quoted(std::string_view value) {
-        separate();
-        text_.push_back('"');
-        json::append_escaped(text_, value);
-        text_.push_back('"');
-    }
-
-    void literal(std::string_view value) {
-        separate();
-        text_.append(value);
-    }
-
-    void integer(std::int64_t value) {
-        std::array<char, 21> digits{};
-        const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), value).ptr;
-        literal({digits.data(), end});
-    }
-
-    void bits(float value) { integer(std::bit_cast<std::int32_t>(value)); }
-
-    [[nodiscard]] std::string finish() {
-        text_.append("\n]");
-        flush();
-        return hex_text(hash_.digest());
-    }
-
-  private:
-    void separate() {
-        constexpr std::size_t flush_at = 4096;
-        if (text_.size() >= flush_at)
-            flush();
-        if (!std::exchange(first_, false))
-            text_.push_back(',');
-        text_.append("\n  ");
-    }
-
-    void flush() {
-        hash_.append(std::as_bytes(std::span(text_)));
-        text_.clear();
-    }
-
-    sha256_stream hash_;
-    std::string text_;
-    bool first_ = true;
-};
 
 bool finite(float3 value) noexcept {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
@@ -165,7 +109,7 @@ plant_chunk_summary_result summarize(const fp::FpScope& scope, const plant_colum
 
     std::string owner(layer);
     owner.append("/").append(std::to_string(key.x)).append("/").append(std::to_string(key.z));
-    row_digest digest;
+    flat_array_digest digest;
     digest.quoted("kemap/native-foliage-rows/3");
     digest.quoted(owner);
     digest.literal("false");

@@ -5082,6 +5082,8 @@ equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chun
 `plant_row_bounds` works out the bounds in the vector lanes of `render/animation/lanes.hpp`, all rows of a chunk in
 one form. A processor without the fused instruction takes the slow form, which gives the same bits. The lanes put
 minus zero below zero, as `Math.Min` does, so a bound of zero keeps its sign.
+`flat_array_digest` writes the numbers of the digest straight into one block of 4096 bytes and hashes it when full.
+The bytes are those of the indented form of `Utf8JsonWriter`.
 
 **Ground shapes and answers**
 

@@ -430,7 +430,14 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 - Tree identity decides. The commit the run's `Scope` checked out, read from its checkout step log,
   must have the group head's `^{tree}`. The Git commits API supplies the tree when the commit is not
   in the checkout. Matching merge parents do not qualify a run with another tree.
-- The run's pull request base SHA must equal `merge_group.base_sha`, so both scopes saw the same diff.
+- The run's pull request base must be `merge_group.base_sha` or an ancestor of it, and every file that the group changes
+  against its own base must be among the files that the pull request changed against its base. This holds for the base
+  that GitHub reports and for the first parent of the tested merge commit, because GitHub reports the base that the
+  pull request has today. The scopes, the routes,
+  the test parts and the comparison of the scene paths all follow from the changed files, so the run then selected at
+  least what the group selects. A stacked pull request meets this rule when its run started before the landing below it. A
+  file that the pull request takes back to the state of the old base breaks it, and the group runs in full. The numbers
+  of the test parts alone prove nothing, because part 1 of two selections can hold different projects.
 - A full group scope must come from a content rule, a path that changes shared files, matches no rule,
   or changes the rules or the workflow. A fallback full scope, such as an unreadable base, refuses
   reuse, because the PR run that saw the same diff may have stayed partial.
@@ -456,14 +463,34 @@ jobs Scope names in `group-reuse-required`, and accepts a skip of every other jo
 the vouching PR run already validated those jobs on the same tree. It reads that list from its own
 `needs`, so a job added to Product CI later is covered. A hand-kept list would fail a reused group in
 the queue, and only there, whenever a new job was missing from it. `group-reuse-required` holds
-`Test: secrets`, since the group's history differs from the PR run's, and the selected extras. A new
-per-landing job is the exception and joins the extras in `group_reuse`. Removing a label other than
+`Test: secrets`, since the group's history differs from the PR run's, `Test: against the base` and the
+selected extras. A new per-landing job is the exception and joins the extras in `group_reuse`. Removing a label other than
 `ci/product-only` or `ci/gpu-by-dispatch` carries the earlier verdict for every needed job in the
 same way. Removing either of those two runs Scope and the lanes it releases, under the scoped skip
 rules. `CI passed` fails when an extra fails and gives a scoped verdict with no full-pass marker. Its
 summary and the Scope summary name the reused run URL, attempt and tree. Foliage conformance and Windows console
 apply the same lookup to their own workflow and verdict. Their PR runs ran every row, so a reused
 group skips selection and tests and names the run and tree in its Scope and verdict summaries.
+
+#### Checks against the base
+
+An equal tree says nothing about a check that compares the tree with its base. A stacked pull request that forgot its own
+ABI number passes against the old main, where the landing below it raised the number, and has to fail against the new one.
+The job `Test: against the base` holds these checks. It runs in every pull request, Linux check and merge group, a reused
+group included. A new check that reads a base belongs there.
+
+| What reads a base | In a reused group |
+|---|---|
+| `check-native-abi-bump.py`, a changed ABI surface needs a higher number | `Test: against the base` runs it again |
+| `Test: secrets`, the history up to the tested commit | Runs in every group |
+| `tests-without-a-run.py landing`, the results of the group and of the reused run | `CI passed` runs it in every group |
+| Scope: segments, routes, test parts, the native and scene paths, the Windows window tests | Chooses jobs and judges nothing. The rule on the changed files covers it |
+| Foliage conformance and Windows console | Their base chooses whether they run, and their runs cover every row |
+| `run-script-tests.py`, the script tests that name a changed file | Product CI calls it with `--all`, which reads no base |
+
+Nothing else in these workflows reads a base. The version, changelog, dash, prose, file size and test health guards compare
+files of one tree. The guards for a release and for the shared package feed read tags and `origin/main`, and no job here
+runs them.
 
 The push after a reused landing reuses the group the same way as after any landing, because the
 passing merge-group run is at the pushed SHA. Pull requests, pushes, schedules and dispatches never

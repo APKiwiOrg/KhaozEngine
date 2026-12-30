@@ -13,6 +13,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   unchanged. `KhaozEngine.Movement` now depends on `KhaozEngine.Native`.
 - **Breaking.** The `MoveToRange` and `GroundPursuit` constructors that take an `IRegionPathPlanner`, a
   `NavSpace` and a segment guard are removed. Construct them with a `GroundNavigation` profile.
+- **Breaking.** `GroundNavigation.Space` is now `WholeSpace`, for tools and tests, and can be null. A game asks the
+  new `GroundNavigation.FindStands` where a body may stand around a point. It lists the places by row, column and
+  height, and says when a part of the map there is not loaded.
 - A view from `GroundNavigation.ExcludingAreas` supports planning requests and its own workspace pool. The
   call builds the view's native refusals, which takes tens of milliseconds for a new area, so call it at load.
 - A planning request whose goal is the caller's own function judges the goal's cells in one go on its first

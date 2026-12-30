@@ -411,7 +411,7 @@ The resulting `GroundNavigation` exposes exactly this public surface:
 ```csharp
 public sealed class GroundNavigation
 {
-    public NavSpace Space { get; }
+    public NavSpace? WholeSpace { get; }
     public IRegionPathPlanner Planner { get; }
     public float AgentRadius { get; }
     public float AgentHeight { get; }
@@ -422,6 +422,7 @@ public sealed class GroundNavigation
     public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
+    public GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet);
     public void Validate(EffectiveMovementBinding binding);
     public void Validate(in MoveTuning tuning);
     public void PrepareTerrainDescents();
@@ -491,9 +492,19 @@ The profile filters the whole circular footprint against captured columns and th
 or bounding square is not enough. It uses raw radius-zero grid checks because the capsule was already checked
 by the physical hold and directed core proof, so the radius is not eroded twice. The grounded bake allocates
 within `MaxLayerCells` and produces Stair seams. Contact profiles with positive `MaxDropMetres` additionally prove one-way Drop links. It never generates Hop links. Candidate links in
-`Space.Links` are separate from the accepted links retained by the guarded planner. `Planner` and
+`WholeSpace.Links` are separate from the accepted links retained by the guarded planner. `Planner` and
 `AllowsSegment` use the accepted graph and exact profile radius, and routes keep unsmoothed cell-centre
 waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`.
+
+`FindStands` lists every place where the body may stand in the square around a point and in the point's own cell. A
+half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
+height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
+that is kept allocates nothing once it is large enough. `GroundMapCoverage.Partial` says that a part of the map in
+that square is not loaded. A whole bake always answers `Whole`.
+
+`WholeSpace` is the baked topology for tools and tests. It is null for a profile that holds only loaded parts of a
+map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the route's own map. Compare it with
+other waypoints of that route and do not index `WholeSpace` with it.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer
@@ -992,7 +1003,7 @@ with no endpoint or trajectory samples. A loader counts candidates before alloca
 Only OrdinaryContact layers append one resting float per open cell after that layer's exits, in clear-bit order. Legacy
 layers keep the format 1 layout, store no resting section and get their resting height from the raw surface at runtime.
 Load restores resting heights only for contact layers. Two writes of one bake
-are byte-identical. A loaded profile is a `GroundNavigation` like any other, and its `Space`, graph, columns, `AllowsSegment` and `Planner`
+are byte-identical. A loaded profile is a `GroundNavigation` like any other, and its `WholeSpace`, graph, columns, `AllowsSegment` and `Planner`
 answers equal the fresh build as bits. `GetProfile` throws `KeyNotFoundException` for
 an unknown name. `Fingerprint` is the SHA-256 of the identity block, for logs and build manifests.
 

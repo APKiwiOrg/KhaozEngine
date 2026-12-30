@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.TileWorld;
 [Collection("AllocSensitive")]
 public sealed class TileRollbackRepairTests
 {
-    public enum Part { Tile, Object, Marker, Region, Header, Foliage, Return, ManyRegions, ManyMarkers, ManyArrivals, ManyReplaced, ManyFromTheOuterStep, ManyFirstMarkers }
+    public enum Part { Tile, Object, Marker, Region, Header, Foliage, Return, ManyRegions, ManyMarkers, ManyArrivals, ManyReplaced, ManyFromTheOuterStep, ManyFirstMarkers, RefusedMarker }
 
     [NativeTheory]
     [InlineData(Part.Tile)]
@@ -26,6 +26,7 @@ public sealed class TileRollbackRepairTests
     [InlineData(Part.ManyReplaced)]
     [InlineData(Part.ManyFromTheOuterStep)]
     [InlineData(Part.ManyFirstMarkers)]
+    [InlineData(Part.RefusedMarker)]
     public void DiscardingAStepDoesNotAllocate(Part part)
     {
         BeginChangedStep().Dispose();
@@ -36,6 +37,7 @@ public sealed class TileRollbackRepairTests
         TileWorldStep BeginChangedStep()
         {
             if (part == Part.Return) return BeginReturn();
+            if (part == Part.RefusedMarker) return BeginRefusedMarker();
             var world = new TileWorldDocument();
             world.GetOrCreateRegion(default);
             world.SetUnderlay(0, 0, 0, 1);
@@ -120,6 +122,25 @@ public sealed class TileRollbackRepairTests
             source.Unload(east);
             var edit = TileWorldStep.Begin(source.Document);
             source.EnsureLoaded(east);
+            return edit;
+        }
+
+        // Three regions leave, and the write to the marker of a fourth is refused. The notes have room for exactly three.
+        static TileWorldStep BeginRefusedMarker()
+        {
+            var world = new TileWorldDocument();
+            for (int i = 0; i < 4; i++)
+            {
+                world.GetOrCreateRegion(new(i, 0));
+                world.SetMarker("m" + i, i * TileRegion.Size, 0, 0);
+                world.FindMarker("m0");
+            }
+            var marker = world.FindMarker("m3")!;
+            var edit = TileWorldStep.Begin(world);
+            for (int i = 0; i < 3; i++) world.DeleteRegion(new(i, 0));
+            TileMarkerDirectory.FailNextReserveForTests();
+            try { Assert.Throws<OutOfMemoryException>(() => marker.Name = "other"); }
+            finally { TileMarkerDirectory.FailNextReserveForTests(false); }
             return edit;
         }
 

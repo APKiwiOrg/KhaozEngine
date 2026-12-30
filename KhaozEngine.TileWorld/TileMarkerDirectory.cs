@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
@@ -10,12 +11,20 @@ internal sealed class TileMarkerDirectory
     private readonly Dictionary<string, HashSet<RegionCoord>> _holders = [];
     private readonly Dictionary<RegionCoord, string[]> _held = [];
     private readonly HashSet<RegionCoord> _stale = [];
+    private static bool _failNextReserve;
 
     /// <summary>Makes room, so that noting this many more regions cannot fail.</summary>
     internal void Reserve(int regions)
     {
+        if (_failNextReserve)
+        {
+            _failNextReserve = false;
+            throw new OutOfMemoryException();
+        }
         lock (_sync) _stale.EnsureCapacity(checked(_stale.Count + regions));
     }
+
+    internal static void FailNextReserveForTests(bool fail = true) => _failNextReserve = fail;
 
     internal void Stale(RegionCoord key)
     {

@@ -149,8 +149,9 @@ internal sealed class TileMarkerRows(TileRegion region) : TileRowKeeper<TileMark
 
     public override void BeforeWrite()
     {
-        Wrote();
+        // The step makes room for the way back first. A region noted without it would take the room of another.
         base.BeforeWrite();
+        Wrote();
     }
 
     private protected override void Wrote() => Region.World?.MarkerDirectory.Stale(Region.Coord);

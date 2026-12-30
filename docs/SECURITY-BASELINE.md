@@ -34,8 +34,8 @@ A memory-safety bug in this code can affect the game process. Consumers republis
 to bundled native code. The engine-owned C ABI checks descriptor sizes and versions, token kinds,
 ownership and lifetimes before dispatch.
 
-Restore Jolt checkpoints only from trusted snapshots emitted by the same engine build. Keep restore
-out of untrusted network, content and save ingestion. The build and schema checks establish compatibility.
+Restore only trusted Jolt snapshots whose build identity matches the running engine. Keep restore out
+of untrusted network, content and save ingestion. The build and schema checks establish compatibility.
 Unkeyed integrity checks detect corruption. The host establishes provenance before passing bytes to the
 [checkpoint interface](../native/README.md#checkpoint-area).
 
@@ -49,6 +49,12 @@ The subtree ID includes the recipe, so changing it moves the cache key and inval
 The four-RID inventory binds each runtime and its symbols to source provenance, ABI, domains, recipe
 and SHA-256. Packing validates the inventory, binary architecture and expected runtime paths before
 publishing the package.
+
+Whoever has write access to this repository is trusted with its native libraries, because that person can
+already change every source and script a library comes from. Pull requests from forks and outsiders are not:
+GitHub gives their runs a read-only token, they cannot set a label and they cannot write a cache that `main`
+reads, so they cannot fill the [native object cache](../native/README.md#object-cache-of-product-ci) or open or
+close its switch.
 
 Artifact reuse requires a matching verified stage. Pull request reuse requires a head from this
 repository, the selected attempt's verified checkout and producer-logged artifact IDs and SHA-256.

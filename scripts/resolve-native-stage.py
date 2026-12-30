@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import shutil
 import stat
 import subprocess
@@ -26,7 +27,8 @@ sys.path.insert(0, str(NATIVE_SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts"))
 from native_archive import canonical_entries
 from native_source import NATIVE, git_command, pack_source_identity
-from native_stage import LIBRARIES, StageRefusal, domain_set, read_inventory, sha256, validate
+from native_stage import (LIBRARIES, StageRefusal, domain_set, read_inventory, require_fresh_objects,
+                          sha256, validate)
 from gpu_suite_stage import qualification
 from github_checkout_log import checkout_log_sha, job_log_rows
 
@@ -53,6 +55,10 @@ class StageUnavailable(Exception):
 
 
 class ArtifactUnavailable(subprocess.CalledProcessError):
+    pass
+
+
+class ForeignRun(ValueError):
     pass
 
 
@@ -305,6 +311,11 @@ def same_repository(metadata):
     return base.get("full_name") == REPO and type(base.get("id")) is int and head.get("id") == base.get("id")
 
 
+def other_repository(metadata):
+    ids = [(metadata.get(key) or {}).get("id") for key in ("repository", "head_repository")]
+    return all(type(value) is int for value in ids) and ids[0] != ids[1]
+
+
 def matches_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
                 "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
@@ -319,6 +330,8 @@ def attempt_jobs(run):
         return None
     path = f"actions/runs/{run_id}"
     info = github_object(path)
+    if other_repository(info):
+        raise ForeignRun(f"Product CI run {run_id} comes from another repository")
     attempt = info.get("run_attempt")
     if not matches_run(info, run) or type(attempt) is not int or attempt <= 0:
         return None
@@ -480,7 +493,7 @@ def recorded_stage_job(run_id, attempt, head_sha, name):
     raise ValueError(f"No {name} producer in this run")
 
 
-def recorded_physics_stage(stage, rid, receipt, *, retained):
+def recorded_physics_stage(stage, rid, receipt, *, retained, allow_reused_objects=False):
     from native_host_stage import shipping_library
 
     run_id = int(os.environ["GITHUB_RUN_ID"])
@@ -508,7 +521,8 @@ def recorded_physics_stage(stage, rid, receipt, *, retained):
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
-    path = shipping_library(stage, rid, domains, source, NATIVE, same_run=not retained)
+    path = shipping_library(stage, rid, domains, source, NATIVE, same_run=not retained,
+                            allow_reused_objects=allow_reused_objects)
     if retained:
         proof_artifact = logged_upload(job, rows, "physics-retained-stage-qualification")
         with tempfile.TemporaryDirectory(prefix=".qualification-", dir=receipt.parent) as temp:
@@ -527,7 +541,8 @@ def resolve_physics_stage(args, stage, *, retained):
     from native_host_stage import resolve_host
 
     try:
-        return recorded_physics_stage(stage, args.rid, args.physics_qualification, retained=retained)
+        return recorded_physics_stage(stage, args.rid, args.physics_qualification, retained=retained,
+                                      allow_reused_objects=args.allow_reused_objects)
     except ArtifactUnavailable:
         if int(os.environ["GITHUB_RUN_ATTEMPT"]) <= 1:
             raise
@@ -552,15 +567,33 @@ def matching_inventory(package, native_inputs):
         return None
 
 
+def names_other_inputs(package, native_inputs):
+    try:
+        entries = read_inventory(package).values()
+        return bool(entries) and all(entry["source"]["native_inputs"] != native_inputs for entry in entries)
+    except INVALID_INVENTORY:
+        return False
+
+
 def check_stage(stage, domains, source):
-    validate(stage, domains, set(LIBRARIES), source)
+    inventory = validate(stage, domains, set(LIBRARIES), source)
+    require_fresh_objects(inventory)
     return stage
 
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
-                           pinned_jobs=None, authenticate_upload=None):
+                           pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False, refused=None,
+                           whole_package=False):
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
+
+    def unread(reason):
+        if refused is not None:
+            refused.append({"run": run["databaseId"], "reason": reason})
+
+    # A successful run without a package job built no library.
+    if pinned_jobs is None and jobs is not None and all(job["name"] != PACKAGE_JOB for job in jobs):
+        return None
     pack_job = producer(jobs, PACKAGE_JOB)
     build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
     if pinned_jobs is None:
@@ -572,6 +605,7 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         if pinned_jobs is not None:
             raise StageRefusal("SOURCE", "Product CI pack job checked out another commit",
                                job=pack_job["id"], expected=run["headSha"], actual=checkout)
+        unread("The package job log does not name the checkout of the run")
         return None
     package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
     if authenticate_upload is not None:
@@ -585,8 +619,12 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
             raise StageRefusal("SOURCE", "Product CI inventory does not describe the selected checkout",
                                job=pack_job["id"], artifact=package_artifact[0], expected=run["headSha"],
                                actual={rid: entry["source"] for rid, entry in entries.items()})
+        if match is not None or not names_other_inputs(package, native_inputs):
+            unread("The package inventory does not describe the checkout of the run")
         return None
 
+    if not allow_reused_objects:
+        require_fresh_objects(match[0] if rid is None or whole_package else {rid: match[0][rid]})
     parts = scratch / "parts"
     parts.mkdir()
     artifacts = {}
@@ -640,14 +678,16 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
-                 physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None):
+                 physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
+                 allow_reused_objects=False, candidates=None, tree=None, refused=None):
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
                  "event": "workflow_dispatch"}]
     else:
         merged = merged_heads(source["native_inputs"], native)
-        runs = (run for run in successful_runs() if trusted_run(run, native)
+        listed = successful_runs() if candidates is None else candidates
+        runs = (run for run in listed if trusted_run(run, native)
                 and producer_candidate(run, source["native_inputs"], native, merged)
                 and gpu_run in (None, run["databaseId"]))
     for run in runs:
@@ -658,11 +698,12 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             try:
                 provenance = {}
                 match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
-                                               provenance=provenance)
+                                               provenance=provenance, allow_reused_objects=allow_reused_objects,
+                                               refused=refused, whole_package=gpu_package is not None)
                 if match is None:
                     continue
                 inventory, origin = match
-                if gpu_product_run and origin != source:
+                if gpu_product_run and origin != source or tree and origin["tree"] != tree:
                     continue
                 if rid is None:
                     stage = scratch / "verified"
@@ -685,6 +726,9 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError) as error:
                 if isinstance(error, OSError) and error.errno in LOCAL_FAULTS:
                     raise
+                # An expired artifact is a library that no longer exists, and one from a fork is never taken.
+                if refused is not None and not isinstance(error, (ArtifactUnavailable, ForeignRun)):
+                    refused.append({"run": run_id, "reason": str(error)})
                 continue
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)
             try:
@@ -692,7 +736,9 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             except OSError:
                 if not cache.is_dir():
                     raise
-                validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
+                cached = validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
+                if not allow_reused_objects:
+                    require_fresh_objects(cached)
             if gpu_suite:
                 suite_rid, output = gpu_suite
                 if gpu_product_run:
@@ -716,7 +762,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
 
 
 def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_package=None, gpu_product_run=None,
-            gpu_run=None):
+            gpu_run=None, allow_reused_objects=False):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
@@ -724,7 +770,8 @@ def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_packag
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
         return hosted_stage(destination, domains, source, gpu_suite=gpu_suite, rid=rid,
-                            gpu_package=gpu_package, gpu_product_run=gpu_product_run, gpu_run=gpu_run)
+                            gpu_package=gpu_package, gpu_product_run=gpu_product_run, gpu_run=gpu_run,
+                            allow_reused_objects=allow_reused_objects)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -735,6 +782,15 @@ def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_packag
         except INVALID_INVENTORY as error:
             raise ValueError(f"{error}. Remove the invalid cache entry at {cache} to resolve it again") from error
     return hosted_stage(cache, domains, source)
+
+
+def dispatch_ref():
+    """The ref the reader is on, or the branch of a pull request, whose merge ref GitHub cannot dispatch."""
+    if os.environ.get("GITHUB_ACTIONS") == "true" and (
+            ref := os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME")):
+        return ref
+    branch = subprocess.run([*git_command(NATIVE), "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True)
+    return branch.stdout.strip() or "<branch>"
 
 
 def main():
@@ -748,6 +804,8 @@ def main():
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
     parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
     parser.add_argument("--render", action="store_true", help="Require the render domain for host tests")
+    parser.add_argument("--allow-reused-objects", action="store_true",
+                        help="Allow host and GPU suite tests to use reused objects or a legacy inventory")
     parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
@@ -774,6 +832,9 @@ def main():
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
         parser.error("GPU suite qualification requires its RID, output path and --hosted-only")
     gpu_suite = (args.gpu_suite_rid, args.gpu_suite_qualification) if args.gpu_suite_rid else None
+    if args.allow_reused_objects and not (
+            args.host or (gpu_suite and not args.gpu_suite_package and not args.gpu_suite_product_run)):
+        parser.error("--allow-reused-objects requires a host or a GPU test stage without a packed package or Product CI pin")
     if args.single_rid and gpu_suite is None:
         parser.error("--single-rid requires GPU suite qualification")
     if args.gpu_suite_package and (not args.single_rid or args.gpu_suite_rid != "osx-arm64"):
@@ -809,14 +870,21 @@ def main():
         else:
             stage = resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite,
                             rid=args.gpu_suite_rid if args.single_rid else None, gpu_package=args.gpu_suite_package,
-                            gpu_product_run=gpu_product_run, gpu_run=args.gpu_suite_run)
+                            gpu_product_run=gpu_product_run, gpu_run=args.gpu_suite_run,
+                            allow_reused_objects=args.allow_reused_objects)
             print(stage.as_posix())
     except GitHubTransientFailure as error:
         print(f"native-stage: {error}", file=sys.stderr)
         return 26
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
-        print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)
+        if args.allow_reused_objects or args.gpu_suite_rid:
+            print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)
+        else:
+            # A branch name can hold what a shell would run.
+            dispatch = f"gh workflow run {WORKFLOW} --ref {shlex.quote(dispatch_ref())}"
+            print(f"Make a library from nothing with: {dispatch} -f native-library=true\n"
+                  f"If that run is red on a byte difference, run: {dispatch}", file=sys.stderr)
         return 22
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
         print(f"native-stage: refused: {error}", file=sys.stderr)

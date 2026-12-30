@@ -20,6 +20,9 @@ outputs:
   ninja:
     description: Path of the pinned Ninja
     value: ${{ steps.tools.outputs.ninja }}
+  ccache:
+    description: Path of the pinned ccache, which the object cache tests run. The image keeps its own on PATH.
+    value: ${{ steps.tools.outputs.ccache }}
   folder:
     description: Folder to mount at the same path in the container
     value: ${{ runner.temp }}/native-build-tools

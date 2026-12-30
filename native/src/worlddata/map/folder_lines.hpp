@@ -54,6 +54,11 @@ class folder_lines {
     std::string_view layer_id_;
 };
 
+/// What stands between two lines. In a piece it is an empty line too, so that Git can merge two rows that stand
+/// together.
+[[nodiscard]] std::string_view folder_gap(folder_kind kind) noexcept;
+/// The last line of every file. Without it the file is cut.
+inline constexpr std::string_view folder_end_line = "{\"end\":true}\n";
 /// Whether a line is one JSON value without spaces, with the escapes and the number text that a save writes.
 [[nodiscard]] bool canonical_json(std::string_view line);
 /// The head of a file, without a mark and without the id of a plant layer.

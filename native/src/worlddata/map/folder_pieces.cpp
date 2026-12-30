@@ -15,8 +15,6 @@ namespace khaoz::worlddata::map {
 namespace {
 
 constexpr std::string_view no_text = R"("")";
-/// A row of water is no longer than this, because its shape makes work for every query.
-constexpr std::size_t max_water_bytes = 65'536;
 
 /// What the rows of one list are sorted by: a number, then texts by their UTF-16 units.
 struct row_key {
@@ -166,7 +164,7 @@ things_piece read_things_piece(folder_bytes file, square_place square, std::stri
         for (; list < next; ++list)
             piece.starts[list + 1] = static_cast<std::uint32_t>(piece.rows.size());
         const auto kind = static_cast<thing_list>(list);
-        cells.require(kind != thing_list::water || value.size() <= max_water_bytes, folder_fault::over_limit);
+        cells.require(kind != thing_list::water || value.size() <= max_water_row_bytes, folder_fault::over_limit);
         const auto key = key_of(kind, cells, canonical_object(value));
         cells.require(!last || compare(*last, key) < 0);
         last = key;

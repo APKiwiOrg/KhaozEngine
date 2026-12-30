@@ -245,4 +245,5 @@ worlddata.MapFolderDigests
 worlddata.MapFolderRead
 worlddata.MapFolderDamage
 worlddata.MapFolderSquares
+worlddata.MapFolderWriting
 worlddata.MapFolderMemory

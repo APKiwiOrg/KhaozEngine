@@ -15,8 +15,6 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-constexpr std::string_view end_line = "{\"end\":true}\n";
-
 bool is_piece(folder_kind kind) noexcept {
     return kind == folder_kind::things || kind == folder_kind::ground || kind == folder_kind::plants;
 }
@@ -161,6 +159,8 @@ bool canonical_json(std::string_view line) {
     }
 }
 
+std::string_view folder_gap(folder_kind kind) noexcept { return is_piece(kind) ? "\n\n" : "\n"; }
+
 std::string folder_head(const folder_file& file, std::string_view map_id) {
     auto head = std::string("{\"formatVersion\":10,\"map\":").append(map_id);
     head.append(is_piece(file.kind) ? ",\"piece\":\"" : ",\"page\":\"").append(page_name(file.kind)).append("\"");
@@ -176,10 +176,10 @@ std::string folder_head(const folder_file& file, std::string_view map_id) {
 }
 
 folder_lines::folder_lines(std::string_view text, const folder_file& file, std::string_view map_id)
-    : file_(file), gap_(is_piece(file.kind) ? "\n\n" : "\n") {
-    if (!text.ends_with(end_line))
+    : file_(file), gap_(folder_gap(file.kind)) {
+    if (!text.ends_with(folder_end_line))
         refuse(folder_fault::cut, 1 + static_cast<std::uint64_t>(std::ranges::count(text, '\n')));
-    rows_ = text.substr(0, text.size() - end_line.size());
+    rows_ = text.substr(0, text.size() - folder_end_line.size());
     if (rows_.empty())
         refuse(folder_fault::malformed, 1);
     first_line_ = 1 + gap_.size();

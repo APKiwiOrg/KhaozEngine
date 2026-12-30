@@ -4,9 +4,10 @@ Map format 10 stores a world as a folder of small files. A change to one place c
 work in one world at the same time, and a game reads only the squares around its players. Two programs that follow this
 text write the same bytes.
 
-The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the pieces
-of a window. It does not write the format. `rebuild`, the command that makes the pages again, does not exist yet. C# reads and writes format 9. Where this text says "in format 9", it means the form that
-`KhaozEngine.MapDoc` writes.
+The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the
+pieces of a window. It writes the bytes of each file from its rows, in memory only. It makes no page from pieces and
+saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads and writes format
+9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
 
 ## 1. The folder
 

@@ -17,6 +17,9 @@
 
 namespace khaoz::worlddata::map {
 
+/// A row of water is no longer than this, because its shape makes work for every query.
+inline constexpr std::size_t max_water_row_bytes = 65'536;
+
 /// A number that a row of a square holds. A kept one belongs to nothing that lives, and no other name may take it.
 struct held_number {
     std::int64_t number;

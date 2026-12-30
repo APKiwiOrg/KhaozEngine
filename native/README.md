@@ -6947,6 +6947,7 @@ logging to print a specific underlying render stream.
 | `map_folder` | opens a map, gives its pages and finds a name or a number |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
+| `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
@@ -6971,15 +6972,16 @@ digits in the place of walls. `map.json` goes the same way when the map opens.
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
-`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that they
-may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
-`tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the parts
-of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares` loads their
-squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files. Each expects the
-fault, the file and the line. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
-allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of them, and the
-same window reads the same files, the same bytes and takes the same memory. Only the rows of the start page grow, one for
-each region.
+`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that
+they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
+`tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
+parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
+loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
+Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
+and compares the bytes. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
+allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of
+them, and the same window reads the same files, the same bytes and takes the same memory. Only the rows of the start
+page grow, one for each region.
 
 ### Tile region read interface v1
 

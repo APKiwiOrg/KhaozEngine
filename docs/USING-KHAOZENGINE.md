@@ -23782,8 +23782,8 @@ The renderer-free foundation, one line each (all pure .NET / `System.Numerics`, 
   An unknown property rejected by `additionalProperties` has its full instance path and property name.
   Malformed instance JSON still throws `JsonException`.
   `JsonSchemaValidator.Prepare(schemaJson)` builds the schema once for checking many instances and gives the same
-  reports through `PreparedJsonSchema.Validate(instanceJson)`. It is not thread safe, so give each parallel worker
-  its own.
+  reports through `PreparedJsonSchema.Validate(instanceJson)` when every `$ref` resolves at build. It is not thread
+  safe, so give each parallel worker its own.
 - **`KhaozEngine.Serialization`**: shared `System.Text.Json` baselines. **JSONC (JSON with `//` / `/* */`
   comments and trailing commas) is the engine standard for hand-authored config, manifests, settings, and
   saves**: the `Jsonc` class is the single read policy every engine JSON load routes through (`Jsonc.Deserialize`

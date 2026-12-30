@@ -6,8 +6,7 @@ using KhaozEngine.Serialization;
 
 namespace KhaozEngine.Content;
 
-/// <summary>A JSON Schema built once by <see cref="JsonSchemaValidator.Prepare"/> for checking any number of instances.
-/// It is not thread safe, so one thread at a time may use an instance.</summary>
+/// <summary>A JSON Schema built once for checking many instances, by one thread at a time.</summary>
 public sealed class PreparedJsonSchema
 {
     readonly JsonSchema? _schema;
@@ -27,7 +26,7 @@ public sealed class PreparedJsonSchema
         }
     }
 
-    /// <summary>Validates one instance JSON string with the report that <see cref="JsonSchemaValidator.Validate"/> gives.</summary>
+    /// <summary>Validates one instance JSON string, malformed text throws.</summary>
     public ValidationReport Validate(string instanceJson)
     {
         if (_schema is null) return new ValidationReport(false, new[] { _refusal! });

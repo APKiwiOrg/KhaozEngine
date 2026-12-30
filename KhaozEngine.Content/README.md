@@ -21,8 +21,10 @@ foreach (string json in items)
 }
 ```
 
-The reports are the ones that `JsonSchemaValidator.Validate` gives, in the same order. A schema that does not build gives
-its `invalid schema:` report for every instance, and malformed instance JSON still throws `JsonException`. Each prepared
+The reports are the ones that `JsonSchemaValidator.Validate` gives, in the same order, as long as every `$ref` of the
+schema resolves when it is built. A reference that resolves only while an instance is checked stays resolved, so a later
+report can differ from the one of a fresh schema. A schema that does not build gives its `invalid schema:` report for
+every instance, and malformed instance JSON still throws `JsonException`. Each prepared
 schema has its own registry, so two schemas may carry the same `$id`. The engine keeps no cache of them, the instance
 lives as long as the caller holds it.
 

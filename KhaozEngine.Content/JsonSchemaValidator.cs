@@ -9,12 +9,10 @@ namespace KhaozEngine.Content;
 /// comments and trailing commas.</summary>
 public static class JsonSchemaValidator
 {
-    /// <summary>Builds a schema once for checking several instances. A schema that does not build gives the same invalid
-    /// report for every instance.</summary>
+    /// <summary>Builds a schema once for many instances, a broken schema reports itself for each of them.</summary>
     public static PreparedJsonSchema Prepare(string schemaJson) => new(schemaJson);
 
-    /// <summary>Validates one instance JSON string. A schema that does not build comes back as an invalid report whose
-    /// single error names the schema problem.</summary>
+    /// <summary>Validates one instance JSON string, a broken schema comes back as an invalid report that names it.</summary>
     public static ValidationReport Validate(string instanceJson, string schemaJson) => Prepare(schemaJson).Validate(instanceJson);
 
     /// <summary>Validates every <c>*.json</c> in <paramref name="dataDir"/> against the schema named by its

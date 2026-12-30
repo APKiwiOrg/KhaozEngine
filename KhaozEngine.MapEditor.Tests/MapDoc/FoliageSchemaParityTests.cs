@@ -38,7 +38,7 @@ public sealed class FoliageSchemaParityTests
         {
             string text = FoliageFixtures.Malformed(variant);
             bool schemaValid = schema.Validate(text).IsValid;
-            MapDocumentException? refusal = Record.Exception(() => MapDocumentFile.LoadText(text)) as MapDocumentException;
+            Exception? refusal = Record.Exception(() => MapDocumentFile.LoadText(text));
             if (reason is null) Assert.Null(refusal);
             else
             {

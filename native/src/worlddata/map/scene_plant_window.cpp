@@ -98,7 +98,7 @@ scene_plant_window_result scene_plant_window::capture(const open_map& map,
         auto output = std::unique_ptr<scene_plant_window>(new scene_plant_window(acquisition));
         if (auto failed = output->acquire(map, generation, window))
             return std::move(*failed);
-        return std::move(output);
+        return output;
     } catch (const std::bad_alloc&) {
         return out_of_memory({});
     } catch (const std::length_error&) {

@@ -13,4 +13,8 @@ public sealed record MapRoofIntent(string RoofPlacementId, bool ColourVisible, b
 
 /// <summary>Roof intent over the complete inventory, with the observer's acquired membership witness.</summary>
 public sealed record MapRoofIntentResult(MapMembershipStatus Status, string? SpaceId,
-    IReadOnlyList<MapRoofIntent> Roofs, MapReadWitness Witness);
+    IReadOnlyList<MapRoofIntent> Roofs, MapReadWitness Witness)
+{
+    /// <summary>The counted room work refusal from the observer question or preparation.</summary>
+    public MapDocumentFinding? Finding { get; init; }
+}

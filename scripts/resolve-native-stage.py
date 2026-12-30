@@ -34,6 +34,7 @@ REPO = "APKiwiOrg/KhaozEngine"
 WORKFLOW = "product-ci.yml"
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
+JOBS_PER_PAGE = 100
 RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
 # The step name that scripts/tests-without-a-run.py looks for. The job listing shows it instead of the upload action.
 KEEPS_RESULTS = "Keep test results: "
@@ -330,27 +331,38 @@ def attempt_jobs(run):
 
 
 def jobs_in_attempt(run_id, attempt, head_sha):
-    endpoint = f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+    endpoint = f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page={JOBS_PER_PAGE}"
     # While a run is still adding jobs GitHub can count a job before it lists it, so re-read briefly.
     for delay in (*GITHUB_RETRY_DELAYS, None):
-        listing = github_object(endpoint)
-        if listing["total_count"] == len(listing["jobs"]):
+        jobs, total = listed_jobs(endpoint)
+        if total == len(jobs) == len({job.get("id") for job in jobs}):
             break
         if delay is None or GITHUB.retry_seconds <= delay:
             raise ValueError("Product CI job listing is incomplete")
-        print(f"native-stage: re-reading {endpoint} in {delay}s: {len(listing['jobs'])} of "
-              f"{listing['total_count']} jobs listed", file=sys.stderr)
+        print(f"native-stage: re-reading {endpoint} in {delay}s: {len(jobs)} of {total} jobs listed", file=sys.stderr)
         sleep(delay)
         GITHUB.retry_seconds -= delay
     expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": head_sha}
-    for job in listing["jobs"]:
+    for job in jobs:
         for field, value in expected.items():
             if job.get(field) != value:
                 raise StageRefusal(field.upper(), "Product CI job does not belong to the selected run attempt",
                                    job=job.get("id"), expected=value, actual=job.get(field))
         if type(job.get("id")) is not int or job["id"] <= 0:
             raise ValueError("Product CI jobs do not have valid IDs")
-    return listing["jobs"]
+    return jobs
+
+
+def listed_jobs(endpoint):
+    """The jobs of every page and the highest count that a page named, because the count can fall between two pages."""
+    jobs, total, page = [], 0, 1
+    while True:
+        listing = github_object(endpoint if page == 1 else f"{endpoint}&page={page}")
+        jobs.extend(listing["jobs"])
+        total = max(total, listing["total_count"])
+        if len(listing["jobs"]) < JOBS_PER_PAGE or len(jobs) >= total:
+            return jobs, total
+        page += 1
 
 
 def successful_job(job):
@@ -730,6 +742,7 @@ def main():
     parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
     parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
+    parser.add_argument("--render", action="store_true", help="Require the render domain for host tests")
     parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
@@ -747,7 +760,7 @@ def main():
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
-            or args.allow_ci_build or args.world_data or stage) and not args.host:
+            or args.allow_ci_build or args.world_data or args.render or stage) and not args.host:
         parser.error("Host options require --host")
     if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
         parser.error("Physics qualification requires the consumer checkout and its explicit RID")

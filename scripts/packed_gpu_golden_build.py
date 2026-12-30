@@ -33,6 +33,7 @@ SOURCE_INPUTS = (
     "KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs",
     "scripts/processor-facts.cs",
+    "scripts/windows-vulkan-leg-driver.json",
 )
 BUILD_PROPS = """<Project>
   <PropertyGroup>

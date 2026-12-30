@@ -300,6 +300,14 @@ What it owns today:
   `vkGetDeviceQueue` aborts on Mesa lavapipe under full test-suite parallelism), and creation/disposal are rare
   enough that the serialization costs nothing measurable. Callers see no API change, it only affects the
   interleaving of concurrent create/dispose calls across threads.
+
+  **Closing a borrowed window.** `Dispose()` throws `GpuCloseException` exactly when the device or its hold on the
+  window remains. It derives from `GpuDiagnosticFailureException` and preserves the diagnostic `Failures`. Keep the
+  window alive and hide it only if `MayHideWindow` is true. `WindowKind` identifies the borrowed window system when
+  applicable. For `WorkPending`, process window events and retry. For `DeviceBusy`, retry after the active call
+  returns. For `OwnerThreadRequired`, retry on the window owner thread. For `Unrecoverable`, keep the window until
+  the process ends. A successful return or a plain `GpuDiagnosticFailureException` means the close is over and
+  the host may destroy its window.
 - **`IGpuDevice.SyncToVerticalBlank`** - flip vsync on a live windowed device. Vulkan queues swapchain recreation
   at the next present boundary. Metal applies `CAMetalLayer.displaySyncEnabled` at that boundary after a drain.
   A headless device stores the requested value and has

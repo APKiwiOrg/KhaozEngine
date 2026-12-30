@@ -55,6 +55,7 @@ std::vector<std::string_view> prism_ids(std::span<const topology_record* const> 
 
 struct membership_view_cache::boundary_slot {
     boundary_key key;
+    std::mutex guard;
     std::atomic<bool> made{false};
     std::variant<std::string, membership_cold_failure> value;
 };
@@ -63,6 +64,7 @@ struct membership_view_cache::prism_slot {
     std::string_view id;
     std::optional<resource_pose> pose;
     bool read = false;
+    std::mutex guard;
     std::atomic<bool> made{false};
     prism_polygon_result rings;
 };
@@ -103,7 +105,7 @@ membership_boundary_result membership_view_cache::boundary(std::string_view owne
     if (found == slots.end() || found->key != key)
         return membership_cold_failure{membership_status::invalid, {}};
     if (!found->made.load(std::memory_order_acquire)) {
-        const std::scoped_lock lock(guard_);
+        const std::scoped_lock lock(found->guard);
         if (!found->made.load(std::memory_order_relaxed)) {
             auto value = occupied_boundary(view_, found->key.first, found->key.second);
             if (const auto* failure = std::get_if<membership_cold_failure>(&value); failure && failure->out_of_memory())
@@ -133,7 +135,7 @@ const prism_polygon_result& membership_view_cache::prism_rings(const fp::FpScope
     // Every prism of the view has a slot.
     auto& slot = *find_prism(record.id);
     if (!slot.made.load(std::memory_order_acquire)) {
-        const std::scoped_lock lock(guard_);
+        const std::scoped_lock lock(slot.guard);
         if (!slot.made.load(std::memory_order_relaxed)) {
             auto rings = prepare_prism_rings(scope, std::get<prism_domain>(record.value).footprint,
                                              std::size_t{64} * 1024 * 1024, true, pose_ptr(slot.pose));

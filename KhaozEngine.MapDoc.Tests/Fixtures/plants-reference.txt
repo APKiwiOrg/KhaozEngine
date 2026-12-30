@@ -55,5 +55,5 @@ faces-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= |
 intersections-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=7:48967668981fd57f | samples=0:e3b0c44298fc1c14
 room-limits-met | status=Complete | reasons=Accepted:8 DensityRejected:1 | spaces=closet:5 hall:4 | floors=yard:9 | batches=0,0:9cea38aa299d3116 | decisions=35:11b5aefc7df65e63 | samples=8:abb6ea2f74a39bb3
 room-corners-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14
-record-reads-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14
+window-records-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14
 record-depth-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14

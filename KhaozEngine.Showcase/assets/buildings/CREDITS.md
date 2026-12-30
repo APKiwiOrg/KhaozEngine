@@ -14,9 +14,8 @@ Files: `inn.glb`, `bell_tower.glb`, `blacksmith.glb`, `house_1.glb`, `house_2.gl
 ## Ingest (how these were prepared)
 
 The originals are `EXT_meshopt_compression` + `KHR_mesh_quantization` (no textures: each model is flat
-per-material `baseColorFactor` colours). KhaozEngine's glTF loader (`KhaozEngine.Render3D.GltfLoader`,
-SharpGLTF-based) reads **plain glTF 2.0** and does not decode meshopt or quantized attributes, so each
-file was baked to plain glTF offline with [`gltf-transform`](https://gltf-transform.dev):
+per-material `baseColorFactor` colours). KhaozEngine's glTF loader (`KhaozEngine.Render3D.GltfLoader`) reads
+**plain glTF 2.0**. Each file was baked to plain glTF offline with [`gltf-transform`](https://gltf-transform.dev):
 
 ```bash
 # 1. drop EXT_meshopt_compression (re-encode uncompressed)
@@ -26,7 +25,7 @@ npx --yes @gltf-transform/cli@latest dequantize tmp.glb <out>.glb
 ```
 
 3. **Bake node transforms into the geometry.** These models carry a -90 deg X (Z-up -> Y-up) rotation
-   plus a uniform scale as a root-node transform. KhaozEngine's rigid loader (`GltfLoader.BuildRigid`)
+   plus a uniform scale as a root-node transform. KhaozEngine's rigid loader (`GltfLoader.Load`)
    reads mesh POSITION accessors in **local** space and does NOT apply node world matrices (only the
    skinned path uses `WorldMatrix`), so an un-baked model loads on its side and `PropLoader` normalizes
    the wrong axis. The node transform was baked into the vertices with the gltf-transform JS API

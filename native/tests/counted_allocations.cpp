@@ -7,6 +7,7 @@
 #include <limits>
 #include <new>
 #include <optional>
+#include <utility>
 
 #if defined(__SANITIZE_ADDRESS__)
 #define KHAOZ_TEST_ADDRESS_SANITIZER
@@ -31,10 +32,22 @@ thread_local std::ptrdiff_t live = 0;
 thread_local std::ptrdiff_t bytes_live = 0;
 thread_local std::ptrdiff_t bytes_peak = 0;
 thread_local std::optional<std::size_t> left_before_failure;
+thread_local void (*allocation_callback)(void*) = nullptr;
+thread_local void* allocation_context = nullptr;
 
 // The size asked for stands before its block, in a space that keeps the alignment that operator new promises.
 constexpr std::size_t size_space = 16;
 static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ <= size_space && alignof(std::max_align_t) <= size_space);
+
+std::ptrdiff_t counted_bytes(std::size_t bytes) noexcept {
+#ifdef _MSVC_STL_VERSION
+    // MSVC STL adds 39 bytes to align allocations of 4096 bytes or more to 32 bytes.
+    constexpr std::size_t alignment_overhead = 39;
+    if (bytes >= 4096 + alignment_overhead)
+        bytes -= alignment_overhead;
+#endif
+    return static_cast<std::ptrdiff_t>(bytes);
+}
 } // namespace
 
 std::size_t khaoz::test::scalar_allocations() noexcept { return allocations; }
@@ -53,7 +66,14 @@ bool khaoz::test::allocation_failure_pending() noexcept { return left_before_fai
 
 void khaoz::test::cancel_allocation_failure() noexcept { left_before_failure.reset(); }
 
+void khaoz::test::on_next_allocation(void (*callback)(void*), void* context) noexcept {
+    allocation_callback = callback;
+    allocation_context = context;
+}
+
 void* operator new(std::size_t bytes) {
+    if (const auto callback = std::exchange(allocation_callback, nullptr))
+        callback(allocation_context);
     ++allocations;
     if (left_before_failure && (*left_before_failure)-- == 0) {
         left_before_failure.reset();
@@ -67,7 +87,7 @@ void* operator new(std::size_t bytes) {
         // Poisoned, so that the address sanitizer still finds a write before the block.
         ASAN_POISON_MEMORY_REGION(memory, size_space);
         ++live;
-        bytes_live += static_cast<std::ptrdiff_t>(bytes);
+        bytes_live += counted_bytes(bytes);
         bytes_peak = std::max(bytes_peak, bytes_live);
         return static_cast<std::byte*>(memory) + size_space;
     }
@@ -91,7 +111,7 @@ void operator delete(void* memory) noexcept {
     std::size_t bytes = 0;
     std::memcpy(&bytes, block, sizeof(bytes));
     --live;
-    bytes_live -= static_cast<std::ptrdiff_t>(bytes);
+    bytes_live -= counted_bytes(bytes);
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this test executable's scalar allocation.
     std::free(block);
 }

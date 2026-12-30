@@ -145,7 +145,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             device.Submit(commands, fence);
             var pending = Assert.Throws<MetalPresentationException>(() => device.DrainForClose(0));
             Assert.Equal(MetalPresentationRefusal.CloseInconclusive, pending.Reason);
-            Assert.True(((IGpuCloseOutcome)pending) is { CloseInconclusive: true, MayHideWindow: false });
+            Assert.True(((IGpuCloseOutcome)pending) is { CloseRefusal: GpuCloseRefusal.WorkPending, MayHideWindow: false });
             Assert.Equal(device.Identity, pending.SubjectHandle);
             Assert.Equal(windowed ? GpuWindowKind.Cocoa : (GpuWindowKind?)null, pending.WindowKind);
             Assert.Equal("MTLCommandBuffer.renderCompletion", pending.NativeOperation);

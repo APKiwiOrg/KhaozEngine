@@ -35,6 +35,7 @@ internal static class MapMembershipFullPolicyInventory
         long context = 2 * (128 + 1024 + compiled + 384 * 2);
         const long parentIndex = 512 + 512 * 2, roomIndex = 512 + 512, parts = 128 + 512;
         const long roomRows = 4 * 4, bounds = 512 + 256 * 4, peerIndex = 512 + 512 * 4;
+        const long peerAncestors = 512 + 256 + 2 * 128;
         long validation = h + controls + domain;
         const long plannerControls = 1024 + 128 * 4, patchIndex = 256 * 2, pending = 2304, bound = 128 + 32;
         const long planning = plannerControls + 2 * bound + 2 * 640, publication = 4096 + 64 * 4;
@@ -55,8 +56,8 @@ internal static class MapMembershipFullPolicyInventory
             new("Validation", "context demand masks and footprint kernel", validation + 2 * (128 + 1024) + cellKernel),
             new("Validation", "first compiled patch, second compiler and bound rows",
                 validation + 2 * (128 + 1024) + compiled + 384 * 2 + compilerEnvelope + subdivision),
-            new("Validation", "context, footprint/refinement kernels, both parent triangles and boundary hashing",
-                validation + context + cellKernel + refinementKernel + rootRaw + canonicalHash),
+            new("Validation", "context, footprint/refinement kernels, first parent triangle and boundary hashing",
+                validation + context + cellKernel + refinementKernel + rawTriangle + canonicalHash),
             new("Validation", "parent triangles, second domain and convex descriptors",
                 validation + rootRaw + domain + parentIndex + parts + 4096 + 4096 * 4 + 256 * 2),
             new("Validation", "parent/room triangles, second domain, indexes, candidate row, clipping and identity hashing",
@@ -66,8 +67,8 @@ internal static class MapMembershipFullPolicyInventory
             new("Validation", "raw pieces, bounds, parts, convex kernel, parent row and first fragment replacement",
                 validation + allRaw + bounds + parts + 4096 + 4096 * 4 + parentIndex + roomRows +
                 128 + (128 + 128 + 256 * 3 * (4 + 3))),
-            new("Validation", "raw pieces, bounds, parts, peer index and query growth",
-                validation + allRaw + bounds + parts + peerIndex + 128 + 64 * 3 + 16 * 4),
+            new("Validation", "raw pieces, bounds, parts, peer index, query growth and room ancestry",
+                validation + allRaw + bounds + parts + peerIndex + 128 + 64 * 3 + 16 * 4 + peerAncestors),
             // Discovery ends before the new frozen association row is allocated.
             new("Planner", "lower discovery, temporary association and pending mask",
                 h + plannerControls + patchIndex + discovery + 128 + pending),

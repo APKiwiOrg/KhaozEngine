@@ -1,4 +1,5 @@
 #include "tiles_file_fixture.hpp"
+#include "tiles_save_disk_model.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/region_file.hpp"
 #include "worlddata/tiles/save_transaction.hpp"
@@ -8,6 +9,7 @@
 #include <iterator>
 #include <map>
 #include <ostream>
+#include <utility>
 
 namespace {
 
@@ -287,6 +289,30 @@ TEST_CASE("Recovery reports a failed final flush and verify still flushes on a r
     CHECK(disk.selected(1) == new_bytes[1]);
     CHECK_FALSE(disk.finish(KHAOZ_TILES_FINISH_VERIFY, {.manifest_flush = true}));
     CHECK(disk.finish(KHAOZ_TILES_FINISH_VERIFY));
+}
+
+TEST_CASE("Recovery names the world directory when its root cannot be listed" *
+          doctest::test_suite("tiles_save_recovery")) {
+    constexpr std::string_view text = R"({"formatVersion":1,"id":"recovery","planeCount":1})";
+    const auto manifest_name = engine_file_name(u"world.json");
+    khaoz::test::save_disk_image disk;
+    disk.put(files::folder_part::root, manifest_name.text(), text);
+    khaoz::test::save_disk_model fs(std::move(disk), {.deny_root_listing = true});
+    khaoz_status status = KHAOZ_OK;
+    const auto reply = finish_recovery({u"save-directory", files::durability::local_power_loss, status},
+                                       KHAOZ_TILES_FINISH_VERIFY, fs);
+    CHECK(status == KHAOZ_OK);
+    CHECK(reply.outcome == static_cast<std::uint32_t>(KHAOZ_TILES_SAVE_REFUSED));
+    CHECK(reply.refusal.reason == static_cast<std::uint32_t>(KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED));
+    CHECK(khaoz::test::file_refusal_text(reply.refusal, KHAOZ_TILES_FIELD_SOURCE) == "save-directory");
+    CHECK(khaoz_tiles_release_refusal(reply.refusal.detail) == KHAOZ_OK);
+
+    const auto read = fs.read(files::folder_part::root, manifest_name, {text.size()});
+    const auto* unchanged = std::get_if<files::file_bytes>(&read);
+    REQUIRE(unchanged);
+    CHECK(file_byte_text(unchanged->bytes) == text);
+    CHECK(fs.disk.visible_root.size() == 1);
+    CHECK_FALSE(fs.disk.visible_regions);
 }
 
 TEST_CASE("A writer acquires a lease in a newly created long path" * doctest::test_suite("tiles_save_recovery")) {

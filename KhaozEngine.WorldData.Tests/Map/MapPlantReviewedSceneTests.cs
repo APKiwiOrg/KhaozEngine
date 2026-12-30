@@ -35,6 +35,7 @@ public sealed class MapPlantReviewedSceneTests
     public void ReviewedScenesClearAsTheNativeChunk()
     {
         var rows = new List<string> { "scene\tstatus\ttally\tsha256" };
+        using var observation = new MapFoliageEvaluationWork { EveryNeighbourForTests = MapPlantCellTrace.EveryClearance }.ObserveForTests();
         foreach (string scene in Scenes) rows.Add(Run(scene));
         MapPlantGroundTraceTests.Fixture("plant-reviewed-cases.tsv", rows);
     }

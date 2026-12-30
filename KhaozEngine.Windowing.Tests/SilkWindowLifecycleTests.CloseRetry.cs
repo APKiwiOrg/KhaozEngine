@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -8,14 +9,16 @@ public sealed partial class SilkWindowLifecycleTests
 {
     [Theory]
     [Trait("Issue", "2357")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALateGpuClosesOnceTheEventsOfTheHiddenWindowRan(bool drain)
+    [InlineData(true, GpuCloseRefusal.WorkPending)]
+    [InlineData(false, GpuCloseRefusal.WorkPending)]
+    [InlineData(true, GpuCloseRefusal.DeviceBusy)]
+    [InlineData(false, GpuCloseRefusal.DeviceBusy)]
+    public void ALateGpuClosesOnceTheEventsOfTheHiddenWindowRan(bool drain, GpuCloseRefusal reason)
     {
         var host = new Host { CloseRetry = TimedRetry(out _) };
         var window = host.Open();
         window.Show();
-        MakeLate(host, drain);
+        MakeLate(host, drain, reason: reason);
         int turns = 0;
         host.OnEvents = () =>
         {
@@ -59,15 +62,17 @@ public sealed partial class SilkWindowLifecycleTests
 
     [Theory]
     [Trait("Issue", "2357")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AGpuThatNeverFinishesIsGivenUpInTimeAndCanBeClosedLater(bool drain)
+    [InlineData(true, GpuCloseRefusal.WorkPending)]
+    [InlineData(false, GpuCloseRefusal.WorkPending)]
+    [InlineData(true, GpuCloseRefusal.Unrecoverable)]
+    [InlineData(false, GpuCloseRefusal.Unrecoverable)]
+    public void AGpuThatNeverFinishesIsGivenUpInTimeAndKeepsTheWindow(bool drain, GpuCloseRefusal reason)
     {
         var retry = TimedRetry(out var waited);
         var host = new Host { CloseRetry = retry };
         var window = host.Open();
         window.Show();
-        var pending = MakeLate(host, drain);
+        var pending = MakeLate(host, drain, reason: reason);
 
         Assert.Same(pending, Record.Exception(window.Dispose));
         Assert.InRange(waited(), 1, retry.LimitMilliseconds);
@@ -75,9 +80,57 @@ public sealed partial class SilkWindowLifecycleTests
         Assert.True(host.Alive);
         Assert.True(host.GpuHoldsWindow);
 
+        if (reason == GpuCloseRefusal.Unrecoverable) return;
         (host.DrainFailure, host.GpuCloseFailure) = (null, null);
         window.Dispose();
         Assert.False(host.Alive);
+    }
+
+    [Fact]
+    [Trait("Issue", "2402")]
+    public void AnOwnerThreadRefusalDoesNotPumpOrHideDuringClose()
+    {
+        var retry = TimedRetry(out var waited);
+        var host = new Host { CloseRetry = retry };
+        var window = host.Open();
+        window.Show();
+        var pending = MakeLate(host, drain: false, reason: GpuCloseRefusal.OwnerThreadRequired);
+
+        Assert.IsType<InvalidOperationException>(Record.Exception(window.Dispose));
+        Assert.Equal(0, waited());
+        Assert.True(host.GpuHoldsWindow);
+        Assert.True(host.Visible);
+    }
+
+    [Theory]
+    [InlineData(GpuCloseRefusal.WorkPending, false)]
+    [InlineData(GpuCloseRefusal.DeviceBusy, true)]
+    [InlineData(GpuCloseRefusal.OwnerThreadRequired, false)]
+    [InlineData(null, false)]
+    [Trait("Issue", "2402")]
+    public void ContextReportsWhetherDisposeLeftTheBorrowedWindowHeld(GpuCloseRefusal? reason, bool mayHideWindow)
+    {
+        Exception error = reason is { } refusal ? new PendingCloseException(mayHideWindow, refusal) : new InvalidOperationException();
+        var host = new Host { GpuCloseFailure = error };
+        var context = new GpuDeviceContext(host,
+            new(GpuBackendKind.VulkanNative, GpuBackendSource.OsProbe, null), ownsDevice: true);
+
+        var failure = Assert.IsAssignableFrom<GpuDiagnosticFailureException>(Record.Exception(context.Dispose));
+        Assert.Same(error, Assert.Single(failure.Failures).Error);
+        Assert.Equal(reason.HasValue, host.GpuHoldsWindow);
+        if (reason.HasValue)
+        {
+            var close = Assert.IsType<GpuCloseException>(failure);
+            Assert.Equal(reason.Value, close.Reason);
+            Assert.Equal(mayHideWindow, close.MayHideWindow);
+            Assert.Equal(GpuWindowKind.Cocoa, close.WindowKind);
+        }
+        else
+            Assert.IsType<GpuDiagnosticFailureException>(failure);
+
+        host.GpuCloseFailure = null;
+        context.Dispose();
+        Assert.False(host.GpuHoldsWindow);
     }
 
     [Fact]
@@ -122,9 +175,10 @@ public sealed partial class SilkWindowLifecycleTests
         return new() { Clock = () => now, Pause = pause => now += pause };
     }
 
-    static PendingCloseException MakeLate(Host host, bool drain, bool mayHideWindow = true)
+    static PendingCloseException MakeLate(Host host, bool drain, bool mayHideWindow = true,
+        GpuCloseRefusal reason = GpuCloseRefusal.WorkPending)
     {
-        var pending = new PendingCloseException(mayHideWindow);
+        var pending = new PendingCloseException(mayHideWindow, reason);
         if (drain) host.DrainFailure = pending;
         else host.GpuCloseFailure = pending;
         return pending;

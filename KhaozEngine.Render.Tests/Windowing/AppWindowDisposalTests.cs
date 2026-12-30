@@ -146,7 +146,9 @@ public sealed partial class AppWindowDisposalTests
     {
         Exception pending = metal
             ? new MetalPresentationException(MetalPresentationRefusal.QueueBusy, nameof(IDisposable.Dispose), "Injected close result")
-            : new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result");
+              { CloseRefusal = GpuCloseRefusal.DeviceBusy }
+            : new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result")
+              { CloseRefusal = GpuCloseRefusal.WorkPending };
         var releaseFailure = new InvalidOperationException();
         bool canClose = false;
         bool hostAlive = true;

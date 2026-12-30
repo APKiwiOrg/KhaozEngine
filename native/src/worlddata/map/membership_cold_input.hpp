@@ -94,6 +94,7 @@ struct membership_cold_chain {
     std::span<const chain_vertex> ends;
     std::size_t first_cell = 0;
     std::size_t cell_count = 0;
+    mutable std::optional<exact_value> height = {};
 };
 
 struct membership_cold_portal {

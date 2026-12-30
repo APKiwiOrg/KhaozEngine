@@ -40,9 +40,13 @@ internal static class MapEffectiveGeometry
         }
         catch { local.PreparationOwnership?.Dispose(); throw; }
     }
-    internal static MapCompiledStrip Strip(MapScopedSurfaces view, MapWallStrip strip) => MapWallStripCompiler.Compile(strip,
-        MapBoundaryGeometry.ResolveChain(MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.LowerChain), view),
-        MapBoundaryGeometry.ResolveChain(MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.UpperChain), view));
+    internal static MapCompiledStrip Strip(MapScopedSurfaces view, MapWallStrip strip, MapBoundarySources? sources = null)
+    {
+        sources ??= new(view);
+        return MapWallStripCompiler.Compile(strip,
+            sources.Resolve(strip.LowerChain, MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.LowerChain)),
+            sources.Resolve(strip.UpperChain, MapSpaceGeometry.Record<MapBoundaryChain>(view, strip.UpperChain)));
+    }
     internal static MapCompiledPatch TransformPatch(MapScopedSurfaces view, MapCompiledPatch local)
     {
         var kernel = view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, local.Key.SurfaceId);
@@ -374,11 +378,14 @@ internal static class MapEffectiveGeometry
         return W(t.A.Y).Add(W(t.B.Y).Subtract(W(t.A.Y)).Multiply(Cross(a, p, c).Divide(area)))
             .Add(W(t.C.Y).Subtract(W(t.A.Y)).Multiply(Cross(a, b, p).Divide(area)));
     }
-    internal static List<MapWideXz> Intersect(IReadOnlyList<MapWideXz> source, IReadOnlyList<MapWideXz> clip)
+    internal static List<MapWideXz> Intersect(IReadOnlyList<MapWideXz> source, IReadOnlyList<MapWideXz> clip, MapOccupiedClipWork? work = null)
     {
         var output = source.ToList();
         for (int i = 0; i < clip.Count && output.Count != 0; i++)
+        {
+            work?.Charge(output.Count);
             output = ClipHalfPlane(output, clip[i], clip[(i + 1) % clip.Count]);
+        }
         return output.Distinct().ToList();
     }
     internal static List<MapWideXz> ClipHalfPlane(IReadOnlyList<MapWideXz> source, MapWideXz a, MapWideXz b, bool inside = true)

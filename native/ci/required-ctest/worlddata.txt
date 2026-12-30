@@ -10,6 +10,7 @@ worlddata.MapResourcePose
 worlddata.MapPosedSurface
 worlddata.MapSpaces
 worlddata.MapSpaceGrowth
+worlddata.MapRoomDoors
 worlddata.MapSupportReach
 worlddata.MapRoofs
 worlddata.MapPlants
@@ -64,6 +65,10 @@ worlddata.TilesWorldFile
 worlddata.TilesRegionFile
 worlddata.TilesDetachedFile
 worlddata.TilesSaveRecovery
+worlddata.TilesSavePlan
+worlddata.TilesSaveCommit
+worlddata.TilesSaveModel
+worlddata.TilesSaveKills
 worlddata.TilesMetadata
 worlddata.TilesRegions
 worlddata.TilesSchema

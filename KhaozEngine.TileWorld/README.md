@@ -53,7 +53,7 @@ counterpart has moved on, and it can be read from any thread.
 
 The document counts the time of each change, on the region that changed or on one of its other parts: the header, the
 foliage layers, the clearance settings and the marker index of the source. Layer writes, list edits and edits of an
-object or a marker count whether or not anything is marked dirty. Dirty flags only say what a save has to write.
+object or a marker count whether or not anything is marked dirty. The writer tests changes against the last committed revision.
 
 A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
 the document since then and the catalog when the selection has other values. The first one sends everything. A region
@@ -278,6 +278,19 @@ of its own and raises no events. Document editing methods track `Dirty` and call
 The header, foliage, clearance, and source marker index each record their own change time. `CatalogPaths`
 is an ordered `TileList<string>`. Use its list methods, or materialise a separate `List<string>` with `ToList()`.
 
+The [editing package](../KhaozEngine.TileWorld.Editing/README.md) adds atomic steps and recorded undo and redo.
+Read queries inside a step see the edits made so far. After a failed step the next query sees the restored world,
+and the object id allocator keeps advancing. Save and publication entry points refuse an active step with
+`StepRunning`. Call them after the command completes.
+
+Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
+UTF-16 surrogate. Replay restores the original authored text. If either side has multiple rows with the
+same writer key, the sequence of values for that key is one group. Replay checks and restores the
+whole group when the sequence changed. A direct edit to any member of a recorded group can refuse
+replay of that group with `EditConflict`. Replay checks incoming ids and names against
+loaded regions and regions the editor saw before they were unloaded. It can restore duplicates
+already present in loaded files up to the count those files supplied.
+
 The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.
 Equal text and tag runs share storage. Absent and empty text or tag lists keep distinct encodings.
 Each region keeps packed rows after lending its list. The first list edit clears the mark and the cached
@@ -320,6 +333,8 @@ their versions readable through an abandon, a later publication or an owner clos
   bilinear height in metres at a world position.
 - Objects and markers: `AddObject`, `FindObject`, `MoveObject`, `RemoveObject`, `ObjectsIn`, `AllObjects`,
   `SetMarker`, `FindMarker`, `RemoveMarker`, `AllMarkers`, `AllocateObjectId`, `RebuildObjectIndex`.
+  A marker name with a lone UTF-16 surrogate is written with U+FFFD in its place, so saving that region again
+  after a reload can change its marker order.
 - Cosmetic foliage: immutable `TileFoliageLayer` values through `FoliageLayers`, `GetFoliageLayer`,
   `SetFoliageLayer` and `RemoveFoliageLayer`. A layer carries a world-metre density raster, weighted archetypes,
   deterministic placement settings and material, indoor, solid, door and edge rules. Density is row major.
@@ -360,7 +375,7 @@ can be assigned elsewhere. Null tag entries stay valid. The prefab types keep th
 The first edit to an object or marker list after it is marked advances its region's change time. Field writes and
 tag edits count, including assigning a field its current value. Assigning the same tag list back or making a
 list operation with no item or order change leaves the clock alone. A load marks both lists. Direct writes leave
-`Dirty` alone. Use the document's editing methods or set `Dirty` before a normal save.
+`Dirty` alone. A save tracks authored changes independently of the dirty flag.
 
 ### Layers
 
@@ -384,7 +399,7 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
 - A layer belongs to one slot at a time. Replacing or clearing the slot frees its previous layer. Use `Copy()`
   to place the same values in another slot. Assigning the same layer or plane to its own slot changes nothing.
   Layer equality is by reference. Compare values with `SequenceEqual`.
-- Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` before a normal save.
+- Direct writes leave `Dirty` alone. A save tracks authored changes independently of the dirty flag.
 - One thread writes a layer. A reader on another thread may read one value during a write and sees the old or the
   new value. Use `Copy()` on the writing thread for a stable view of the whole layer, or `ToArray()` for a managed copy.
   Live document queries still require the document to stay unchanged while they run.
@@ -415,30 +430,40 @@ Three objects keep that safe:
 
 ## File form
 
-One on-disk form, a directory: `world.json` plus `regions/r_<rx>_<rz>.json`, dense layers as base64
-little-endian arrays. `TileWorldFile.Save(doc, directory, force = false)` writes dirty regions (all of them
-under `force`), deletes the files of regions the document no longer has, then the manifest LAST, each file
-through a tmp plus rename, and clears `Dirty` only once the manifest naming those exact bytes has landed.
-The writer takes the nonwaiting native lock in `.tileworld-save.lock`, completes recoverable work from a previous
-save, then checks the plane, byte and JSON token limits on the files it will write. Prefab saves check their limits
-and use a unique temporary file created exclusively. A world save refuses links at the manifest, the regions
-directory or a region file. Copy the world to a separate folder using regular files before saving it there.
-If the previous manifest cannot be read after recovery, or its marker list is null, the writer checks every
-unloaded region against its carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
-The writer keeps those regions' marker index entries from the document's source and refuses the save if it
-needs those entries and has no source. It prepares the manifest and marker index before replacing any region,
-so a non-finite header value or a marker without a name cannot leave the world half saved.
-Saving works on drives without locks, where simultaneous writers can still leave an unreadable world.
-Close older writers before a save and leave the empty lock file out of version control.
-`Load(directory, options)` reads the manifest and every region, each hash-checked, and `RegionFileName`,
-`RegionPath`, `ManifestPath`, `Exists`, `CurrentFormatVersion`, `SchemaUri` and
-`TileWorldLoadOptions.RegisterMigration` complete the surface. Region file names are invariant-culture and
-strictly canonical, so `r_+1_2.json` is not region (1, 2) and the stale sweep will not delete a file the
-manifest never named. A torn write is DETECTED, not rolled back: bytes are replaced in place, so an interrupted
-save leaves what it already wrote, and the next load refuses the world with `RegionHashMismatch`.
-On Windows, the same process serializes file replacement so concurrent writers can publish complete files.
-`TileWorldException.SourceName` identifies the first disagreeing file, `Region` identifies its coordinate,
-and `ExpectedHash` and `ActualHash` carry the manifest and file-byte hashes.
+One on-disk form, a directory with `world.json` and `regions/r_<rx>_<rz>.json`. Dense layers use base64
+little-endian arrays. `TileWorldFile.Save(doc, directory, force: false)` prepares a complete revision under
+the nonwaiting native lock in `.tileworld-save.lock`. It checks the destination and the new file contents
+before staging changes. The writer publishes the manifest after the changed regions are durable under
+hash-qualified `.new` names. It then promotes those files and removes regions the previous manifest named
+and the new revision omits. A load reads the payload selected by each manifest hash, including staged
+payloads after an interrupted save. Leave the empty lock file in place and out of version control. Close older
+writers before saving because they do not take this lock.
+
+The first committed save establishes home. Later copies maintain their own destination baselines. A save
+that encounters a changed tracked destination reports `WorldChangedOnDisk` with the manifest hashes and
+the region differences when available. Reopen the world, save to another directory, or explicitly replace
+the destination with `Save(doc, directory, force: false, replace: true)`. Replacement overwrites that
+destination with the fully loaded document. Load every region before saving to an empty copy destination.
+A partly loaded copy can carry an unloaded region only when the target already has its matching payload.
+
+The writer finds authored changes even when `Dirty` is clear. `force: true` rewrites all loaded regions and
+still checks the destination revision. Saving and unloading preserve layer instances and values on a held
+region. The files omit all-default layers. Call `TileRegion.Trim()` to drop those layers in memory.
+`TileWorldHash.OfRegion` and `OfWorld` also trim their input regions.
+
+A failed save reports `TileWorldException.SaveOutcome`. `Refused` leaves the previous revision selected.
+`Uncertain` leaves the document dirty and keeps both candidate revisions. Retry the same save to settle
+the destination. `SavedWithLeftovers` means the revision committed and promotion or cleanup could not
+finish. A committed home save clears the dirty marks covered by that revision, including on
+`SavedWithLeftovers`. Run `TileWorldFiles.FinishSave(directory)` to move staged region files into place
+before copying the folder. It counts scratch files and does not remove them.
+
+A blocked deletion reports `WorldSaveIoFailed` and `SavedWithLeftovers` with the obsolete file in `SourceName`
+and its coordinate in `Region`. The world loads without that region, and the unlisted normal file stays until
+the region is added again or somebody deletes it. The error names only the first file that failed, which can be
+a staged `.new` file. Never delete a `.new` file, because it can be the only copy of a saved region. After
+`SavedWithLeftovers`, delete a normal region file by hand only when `world.json` no longer lists its region.
+After an uncertain save, retry instead.
 
 Opening a world requires the matching `khaoz_native` library with the worlddata domain. The native loader
 captures and admits the manifest once. Registered migrations run on that capture in version order, and an
@@ -478,8 +503,8 @@ and `MigrationTo`. `ManifestMigrationReturnedNull` carries the step's `Migration
 `ManifestNotObject` distinguishes a non-object JSON root from `ManifestEmpty`, a null deserialization result.
 `ManifestReadFailed` and `RegionReadFailed` carry a projected file-read cause in `InnerException`, such as
 `FileNotFoundException`, `DirectoryNotFoundException`, `UnauthorizedAccessException`, `EndOfStreamException`
-or `IOException`. `WorldStaleRegionDeleteFailed` carries the original delete exception. The region read and
-stale-delete failures also carry the file path and region coordinate.
+or `IOException`. Region read failures carry the file path and region coordinate.
+`WorldStaleRegionDeleteFailed` is no longer raised.
 The [refusal table](#refusals) lists each reason and identifier.
 
 Foliage layers are an optional manifest block. Their density bytes use base64 and retain the row convention
@@ -503,19 +528,19 @@ is described under [Clearance](#clearance).
 
 `TileWorldSource` is the streaming entry point over the same document: `Open(directory)` reads the manifest
 only, `EnsureLoaded(coord)`/`EnsureLoaded(rect)` materialise regions on demand hash-checked, `IsKnown`,
-`IsLoaded`, `KnownRegions` and `Document` expose the state, and `Unload(coord)` drops a CLEAN region while
-refreshing its known-hash table from that region's current bytes, so a region that was edited and saved is not
-later mistaken for a torn write, and refreshing its marker rows the same way and for the same reason.
-Unloading prepares the hash and marker rows before detaching. It remembers the region's last edit through
-unload and reload. A delete records an edit even when the region was only known by its hash.
-Unsaved changes are refused with `RegionDirty` and the region coordinate in `TileWorldException.Region`.
+`IsLoaded`, `KnownRegions` and `Document` expose the state. `Unload(coord)` detaches a clean resident,
+keeps its acknowledged file hash and refreshes marker rows from the live region. It remembers the region's
+last edit through unload and reload. A delete records an edit even when the region was only known by its hash.
+Unsaved changes are refused with `RegionDirty` and the region coordinate in `TileWorldException.Region`, even
+when `Dirty` is clear. Save at home before unloading. A copy keeps existing `Dirty` marks and the source reading from home.
 `Document.RemoveRegion(coord)` takes that same safe unload path on a source-backed document. Use
 `Document.DeleteRegion(coord)` for permanent deletion: it accepts dirty or unloaded regions and clears the
-source's known hash, unloaded hash and marker rows so the next save removes the file and manifest entry.
+source's known hash, unloaded hash and marker rows. The next save omits the region from the manifest and
+attempts to delete its old file.
 `FindMarker(name)` and `Markers` answer off the manifest's marker index with no
 region read at all, which is how a client finds the spawn before it streams anything. The index is DERIVED from
 the regions, like the collision map: `Save` rebuilds it for every region it holds and carries the rest forward
-from the previous manifest, so a partial save keeps the markers of regions it never materialised. It rides
+from the document's source, so a partial save keeps the markers of regions it never materialised. It rides
 outside `OfWorld`, which reads region hashes and the header only, so no digest moved when it landed. A world
 saved by an older engine carries no index and answers null.
 
@@ -578,7 +603,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestRegionDuplicate` | A repeated region coordinate in `Open` or `OfManifestRegions` | `Region`, plus `SourceName` for `Open` |
 | `ManifestRegionHashMissing` | A null region hash passed to `OfManifestRegions` | `Region` |
 | `RegionHashMismatch` | Region bytes that disagree with the manifest's hash | `Region`, `SourceName`, `ExpectedHash`, `ActualHash` |
-| `WorldStaleRegionDeleteFailed` | A save whose stale region file cannot be deleted | `SourceName`, `Region`, original `InnerException` |
+| `WorldStaleRegionDeleteFailed` | Legacy reason. A blocked deletion now uses `WorldSaveIoFailed` with `SavedWithLeftovers` | |
 | `ManifestReadFailed` | A world manifest that cannot be read | `SourceName`, projected file-read cause in `InnerException` |
 | `ManifestNotObject` | A manifest whose JSON root is not an object | `SourceName` |
 | `ManifestJsonMalformed` | Invalid manifest JSON, including duplicate root keys, invalid root encoding and null rows or marker names | `SourceName`, nullable parser path or refused parameter in `Field`, projected cause in `InnerException` |
@@ -595,8 +620,14 @@ region file and is null for these in-memory attachment, restoration and save che
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
 | `WorldSaveLockBusy` | Another writer is holding the world's save lock | `SourceName` |
 | `WorldSaveLockUnavailable` | The save lock could not be opened, for example on a read-only drive | `SourceName`, original I/O cause |
-| `WorldSaveRegionUnavailable` | FinishSave could not verify the region named by the manifest | `SourceName`, `Region`, hashes when available |
-| `WorldSaveIoFailed` | I/O prevented recovery from completing | `SourceName`, `Region` for a region operation, original I/O cause |
+| `WorldChangedOnDisk` | The tracked save destination changed on disk | `WorldDirectory`, `SourceName`, and expected and actual hashes when available. `DiskChange` lists the changed regions when `RegionComparisonAvailable` is true |
+| `WorldSaveRequiresLoadedRegions` | Replacement requires all regions loaded, or the destination cannot carry an unloaded region with its recorded hash | `WorldDirectory`, plus `SourceName`, `Region` and available hashes for a carried-region refusal |
+| `WorldSaveReadBackMismatch` | The encoded world or region did not preserve the prepared content when read back | `SourceName`, plus `Region` for a region file |
+| `WorldSaveCopyIsHome` | The copy destination resolves to the world's home directory | `WorldDirectory` |
+| `StepRunning` | The operation must run outside a tile world edit | |
+| `EditConflict` | Undo or redo found a changed value or an occupied destination | `Region`, `Tile`, `LayerName`, `ObjectId`, `MarkerName`, `LayerId` or `Field`, where applicable |
+| `WorldSaveRegionUnavailable` | Save planning or recovery could not verify a required region payload | `SourceName`, `Region`, hashes when available |
+| `WorldSaveIoFailed` | A file operation failed during save or recovery | `SourceName`, original I/O cause, `Region` when available and `SaveOutcome` for a save |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, projected file-read cause in `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |
@@ -648,9 +679,9 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabPlaneCountMismatch` | A prefab whose plane list differs from its declaration | `PrefabName`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on load |
 | `PrefabLayerCountMismatch` | A hand-built prefab layer whose entry count differs from its size | `PrefabName`, `Plane`, `LayerName`, `ActualCount`, `ExpectedCount`, `Width`, `Height` |
 | `PrefabFootprintTooLarge` | A prefab corner grid exceeds the per-plane sample limit | `SourceName`, `PrefabName`, `Width`, `Height`, `Actual`, `Limit` |
-| `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range | `PrefabName`, `ArchetypeId`, full relative `Tile` as it was before a turn, `Width`, `Height`, plus `SourceName` on load |
+| `PrefabObjectOutsideBounds` | An object anchor outside the file footprint or outside the coordinate range during a turn or stamp | `PrefabName`, `ArchetypeId`, relative `Tile`, `Width`, `Height`, plus `SourceName` for file admission |
 | `PrefabObjectPlaneOutsideRange` | A prefab object on a plane the prefab does not have | `PrefabName`, `ArchetypeId`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
-| `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
+| `PrefabMarkerOutsideBounds` | A marker anchor outside the file footprint or outside the coordinate range during a turn or stamp | `PrefabName`, `MarkerName`, relative `Tile`, `Width`, `Height`, plus `SourceName` for file admission |
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabEmpty` | A prefab file that deserializes to no value | `SourceName` |
 | `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized, including null objects or markers | `SourceName`, nullable parser path in `Field`, parser or placement cause in `InnerException` |
@@ -1205,17 +1236,32 @@ Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples pe
   catalog. `includeDerivedHeights: false` omits unauthored higher-plane height lattices, so those planes derive
   from the destination ground after placement. Explicitly authored height layers remain in the prefab even when
   their values match the source derivation. The default is true for compatibility.
+  Tile layers and captured height grids are limited to `Array.MaxLength` entries. A larger grid throws
+  `ArgumentOutOfRangeException` for `rect`. A plane count larger than `Array.MaxLength` throws
+  `ArgumentOutOfRangeException` for `planeCount`.
 - `Rotate(prefab, rotation)` turns a copy, bumping overlay rotations with the tiles and re-basing every plane's
   heights by the shift that puts the rotated SW corner on plane 0 at height 0, so the inter-plane offsets
   survive, then re-trimming, so a rotated prefab is shaped exactly like a fresh `Extract` of the same content.
-- `Place(doc, prefab, x, z, plane, rotation)` validates the prefab's shape (sizes, layer lengths, and every
-  object's and marker's plane), rotates, then requires every region of the TILE RECT BEFORE the first write, so
-  a bad stamp cannot tear half way through. The far-edge CORNER writes at `x + w` and `z + h` are the one
-  exception: at the edge of the authored world their region may not exist, and those writes are SKIPPED rather
-  than refusing the stamp, because a corner out there is edge-extended from the tile rect and is not readable
-  as its own value anyway. The prefab's SW corner is the height datum, so it lands on the existing ground at
-  (x, z) whatever the rotation. Objects get fresh ids, markers replace same-name markers, and the returned rect
-  is the touched area for a collision rebake.
+  A nonzero turn validates the prefab shape before transforming any layers. An unrepresentable grid throws
+  `ArgumentOutOfRangeException` for `prefab`. An unrepresentable anchor reports
+  `PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds`.
+- `Place(doc, prefab, x, z, plane, rotation)` checks the input shape and the turned copy, then checks the required
+  tile regions, the base plane, the touched rect and the rows it will place. A refusal during these checks preserves
+  the world's content. Missing regions at the far corner edges are skipped because the document
+  extends the corresponding heights from the tile rect. The prefab's SW corner lands at the destination height.
+  Object ids advance through the placed rows. An occupied id gives `ObjectIdDuplicate` and moves the allocator
+  past it, as `AddObject` does, so a retry gets on. An occupied `long.MaxValue` leaves the allocator where it is,
+  and a retry meets the same refusal. Using a free `long.MaxValue` gives `OverflowException`.
+  Markers replace loaded markers with the same name. The result is the touched area for a collision rebake.
+  After these checks only a resource of the process can still fail, such as memory. A direct stamp then keeps
+  the part that it has written, so load the world again or stamp through the editor. There a stamp is part of
+  a step, through `TileEditOps.PlacePrefab` or inside a command of the game, and the step takes all of it back.
+  A translated anchor outside the signed coordinate range reports `PrefabObjectOutsideBounds` or
+  `PrefabMarkerOutsideBounds`. Objects and markers above the world's plane count skip destination checks.
+
+The anchor refusals carry its relative `Tile`, `Width` and `Height` as supplied by the file, just before
+the failing turn, or after rotation and before translation for a stamp. `SourceName` is present for
+file admission.
 
 A stamp is ADDITIVE per layer: a null layer is skipped rather than zeroed, so pre-existing overlays or settings
 under the stamp survive it. Clear the rect first if you want a replace.

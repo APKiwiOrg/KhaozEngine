@@ -77,9 +77,11 @@ def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
             job(run_id, 'Linux x64 product', attempt=attempt),
             *(job(run_id, f'Test: product ({part})', attempt=attempt) for part in parts),
             job(run_id, 'GPU / select legs', attempt=attempt),
-            job(run_id, 'GPU / macos-26 / metal-native', attempt=attempt),
+            job(run_id, 'GPU / ubuntu-latest / vulkan-native', attempt=attempt),
+            job(run_id, 'GPU Metal / select legs', attempt=attempt),
+            job(run_id, 'GPU Metal / macos-26 / metal-native', attempt=attempt),
             job(run_id, 'GPU / Build: Linux x64 native stage', 'skipped', attempt=attempt),
-            job(run_id, 'Tooling validation / renderer (macos-26)', attempt=attempt),
+            job(run_id, 'Tooling validation / renderer (ubuntu-26.04)', attempt=attempt),
             verdict(run_id, 'success', attempt=attempt)]
 
 
@@ -247,7 +249,10 @@ print(json.dumps(pages))
                 ('base mismatch', dict(runs=[run(10, base='f' * 40)]), 2),
                 ('held GPU route', dict(jobs={(10, 1): [*held_gpu, job(10, 'GPU', 'skipped')]}), 2),
                 ('failed GPU route', dict(jobs={(10, 1): replaced(
-                    'GPU / macos-26 / metal-native', job(10, 'GPU / macos-26 / metal-native', 'failure'))}), 2),
+                    'GPU Metal / macos-26 / metal-native', job(10, 'GPU Metal / macos-26 / metal-native', 'failure'))}), 2),
+                ('held Metal call with passing Vulkan', dict(jobs={(10, 1): [
+                    *(entry for entry in product_jobs(10) if not entry['name'].startswith('GPU Metal / ')),
+                    job(10, 'GPU Metal', 'skipped')]}), 2),
                 ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
                 ('missing selected product part', dict(parts=(1, 2), jobs={(10, 1): without('Test: product (2)')}), 2),
                 ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),

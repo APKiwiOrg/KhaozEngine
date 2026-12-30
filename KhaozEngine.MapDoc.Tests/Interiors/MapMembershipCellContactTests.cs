@@ -34,6 +34,37 @@ public sealed class MapMembershipCellContactTests
     }
 
     [Theory]
+    [InlineData(0L)]
+    [InlineData(-4611686018427387904L)]
+    [InlineData(4611686018427387904L)]
+    public void FilteredContactMatchesExactAtEdgesAndLargeOffsets(long origin)
+    {
+        var random = new Random(739);
+        int contacts = 0, misses = 0;
+        for (int i = 0; i < 64; i++)
+        {
+            int radius = random.Next(1, 20);
+            int near = random.Next(-2, 3);
+            long denominator = origin == 0 ? 1 << 20 : 1;
+            var a = Diamond(origin, origin, radius, denominator);
+            var b = Diamond(origin + 2 * radius + near, origin, radius, denominator);
+            bool expected = MapMembershipCellContact.TouchesExact(a, b);
+            Assert.Equal(near <= 0, expected);
+            Assert.Equal(expected, MapMembershipCellContact.Touches(a, b));
+            if (expected) contacts++; else misses++;
+        }
+        Assert.True(contacts > 0 && misses > 0);
+
+        static MapExactXz[] Diamond(long x, long z, int radius, long d) =>
+        [
+            new(new(x - radius, d), new(z, d)),
+            new(new(x, d), new(z - radius, d)),
+            new(new(x + radius, d), new(z, d)),
+            new(new(x, d), new(z + radius, d))
+        ];
+    }
+
+    [Theory]
     [Trait("Issue", "2319")]
     [InlineData(MapRowDirection.PositiveZ, 1, 0, 1, true, 0, 0)]
     [InlineData(MapRowDirection.NegativeZ, 1, 0, 1, true, 0, 0)]

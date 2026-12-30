@@ -28,6 +28,7 @@ class MeshRaySeams {
         unsigned shared_edges = 0;
     };
 
+    void mark_shared_edges();
     std::span<const uint32_t> incident(uint32_t vertex) const;
 
     std::vector<Corners> corners_;

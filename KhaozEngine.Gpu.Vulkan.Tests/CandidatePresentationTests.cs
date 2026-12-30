@@ -306,7 +306,10 @@ public sealed partial class CandidateTests
             ulong handle = device.Handle;
             var memory = device.ReadMemorySnapshot();
             Assert.NotNull(memory.LiveResourceCount.Value);
-            var failure = Assert.Throws<GpuDiagnosticFailureException>(context.Dispose);
+            var failure = Assert.Throws<GpuCloseException>(context.Dispose);
+            Assert.Equal(GpuCloseRefusal.WorkPending, failure.Reason);
+            Assert.True(failure.MayHideWindow);
+            Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
             var closeFailure = Assert.Single(failure.Failures);
             Assert.Equal("gpu.context.dispose.native", closeFailure.Stage);
             var close = Assert.IsType<VulkanResultException>(closeFailure.Error);

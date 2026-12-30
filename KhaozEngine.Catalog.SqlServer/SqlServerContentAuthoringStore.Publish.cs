@@ -128,7 +128,11 @@ public sealed partial class SqlServerContentAuthoringStore
         IReadOnlyList<RemapRule> held,
         CancellationToken cancellationToken)
     {
-        ContentPublishBaseline before = await ReadBaselineAsync(scope, cancellationToken).ConfigureAwait(false);
+        int beforeVersion = await ReadActiveVersionAsync(scope, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ContentRowRevision> beforeRows = await ReadRevisionsAsync(
+            scope, default, null, beforeVersion, cancellationToken).ConfigureAwait(false);
+        await using var batch = new SqlServerCatalogWriteBatch(scope);
+        SqlServerCatalogScope writes = scope with { WriteBatch = batch };
 
         // 2. The version row, which every other insert below has a foreign key to. It is recorded text
         // complete, a version publishing no language included.
@@ -143,50 +147,54 @@ public sealed partial class SqlServerContentAuthoringStore
             request.Actor,
             request.Note,
             _clock());
-        await InsertVersionAsync(scope, record, cancellationToken).ConfigureAwait(false);
+        await InsertVersionAsync(writes, record, cancellationToken).ConfigureAwait(false);
         DateTimeOffset at = record.PublishedAtUtc;
 
         // 3. Every temporal row change: the closes first, so no insert is mistaken for the revision it
         // replaces while the walk is half done.
         for (int i = 0; i < plan.Closes.Count; i++)
         {
-            await CloseRowAsync(scope, plan.Closes[i], at, cancellationToken).ConfigureAwait(false);
+            await CloseRowAsync(writes, plan.Closes[i], at, cancellationToken).ConfigureAwait(false);
         }
 
         for (int i = 0; i < plan.Inserts.Count; i++)
         {
-            await InsertRowAsync(scope, plan.Inserts[i], at, cancellationToken).ConfigureAwait(false);
+            await InsertRowAsync(writes, plan.Inserts[i], at, cancellationToken).ConfigureAwait(false);
         }
 
         // 4. Every remap rule, appended at the sequence above the highest. Append only: there is no update and
         // no delete of a rule anywhere.
         for (int i = held.Count; i < plan.Rules.Count; i++)
         {
-            await InsertRuleAsync(scope, plan.Rules[i], at, cancellationToken).ConfigureAwait(false);
+            await InsertRuleAsync(writes, plan.Rules[i], at, cancellationToken).ConfigureAwait(false);
         }
 
         // 5. Every chunk row, ONE PER SIDE, the carried-forward ones included.
         for (int i = 0; i < plan.Chunks.Count; i++)
         {
-            await InsertChunkAsync(scope, plan.VersionNumber, plan.Chunks[i], at, cancellationToken)
+            await InsertChunkAsync(writes, plan.VersionNumber, plan.Chunks[i], at, cancellationToken)
                 .ConfigureAwait(false);
         }
 
         // 5b. Every text revision closed and inserted, and the version's complete language record.
-        await WriteTextAsync(scope, plan.VersionNumber, text, at, cancellationToken).ConfigureAwait(false);
+        await WriteTextAsync(writes, plan.VersionNumber, text, at, cancellationToken).ConfigureAwait(false);
 
         // 6. Every audit row, field level, rows then text, against the version the rows are leaving.
-        await AppendPublishAuditAsync(scope, before, plan, request, cancellationToken).ConfigureAwait(false);
-        await AppendTextPublishAuditAsync(scope, text, plan, request, cancellationToken).ConfigureAwait(false);
+        await AppendPublishAuditAsync(writes, beforeVersion, beforeRows, plan, request, cancellationToken).ConfigureAwait(false);
+        await AppendTextPublishAuditAsync(writes, text, plan, request, cancellationToken).ConfigureAwait(false);
 
         // 6b. The applied ledger row, when this publish carries an upgrade. It is INSIDE this transaction, so
         // the version and the history entry naming the upgrade that produced it land together, and an id the
         // ledger already holds refuses the whole commit.
-        await InsertAppliedUpgradeAsync(scope, request, plan.VersionNumber, cancellationToken).ConfigureAwait(false);
+        if (request.Upgrade is not null)
+        {
+            await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await InsertAppliedUpgradeAsync(scope, request, plan.VersionNumber, cancellationToken).ConfigureAwait(false);
+        }
 
         // 7. The draft, scoped to the rows and text this plan FROZE. The freeze is what makes that the whole
         // draft, so anything else here survives rather than being deleted unpublished.
-        await DeleteFrozenEditsAsync(scope, plan, text.PublishedText, at, cancellationToken).ConfigureAwait(false);
+        await DeleteFrozenEditsAsync(writes, plan, text.PublishedText, at, cancellationToken).ConfigureAwait(false);
 
         // 8. The active pointer, LAST. It moves for the NEXT boot: a running server keeps serving the version
         // it loaded.
@@ -199,8 +207,10 @@ public sealed partial class SqlServerContentAuthoringStore
         {
             BindInt(pointer, "@version", plan.VersionNumber);
             BindTime(pointer, "@now", _clock());
-            await pointer.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await batch.AddAsync(pointer, cancellationToken).ConfigureAwait(false);
         }
+
+        await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
 
         // 9. The pack's version pointer, after every statement above and before the commit. The update just
         // above holds the metadata row exclusively, so a rival publishing the same number is blocked or chosen
@@ -450,7 +460,7 @@ public sealed partial class SqlServerContentAuthoringStore
         BindText(command, "@by", record.PublishedBy);
         BindText(command, "@note", record.Note);
         BindTime(command, "@at", record.PublishedAtUtc);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
     }
 
     static async Task InsertRuleAsync(
@@ -474,7 +484,7 @@ public sealed partial class SqlServerContentAuthoringStore
         BindInt(command, "@from", rule.FromId);
         BindInt(command, "@to", rule.ToId);
         BindBlob(command, "@payload", rule.Payload.ToArray());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
     }
 
     static async Task InsertChunkAsync(
@@ -501,7 +511,7 @@ public sealed partial class SqlServerContentAuthoringStore
         BindInt(command, "@uncompressed", chunk.UncompressedBytes);
         BindInt(command, "@stored", chunk.StoredBytes);
         BindInt(command, "@visibility", (int)chunk.Side);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -510,13 +520,14 @@ public sealed partial class SqlServerContentAuthoringStore
     /// </summary>
     async Task AppendPublishAuditAsync(
         SqlServerCatalogScope scope,
-        ContentPublishBaseline before,
+        int beforeVersion,
+        IReadOnlyList<ContentRowRevision> beforeRows,
         ContentPublishPlan plan,
         ContentPublishRequest request,
         CancellationToken cancellationToken)
     {
         ContentDiff diff = ContentDiff.Between(
-            before.VersionNumber, before.Rows, plan.VersionNumber, plan.LiveRows, _registry);
+            beforeVersion, beforeRows, plan.VersionNumber, plan.LiveRows, _registry);
 
         for (int i = 0; i < diff.Changes.Count; i++)
         {

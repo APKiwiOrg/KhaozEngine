@@ -42,7 +42,15 @@ struct face_answer {
 /// MapSurfaceCompiler.ExactHeight for many points: each gets the first face in key order that holds it.
 void ground_heights(const ground_shape_view& shape, std::span<const exact_xz> points,
                     std::span<ground_answer> answers) noexcept;
-/// Every face of one slot cell that holds the point, in key order. Writes what fits and counts all.
+struct ground_face_run {
+    std::uint32_t first;
+    std::uint32_t count;
+};
+
+/// Every face of the run that holds the point, in key order. Writes what fits and counts all.
+[[nodiscard]] cell_answer ground_run_heights(const ground_shape_view& shape, ground_face_run run, exact_xz point,
+                                             std::span<face_height> into) noexcept;
+/// The same for the faces of one slot cell, in a shape with a table.
 [[nodiscard]] cell_answer ground_cell_heights(const ground_shape_view& shape, std::int32_t cell, exact_xz point,
                                               std::span<face_height> into) noexcept;
 /// MapFoliagePatchFaces.Face: the child of a parent triangle at a point, its first child when none holds it.

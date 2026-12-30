@@ -20,12 +20,15 @@ struct material_part {
 };
 
 [[nodiscard]] rigid_mesh load_geometry(const loaded_document& document, fp::runtime_math math, work_count& work,
-                                       std::span<const frame_vec4> base_colors = {});
+                                       std::span<const frame_vec4> base_colors = {},
+                                       std::optional<uint32_t> planned_corners = {});
 [[nodiscard]] std::vector<rigid_mesh> load_groups(const loaded_document& document, fp::runtime_math math,
-                                                  work_count& work, std::span<const frame_vec4> base_colors = {});
+                                                  work_count& work, std::span<const frame_vec4> base_colors = {},
+                                                  std::optional<uint32_t> planned_corners = {});
 [[nodiscard]] std::vector<material_part> load_material_parts(const loaded_document& document, fp::runtime_math math,
                                                              work_count& work,
                                                              std::span<const frame_vec4> base_colors = {},
-                                                             coverage_source* source = nullptr);
+                                                             coverage_source* source = nullptr,
+                                                             std::optional<uint32_t> planned_corners = {});
 
 } // namespace khaoz::render::gltf

@@ -104,53 +104,31 @@ public class CompositeAndSnapshotTests
         Assert.False(composite.TryMerge(new CompositeCommand("Two", composite.Commands)));
     }
 
-    [Fact]
-    public void A_child_that_throws_reverts_the_children_already_applied_and_rethrows()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2300")]
+    public void A_child_that_throws_restores_the_world_and_rethrows_the_same_failure(bool revertWouldThrow)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
         var log = new List<string>();
         var failure = new TileWorldException("apply failed");
-        var composite = new CompositeCommand("Doomed", new ITileCommand[]
-        {
+        var forbidden = revertWouldThrow ? new TileWorldException("unexpected revert") : null;
+        var composite = new CompositeCommand("Doomed",
+        [
             new RecordingCommand(log, "a", 1),
-            new RecordingCommand(log, "b", 2),
+            new RecordingCommand(log, "b", 2, revertFailure: forbidden),
             new RecordingCommand(log, "c", 3, applyFailure: failure),
-        });
+        ]);
 
-        TileWorldException ex = Assert.Throws<TileWorldException>(() => ed.Execute(composite));
+        var ex = Assert.Throws<TileWorldException>(() => ed.Execute(composite));
 
         Assert.Same(failure, ex);
-        Assert.Equal(new[] { "apply a", "apply b", "revert b", "revert a" }, log);
+        Assert.Equal(new[] { "apply a", "apply b" }, log);
         Assert.Equal(1, doc.GetUnderlay(1, 0, 0));
         Assert.Equal(1, doc.GetUnderlay(2, 0, 0));
-        Assert.Equal(0, ed.History.UndoDepth);
+        Assert.False(ed.History.CanUndo);
         Assert.False(ed.IsDirty);
-    }
-
-    [Fact]
-    public void A_rollback_that_throws_finishes_the_rest_and_keeps_the_original_failure_first()
-    {
-        TileEditingDocument ed = Editing(out TileWorldDocument doc);
-        var log = new List<string>();
-        var failure = new TileWorldException("apply failed");
-        var rollbackFailure = new TileWorldException("rollback failed");
-        var composite = new CompositeCommand("Stuck", new ITileCommand[]
-        {
-            new RecordingCommand(log, "a", 1),
-            new RecordingCommand(log, "b", 2, revertFailure: rollbackFailure),
-            new RecordingCommand(log, "c", 3, applyFailure: failure),
-        });
-
-        AggregateException ex = Assert.Throws<AggregateException>(() => ed.Execute(composite));
-
-        // b's failed revert must not stop a's, and must not become the exception the caller sees first: the
-        // apply failure is the one that explains the edit.
-        Assert.Equal(new[] { "apply a", "apply b", "revert b", "revert a" }, log);
-        Assert.Equal(2, ex.InnerExceptions.Count);
-        Assert.Same(failure, ex.InnerExceptions[0]);
-        Assert.Same(rollbackFailure, ex.InnerExceptions[1]);
-        Assert.Equal(1, doc.GetUnderlay(1, 0, 0));
-        Assert.Equal(0, ed.History.UndoDepth);
     }
 
     // Throws once where it is told to: before the wrapped command writes, or after it.
@@ -192,7 +170,7 @@ public class CompositeAndSnapshotTests
     [InlineData("place and rotate")]
     [InlineData("delete, create and paint")]
     [InlineData("a group in the group")]
-    public void An_undo_after_one_that_threw_goes_on_where_it_stopped(string rest)
+    public void An_undo_that_throws_keeps_the_world_and_stacks_and_can_be_retried(string rest)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
         long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
@@ -214,21 +192,33 @@ public class CompositeAndSnapshotTests
 
         first.FailNextRevert = true;
         Assert.Throws<TileWorldException>(() => ed.Undo());
-        // The step stays, and the edit that was recorded over the whole of it cannot come back over a part.
-        Assert.Equal((2, 0), (ed.History.UndoDepth, ed.History.RedoDepth));
-        ed.Execute(Paint(5));
-        Assert.True(ed.Undo());
+
+        Assert.Equal(after, TileWorldHash.OfWorld(doc));
+        Assert.Equal((2, 1), (ed.History.UndoDepth, ed.History.RedoDepth));
         Assert.True(ed.Undo());
         Assert.Equal(before, TileWorldHash.OfWorld(doc));
-        // The edit over the part went with the retry.
-        Assert.Equal(1, ed.History.RedoDepth);
+        Assert.Equal((1, 2), (ed.History.UndoDepth, ed.History.RedoDepth));
         Assert.True(ed.Redo());
         Assert.Equal(after, TileWorldHash.OfWorld(doc));
+        Assert.True(ed.Redo());
+        Assert.Equal((ushort)6, doc.GetUnderlay(2, 2, 0));
+    }
 
-        // Applied again after a revert that stopped, the next revert has every child to take back.
-        first.FailNextRevert = true;
-        Assert.Throws<TileWorldException>(() => composite.Revert(doc));
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_direct_group_revert_that_throws_leaves_every_child_applied_for_retry()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(1);
+        string before = TileWorldHash.OfWorld(doc);
+        var first = new StubbornCommand(Paint(7)) { AfterWriting = true };
+        var composite = new CompositeCommand("Group", [first, Paint(8, x: 6)]);
         composite.Apply(doc);
+        string applied = TileWorldHash.OfWorld(doc);
+        first.FailNextRevert = true;
+
+        Assert.Throws<TileWorldException>(() => composite.Revert(doc));
+
+        Assert.Equal(applied, TileWorldHash.OfWorld(doc));
         composite.Revert(doc);
         Assert.Equal(before, TileWorldHash.OfWorld(doc));
     }
@@ -236,62 +226,48 @@ public class CompositeAndSnapshotTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void After_an_undo_or_redo_that_throws_only_a_save_makes_the_document_clean(bool redo)
+    public void After_a_failed_undo_or_redo_the_world_collision_rebuilds_and_dirty_state_stay(bool redo)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
         var step = new StubbornCommand(new SetTilesCommand(new(3, 3, 1, 1), 0, null, null, null, null, TileSettings.Blocked)) { AfterWriting = true };
         ed.Execute(step);
         if (redo) Assert.True(ed.Undo());
         ed.MarkSaved();
-        ed.AcknowledgeRebuilds();
+        var expectedRebuilds = ed.PendingRebuilds.ToArray();
+        TileSettings settings = doc.GetSettings(3, 3, 0);
+        TileCollisionFlags flags = ed.Collision.Get(3, 3, 0);
+        var depths = (ed.History.UndoDepth, ed.History.RedoDepth);
 
         step.FailNextApply = step.FailNextRevert = true;
         Assert.Throws<TileWorldException>(() => redo ? ed.Redo() : ed.Undo());
-        // The step wrote before it threw, so the document has changed and the collision has to follow.
-        Assert.Equal(redo, doc.GetSettings(3, 3, 0) == TileSettings.Blocked);
-        Assert.Equal(redo, (ed.Collision.Get(3, 3, 0) & TileCollisionFlags.Blocked) != 0);
-        Assert.Contains(new TileDirtyRect(new(3, 3, 1, 1), 0), ed.PendingRebuilds);
-        Assert.True(ed.IsDirty);
-        step.FailNextApply = step.FailNextRevert = false;
 
-        // Each move away from a save and back to its depth, by undo, by redo and by a new edit.
-        foreach (Func<bool>[] moves in (Func<bool>[][])[redo ? [ed.Redo, ed.Undo] : [ed.Undo, ed.Redo], [Edit, ed.Undo]])
-        {
-            ed.MarkSaved();
-            Assert.False(ed.IsDirty);
-            int saved = ed.History.UndoDepth;
-            foreach (Func<bool> move in moves)
-            {
-                Assert.True(move());
-                Assert.True(ed.IsDirty);
-            }
-            Assert.Equal(saved, ed.History.UndoDepth);
-        }
-
-        bool Edit()
-        {
-            ed.Execute(Paint(6, x: 8));
-            return true;
-        }
+        Assert.Equal(settings, doc.GetSettings(3, 3, 0));
+        Assert.Equal(flags, ed.Collision.Get(3, 3, 0));
+        Assert.Equal(expectedRebuilds, ed.PendingRebuilds.ToArray());
+        Assert.Equal(depths, (ed.History.UndoDepth, ed.History.RedoDepth));
+        Assert.False(ed.IsDirty);
     }
 
     [Fact]
-    public void A_step_that_stopped_is_told_from_a_later_step_of_the_same_command()
+    public void Two_applies_of_one_command_have_separate_undo_records()
     {
         TileWorldDocument doc = TileWorldTestData.FlatWorld();
         var history = new TileEditHistory();
-        var twice = new StubbornCommand(Paint(7)) { AfterWriting = true, FailNextRevert = true };
-        history.Execute(doc, twice);
-        Assert.Throws<TileWorldException>(() => history.Undo(doc));
-        history.Execute(doc, twice);
-        Assert.True(history.Undo(doc));
+        var place = new PlaceObjectCommand(Cat, "tree", 5, 5, 0, 0);
+        history.Execute(doc, place);
+        long first = place.ObjectId!.Value;
+        history.Execute(doc, place);
+        long second = place.ObjectId!.Value;
+        Assert.NotEqual(first, second);
 
-        history.Execute(doc, Paint(5));
         Assert.True(history.Undo(doc));
+        Assert.NotNull(doc.FindObject(first));
+        Assert.Null(doc.FindObject(second));
         Assert.True(history.Undo(doc));
-        Assert.Equal((0, 1), (history.UndoDepth, history.RedoDepth));
+        Assert.Empty(doc.AllObjects());
         Assert.True(history.Redo(doc));
-        Assert.Equal(7, doc.GetUnderlay(2, 2, 0));
+        Assert.True(history.Redo(doc));
+        Assert.Equal(new[] { first, second }, doc.AllObjects().Select(o => o.Id).Order().ToArray());
     }
 
     [Fact]
@@ -419,28 +395,20 @@ public class CompositeAndSnapshotTests
     }
 
     [Fact]
-    public void A_snapshot_reruns_its_mutation_on_redo_without_recapturing()
+    public void A_snapshot_replays_the_first_effect_without_rerunning_its_action()
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
-        int runs = 0;
-        var snapshot = new SnapshotRectCommand("Paint", new TileRect(4, 4, 2, 2), new[] { 0 }, d =>
-        {
-            runs++;
-            d.SetUnderlay(4, 4, 0, (ushort)(10 + runs));
-        });
+        ushort value = 11;
+        var snapshot = new SnapshotRectCommand("Paint", new TileRect(4, 4, 2, 2), [0], d => d.SetUnderlay(4, 4, 0, value++));
 
         ed.Execute(snapshot);
-        Assert.Equal(11, doc.GetUnderlay(4, 4, 0));
+        Assert.Equal((ushort)11, doc.GetUnderlay(4, 4, 0));
         Assert.True(ed.Undo());
-        Assert.Equal(1, doc.GetUnderlay(4, 4, 0));
+        Assert.Equal((ushort)1, doc.GetUnderlay(4, 4, 0));
         Assert.True(ed.Redo());
-        Assert.Equal(2, runs);
-        Assert.Equal(12, doc.GetUnderlay(4, 4, 0));
-
-        // The redo must not have recaptured, so a second undo still restores the ORIGINAL underlay rather than
-        // the 11 the first apply left behind.
+        Assert.Equal((ushort)11, doc.GetUnderlay(4, 4, 0));
         Assert.True(ed.Undo());
-        Assert.Equal(1, doc.GetUnderlay(4, 4, 0));
+        Assert.Equal((ushort)1, doc.GetUnderlay(4, 4, 0));
     }
 
     [Fact]
@@ -516,20 +484,117 @@ public class CompositeAndSnapshotTests
     }
 
     [Fact]
-    public void A_snapshot_does_not_capture_an_object_whose_anchor_is_outside_the_rect()
+    public void A_snapshot_takes_back_its_writes_outside_the_declared_rect()
     {
         TileWorldDocument doc = TileWorldTestData.FlatWorld();
-        // The hall is anchored at x 3, one tile west of the rect, and is 2 wide, so its footprint reaches into
-        // the rect at x 4. Only the ANCHOR decides, which is the documented limitation of the snapshot.
         TileObject reaching = doc.AddObject("hall", 3, 5, 0, 0, null);
         var ed = new TileEditingDocument(doc, Cat);
-
-        var snapshot = new SnapshotRectCommand("Clear", new TileRect(4, 4, 4, 4), new[] { 0 },
-            d => d.RemoveObject(reaching.Id));
+        var snapshot = new SnapshotRectCommand("Clear", new TileRect(4, 4, 4, 4), [0], d =>
+        {
+            d.RemoveObject(reaching.Id);
+            d.SetSettings(20, 20, 0, TileSettings.Blocked);
+        });
         ed.Execute(snapshot);
         Assert.Null(doc.FindObject(reaching.Id));
+        Assert.Equal(TileCollisionFlags.Blocked, ed.Collision.Get(20, 20, 0));
+        Assert.Contains(ed.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(20, 20));
 
         Assert.True(ed.Undo());
-        Assert.Null(doc.FindObject(reaching.Id));
+
+        Assert.NotNull(doc.FindObject(reaching.Id));
+        Assert.Equal(TileSettings.None, doc.GetSettings(20, 20, 0));
+        Assert.Equal(TileCollisionFlags.None, ed.Collision.Get(20, 20, 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "2300")]
+    public void Undo_rebuilds_the_footprint_last_baked_before_a_catalog_shrink(bool grewOnRedo)
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        var beam = catalogs.Archetype("beam")!;
+        var editor = new TileEditingDocument(doc, catalogs);
+        if (grewOnRedo)
+        {
+            beam.SizeX = 1;
+            editor.Execute(new PlaceObjectCommand(catalogs, "beam", 63, 10, 0, 0));
+            Assert.True(editor.Undo());
+            beam.SizeX = 3;
+            Assert.True(editor.Redo());
+        }
+        else
+            editor.Execute(new SnapshotRectCommand("Place beam", new(4, 4, 1, 1), [0],
+                d => d.AddObject("beam", 63, 10, 0, 0)));
+
+        CheckFreshBake();
+        for (int x = 63; x <= 65; x++)
+            Assert.Contains(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(x, 10));
+        editor.AcknowledgeRebuilds();
+        beam.SizeX = 1;
+
+        Assert.True(editor.Undo());
+
+        CheckFreshBake();
+        for (int x = 63; x <= 65; x++)
+            Assert.Contains(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(x, 10));
+
+        void CheckFreshBake()
+        {
+            var fresh = TileCollisionBaker.Bake(doc, catalogs);
+            Assert.Equal(fresh.Regions, editor.Collision.Regions);
+            foreach (RegionCoord coord in fresh.Regions)
+                Assert.Equal(fresh.Planes(coord)![0], editor.Collision.Planes(coord)![0]);
+        }
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void A_snapshot_rebuilds_the_placed_objects_footprint_outside_its_declared_rect()
+    {
+        var doc = TileWorldTestData.FlatWorld(1, default, new(1, 0));
+        var editor = new TileEditingDocument(doc, Cat);
+        var footprint = new TileRect(63, 10, 3, 2);
+        var stamp = new SnapshotRectCommand("Place hall", new(4, 4, 1, 1), [0],
+            d => d.AddObject("hall", 63, 10, 0, 1));
+
+        editor.Execute(stamp);
+        Check(TileCollisionFlags.Blocked);
+        editor.AcknowledgeRebuilds();
+        Assert.True(editor.Undo());
+        Check(TileCollisionFlags.None);
+        editor.AcknowledgeRebuilds();
+        Assert.True(editor.Redo());
+        Check(TileCollisionFlags.Blocked);
+
+        void Check(TileCollisionFlags flags)
+        {
+            Assert.Equal(flags, editor.Collision.Get(65, 11, 0));
+            Assert.Contains(new TileDirtyRect(footprint, 0), editor.PendingRebuilds);
+            Assert.DoesNotContain(editor.PendingRebuilds, area => area.Plane == 0 && area.Rect.Contains(64, 13));
+        }
+    }
+
+    [Fact]
+    [Trait("Issue", "2300")]
+    public void Snapshot_rebuilds_keep_order_and_skip_footprints_already_covered()
+    {
+        var doc = TileWorldTestData.FlatWorld(2);
+        var editor = new TileEditingDocument(doc, Cat);
+        var named = new TileRect(4, 4, 1, 1);
+        var hall = new TileRect(12, 12, 3, 2);
+        var stamp = new SnapshotRectCommand("Place objects", named, [0], d =>
+        {
+            d.AddObject("tree", named.X, named.Z, 0, 0);
+            d.AddObject("hall", hall.X, hall.Z, 0, 1);
+            d.AddObject("tree", 13, 12, 0, 0);
+            d.AddObject("tree", 13, 12, 1, 0);
+        });
+
+        editor.Execute(stamp);
+
+        TileDirtyRect[] expected = [new(named, 0), new(hall, 0), new(new(13, 12, 1, 1), 1)];
+        Assert.Equal(expected, editor.PendingRebuilds);
     }
 }

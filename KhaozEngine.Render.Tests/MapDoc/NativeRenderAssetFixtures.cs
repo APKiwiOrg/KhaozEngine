@@ -87,7 +87,7 @@ internal static partial class NativeRenderAssetFixtures
         {
             string prefix = i == 0 ? "" : i + "-";
             int size = count == 24 ? 256 : 1;
-            byte[] mesh = Glb(variant is "bad-image" or "corrupt-image" ? variant : "valid", size, count == 24 ? 1024 : 1, i);
+            byte[] mesh = Glb(variant is "bad-image" or "corrupt-image" or "image-source-outside-table" ? variant : "valid", size, count == 24 ? 1024 : 1, i);
             Resource(prefix + "mesh", "Mesh", mesh);
             Resource(prefix + "lod-1", "Lod", Glb("valid"));
             Resource(prefix + "lod-2", "Lod", Glb("valid"));
@@ -290,6 +290,7 @@ internal static partial class NativeRenderAssetFixtures
             root["textures"]!.AsArray().Add(new JsonObject { ["source"] = 1 });
             root["materials"]![1]!["pbrMetallicRoughness"]!["baseColorTexture"] = new JsonObject { ["index"] = 1 };
         }
+        if (variant == "image-source-outside-table") root["textures"]![0]!["source"] = 1;
         if (variant == "large-accessor") root["accessors"]![0]!["count"] = 1048577;
         if (variant == "external") root["images"]![0] = new JsonObject { ["uri"] = "unverified.png" };
         if (variant == "instanced") root["nodes"]!.AsArray().Add(new JsonObject { ["mesh"] = 0 });

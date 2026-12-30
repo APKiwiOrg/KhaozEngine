@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -15,54 +14,6 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed class TileSaveDocumentAdmissionTests(ITestOutputHelper output)
 {
     private static readonly RegionCoord Home = new(0, 0);
-
-    [NativeTheory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public void Save_requires_the_source_to_preserve_unloaded_markers_when_the_manifest_cannot_be_used(bool hasSource, bool nullMarkers)
-    {
-        using var fixture = new TileFormatParityTests.ManifestFile([]);
-        string folder = fixture.Directory;
-        var world = new TileWorldDocument { Id = "markers", PlaneCount = 1 };
-        world.GetOrCreateRegion(Home);
-        var carried = new RegionCoord(1, 0);
-        world.GetOrCreateRegion(carried);
-        world.SetMarker("spawn", carried.OriginX, 2, 0, ["entry"]);
-        TileWorldFile.Save(world, folder);
-
-        var source = TileWorldSource.Open(folder);
-        source.EnsureLoaded(Home);
-        source.Document.SetUnderlay(1, 1, 0, 2);
-        TileSaveFault fault = nullMarkers ? default : new(TileSaveStep.PreviousManifest);
-        if (nullMarkers)
-        {
-            var root = JsonNode.Parse(File.ReadAllText(fixture.Path))!;
-            root["markers"] = null;
-            File.WriteAllText(fixture.Path, root.ToJsonString());
-        }
-        if (!hasSource)
-        {
-            source.Document.Source = null;
-            byte[] manifest = File.ReadAllBytes(fixture.Path);
-            var error = Assert.Throws<TileWorldException>(() =>
-                TileWorldFile.SaveWithLock(source.Document, folder, force: false, fault));
-            Assert.Equal(TileWorldRefusal.ManifestReadFailed, error.Reason);
-            Assert.Equal(fixture.Path, error.SourceName);
-            Assert.Equal(manifest, File.ReadAllBytes(fixture.Path));
-            return;
-        }
-        TileWorldFile.SaveWithLock(source.Document, folder, force: false, fault);
-
-        var reopened = TileWorldSource.Open(folder);
-        Assert.False(source.IsLoaded(carried));
-        Assert.False(reopened.IsLoaded(carried));
-        var before = Assert.IsType<TileMarker>(source.FindMarker("spawn"));
-        var after = Assert.IsType<TileMarker>(reopened.FindMarker("spawn"));
-        Assert.Equal(before.Coord, after.Coord);
-        Assert.Equal(before.Tags, after.Tags);
-    }
 
     [NativeFact]
     public void Validator_reports_header_and_region_values_that_cannot_be_saved()

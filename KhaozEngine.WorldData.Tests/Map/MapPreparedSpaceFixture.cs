@@ -15,7 +15,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
 {
     internal MapExactXz[] Centres { get; init; } = [];
 
-    internal static MapPreparedSpaceFixture Make(int index, string fault = "", MapQueryLimits? limits = null, bool posed = false)
+    internal static MapPreparedSpaceFixture Make(int index, string fault = "", MapQueryLimits? limits = null, bool posed = false, bool overRoomLimit = false)
     {
         var dice = new MapGroundRandom(0x6d656d626572UL, index);
         long x = dice.Below(129) - 64, z = dice.Below(129) - 64;
@@ -211,6 +211,16 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain,
                 shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
                 shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
+            if (overRoomLimit)
+            {
+                var template = (MapPrismDomain)floor.Records[^1];
+                for (int i = 0; i < MapMembershipWorkLimit.Rooms; i++)
+                {
+                    var extra = FloorRef($"limited-room-{i}");
+                    floor.Records.Add(new MapSpaceDoc(extra.Id, MapSpaceKind.Room, cave, null, [], [], [], []));
+                    floor.Records.Add(template with { Id = $"limited-prism-{i}", Space = extra });
+                }
+            }
             if (fault == "prism-cycle")
             {
                 // The parent space is an alias of the room itself, so only the prisms go round.

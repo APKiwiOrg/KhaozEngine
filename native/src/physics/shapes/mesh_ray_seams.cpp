@@ -1,22 +1,15 @@
 #include "physics/shapes/mesh_ray_seams.hpp"
 
+#include "physics/shapes/mesh_keys.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Body/Body.h>
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <utility>
 
 namespace khaoz::physics {
 namespace {
-
-using Edge = std::pair<uint32_t, uint32_t>;
-
-Edge edge_key(const std::array<uint32_t, 3>& corners, size_t edge) {
-    return std::minmax(corners[edge], corners[(edge + 1) % corners.size()]);
-}
 
 size_t triangle_ordinal(std::span<const khaoz_geometry_triangle> triangles, uint32_t feature) {
     if (feature < triangles.size() && triangles[feature].feature_id == feature)
@@ -53,30 +46,18 @@ JPH::DVec3 mesh_front(const khaoz_geometry_triangle& triangle) {
 
 void MeshRaySeams::prepare(std::span<const khaoz_geometry_triangle> triangles, std::span<const khaoz_vec3> points,
                            std::span<const uint32_t> indices) {
-    std::map<std::array<float, 3>, uint32_t> vertex_ids;
-    std::map<Edge, uint32_t> edge_counts;
-    corners_.resize(triangles.size());
-    for (size_t i = 0; i < triangles.size(); ++i) {
-        const size_t first = size_t(triangles[i].feature_id) * 3;
-        auto& vertices = corners_[i].vertices;
-        for (size_t corner = 0; corner < vertices.size(); ++corner) {
-            const auto point = points[indices[first + corner]];
-            const auto [vertex, inserted] =
-                vertex_ids.try_emplace(std::array{point.x, point.y, point.z}, uint32_t(vertex_ids.size()));
-            vertices[corner] = vertex->second;
+    corners_.assign(triangles.size(), {});
+    FirstUseIds<PositionKey> positions(corners_.size() * 3);
+    for (size_t i = 0; i < triangles.size(); ++i)
+        for (size_t corner = 0; corner < 3; ++corner) {
+            const auto point = indices[size_t(triangles[i].feature_id) * 3 + corner];
+            corners_[i].vertices[corner] = positions.add(position_key(points[point])).first;
         }
-        for (size_t edge = 0; edge < vertices.size(); ++edge)
-            ++edge_counts[edge_key(vertices, edge)];
-    }
 
-    offsets_.assign(vertex_ids.size() + 1, 0);
-    for (auto& face : corners_) {
-        for (size_t edge = 0; edge < face.vertices.size(); ++edge) {
-            if (edge_counts.at(edge_key(face.vertices, edge)) > 1)
-                face.shared_edges |= 1u << edge;
-            ++offsets_[size_t(face.vertices[edge]) + 1];
-        }
-    }
+    offsets_.assign(size_t(positions.count()) + 1, 0);
+    for (const auto& face : corners_)
+        for (const uint32_t vertex : face.vertices)
+            ++offsets_[size_t(vertex) + 1];
     for (size_t vertex = 1; vertex < offsets_.size(); ++vertex)
         offsets_[vertex] += offsets_[vertex - 1];
     incidence_.resize(offsets_.back());
@@ -84,6 +65,25 @@ void MeshRaySeams::prepare(std::span<const khaoz_geometry_triangle> triangles, s
     for (size_t i = 0; i < corners_.size(); ++i)
         for (const uint32_t vertex : corners_[i].vertices)
             incidence_[write[vertex]++] = uint32_t(i);
+    mark_shared_edges();
+}
+
+void MeshRaySeams::mark_shared_edges() {
+    std::vector<uint32_t> uses(offsets_.size() - 1);
+    for (uint32_t vertex = 0; vertex < uses.size(); ++vertex) {
+        for (const auto face : incident(vertex))
+            for (const auto neighbour : corners_[face].vertices)
+                ++uses[neighbour];
+        for (const auto i : incident(vertex)) {
+            auto& face = corners_[i];
+            for (size_t edge = 0; edge < face.vertices.size(); ++edge)
+                if (face.vertices[edge] == vertex && uses[face.vertices[(edge + 1) % face.vertices.size()]] > 1)
+                    face.shared_edges |= 1u << edge;
+        }
+        for (const auto face : incident(vertex))
+            for (const auto neighbour : corners_[face].vertices)
+                uses[neighbour] = 0;
+    }
 }
 
 std::span<const uint32_t> MeshRaySeams::incident(uint32_t vertex) const {

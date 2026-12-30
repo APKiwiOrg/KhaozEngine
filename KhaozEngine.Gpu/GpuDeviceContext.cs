@@ -246,6 +246,7 @@ namespace KhaozEngine.Gpu
             if (GpuDevice is IGpuCloseDrain drain) drain.DrainForClose();
         }
 
+        /// <summary>Closes the owned device and reports whether a failure left the device or its window ownership in place.</summary>
         public void Dispose()
         {
             if (!_ownsDevice) return;
@@ -263,17 +264,16 @@ namespace KhaozEngine.Gpu
         void DisposeDevice()
         {
             var failures = System.Collections.Immutable.ImmutableArray.CreateBuilder<GpuDiagnosticFailure>();
-            void Release(string stage, Action release)
-            {
-                try { release(); }
-                catch (Exception error)
-                {
-                    if (error is GpuDiagnosticFailureException transport) failures.AddRange(transport.Failures);
-                    else failures.Add(new(stage, error));
-                }
-            }
             // Backend teardown retains its own drain and liveness prerequisites.
-            Release("gpu.context.dispose.native", GpuDevice.Dispose);
+            try { GpuDevice.Dispose(); }
+            catch (Exception error)
+            {
+                GpuDiagnosticFailureException.Append(failures, "gpu.context.dispose.native", error);
+                if (error is IGpuCloseOutcome { CloseRefusal: { } reason } outcome)
+                    throw new GpuCloseException(failures.ToImmutable(), reason, outcome.MayHideWindow, outcome.WindowKind);
+                if (GpuDevice is IGpuDeviceCloseState { FailedClose: { } state })
+                    throw new GpuCloseException(failures.ToImmutable(), state.Reason, state.MayHideWindow, state.WindowKind);
+            }
             if (failures.Count != 0) throw new GpuDiagnosticFailureException(failures.ToImmutable());
         }
     }

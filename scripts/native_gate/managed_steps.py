@@ -73,15 +73,22 @@ class ManagedBuild(ManagedStep):
         solution = gate.state / f"{self.name.replace(' ', '-')}.slnx"
         gate.projects.write_solution(solution, projects)
         (gate.root / "local-feed").mkdir(exist_ok=True)
-        self.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo",
-                  f"-p:KhaozNativeLibPath={gate.build.folder}", environment=self.environment())
+        library = [f"-p:KhaozNativeLibPath={gate.build.folder}"] if gate.built is not None else []
+        self.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo", *library,
+                  environment=self.environment())
         for project in self.details["tests"]:
             write_json(self.record(project), {"run": gate.run.name, "files": contents(self.folder(project))})
         return {}
 
 
+def class_filter(classes):
+    return f"({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
+
+
 class ManagedTests(ManagedStep):
     """Run one test project, or one part of it, with vstest."""
+
+    allow_all_skipped = False
 
     def environment(self):
         environment = dict(self.details["environment"])
@@ -100,7 +107,7 @@ class ManagedTests(ManagedStep):
     def filter(self):
         chosen = self.details["filter"]
         if classes := self.details.get("classes"):
-            return f"{chosen}&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
+            return f"{chosen}&{class_filter(classes)}"
         return "&".join([chosen, *(f"FullyQualifiedName!~{name}." for name in self.details.get("without", ()))])
 
     def perform(self, log):
@@ -127,6 +134,9 @@ class ManagedTests(ManagedStep):
             raise StepFailed(f"vstest exited with {code} and left no results")
         return self._verdict(code, *read_results(results))
 
+    def result_class(self, result):
+        return class_of(result.name)
+
     def _verdict(self, code, root, results):
         ran = [result for result in results if result.outcome != "NotExecuted"]
         failed = [result for result in ran if result.outcome != "Passed"]
@@ -136,7 +146,7 @@ class ManagedTests(ManagedStep):
             raise StepFailed(f"vstest exited with {code} although no test failed")
         classes = {}
         for result in ran:
-            name = class_of(result.name)
+            name = self.result_class(result)
             classes[name] = round(classes.get(name, 0) + result.seconds, 3)
         timings = {"classes": classes}
         if group := self.details.get("timing_group"):
@@ -147,7 +157,7 @@ class ManagedTests(ManagedStep):
             raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}", data=timings)
         # A part may have no test by now. The run counts the tests of all parts together.
         divided = any(label in self.details for label in ("classes", "without", "part"))
-        if not ran and not divided:
+        if not ran and not divided and not self.allow_all_skipped:
             raise StepFailed("no test ran")
         data = {**timings, "tests": len(ran), "skipped": len(results) - len(ran), "known failures": len(failed)}
         if expected and divided:
@@ -158,3 +168,42 @@ class ManagedTests(ManagedStep):
             except StepFailed as error:
                 raise StepFailed(str(error), data=timings) from error
         return data
+
+
+class ScriptTests(ManagedTests):
+    """Run selected tooling classes and verify their owners from the TRX test definitions."""
+
+    allow_all_skipped = True
+
+    def files(self):
+        inputs = self.details["inputs"]
+        files = self.gate.managed_files([*self.details["projects"], *inputs["projects"]])
+        return [files, {path: self.gate.tree.files.get(path) for path in inputs["files"]}]
+
+    def final_files(self):
+        return [super().final_files(), self.files()]
+
+    @staticmethod
+    def normalized_owner(name):
+        return name.replace("+", ".")
+
+    def result_class(self, result):
+        return self.normalized_owner(result.owner or "")
+
+    @property
+    def filter(self):
+        classes = self.details["selected_classes"]
+        return class_filter(sorted(set(classes) | {self.normalized_owner(name) for name in classes}))
+
+    def _verdict(self, code, root, results):
+        selected = {self.normalized_owner(name) for name in self.details["selected_classes"]}
+        found = {self.result_class(result) for result in results}
+        ran = {self.result_class(result) for result in results if result.outcome != "NotExecuted"}
+        skipped = {"skipped classes": sorted((selected & found) - ran)}
+        if missing := sorted(selected - found):
+            raise StepFailed(f"no result for selected classes: {', '.join(missing)}", data=skipped)
+        try:
+            return super()._verdict(code, root, results) | skipped
+        except StepFailed as error:
+            error.data = (error.data or {}) | skipped
+            raise

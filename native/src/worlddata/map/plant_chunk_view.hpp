@@ -4,6 +4,7 @@
 #include "ground_shape.hpp"
 #include "space_effective_view.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -120,6 +121,7 @@ struct plant_chunk_view {
     std::int64_t masks_inspected;
     /// False for a chunk outside the window a window context captured, which MapWindowFoliageContext refuses.
     bool captured = true;
+    std::size_t* grid_discovery_steps = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

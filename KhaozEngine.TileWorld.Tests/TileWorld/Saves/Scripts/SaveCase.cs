@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using KhaozEngine.TileWorld;
+using KhaozEngine.TileWorld.Editing;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
@@ -62,6 +63,23 @@ internal sealed partial class SaveCase
     {
         try { edit(); }
         catch (Exception thrown) { Refused($"{step}/edit", thrown); }
+    }
+
+    internal void StartWalk(TileEditingDocument editor) => _receipt.WalkStarted?.Invoke(_key, editor);
+
+    internal void WalkEdit(string step, WalkEditKind kind, TileEditingDocument editor, Func<bool> edit)
+    {
+        string? label = kind == WalkEditKind.Undo ? editor.History.UndoLabel :
+            kind == WalkEditKind.Redo ? editor.History.RedoLabel : null;
+        bool applied = false;
+        Exception? refusal = null;
+        try { applied = edit(); }
+        catch (Exception thrown)
+        {
+            refusal = thrown;
+            Refused($"{step}/edit", thrown);
+        }
+        _receipt.WalkEdited?.Invoke(new(_key, $"{_key}/{step}", kind, label, editor, applied, refusal));
     }
 
     public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null,
@@ -128,7 +146,18 @@ internal sealed partial class SaveCase
                 continue;
             }
             bool left = file.LastWriteTimeUtc == TimeOf(file.FullName);
-            if (!left || !_known.ContainsKey(file.FullName)) _known[file.FullName] = Described(File.ReadAllBytes(file.FullName));
+            try
+            {
+                if (!left || !_known.ContainsKey(file.FullName)) _known[file.FullName] = Described(File.ReadAllBytes(file.FullName));
+            }
+            catch (Exception error) when (SaveRefusal.IsSystem(error) && _receipt.RecordUnreadableManifest && left &&
+                file.FullName == TileWorldFile.ManifestPath(root) &&
+                thrownBySave is TileWorldException { Reason: TileWorldRefusal.ManifestReadFailed })
+            {
+                before.Remove(file.FullName);
+                Answer(name, "left unreadable");
+                continue;
+            }
             Answer(name, $"{(!before.Remove(file.FullName) ? "new" : left ? "left" : "written")} {_known[file.FullName]}");
         }
         foreach (string gone in before)

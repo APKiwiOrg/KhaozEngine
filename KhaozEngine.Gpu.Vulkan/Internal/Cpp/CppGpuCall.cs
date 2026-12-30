@@ -13,7 +13,7 @@ internal static unsafe class CppGpuCall
         { FeatureName = feature, DeviceName = deviceName };
 
     internal static void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null,
-        string kind = "buffer")
+        string kind = "buffer", GpuWindowKind? windowKind = null)
     {
         if (status == (int)KHAOZ_OK) return;
         string message = Message(operation);
@@ -77,18 +77,10 @@ internal static unsafe class CppGpuCall
                 or KHAOZ_GPU_REASON_PIPELINE_LAYOUT or KHAOZ_GPU_REASON_GRAPHICS_PIPELINE
                 => NativeFailure(in refusal, message),
             KHAOZ_GPU_REASON_DEVICE_STATE => DeviceState(operation, message),
-            KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE => new VulkanResultException(
-                VulkanResultRefusal.PresentationCloseInconclusive, message)
-            {
-                Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
-                ResultCode = refusal.driver_result != 0 ? refusal.driver_result : null,
-                ResultToken = refusal.driver_result != 0 ? VulkanResultCodes.Token(refusal.driver_result) : null,
-                DeviceHandle = refusal.subject,
-                WindowKind = CppGpuPresentationRefusal.WindowKind(refusal.actual_kind),
-            },
+            KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE => ClosePending(in refusal, message),
             KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE or KHAOZ_GPU_REASON_WINDOW_FRAME_STALE
                 or KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED or KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY
-                or KHAOZ_GPU_REASON_WINDOW_THREAD => CppGpuPresentationRefusal.Translate(in refusal, operation, message),
+                or KHAOZ_GPU_REASON_WINDOW_THREAD => CppGpuPresentationRefusal.Translate(in refusal, operation, message, windowKind),
             KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
                 new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_SAMPLER_FILTER =>
@@ -109,6 +101,35 @@ internal static unsafe class CppGpuCall
                 KHAOZ_ERROR_OUT_OF_MEMORY => new OutOfMemoryException(message),
                 _ => DeviceState(operation, message),
             },
+        };
+    }
+
+    internal static void CheckDestroy(int status, in khaoz_gpu_refusal refusal, GpuWindowKind? windowKind,
+        out GpuDeviceCloseState? closeState)
+    {
+        closeState = null;
+        try { Check(status, in refusal, nameof(IDisposable.Dispose), windowKind: windowKind); }
+        catch (Exception error) when (error is not IGpuCloseOutcome { CloseRefusal: not null }
+            && refusal.reason != (uint)KHAOZ_GPU_REASON_STALE)
+        {
+            var reason = (khaoz_gpu_reason)refusal.reason is KHAOZ_GPU_REASON_DEVICE_STATE or KHAOZ_GPU_REASON_VALIDATION_REENTRY
+                ? GpuCloseRefusal.DeviceBusy : GpuCloseRefusal.WorkPending;
+            closeState = new(reason, true, windowKind);
+            throw;
+        }
+    }
+
+    static VulkanResultException ClosePending(in khaoz_gpu_refusal refusal, string message)
+    {
+        string? call = Marshal.PtrToStringUTF8((nint)refusal.driver_call);
+        return new(VulkanResultRefusal.PresentationCloseInconclusive, message)
+        {
+            Call = call,
+            ResultCode = refusal.driver_result != 0 ? refusal.driver_result : null,
+            ResultToken = refusal.driver_result != 0 ? VulkanResultCodes.Token(refusal.driver_result) : null,
+            DeviceHandle = refusal.subject,
+            WindowKind = CppGpuPresentationRefusal.WindowKind(refusal.actual_kind),
+            CloseRefusal = call is "window_call" or "submission_admission" ? GpuCloseRefusal.DeviceBusy : GpuCloseRefusal.WorkPending,
         };
     }
 

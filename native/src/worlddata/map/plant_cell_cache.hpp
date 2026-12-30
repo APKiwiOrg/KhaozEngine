@@ -13,6 +13,7 @@ struct plant_cell_metrics {
     std::uint64_t roots = 0;
     std::uint64_t hits = 0;
     std::array<std::uint64_t, static_cast<std::size_t>(plant_cell_check::exact_result) + 1> checks{};
+    std::uint64_t uncached_clearance_queries = 0;
 };
 
 struct plant_cell_probe {

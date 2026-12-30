@@ -1,6 +1,6 @@
 #include "membership_ring.hpp"
 
-#include "membership_byte_sizes.hpp"
+#include "membership_ring_crossing.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
@@ -25,8 +25,6 @@ struct edge_span {
     std::size_t high;
     std::size_t first_place;
 };
-
-namespace charge = membership_byte_sizes;
 
 template <typename Visit> void for_each_node(std::size_t size, const edge_span& span, Visit visit) {
     for (auto l = span.low + size, r = span.high + size + 1; l < r; l /= 2, r /= 2) {
@@ -96,10 +94,6 @@ class ring_stab_index {
         auto operator<=>(const live_edge&) const noexcept = default;
     };
 
-    static_assert(sizeof(node_slots) <= charge::ring_node);
-    static_assert(sizeof(place) <= charge::ring_place);
-    static_assert(sizeof(live_edge) <= charge::ring_live_edge);
-
     std::size_t size_;
     std::pmr::vector<node_slots> nodes_;
     std::pmr::vector<place> places_;
@@ -107,15 +101,8 @@ class ring_stab_index {
 };
 
 ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
-                      std::pmr::memory_resource& memory, std::size_t bytes, membership_byte_refusal* refusal) {
+                      std::pmr::memory_resource& memory) {
     const auto count = ring.size();
-    constexpr auto edge_bytes =
-        charge::exact_rectangle + 2 * charge::exact_value + 2 * charge::rank + charge::ring_span;
-    static_assert(sizeof(membership_rect) <= charge::exact_rectangle);
-    static_assert(sizeof(exact_value) <= charge::exact_value);
-    static_assert(sizeof(edge_span) <= charge::ring_span);
-    if (refusal != nullptr && !reserve_membership_bytes(count, edge_bytes, bytes, refusal))
-        return ring_fault::byte_capacity;
     std::pmr::vector<membership_rect> boxes(count, &memory);
     std::pmr::vector<exact_value> zs(&memory);
     zs.reserve(2 * count);
@@ -142,16 +129,8 @@ ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
         spans.push_back({low, high, places});
         for_each_node(index_size, spans.back(), [&](std::size_t) { ++places; });
     }
-    using low_edge = std::pair<std::size_t, std::size_t>;
-    static_assert(sizeof(low_edge) <= 2 * charge::rank);
-    if (refusal != nullptr &&
-        (!reserve_membership_bytes(2 * index_size, charge::ring_node, bytes, refusal) ||
-         !reserve_membership_bytes(places, charge::ring_place, bytes, refusal) ||
-         !reserve_membership_bytes(places + 1, charge::ring_live_edge + charge::tree_links, bytes, refusal) ||
-         !reserve_membership_bytes(count + 1, 2 * charge::rank + charge::tree_links, bytes, refusal)))
-        return ring_fault::byte_capacity;
     ring_stab_index index(index_size, memory, places);
-    std::pmr::set<low_edge> by_low(&memory);
+    std::pmr::set<std::pair<std::size_t, std::size_t>> by_low(&memory);
     auto result = ring_fault::none;
     std::size_t retired = 0;
     for (const auto current : enter) {
@@ -186,6 +165,20 @@ ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
     return ring_fault::none;
 }
 
+/// The faults that one corner or the whole area shows.
+ring_fault corner_fault(const fp::FpScope& scope, std::span<const exact_xz> ring) noexcept {
+    const auto count = ring.size();
+    const auto apart = std::ranges::find_if(ring, [&](exact_xz point) { return point != ring.front(); });
+    if (apart == ring.end() || std::ranges::none_of(ring, [&](exact_xz point) {
+            return exact_affine::orientation(scope, ring.front(), *apart, point).sign != 0;
+        }))
+        return ring_fault::zero_area;
+    for (std::size_t i = 0; i < count; ++i)
+        if (ring_corner_folds(scope, ring[i == 0 ? count - 1 : i - 1], ring[i], ring[(i + 1) % count]))
+            return ring_fault::self_intersects;
+    return ring_fault::none;
+}
+
 } // namespace
 
 bool ring_corner_folds(const fp::FpScope& scope, exact_xz a, exact_xz b, exact_xz c) noexcept {
@@ -207,24 +200,24 @@ membership_rect ring_edge_box(exact_xz a, exact_xz b) noexcept {
 }
 
 ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
-                      std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
-    const auto count = ring.size();
-    const auto apart = std::ranges::find_if(ring, [&](exact_xz point) { return point != ring.front(); });
-    if (apart == ring.end() || std::ranges::none_of(ring, [&](exact_xz point) {
-            return exact_affine::orientation(scope, ring.front(), *apart, point).sign != 0;
-        }))
-        return ring_fault::zero_area;
-    for (std::size_t i = 0; i < count; ++i)
-        if (ring_corner_folds(scope, ring[i == 0 ? count - 1 : i - 1], ring[i], ring[(i + 1) % count]))
-            return ring_fault::self_intersects;
-    if (count == 3)
-        return ring_fault::none;
-    if (count > 4)
-        return sweep_ring(scope, ring, pairs, scratch, bytes, refusal);
+                      std::pmr::memory_resource& scratch) {
+    if (const auto fault = corner_fault(scope, ring); fault != ring_fault::none || ring.size() == 3)
+        return fault;
+    if (ring.size() > 4)
+        return sweep_ring(scope, ring, pairs, scratch);
     alignas(std::max_align_t) std::array<std::byte, 4096> own;
-    auto* upstream = refusal == nullptr ? &scratch : std::pmr::null_memory_resource();
-    std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), upstream);
-    return sweep_ring(scope, ring, pairs, fixed, 0, nullptr);
+    std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), &scratch);
+    return sweep_ring(scope, ring, pairs, fixed);
+}
+
+ring_fault check_admitted_ring(const fp::FpScope& scope, std::span<const exact_xz> ring) {
+    if (const auto fault = corner_fault(scope, ring); fault != ring_fault::none)
+        return fault;
+    const auto read = [&](std::size_t vertex, exact_xz& into) {
+        into = ring[vertex];
+        return true;
+    };
+    return ring_crosses_itself(scope, ring.size(), read) ? ring_fault::self_intersects : ring_fault::none;
 }
 
 } // namespace khaoz::worlddata::map

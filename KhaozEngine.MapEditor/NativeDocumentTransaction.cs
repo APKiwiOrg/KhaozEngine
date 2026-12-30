@@ -229,11 +229,10 @@ internal static class NativeDocumentTransaction
             if (surfaces.Patches.TryGetValue(key, out MapSurfacePatch? patch)) RequireValid(patch.ValidateLocalFindings());
         MapScopedSurfaces view = expanded is not null && (publication.Prefabs is not null || publication.NativeResourceTransforms is not null)
             ? expanded.Value.CompleteView() : MapScopedSurfaces.CompleteView(surfaces);
-        foreach (MapSurfaceSeam seam in surfaces.AllRecords().OfType<MapSurfaceSeam>())
-            RequireValid(MapSeamValidator.ValidateFindings(seam, view));
         // An edited owner can invalidate a dependency in an otherwise untouched patch.
-        foreach (MapSurfacePatch patch in surfaces.Patches.Values.Where(p => p.CornerDependencies.Count != 0))
-            RequireValid(MapSeamValidator.ValidateCornerDependencyFindings(patch, view));
+        foreach (var findings in MapSeamValidator.ValidateSources(view, surfaces.AllRecords().OfType<MapSurfaceSeam>(),
+            surfaces.Patches.Values.Where(p => p.CornerDependencies.Count != 0)))
+            RequireValid(findings);
         // Payloads contain records, and surface geometry can also change a space's bound coverage.
         if (mode == MapNativePublicationMode.CompleteSnapshot || writeSet.Prefabs || writeSet.BuildingIntent || writeSet.NativeResourceTransforms ||
             writeSet.Patches.Count != 0 || writeSet.SurfaceIds.Count != 0 ||

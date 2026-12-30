@@ -169,7 +169,7 @@ TEST_SUITE("map_spaces") {
                     wanted.inspected_faces = 4 + 2 * (scenario - seeds - 9);
                 limits = wanted;
             }
-            map_space_tests::prepared_fixture fixture(seed, fault, limits);
+            map_space_tests::prepared_fixture fixture(seed, fault, limits, false, scenario == 69);
             const auto fields = load_scope(scopes);
             REQUIRE(number<int>(fields[0]) == scenario);
             take_scope(fixture.view, fields);
@@ -350,7 +350,7 @@ std::string result_text(const map::membership_cold_result& a) {
 
 struct kept_scene {
     kept_scene(int seed, std::string_view fault, std::optional<map::space_query_limits> limits)
-        : fixture(seed, fault, limits) {}
+        : fixture(seed, fault, limits, false, fault == "tight-reads") {}
 
     map_space_tests::prepared_fixture fixture;
     std::array<std::string, 11> fields;

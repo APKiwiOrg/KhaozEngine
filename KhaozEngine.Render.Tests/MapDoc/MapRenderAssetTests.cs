@@ -71,6 +71,19 @@ public sealed class MapRenderAssetTests
     }
 
     [Fact]
+    public void Invalid_image_reference_is_a_map_refusal()
+    {
+        var closure = NativeRenderAssetFixtures.Create("image-source-outside-table");
+        var budget = new GltfDecodeBudget(new());
+        var proof = MapRenderExtentValidator.Validate(closure, ["prop-a"], budget);
+        Assert.Equal(MapRenderAssetStatus.Complete, proof.Status);
+        var result = MapRenderAssets.LoadSelected(closure, ["prop-a"], proof.Proofs!, budget);
+        Assert.Equal(MapRenderAssetStatus.Invalid, result.Status);
+        Assert.Null(result.Assets);
+        Assert.Equal(0, budget.OwnedBytes);
+    }
+
+    [Fact]
     public void OpaqueCompatibilityLoad_KeepsReleasedBehaviour()
     {
         var closure = NativeRenderAssetFixtures.Create("opaque");

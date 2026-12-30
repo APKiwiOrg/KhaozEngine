@@ -24,7 +24,8 @@ internal sealed class MapPreparedRoofFixture
     internal MapPreparedRoofFixture(MapSceneSource source, int seed, string geometry, string fault, bool complete, bool whole, int distant = 0)
     {
         _fault = fault;
-        Geometry = MapPreparedSpaceFixture.Make(seed, geometry, fault == "query-failure" ? new(MaxRecordReads: 0) : null);
+        Geometry = MapPreparedSpaceFixture.Make(seed, geometry, fault == "query-failure" ? new(MaxRecordReads: 0) : null,
+            overRoomLimit: fault == "query-failure");
         if (distant != 0)
             Geometry = Geometry with { View = SparseView(Geometry.View, geometry == "open-top", distant) };
         var view = Geometry.View;

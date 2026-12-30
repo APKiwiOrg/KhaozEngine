@@ -316,6 +316,17 @@ TEST_CASE("sealed replacement preserves the old bytes for an already open reader
     REQUIRE(std::holds_alternative<opened_file>(existing));
     const auto& reader = std::get<opened_file>(existing);
 
+    const auto identity_error = [](const opened_file&) noexcept -> result<folder_identity> {
+        return error{io_reason::io, operation::measure, 412, {}, {}};
+    };
+    const auto failed = lock.create_fresh(folder_part::root, staging, identity_error);
+    const auto* first = std::get_if<error>(&failed);
+    REQUIRE(first);
+    CHECK(first->system_error == 412);
+    CHECK_FALSE(std::filesystem::exists(fixture.path / "stage"));
+    expect_error(lock.create_fresh(folder_part::root, destination, identity_error), io_reason::already_exists);
+    expect_snapshot(read_file(fixture.path / "current", old_bytes.size()), old_bytes);
+
     const auto unflushed_name = take(entry_name::parse(u"unflushed"));
     auto unflushed = take(lock.create_fresh(folder_part::root, unflushed_name));
     expect_success(unflushed.write(std::as_bytes(std::span(new_bytes))));

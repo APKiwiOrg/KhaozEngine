@@ -157,6 +157,11 @@ public sealed partial class SqlServerContentAuthoringStore
         DateTimeOffset at,
         CancellationToken cancellationToken)
     {
+        if (text.Closes.Count != 0 && scope.WriteBatch is { } batch)
+        {
+            await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         foreach (ContentTextRevision close in text.Closes)
         {
             await using SqlCommand command = Command(
@@ -197,7 +202,7 @@ public sealed partial class SqlServerContentAuthoringStore
                 """);
             BindRevision(command, insert);
             BindTime(command, "@at", at);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (ContentTextLanguage language in text.Languages)
@@ -213,7 +218,7 @@ public sealed partial class SqlServerContentAuthoringStore
             BindText(command, "@wire", language.WireTag);
             BindText(command, "@hash", language.Hash);
             BindTime(command, "@at", at);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -300,7 +305,7 @@ public sealed partial class SqlServerContentAuthoringStore
             BindTarget(command, edit.Target);
             BindInt(command, "@operation", (int)edit.Operation);
             BindLargeText(command, "@textValue", edit.Value);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (ContentTextLanguageDeclaration introduction in published.Introductions)
@@ -310,7 +315,7 @@ public sealed partial class SqlServerContentAuthoringStore
                 "DELETE FROM dbo.catalog_draft_text_language WHERE language_tag = @language AND wire_tag = @wire;");
             BindText(command, "@language", introduction.Language);
             BindText(command, "@wire", introduction.WireTag);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
     }
 

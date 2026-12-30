@@ -1,7 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using KhaozEngine.TileWorld;
+using KhaozEngine.TileWorld.Editing;
 using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld;
@@ -277,18 +281,27 @@ public class TilePrefabTests
     }
 
     [Theory]
-    [InlineData("heights", 11, 12)]
-    [InlineData("underlay", 5, 6)]
-    [InlineData("overlay", 5, 6)]
-    [InlineData("overlayShape", 5, 6)]
-    [InlineData("overlayRotation", 5, 6)]
-    [InlineData("settings", 5, 6)]
-    public void Place_rejects_a_prefab_whose_layers_do_not_match_its_size(string layer, int actual, int expected)
+    [InlineData("heights", 11, 12, false)]
+    [InlineData("underlay", 5, 6, false)]
+    [InlineData("overlay", 5, 6, false)]
+    [InlineData("overlayShape", 5, 6, false)]
+    [InlineData("overlayRotation", 5, 6, false)]
+    [InlineData("settings", 5, 6, false)]
+    [InlineData("heights", 11, 12, true)]
+    [InlineData("underlay", 5, 6, true)]
+    [InlineData("underlay", 7, 6, true)]
+    public void Stamps_and_turns_reject_layers_that_do_not_match_the_prefab_size(string layer, int actual, int expected, bool turnOnly)
     {
         TileWorldDocument doc = HouseWorld();
         TilePrefab p = TilePrefabs.Extract(doc, Cat, new TileRect(10, 10, 3, 2), 0, 1, name: "house");
         SetLayer(p.Planes[0]!, layer, actual);
-        TileWorldException ex = Assert.Throws<TileWorldException>(() => TilePrefabs.Place(doc, p, 40, 40, 0, 1));
+        void Admit()
+        {
+            if (turnOnly) TilePrefabs.Rotate(p, 1);
+            else TilePrefabs.Place(doc, p, 40, 40, 0, 1);
+        }
+
+        TileWorldException ex = Assert.Throws<TileWorldException>(Admit);
         Assert.Equal(TileWorldRefusal.PrefabLayerCountMismatch, ex.Reason);
         Assert.Equal("house", ex.PrefabName);
         Assert.Null(ex.SourceName);
@@ -301,7 +314,7 @@ public class TilePrefabTests
         Assert.Equal(0, doc.GetOverlay(40, 40, 0));
 
         SetLayer(p.Planes[0]!, layer, expected);
-        TilePrefabs.Place(doc, p, 40, 40, 0, 1);
+        Admit();
     }
 
     [Theory]
@@ -312,9 +325,10 @@ public class TilePrefabTests
         using var tmp = new TempDir();
         string source = tmp.Sub("bad.json");
         TilePrefab p = TilePrefabs.Extract(HouseWorld(), Cat, new TileRect(10, 10, 3, 2), 0, 1, name: "house");
-        if (marker) p.Markers[0].X = 7;
-        else p.Objects[0].X = 7;
         TilePrefabFile.Save(p, source);
+        var json = JsonNode.Parse(File.ReadAllText(source))!;
+        json[marker ? "markers" : "objects"]![0]!["x"] = 7;
+        File.WriteAllText(source, json.ToJsonString());
         TileWorldException ex = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(source));
         Assert.Equal(marker ? TileWorldRefusal.PrefabMarkerOutsideBounds : TileWorldRefusal.PrefabObjectOutsideBounds, ex.Reason);
         Assert.Equal("house", ex.PrefabName);
@@ -325,33 +339,44 @@ public class TilePrefabTests
         Assert.Equal(3, ex.Width);
         Assert.Equal(2, ex.Height);
 
-        if (marker) p.Markers[0].X = 2;
-        else p.Objects[0].X = 0;
         TilePrefabFile.Save(p, source);
         Assert.Equal("house", TilePrefabFile.Load(source).Name);
     }
 
     [Theory]
-    [InlineData(false, 0, 2)]
-    [InlineData(false, 3, 0)]
-    [InlineData(true, 0, 2)]
-    [InlineData(true, 3, 0)]
-    public void Prefab_dimensions_must_be_positive_through_both_admission_doors(bool fromFile, int width, int height)
+    [InlineData("place", 0, 2)]
+    [InlineData("place", 3, 0)]
+    [InlineData("file", 0, 2)]
+    [InlineData("file", 3, 0)]
+    [InlineData("turn", int.MinValue, 2)]
+    [InlineData("turn", 3, 0)]
+    public void Prefab_admission_and_turns_require_positive_dimensions(string operation, int width, int height)
     {
         using var tmp = new TempDir();
-        string? source = fromFile ? tmp.Sub("size.json") : null;
+        string? source = operation == "file" ? tmp.Sub("size.json") : null;
         TileWorldDocument doc = HouseWorld();
         var p = new TilePrefab { Name = "house", Width = width, Height = height, PlaneCount = 1, Planes = { null } };
-        TileWorldException ex = Assert.Throws<TileWorldException>(() => AdmitPrefab(p, doc, source));
+        void Admit()
+        {
+            if (operation == "turn") TilePrefabs.Rotate(p, 1);
+            else AdmitPrefab(p, doc, source);
+        }
+
+        TileWorldException ex = Assert.Throws<TileWorldException>(Admit);
         Assert.Equal(TileWorldRefusal.PrefabSizeNonPositive, ex.Reason);
         Assert.Equal("house", ex.PrefabName);
         Assert.Equal(source, ex.SourceName);
         Assert.Equal(width, ex.Width);
         Assert.Equal(height, ex.Height);
+        if (operation == "turn")
+        {
+            TilePrefab copy = TilePrefabs.Rotate(p, 0);
+            Assert.Equal((width, height), (copy.Width, copy.Height));
+        }
 
         p.Width = 3;
         p.Height = 2;
-        AdmitPrefab(p, doc, source);
+        Admit();
     }
 
     [Theory]
@@ -379,16 +404,14 @@ public class TilePrefabTests
     {
         using var tmp = new TempDir();
         string source = tmp.Sub("no-planes.json");
-        var p = new TilePrefab { Name = "house", Width = 3, Height = 2, PlaneCount = 0 };
-        TilePrefabFile.Save(p, source);
+        File.WriteAllText(source, """{"name":"house","width":3,"height":2,"planeCount":0,"planes":[]}""");
         TileWorldException ex = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(source));
         Assert.Equal(TileWorldRefusal.PrefabPlaneCountNonPositive, ex.Reason);
         Assert.Equal("house", ex.PrefabName);
         Assert.Equal(source, ex.SourceName);
         Assert.Equal(0, ex.PlaneCount);
 
-        p.PlaneCount = 1;
-        p.Planes.Add(null);
+        var p = new TilePrefab { Name = "house", Width = 3, Height = 2, PlaneCount = 1, Planes = [null] };
         TilePrefabFile.Save(p, source);
         Assert.Equal(1, TilePrefabFile.Load(source).PlaneCount);
     }
@@ -440,6 +463,230 @@ public class TilePrefabTests
 
         TilePrefabFile.Save(new TilePrefab { Width = 1, Height = 1, PlaneCount = 1, Planes = { null } }, source);
         Assert.Equal(1, TilePrefabFile.Load(source).Width);
+    }
+
+    [Theory]
+    [InlineData("shape", typeof(TileWorldException), null, TileWorldRefusal.PrefabLayerCountMismatch)]
+    [InlineData("tag copy changes plane", typeof(TileWorldException), null, TileWorldRefusal.PrefabObjectPlaneOutsideRange)]
+    [InlineData("turn", typeof(TileWorldException), null, TileWorldRefusal.PrefabObjectOutsideBounds)]
+    [InlineData("tiles", typeof(TileWorldException), null, TileWorldRefusal.RegionMissing)]
+    [InlineData("unloaded tiles", typeof(TileWorldException), null, TileWorldRefusal.RegionNotLoaded)]
+    [InlineData("plane", typeof(ArgumentOutOfRangeException), "plane", null)]
+    [InlineData("region plane", typeof(ArgumentOutOfRangeException), "p", null)]
+    [InlineData("area", typeof(ArgumentOutOfRangeException), "x1", null)]
+    [InlineData("archetype", typeof(ArgumentNullException), "archetypeId", null)]
+    [InlineData("object anchor", typeof(TileWorldException), null, TileWorldRefusal.RegionMissing)]
+    [InlineData("used last id", typeof(TileWorldException), null, TileWorldRefusal.ObjectIdDuplicate)]
+    [InlineData("last id", typeof(OverflowException), null, null)]
+    [InlineData("object list busy", typeof(InvalidOperationException), null, null)]
+    [InlineData("marker name", typeof(ArgumentException), "name", null)]
+    [InlineData("marker anchor", typeof(TileWorldException), null, TileWorldRefusal.RegionMissing)]
+    [InlineData("unloaded marker", typeof(TileWorldException), null, TileWorldRefusal.MarkerNameInUnloadedRegion)]
+    [InlineData("object translation", typeof(TileWorldException), null, TileWorldRefusal.PrefabObjectOutsideBounds)]
+    [InlineData("marker translation", typeof(TileWorldException), null, TileWorldRefusal.PrefabMarkerOutsideBounds)]
+    [InlineData("marker turn", typeof(TileWorldException), null, TileWorldRefusal.PrefabMarkerOutsideBounds)]
+    [InlineData("marker list busy", typeof(InvalidOperationException), null, null)]
+    public void A_refused_stamp_keeps_authored_state_even_when_an_action_catches_it(
+        string failure, Type exceptionType, string? parameter, TileWorldRefusal? reason)
+    {
+        using var scratch = new TempDir();
+        var world = TileWorldTestData.FlatWorld(1);
+        world.SetMarker("door", 12, 12, 0);
+        var prefab = new TilePrefab
+        {
+            Name = "stamp", Width = 2, Height = 1, PlaneCount = 1,
+            Planes = [new TilePrefabPlane { Underlay = [7, 8] }],
+            Objects = [new TilePrefabObject { ArchetypeId = "wall" }, new TilePrefabObject { ArchetypeId = "wall", X = 1 }],
+            Markers = [new TilePrefabMarker { Name = "door" }, new TilePrefabMarker { Name = "window", X = 1 }],
+        };
+        int x = 10, plane = 0, rotation = 0;
+        switch (failure)
+        {
+            case "shape": prefab.Planes[0]!.Underlay = [7]; break;
+            case "tag copy changes plane": prefab.Objects[0].Tags = new PlaneChangingTags(prefab.Objects[1]) { "tag" }; break;
+            case "turn": prefab.Objects[1].X = int.MinValue; rotation = 1; break;
+            case "tiles": x = TileRegion.Size - 1; break;
+            case "unloaded tiles":
+                x = TileRegion.Size - 1;
+                world.UnloadedRegionHashes[new RegionCoord(1, 0)] = new string('1', 64);
+                break;
+            case "plane": plane = -1; break;
+            case "region plane":
+                world.PlaneCount = 2;
+                prefab.PlaneCount = 2;
+                prefab.Planes.Add(new TilePrefabPlane { Underlay = [7, 8] });
+                break;
+            case "area":
+                x = int.MinValue;
+                world.GetOrCreateRegion(RegionCoord.Of(x, 10));
+                break;
+            case "archetype": prefab.Objects[1].ArchetypeId = null!; break;
+            case "object anchor": prefab.Objects[1].X = TileRegion.Size; break;
+            case "used last id":
+                world.RegionAt(12, 12)!.Objects.Add(new TileObject { Id = long.MaxValue, ArchetypeId = "wall", X = 12, Z = 12 });
+                world.RebuildObjectIndex();
+                world.NextObjectId = long.MaxValue;
+                break;
+            case "last id": world.NextObjectId = long.MaxValue - 1; break;
+            case "object list busy": world.AddObject("wall", 12, 12, 0, 0); break;
+            case "marker name": prefab.Markers[1].Name = ""; break;
+            case "marker anchor": prefab.Markers[1].X = TileRegion.Size; break;
+            case "object translation": prefab.Objects[1].X = int.MaxValue; break;
+            case "marker translation": prefab.Markers[1].X = int.MaxValue; break;
+            case "marker turn": prefab.Markers[1].X = int.MinValue; rotation = 1; break;
+            case "unloaded marker":
+                world.GetOrCreateRegion(new RegionCoord(1, 0));
+                world.SetMarker("window", TileRegion.Size, 10, 0);
+                string path = scratch.Sub("world");
+                TileWorldFile.Save(world, path);
+                var source = TileWorldSource.Open(path);
+                source.EnsureLoaded(new RegionCoord(0, 0));
+                world = source.Document;
+                break;
+            case "marker list busy":
+                world.GetOrCreateRegion(new RegionCoord(1, 0));
+                world.SetMarker("door", TileRegion.Size, 10, 0);
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(failure));
+        }
+        foreach (var region in world.LoadedRegions) region.Dirty = false;
+
+        void RefusesWithoutWriting(TileWorldDocument target)
+        {
+            string hash = TileWorldHash.OfWorld(target);
+            var before = (target.NextObjectId, target.AuthoredAt, target.Now, target.DirtyWrites);
+            void Stamp()
+            {
+                if (failure == "tag copy changes plane") prefab.Objects[1].Plane = 0;
+                TilePrefabs.Place(target, prefab, x, 10, plane, rotation);
+            }
+            var ex = failure switch
+            {
+                "object list busy" => Record.Exception(() =>
+                    target.RegionAt(12, 12)!.Objects.RemoveAll(_ => { Stamp(); return false; })),
+                "marker list busy" => Record.Exception(() =>
+                    target.RegionAt(TileRegion.Size, 10)!.Markers.RemoveAll(_ => { Stamp(); return false; })),
+                _ => Record.Exception(Stamp),
+            };
+            Assert.Equal(before, (target.NextObjectId, target.AuthoredAt, target.Now, target.DirtyWrites));
+            Assert.Equal(hash, TileWorldHash.OfWorld(target));
+            Assert.All(target.Regions.Values, region => Assert.False(region.Dirty));
+            Assert.IsType(exceptionType, ex);
+            Assert.Equal(parameter, (ex as ArgumentException)?.ParamName);
+            Assert.Equal(reason, (ex as TileWorldException)?.Reason);
+        }
+
+        RefusesWithoutWriting(world);
+        new SnapshotRectCommand("stamp in an action", new TileRect(20, 20, 1, 1), [0], doc =>
+        {
+            RefusesWithoutWriting(doc);
+            doc.SetUnderlay(20, 20, 0, 4);
+        }).Apply(world);
+        Assert.Equal(4, world.GetUnderlay(20, 20, 0));
+    }
+
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("history")]
+    [InlineData("caught in an action")]
+    public void A_stamp_over_used_ids_passes_them_over_and_then_lands(string door)
+    {
+        var world = TileWorldTestData.FlatWorld(1);
+        for (int i = 0; i < 3; i++) world.AddObject("wall", 12 + i, 12, 0, 0);
+        world.NextObjectId = 1;
+        var prefab = new TilePrefab
+        {
+            Name = "stamp", Width = 1, Height = 1, PlaneCount = 1,
+            Planes = [new TilePrefabPlane { Underlay = [7] }],
+            Objects = [new TilePrefabObject { ArchetypeId = "tree" }],
+        };
+        var history = new TileEditHistory();
+
+        for (long used = 1; used <= 3; used++)
+        {
+            var refusal = Assert.Throws<TileWorldException>(Stamp);
+            Assert.Equal(TileWorldRefusal.ObjectIdDuplicate, refusal.Reason);
+            Assert.Equal(used, refusal.ObjectId);
+            Assert.Equal((1, 3), (world.GetUnderlay(20, 20, 0), world.AllObjects().Count()));
+        }
+        Stamp();
+
+        Assert.Equal(7, world.GetUnderlay(20, 20, 0));
+        Assert.Equal(4, Assert.Single(world.AllObjects(), item => item.ArchetypeId == "tree").Id);
+
+        void Stamp()
+        {
+            switch (door)
+            {
+                case "direct": TilePrefabs.Place(world, prefab, 20, 20, 0, 0); break;
+                case "history": history.Execute(world, TileEditOps.PlacePrefab(prefab, 20, 20, 0, 0)); break;
+                default:
+                    TileWorldException? caught = null;
+                    new SnapshotRectCommand("stamp in an action", new TileRect(20, 20, 1, 1), [0], doc =>
+                    {
+                        try { TilePrefabs.Place(doc, prefab, 20, 20, 0, 0); }
+                        catch (TileWorldException refusal) { caught = refusal; }
+                    }).Apply(world);
+                    if (caught is not null) throw caught;
+                    break;
+            }
+        }
+    }
+
+    private sealed class PlaneChangingTags(TilePrefabObject later) : List<string>, ICollection<string>
+    {
+        void ICollection<string>.CopyTo(string[] array, int index)
+        {
+            later.Plane = -1;
+            base.CopyTo(array, index);
+        }
+    }
+
+    [Fact]
+    public void Place_skips_destination_checks_for_rows_clipped_above_the_world()
+    {
+        var doc = TileWorldTestData.FlatWorld(1);
+        var prefab = new TilePrefab
+        {
+            Width = 1, Height = 1, PlaneCount = 2,
+            Planes = [new TilePrefabPlane { Underlay = [7] }, null],
+            Objects = [new TilePrefabObject { Plane = 1, X = int.MaxValue }],
+            Markers = [new TilePrefabMarker { Name = "upper", Plane = 1, X = int.MaxValue }],
+        };
+
+        TilePrefabs.Place(doc, prefab, 20, 20, 0, 0);
+
+        Assert.Equal(7, doc.GetUnderlay(20, 20, 0));
+        Assert.Empty(doc.AllObjects());
+        Assert.Empty(doc.AllMarkers());
+    }
+
+    [Theory]
+    [InlineData(65536)]
+    [InlineData(46340)]
+    public void Extract_refuses_an_unrepresentable_tile_or_corner_buffer(int width)
+    {
+        var doc = TileWorldTestData.FlatWorld();
+
+        Assert.Throws<ArgumentOutOfRangeException>("rect", () => TilePrefabs.Extract(doc, Cat, new TileRect(0, 0, width, width), 0, 1));
+    }
+
+    [Fact]
+    public void Extract_refuses_a_plane_list_that_exceeds_the_array_limit()
+    {
+        var doc = new TileWorldDocument { PlaneCount = int.MaxValue };
+
+        Assert.Throws<ArgumentOutOfRangeException>("planeCount", () =>
+            TilePrefabs.Extract(doc, Cat, new TileRect(0, 0, 1, 1), 0, int.MaxValue));
+    }
+
+    [Fact]
+    public void A_zero_turn_keeps_a_supplied_layer_whose_turned_grid_would_not_fit()
+    {
+        var prefab = new TilePrefab { Width = 65536, Height = 65536, PlaneCount = 1, Planes = [new() { Underlay = [1] }] };
+
+        Assert.Equal(new ushort[] { 1 }, TilePrefabs.Rotate(prefab, 0).Planes[0]!.Underlay);
+        Assert.Throws<ArgumentOutOfRangeException>("prefab", () => TilePrefabs.Rotate(prefab, 1));
     }
 
     static void AdmitPrefab(TilePrefab prefab, TileWorldDocument doc, string? source)

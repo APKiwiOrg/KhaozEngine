@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cocoa_attachment.hpp"
+#include "cocoa_fullscreen_entry.hpp"
 #include "drawable_release.hpp"
 
 #include <Metal/Metal.hpp>
@@ -15,6 +16,7 @@ struct cocoa_frame_policy {
     bool fixture_owns_extent{};
     NS::SharedPtr<MTL::CommandBuffer> (*decorate_present_buffer)(void*, MTL::CommandBuffer&){};
     void (*observe_retirement)(void*, MTL::CommandBuffer&, const std::shared_ptr<drawable_release>&){};
+    cocoa_metrics_clock metrics_clock{};
 };
 
 struct drawable_image {

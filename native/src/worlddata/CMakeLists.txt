@@ -197,6 +197,10 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/file_text.cpp
     tiles/region_file.cpp
     tiles/save_transaction.cpp
+    tiles/save_plan.cpp
+    tiles/save_commit.cpp
+    tiles/save_failure.cpp
+    tiles/save_read_back.cpp
     tiles/world_file.cpp
     tiles/admission.cpp
     tiles/ground_height.cpp
@@ -275,6 +279,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/manifest_write.cpp
     tiles/prefab_read.cpp
     tiles/prefab_write.cpp
+    tiles/prefab_save.cpp
     tiles/refusal.cpp
     tiles/tile_math.cpp
     tiles/wire.cpp)
@@ -342,6 +347,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_mask_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_write_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_save_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/ground_height.cpp
@@ -411,6 +417,9 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/tiles_save_kill_child.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_plan.cpp"
     "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
@@ -447,6 +456,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_growth.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_room_doors.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_refusals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
@@ -536,6 +546,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_growth.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_room_doors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_refusals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_support_reach.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
@@ -548,6 +559,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_room_bytes.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
@@ -579,6 +591,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_region_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_detached_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_recovery.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_plan.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/tiles_save_disk_model.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
@@ -646,6 +661,21 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
+    # Alternate decoder symbols keep the readback probes inside the test executable.
+    add_library(khaoz_native_save_readback_test OBJECT tiles/save_plan.cpp)
+    target_include_directories(khaoz_native_save_readback_test PRIVATE
+        "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(khaoz_native_save_readback_test PRIVATE khaoz_native_warnings)
+    target_compile_options(khaoz_native_save_readback_test PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_save_readback_test PRIVATE /EHsc)
+    endif()
+    target_compile_definitions(khaoz_native_save_readback_test PRIVATE
+        prepare_version_save=prepare_save_with_readback_probe
+        same_save_revision=probe_same_save_revision
+        decode_region_body=probe_readback_region
+        parse_manifest=probe_readback_manifest)
+    target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_save_readback_test>)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     if(WIN32)
         add_executable(khaoz_native_file_lock_child "${PROJECT_SOURCE_DIR}/tests/worlddata_file_lock_child.cpp")
@@ -660,18 +690,19 @@ if(BUILD_TESTING)
         khaoz_add_doctest(worlddata.FolderWrite 9 --test-suite=folder_write)
     else()
         khaoz_add_doctest(worlddata.FileRead 5 --test-suite=file_read)
-        khaoz_add_doctest(worlddata.FolderRead 9 --test-suite=folder_read)
+        khaoz_add_doctest(worlddata.FolderRead 11 --test-suite=folder_read)
         khaoz_add_doctest(worlddata.FolderWrite 13 --test-suite=folder_write)
     endif()
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 15 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapSpaceGrowth 8 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapSpaces 17 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaceGrowth 14 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapRoomDoors 4 --test-suite=map_room_doors)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
-    khaoz_add_doctest(worlddata.MapRoofs 7 --test-suite=map_roofs)
-    khaoz_add_doctest(worlddata.MapPlants 10 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapRoofs 10 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapPlants 19 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
@@ -687,7 +718,8 @@ if(BUILD_TESTING)
     # The comparisons over the generated map files take seconds, and minutes under the page heap that Windows gives
     # khaoz_native_tests by its name.
     add_executable(khaoz_native_map_seed_tests
-        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
+        $<TARGET_OBJECTS:khaoz_native_worlddata_tests> $<TARGET_OBJECTS:khaoz_native_save_readback_test>)
     target_include_directories(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_map_seed_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
@@ -712,7 +744,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapSpaceGrowth
-        worlddata.MapSupportReach worlddata.MapRoofs worlddata.MapPlants
+        worlddata.MapSupportReach worlddata.MapRoofs worlddata.MapPlants worlddata.MapRoomDoors
         worlddata.MapResourcePose worlddata.MapPosedSurface
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
         worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds
@@ -729,7 +761,7 @@ if(BUILD_TESTING)
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
             space-refusal-fields.tsv space-point-refusals.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
-            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv
+            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv room-byte-growth.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
@@ -779,7 +811,27 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesWorldFile 9 --test-suite=tiles_world_file)
     khaoz_add_doctest(worlddata.TilesRegionFile 12 --test-suite=tiles_region_file)
     khaoz_add_doctest(worlddata.TilesDetachedFile 5 --test-suite=tiles_detached_file)
-    khaoz_add_doctest(worlddata.TilesSaveRecovery 5 --test-suite=tiles_save_recovery)
+    khaoz_add_doctest(worlddata.TilesSaveRecovery 6 --test-suite=tiles_save_recovery)
+    khaoz_add_doctest(worlddata.TilesSavePlan 13 --test-suite=tiles_save_plan)
+    khaoz_add_doctest(worlddata.TilesSaveCommit 3 --test-suite=tiles_save_commit)
+    khaoz_add_doctest(worlddata.TilesSaveModel 10 --test-suite=tiles_save_model)
+    add_executable(khaoz_native_save_kill_child "${PROJECT_SOURCE_DIR}/tests/tiles_save_kill_child.cpp")
+    set_target_properties(khaoz_native_save_kill_child PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_native_save_kill_child PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_save_kill_child PRIVATE khaoz_native_objects khaoz_native_warnings)
+    target_compile_options(khaoz_native_save_kill_child PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_save_kill_child PRIVATE /EHsc)
+    endif()
+    add_dependencies(khaoz_native_tests khaoz_native_save_kill_child)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME worlddata.TilesSaveKills COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_kills.py" "$<TARGET_FILE:khaoz_native_save_kill_child>")
+    else()
+        add_test(NAME worlddata.TilesSaveKills COMMAND khaoz_native_save_kill_child)
+    endif()
+    set_tests_properties(worlddata.TilesSaveKills PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)
@@ -788,7 +840,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesIdentity 4 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesFormat 7 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesWrite 12 --test-suite=tiles_write)
-    khaoz_add_doctest(worlddata.TilesWriteAbi 9 --test-suite=tiles_write_abi)
+    khaoz_add_doctest(worlddata.TilesWriteAbi 8 --test-suite=tiles_write_abi)
     foreach(fixture prefab.json world/world.json world/regions/r_0_-1.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/saved-worlds/small/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/saved-worlds/small/${fixture}" COPYONLY)
@@ -857,7 +909,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/json/${fixture}" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.Json 18 --test-suite=worlddata_json)
+    khaoz_add_doctest(worlddata.Json 19 --test-suite=worlddata_json)
     khaoz_add_doctest(worlddata.TilesTextHash 2 --test-suite=tiles_text_hash)
     set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
@@ -947,16 +999,17 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 8 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
-    khaoz_add_doctest(worlddata.MapRoofAllocations 5 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRoofAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_foliage_allocations)
-    set_tests_properties(worlddata.MapFoliageAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_tests_properties(worlddata.MapRoofAllocations worlddata.MapFoliageAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

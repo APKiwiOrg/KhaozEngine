@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Surfaces;
 
 namespace KhaozEngine.MapDoc.Water;
@@ -50,6 +52,11 @@ public sealed class MapWaterDomain
     }
 
     public IReadOnlyList<MapWaterPiece> Pieces { get; }
+    internal MapWaterPolygons.Bounds Extent => _extent;
+    internal IReadOnlyList<MapWaterPolygons.Bounds> PieceBoxes => _bounds;
+    [ThreadStatic] static long t_overlapSweepRows;
+    internal static long ThreadOverlapSweepRows => t_overlapSweepRows;
+
     /// <summary>The exact bounds of one piece, which also bound every one of its convex parts.</summary>
     internal MapWaterPolygons.Bounds PieceBounds(int piece) => _bounds[piece];
     internal bool PieceIsConvex(int piece) => MapWaterPolygons.IsConvex(_rings[piece]);
@@ -231,10 +238,13 @@ public sealed class MapWaterDomain
     /// bounds reach the filter and only filtered pairs reach the exact test. All work charges
     /// <paramref name="budget"/>, which throws <see cref="MapDocumentException"/> once passed.</summary>
     internal static IEnumerable<(int A, int B)> OverlappingPairs(IReadOnlyList<(MapWaterDomain Domain, int Piece)> pieces,
-        Func<int, int, bool> candidate, MapWaterWorkBudget budget)
+        Func<int, int, bool> candidate, MapWaterWorkBudget budget, MapSceneAdmission? admission = null)
     {
+        using var workspace = admission?.Workspace();
+        workspace?.Reserve(checked(128L + Unsafe.SizeOf<MapWaterPolygons.Bounds>() * (long)pieces.Count));
+        t_overlapSweepRows += pieces.Count;
         MapWaterPolygons.Bounds[] bounds = pieces.Select(p => p.Domain._bounds[p.Piece]).ToArray();
-        foreach ((int a, int b) in MapWaterBoundsSweep.Pairs(bounds, touching: false, budget))
+        foreach ((int a, int b) in MapWaterBoundsSweep.Pairs(bounds, touching: false, budget, admission))
             if (candidate(a, b) && MapWaterPolygons.IntersectPositively(pieces[a].Domain.ConvexParts(pieces[a].Piece, budget),
                 pieces[b].Domain.ConvexParts(pieces[b].Piece, budget), budget))
                 yield return (a, b);
@@ -318,7 +328,7 @@ public sealed class MapWaterDomain
             { FieldPath = path, SubjectKind = rect ? "rect" : "ring", Index = index });
             return;
         }
-        if (!(rect && transform is null) && !MapWaterPolygons.IsSimple(ring, budget))
+        if (!(rect && transform is null) && !MapWaterPolygons.IsSimple(corners, ring, budget, out _))
         {
             AddFinding(errors, findings, new(MapDocumentRefusal.WaterDomainSelfIntersects, $"{name} self-intersects")
             { FieldPath = path, SubjectKind = rect ? "rect" : "ring", Index = index });

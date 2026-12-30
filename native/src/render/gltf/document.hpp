@@ -22,6 +22,7 @@ namespace khaoz::render::gltf {
 enum class file_access : std::uint8_t { files, none };
 
 struct external_request {
+    std::string uri;
     std::string path;            // relative to the folder of the model, normalised
     std::uint32_t levels_up = 0; // the caller refuses what leaves its root
     gltf_table table = gltf_table::buffers;
@@ -51,7 +52,7 @@ struct loaded_document {
 };
 
 // files holds the bytes of each request in order.
-[[nodiscard]] loaded_document load_document(opened_document opened, std::span<const std::span<const std::byte>> files,
+[[nodiscard]] loaded_document load_document(opened_document&& opened, std::span<const std::span<const std::byte>> files,
                                             work_count& work);
 
 } // namespace khaoz::render::gltf

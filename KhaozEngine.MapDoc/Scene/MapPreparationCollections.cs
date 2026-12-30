@@ -24,29 +24,33 @@ internal static class MapPreparationCollections
         ref long bytes, long entryBytes)
     {
         int capacity = entries.EnsureCapacity(0);
-        if (entries.Count < capacity) return;
-        int requested = checked(System.Math.Max(3, capacity * 2));
-        long envelope = checked(2L * requested * entryBytes);
-        workspace.Reserve(envelope);
-        int next;
-        try { next = entries.EnsureCapacity(requested); }
-        catch { workspace.Release(envelope); throw; }
-        long retained = checked(next * entryBytes);
-        workspace.Release(checked(envelope + bytes - retained)); bytes = retained;
+        if (entries.Count == capacity) Grow(capacity, entries.EnsureCapacity, workspace, ref bytes, entryBytes);
     }
 
     internal static void Dictionary<TKey, TValue>(Dictionary<TKey, TValue> entries, MapPreparationReservation workspace,
         ref long bytes, long entryBytes = 0) where TKey : notnull
     {
         int capacity = entries.EnsureCapacity(0);
-        if (entries.Count < capacity) return;
+        if (entries.Count == capacity) Grow(capacity, entries.EnsureCapacity, workspace, ref bytes, entryBytes == 0 ? EntryBytes<TKey, TValue>() : entryBytes);
+    }
+
+    internal static void Ordered<TKey, TValue>(OrderedDictionary<TKey, TValue> entries, MapPreparationReservation workspace,
+        ref long bytes) where TKey : notnull
+    {
+        int capacity = entries.EnsureCapacity(0);
+        if (entries.Count == capacity) Grow(capacity, entries.EnsureCapacity, workspace, ref bytes, EntryBytes<TKey, TValue>());
+    }
+
+    static long EntryBytes<TKey, TValue>() => Unsafe.SizeOf<TKey>() + Unsafe.SizeOf<TValue>() + 24L;
+
+    static void Grow(int capacity, Func<int, int> ensure, MapPreparationReservation workspace, ref long bytes, long entryBytes)
+    {
         int requested = checked(Math.Max(3, capacity * 2));
-        if (entryBytes == 0) entryBytes = Unsafe.SizeOf<TKey>() + Unsafe.SizeOf<TValue>() + 24L;
         // Prime rounding stays within twice the requested capacity.
         long envelope = checked(2L * requested * entryBytes);
         workspace.Reserve(envelope);
         int next;
-        try { next = entries.EnsureCapacity(requested); }
+        try { next = ensure(requested); }
         catch { workspace.Release(envelope); throw; }
         long retained = checked(next * entryBytes);
         workspace.Release(checked(envelope + bytes - retained)); bytes = retained;

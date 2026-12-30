@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.TileWorld;
 using KhaozEngine.TileWorld;
 using Xunit;
 using Xunit.Abstractions;
@@ -157,13 +158,13 @@ public sealed class TileRegionMaterializerTests(ITestOutputHelper output)
         int start = 4 + (int)input.Word(0);
         var bytes = input.Payload[start..];
         var coord = new RegionCoord(-1, 0);
-        var original = TileRegionFile.Parse(bytes, coord, 3, "fixture");
+        var original = TileRegionFileOracle.Parse(bytes, coord, 3, "fixture");
         using var shares = Shares(original);
         using var warmShares = Shares(MakeRegion());
         _ = TileFileMaterializer.TakeRegion(warmShares, new(-1, -2), 2);
 
         long started = Stopwatch.GetTimestamp();
-        var old = TileRegionFile.Parse(bytes, coord, 3, "fixture");
+        var old = TileRegionFileOracle.Parse(bytes, coord, 3, "fixture");
         var oldTime = Stopwatch.GetElapsedTime(started);
         started = Stopwatch.GetTimestamp();
         var shared = TileFileMaterializer.TakeRegion(shares, coord, 3);

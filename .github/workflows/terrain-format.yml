@@ -7,7 +7,11 @@ on:
         type: string
         required: true
       skip-macos:
-        description: The caller's Metal test leg covers the terrain golden.
+        description: The caller runs the macOS terrain golden separately.
+        type: boolean
+        default: false
+      only-macos:
+        description: Run only the macOS terrain golden.
         type: boolean
         default: false
   schedule:
@@ -18,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ format('terrain-format-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
+  group: ${{ format('terrain-format-{0}-{1}-{2}-{3}', github.event_name, github.run_id, github.run_attempt, inputs.only-macos) }}
   cancel-in-progress: false
 
 jobs:
@@ -52,8 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, macos-26, windows-2025]
-        exclude: ${{ fromJSON(inputs.skip-macos && '[{"os":"macos-26"}]' || '[]') }}
+        os: ${{ fromJSON(inputs.only-macos && '["macos-26"]' || inputs.skip-macos && '["ubuntu-26.04","windows-2025"]' || '["ubuntu-26.04","macos-26","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 23
     permissions:

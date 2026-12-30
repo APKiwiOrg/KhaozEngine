@@ -237,6 +237,8 @@ TEST_SUITE("nav_route") {
         CHECK(answers[2].first_waypoint == first.route.size());
         CHECK(nav_test::same_route(part(waypoints, answers[2]), third.route));
 
+        // A resume does not read the goal.
+        longest.goal.reserved[0] = 1;
         longest.resume = 1;
         const auto still_short = ask(longest, static_cast<uint32_t>(second.route.size()) - 1);
         CHECK(still_short.answer.state == KHAOZ_NAV_STATE_ROUTE_ROOM);

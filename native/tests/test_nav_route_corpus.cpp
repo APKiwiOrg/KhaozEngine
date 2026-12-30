@@ -221,7 +221,8 @@ TEST_SUITE("nav_route_corpus") {
             ++files;
         }
         CHECK(files == 12);
-        CHECK(total.sliced > 0);
+        CHECK(total.paths == 272);
+        CHECK(total.sliced == 98);
         CHECK(total.sliced_straightened > 0);
         CHECK(total.neighbours > 0);
         // Every stage stopped at least once. The sparse workspace never clears stamps.
@@ -234,7 +235,7 @@ TEST_SUITE("nav_route_corpus") {
             tally measured;
             replay(path, false, measured);
             CHECK(measured.paths == 500);
-            CHECK(measured.sliced > 0);
+            CHECK(measured.sliced == 50);
             std::cout << "KENC route private_paths=" << measured.paths << " sliced=" << measured.sliced << '\n';
         }
     }

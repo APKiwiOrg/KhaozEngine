@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -242,6 +243,18 @@ class ResolverContractTests(unittest.TestCase):
             named = [item["name"] for item in JOBS[job]["steps"] if "actions/upload-artifact@" in item.get("uses", "")
                      and not item.get("name", "Keep test results: ").startswith("Keep test results: ")]
             self.assertEqual([], named, job)
+
+
+class CacheTestToolTests(unittest.TestCase):
+    def test_lint_hands_the_recipe_ccache_to_the_cache_tests_and_says_it_runs_in_ci(self):
+        action = Document("action.yml", (ROOT / ".github/actions/native-sanitizer-image/action.yml").read_text(
+            encoding="utf-8")).read()
+        self.assertEqual("${{ steps.tools.outputs.ccache }}", action["outputs"]["ccache"]["value"])
+        check = step("native-lint", "name", "Check native sources offline")
+        run = ScopedRun({"steps.image.outputs.ccache": "/tools/ccache"})
+        self.assertEqual("/tools/ccache", run.text(check["env"]["KHAOZ_NATIVE_TEST_CCACHE"]))
+        forwarded = set(re.findall(r"(?<=-e )\w+", check["run"]))
+        self.assertLessEqual({"KHAOZ_NATIVE_TEST_CCACHE", "GITHUB_ACTIONS"}, forwarded)
 
 
 class MaintenanceWorkflowTests(unittest.TestCase):

@@ -18,6 +18,7 @@ from native_sub_builds import POSE_PASSES, WORLDMATH
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 from qualified_build import verify_build
 from test_native_pack import fixture, shipping_domains
+from test_sanitized_build import recipe_ccache
 
 MERGE = runpy.run_path(str(Path(__file__).with_name("check-stage.py")))["merge"]
 BUILD = runpy.run_path(str(Path(__file__).with_name("build-qualified.py")))["build_qualified"]
@@ -383,9 +384,7 @@ add_subdirectory(src/physics/checkpoint)
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_qualified_build_counts_reused_objects_and_compile_all_never_uses_them(self):
-        ccache = shutil.which("ccache")
-        if not ccache or subprocess.check_output([ccache, "--version"], text=True).splitlines()[0] != "ccache version 4.14.4":
-            self.skipTest("Needs recipe ccache 4.14.4 on PATH")
+        ccache = recipe_ccache(self)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
@@ -401,7 +400,7 @@ add_subdirectory(src/physics/checkpoint)
             build = root / "build"
 
             def compile_fixture(*, compile_all=False):
-                BUILD(rid, "fixture", build, [], native, objects=root / "objects", compile_all=compile_all)
+                BUILD(rid, "fixture", build, [], native, objects=root / "objects", compile_all=compile_all, ccache=ccache)
                 receipt = json.loads((build / "qualified-build.json").read_text())
                 shutil.rmtree(build)
                 return receipt

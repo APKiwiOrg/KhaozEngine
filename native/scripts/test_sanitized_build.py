@@ -2,10 +2,11 @@
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
+
+from native_build_recipe import read_recipe
 
 SCRIPT = Path(__file__).with_name("build-sanitized.sh")
 # Stands in for CMake, so the script's own environment reaches a real ccache and compiler.
@@ -69,11 +70,23 @@ class SanitizedBuildCache(unittest.TestCase):
         self.assert_compiled_again_after(lambda: self.write("unit.cpp", source.format("_")))
 
 
+def recipe_ccache(case):
+    """The recipe's ccache, which lint installs and names. It is not on PATH, where the image keeps its own."""
+    ccache = os.environ.get("KHAOZ_NATIVE_TEST_CCACHE")
+    if not ccache:
+        missing = "KHAOZ_NATIVE_TEST_CCACHE does not name the recipe's ccache"
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            case.fail(missing)
+        case.skipTest(missing)
+    version = read_recipe()["shipping"]["linux-x64"]["build_tools"]["ccache"]["version"]
+    found = subprocess.check_output([ccache, "--version"], text=True).splitlines()[0]
+    case.assertEqual(f"ccache version {version}", found)
+    return ccache
+
+
 class ShippingBuildCache(unittest.TestCase):
     def test_header_bytes_and_include_order_are_part_of_the_cache_key(self):
-        ccache = shutil.which("ccache")
-        if not ccache or subprocess.check_output([ccache, "--version"], text=True).splitlines()[0] != "ccache version 4.14.4":
-            self.skipTest("Needs recipe ccache 4.14.4 on PATH")
+        ccache = recipe_ccache(self)
         with tempfile.TemporaryDirectory() as temp:
             tree = Path(temp)
             for folder in ("near", "far"):

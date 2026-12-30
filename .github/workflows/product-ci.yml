@@ -2244,9 +2244,11 @@ jobs:
           BUILD_TOOLS: ${{ steps.image.outputs.folder }}
           CMAKE_EXE: ${{ steps.image.outputs.cmake }}
           NINJA_EXE: ${{ steps.image.outputs.ninja }}
+          KHAOZ_NATIVE_TEST_CCACHE: ${{ steps.image.outputs.ccache }}
         run: |
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
             -e CC -e CXX -e CLANG -e DOMAINS -e SANITIZER_PRESET -e CMAKE_EXE -e NINJA_EXE \
+            -e KHAOZ_NATIVE_TEST_CCACHE -e GITHUB_ACTIONS \
             khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
           export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
           git config --global --add safe.directory /src

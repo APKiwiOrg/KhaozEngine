@@ -1,5 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_producers.h"
+#include "producer_result_fixture.hpp"
+#include "producer_world_fixture.hpp"
 #include "render/producers/tile_interiors.hpp"
 #include "tiles_handover_fixture.hpp"
 
@@ -100,26 +102,11 @@ std::array<std::uint32_t, 2> codes(std::span<const std::uint8_t> texels, const s
 
 /// A region of two planes with a room of four by four tiles of one metre and a roof over it, whose key names "r".
 khaoz::test::product_input roofed_room() {
-    constexpr std::size_t edge = tiles::region_edge;
-    auto region = khaoz::test::empty_region({0, 0}, 2);
-    std::vector<std::uint8_t> settings(edge * edge);
-    for (std::size_t z = 4; z < 8; ++z)
-        for (std::size_t x = 4; x < 8; ++x)
-            settings[z * edge + x] = tiles::tile_setting::Indoors;
-    region.planes.front().settings.emplace(settings);
-    region.objects.push_back(khaoz::test::stored_object(std::string("roof"), {4, 4, 1}));
     std::vector<khaoz::test::region_draft> residents;
-    residents.push_back(std::move(region));
+    residents.push_back(khaoz::test::empty_region({0, 0}, 2));
     auto input = khaoz::test::catalog_world(std::move(residents));
     input.catalog = khaoz::test::world_catalog();
-    tiles::catalog_archetype roof;
-    roof.key = std::string("roof");
-    roof.id = std::string("roof");
-    roof.source_name = std::string("interiors");
-    roof.mesh_ref = std::string("r");
-    roof.is_roof = true;
-    roof.size_x = roof.size_z = 4;
-    input.catalog->archetypes.push_back(std::move(roof));
+    khaoz::test::add_roofed_room(input);
     return input;
 }
 
@@ -218,23 +205,21 @@ TEST_SUITE("RenderProducersInteriors") {
         CHECK_FALSE(plan_interiors(scope, built.rows(), names, meshes, window, false, refused));
     }
 
-    TEST_CASE("the doors name the meshes of a leased world and write its field") {
+    TEST_CASE("the doors name the meshes of a leased world and make its field from what they kept") {
         khaoz::test::handover_document document;
-        const auto world = document.prepare_world(roofed_room());
+        auto world = document.prepare_world(roofed_room());
 
         khaoz_producers_interiors_state state{};
         REQUIRE(khaoz_producers_tile_interiors_generation(world.lease.token, &world.context, &state) == KHAOZ_OK);
         CHECK(state.generation != 0);
         CHECK(state.flags == 0);
 
-        std::array<khaoz_producers_text_range, 2> names{};
-        std::array<std::uint16_t, 8> units{};
-        const khaoz_producers_interior_meshes_buffers name_buffers{names.data(), units.data(), 2, 8};
-        khaoz_producers_interior_meshes_result named{};
-        REQUIRE(khaoz_producers_tile_interiors_meshes(world.lease.token, &world.context, &name_buffers, &named) ==
-                KHAOZ_OK);
-        REQUIRE(named.name_count == 1);
-        CHECK(units[names[0].offset] == u'r');
+        khaoz::test::producer_answer<khaoz_producers_interior_meshes_result> named;
+        REQUIRE(khaoz_producers_tile_interiors_meshes(world.lease.token, &world.context, named.out()) == KHAOZ_OK);
+        REQUIRE(named->name_count == 1);
+        REQUIRE(named->names[0].count == 1);
+        CHECK(named->text[named->names[0].offset] == u'r');
+        REQUIRE(world.lease.release() == KHAOZ_OK);
 
         // A flat roof of two metres a side over the south west of the room. Its anchor lies on plane 1, three metres
         // up, so the mesh hangs one metre under it.
@@ -245,7 +230,6 @@ TEST_SUITE("RenderProducersInteriors") {
         khaoz_producers_tile_interiors_desc desc{};
         desc.byte_size = sizeof(desc);
         desc.abi_version = khaoz_native_abi_version();
-        desc.context = world.context;
         desc.window_min_z = -16.0F;
         desc.cell_metres = 0.25F;
         desc.cells = 64;
@@ -255,33 +239,30 @@ TEST_SUITE("RenderProducersInteriors") {
         desc.indices = indices.data();
         desc.position_count = 4;
         desc.index_count = 6;
-        std::vector<std::uint8_t> texels(std::size_t{64} * 64 * 4);
-        std::array<khaoz_producers_interior_issue, 4> issues{};
-        std::array<std::uint16_t, 16> text{};
-        khaoz_producers_tile_interiors_buffers buffers{};
-        buffers.texels = texels.data();
-        buffers.issues = issues.data();
-        buffers.text = text.data();
-        buffers.texel_capacity = static_cast<std::uint32_t>(texels.size() - 1);
-        buffers.issue_capacity = 4;
-        buffers.text_capacity = 16;
-        buffers.issue_stride = sizeof(khaoz_producers_interior_issue);
-        khaoz_producers_tile_interiors_result result{};
-        CHECK(khaoz_producers_tile_interiors(world.lease.token, &desc, &buffers, &result) ==
-              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
-        CHECK(texels == std::vector<std::uint8_t>(texels.size()));
-
-        buffers.texel_capacity = static_cast<std::uint32_t>(texels.size());
-        REQUIRE(khaoz_producers_tile_interiors(world.lease.token, &desc, &buffers, &result) == KHAOZ_OK);
-        CHECK(result.issue_count == 0);
+        khaoz::test::producer_answer<khaoz_producers_tile_interiors_result> field;
+        REQUIRE(khaoz_producers_tile_interiors(named->token, &desc, field.out()) == KHAOZ_OK);
+        CHECK(field->issue_count == 0);
+        REQUIRE(field->texel_bytes == 64 * 64 * 4);
+        const std::span texels(field->texels, field->texel_bytes);
         const auto top_at = [&](std::size_t x, std::size_t z) { return code_at(texels, (z * 64 + x) * 4 + 2); };
         // Cells count from x 0 and z -16. The roof lies over one corner of the room and the ceiling is higher.
         CHECK(top_at(17, 46) == 200);
         CHECK(top_at(29, 34) == 300);
         CHECK(top_at(2, 2) == 0);
 
+        khaoz::test::producer_answer<khaoz_producers_tile_interiors_result> refused;
+        const auto refusal_of = [&](khaoz_producers_token interiors) {
+            const auto status = khaoz_producers_tile_interiors(interiors, &desc, refused.out());
+            CHECK(refused.untouched());
+            return status;
+        };
+        CHECK(refusal_of(field->token) == KHAOZ_ERROR_WRONG_KIND);
         desc.mesh_count = 0;
-        CHECK(khaoz_producers_tile_interiors(world.lease.token, &desc, &buffers, &result) ==
-              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal_of(named->token) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        desc.mesh_count = 1;
+        const auto ended = named->token;
+        REQUIRE(named.end() == KHAOZ_OK);
+        CHECK(refusal_of(ended) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(top_at(17, 46) == 200);
     }
 }

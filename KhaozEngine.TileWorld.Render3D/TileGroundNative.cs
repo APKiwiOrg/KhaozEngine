@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
@@ -21,9 +20,6 @@ internal readonly record struct TileGroundNativeMesh(PreparedTileGround? Ground,
 /// <summary>Meshes one region-plane's ground in one native call over one leased version.</summary>
 internal static unsafe class TileGroundNative
 {
-    // Room for a region without a feather: four triangles a tile. A short buffer reports what it needs.
-    const int FirstCapacity = TileRegion.TileCount * 12;
-
     internal static void RequireLod(TileGroundLod lod)
     {
         if (lod is not TileGroundLod.Full and not TileGroundLod.Coarse4)
@@ -49,7 +45,6 @@ internal static unsafe class TileGroundNative
     internal static TileGroundNativeMesh Build(TileRendererLease lease, RegionCoord region, int plane,
         TileGroundLod lod, TileGroundMesherOptions options, khaoz_producers_material_slot[] slots)
     {
-        ulong token = lease.Token;
         var desc = new khaoz_producers_tile_ground_desc
         {
             byte_size = (uint)sizeof(khaoz_producers_tile_ground_desc),
@@ -68,52 +63,31 @@ internal static unsafe class TileGroundNative
             feather_width_metres = options.OverlayFeatherWidthMetres,
             slot_count = (uint)slots.Length,
         };
-        var ranges = new khaoz_producers_ground_range[RangeCount(lod)];
-        for (int capacity = FirstCapacity; ;)
+        khaoz_producers_tile_ground_result result = default;
+        fixed (khaoz_producers_material_slot* slotPointer = slots)
         {
-            var scratch = new Scratch(capacity);
-            try
-            {
-                khaoz_producers_tile_ground_result result = default;
-                int status;
-                fixed (khaoz_producers_material_slot* slotPointer = slots)
-                fixed (khaoz_producers_ground_range* rangePointer = ranges)
-                fixed (ModelVertex* vertexPointer = scratch.Vertices)
-                fixed (ModelVertex* mergedPointer = scratch.Merged)
-                fixed (Vector3* outlinePointer = scratch.Outlines)
-                fixed (uint* indexPointer = scratch.Indices)
-                {
-                    desc.slots = slotPointer;
-                    var buffers = new khaoz_producers_tile_ground_buffers
-                    {
-                        vertices = (khaoz_producers_model_vertex*)vertexPointer,
-                        merged_vertices = (khaoz_producers_model_vertex*)mergedPointer,
-                        outline_normals = (float*)outlinePointer,
-                        indices = indexPointer,
-                        ranges = rangePointer,
-                        vertex_capacity = (uint)capacity,
-                        range_capacity = (uint)ranges.Length,
-                        vertex_stride = (uint)sizeof(ModelVertex),
-                        range_stride = (uint)sizeof(khaoz_producers_ground_range),
-                    };
-                    status = khaoz_producers_tile_ground(token, &desc, &buffers, &result);
-                }
-                if (status == (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY
-                    && result.vertex_count > (uint)capacity)
-                {
-                    capacity = checked((int)result.vertex_count);
-                    continue;
-                }
-                Check(status);
-                GC.KeepAlive(lease);
-                return new TileGroundNativeMesh(
-                    scratch.Ground((int)result.vertex_count, (int)result.merged_count), ranges);
-            }
-            finally
-            {
-                scratch.Return();
-            }
+            desc.slots = slotPointer;
+            Check(khaoz_producers_tile_ground(lease.Token, &desc, &result));
         }
+        using var owner = new NativeProducerResult(result.token);
+        GC.KeepAlive(lease);
+        return new TileGroundNativeMesh(Ground(owner, result), owner.Rows(result.ranges, result.range_count).ToArray());
+    }
+
+    static PreparedTileGround? Ground(NativeProducerResult owner, in khaoz_producers_tile_ground_result result)
+    {
+        if (result.vertex_count == 0) return null;
+        ModelVertex[] vertices = owner.Rows((ModelVertex*)result.vertices, result.vertex_count).ToArray();
+        var order = new uint[vertices.Length];
+        for (int i = 0; i < order.Length; i++) order[i] = (uint)i;
+        var mesh = new GltfMesh(vertices, order);
+        Vector3[] outlines = owner.Rows((Vector3*)result.outline_normals, result.merged_count).ToArray();
+        // Without a repeat the upload copies the mesh's own arrays, as the merge on the scene thread did.
+        var streams = result.merged_count == result.vertex_count
+            ? new GroundUploadStreams(vertices, outlines, order)
+            : new GroundUploadStreams(owner.Rows((ModelVertex*)result.merged_vertices, result.merged_count).ToArray(),
+                outlines, owner.Rows(result.indices, result.vertex_count).ToArray());
+        return new PreparedTileGround(mesh, new PreparedGroundUpload(mesh, streams));
     }
 
     static void Check(int status)
@@ -121,37 +95,5 @@ internal static unsafe class TileGroundNative
         if (status == (int)khaoz_status_code.KHAOZ_OK) return;
         if (status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         throw new InvalidOperationException(NativeGpuApi.Message($"The native ground mesher refused with status {status}"));
-    }
-
-    readonly struct Scratch(int capacity)
-    {
-        internal ModelVertex[] Vertices { get; } = ArrayPool<ModelVertex>.Shared.Rent(capacity);
-        internal ModelVertex[] Merged { get; } = ArrayPool<ModelVertex>.Shared.Rent(capacity);
-        internal Vector3[] Outlines { get; } = ArrayPool<Vector3>.Shared.Rent(capacity);
-        internal uint[] Indices { get; } = ArrayPool<uint>.Shared.Rent(capacity);
-
-        internal PreparedTileGround? Ground(int count, int merged)
-        {
-            if (count == 0) return null;
-            var vertices = Vertices.AsSpan(0, count).ToArray();
-            var order = new uint[count];
-            for (int i = 0; i < order.Length; i++) order[i] = (uint)i;
-            var mesh = new GltfMesh(vertices, order);
-            var outlines = Outlines.AsSpan(0, merged).ToArray();
-            // Without a repeat the upload copies the mesh's own arrays, as the merge on the scene thread did.
-            var streams = merged == count
-                ? new GroundUploadStreams(vertices, outlines, order)
-                : new GroundUploadStreams(Merged.AsSpan(0, merged).ToArray(), outlines,
-                    Indices.AsSpan(0, count).ToArray());
-            return new PreparedTileGround(mesh, new PreparedGroundUpload(mesh, streams));
-        }
-
-        internal void Return()
-        {
-            ArrayPool<ModelVertex>.Shared.Return(Vertices);
-            ArrayPool<ModelVertex>.Shared.Return(Merged);
-            ArrayPool<Vector3>.Shared.Return(Outlines);
-            ArrayPool<uint>.Shared.Return(Indices);
-        }
     }
 }

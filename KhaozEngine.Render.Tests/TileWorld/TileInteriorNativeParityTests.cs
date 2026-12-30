@@ -58,13 +58,8 @@ public sealed class TileInteriorNativeParityTests
 
     static TileInteriorBuildOutput Native(Scene scene)
     {
-        // A reused buffer arrives full of the last field, so the call has to clear it.
-        var texels = new TileInteriorTexels();
-        var used = new byte[scene.Window.Cells * scene.Window.Cells * 4];
-        used.AsSpan().Fill(0xff);
-        texels.Keep(used);
         using TileRendererLease lease = TileGroundLease.Take(scene.Document, scene.Catalogs);
-        return TileInteriorBuild.Run(new TileInteriorBuildInput(lease, scene.Meshes, scene.Window, null, texels));
+        return TileInteriorBuild.Run(new TileInteriorBuildInput(lease, scene.Meshes, scene.Window, null));
     }
 
     static void AssertSameField(InteriorHeightField expected, InteriorHeightField? actual)

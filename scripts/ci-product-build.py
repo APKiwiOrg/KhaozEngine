@@ -21,6 +21,9 @@ OVERLAYS = {
 }
 PHYSICS_ADAPTER = 'KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj'
 PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
+SHADER_BUILD = 'tools/KhaozEngine.ShaderBuild/KhaozEngine.ShaderBuild.csproj'
+SECONDS_PER_TEST_PART = 1200
+MAX_TEST_PARTS = 5
 PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
@@ -238,8 +241,7 @@ def partition_tests(tests, manifest):
     weights = {entry['roots'][0]: entry.get('seconds', 30)
                for entry in manifest.values() if entry['role'] == 'test'}
     seconds = sum(weights[root] for root in tests)
-    target_seconds = 1200
-    count = min(3, len(tests), (seconds + target_seconds - 1) // target_seconds)
+    count = min(MAX_TEST_PARTS, len(tests), (seconds + SECONDS_PER_TEST_PART - 1) // SECONDS_PER_TEST_PART)
     parts = [[] for _ in range(count)]
     loads = [0] * count
     for root in sorted(tests, key=lambda path: (-weights[path], path)):
@@ -247,6 +249,24 @@ def partition_tests(tests, manifest):
         parts[index].append(root)
         loads[index] += weights[root]
     return parts
+
+
+def part_numbers(parts):
+    return list(range(1, len(parts) + 1))
+
+
+def full_test_parts():
+    """The numbers of the test parts of a run that selects every test project."""
+    manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
+    tests = [entry['roots'][0] for entry in manifest.values() if entry['role'] == 'test']
+    return part_numbers(partition_tests(tests, manifest))
+
+
+def test_part(text):
+    match = re.fullmatch(r'([1-9][0-9]*)/([1-9][0-9]*)', text)
+    if not match:
+        raise argparse.ArgumentTypeError(f'expected INDEX/TOTAL, got {text!r}')
+    return int(match[1]), int(match[2])
 
 
 def plan(args, repository):
@@ -287,9 +307,9 @@ def plan(args, repository):
         tests = sorted(set(tests) | {PHYSICS_CANARY})
     parts = partition_tests(tests, manifest)
     if args.test_part:
-        index, total = map(int, args.test_part.split('/'))
-        if total != len(parts):
-            raise ValueError(f'Expected {len(parts)} test parts, got {total}')
+        index, total = args.test_part
+        if total != len(parts) or index > total:
+            raise ValueError(f'Expected one of {len(parts)} test parts, got part {index} of {total}')
         tests = build = sorted(parts[index - 1])
         physics_rids = ['linux-x64'] if uses_physics(graph, tests) else []
     build_paths = [ROOT / root for root in build]
@@ -312,7 +332,8 @@ def plan(args, repository):
         tooling_rids = route_planner['tooling_stage_rids'](pr_suites)
         if pr_full:
             pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
-    return {'build_roots': build, 'test_roots': tests, 'test_parts': list(range(1, len(parts) + 1)),
+    return {'build_roots': build, 'test_roots': tests, 'test_parts': part_numbers(parts),
+            'test_part_roots': [sorted(part) for part in parts], 'shader_build': SHADER_BUILD in closure(graph, tests),
             'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
             'valid_rules': valid_rules, 'reuse': reuse, 'native': ordinary and native_build,
             'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
@@ -327,8 +348,8 @@ def argument_parser():
     parser.add_argument('full', choices=('true', 'false'))
     parser.add_argument('segments', help='JSON array emitted by ci-scope')
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
-    parser.add_argument('--test-part', choices=('1/1', '1/2', '2/2', '1/3', '2/3', '3/3'),
-                        metavar='INDEX/TOTAL', help='Build and test only this part of the selected test roots')
+    parser.add_argument('--test-part', type=test_part, metavar='INDEX/TOTAL',
+                        help='Build and test only this part of the selected test roots')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
     parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')

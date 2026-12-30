@@ -211,14 +211,36 @@ physics canary and lists test names for full landings. Foundation and FloatingPo
 under tiering 0 and 1 when their assemblies are selected.
 
 The default-filter tests run in parallel jobs named `Test: product (N)`. Scope asks
-`scripts/ci-product-build.py` for one part per started 1,200 seconds of selected weight, capped at
-three and at the number of test assemblies. A selection with no test assembly runs no parts. The
+`scripts/ci-product-build.py` for one part per started 1,200 seconds of selected weight, capped by
+`MAX_TEST_PARTS` and by the number of test assemblies. That constant is the only place that names the
+number. The workflow matrix, the merge group lookup and the desktop qualifications all ask the planner.
+A selection with no test assembly runs no parts. The
 planner uses each test segment's optional `seconds` weight in `.github/ci-projects.json`, or 30 when
 absent. It gives the heaviest assembly to the lightest part first, breaking equal weights by project
 path. This keeps long assemblies from accumulating on one runner. The shared `product-build` action
-sets up and builds Release for both jobs and guards the package graph and Debug outputs. Each test
-part builds its own roots, keeps solution-level parallelism and verifies a TRX for every selected
+sets up and builds Release for these jobs and guards the package graph and Debug outputs. Each test
+part keeps solution-level parallelism and verifies a TRX for every selected
 assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
+
+When a run builds the Linux library and has more than one part, `Build: product test output` compiles the
+selected roots once while the native build runs, so the parts have nothing to compile when they start. Scope
+decides this in its output `ready-build`, after the lookup of retained stages, because a missing stage still
+turns the native build on. In every other run each part compiles its own roots, and the job is skipped.
+`CI passed` accepts that skip only when `ready-build` is false.
+
+The job compiles with `KhaozNativeStageLater=true`, and
+[`ci-product-output.py`](../../scripts/ci-product-output.py) packs the Release output of each part's test
+projects. All archives are in one artifact, `product-test-output`, because a workflow cannot repeat an upload
+step and a list of uploads would name the number of parts again. It lives for one day, so rerunning only failed
+parts works for that long, and a rerun of the job replaces it. A part reads the artifact of its own run. It
+refuses an archive whose manifest has another commit, run, part, total, project list or checkout path than its
+own plan. The path counts because tests find their fixtures through `CallerFilePath`. The manifest leaves out the
+run attempt, because a rerun of the parts alone uses the output of the first attempt.
+
+The part then restores its test projects and runs the target `StageNativeTestOutput`. It puts the library where a build
+of the project would have put it and checks the required domains of each output before the first test starts. Only
+the part with the shader build tests installs spirv-val and restores slangc, because those tests run both.
+`KHAOZ_REQUIRE_SPIRV_VAL` stays set in every part, so a missing tool fails.
 
 Live catalog, account and journal/world-store/commerce tests use the same build and one disposable
 SQL Server. Each suite has its own database environment, with separate journal and commerce
@@ -266,7 +288,8 @@ failed full run to `ci-scope`, so a red library run makes the next push to `main
 Linux product builds stage a verified host part when they include a physics test or a test project
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
 candidate build roots as well as selected test roots. The ARM64 water build receives its own
-host part. Native build jobs upload current parts. Scope reuses verified retained parts where
+host part. `Build: product test output` stages none, and its parts do it. Native build jobs upload current parts.
+Scope reuses verified retained parts where
 possible and schedules a native build on a lookup miss. `Linux x64 product` runs the Jolt canary to
 verify its staged library. Each test part stages the domains its own roots require. Physics, ABI and
 core runtime inputs select physics-dependent segments even where the managed project reference
@@ -462,8 +485,9 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   requires `Terrain format macOS` when the GPU route is absent. The tooling proof checks the
   non-macOS call because the landing itself runs the selected macOS renderer row with the headless suite. A hold label skips the wrapper, so a held PR run
   cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
-  `Test: product (N)` part selected by the group to pass in that attempt. A label-removal run reruns
-  only the lanes it releases and carries the rest from another tree.
+  `Test: product (N)` part selected by the group to pass in that attempt. `Build: product test output` must
+  have passed or been skipped, because the PR run and the group can differ in whether they build the library.
+  A label-removal run reruns only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product build and test parts,

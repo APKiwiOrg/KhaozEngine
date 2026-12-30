@@ -99,6 +99,8 @@ class version {
 
     uint64_t generation() const noexcept { return generation_; }
     const block* find(block_key key) const;
+    /// The candidate bits that a writer set for a block, every bit when it set none, or zero without the block.
+    uint32_t candidates(block_key key) const;
     entry_range entries() const noexcept { return {states_, first_block_key, last_block_key}; }
     entry_range entries(block_key kind) const noexcept {
         return {states_, kind_boundary(kind, first_block_key), kind_boundary(kind, last_block_key)};

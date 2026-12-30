@@ -5637,6 +5637,8 @@ frees a block on whichever thread it runs. An absent layer uses token zero.
 
 A hand-over names the blocks of each changed region by token. Two layers in one block are equal without a look at their
 values. A region whose blocks all match keeps its generation. A refused prepare leaves no new holder behind.
+A region with an object outside of it or of its planes is marked for the checks that look for one. An unchanged object
+block with an unchanged plane count keeps its marks, so an edit of the ground reads no objects.
 Resident order keeps a coordinate index and an arrival-ordered index. A hand-over updates just the places that
 leave or are appended. A view that requires a contiguous copy builds it only when requested.
 A version drafted without a hand-over or a file load walks its regions to check membership, order and sources, and

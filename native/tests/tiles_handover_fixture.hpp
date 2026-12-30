@@ -7,6 +7,7 @@
 #include "worlddata/tiles/product_read.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -65,6 +66,12 @@ class handover_document {
         REQUIRE(worlddata::acquire_leased_version(held.token, snapshot) == KHAOZ_OK);
         CHECK_FALSE(tiles::check_complete(*snapshot).reason);
         CHECK_FALSE(tiles::first_mismatch(*snapshot));
+        CHECK(std::ranges::all_of(tiles::tile_entries(*snapshot, tiles::region_kind), [&](const auto& entry) {
+            const auto* body = dynamic_cast<const tiles::region_block*>(entry.value);
+            const auto kept = snapshot->candidates(entry.key);
+            // A body that a test drafted by hand has every bit, because nobody looked at its objects.
+            return body && (kept == tiles::handover_candidates(*body) || kept == ~std::uint32_t{0});
+        }));
         return {{std::exchange(held.token, 0), prepared.generation}, info_};
     }
 

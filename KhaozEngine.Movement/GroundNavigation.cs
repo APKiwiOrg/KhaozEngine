@@ -50,7 +50,7 @@ public sealed partial class GroundNavigation
     public bool AllowTerrainDescents { get; }
 
     /// <summary>The graph-owned source topology. Candidate links are filtered by the planner's graph.</summary>
-    public NavSpace Space => Graph.Space;
+    internal NavSpace Space => Graph.Space;
 
     /// <summary>Guarded region and point search with exact radius matching and unsmoothed cell-center routes.
     /// <see cref="RouteApproachOptions.StraightenRoutes"/> opts a <see cref="MoveToRange"/> into straightened

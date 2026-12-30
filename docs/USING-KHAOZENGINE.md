@@ -10473,7 +10473,7 @@ The returned profile owns pure data and stays usable after the builder, provider
 ```csharp
 public sealed class GroundNavigation
 {
-    public NavSpace Space { get; }
+    public NavSpace? WholeSpace { get; }
     public IRegionPathPlanner Planner { get; }
     public float AgentRadius { get; }
     public float AgentHeight { get; }
@@ -10484,6 +10484,7 @@ public sealed class GroundNavigation
     public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
+    public GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet);
     public void Validate(EffectiveMovementBinding binding);
     public void Validate(in MoveTuning tuning);
     public void PrepareTerrainDescents();
@@ -10546,11 +10547,21 @@ and area restrictions but leave clearance to placement and swept-shell proofs. A
 a climbable slab does not reject the resting pose for that floor's low headroom. The candidate's own headroom and
 raw surface ownership band still apply. Legacy footprints retain captured headroom checks. Grounded extraction respects
 `MaxLayerCells` before dense arrays, emits Stair seams and never creates Hop links. An opted-in Contact profile additionally proves one-way Drop links after ordinary traversal.
-`Space.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
+`WholeSpace.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
 `Planner` and `AllowsSegment`. The planner requires the exact profile radius and returns unsmoothed cell-centre
 waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`. Both ask the native
 ground search, described in the
 [Movement package guide](../KhaozEngine.Movement/README.md#the-native-ground-search) with its load-time costs.
+
+`FindStands` lists every place where the body may stand in the square around a point and in the point's own cell. A
+half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
+height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
+that is kept allocates nothing once it is large enough. `GroundMapCoverage.Partial` says that a part of the map in
+that square is not loaded. A whole bake always answers `Whole`.
+
+`WholeSpace` is the baked topology for tools and tests. It is null for a profile that holds only loaded parts of a
+map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the route's own map. Compare it with
+other waypoints of that route and do not index `WholeSpace` with it.
 
 `AllowsSegment` is a pure endpoint and segment guard. It refuses unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and admits a cross-layer segment only

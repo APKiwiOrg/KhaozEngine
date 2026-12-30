@@ -111,8 +111,9 @@ scene_plant_window::acquire(const open_map& map, const std::shared_ptr<const sce
                             const scene_foliage_window& planned) {
     work_.chunks = planned.chunk_descriptors;
     try {
-        auto acquired = acquire_scene(map, generation, planned.dependency_scope, admission_->limits(),
-                                      scene_acquisition_foliage{planned.demand(), planned.chunks}, admission_.get());
+        auto acquired =
+            acquire_scene(map, generation, planned.dependency_scope, admission_->limits(),
+                          scene_acquisition_foliage{planned.demand(), planned.chunks, true}, admission_.get());
         work_.source_bytes = acquired.work.foliage.source_bytes;
         work_.chunks = std::max(work_.chunks, acquired.work.foliage.chunks);
         work_.placements = acquired.work.foliage.placements;

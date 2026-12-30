@@ -1859,7 +1859,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${plant_window_test}")
     khaoz_add_doctest(worlddata.MapScenePlantWindowSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_plant_window_seeds)
-    khaoz_add_doctest(worlddata.MapScenePlantWindow 3 --test-suite=map_scene_plant_window)
+    khaoz_add_doctest(worlddata.MapScenePlantWindow 4 --test-suite=map_scene_plant_window)
     set(plant_summary_test "${PROJECT_SOURCE_DIR}/tests/test_map_plant_chunk_summary.cpp")
     target_sources(khaoz_native_worlddata_tests PRIVATE "${plant_summary_test}")
     khaoz_add_doctest(worlddata.MapPlantChunkSummary 1 --test-suite=map_plant_chunk_summary)

@@ -32,7 +32,7 @@ struct scene_foliage_demand {
     std::span<const scene_dependency_key> owners;
     std::span<const space_scope> seats;
     std::uint64_t prepared_bytes = 0;
-    /// The window's plan compared map.json before its first read, so only the acquisition's end compares it again.
+    /// The window's plan compared map.json before its first read, so the acquisition's start does not.
     bool manifest_checked = false;
 };
 

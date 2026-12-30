@@ -341,8 +341,10 @@ class acquisition {
         witness_.finish(value.scope_digest);
         demand_limit("MaxSelectedResources", witness_.required_count(), limits_.demand.selected_resources);
         const auto whole = world_complete(*generation_, scope_, demand, native_patch_count);
-        scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-        attest_scene_manifest(map_, generation_->lease(), manifest);
+        if (!request || !request->caller_checks_manifest) {
+            scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
+            attest_scene_manifest(map_, generation_->lease(), manifest);
+        }
 
         std::shared_ptr<const scene_foliage_result> retained_foliage;
         if (generation_->foliage_source())

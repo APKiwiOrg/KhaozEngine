@@ -7,12 +7,15 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -243,12 +246,15 @@ TEST_CASE("a plant window answers as the managed capture and its chunks" *
 
 namespace {
 
-std::unique_ptr<scene_plant_window> shore_window(const scene_source& source,
-                                                 const scene_plant_window_limits& limits = {}) {
+scene_plant_window_result shore_capture(const scene_source& source) {
     constexpr static std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     const scene_scope scope{
         {{}, {-2, -2}, {4, 4}, {}, {}, roles, {}, {}}, {-2, -64, -2, 4, 32, 4}, scene_channels::all};
-    auto result = scene_plant_window::capture(*source.map, source.generation, scope, limits);
+    return scene_plant_window::capture(*source.map, source.generation, scope, {});
+}
+
+std::unique_ptr<scene_plant_window> shore_window(const scene_source& source) {
+    auto result = shore_capture(source);
     REQUIRE(std::holds_alternative<std::unique_ptr<scene_plant_window>>(result));
     return std::get<std::unique_ptr<scene_plant_window>>(std::move(result));
 }
@@ -298,6 +304,34 @@ TEST_CASE("a refused chunk ends its plant window and every later call repeats th
     CHECK(window->made() == 0);
     CHECK(held(*window) == 0);
     CHECK(window->generate_next() == failed);
+}
+
+TEST_CASE("a plant window reads map.json at its start and at its end, and a change before the end refuses it" *
+          doctest::test_suite("map_scene_plant_window")) {
+    map_trace::scratch_folder folder;
+    map_session::restore(folder.path, map_session::files_of_map("shore"));
+    const auto source = generation_of(map_trace::opened(open_map::from_folder(folder.path.string())), "shore");
+    struct watched_file {
+        std::filesystem::path path;
+        int reads = 0;
+        int change_at = 0;
+    } manifest{folder.path / "map.json"};
+    source.map->observe_file({&manifest, [](void* context) {
+                                  auto& file = *static_cast<watched_file*>(context);
+                                  if (++file.reads == file.change_at)
+                                      std::ofstream(file.path, std::ios::app | std::ios::binary) << '\n';
+                              }});
+    CHECK_FALSE(shore_window(source)->chunks().empty());
+    CHECK(manifest.reads == 2);
+
+    manifest.reads = 0;
+    manifest.change_at = 2;
+    const auto result = shore_capture(source);
+    const auto* failed = std::get_if<scene_plant_window_failure>(&result);
+    REQUIRE(failed != nullptr);
+    CHECK(failed->status == plant_status::unavailable);
+    REQUIRE(failed->detail.has_value());
+    CHECK(filled(failed->detail).reason == refusal_reason::document_stale_window);
 }
 
 TEST_CASE("negative ceilings refuse a plant window before it reads" * doctest::test_suite("map_scene_plant_window")) {

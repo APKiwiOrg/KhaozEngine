@@ -38,6 +38,8 @@ struct scene_acquisition_work {
 struct scene_acquisition_foliage {
     scene_foliage_demand demand;
     std::span<const scene_foliage_chunk_request> chunks;
+    /// The caller compares map.json after its own last step, so the acquisition leaves its end comparison out.
+    bool caller_checks_manifest = false;
 };
 
 struct scene_acquisition_result {

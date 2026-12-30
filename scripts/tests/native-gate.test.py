@@ -229,6 +229,21 @@ class LintTests(unittest.TestCase):
                 self.assertEqual(found.keys(), tests)
                 self.assertTrue(all(path in reads for reads in found.values()))
 
+    def test_of_the_repository_are_reached_by_files_that_they_name_in_pieces(self):
+        rows = {
+            "native/src/render/CMakeLists.txt": "test_native_ci", "native/src/render/producers/producers.cmake": "test_native_ci",
+            "native/tests/fixtures/tiles/tiles.trace": "test_native_ci",
+            "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj": "test_native_ci",
+            "native/managed/NativeGpuApi.cs": "test_native_abi", "native/managed/KhaozNative.Gpu.g.cs": "test_native_abi"}
+        read = [ROOT / path for path in (WORKFLOW, *rows)] + [
+            path for folder in ("native/scripts", "native/ci") for path in (ROOT / folder).rglob("*") if path.is_file()]
+        texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8", errors="replace") for path in read}
+        tree = mock.Mock(files=dict.fromkeys(texts, "content"), texts=lambda paths: {path: texts[path] for path in paths if path in texts})
+        for path, test in rows.items():
+            with self.subTest(path):
+                self.assertIn(path, reached(tree, {path}).get(test, ()))
+        self.assertNotIn("test_native_ci", reached(tree, {"native/src/render/frame.cpp"}))
+
     def test_reads_the_list_of_the_real_job(self):
         names = started((ROOT / WORKFLOW).read_text(encoding="utf-8"))
         self.assertLessEqual(LONG, set(names))

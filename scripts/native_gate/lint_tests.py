@@ -1,5 +1,7 @@
 """The Python tests that the native lint job of Product CI starts, chosen by the files they read."""
 
+import functools
+import posixpath
 import re
 
 from .steps import Step, python
@@ -7,6 +9,7 @@ from .tree import GateError
 
 WORKFLOW = ".github/workflows/product-ci.yml"
 SCRIPTS = "native/scripts/"
+LISTS = "native/ci/"
 # The one list of these tests is the step of the job that starts them.
 STARTED = re.compile(r"printf 'scripts/%s\.py\\n'([^|]+)\|")
 WORD = re.compile(r"[\w./-]+")
@@ -40,18 +43,18 @@ def started(workflow):
 def reached(tree, changed):
     """Each test that reads a changed file, with all the files it reads."""
     paths = tree.files.keys() | changed
-    scripts = {path for path in paths if path.startswith(SCRIPTS)}
-    texts = tree.texts([WORKFLOW, *scripts])
-    words = {path: _words(texts.get(path, "")) for path in scripts}
+    sources = {path for path in paths if path.startswith((SCRIPTS, LISTS))}
+    texts = tree.texts([WORKFLOW, *sources])
+    words = {path: _words(texts.get(path, "")) for path in sources}
     found = {}
     for test in started(texts.get(WORKFLOW, "")):
         own, new = set(), {f"{SCRIPTS}{test}.py"}
         while new:
             own |= new
             named = set().union(*(words.get(path, ()) for path in own))
-            new = {path for path in scripts if _names_script(named, path)} - own
-        if own & changed or any(_names_file(named, path) for path in changed):
-            found[test] = sorted(own.union(path for path in paths if _names_file(named, path)))
+            new = {path for path in sources if _names_source(named, path)} - own
+        if own & changed or _named_files(named, changed - sources):
+            found[test] = sorted(own | _named_files(named, paths - sources))
     return found
 
 
@@ -60,14 +63,32 @@ def _words(text):
     return words | {part for word in words for part in word.split("/")}
 
 
-def _names_script(words, path):
-    name = path.rpartition("/")[2]
+def _names_source(words, path):
+    """Tell whether a text names a script or what lies in native/ci."""
+    name = path.removeprefix(LISTS).partition("/")[0] if path.startswith(LISTS) else path.rpartition("/")[2]
     return name in words or name.endswith(".py") and name.removesuffix(".py") in words
 
 
-def _names_file(words, path):
-    """Tell whether a text names what lies in native/ci, or any other file together with a folder."""
+def _named_files(words, paths):
+    """The files that a text names with a folder, or by their name or ending beside a folder above them."""
+    folders = {folder: not words.isdisjoint(_parts(folder)) for folder in {posixpath.dirname(path) for path in paths}}
+    return {path for path in paths if not words.isdisjoint(_with_folders(path))
+            or folders[posixpath.dirname(path)] and not words.isdisjoint(_endings(posixpath.basename(path)))}
+
+
+@functools.lru_cache(maxsize=None)
+def _with_folders(path):
     parts = path.split("/")
-    if path.startswith("native/ci/"):
-        return parts[2] in words
-    return not path.startswith(SCRIPTS) and any("/".join(parts[start:]) in words for start in range(len(parts) - 1))
+    return ["/".join(parts[start:]) for start in range(len(parts) - 1)]
+
+
+@functools.lru_cache(maxsize=None)
+def _parts(folder):
+    """What names a folder: at least two parts of its path, since one word alone may mean anything."""
+    parts = folder.split("/")
+    return ["/".join(parts[start:end]) for end in range(2, len(parts) + 1) for start in range(end - 1)]
+
+
+@functools.lru_cache(maxsize=None)
+def _endings(name):
+    return [name, *(name[start:] for start, letter in enumerate(name) if letter == ".")]

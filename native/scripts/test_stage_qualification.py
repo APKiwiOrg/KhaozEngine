@@ -10,6 +10,7 @@ import platform
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -192,7 +193,7 @@ class StageQualificationTests(unittest.TestCase):
             for name in ("core", "vendor"):
                 self.assertIn(f"{name} is broken", errors)
 
-    def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
+    def test_the_test_programs_change_neither_the_library_nor_the_list_of_its_objects(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
@@ -208,6 +209,17 @@ class StageQualificationTests(unittest.TestCase):
             libraries = [(root / name / LIBRARIES[rid]).read_bytes() for name in ("all", "library")]
             self.assertEqual(*libraries)
             verify_build(root / "library", rid, [], pack_source_identity(native))
+
+            lists = []
+            for name in ("all", "library"):
+                build = root / name
+                subprocess.run([sys.executable, "-B", Path(__file__).with_name("list-shipping-objects.py"), build,
+                                root / f"{name}.txt"], check=True, capture_output=True)
+                lists.append((root / f"{name}.txt").read_text())
+                self.assertEqual(lists[-1], "".join(
+                    f"{hashlib.sha256((build / path).read_bytes()).hexdigest()}  {path}\n" for path in sorted(
+                        found.relative_to(build).as_posix() for found in build.rglob("*.o") if found.name != "check.c.o")))
+            self.assertEqual(*lists)
 
     def test_refuses_a_linked_vendor_hidden_from_the_cmake_database(self):
         with tempfile.TemporaryDirectory() as temp:

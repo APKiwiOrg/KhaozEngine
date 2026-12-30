@@ -1059,6 +1059,12 @@ def check_split_job_verdict():
         assert set(managed['needs']) == {'scope', f'native-build-{rid}'}
         assert managed['steps'] == jobs['native-managed-osx-arm64']['steps']
         assert build['steps'] == jobs['native-build-osx-arm64']['steps']
+    results, = (step['with'] for step in build['steps'] if step.get('with', {}).get('name') == 'native-results-${{ matrix.rid }}')
+    listings = [line.split()[-1].strip('"') for step in build['steps'] for line in step.get('run', '').splitlines()
+                if 'list-shipping-objects.py' in line]
+    # The container of the Linux build calls the same folder $build.
+    assert listings == ['$build/shipping-objects.txt', '$BUILD_DIR/shipping-objects.txt']
+    assert '${{ env.BUILD_DIR }}/shipping-objects.txt' in results['path'].splitlines()
     artifacts = {step['with']['name']: step['with']['retention-days'] for step in build['steps']
                  if step.get('uses', '').startswith('actions/upload-artifact@')}
     assert (artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['metal-cocoa-test-fixture'] ==

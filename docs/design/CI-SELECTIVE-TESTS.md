@@ -304,7 +304,9 @@ stage and managed fixtures. `Package: native` needs all four builds. Linux and W
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
 fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`
-and the world data job in `native-worlddata-results-<rid>`.
+and the world data job in `native-worlddata-results-<rid>`. The archive of the build also holds
+`shipping-objects.txt`, the SHA-256 and path of each object that it compiled for the library, so that
+two builds can be compared without the identifiers and time stamps that a linker adds.
 The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
 `native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).

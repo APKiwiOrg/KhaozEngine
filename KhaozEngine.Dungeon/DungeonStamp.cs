@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Physics;
 
 namespace KhaozEngine.Dungeon;
 
 /// <summary>One runtime prop instance: a kit content id at a world position/orientation, resolved the same
 /// way as an emitted <c>MapPlacement</c> (see <see cref="DungeonMapDocEmitter"/>) but without a
-/// <c>MapDocument</c> in between. <see cref="Yaw"/> follows the engine-wide
-/// <c>Quaternion.CreateFromAxisAngle(Vector3.UnitY, Yaw)</c> convention. <see cref="Scale"/> is always 1
+/// <c>MapDocument</c> in between. <see cref="Yaw"/> is a turn about +Y, and the statics take the same
+/// correctly rounded turn that the prop renderer draws with. <see cref="Scale"/> is always 1
 /// today: <see cref="DungeonStamp"/> never scales pieces, it is carried so callers have a uniform place to
 /// apply their own per-instance variation later without an API break.</summary>
 public readonly record struct DungeonPropInstance(string KitId, float X, float Y, float Z, float Yaw, float Scale);
@@ -111,7 +112,7 @@ public static class DungeonStamp
         float floorHeight,
         List<(PhysicsShape Shape, Pose Pose)> statics)
     {
-        Quaternion orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -plot.YawRadians);
+        Quaternion orientation = PortableTurn.Orientation(-plot.YawRadians);
 
         for (int f = 0; f < layout.Floors; f++)
         {
@@ -142,7 +143,7 @@ public static class DungeonStamp
         float floorHeight,
         List<(PhysicsShape Shape, Pose Pose)> statics)
     {
-        Quaternion orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -plot.YawRadians);
+        Quaternion orientation = PortableTurn.Orientation(-plot.YawRadians);
 
         for (int f = 0; f < layout.Floors; f++)
         {
@@ -250,7 +251,7 @@ public static class DungeonStamp
             float depth = runMeters / steps;
 
             float yaw = PieceMapper.LocalYaw(run.Dx, run.Dz) - plot.YawRadians;
-            Quaternion orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
+            Quaternion orientation = PortableTurn.Orientation(yaw);
 
             // The run's horizontal centre (midpoint of the two end-tread centres) and the unit world XZ climb
             // direction (lower cell toward upper cell). Steps are laid out along it from the low end up.
@@ -284,7 +285,7 @@ public static class DungeonStamp
         float floorHeight,
         List<(PhysicsShape Shape, Pose Pose)> statics)
     {
-        Quaternion orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -plot.YawRadians);
+        Quaternion orientation = PortableTurn.Orientation(-plot.YawRadians);
         float ceilingHeight = layout.CeilingHeightMeters;
 
         for (int f = 0; f < layout.Floors; f++)

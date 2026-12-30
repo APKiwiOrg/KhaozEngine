@@ -2712,6 +2712,17 @@ patch table are those of the C# code it replaced. The one exception is the patch
 add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
 around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
 
+`khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
+mesh, thins it when a cell is given and returns what the upload copies: the vertices, their outline normals and the
+indices in their final width, with the bounds, a flag that every first attribute component is finite and the number of
+corners that named a missing vertex. The rules are those of `PropHlod`, with one difference. No sum fuses, so every
+system gives the same mesh, while `Vector3.Transform` fuses on processors that can. A vertex can therefore differ from
+`PropHlod` by its last bits, and one that lies on the border of a cell can join the next cell. The turn is that of
+`PortableTurn`. A caller sizes its buffers by the source counts, or guesses for a thinned cluster and calls again with
+the counts that a short buffer reports. A cell is looked up in a fixed number of probes and then in a tree, and one
+pass over the merged vertices is all that a thinning does. `render.Cpu.ProducersProps` runs both paths on props built
+by hand. The tile ground and the merged props share [`outline_normals.cpp`](src/render/producers/outline_normals.cpp).
+
 `khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
 `height` and `materials` channels, with the same bits as the managed rules that the test reference of
 `TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the

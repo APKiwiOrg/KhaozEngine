@@ -112,6 +112,8 @@ code in hand:
   weldCellSize)` is a pure function of its inputs, so it is the ready-made core of a future `ke-hlodbake`
   with zero rework if a continent-scale profile ever shows a per-boot merge cost that matters. Runtime-first
   defers that pipeline until it is needed, rather than building it speculatively.
+- At run time `PropClusterRenderer` does the merge+weld in one native call, by the rules of `PropHlod`. `PropHlod`
+  stays the managed library API for selected outlines, map clusters and a possible bake.
 
 **Cluster granularity: one chunk = one cluster (v1).** The library API is cluster-agnostic (it merges any
 placement list), but the runtime applies it at chunk granularity because that aligns with the streamer's

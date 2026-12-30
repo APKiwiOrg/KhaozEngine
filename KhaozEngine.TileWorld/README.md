@@ -1177,7 +1177,8 @@ there, so a mesh is authored centred on its own footprint with its base at y 0. 
 is `-(rotation * DegreesPerRotation + YawOffsetDegrees)` in radians, negative so rotation about +Y turns clockwise
 seen from above with north up. `LocalToWorld(doc, archetype, o)` builds the model matrix at scale 1 from correctly
 rounded sine and cosine in the .NET Y-rotation layout, then applies the anchor translation. The prop renderer uses
-the same anchor and yaw through `TileObjectProps.AnchorPosition`, `YawRadians` and `DegreesPerRotation`.
+the same anchor and yaw through `TileObjectProps.AnchorPosition`, `YawRadians` and `DegreesPerRotation`, and turns
+with the same sine and cosine.
 
 The anchor height is ONE bilinear sample at the footprint centre, on purpose. A footprint wider than a tile on a
 slope therefore sinks at its uphill corners and stands clear at its downhill ones. The highest lattice corner under

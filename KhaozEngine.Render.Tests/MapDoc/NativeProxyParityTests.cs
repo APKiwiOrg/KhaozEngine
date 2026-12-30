@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.Native;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using Xunit;
@@ -22,7 +23,7 @@ public sealed class NativeProxyParityTests
             new(.1f, 0, 0), new(.2f, 0, 0), new(.1f, 1, 0)];
         var glb = NativeProxyFixtures.Coarsest(positions, sameMaterial: true);
         var closure = NativeRenderAssetFixtures.Placements(coarsestLod: glb, sourceUnitsToMetres: 1);
-        float x = -(.1f * (3f * MathF.Cos(yaw)));
+        float x = -(.1f * (3f * PortableMath.Cos(yaw)));
         var scene = NativeMapClusterCellTests.Scene(closure, 1, new MapEffectiveTransform(x, 0, 0, yaw, 3));
         using var assets = NativeMapPlacementTests.Assets(closure);
         var policy = new MapPlacementPolicy([new("selected", new HashSet<string> { "prop-a" }, [10, 20], 4, 1000, 30, 10, 1, true)], 1000);
@@ -46,9 +47,9 @@ public sealed class NativeProxyParityTests
              new(new(.2f, 0, 0), Vector3.UnitY, Vector4.One),
              new(new(.1f, 1, 0), Vector3.UnitY, Vector4.One)], new uint[] { 0, 1, 2 });
         var sources = new Dictionary<string, GltfMesh> { ["prop"] = source };
-        float x = -(.1f * (3f * MathF.Cos(yaw)));
+        float x = -(.1f * (3f * PortableMath.Cos(yaw)));
         var placement = new PropPlacement("prop", x, 0, 0, 3, yaw, 0);
-        var pose = Matrix4x4.CreateScale(3) * Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateTranslation(x, 0, 0);
+        var pose = Matrix4x4.CreateScale(3) * PortableTurn.Matrix(yaw) * Matrix4x4.CreateTranslation(x, 0, 0);
         var instanceAnchor = new RenderAnchor(-1, 0, 0);
         pose.Translation -= new Vector3(-1, 0, 0);
         NativePropInstance[] instances = [new("a", null, "prop", pose, instanceAnchor)];

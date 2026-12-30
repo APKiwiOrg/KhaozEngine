@@ -5,7 +5,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public class SupportCurvedWorkTests
 {
     [Fact]

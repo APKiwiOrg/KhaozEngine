@@ -62,12 +62,12 @@ public sealed class TileBakeBridgeTests
         var document = Soiled(East, Home, West);
         var catalogs = Catalogs();
         document.AddObject("oak", -1, 9, 1, rotation: 0);
-        static bool Ground(int x, int z, int plane) => ((x * 17 + z * 7 + plane * 13) & 31) < 9;
 
-        var expected = Stored(TileCollisionBaker.Bake(document, catalogs, Ground));
+        var expected = TileFrozenCollision.Bake(document, catalogs, gameRule: true);
+        AssertRows(expected, Stored(TileCollisionBaker.Bake(document, catalogs, BakeOracle.GameBlocks)));
         TileCollisionMap map;
         using (TileVersionReads.Open(document))
-            map = TileBakeAdapter.Bake(document, catalogs, Ground);
+            map = TileBakeAdapter.Bake(document, catalogs, BakeOracle.GameBlocks);
         AssertRows(expected, Stored(map));
 
         using var held = new TileCollisionFlagsView(map.Block(West));
@@ -144,6 +144,10 @@ public sealed class TileBakeBridgeTests
     [InlineData("region comes and goes")]
     [InlineData("stray object")]
     [InlineData("empty footprint")]
+    [InlineData("flags of a game")]
+    [InlineData("more than the managed limit")]
+    [InlineData("object before its region")]
+    [InlineData("object after its region")]
     public void ManyAreasRebakeTogetherAsOneAfterTheOther(string change)
     {
         var document = Soiled(Home, West, East);
@@ -174,8 +178,8 @@ public sealed class TileBakeBridgeTests
                 areas.Add((new(65, 38, 8, 8), 0));
                 break;
             case "far over nothing":
-                areas.Add((new(-3000, -3000, 6000, 6000), 0));
-                areas.Add((new(-3000, -3000, 6000, 6000), 1));
+                areas.Add((new(-400, -400, 800, 800), 0));
+                areas.Add((new(-400, -400, 800, 800), 1));
                 break;
             case "region comes and goes":
                 document.RemoveRegion(West);
@@ -188,17 +192,100 @@ public sealed class TileBakeBridgeTests
             case "empty footprint":
                 catalogs.Archetypes["oak"].SizeZ = 0;
                 break;
+            case "flags of a game":
+                foreach (var tile in (TileCoord[])[new(20, 30, 0), new(20, 30, 1), new(40, 40, 0), new(-1, 6, 1)])
+                {
+                    map.Or(tile.X, tile.Z, tile.Plane, Custom);
+                    managed.Or(tile.X, tile.Z, tile.Plane, Custom);
+                }
+                before = Stored(map);
+                break;
+            case "more than the managed limit":
+                document.AddObject("oak", -1, 40, 0, rotation: 0);
+                for (int i = 0; i < 130; i++) areas.Add((new(i % 48, 38 + i / 48, 1, 1), 0));
+                break;
+            case "object before its region" or "object after its region":
+                // The object reaches a region that is new. The first area sees the object, the second one the region.
+                catalogs.Archetypes["oak"].SizeX = 3;
+                Soil(document, new(1, 0));
+                document.AddObject("oak", 62, 10, 0, rotation: 0);
+                areas = [(new(61, 10, 1, 1), 0), (new(75, 10, 1, 1), 0)];
+                if (change == "object after its region") areas.Reverse();
+                break;
         }
+        (TileRect, int)[] asked = [.. areas];
+        var expected = TileFrozenCollision.Rebake(before, document, catalogs, asked);
+        var union = TileRebakeParityTests.Twin(managed);
+        var draft = new TileCollisionDraft(union, asked);
+        draft.Rebake(document, catalogs);
+        draft.Reserve();
+        draft.Install();
+        AssertRows(expected, Stored(union));
         foreach (var (rect, plane) in areas) TileCollisionBaker.Rebake(managed, document, catalogs, rect, plane);
+        AssertRows(expected, Stored(managed));
 
         using var current = Read(document, catalogs);
-        using var edit = TileBakeAdapter.Stage(current, map, [.. areas]);
+        using var edit = TileBakeAdapter.Stage(current, map, asked);
         Assert.NotNull(edit);
         AssertRows(before, Stored(map));
         edit.Exchange();
-        AssertRows(Stored(managed), Stored(map));
+        AssertRows(expected, Stored(map));
         edit.Exchange();
         AssertRows(before, Stored(map));
+    }
+
+    /// <summary>The areas before the refused one stand in the frozen map, and none of them reaches the map here.</summary>
+    [NativeTheory]
+    [InlineData("coordinate")]
+    [InlineData("reach")]
+    [InlineData("plane below")]
+    [InlineData("plane above")]
+    [InlineData("object past the end")]
+    [InlineData("region past the end")]
+    public void ARefusedAreaRefusesEveryAreaWithTheFrozenReason(string refusal)
+    {
+        const int last = int.MaxValue / TileRegion.Size;
+        var document = Soiled(Home, West);
+        var catalogs = Catalogs();
+        using var lifetime = TileVersionReads.Open(document);
+        var managed = TileCollisionBaker.Bake(document, catalogs);
+        TileCollisionMap map;
+        using (var initial = Read(document, catalogs)) map = TileBakeAdapter.Bake(initial, 2);
+        var before = Stored(map);
+        document.SetSettings(5, 5, 0, TileSettings.Blocked);
+        (TileRect Rect, int Plane) refused = (new(8, 8, 1, 1), 0);
+        switch (refusal)
+        {
+            case "coordinate": refused = (new(int.MinValue, 0, 1, 1), 0); break;
+            case "reach": refused = (new(int.MinValue + 2, 0, 1, 1), 0); break;
+            case "plane below": refused.Plane = -1; break;
+            case "plane above": refused.Plane = 2; break;
+            case "object past the end":
+                document.GetRegion(Home)!.Objects.Add(new TileObject { Id = 900, ArchetypeId = "oak", X = int.MaxValue, Z = 9, Plane = 0 });
+                break;
+            case "region past the end":
+                Soil(document, new(last, 0));
+                refused.Rect = new(last * TileRegion.Size + 5, 5, 1, 1);
+                break;
+        }
+        // The first area is far enough from the object that only the second one asks for it.
+        (TileRect, int)[] areas = refusal == "object past the end" ? [(new(5, 5, 1, 1), 1), refused] : [(new(5, 5, 1, 1), 0), refused, (new(9, 9, 1, 1), 0)];
+
+        var expected = Record.Exception(() => TileFrozenCollision.Rebake(before, document, catalogs, areas));
+        Assert.NotNull(expected);
+        AssertSame(Record.Exception(() =>
+        {
+            foreach (var (rect, plane) in areas) TileCollisionBaker.Rebake(managed, document, catalogs, rect, plane);
+        }));
+        using var current = Read(document, catalogs);
+        AssertSame(Refused<Exception>(current, world => TileBakeAdapter.Stage(world, map, areas)?.Dispose()));
+        AssertRows(before, Stored(map));
+
+        void AssertSame(Exception? actual)
+        {
+            Assert.Equal(expected.GetType(), actual?.GetType());
+            Assert.Equal((expected as ArgumentException)?.ParamName, (actual as ArgumentException)?.ParamName);
+        }
     }
 
     [NativeFact]

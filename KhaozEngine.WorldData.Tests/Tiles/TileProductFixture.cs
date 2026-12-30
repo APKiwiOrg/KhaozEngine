@@ -191,7 +191,11 @@ internal static class TileProductFixture
 
         using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(read, out var outcome));
         var full = baked.Copy();
-        if (live is not null) TileBakeParityTests.AssertLive(TileCollisionBaker.Bake(live, catalogs), full);
+        if (live is not null)
+        {
+            TileBakeParityTests.AssertLive(TileCollisionBaker.Bake(live, catalogs), full);
+            TileMapParityTests.AssertRows(TileFrozenCollision.Bake(live, catalogs), full.Map);
+        }
         answers.Add("bake", TileBakeParityTests.Rows(full), outcome);
 
         var stored = TileMapParityTests.Capture(flags.Copy());

@@ -241,6 +241,7 @@ public sealed class TileRebakeParityTests
         TileCollisionMap live = Twin(map), replayed = Twin(map);
         TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane);
         AssertRows(Capture(live), copy.Map);
+        AssertRows(TileFrozenCollision.Rebake(Capture(map), document, catalogs, (dirty, plane)), copy.Map);
         var draft = new TileCollisionDraft(replayed, [(dirty, plane)]);
         draft.Rebake(document, catalogs);
         draft.Reserve();
@@ -261,7 +262,7 @@ public sealed class TileRebakeParityTests
         }
     }
 
-    private static TileCollisionMap Twin(TileCollisionMap map)
+    internal static TileCollisionMap Twin(TileCollisionMap map)
     {
         var twin = new TileCollisionMap(map.PlaneCount);
         foreach (var region in map.Regions)

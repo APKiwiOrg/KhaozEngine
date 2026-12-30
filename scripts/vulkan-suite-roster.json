@@ -949,6 +949,7 @@
         "KhaozEngine.Tests.WorldData.TerrainParityTests.UnchangedReadCanFinishWhileSculptPublicationIsHeld",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.UninitializedSculptTileFailsWhenSampled",
         "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.ARefusedAreaRefusesEveryAreaWithTheFrozenReason",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
         "KhaozEngine.Tests.WorldData.TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",

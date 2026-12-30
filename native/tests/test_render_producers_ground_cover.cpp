@@ -1,5 +1,6 @@
 #include "khaoz/khaoz_producers.h"
 #include "tiles_cover_fixture.hpp"
+#include "tiles_handover_fixture.hpp"
 
 #include <doctest/doctest.h>
 
@@ -18,7 +19,8 @@ struct cover_call {
     explicit cover_call(float spacing = 2.0F) {
         auto layer = test::cover::grass_on();
         layer.spacing = spacing;
-        const auto publication = world.publish(test::cover::planted_world({{0, 0}}, {layer}));
+        const auto publication = world.prepare_world(test::cover::planted_world({{0, 0}}, {layer}));
+        world.publish(publication);
         desc.byte_size = sizeof(desc);
         desc.abi_version = khaoz_native_abi_version();
         desc.context = publication.context;
@@ -50,7 +52,7 @@ struct cover_call {
                zero(std::as_bytes(std::span{text}));
     }
 
-    test::product_document world;
+    test::handover_document world;
     test::RetainedLease lease;
     std::vector<khaoz_producers_cover_plant> plants;
     std::vector<khaoz_producers_text_range> models = std::vector<khaoz_producers_text_range>(4);

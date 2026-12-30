@@ -873,12 +873,44 @@ def check_linux_branch_scope(matcher, checkout, scratch, base, head):
     assert result['candidate'] and not result['native'] and not result['pr_routes'], result
 
 
+def check_host_compiler_scope(host):
+    changed, = [step for step in host['steps'] if step.get('id') == 'changed']
+    assert host['steps'][-1]['if'] == "steps.changed.outputs.native == 'true'"
+    with tempfile.TemporaryDirectory() as directory:
+        checkout, output = Path(directory) / 'checkout', Path(directory) / 'output'
+        git = ['git', '-C', str(checkout), '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null']
+        subprocess.run(['git', 'init', '-q', str(checkout)], check=True)
+        subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'main'], check=True)
+        subprocess.run([*git, 'update-ref', 'refs/remotes/origin/main', 'HEAD'], check=True)
+        for path, native in (('docs/notes.txt', 'false'), ('native/tests/test_map.cpp', 'false'), ('native/README.md', 'false'),
+                             ('native/src/map.cpp', 'true')):
+            (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / path).write_text('changed\n')
+            subprocess.run([*git, 'add', path], check=True)
+            subprocess.run([*git, 'commit', '-q', '-m', path], check=True)
+            output.write_text('')
+            subprocess.run(['bash', '-e', '-c', changed['run']], cwd=checkout, check=True, capture_output=True,
+                           env={**os.environ, 'GITHUB_OUTPUT': str(output)})
+            assert output.read_text() == f'native={native}\n', (path, output.read_text())
+
+
 def check_linux_check_jobs():
     wrapper_path = ROOT / '.github/workflows/linux-check.yml'
     wrapper = Document(wrapper_path.name, wrapper_path.read_text()).read()
     assert set(wrapper['on']) == {'workflow_dispatch'}
     assert wrapper['concurrency'] == {'group': 'linux-check-${{ github.ref }}', 'cancel-in-progress': True}
-    assert wrapper['jobs'] == {'check': {'uses': './.github/workflows/product-ci.yml', 'with': {'linux-only': True}}}
+    assert set(wrapper['jobs']) == {'check', 'host-compiler'}
+    assert wrapper['jobs']['check'] == {'uses': './.github/workflows/product-ci.yml', 'with': {'linux-only': True}}
+    foliage = Document('foliage-conformance.yml', (ROOT / '.github/workflows/foliage-conformance.yml').read_text()).read()
+    host, conformance = wrapper['jobs']['host-compiler'], foliage['jobs']['conformance']
+    assert host['runs-on'] in conformance['strategy']['matrix']['runner']
+    stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
+    assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
+    check_host_compiler_scope(host)
+    build = host['steps'][-1]['run']
+    assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
+    presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']
+    assert '--build --preset linux-x64 ' in build and {'name': 'base', 'hidden': True, 'nativeToolOptions': ['-k', '0']} in presets
     workflow = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()
     assert workflow['on']['workflow_call']['inputs']['linux-only']['type'] == 'boolean'
     jobs = workflow['jobs']

@@ -187,6 +187,12 @@ The caller job ID `check` gives the verdict the name `check / CI passed`, distin
 use its artifacts or verdict as Product CI evidence. The finish step also receives `full: false` even
 when shared files select every Linux job, so the branch check never writes a reusable full-pass marker.
 
+Product CI builds the Linux library with the pinned compiler of the build image. `foliage-conformance` builds it with
+the GCC of its Ubuntu runner when no hosted stage has these native sources, and a newer GCC can refuse what the older one
+accepts. The job `Runner's own compiler` of `linux-check.yml` makes that build on the same runner label when the branch
+changes library sources. It keeps going after an error, so one run lists all of them. `check / CI passed` does not know
+this job, so the result of a branch check is the conclusion of the whole run.
+
 ## Decision 5: product and release validation
 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected

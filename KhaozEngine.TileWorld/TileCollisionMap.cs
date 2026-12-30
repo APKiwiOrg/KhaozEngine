@@ -13,7 +13,7 @@ namespace KhaozEngine.TileWorld;
 /// public way to add storage. Several threads may read while one writes.</summary>
 public sealed class TileCollisionMap
 {
-    volatile TileCollisionRegions _regions = TileCollisionRegions.Empty;
+    readonly TileCollisionRegions _regions = new();
     TileWorldDocument? _editingWorld;
     bool _held;
     TileLiveCollisionMap? _live;
@@ -60,9 +60,9 @@ public sealed class TileCollisionMap
         ThrowIfHeld();
         if (HasRegion(c)) return;
         var block = NewStorage();
-        var next = _regions.With([new(c, block)]);
+        var change = _regions.Prepare([new(c, block)]);
         Live.SetRegion(c, block);
-        _regions = next;
+        _regions.Apply(change);
         RecordWrite();
     }
 
@@ -73,9 +73,9 @@ public sealed class TileCollisionMap
     {
         ThrowIfHeld();
         if (!HasRegion(c)) return;
-        var next = _regions.With([new(c, null)]);
+        var change = _regions.Prepare([new(c, null)]);
         Live.SetRegion(c, null);
-        _regions = next;
+        _regions.Apply(change);
         RecordWrite();
     }
 
@@ -83,38 +83,38 @@ public sealed class TileCollisionMap
     internal void Install(TileCollisionChange[] regions)
     {
         if (regions.Length == 0) return;
-        var next = _regions.With(regions);
+        var changes = _regions.Prepare(regions);
         Live.SetRegions(regions);
-        _regions = next;
+        _regions.Apply(changes);
         RecordWrite();
     }
 
-    /// <summary>The regions as they stand, which a prepared edit builds on.</summary>
-    internal TileCollisionRegions Held => _regions;
+    /// <summary>Makes what an edit needs to change the regions and to take that back.</summary>
+    internal (TileCollisionRegions.Change[] Forward, TileCollisionRegions.Change[] Back) PrepareEdit(
+        ReadOnlySpan<TileCollisionChange> changes) => (_regions.Prepare(changes), _regions.PrepareReturn(changes));
 
     /// <summary>The revision that the map has once a prepared edit is published.</summary>
     internal ulong ReserveEdit() => ++_nextRevision;
 
     /// <summary>Follows an exchange that native code has made. It needs no memory.</summary>
-    internal void ApplyEdit(TileCollisionRegions regions, ulong revision)
+    internal void ApplyEdit(TileCollisionRegions.Change[] changes, ulong revision)
     {
-        _regions = regions;
+        _regions.Apply(changes);
         Revision = revision;
     }
 
     void RecordWrite() => Revision = ++_nextRevision;
 
     /// <summary>The region's flag storage, or null when the region is absent.</summary>
-    internal TileNativeBlock? Block(RegionCoord c) => _regions.Block(c);
+    internal TileNativeBlock? Block(RegionCoord c) => _regions.Find(c)?.Flags;
 
     /// <summary>Flags at this world tile, <see cref="TileCollisionFlags.Blocked"/> when the region has no
     /// storage or the plane is out of range.</summary>
     public TileCollisionFlags Get(int x, int z, int plane)
     {
         if ((uint)plane >= (uint)PlaneCount) return TileCollisionFlags.Blocked;
-        var flags = Block(RegionCoord.Of(x, z));
-        return flags is null ? TileCollisionFlags.Blocked
-            : (TileCollisionFlags)TileCollisionFlagsView.Read(flags, Index(x, z, plane));
+        var region = _regions.Find(RegionCoord.Of(x, z));
+        return region is null ? TileCollisionFlags.Blocked : (TileCollisionFlags)region.Read(Index(x, z, plane));
     }
 
     /// <summary>Adds flags at this world tile, or does nothing when the region has no storage.</summary>
@@ -162,7 +162,7 @@ public sealed class TileCollisionMap
     sealed class RegionView(TileCollisionMap map) : IReadOnlyCollection<RegionCoord>
     {
         public int Count => map._regions.Count;
-        public IEnumerator<RegionCoord> GetEnumerator() => map._regions.Keys.GetEnumerator();
+        public IEnumerator<RegionCoord> GetEnumerator() => ((IEnumerable<RegionCoord>)map._regions.Keys()).GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

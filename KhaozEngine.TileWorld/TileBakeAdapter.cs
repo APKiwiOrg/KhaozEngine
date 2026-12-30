@@ -209,7 +209,7 @@ internal static unsafe class TileBakeAdapter
     {
         private enum EditState : byte { Staged, Published, Restored }
 
-        private readonly TileCollisionRegions _held = map.Held, _next = map.Held.With(forward);
+        private readonly (TileCollisionRegions.Change[] Forward, TileCollisionRegions.Change[] Back) _regions = map.PrepareEdit(forward);
         private readonly ulong _before = map.Revision;
         private ulong _after;
         private EditState _state;
@@ -232,7 +232,7 @@ internal static unsafe class TileBakeAdapter
             int status = khaoz_tiles_map_exchange_bake(unchecked((ulong)handle));
             if (status == (int)KHAOZ_ERROR_STALE_HANDLE) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             TileNativeRefusal.ThrowIfFailed(status, default);
-            map.ApplyEdit(publish ? _next : _held, publish ? _after : _before);
+            map.ApplyEdit(publish ? _regions.Forward : _regions.Back, publish ? _after : _before);
             _state = publish ? EditState.Published : EditState.Restored;
             GC.KeepAlive(this);
         }

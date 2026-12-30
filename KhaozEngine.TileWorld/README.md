@@ -158,9 +158,9 @@ so each of their rules exists once. Native queries hold the region table for one
 One writer can update the flags while a query reads them, so a query may observe several edits. A region block
 stays alive for as long as its managed holder or native map retains it.
 
-The managed table of the regions never changes. Adding or removing regions copies it and puts the copy in its place, so
-`Get`, `HasRegion` and a walk of `Regions` take no lock and each see one state while a writer works. A copy costs what
-the map holds, so load many regions with one bake and not with `EnsureRegion` one by one.
+Several threads may read a map while one writes it. `Get` and `HasRegion` take no lock. A region that comes or goes changes
+one short chain of the table, so it costs the same however many regions are loaded. A walk of `Regions` copies the keys
+first and keeps those. Ask `HasRegion` for one region, because `Regions.Contains` walks all of them.
 
 ### Collision bakes
 

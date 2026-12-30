@@ -1,70 +1,159 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>The regions of a collision map at one moment. A write makes the next one, so a reader needs no lock.</summary>
+/// <summary>The regions of a collision map. One writer changes them while other threads look them up without a lock.</summary>
 internal sealed class TileCollisionRegions
 {
-    internal static readonly TileCollisionRegions Empty = new([], [], []);
-
-    private readonly record struct Entry(TileNativeBlock Flags, int Slot);
-
-    private readonly Dictionary<RegionCoord, Entry> _entries;
-    // The key order that a Dictionary written in place would have, which the native bake follows too.
-    private readonly RegionCoord?[] _slots;
-    private readonly int[] _free;
-
-    private TileCollisionRegions(Dictionary<RegionCoord, Entry> entries, RegionCoord?[] slots, int[] free) =>
-        (_entries, _slots, _free) = (entries, slots, free);
-
-    internal int Count => _entries.Count;
-
-    internal IEnumerable<RegionCoord> Keys
+    /// <summary>A region in the table. It joins once and leaves once, so a reader that stands on it still gets to the rest.</summary>
+    internal sealed unsafe class Node(RegionCoord region, TileNativeBlock flags)
     {
-        get
+        internal readonly RegionCoord Region = region;
+        internal readonly TileNativeBlock Flags = flags;
+        private readonly ushort* _values = (ushort*)flags.Data;
+        internal Node? Next;
+        internal int Slot;
+
+        internal ushort Read(int index)
         {
-            foreach (var slot in _slots)
-                if (slot is { } region) yield return region;
+            ushort value = Volatile.Read(ref _values[index]);
+            GC.KeepAlive(this);
+            return value;
         }
     }
 
-    internal TileNativeBlock? Block(RegionCoord region) => _entries.TryGetValue(region, out var entry) ? entry.Flags : null;
+    /// <summary>A region that joins with its node, or leaves when it has none.</summary>
+    internal readonly record struct Change(RegionCoord Region, Node? Joining);
 
-    internal TileCollisionRegions With(ReadOnlySpan<TileCollisionChange> changes)
+    // A walk copies the keys, so it and the writer take turns on the three fields below.
+    private readonly Lock _order = new();
+    // The key order that a Dictionary written in place would have, which the native bake follows too.
+    private RegionCoord?[] _slots = [];
+    private int[] _free = [];
+    private int _used, _freed;
+
+    private volatile Node?[] _heads = new Node?[1];
+    private volatile int _count;
+
+    internal int Count => _count;
+
+    internal Node? Find(RegionCoord region)
     {
-        if (changes.IsEmpty) return this;
-        var entries = new Dictionary<RegionCoord, Entry>(_entries.Count + changes.Length);
-        foreach (var (region, entry) in _entries) entries.Add(region, entry);
-        List<RegionCoord?> slots = [.. _slots];
-        List<int> free = [.. _free];
-        foreach ((RegionCoord region, TileNativeBlock? flags) in changes)
-        {
-            bool held = entries.TryGetValue(region, out var entry);
-            if (flags is null)
-            {
-                if (!held) continue;
-                entries.Remove(region);
-                slots[entry.Slot] = null;
-                free.Add(entry.Slot);
-                continue;
-            }
-            if (!held) entry = new(flags, Take(region));
-            entries[region] = entry with { Flags = flags };
-        }
-        return new(entries, [.. slots], [.. free]);
+        Node?[] heads = _heads;
+        Node? node = Volatile.Read(ref heads[Head(region, heads.Length)]);
+        while (node is not null && node.Region != region) node = Volatile.Read(ref node.Next);
+        return node;
+    }
 
-        int Take(RegionCoord region)
+    /// <summary>The regions at this moment, in their order.</summary>
+    internal RegionCoord[] Keys()
+    {
+        lock (_order)
         {
-            if (free.Count == 0)
-            {
-                slots.Add(region);
-                return slots.Count - 1;
-            }
-            int slot = free[^1];
-            free.RemoveAt(free.Count - 1);
-            slots[slot] = region;
-            return slot;
+            var keys = new RegionCoord[_count];
+            int at = 0;
+            foreach (var slot in _slots.AsSpan(0, _used))
+                if (slot is { } region) keys[at++] = region;
+            return keys;
         }
+    }
+
+    /// <summary>Makes the nodes and the room that <see cref="Apply"/> needs for these changes.</summary>
+    internal Change[] Prepare(ReadOnlySpan<TileCollisionChange> changes)
+    {
+        if (changes.IsEmpty) return [];
+        var prepared = new Change[changes.Length];
+        int count = _count, peak = count;
+        for (int i = 0; i < prepared.Length; i++)
+        {
+            (RegionCoord region, TileNativeBlock? flags) = changes[i];
+            prepared[i] = new(region, flags is null ? null : new(region, flags));
+            peak = Math.Max(peak, count += flags is null ? -1 : 1);
+        }
+        Reserve(peak);
+        return prepared;
+    }
+
+    /// <summary>What takes these changes back, prepared before they are applied.</summary>
+    internal Change[] PrepareReturn(ReadOnlySpan<TileCollisionChange> changes)
+    {
+        if (changes.IsEmpty) return [];
+        var prepared = new Change[changes.Length];
+        for (int i = 0; i < prepared.Length; i++)
+        {
+            (RegionCoord region, TileNativeBlock? flags) = changes[^(i + 1)];
+            prepared[i] = new(region, flags is null ? new(region, Find(region)!.Flags) : null);
+        }
+        return prepared;
+    }
+
+    /// <summary>Applies prepared changes once. It needs no memory.</summary>
+    internal void Apply(Change[] changes)
+    {
+        foreach ((RegionCoord region, Node? joining) in changes)
+            if (joining is null) Remove(region);
+            else Add(joining);
+    }
+
+    private void Add(Node node)
+    {
+        lock (_order)
+        {
+            node.Slot = _freed == 0 ? _used++ : _free[--_freed];
+            _slots[node.Slot] = node.Region;
+            _count++;
+        }
+        ref Node? head = ref _heads[Head(node.Region, _heads.Length)];
+        node.Next = head;
+        Volatile.Write(ref head, node);
+    }
+
+    private void Remove(RegionCoord region)
+    {
+        ref Node? link = ref _heads[Head(region, _heads.Length)];
+        while (link!.Region != region) link = ref link.Next;
+        Node node = link;
+        lock (_order)
+        {
+            _slots[node.Slot] = null;
+            _free[_freed++] = node.Slot;
+            _count--;
+        }
+        // The node keeps its own link for a reader that stands on it.
+        Volatile.Write(ref link, node.Next);
+    }
+
+    private void Reserve(int count)
+    {
+        if (_slots.Length < count)
+        {
+            int room = Math.Max(count, 2 * _slots.Length);
+            var free = new int[room];
+            _free.AsSpan(0, _freed).CopyTo(free);
+            var slots = new RegionCoord?[room];
+            _slots.AsSpan(0, _used).CopyTo(slots);
+            lock (_order) (_slots, _free) = (slots, free);
+        }
+
+        Node?[] old = _heads;
+        if (old.Length >= count) return;
+        var heads = new Node?[(int)BitOperations.RoundUpToPowerOf2((uint)count)];
+        foreach (Node? first in old)
+            for (Node? node = first; node is not null; node = node.Next)
+            {
+                // Its own nodes, because a reader may still walk the old chains.
+                ref Node? head = ref heads[Head(node.Region, heads.Length)];
+                head = new(node.Region, node.Flags) { Slot = node.Slot, Next = head };
+            }
+        _heads = heads;
+    }
+
+    private static int Head(RegionCoord region, int heads)
+    {
+        uint mixed = ((uint)region.Rx * 0x9E3779B1u) ^ ((uint)region.Rz * 0x85EBCA77u);
+        return (int)((mixed ^ (mixed >> 15)) & (uint)(heads - 1));
     }
 }

@@ -63,7 +63,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `PlaneCount` before you add regions, and bake a new map after you change it.
 - A refused `TileCollisionBaker.Rebake` leaves the map as it was.
 - Several threads may read a `TileCollisionMap` while one writes it. A walk of `TileCollisionMap.Regions` keeps the regions
-  it began with and no longer throws when a region is added or removed. Call `HasRegion` before you use one of them.
+  it began with and no longer throws when a region is added or removed. Call `HasRegion` before you use one of them, and
+  to ask for a single region, because `Regions.Contains` walks all of them now.
 - A collision bake takes a version of the document. Several threads may still bake one document, but not while another one
   writes or saves it. A baked document keeps a native version of itself, about 6 MB at 4,096 regions with one plane.
 - **Breaking.** A changed foliage layer no longer lists every loaded region in `TileEditingDocument.PendingRebuilds`. It is

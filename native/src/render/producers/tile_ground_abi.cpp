@@ -1,4 +1,5 @@
 #include "abi/abi_guard.hpp"
+#include "abi/abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_producers.h"
 #include "producer_lease.hpp"
@@ -157,8 +158,8 @@ khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token lease
                                                     khaoz_producers_tile_ground_result* result) {
     if (!desc || !buffers || !result || desc->byte_size != sizeof(*desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (desc->abi_version != khaoz_native_abi_version() || desc->context.byte_size != sizeof(desc->context) ||
-        desc->context.abi_version != khaoz_native_abi_version())
+    if (desc->abi_version != khaoz::current_abi_version() || desc->context.byte_size != sizeof(desc->context) ||
+        desc->context.abi_version != khaoz::current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
 
     const khaoz::fp::FpScope scope;

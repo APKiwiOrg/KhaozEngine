@@ -117,8 +117,7 @@ changed file that the build reads. An ignored input outside this build folder is
 lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
-- Ninja's dependency log names the units that read a file, whatever kind of file it is. The hash of a file for the
-  [checkpoint identity](#checkpoint-area) counts as no reader.
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
 - A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
   every unit.
 - The includes and the build files of the whole folder name the readers that this build does not compile, such as the
@@ -458,7 +457,9 @@ Each line of `areas.txt` is an `area domain` pair. The area owns `include/khaoz/
 its imports and shared binding attributes once. Optional domains register sources and dependencies
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
-`khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
+`khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. `khaoz_native_core_objects`
+holds the core sources that every domain may call. The [checkpoint identity](#checkpoint-area) covers it, so a
+source belongs there only when physics needs it too. Link
 `khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
 another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
 parameters that are named like their field.
@@ -3049,21 +3050,42 @@ ideal box face planes for every authored quarter turn.
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the same native build identity and
-schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
-configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+schema. Restore refuses other build identities. The identity covers what the objects behind a checkpoint are made of,
+which are the physics objects, Jolt and the core ABI objects that physics calls:
 
-The inputs are all headers and C++ sources under `include`, `src` and Jolt, and the CMake files that go with them. The
-[rules](src/physics/checkpoint/CMakeLists.txt) sort their names during the configure and cut the list into pieces of 50
-files. The build hashes each piece ([`hash_inputs.cmake`](src/physics/checkpoint/hash_inputs.cmake)) and joins the pieces
-with the compiler and the settings of the configure into `checkpoint_build.hpp`
-([`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)). An edit hashes one piece again, compiles
-`checkpoint.cpp` and runs no configure. A new, renamed or deleted file runs one, because the glob notices it.
+- Every file of ours or of Jolt that a compiler can read for them, on any platform and with or without the precompiled
+  headers of the dev preset.
+- The CMake files of the physics folders, of the folders above and below them, and each CMake file those name.
+- The compiler with its version and target, the flags, the configuration and the options of these targets.
+
+Repeating those inputs preserves the identity, also in another folder or with the dev preset. The selected domains count
+only where they change these options, as GPU and platform do on macOS. A change of map, render, GPU, audio or platform
+sources leaves it alone, so saved checkpoints survive it. When it is not certain that a file matters, it counts, because
+a refused checkpoint costs less than one that is restored into another solver.
+
+No list of these files exists. The [rules](src/physics/checkpoint/CMakeLists.txt) take the sources of the three targets
+from CMake at the end of the configure. During the build [`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)
+follows each `#include` in their text through the include folders of the targets, without judging an `#if`, and each
+header or CMake file that a CMake file names. It hashes what it finds into `checkpoint_build.hpp` and tells Ninja the
+files, so an edit of one of them or a new include counts without a configure. Between two configures it opens only files
+whose time or size changed. A configure reads all of them again, which also finds a file that was replaced by an older
+one. An include through a macro ends the build, and so does a name in quotes that no include folder holds. A name in
+angle brackets that is not found counts as a system header.
+
+Two checks hold that nothing is left out:
+
+- [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) compares Ninja's record of what the compiler read for
+  these objects with the record of the identity. Every qualified build runs it, and so does the native gate. It names
+  each file that the identity misses, for example one from an include folder that only a source option adds.
+- The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
+  source of ours does not link. Add the target of that source to the rules, the program and the check.
+
 [`test_checkpoint_identity.py`](scripts/test_checkpoint_identity.py) holds the identity of a small tree. The order and
 form of what is hashed must not change, because a checkpoint stores the result.
 
-Only `checkpoint.cpp` includes the header, so an object cache loses that one object to an edit. A tool that parses the
+Only `checkpoint.cpp` finds the header, so an object cache loses that one object to a change. A tool that parses the
 sources of a folder that was only configured has to build the target `khaoz_checkpoint_identity` first, as the lint jobs
-of Product CI do. A qualified build accepts exactly these commands in the library's closure and refuses any other text.
+of Product CI do. A qualified build accepts exactly this command in the library's closure and refuses any other text.
 
 The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and

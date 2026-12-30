@@ -238,7 +238,7 @@ def files():
     })
     inside = "".join(f'<Project Path="{name}/{name}.csproj" />' for name in projects if name != VULKAN)
     texts["KhaozEngine.slnx"] = f"<Solution>{inside}</Solution>\n"
-    for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi", "bindings"):
+    for name in ("check-native-build-flags", "check-native-fp-scope", "check-checkpoint-reads", "check-native-abi", "bindings"):
         texts[f"native/scripts/{name}.py"] = CHECK
     texts["native/scripts/check-native-dev-sources.py"] = DATABASE + CHECK
     for name, script in GUARDS.items():
@@ -467,7 +467,8 @@ SUITES = ORDINARY | GPU | {"Physics.Tests native"}
 LOADS_THE_LIBRARY = SUITES - {"Plain.Tests ordinary"}
 # The suites that run in parts and are held together.
 ROSTERS = {"Vulkan renderer roster", "Vulkan renderer faults roster"}
-NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
+NATIVE_CHECKS = {"build flags", "floating point scope", "checkpoint inputs", "native interface", "library interface",
+                 "generated bindings"}
 ON_NATIVE = {"native tests", "format", *NATIVE_CHECKS}
 MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")
 EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/gpu/vulkan/device.cpp",

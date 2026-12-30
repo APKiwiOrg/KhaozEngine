@@ -2,6 +2,7 @@
 """Build a fresh native library from committed inputs and record its qualification."""
 
 import argparse
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ from native_stage import LIBRARIES, domain_set, sha256
 from native_sub_builds import POSE_PASSES, WORLDMATH
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 
+CHECK_CHECKPOINT_READS = import_module("check-checkpoint-reads").check_checkpoint_reads
 PRECOMPILED_HEADERS = re.compile(r"^KHAOZ_NATIVE_PRECOMPILED_HEADERS:\w+=(?!(?:0|OFF|NO|FALSE|N)?$)", re.M | re.I)
 
 
@@ -73,6 +75,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
+    if "physics" in domains:
+        CHECK_CHECKPOINT_READS(build, snapshot)
     pose_object = None
     if pose_passes:
         # The sub-build compiles that one file, which shipping_compile_commands has made sure of.

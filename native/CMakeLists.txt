@@ -58,8 +58,15 @@ endif()
 find_package(Threads REQUIRED)
 # The domains add their objects as sources. As link items each would be opened by CMake on macOS to read an install name,
 # minutes for every configure of a finished build folder.
-add_library(khaoz_native_objects OBJECT src/abi/abi_version.cpp src/abi/last_error.cpp)
-set_target_properties(khaoz_native_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(khaoz_native_core_objects OBJECT src/abi/abi_version.cpp src/abi/last_error.cpp)
+set_target_properties(khaoz_native_core_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(khaoz_native_core_objects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(khaoz_native_core_objects PRIVATE khaoz_native_warnings Threads::Threads)
+
+# Without a domain it compiles nothing itself, and CMake wants a source and a language even then.
+add_library(khaoz_native_objects OBJECT include/khaoz/khaoz_core.h)
+set_target_properties(khaoz_native_objects PROPERTIES POSITION_INDEPENDENT_CODE ON LINKER_LANGUAGE CXX)
+target_sources(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_core_objects>)
 target_include_directories(khaoz_native_objects PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_warnings Threads::Threads)

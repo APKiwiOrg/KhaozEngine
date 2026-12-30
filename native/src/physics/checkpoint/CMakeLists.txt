@@ -1,38 +1,64 @@
-file(GLOB_RECURSE checkpoint_inputs RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
-     "${PROJECT_SOURCE_DIR}/include/*.h"
-     "${PROJECT_SOURCE_DIR}/src/*.hpp"
-     "${PROJECT_SOURCE_DIR}/src/*.cpp"
-     "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/*.h"
-     "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/*.inl"
-     "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/*.cpp"
-     "${PROJECT_SOURCE_DIR}/cmake/*.cmake"
-     "${PROJECT_SOURCE_DIR}/src/CMakeLists.txt"
-     "${PROJECT_SOURCE_DIR}/src/*.cmake"
-     "${PROJECT_SOURCE_DIR}/third_party/jolt/CMakeLists.txt"
-     "${PROJECT_SOURCE_DIR}/third_party/jolt/*.cmake")
-list(APPEND checkpoint_inputs CMakeLists.txt)
-list(SORT checkpoint_inputs)
+# The identity covers what the objects of these targets read, and nothing else. write_identity.cmake follows the names in
+# the files listed here. This runs at the end of the configure, when no directory can change the targets any more.
+function(khaoz_list_checkpoint_inputs)
+    set(files "")
+    set(options "")
+    foreach(target IN ITEMS khaoz_native_core_objects khaoz_native_physics_objects Jolt)
+        foreach(property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS INTERFACE_COMPILE_DEFINITIONS INTERFACE_COMPILE_OPTIONS)
+            get_property(value TARGET ${target} PROPERTY ${property})
+            list(APPEND options "${target} ${property} ${value}")
+        endforeach()
+        get_target_property(directory ${target} SOURCE_DIR)
+        get_target_property(sources ${target} SOURCES)
+        foreach(source IN LISTS sources)
+            if(source MATCHES "[$]<")
+                message(FATAL_ERROR "The checkpoint identity needs the name of each source of ${target}, not ${source}")
+            endif()
+            cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${directory}" NORMALIZE)
+            cmake_path(IS_PREFIX PROJECT_SOURCE_DIR "${source}" is_native)
+            if(NOT is_native)
+                continue()
+            endif()
+            list(APPEND files "${source}")
+            foreach(property IN ITEMS COMPILE_DEFINITIONS COMPILE_FLAGS COMPILE_OPTIONS)
+                get_property(value SOURCE "${source}" TARGET_DIRECTORY ${target} PROPERTY ${property})
+                if(value)
+                    list(APPEND options "${source} ${property} ${value}")
+                endif()
+            endforeach()
+        endforeach()
+    endforeach()
 
-# An edit reads one piece again and not every file, because opening a file can take 10 ms on a busy Mac.
-set(checkpoint_piece_size 50)
-list(LENGTH checkpoint_inputs input_count)
-math(EXPR last_piece "(${input_count} - 1) / ${checkpoint_piece_size}")
-set(checkpoint_hashes "")
-foreach(piece RANGE ${last_piece})
-    math(EXPR first "${piece} * ${checkpoint_piece_size}")
-    list(SUBLIST checkpoint_inputs ${first} ${checkpoint_piece_size} inputs)
-    list(JOIN inputs "\n" names)
-    set(files "${CMAKE_CURRENT_BINARY_DIR}/identity/${piece}.files")
-    set(hashes "${CMAKE_CURRENT_BINARY_DIR}/identity/${piece}.hashes")
-    file(CONFIGURE OUTPUT "${files}" CONTENT "${names}\n" @ONLY)
-    list(TRANSFORM inputs PREPEND "${PROJECT_SOURCE_DIR}/")
-    add_custom_command(OUTPUT "${hashes}"
-        COMMAND "${CMAKE_COMMAND}" "-DROOT=${PROJECT_SOURCE_DIR}" -DPIECE=${piece}
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/hash_inputs.cmake"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/hash_inputs.cmake" "${files}" ${inputs}
-        VERBATIM)
-    list(APPEND checkpoint_hashes "${hashes}")
-endforeach()
+    # The directories above the physics objects set what they inherit, and those below add to them.
+    get_target_property(above khaoz_native_physics_objects SOURCE_DIR)
+    get_property(below DIRECTORY "${above}" PROPERTY SUBDIRECTORIES)
+    while(above)
+        list(APPEND files "${above}/CMakeLists.txt")
+        get_property(above DIRECTORY "${above}" PROPERTY PARENT_DIRECTORY)
+    endwhile()
+    while(below)
+        list(POP_FRONT below directory)
+        list(APPEND files "${directory}/CMakeLists.txt")
+        get_property(directories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+        list(APPEND below ${directories})
+    endwhile()
+
+    set(names "")
+    foreach(file IN LISTS files)
+        cmake_path(IS_PREFIX PROJECT_SOURCE_DIR "${file}" is_native)
+        if(is_native)
+            cmake_path(RELATIVE_PATH file BASE_DIRECTORY "${PROJECT_SOURCE_DIR}")
+            list(APPEND names "${file}")
+        endif()
+    endforeach()
+    list(JOIN names "\n" names)
+    string(REPLACE "${PROJECT_SOURCE_DIR}/" "" options "${options}")
+    get_target_property(binary_dir khaoz_checkpoint_identity BINARY_DIR)
+    # Written each time, so that a configure hashes again. Ninja does not notice a file replaced by an older one.
+    file(WRITE "${binary_dir}/checkpoint_inputs.txt" "${names}\n")
+    file(CONFIGURE OUTPUT "${binary_dir}/checkpoint_options.txt" CONTENT "${options}\n" @ONLY)
+endfunction()
+cmake_language(DEFER DIRECTORY "${PROJECT_SOURCE_DIR}" CALL khaoz_list_checkpoint_inputs)
 
 set(checkpoint_settings "")
 foreach(setting IN ITEMS CMAKE_CXX_COMPILER_ID CMAKE_CXX_COMPILER_VERSION
@@ -42,13 +68,6 @@ foreach(setting IN ITEMS CMAKE_CXX_COMPILER_ID CMAKE_CXX_COMPILER_VERSION
     string(SHA256 value "${${setting}}")
     string(APPEND checkpoint_settings "${value}")
 endforeach()
-if(TARGET Jolt)
-    foreach(property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS INTERFACE_COMPILE_DEFINITIONS INTERFACE_COMPILE_OPTIONS)
-        get_target_property(options Jolt "${property}")
-        string(SHA256 value "${options}")
-        string(APPEND checkpoint_settings "${value}")
-    endforeach()
-endif()
 
 if(CMAKE_CONFIGURATION_TYPES)
     set(checkpoint_configurations ${CMAKE_CONFIGURATION_TYPES})
@@ -63,16 +82,23 @@ foreach(configuration IN ITEMS ${checkpoint_configurations} "")
     string(TOUPPER "${configuration}" flag_suffix)
     string(SHA256 configuration_inputs "${configuration}:${CMAKE_CXX_FLAGS_${flag_suffix}}")
     cmake_path(APPEND CMAKE_CURRENT_BINARY_DIR "${configuration}" OUTPUT_VARIABLE folder)
-    set(settings "${folder}/checkpoint_settings.txt")
-    file(CONFIGURE OUTPUT "${settings}" CONTENT "${checkpoint_settings}${configuration_inputs}" @ONLY)
+    file(REMOVE "${folder}/checkpoint_files.cmake")
+    file(CONFIGURE OUTPUT "${folder}/checkpoint_settings.txt" CONTENT "${checkpoint_settings}${configuration_inputs}" @ONLY)
     add_custom_command(OUTPUT "${folder}/checkpoint_build.hpp"
-        COMMAND "${CMAKE_COMMAND}" -DLAST_PIECE=${last_piece} "-DCOMPILER=${CMAKE_CXX_COMPILER}" "-DFOLDER=${folder}"
+        COMMAND "${CMAKE_COMMAND}" "-DROOT=${PROJECT_SOURCE_DIR}" "-DCOMPILER=${CMAKE_CXX_COMPILER}" "-DFOLDER=${folder}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/write_identity.cmake"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/write_identity.cmake" "${settings}" "${CMAKE_CXX_COMPILER}"
-            ${checkpoint_hashes}
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/write_identity.cmake" "${CMAKE_CXX_COMPILER}"
+            "${CMAKE_CURRENT_BINARY_DIR}/checkpoint_inputs.txt" "${CMAKE_CURRENT_BINARY_DIR}/checkpoint_options.txt"
+            "${folder}/checkpoint_settings.txt" "${folder}/checkpoint_folders.txt"
+        DEPFILE "${folder}/checkpoint_build.d"
         VERBATIM)
     list(APPEND checkpoint_headers "${folder}/checkpoint_build.hpp")
 endforeach()
+set(checkpoint_folders "")
+foreach(target IN ITEMS khaoz_native_core_objects khaoz_native_physics_objects Jolt)
+    string(APPEND checkpoint_folders "$<JOIN:$<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>,\n>\n")
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/checkpoint_folders.txt" CONTENT "${checkpoint_folders}")
 add_custom_target(khaoz_checkpoint_identity DEPENDS ${checkpoint_headers})
 add_dependencies(khaoz_native_physics_objects khaoz_checkpoint_identity)
 
@@ -86,7 +112,9 @@ target_sources(khaoz_native_physics_objects PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/contact_solve_trace.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/trace_retained.cpp"
     ${checkpoint_fp_boundaries})
-target_include_directories(khaoz_native_physics_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+# Another source that found the identity would compile again after each change of it.
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/checkpoint.cpp" TARGET_DIRECTORY khaoz_native_physics_objects
+    PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 
 if(MSVC)
     set(checkpoint_fp_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")

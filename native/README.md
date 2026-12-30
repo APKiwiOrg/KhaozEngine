@@ -79,17 +79,20 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 | Preset | Use |
 | --- | --- |
-| `macos-arm64-dev` | Repeated local builds, tests and working gate runs. Never evidence for a final gate |
-| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, final gates, and working gates without a dev preset |
+| `macos-arm64-dev` | Repeated local builds and tests, and the working and final gates on a Mac. It cannot show a missing include |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate in CI or on a host without a dev preset |
 | `linux-x64-asan` | The sanitizer job and the lint jobs |
 
-A build with precompiled headers is never evidence for a final gate. The precompiled header gives a source file includes
-that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
-`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
-refuses the variable, and its receipt names the preset it used.
+A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
+build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
+`Build: native-osx-arm64` of Product CI, which compiles the same commit without the headers. See
+[Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and
+no other build reads the headers in `cmake/precompiled`. Shipping, hosted and qualified builds never use them. A
+qualified build refuses the variable, and its receipt names the preset it used.
 
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
-between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`.
+between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
+the objects of the top folder as well, so the next build compiles them again.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
@@ -125,8 +128,8 @@ or compiled without the precompiled header:
 The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
 and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
 more than 400 units read.
-`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
-C# and the tests of the scripts are left out, because no native build reads them.
+`--most-units` changes that number. `Build: native-osx-arm64` of Product CI decides about every `UNCHECKED` and
+`TOO MANY` path. Markdown, C# and the tests of the scripts are left out, because no native build reads them.
 
 The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
 headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS

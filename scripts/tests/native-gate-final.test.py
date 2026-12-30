@@ -2,8 +2,8 @@
 
 import unittest
 
-from native_gate_fixture import (DOCUMENTS, EVERY_SOURCE, GPU, GUARDS, MAC_SOURCES, ON_NATIVE, RENDER_CPP, ROSTERS, GateCase, lint,
-                                 without)
+from native_gate_fixture import (DOCUMENTS, EVERY_SOURCE, GPU, GUARDS, MAC_SOURCES, ON_NATIVE, RENDER_CPP, ROSTERS, GateCase, hosted_job,
+                                 hosted_run, lint, without)
 
 WHOLE_TREE = {name for name in GUARDS if name != "doc-versions"}
 RENDERED = lint("src/render/render.cpp")
@@ -18,6 +18,7 @@ class Final(GateCase):
         cls.fixture.commit("managed")
         cls.fixture.append(RENDER_CPP, "int more = 1;\n")
         cls.fixture.commit("native")
+        cls.fixture.product_ci(hosted_run(cls.fixture.git("rev-parse", "HEAD"), [hosted_job()]))
         cls.working = cls.fixture.gate("--base", "HEAD~1", *without("checks"))
         cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1")
         cls.presets = {call[call.index("--preset") + 1] for call in cls.fixture.called("cmake")}
@@ -46,12 +47,20 @@ class Final(GateCase):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
 
-    def test_names_a_header_that_only_the_dev_presets_read_as_built_by_nobody(self):
+    def on(self, host):
+        self.fixture.rid = host
+        self.addCleanup(setattr, self.fixture, "rid", "osx-arm64")
+
+    def test_names_who_builds_a_header_that_only_the_dev_presets_read(self):
         header = "native/cmake/precompiled/standard.hpp"
-        self.fixture.write(header, "#include <vector>\n")
-        notes = self.plan()[1]
-        self.assertIn(header, notes.dev_only)
-        self.assertFalse([line for line in notes.hosted if header in line])
+        for host, only_here, by_nobody in (("osx-arm64", [header], []), ("linux-x64", [], [header])):
+            with self.subTest(host):
+                self.on(host)
+                self.fixture.append(header, "#include <vector>\n")
+                self.build(final=True)
+                notes = self.plan()[1]
+                self.assertEqual((notes.only_here, notes.by_nobody), (only_here, by_nobody))
+                self.assertFalse([line for line in notes.hosted if header in line])
 
     def test_takes_no_receipt_of_a_working_run(self):
         self.assertLessEqual(DOCUMENTS, self.working.states("passed"), self.working.output)
@@ -125,8 +134,15 @@ class Final(GateCase):
                 self.assertEqual([command.partition(" -f ")[2] for command in notes.by_hand], legs)
                 self.assertFalse([line for line in notes.hosted if "MetalWindowCaptureGpuTests" in line])
 
-    def test_builds_a_commit_with_the_ordinary_preset(self):
-        self.assertEqual([preset for preset in self.presets if preset.endswith("-dev")], [])
+    def test_builds_with_the_dev_preset_where_the_host_has_one(self):
+        self.assertEqual(self.presets, {"macos-arm64-dev"})
+        for host, environment, preset in (("linux-x64", {}, "linux-x64"), ("osx-arm64", {"GITHUB_ACTIONS": "true"}, "macos-arm64")):
+            with self.subTest(preset):
+                self.on(host)
+                self.build(final=True, **environment)
+                self.assertEqual({call[call.index("--preset") + 1] for call in self.fixture.called("cmake")}, {preset})
+
+    def test_checks_a_commit_and_no_other_state_of_the_tree(self):
         self.fixture.append(RENDER_CPP, "int another = 1;\n")
         self.fixture.write("docs/not-added.md", "Notes\n")
         run = self.fixture.gate(*FINAL)

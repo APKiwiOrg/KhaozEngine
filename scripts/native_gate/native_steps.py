@@ -2,13 +2,14 @@
 
 import os
 import re
+import shutil
 import time
 
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
-from .receipts import read_json, write_json
+from .receipts import read_json, stamp, write_json
 from .sources import renew
 from .steps import Step, Unfinished, python
 from .tools import COMPILE_VARIABLES, result_environment
@@ -63,26 +64,28 @@ class NativeCompile(Step):
         return {"outputs": gate.built}
 
     def _configure(self, log, folder):
-        """Refresh a changed configure and share SDL probe answers between local builds."""
-        gate = self.gate
-        record = gate.state / f"configured-{gate.preset}.json"
-        files, read = gate.tree.files, LISTINGS if gate.options.final else PRESETS
-        wanted = [3, gate.ci, self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}]
-        cache = folder / "CMakeCache.txt"
+        """Configure from nothing unless the last one still stands, and share SDL probe answers between local builds."""
+        gate, final = self.gate, self.gate.options.final
+        # Working and final runs share the folder. A final run takes no configure that a working run made or changed.
+        records = {kind: gate.state / f"configured-{gate.preset}{'-final' if kind else ''}.json" for kind in (False, True)}
+        files, cache = gate.tree.files, folder / "CMakeCache.txt"
 
-        def settings():
-            return digest([wanted, cache.read_text(encoding="utf-8") if gate.options.final else None])
+        def settings(kind):
+            read = {path: files[path] for path in files if matches(path, LISTINGS if kind else PRESETS)}
+            left = [cache.read_text(encoding="utf-8"), stamp(folder / "build.ninja")] if kind else None
+            return digest([4, gate.ci, self.compiler(gate), gate.domains, read, left])
 
-        if cache.exists() and read_json(record) == settings():
+        if cache.exists() and read_json(records[final]) == settings(final):
             return
 
-        record.unlink(missing_ok=True)
+        for record in records.values():
+            record.unlink(missing_ok=True)
         (folder / CAPTURE).unlink(missing_ok=True)
         probes = ProbeAnswers.for_gate(gate)
-        fresh = ["--fresh"] if cache.exists() or (folder / "CMakeFiles").exists() else []
+        forget_configure(folder)
         hook = gate.root / "scripts/native_gate/sdl_probes.cmake"
         options = [f"-DCMAKE_PROJECT_SDL3_INCLUDE={hook}"] if probes else []
-        self.call(log, "cmake", "--preset", gate.preset, *fresh, *options,
+        self.call(log, "cmake", "--preset", gate.preset, *options,
                   f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native",
                   environment=probes.environment() if probes else None)
         if probes and (folder / CAPTURE).exists():
@@ -90,7 +93,20 @@ class NativeCompile(Step):
             if current and current.context == probes.context and not any(
                     path.startswith("native/" + SDL) for path in gate.tree.moved()):
                 probes.publish(folder)
-        write_json(record, settings())
+        for kind in {False, final}:
+            write_json(records[kind], settings(kind))
+
+
+def forget_configure(folder):
+    """Remove all that a configure starts from, and keep the objects, which ninja judges."""
+    # cmake --fresh deletes the whole of CMakeFiles, with every object of the top folder.
+    # https://cmake.org/cmake/help/latest/manual/cmake.1.html#cmdoption-cmake-fresh
+    (folder / "CMakeCache.txt").unlink(missing_ok=True)
+    for path in (folder / "CMakeFiles").glob("*"):
+        if not path.is_dir():
+            path.unlink()
+        elif path.suffix != ".dir":
+            shutil.rmtree(path)
 
 
 class NativeTests(Step):
@@ -140,7 +156,7 @@ class NativeCheck(Step):
         gate, scripts = self.gate, "native/scripts/"
         folder, domains = gate.build.folder, f"--domains={';'.join(gate.domains)}"
         database = folder / "compile_commands.json"
-        plain = folder / DATABASE if gate.preset.endswith("-dev") else database
+        plain = folder / DATABASE if gate.hides_includes else database
         return {
             "build flags": [python(scripts + "check-native-build-flags.py", gate.rid, database, domains,
                                    "--test-compile-commands", database)],

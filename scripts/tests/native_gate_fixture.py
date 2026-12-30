@@ -59,7 +59,7 @@ done
 """
 LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
-TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "xcrun", "getconf")
+TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "gh", "xcrun", "getconf")
 GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests", "doc-versions")
 
 # A check fails when a native file names it, or it and its first argument, after the word FAULT.
@@ -224,13 +224,24 @@ def files():
     texts["native/scripts/check-native-dev-sources.py"] = DATABASE + CHECK
     for name in GUARDS:
         texts[f"scripts/check-{name}.sh"] = f"! git grep -q 'FAULT {name}$' -- docs README.md\n"
-    presets = [f"{system}{kind}" for system in ("macos-arm64", "linux-x64", "linux-arm64") for kind in ("", "-dev")]
+    presets = ("macos-arm64", "macos-arm64-dev", "linux-x64", "linux-arm64")
     texts["native/CMakePresets.json"] = json.dumps({"configurePresets": [{"name": name} for name in presets]})
     texts["native/ci/build-recipe.json"] = json.dumps({
         "linux_verification": {"tidy_package": "clang-tidy==1", "format_package": "clang-format==1"},
         "shipping": {rid: {"preset": preset} for rid, preset in (
             ("osx-arm64", "macos-arm64"), ("linux-x64", "linux-x64"), ("linux-arm64", "linux-arm64"))}})
     return texts
+
+
+def hosted_job(conclusion="success", checkout=None, native="", **details):
+    """The job of Product CI that compiles for a Mac. It checked out a merge with this native tree, or the commit itself."""
+    return {"name": "Build: native-osx-arm64", "status": "completed" if conclusion else "in_progress", "conclusion": conclusion,
+            "steps": [{"name": "Build and test macOS", "conclusion": conclusion}], "checkout": checkout, "native": native, **details}
+
+
+def hosted_run(commit, *attempts, status="completed"):
+    """A run of Product CI with the jobs of each attempt."""
+    return {"head_sha": commit, "status": status, "attempts": attempts}
 
 
 class Repository:
@@ -243,6 +254,7 @@ class Repository:
         self.tools = self.folder / "tools"
         self.slots = self.folder / "slots"
         self.times = self.folder / ".cache/khaozengine/native-gate"
+        self.github = self.folder / "github.json"
         # Runs inside this process take themselves for a Mac, whatever the host is.
         self.rid = "osx-arm64"
 
@@ -308,13 +320,31 @@ class Repository:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
 
+    def product_ci(self, *runs):
+        """Put runs of Product CI where the stand-in for gh finds them, the oldest first."""
+        listed, answers = [], {}
+        for number, run in enumerate(runs, 1):
+            attempts = run["attempts"]
+            listed.append({"id": number, "head_sha": run["head_sha"], "status": run["status"], "run_attempt": len(attempts),
+                           "created_at": f"2026-01-{number:02}T00:00:00Z", "html_url": f"https://github.invalid/runs/{number}"})
+            for attempt, jobs in enumerate(attempts, 1):
+                jobs = [{**job, "id": number * 10000 + attempt * 1000 + place} for place, job in enumerate(jobs)]
+                for job in jobs:
+                    job["html_url"] = f"https://github.invalid/runs/{number}/job/{job['id']}"
+                    answers[f"actions/jobs/{job['id']}/logs"] = (
+                        "2026-01-01T00:00:00.1Z [command]/opt/homebrew/bin/git log -1 --format=%H\n"
+                        f"2026-01-01T00:00:00.2Z {job['checkout'] or run['head_sha']}\n")
+                    answers[f"git/trees/{job['checkout']}"] = {"tree": [{"path": "native", "sha": job["native"]}]}
+                answers[f"actions/runs/{number}/attempts/{attempt}/jobs"] = {"jobs": jobs}
+        write_json(self.github, {"actions/workflows/product-ci.yml/runs": {"workflow_runs": listed}, **answers})
+
     def environment(self, **extra):
         return {"PATH": f"{self.tools}:/usr/bin:/bin", "HOME": str(self.folder), "LANG": "C.UTF-8",
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
                 "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
                 "CXX": str(self.tools / "c++"), "CLANG_TIDY": str(self.tools / "clang-tidy"),
                 "CLANG_FORMAT": str(self.tools / "clang-format"), "FIXTURE_CALLS": str(self.calls),
-                "KHAOZ_NATIVE_VULKAN_LOADER": str(self.tools / "libvulkan"), **extra}
+                "KHAOZ_NATIVE_VULKAN_LOADER": str(self.tools / "libvulkan"), "FIXTURE_GITHUB": str(self.github), **extra}
 
     def gate(self, *arguments, jobs=False, process=False, **environment):
         """Run the gate and return its exit code, its output and what became of each step.

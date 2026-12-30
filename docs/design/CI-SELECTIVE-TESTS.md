@@ -245,7 +245,9 @@ and unsupported RID smokes. Each build runs CTest, the native desktop checks and
 checks, then uploads the shipping stage. Each `Build: native-<rid>` is a separate job so consumers can
 start when their stage is ready. On Linux and Windows `Test: native-worlddata-<rid>` builds and runs the
 world data CTest cases beside the build, so stage consumers do not wait for them. macOS runs them in its
-build job to use one hosted Mac. `Test: native-managed-<rid>` needs only its own build and tests its
+build job to use one hosted Mac. A local final gate on a Mac builds with precompiled headers and takes its
+[include check](../CONTRIBUTOR-RULES.md#native-gate) from `Build: native-osx-arm64`, so that job has to compile
+without them and to run for every change under `native/`. `Test: native-managed-<rid>` needs only its own build and tests its
 stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests

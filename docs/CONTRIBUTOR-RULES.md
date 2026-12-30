@@ -305,8 +305,7 @@ In this repository:
     one, the tool compiles those projects again too. It uses xUnit v2 from the test output and applies the managed
     codec settings unless native tests are enabled.
   - `--list` names the faults and their build types. `--jobs` controls compiler concurrency only.
-  - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
-    to pass in a shipping build.
+  - A run is never evidence for a gate. The tests still have to pass in a shipping build, which Product CI makes.
   - Run `scripts/tests/native-break.test.py` for validation and cleanup and `scripts/tests/native-break-verdicts.test.py`
     for C++ verdicts. Both need Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp*.test.py`
     need NuGet and the .NET 11 SDK beside .NET 10.
@@ -437,7 +436,7 @@ new files included, with the commit the branch left `--base` at, `origin/main` u
 | Run | Preset | Steps | Use |
 |---|---|---|---|
 | `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | Those the change seems to reach, by folders, the project graph and file names. It can miss a test | While working. Never evidence |
-| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | What Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
+| `native-gate.py --final` | The same. In CI every run takes the ordinary preset | What Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
 
 `--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
 tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
@@ -445,6 +444,25 @@ sources with `metal` or `cocoa` in their path or `__APPLE__` or `metal_stdlib` i
 Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas
 only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
 `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+
+**Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
+One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
+that preset therefore asks GitHub once, at its end, for `Build: native-osx-arm64` of Product CI, which compiles without
+the headers. It reads the newest run of exactly the commit it checked that has the job, and the newest attempt of that
+run. A red step fails the run whatever the answer is.
+
+| Include check | When | Exit code |
+|---|---|---|
+| green | The job passed | 0 |
+| red | The job failed, for whatever reason | 1 |
+| open | The job is not finished, was cancelled, was left out or compiled nothing, the commit has no run, or GitHub could not be read | 4, no evidence |
+
+The verdict and `summary.json` name the job with its address. A pull request compiles GitHub's merge of the commit into
+main, so the verdict names that merge and says whether its `native/` is the same. The gate never waits for the job. After
+an open answer run the same `--final` again on that commit once the job is done. It takes every step from its receipt and
+asks again. A change without a file under `native/` needs no answer, and Linux and CI build without the headers.
+[`check-native-dev-sources.py`](../native/README.md#local-development-build) finds a missing include in the changed
+files before Product CI does.
 
 After the native build the checks, guards and lint run first, all of them to their end, so one run shows every finding.
 The native tests, the managed build, the managed tests and the GPU suites start only when all of those are green. A
@@ -461,7 +479,11 @@ On macOS, the local working and final gates can reuse SDL's compiler and SDK pro
 worktree. Each preset has its own answers. The store holds boolean results from successful clean configures
 under `$XDG_CACHE_HOME/khaozengine/native-gate/configure-probes`, with `~/.cache` as the default cache home.
 The lookup runs only when the gate has to configure. For a configured working build, Ninja handles listing
-edits. For a final build, the gate configures from scratch when its configure inputs change or its CMake cache was edited.
+edits. A final build uses the same folder and configures from scratch when its configure inputs changed, its CMake cache
+was edited or CMake ran there since for anything else, such as a working run. A working run accepts the configure of a
+final run.
+The gate removes the cache and CMake's own files itself, because `cmake --fresh` deletes the objects of the top folder
+with them. Ninja then compiles only what changed.
 
 The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
 SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. A variable whose name is
@@ -487,8 +509,9 @@ stopped run left is free again after a day.
 
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
-and checks all results against the whole fault roster. Only the dev presets read `native/cmake/precompiled`, so
-the verdict of a final run names a changed header there as built by nobody.
+and checks all results against the whole fault roster. Only a dev preset reads `native/cmake/precompiled`, and no job
+of Product CI has one. The verdict names a changed header there as built by this run alone on a Mac, and as built by
+nobody on another host or in CI.
 
 Product CI has to pass before a merge as well, so a final run leaves it the ordinary managed tests, the compile of
 the other projects, the remaining script tests and the lint of the other sources. The verdict names each with its job,
@@ -539,13 +562,15 @@ since a new run on a branch cancels the last one.
 | Exit code | Meaning |
 |---|---|
 | 0 | Every chosen step passed, now or before on the same inputs |
-| 1 | A step failed or did not run, or the tree, `HEAD` or the native build folder changed during the run |
+| 1 | A step failed or did not run, the include check is red, or the tree, `HEAD` or the native build folder changed during the run |
 | 2 | The gate could not run, or the base already holds this tree |
 | 3 | `passed in part`. The host or `--skip` left out steps that the change needs, and the verdict names them. No evidence |
+| 4 | Every step passed, and only the include check is open. No evidence yet |
 
 **Prerequisites**
 
 - CMake, Ninja, a C++ compiler, the .NET SDK of `global.json`, Python 3 and Git.
+- `gh`, signed in, for the include check of a final run on a Mac.
 - LLVM of the major version of `tidy_package` in `native/ci/build-recipe.json`, from Homebrew or the system, or
   `CLANG_TIDY` with the path of the program. `uv` fetches the pinned `clang-format`. Without it, `CLANG_FORMAT` or the
   same LLVM stands in.
@@ -562,8 +587,8 @@ failure that passes is named in the verdict, so take it off the list.
 a final run holds every file of the native area for a native step and every file but prose for any other, and a final run
 takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
 step to read, and a changed comment in native code keeps its test receipts. Tool versions, the environment and the gate's
-own scripts count in both. A final build starts its configure over after an edit to its CMake cache.
-A CI environment uses no receipts.
+own scripts count in both. A final run takes nothing from a working run but the objects in the native build folder, and
+Ninja decides which of those still stand. A CI environment uses no receipts.
 
 **When something looks wrong**
 

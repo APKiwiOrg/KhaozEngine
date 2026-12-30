@@ -6,6 +6,7 @@ import re
 
 from . import lint_steps, managed_steps, native_steps
 from .gate import NATIVE
+from .include_check import job_name
 from .projects import INTEROP
 from .rosters import MOLTENVK
 from .script_tests import selected_tests
@@ -27,7 +28,7 @@ WITHOUT_GPU = ("native/src/audio/", "native/src/physics/", "native/src/worlddata
 HOSTED_GPU = re.compile(r"native/src/(gpu|render)/|native/include/khaoz/khaoz_(assets|gpu|render)|native/managed/[\w.]*(Assets|Gpu|Render)"
                         r"|KhaozEngine\.[^/]*(Gpu|Render)|tools/KhaozEngine\.ShaderBuild/|build/(KhaozEngine\.Shaders|slangc)")
 VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/")
-# Only the dev presets read these headers, and no job builds with one.
+# Only a dev preset reads these headers, and no job builds with one.
 PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
 PRODUCT, PRODUCT_TESTS, TOOLING = "Linux x64 product", "Test: product", "Test: tooling"
@@ -76,7 +77,10 @@ class Notes:
     script_classes: list = field(default_factory=list)
     hosted: list = field(default_factory=list)  # A pull request cannot merge before Product CI passed it.
     by_hand: list = field(default_factory=list)  # Commands for what neither the gate nor Product CI does.
-    dev_only: list = field(default_factory=list)  # Neither this run nor Product CI builds these.
+    only_here: list = field(default_factory=list)  # This run builds these and no job of Product CI does.
+    by_nobody: list = field(default_factory=list)  # Neither this run nor Product CI builds these.
+    # The precompiled headers of this final run can hide a missing include in what the change reaches.
+    include_check: bool = False
 
 
 @dataclass
@@ -147,6 +151,10 @@ class Planner:
                 groups[group] = []
         if self.final:
             notes.by_hand += self._hosted_gpu_runs()
+            # The scope rules of Product CI select the job for every such change, so an answer can always come.
+            notes.include_check = self.gate.hides_includes and any(path.startswith("native/") for path in self.changed)
+        if notes.include_check:
+            notes.hosted.append(f"the include check, since precompiled headers hide a missing include: {job_name(self.gate.rid)}")
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
         # A finding here means a changed file, and what runs after it would have to run again.
@@ -235,11 +243,13 @@ class Planner:
         for path in sorted(wanted):
             if path in units:
                 chosen.add(path)
+            elif path.startswith(PRECOMPILED):
+                # The lint database leaves these headers out, so no source of it stands in for one.
+                if path in self.changed:
+                    (notes.only_here if gate.hides_includes else notes.by_nobody).append(path)
             elif path.startswith("native/") and is_compiled(path) and not path.startswith("native/third_party/"):
                 if readers := gate.build.readers(path):
                     chosen.add(readers[0])
-                elif path in self.changed and path.startswith(PRECOMPILED):
-                    notes.dev_only.append(path)
                 elif path in self.changed:
                     notes.hosted.append(f"{path}, which no source reads that this host compiles: Build: native")
         notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {TIDY}")

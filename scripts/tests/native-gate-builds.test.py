@@ -19,6 +19,7 @@ from native_gate.native_steps import NativeCompile
 from native_gate.steps import StepFailed
 
 HEADER = "native/src/render/render.hpp"
+DEV_BUILD = "native/out/build/macos-arm64-dev"
 
 
 class Builds(GateCase):
@@ -63,7 +64,7 @@ class Builds(GateCase):
         self.assertIn("gpu = 1", library.read_text())
 
     def configured(self):
-        return ["--fresh" in call for call in self.fixture.called("cmake") if "--build" not in call]
+        return any("--build" not in call for call in self.fixture.called("cmake"))
 
     def test_a_variable_that_left_a_preset_leaves_the_build(self):
         presets = "native/CMakePresets.json"
@@ -75,7 +76,7 @@ class Builds(GateCase):
         self.fixture.write(presets, plain)
         self.fixture.append(RENDER_CPP, "int more = 1;\n")
         self.build()
-        self.assertEqual((self.configured(), "-DSTALE" in database.read_text()), ([True], False))
+        self.assertEqual((self.configured(), "-DSTALE" in database.read_text()), (True, False))
 
     def test_a_build_folder_is_configured_again_for_other_settings(self):
         self.build()
@@ -85,18 +86,40 @@ class Builds(GateCase):
         self.build(final=True)
         self.fixture.append("native/CMakeLists.txt", "# more\n")
         self.build(final=True)
-        self.assertIn(True, self.configured())
-        cache = next(path for path in (self.fixture.root / "native/out/build").glob("*/CMakeCache.txt") if not path.parent.name.endswith("-dev"))
+        self.assertTrue(self.configured())
+        cache = self.fixture.root / DEV_BUILD / "CMakeCache.txt"
         cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
         self.build(final=True)
         self.assertNotIn("BY_HAND", cache.read_text())
         self.build(CXXFLAGS="-O0")
-        self.assertIn(True, self.configured())
+        self.assertTrue(self.configured())
 
     def test_final_configure_is_fresh_when_a_local_folder_enters_ci(self):
+        self.fixture.rid = "linux-x64"
+        self.addCleanup(setattr, self.fixture, "rid", "osx-arm64")
         self.build(final=True)
         self.build(final=True, GITHUB_ACTIONS="true")
-        self.assertIn(True, self.configured())
+        self.assertTrue(self.configured())
+
+    def test_working_and_final_runs_share_the_objects_and_no_configure(self):
+        self.fixture.append(RENDER_CPP, "int more = 1;\n")
+        folder = self.fixture.root / DEV_BUILD
+        ninja = folder / "build.ninja"
+
+        def built(final=False):
+            self.build(final)
+            return {path: path.stat().st_mtime_ns for path in folder.rglob("*.o")}
+
+        objects = built()
+        self.assertTrue(objects)
+        for change in ("the configure of a working run", "one that ninja ran for a working run"):
+            with self.subTest(change):
+                ninja.write_text(ninja.read_text() + "# left by a working run\n")
+                self.assertEqual(built(final=True), objects)
+                self.assertNotIn("# left by a working run", ninja.read_text())
+                self.assertEqual((built(), self.configured()), (objects, False))
+        self.fixture.append("native/CMakeLists.txt", "# more\n")
+        self.assertEqual((built(final=True), self.configured()), (objects, True))
 
 
 class ConfigureProbes(unittest.TestCase):
@@ -314,7 +337,7 @@ class ProbePublication(GateCase):
         self.fixture.append("native/CMakeLists.txt", f"\n# {store.name}\n")
         self.vendor = "native/third_party/sdl3/probe.h"
         self.fixture.write(self.vendor, "before\n")
-        build = self.fixture.root / "native/out/build/macos-arm64"
+        build = self.fixture.root / DEV_BUILD
         self.capture = build / CAPTURE
         self.configure_cache = build / "CMakeCache.txt"
         self.enterContext(mock.patch.object(ProbeAnswers, "for_gate", return_value=self.probes))

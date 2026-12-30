@@ -125,6 +125,42 @@ public sealed partial class NativeLoaderTests
             CheckNativeLayout<khaoz_producers_foliage_refusal>(native, ref member,
                 [nameof(khaoz_producers_foliage_refusal.reason),
                  nameof(khaoz_producers_foliage_refusal.instance)]);
+            CheckNativeLayout<khaoz_producers_material_slot>(native, ref member,
+                [nameof(khaoz_producers_material_slot.material),
+                 nameof(khaoz_producers_material_slot.reserved0),
+                 nameof(khaoz_producers_material_slot.slot)]);
+            CheckNativeLayout<khaoz_producers_ground_range>(native, ref member,
+                [nameof(khaoz_producers_ground_range.first),
+                 nameof(khaoz_producers_ground_range.count),
+                 nameof(khaoz_producers_ground_range.flags)]);
+            CheckNativeLayout<khaoz_producers_tile_ground_desc>(native, ref member,
+                [nameof(khaoz_producers_tile_ground_desc.byte_size),
+                 nameof(khaoz_producers_tile_ground_desc.abi_version),
+                 nameof(khaoz_producers_tile_ground_desc.context),
+                 nameof(khaoz_producers_tile_ground_desc.rx),
+                 nameof(khaoz_producers_tile_ground_desc.rz),
+                 nameof(khaoz_producers_tile_ground_desc.plane),
+                 nameof(khaoz_producers_tile_ground_desc.flags),
+                 nameof(khaoz_producers_tile_ground_desc.jitter_amplitude),
+                 nameof(khaoz_producers_tile_ground_desc.feather_width_metres),
+                 nameof(khaoz_producers_tile_ground_desc.slots),
+                 nameof(khaoz_producers_tile_ground_desc.slot_count),
+                 nameof(khaoz_producers_tile_ground_desc.reserved0)]);
+            CheckNativeLayout<khaoz_producers_tile_ground_buffers>(native, ref member,
+                [nameof(khaoz_producers_tile_ground_buffers.vertices),
+                 nameof(khaoz_producers_tile_ground_buffers.merged_vertices),
+                 nameof(khaoz_producers_tile_ground_buffers.outline_normals),
+                 nameof(khaoz_producers_tile_ground_buffers.indices),
+                 nameof(khaoz_producers_tile_ground_buffers.ranges),
+                 nameof(khaoz_producers_tile_ground_buffers.vertex_capacity),
+                 nameof(khaoz_producers_tile_ground_buffers.range_capacity),
+                 nameof(khaoz_producers_tile_ground_buffers.vertex_stride),
+                 nameof(khaoz_producers_tile_ground_buffers.range_stride)]);
+            CheckNativeLayout<khaoz_producers_tile_ground_result>(native, ref member,
+                [nameof(khaoz_producers_tile_ground_result.vertex_count),
+                 nameof(khaoz_producers_tile_ground_result.merged_count),
+                 nameof(khaoz_producers_tile_ground_result.range_count),
+                 nameof(khaoz_producers_tile_ground_result.reserved0)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

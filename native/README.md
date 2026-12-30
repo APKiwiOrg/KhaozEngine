@@ -2705,6 +2705,15 @@ patch table are those of the C# code it replaced. The one exception is the patch
 add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
 around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
 
+`khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
+`height` and `materials` channels, with the same bits as the managed rules that the test reference of
+`TileGroundMesher` holds. The host keeps the material slot map and passes it as a table sorted by material, so a
+material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
+mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
+replays. A call that lacks room writes only the counts. The merge looks a vertex up in a fixed number of probes and
+then in a tree, so no set of positions makes it quadratic.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -6354,8 +6363,8 @@ The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets
 triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
 not zero and its flag is set. Otherwise it paints ground from the underlay. There the managed
 mesher blends the materials of the tile's four corners, so the cell's own underlay is not its full
-look. See the [overlay](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Overlays.cs) and
-[corner material](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Materials.cs) sources.
+look. See the [mesher](src/render/producers/tile_ground_mesher.cpp) and
+[corner material](src/render/producers/tile_ground_source.cpp) sources.
 
 #### Walk rows and frames
 

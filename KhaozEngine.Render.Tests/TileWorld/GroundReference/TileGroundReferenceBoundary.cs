@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.TileWorld;
 
-namespace KhaozEngine.TileWorld;
+namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>Exposed edges of the overlay union near one tile, queried from the global document.</summary>
-internal sealed class TileOverlayBoundary
+internal sealed class TileGroundReferenceBoundary
 {
     readonly List<(Vector2 A, Vector2 B)> _edges = new();
     readonly TileWorldDocument _doc;
@@ -14,7 +14,7 @@ internal sealed class TileOverlayBoundary
     readonly int _x;
     readonly int _z;
 
-    internal TileOverlayBoundary(TileWorldDocument doc, int x, int z, int plane)
+    internal TileGroundReferenceBoundary(TileWorldDocument doc, int x, int z, int plane)
     {
         _doc = doc;
         _plane = plane;

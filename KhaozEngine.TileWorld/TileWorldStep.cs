@@ -33,10 +33,14 @@ internal sealed class TileWorldStep : IDisposable
 
     internal bool IsUntouched => _start.At == _document.Now && _start.DirtyWrites == _document.DirtyWrites;
 
+    /// <summary>How many regions of the world this step or a step around it may have to put back.</summary>
+    internal int NotedRegions => _parent?.NotedRegions ?? (_first is null ? 0 : 1) + (_others?.Count ?? 0);
+
     internal void NoteWriting(TileRegion region)
     {
         if (Previous(region) is not null) return;
         _parent?.NoteWriting(region);
+        if (region.Markers.Count != 0) _document.MarkerDirectory.Reserve(checked(NotedRegions + 1));
         var start = region.CaptureStart();
         if (_first is null) _first = start;
         else (_others ??= []).Add(region, start);
@@ -113,13 +117,17 @@ internal sealed class TileWorldStep : IDisposable
             foreach (var (_, join) in _joined) Release(join.Start);
         if (_first is { } first) Release(first);
         if (_others is not null)
-            foreach (var start in _others.Values) Release(start);
+            foreach (var (_, start) in _others) Release(start);
         if (_joined is not null)
             foreach (var (_, join) in _joined) Restore(join.Start, null);
         if (_first is { } original) Restore(original, _document);
         if (_others is not null)
-            foreach (var start in _others.Values) Restore(start, _document);
+            foreach (var (_, start) in _others) Restore(start, _document);
         _document.PutBack(_start, _indexPlace);
+        // The table comes first. A thread that looks a marker up too early would drop the names of a deleted region.
+        if (_first is { } written) NoteMarkers(written.Region);
+        if (_others is not null)
+            foreach (var (region, _) in _others) NoteMarkers(region);
         if (_joined is not null)
             foreach (var (region, join) in _joined)
                 for (var step = _parent; step is not null; step = step._parent)
@@ -137,6 +145,10 @@ internal sealed class TileWorldStep : IDisposable
         var region = start.Region;
         if (region.NeedsRollback(start)) region.PutBack(start.Mark, _items);
         region.PutBackTimes(start, world);
+    }
+
+    private void NoteMarkers(TileRegion region)
+    {
         if (region.Markers.Count != 0) _document.MarkerDirectory.Stale(region.Coord);
     }
 }

@@ -28,7 +28,7 @@ public sealed partial class TileRegion
         get;
         set
         {
-            BeforeWrite(content: false);
+            if (!IsNoted) BeforeWrite(content: false);
             field = value;
             World?.NoteDirtyWrite();
         }

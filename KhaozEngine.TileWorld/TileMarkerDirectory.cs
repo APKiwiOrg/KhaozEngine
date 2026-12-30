@@ -5,11 +5,17 @@ namespace KhaozEngine.TileWorld;
 /// <summary>Which regions hold a marker of a name. A write only notes its region, and the next lookup reads it.</summary>
 internal sealed class TileMarkerDirectory
 {
-    // Readers may look a marker up while the one writer writes.
+    // Several threads may look a marker up while nobody writes, and a lookup brings these sets up to date.
     private readonly object _sync = new();
     private readonly Dictionary<string, HashSet<RegionCoord>> _holders = [];
     private readonly Dictionary<RegionCoord, string[]> _held = [];
     private readonly HashSet<RegionCoord> _stale = [];
+
+    /// <summary>Makes room, so that noting this many more regions cannot fail.</summary>
+    internal void Reserve(int regions)
+    {
+        lock (_sync) _stale.EnsureCapacity(checked(_stale.Count + regions));
+    }
 
     internal void Stale(RegionCoord key)
     {

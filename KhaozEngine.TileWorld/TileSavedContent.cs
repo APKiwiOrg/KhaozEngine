@@ -13,7 +13,7 @@ internal sealed class TileSavedContent
     private readonly TileFoliageLayer[] _foliage;
     private readonly TileClearanceSettings? _clearance;
     private readonly Dictionary<RegionCoord, TileSavedRegion?> _regions;
-    // The answer is a read that may be asked while the one writer writes, and it shares these sets with the writes.
+    // Several threads may ask while nobody writes, and an answer brings these sets up to date.
     private readonly object _sync = new();
     // Regions written since the last answer, and those that differed then.
     private readonly HashSet<RegionCoord> _pending = [];

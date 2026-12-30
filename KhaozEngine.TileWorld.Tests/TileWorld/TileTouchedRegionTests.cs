@@ -101,6 +101,24 @@ public sealed class TileTouchedRegionTests
 
     [Fact]
     [Trait("Issue", "2467")]
+    public void AMarkerOfATakenBackDeleteIsFoundAfterALookupDuringTheStep()
+    {
+        var world = TileWorldTestData.FlatWorld(1, default, new RegionCoord(1, 0));
+        var marker = world.SetMarker("gate", 1, 1, 0);
+
+        using (TileWorldStep.Begin(world))
+        {
+            world.DeleteRegion(default);
+            Assert.Null(world.FindMarker("gate"));
+        }
+
+        Assert.Same(marker, world.FindMarker("gate"));
+        world.SetMarker("gate", TileRegion.Size + 1, 1, 0);
+        Assert.Single(world.AllMarkers(), item => item.Name == "gate");
+    }
+
+    [Fact]
+    [Trait("Issue", "2467")]
     public void ATakenBackDeleteLeavesTheSourceMarkerToTheNextDelete()
     {
         using var tmp = new TempDir();

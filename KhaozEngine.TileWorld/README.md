@@ -288,7 +288,8 @@ A step, a hand-over, a dirty check and a marker lookup cost what was written, no
 region at its first write and journals what it has to take back. The write itself notes its region for the dirty
 check, since a layer counts a new time only on the first write after it was lent. Saving, loading, a change of the
 plane count, tile size, plane height or foliage, and the first step of a document still walk every region. So does a
-replay of object ids after object lists were written directly.
+replay of object ids after object lists were written directly. A dirty check and a marker lookup bring what they keep up
+to date, so several threads may ask while nobody writes, and none may ask during a write.
 
 Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
 UTF-16 surrogate. Replay restores the original authored text. If either side has multiple rows with the

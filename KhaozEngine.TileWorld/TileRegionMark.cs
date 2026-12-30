@@ -32,6 +32,9 @@ public sealed partial class TileRegion
     private TileRegionMark? _stepMark;
     private ulong _markedForStep;
 
+    /// <summary>Whether the running step has this region already, or none has to have it.</summary>
+    internal bool IsNoted => World is not { } world || _markedForStep == world.StepMarkVersion;
+
     internal void BeforeWrite(bool content = true)
     {
         if (World is not { } world) return;

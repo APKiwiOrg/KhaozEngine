@@ -190,7 +190,7 @@ internal sealed class TileWorldMemory
 
     private readonly record struct Place(ulong Order, RegionCoord Region, int Row);
 
-    /// <summary>Where each key stands among the departed regions. Only a key that stands twice gets a list.</summary>
+    /// <summary>Where each key stands among the departed regions. Only a key that stood twice has a list.</summary>
     private sealed class Places<T> where T : notnull
     {
         private readonly Dictionary<T, Place> _first = [];
@@ -207,17 +207,15 @@ internal sealed class TileWorldMemory
 
         internal void Remove(T key, Place place)
         {
-            if (!_more.TryGetValue(key, out var list))
+            // An empty list stays, so that taking a step back does not have to make it again.
+            if (!_more.TryGetValue(key, out var list) || list.Count == 0)
             {
                 _first.Remove(key);
                 return;
             }
-            if (!list.Remove(place))
-            {
-                _first[key] = list[^1];
-                list.RemoveAt(list.Count - 1);
-            }
-            if (list.Count == 0) _more.Remove(key);
+            if (list.Remove(place)) return;
+            _first[key] = list[^1];
+            list.RemoveAt(list.Count - 1);
         }
 
         /// <summary>The number of places and the region of the last one.</summary>

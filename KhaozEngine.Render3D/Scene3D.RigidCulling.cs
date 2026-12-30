@@ -48,7 +48,7 @@ namespace KhaozEngine.Render3D
             if (volume.Generation == 0)
                 volume = _slots.LiveGeneration(handle.Index) is { } generation && _meshes[handle.Index] is { } mesh
                     ? new(generation, mesh.Bounds, mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0) : new(-1, default, false);
-            return volume.Generation != handle.Generation
+            return volume.Generation < 0 || volume.Generation != handle.Generation
                 || IntersectsMainPass(volume.Bounds, row.World, volume.Ground, in frustum);
         }
 

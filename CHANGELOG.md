@@ -643,6 +643,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Merged prop clusters need its render area. Without that `PropClusterRenderer` logs one line and keeps the individual
   props at every distance.
 - `PropClusterCpuBuild.MergedMesh` is made when it is first read.
+- The renderers read the queued draws of a frame without copying them. With 6,000 props in view the native renderer
+  prepares and records them in less than half the time, 0.48 ms instead of 1.18 ms on an Apple M2 Max under load. The
+  managed renderer takes 0.60 ms instead of 0.79 ms.
 - **Breaking.** `Scene3D.CreateFoliageBatch` needs the native library with either renderer, and so do `DrawGroundCover`
   with `UseGpuBatches` and animated foliage.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A

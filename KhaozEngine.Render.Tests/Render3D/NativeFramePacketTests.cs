@@ -354,6 +354,7 @@ public sealed class NativeFramePacketTests
             Row(new(ball, far), mainPassCulled: true),
             Row(new(stale, far)),
             Row(new(stale, far) { CastsShadows = false }),
+            Row(new(new MeshHandle(stale.Index, -1), far) { CastsShadows = false }),
             Row(new(box, far) { ShadowOnly = true, Motion = MotionKey.From(1) }),
             Row(dissolving),
             Row(dissolving with { World = far, Motion = MotionKey.From(2) }, mainPassCulled: true, skipMotionWrite: true),
@@ -375,7 +376,19 @@ public sealed class NativeFramePacketTests
 
         var view = MakeView();
         var output = new NativeFrameViewInputs(0, 0, 640, 360, 640, 360, Vector3.Zero, false, 0);
-        Assert.Equal(Rows(new NativeFramePacketWriter().Write(in view, in output, expected)), Rows(scene.LastManagedFramePacket));
+        string[] queued = Rows(scene.LastManagedFramePacket);
+        Assert.Equal(Rows(new NativeFramePacketWriter().Write(in view, in output, expected)), queued);
+
+        // Both sides share one packing, so the row with every value is also held to the values themselves.
+        var packed = MemoryMarshal.Read<khaoz_render_rigid_instance>(
+            Convert.FromHexString(queued[Array.FindIndex(expected, row => row.Draw.Dissolve > 0f)]));
+        Assert.Equal(KHAOZ_RENDER_RIGID_CASTS_SHADOWS | KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE | KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW,
+            (khaoz_render_rigid_flags)packed.flags);
+        Assert.Equal((.125f, 64f, .4f, .1f, .75f),
+            (packed.specular, packed.shininess, packed.dissolve, packed.dissolve_edge_width, packed.dissolve_complement));
+        Assert.Equal([.25f, .5f, .75f, 1f], ((ReadOnlySpan<float>)packed.tint).ToArray());
+        Assert.Equal([.5f, 0f, .25f, 1f], ((ReadOnlySpan<float>)packed.emissive).ToArray());
+        Assert.Equal([0f, .25f, 1f, 1f], ((ReadOnlySpan<float>)packed.dissolve_edge_color).ToArray());
 
         static NativeRigidDraw Row(RigidInstanceDraw draw, bool earlyCulled = false, bool mainPassCulled = false,
             bool skipMotionWrite = false) =>

@@ -72,7 +72,7 @@ template <class Work> double microseconds(Work work) {
 void report(const char* name, std::vector<double> samples) {
     std::ranges::sort(samples);
     std::cout << name << " smallest " << samples.front() << " median "
-              << (samples[(samples.size() - 1) / 2] + samples[samples.size() / 2]) / 2 << " us\n";
+              << (samples[(samples.size() - 1) / 2] + samples[samples.size() / 2]) / 2 << '\n';
 }
 
 struct real_map {
@@ -114,16 +114,21 @@ void time_queries(const real_map& real, const std::vector<pair_case>& pairs) {
             }
             REQUIRE(!questions.empty());
             CHECK(differing == 0);
-            const auto round = [&] {
-                for (const auto& question : questions) {
-                    auto batch = nav_test::batch_of(&question, &answer, 1, waypoints.data(), 4096);
-                    static_cast<void>(khaoz_nav_find_paths(&batch));
-                }
-            };
-            round();
-            const double spent = microseconds(round);
-            std::cout << "ROUND " << metres << ' ' << (view == 0 ? "plain" : "area") << ' '
-                      << spent / static_cast<double>(questions.size()) << " pairs " << questions.size() << '\n';
+            for (const bool straighten : {true, false}) {
+                for (auto& question : questions)
+                    question.straighten = static_cast<uint8_t>(straighten);
+                const auto round = [&] {
+                    for (const auto& question : questions) {
+                        auto batch = nav_test::batch_of(&question, &answer, 1, waypoints.data(), 4096);
+                        static_cast<void>(khaoz_nav_find_paths(&batch));
+                    }
+                };
+                round();
+                const double spent = microseconds(round);
+                std::cout << "ROUND " << metres << ' ' << (view == 0 ? "plain" : "area")
+                          << (straighten ? "" : "-search") << ' ' << spent / static_cast<double>(questions.size())
+                          << " pairs " << questions.size() << '\n';
+            }
         }
 }
 
@@ -172,6 +177,33 @@ void time_calls(const real_map& real, const std::vector<pair_case>& pairs) {
         alone.push_back(single / count);
         together.push_back(batched / count);
     }
+    // A resume of a search that holds nothing runs no search, so what is left is the call and its questions.
+    auto idle = questions;
+    for (auto& question : idle)
+        question.resume = 1;
+    std::vector<double> one, many;
+    constexpr int idle_repeats = 2000;
+    for (int sample = 0; sample < 11; ++sample) {
+        const double single = microseconds([&] {
+            for (int repeat = 0; repeat < idle_repeats; ++repeat)
+                for (const auto& question : idle) {
+                    auto batch = nav_test::batch_of(&question, answers.data(), 1, waypoints.data(), 8192);
+                    static_cast<void>(khaoz_nav_find_paths(&batch));
+                }
+        });
+        const double batched = microseconds([&] {
+            for (int repeat = 0; repeat < idle_repeats; ++repeat) {
+                auto batch = nav_test::batch_of(idle.data(), answers.data(), 32, waypoints.data(), 8192);
+                static_cast<void>(khaoz_nav_find_paths(&batch));
+            }
+        });
+        if (sample == 0)
+            continue;
+        one.push_back(single * 1000.0 / (idle_repeats * 32.0));
+        many.push_back(batched * 1000.0 / (idle_repeats * 32.0));
+    }
+    report("CALL no search, one question in each call, in nanoseconds per question", one);
+    report("CALL no search, 32 questions in one call, in nanoseconds per question", many);
     report("CALL searches without the call, per question", inside);
     report("CALL one question in each call, per question", alone);
     report("CALL 32 questions in one call, per question", together);

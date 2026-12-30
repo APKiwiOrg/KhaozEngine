@@ -454,11 +454,12 @@ rule. Objects on another plane, and objects whose archetype the catalogs do not 
 skipped rather than thrown on, because content outlives a catalog edit. `AnchorPosition` puts a placement at the
 centre of the ROTATED footprint at the document's ground height there, so a mesh is authored centred on its own
 footprint with its base at y 0. `YawRadians` is NEGATIVE per quarter turn
-(`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes `Matrix4x4.CreateRotationY` turn
+(`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes the turn about +Y run
 CLOCKWISE seen from above with north up, the tile-world rotation convention (0 west, 1 north, 2 east, 3 south),
 and the archetype's yaw offset folds in under the same sign. Both forward to `TileObjectPlacement` in
-`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. The document's
-`LocalToWorld` matrix evaluates the rotation with correctly rounded trigonometry.
+`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. A drawn prop, its
+merged mesh, its outline and silhouette and its animated foliage all take the turn of the document's `LocalToWorld`
+matrix, whose correctly rounded sine and cosine have the same bits on every system.
 
 `ITileMeshResolver.Resolve(archetype)` is where a game hands over its own meshes, keyed off the archetype's mesh
 reference. Returning null means "no mesh for this archetype", which the view answers with a placeholder box (one

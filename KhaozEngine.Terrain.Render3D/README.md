@@ -206,7 +206,10 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   extension instance every placement within a draw radius of a focus point, distance-culling the rest. Both
   overload the same way as `PropLayer`: a single-handle map queues one instance per in-range placement, and a
   multi-part map (`IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>>`) queues every part of an id at the
-  placement's shared scale/yaw/translation transform, so the whole prop instances as a unit. A single-part
+  placement's shared scale/yaw/translation transform, so the whole prop instances as a unit. The yaw turns about +Y
+  as `Matrix4x4.CreateRotationY` does, but with the native library's correctly rounded sine and cosine, so a
+  placement's transform has the same bits on every system. The merged mesh of `PropHlod` and the prop's static
+  collider take the same turn. A single-part
   list produces byte-identical submissions to the single-handle form (same `SceneInstances` path, no new
   per-instance shader indexing), so adopting the multi-part overload costs nothing for an untextured/flat
   prop. Two optional presentation knobs (both defaulting to today's exact behaviour): `fadeBandWidth` turns

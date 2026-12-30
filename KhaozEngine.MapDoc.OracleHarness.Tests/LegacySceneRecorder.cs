@@ -45,8 +45,7 @@ internal static class LegacySceneRecorder
         foreach (var obj in document.AllObjects().OrderBy(o => o.Id))
         {
             var archetype = catalogs.Archetype(obj.ArchetypeId)!;
-            var position = TileObjectProps.AnchorPosition(document, archetype, obj);
-            var transform = Matrix4x4.CreateRotationY(TileObjectProps.YawRadians(archetype, obj.Rotation)) * Matrix4x4.CreateTranslation(position);
+            var transform = TileObjectPlacement.LocalToWorld(document, archetype, obj);
             var mapping = mappings[obj.Id];
             var tiers = mapping.Lods.Select(l => originalParts[l.SourcePath]).ToArray();
             var points = tiers.SelectMany(t => t).SelectMany(p => p.Mesh.Vertices).Select(v => Vector3.Transform(v.Position, transform));
@@ -253,7 +252,7 @@ internal sealed class LegacyRecordingScene : ITileWorldScene, IPropClusterRender
         }
         return count;
     }
-    internal static Matrix4x4 Transform(PropPlacement prop) => Matrix4x4.CreateScale(prop.Scale) * Matrix4x4.CreateRotationY(prop.Yaw) * Matrix4x4.CreateTranslation(prop.X, prop.Y, prop.Z);
+    internal static Matrix4x4 Transform(PropPlacement prop) => NativePropClusterTransform.Binary32Matrix(prop);
     internal int DrawLayer(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float floor, bool hidden = false) =>
         hidden && !layer.CastsShadows ? 0 : Emit(placements, layer.PartMeshes!, layer.LodPartMeshes, layer.LodDistance, layer.LodCrossfadeWidth, focus, layer.DrawRadius, hidden, layer.CastsShadows, floor, layer.FadeBandWidth);
     int IPropClusterRenderBackend.DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float dissolveFloor) => DrawLayer(placements, layer, focus, dissolveFloor);

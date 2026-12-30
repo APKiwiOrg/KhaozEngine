@@ -14,16 +14,19 @@ namespace KhaozEngine.Tests.MapDoc.Physics;
 public sealed class MapPlatformMathTests
 {
     [Fact]
-    public void MapAndTerrainAssemblies_UsePortableMathExceptForDeclaredMembers()
+    public void MapTerrainAndPropAssemblies_UsePortableMathExceptForDeclaredMembers()
     {
         var allowed = new HashSet<(string Assembly, string Type, string Method)>
         {
             ("KhaozEngine.MapDoc.Physics", "System.Math", "Atan2"), // Portable math has no atan2 yet.
             ("KhaozEngine.MapDoc.Render3D", "System.Numerics.Matrix4x4", "CreatePerspectiveFieldOfView"), // Snapshot camera projection is outside portable map geometry.
+            ("KhaozEngine.TileWorld.Render3D", "System.MathF", "Atan2"), // The direction a snapshot camera looks, no prop.
+            ("KhaozEngine.TileWorld.Render3D", "System.MathF", "Asin"), // As above.
         };
         var violations = new List<string>();
         foreach (Assembly assembly in new[] { typeof(MapResolver).Assembly, typeof(MapCaptureDependencies).Assembly, typeof(MapBackendPoseAdapter).Assembly,
-            typeof(KhaozEngine.Terrain.GroundCoverDistribution).Assembly })
+            typeof(KhaozEngine.Terrain.GroundCoverDistribution).Assembly, typeof(KhaozEngine.Terrain.PropRenderer).Assembly,
+            typeof(KhaozEngine.TileWorld.TileWorldView).Assembly })
         {
             using var stream = File.OpenRead(assembly.Location);
             using var pe = new PEReader(stream);
@@ -45,7 +48,7 @@ public sealed class MapPlatformMathTests
 
         foreach (var (assembly, type, method) in allowed)
             violations.Add($"{assembly} has an unused allowance for {type}.{method}");
-        Assert.True(violations.Count == 0, "Use portable map math and remove unused allowances:\n" + string.Join("\n", violations));
+        Assert.True(violations.Count == 0, "Use portable math and remove unused allowances:\n" + string.Join("\n", violations));
     }
 
     static bool IsPlatformMath(string type, string method) => type switch

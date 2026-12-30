@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 
@@ -318,7 +319,7 @@ namespace KhaozEngine.Terrain
                 bool hasLod = useLod && lodMeshes!.TryGetValue(p.Id, out lodHandle);
 
                 Matrix4x4 world = Matrix4x4.CreateScale(p.Scale)
-                                  * Matrix4x4.CreateRotationY(p.Yaw)
+                                  * PortableTurn.Matrix(p.Yaw)
                                   * Matrix4x4.CreateTranslation(p.X, p.Y, p.Z);
                 // Per-placement fade band OR the uniform HLOD crossfade floor, whichever discards more.
                 float dissolve = MathF.Max(DissolveAt(d2, fadeInner, fadeBand), dissolveFloor);
@@ -381,7 +382,7 @@ namespace KhaozEngine.Terrain
                     && lodHandles != null;
 
                 Matrix4x4 world = Matrix4x4.CreateScale(p.Scale)
-                                  * Matrix4x4.CreateRotationY(p.Yaw)
+                                  * PortableTurn.Matrix(p.Yaw)
                                   * Matrix4x4.CreateTranslation(p.X, p.Y, p.Z);
                 // Whole prop shares one dissolve: per-placement fade band OR the uniform HLOD crossfade floor, max.
                 float dissolve = MathF.Max(DissolveAt(d2, fadeInner, fadeBand), dissolveFloor);

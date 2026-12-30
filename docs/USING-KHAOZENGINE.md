@@ -16256,7 +16256,7 @@ for opted-in archetypes using `AppliedInteriorCut`. `TryHeightAt` and physics su
 
 **Two conventions carry over from the document.** World z is MINUS tile z (`TileWorldSpace`), so a region-local
 ground mesh runs from 0 to minus 64 tiles on z and `TileGroundMesher.WorldMatrix` translates it into place, and
-an object's yaw is NEGATIVE per quarter turn, which is what makes `Matrix4x4.CreateRotationY` turn clockwise seen
+an object's yaw is NEGATIVE per quarter turn, which is what makes the turn about +Y run clockwise seen
 from above with north up. Both are the price of one thing worth having: (east, north, up) = (+x, -z, +y) is a
 right-handed triple, so a single top-down view has north UP and east RIGHT instead of trading one for the other.
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
@@ -616,7 +617,7 @@ public sealed partial class TileWorldView : IDisposable
         float dx = at.X - focus.X;
         float dz = at.Z - focus.Z;
         if (dx * dx + dz * dz > _options.PropDrawRadius * _options.PropDrawRadius) return;
-        Matrix4x4 world = Matrix4x4.CreateRotationY(TileObjectProps.YawRadians(archetype, o.Rotation))
+        Matrix4x4 world = PortableTurn.Matrix(TileObjectProps.YawRadians(archetype, o.Rotation))
             * Matrix4x4.CreateTranslation(at);
         bool cutInsideInteriors = CutArchetypeIds.Contains(archetypeId);
         for (int i = 0; i < parts.Count; i++)

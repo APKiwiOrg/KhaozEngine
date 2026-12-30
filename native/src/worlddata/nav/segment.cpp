@@ -27,12 +27,12 @@ bool can_walk(const map& owner, node from, node to) noexcept {
 endpoint_request::endpoint_request(const view& view, khaoz_nav_vector feet) noexcept
     : map_(view.owner.get()), feet_(feet), footprint_(*map_, {feet, feet}, view.areas) {}
 
-void endpoint_request::step() noexcept {
+uint32_t endpoint_request::step(uint32_t columns) noexcept {
     if (next_ != operation::endpoint_layer) {
-        footprint_.step();
+        const auto taken = footprint_.step(columns);
         next_ = footprint_.next() == operation::done && footprint_.accepted() ? operation::endpoint_layer
                                                                               : footprint_.next();
-        return;
+        return taken;
     }
     const auto& grid = map_->layers[static_cast<std::size_t>(layer_)];
     if (const auto position = grid.cell_of(feet_.x, feet_.z)) {
@@ -49,6 +49,7 @@ void endpoint_request::step() noexcept {
             result_ = candidate_;
         next_ = operation::done;
     }
+    return 1;
 }
 
 segment_request::segment_request(const view& view, khaoz_nav_segment segment, bool walk) noexcept
@@ -71,40 +72,45 @@ operation segment_request::next() const noexcept {
 }
 
 uint64_t segment_request::advance(uint32_t quota) noexcept {
+    const auto limit = quota == 0 ? std::numeric_limits<uint64_t>::max() : quota;
     uint64_t spent = 0;
     while (next() != operation::done) {
         const auto weight = work_weight(next());
-        if (quota && spent && spent + weight > quota)
+        const auto count = affordable(weight, limit, spent);
+        if (count == 0)
             break;
-        step();
-        spent += weight;
+        spent += static_cast<uint64_t>(step(count)) * weight;
     }
     return spent;
 }
 
-void segment_request::step() noexcept {
+uint32_t segment_request::step(uint32_t columns) noexcept {
     switch (stage_) {
     case stage::from:
     case stage::to:
-        step_endpoint();
-        break;
+        return step_endpoint(columns);
     case stage::sweep:
-        sweep_.step();
-        if (sweep_.next() == operation::done)
-            finish_sweep();
-        break;
+        return step_sweep(columns);
     case stage::crossing:
         step_crossing();
         break;
     case stage::done:
         break;
     }
+    return 1;
 }
 
-void segment_request::step_endpoint() noexcept {
-    endpoint_.step();
+uint32_t segment_request::step_sweep(uint32_t columns) noexcept {
+    const auto taken = sweep_.step(columns);
+    if (sweep_.next() == operation::done)
+        finish_sweep();
+    return taken;
+}
+
+uint32_t segment_request::step_endpoint(uint32_t columns) noexcept {
+    const auto taken = endpoint_.step(columns);
     if (endpoint_.next() != operation::done)
-        return;
+        return taken;
     const auto result = endpoint_.result();
     if (!result) {
         finish(false);
@@ -116,6 +122,7 @@ void segment_request::step_endpoint() noexcept {
         to_ = *result;
         stage_ = stage::sweep;
     }
+    return taken;
 }
 
 void segment_request::finish_sweep() noexcept {

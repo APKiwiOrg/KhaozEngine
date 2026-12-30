@@ -65,7 +65,7 @@ class route_query {
     [[nodiscard]] bool admit(endpoint_request& endpoint, uint64_t limit, uint64_t& spent);
     [[nodiscard]] bool search(ground_search& search, uint64_t quota, uint64_t& spent);
     [[nodiscard]] bool straighten(uint64_t limit, uint64_t& spent);
-    [[nodiscard]] bool pay(charge next, uint64_t limit, uint64_t& spent) noexcept;
+    void pay(charge next, uint32_t count, uint64_t& spent) noexcept;
     void begin_search();
     void finish(route_state state) noexcept;
 

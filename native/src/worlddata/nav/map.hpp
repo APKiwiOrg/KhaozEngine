@@ -91,7 +91,12 @@ struct capture {
     std::vector<khaoz_nav_surface> surfaces;
 
     [[nodiscard]] bool present() const noexcept { return !starts.empty(); }
-    [[nodiscard]] std::span<const khaoz_nav_surface> column(int x, int z) const noexcept;
+    [[nodiscard]] std::span<const khaoz_nav_surface> column(int x, int z) const noexcept {
+        if (x < 0 || z < 0 || x >= width || z >= height)
+            return {};
+        const auto i = static_cast<std::size_t>(z) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+        return std::span(surfaces).subspan(starts[i], starts[i + 1] - starts[i]);
+    }
 };
 
 class exclusion_cache;

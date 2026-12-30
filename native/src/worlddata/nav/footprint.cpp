@@ -56,7 +56,7 @@ void footprint_request::start() noexcept {
         next_ = operation::footprint_row;
 }
 
-void footprint_request::step() noexcept {
+uint32_t footprint_request::step(uint32_t columns) noexcept {
     switch (next_) {
     case operation::segment_start:
         start();
@@ -72,22 +72,29 @@ void footprint_request::step() noexcept {
             next_ = operation::footprint_column;
         break;
     }
-    case operation::footprint_column: {
-        const auto size = static_cast<double>(map_->columns.cell_size);
-        const double left = map_->columns.min_x + x_ * size;
-        const auto touches_column = [&] { return touches(sweep_, {left, bottom_, size}, map_->body.radius); };
-        const bool refused = rule_ == footprint_rule::exclusions ? !accepts_column() && touches_column()
-                                                                 : touches_column() && !accepts_column();
-        if (refused)
-            finish(false);
-        else if (x_ == last_)
-            finish_row();
-        else
-            ++x_;
-        break;
-    }
+    case operation::footprint_column:
+        return step_columns(columns);
     default:
         break;
+    }
+    return 1;
+}
+
+uint32_t footprint_request::step_columns(uint32_t count) noexcept {
+    const auto size = static_cast<double>(map_->columns.cell_size);
+    for (uint32_t taken = 1;; ++taken) {
+        // Nearly every column is accepted, so its rule runs before the dearer geometry.
+        if (!accepts_column() && touches(sweep_, {map_->columns.min_x + x_ * size, bottom_, size}, map_->body.radius)) {
+            finish(false);
+            return taken;
+        }
+        if (x_ == last_) {
+            finish_row();
+            return taken;
+        }
+        ++x_;
+        if (taken == count)
+            return taken;
     }
 }
 
@@ -141,7 +148,7 @@ void footprint_request::finish(bool accepted) noexcept {
 bool footprint_allows(const map& owner, khaoz_nav_segment sweep, uint32_t areas, footprint_rule rule) noexcept {
     footprint_request request(owner, sweep, areas, rule);
     while (request.next() != operation::done)
-        request.step();
+        request.step(std::numeric_limits<uint32_t>::max());
     return request.accepted();
 }
 

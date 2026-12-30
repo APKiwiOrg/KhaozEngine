@@ -44,7 +44,8 @@ class straightening {
     void begin(const view& selected, khaoz_nav_vector start, int32_t start_layer, std::span<const raw_waypoint> raw);
     [[nodiscard]] straighten_operation next() const noexcept { return next_; }
     [[nodiscard]] operation next_guard() const noexcept { return guard_ ? guard_->next() : operation::done; }
-    void step();
+    // Takes one operation, or up to that many columns of the guard's current row. Returns how many it took.
+    uint32_t step(uint32_t columns = 1);
     // Valid when done, until the next begin.
     [[nodiscard]] std::span<const raw_waypoint> route() const noexcept { return straightened_ ? out_ : raw_; }
     [[nodiscard]] bool straightened() const noexcept { return straightened_; }
@@ -60,7 +61,7 @@ class straightening {
     void select_candidate() noexcept;
     void test_candidate();
     void start_guard(line side, khaoz_nav_vector from, khaoz_nav_vector to);
-    void test_segment();
+    [[nodiscard]] uint32_t test_segment(uint32_t columns);
     void start_sides();
     void accept_candidate() noexcept;
     void keep_anchor();

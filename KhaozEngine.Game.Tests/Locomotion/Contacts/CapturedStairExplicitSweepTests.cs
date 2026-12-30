@@ -11,10 +11,9 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-[Collection("AllocSensitive")]
 public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper output) : IDisposable
 {
-    const float Dt = 1f / 30f;
+    internal const float Dt = 1f / 30f;
     readonly SupportQueryDiagnostics.ThreadState prior =
         SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
 
@@ -32,7 +31,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
     public static IEnumerable<object[]> Traversals() => Installations()
         .SelectMany(row => new[] { row.Concat(new object[] { false }).ToArray(), row.Concat(new object[] { true }).ToArray() });
 
-    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false) => new(compound,
+    internal static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false) => new(compound,
         rotated ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) : Quaternion.Identity,
         translated ? new(16, 8, -16) : Vector3.Zero);
 
@@ -207,7 +206,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
             output.WriteLine($"Support {binding.Owner}, static {request.Static}, feature {request.FeatureId}, height {request.Height:R}.");
     }
 
-    static void AssertAccepted(CapturedStairSweepFixture fixture, FramedMovementState before,
+    internal static void AssertAccepted(CapturedStairSweepFixture fixture, FramedMovementState before,
         MovementStepResult result, IReadOnlyList<SupportFindObservation> reads)
     {
         Assert.Equal(MovementStepOutcome.Advanced, result.Outcome);
@@ -254,7 +253,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
         Assert.True(result.State.State.Position.Y - before.State.Position.Y <= fixture.Tuning.MaxStepClimbSpeed * Dt);
     }
 
-    sealed class TickCapture(CapturedStairSweepFixture fixture)
+    internal sealed class TickCapture(CapturedStairSweepFixture fixture)
     {
         internal readonly List<SupportFindObservation> Reads = [];
         internal readonly List<(Pose Pose, Vector3 Delta, CapsuleSweepResult Result)> Sweeps = [];

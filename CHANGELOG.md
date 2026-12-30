@@ -15,6 +15,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.
+- `JsonSchemaValidator.Prepare` builds a JSON Schema once for checking many instances. The `PreparedJsonSchema` it returns
+  gives the reports of `JsonSchemaValidator.Validate` when every `$ref` resolves at build, and serves one thread at a time.
+- Validating a tiled map with `ke-mapedit` builds each schema once instead of once per surface patch or loaded tile. CPU
+  time of the first validation on an Apple M2 Max, before and after: 3.2 to 0.24 s for a map with 257 surface patches and
+  1.4 to 0.07 s for a window of 208 tiles.
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
 - **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)

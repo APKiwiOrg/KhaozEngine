@@ -367,15 +367,6 @@ public sealed class CatalogBenchmarkTests
     {
         ProbeRun run = await RunCrashProbeAsync();
 
-        Assert.Equal(0, run.ExitCode);
-        Assert.DoesNotContain("FAILED", run.Output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task The_crash_probe_output_names_the_control_publish_and_every_step_in_order()
-    {
-        ProbeRun run = await RunCrashProbeAsync();
-
         string[] lines = ReportLines(run.Output);
 
         Assert.Equal(ProbeSteps.Length + 2, lines.Length);
@@ -390,6 +381,8 @@ public sealed class CatalogBenchmarkTests
             "9/9 steps left the store whole and republished to the same manifest",
             lines[^1],
             StringComparison.Ordinal);
+        Assert.DoesNotContain("FAILED", run.Output, StringComparison.Ordinal);
+        Assert.Equal(0, run.ExitCode);
     }
 
     private static CatalogBenchmarkConfig Parse(params string[] args) => CatalogBenchmarkConfig.Parse(args);

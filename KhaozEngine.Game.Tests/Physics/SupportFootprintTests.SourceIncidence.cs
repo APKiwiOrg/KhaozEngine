@@ -110,31 +110,7 @@ public partial class SupportFootprintTests
         Assert.False(incidence.Offers(0, polygons.Count - 1));
     }
 
-    [Fact]
-    public void WarmBatchedSourceIncidenceAndResolutionAllocateNothing()
-    {
-        Pose pose = new(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f));
-        SupportPolygon?[] polygons =
-        [
-            IncidencePolygon([Vector3.Zero, new(1, 0, 0), new(1, 0, 1)], pose, 1),
-            IncidencePolygon([Vector3.Zero, new(-1, 0, 0), new(-1, 0, 1)], pose, 2),
-        ];
-        var incidence = new SupportSourceIncidence();
-        var kernel = new SupportSegmentPolygon();
-        incidence.Build(polygons);
-        Assert.Equal(GeometrySign.Positive,
-            SupportNeighborhoodJoins.Joined(polygons[0]!, polygons[1]!, 0.0001f, kernel, incidence, 0, 1));
-        GeometrySign joined = default;
-        long bytes = AllocationMeasurement.Measure(nameof(WarmBatchedSourceIncidenceAndResolutionAllocateNothing), () =>
-        {
-            incidence.Build(polygons);
-            joined = SupportNeighborhoodJoins.Joined(polygons[0]!, polygons[1]!, 0.0001f, kernel, incidence, 0, 1);
-        });
-        Assert.Equal(GeometrySign.Positive, joined);
-        Assert.Equal(0, bytes);
-    }
-
-    static SupportPolygon IncidencePolygon(Vector3[] local, in Pose pose, int owner)
+    internal static SupportPolygon IncidencePolygon(Vector3[] local, in Pose pose, int owner)
     {
         if (Vector3.Cross(local[1] - local[0], local[2] - local[0]).Y < 0) Array.Reverse(local);
         var map = SupportFootprintSourceFixture.Map(pose);

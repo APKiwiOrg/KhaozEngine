@@ -26,19 +26,26 @@ def mentions(text):
     return found + len(VALUE.findall(text)) if VARIABLE.search(text) else found
 
 
-def found_mentions(root):
+def candidates(root):
+    """Files that may name the renderer: by the index, and each one whose working copy differs from it."""
     git = ["git", "-C", str(root)]
-    matched = subprocess.run([*git, "grep", "--threads=2", "--text", "-l", "-z", "-F",
+    # Opening every working copy takes minutes on a machine that scans each open.
+    matched = subprocess.run([*git, "grep", "--cached", "--text", "-l", "-z", "-F",
                               "-e", "RendererKind", "-e", "RendererArm", "-e", "KE_RENDERER", "--", "*.cs"],
                              capture_output=True, text=True)
     if matched.returncode not in (0, 1):
         matched.check_returncode()
-    candidates = set(matched.stdout.split("\0"))
-    tracked = subprocess.check_output([*git, "ls-files", "-z", "--", "*.cs"], text=True).split("\0")
+    changed = subprocess.check_output([*git, "diff", "--name-only", "--no-renames", "-z", "--", "*.cs"], text=True)
+    return set(f"{matched.stdout}{changed}".split("\0"))
+
+
+def found_mentions(root):
+    found = candidates(root)
+    tracked = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z", "--", "*.cs"], text=True).split("\0")
     counts = {}
     for path in filter(is_test_source, tracked):
         source = root / path
-        if (path in candidates or source.is_symlink()) and source.is_file():
+        if (path in found or source.is_symlink()) and source.is_file():
             count = mentions(source.read_text(encoding="utf-8-sig", errors="replace"))
             if count:
                 counts[path] = count

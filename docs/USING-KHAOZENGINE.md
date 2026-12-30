@@ -15725,9 +15725,10 @@ so a server or a tool never drags in `Render3D`.
 var scene = new Scene3DTileWorldScene(scene3d);              // the shipped ITileWorldScene, tests use a fake
 var resolver = new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight);  // a game supplies its own ITileMeshResolver
 using var view = new TileWorldView(scene, doc, catalogs, resolver);
-var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);  // TileWorldSource
+var residency = new TileRegionResidency(source, view,         // TileWorldSource
+    new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3));
 
-residency.PrimeAround(playerTile);                           // teleport: fill the ring and settle NOW
+residency.PrimeAround(playerTile);                           // teleport: load the ring, settle its gameplay ground now
 
 // per frame
 view.Observer = playerTile;                                  // drives the roof rule
@@ -15963,9 +15964,8 @@ material base colour, so a palette-painted kit needs no textures. The full contr
 
 ### Large TileWorld LOD, HLOD and region residency (18.38.0)
 
-The default stays the existing synchronous region ring and ordinary props at `PropDrawRadius` 96 m. Opt selected
-archetypes into the shared cluster owner through `TileWorldViewOptions.PropLayers`, then give the residency the
-three-state profile:
+By default props draw out to `PropDrawRadius`, 96 m. Opt selected archetypes into the shared cluster owner through
+`TileWorldViewOptions.PropLayers`, then give the region ring radii that reach as far:
 
 ```csharp
 var treeLayer = new TilePropLayerDefinition
@@ -15985,7 +15985,6 @@ using var view = new TileWorldView(scene, doc, catalogs, resolver, options);
 var regions = new TileRegionResidency(
     source,
     view,
-    TileResidencyConfig.Default,
     new TileRegionResidencyProfile(GameplayRadius: 4, DecorRadius: 10, UnloadRadius: 12));
 ```
 
@@ -16269,8 +16268,8 @@ document to its native side, so call it on the thread that owns the document.
 into region marks, because corner heights, central-difference normals and the four-tile corner blend all read ACROSS
 region borders, so an edit one tile inside a border changes the neighbour's mesh. `Flush` then rebuilds oldest first
 up to `TileWorldViewOptions.MaxRebuildsPerFlush` (16), leaving the rest counted by `PendingRebuilds`, and
-`Flush(int.MaxValue)` is the settle-now form for a view without a residency profile. A region kept by a three-state
-profile is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
+`Flush(int.MaxValue)` is the settle-now form for directly loaded regions. A region kept by `TileRegionResidency`
+is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
 gameplay region, while the previous mesh keeps drawing, so `Flush(int.MaxValue)` no longer settles profile ground.
 Only `PrimeAround` and explicit offline `SettleForCapture` calls do. With an authored water bed the next mark on
 such a region stays in `PendingRebuilds` until that ground has landed in `Draw`, so a loop that calls

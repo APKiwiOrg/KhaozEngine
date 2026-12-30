@@ -12,7 +12,6 @@ public sealed partial class TileWorldView
 {
     static readonly TileWorldBuildKey InteriorFieldKey = new(default, -1, TileWorldBuildKind.InteriorCut);
     readonly TileWorldBuildQueue<TileInteriorBuildInput, TileInteriorBuildOutput> _interiorBuilds;
-    readonly TileInteriorTexels _interiorTexels = new();
     readonly HashSet<string> _reportedInteriorIssues = new(StringComparer.Ordinal);
     readonly ITileMeshResolver _propLayerResolver;
     readonly TileWorldBuildQueueOptions? _propLayerQueueOptions;
@@ -150,8 +149,8 @@ public sealed partial class TileWorldView
                 return;
             }
             _interiorBuilds.Request(new TileWorldBuildRequest<TileInteriorBuildInput>(InteriorFieldKey,
-                _interiorGeneration, new TileInteriorBuildInput(lease, _interiorMeshes!, window, AppliedInteriorCut,
-                    _interiorTexels)));
+                _interiorGeneration, new TileInteriorBuildInput(lease, _interiorMeshes!, window,
+                    AppliedInteriorCut)));
             handedOver = true;
         }
         finally
@@ -202,7 +201,6 @@ public sealed partial class TileWorldView
         _requestedInteriorWindow = null;
         _requestedInteriorState = null;
         _interiorInputsDirty = true;
-        _interiorTexels.Keep(null);
         if (AppliedInteriorCut is not null) PublishInteriorCut(null);
     }
 

@@ -21,7 +21,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.MapEditTool;
 
-[Collection(McpWireCollection.Name)]
 public sealed class PrefabVillageWorkflowTests
 {
     [Fact]

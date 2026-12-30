@@ -191,8 +191,9 @@
 1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfOutlineTraceTests.cs managed command trace
 2 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfSceneWorkload.cs the workload measures managed recording
 1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfWaterUploadTraceTests.cs managed upload trace
+2 tests-the-choice KhaozEngine.Render.Tests/Gpu/GoldenCompare.cs a bake refuses the managed renderer
 2 tests-the-choice KhaozEngine.Render.Tests/Gpu/ManagedRendererReceiptTests.cs the weekly row draws managed
 4 tests-the-choice KhaozEngine.Render.Tests/Gpu/Render3DSnapshotBackendGpuTests.cs captures name the renderer that drew
 1 tests-the-choice KhaozEngine.Render.Tests/Gpu/RendererArm.cs the renderer of a theory row
-6 tests-the-choice KhaozEngine.Render.Tests/Render3D/GameRendererDiagnosticsTests.cs the variable reaches apps, previews and reports
+4 tests-the-choice KhaozEngine.Render.Tests/Render3D/GameRendererDiagnosticsTests.cs the variable reaches apps, previews and reports
 11 tests-the-choice KhaozEngine.Render.Tests/Render3D/SceneRendererSelectionTests.cs the option, the variable and the device rule

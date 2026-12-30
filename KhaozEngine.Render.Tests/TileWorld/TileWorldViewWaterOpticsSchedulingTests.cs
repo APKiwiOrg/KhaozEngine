@@ -18,7 +18,8 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         using var tmp = new TempDir();
         string directory = Path.Combine(tmp.Path, "wet");
         TileWorldFile.Save(Interior(), directory);
-        using var fixture = ProfileFixture.Open(directory, new TileRegionResidencyProfile(0, 1, 2), Authored());
+        using var fixture = ProfileFixture.Open(directory,
+            new TileRegionResidencyProfile(0, 1, 2, MaxLoadsPerUpdate: int.MaxValue), Authored());
         TileCoord observer = TileRenderTestData.CentreOf(Origin);
         if (capture)
         {
@@ -211,8 +212,8 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         var scene = new RecordingTileWorldScene { OpticalPadding = 2f };
         var dispatcher = new ManualTileBuildDispatcher();
         using var view = View(scene, source.Document, dispatcher: dispatcher);
-        var residency = new TileRegionResidency(source, view, new TileResidencyConfig(1, 2, int.MaxValue),
-            new TileRegionResidencyProfile(0, 1, 2));
+        var residency = new TileRegionResidency(source, view,
+            new TileRegionResidencyProfile(0, 1, 2, MaxLoadsPerUpdate: int.MaxValue));
         residency.PrimeAround(TileRenderTestData.CentreOf(Origin));
         view.SettleForCapture(Origin);
         Assert.Equal(distantRegions, source.Document.UnloadedRegionHashes.Count);

@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_producers.h"
+#include "producer_result_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
 
 #include <doctest/doctest.h>
@@ -54,13 +55,8 @@ TEST_SUITE_BEGIN("RenderProducersTileGround");
 
 TEST_CASE("a feather follows the outer edge of joined overlay tiles") {
     khaoz::test::handover_document document;
-    const auto world = document.prepare_world(feathered_road());
+    auto world = document.prepare_world(feathered_road());
     const std::array<khaoz_producers_material_slot, 3> slots{{{0, 0, 0}, {road, 0, 1}, {soil, 0, 2}}};
-    constexpr std::uint32_t capacity = 16384;
-    std::vector<khaoz_producers_model_vertex> vertices(capacity), merged(capacity);
-    std::vector<float> outlines(std::size_t{capacity} * 3);
-    std::vector<std::uint32_t> indices(capacity);
-    std::vector<khaoz_producers_ground_range> ranges(edge * edge);
 
     khaoz_producers_tile_ground_desc desc{};
     desc.byte_size = sizeof(desc);
@@ -69,18 +65,10 @@ TEST_CASE("a feather follows the outer edge of joined overlay tiles") {
     desc.feather_width_metres = 0.2F;
     desc.slots = slots.data();
     desc.slot_count = static_cast<std::uint32_t>(slots.size());
-    khaoz_producers_tile_ground_buffers buffers{};
-    buffers.vertices = vertices.data();
-    buffers.merged_vertices = merged.data();
-    buffers.outline_normals = outlines.data();
-    buffers.indices = indices.data();
-    buffers.ranges = ranges.data();
-    buffers.vertex_capacity = capacity;
-    buffers.range_capacity = static_cast<std::uint32_t>(ranges.size());
-    buffers.vertex_stride = sizeof(khaoz_producers_model_vertex);
-    buffers.range_stride = sizeof(khaoz_producers_ground_range);
-    khaoz_producers_tile_ground_result result{};
-    REQUIRE(khaoz_producers_tile_ground(world.lease.token, &desc, &buffers, &result) == KHAOZ_OK);
+    khaoz::test::producer_answer<khaoz_producers_tile_ground_result> result;
+    REQUIRE(khaoz_producers_tile_ground(world.lease.token, &desc, result.out()) == KHAOZ_OK);
+    REQUIRE(result->range_count == edge * edge);
+    REQUIRE(world.lease.release() == KHAOZ_OK);
 
     // Two triangles, and 16 by 16 pieces of each where a feather of 0.2 m reaches it.
     constexpr std::uint32_t plain = 6, feathered = 2 * 16 * 16 * 3;
@@ -90,9 +78,22 @@ TEST_CASE("a feather follows the outer edge of joined overlay tiles") {
             CAPTURE(z);
             const bool paved = x >= block && x < block + side && z >= block && z < block + side;
             const bool centre = x == block + 1 && z == block + 1;
-            CHECK(ranges[tile_at(x, z)].count == (paved && !centre ? feathered : plain));
+            CHECK(result->ranges[tile_at(x, z)].count == (paved && !centre ? feathered : plain));
         }
-    CHECK(result.vertex_count == 17 * plain + 8 * feathered);
+    CHECK(result->vertex_count == 17 * plain + 8 * feathered);
+
+    // The upload draws the mesh again from its merged vertices.
+    REQUIRE(result->merged_count > 0);
+    CHECK(result->merged_count < result->vertex_count);
+    bool same = true;
+    for (std::uint32_t at = 0; at < result->vertex_count; ++at) {
+        const auto index = result->indices[at];
+        same = same && index < result->merged_count &&
+               khaoz::test::bytes_of(result->vertices + at, 1) ==
+                   khaoz::test::bytes_of(result->merged_vertices + index, 1) &&
+               result->outline_normals[std::size_t{index} * 3 + 1] > 0.0F;
+    }
+    CHECK(same);
 }
 
 TEST_SUITE_END();

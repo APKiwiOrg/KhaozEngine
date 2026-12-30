@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -16,8 +17,17 @@ exec ccache "$CXX" $FLAGS -I"$TREE/near" -I"$TREE/far" -c "$TREE/unit.cpp" -o "$
 """
 
 
+def without_ccache(case, reason):
+    """Lint has both ccaches, so only another host may leave a test out."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        case.fail(reason)
+    case.skipTest(reason)
+
+
 class SanitizedBuildCache(unittest.TestCase):
     def setUp(self):
+        if shutil.which("ccache") is None:
+            without_ccache(self, "ccache is not on PATH")
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.tree = Path(temporary.name)
@@ -74,10 +84,7 @@ def recipe_ccache(case):
     """The recipe's ccache, which lint installs and names. It is not on PATH, where the image keeps its own."""
     ccache = os.environ.get("KHAOZ_NATIVE_TEST_CCACHE")
     if not ccache:
-        missing = "KHAOZ_NATIVE_TEST_CCACHE does not name the recipe's ccache"
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            case.fail(missing)
-        case.skipTest(missing)
+        without_ccache(case, "KHAOZ_NATIVE_TEST_CCACHE does not name the recipe's ccache")
     version = read_recipe()["shipping"]["linux-x64"]["build_tools"]["ccache"]["version"]
     found = subprocess.check_output([ccache, "--version"], text=True).splitlines()[0]
     case.assertEqual(f"ccache version {version}", found)

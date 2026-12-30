@@ -23,7 +23,6 @@ public sealed class SqlServerDraftLockOrderTests
     [InlineData("commit", "freeze", ContentAuthoringRefusal.BaseVersionMoved)]
     [InlineData("commit", "row commit", ContentAuthoringRefusal.NextVersionMismatch)]
     [InlineData("commit", "commit", ContentAuthoringRefusal.NextVersionMismatch)]
-    [InlineData("commit", "baseline", null)]
     [InlineData("commit", "pin", null)]
     [InlineData("edit", "row edits", null)]
     [InlineData("edit", "edits", null)]
@@ -63,8 +62,7 @@ public sealed class SqlServerDraftLockOrderTests
         }
 
         Func<Task> write = await ArrangeAsync(writer, Store(database, "second", () => { }));
-        // A freeze reads the clock once before its own transaction, to clear a marker nobody owns.
-        readingsLeft = holder switch { "edit" => 1, "freeze" => 2, _ => 0 };
+        readingsLeft = holder == "commit" ? 0 : 1;
         Task holding = Task.Run(() => holder switch
         {
             "edit" => (Task)first.ApplyEditsAsync([Add("held")], Actor, Operator, "held"),
@@ -78,6 +76,34 @@ public sealed class SqlServerDraftLockOrderTests
 
         Assert.Equal<(bool, ContentAuthoringRefusal?, ContentAuthoringRefusal?)>(
             (true, null, met), (waited, await RefusalAsync(holding), await RefusalAsync(late)));
+    }
+
+    /// <summary>A wait that outlasts the command timeout is contention like a deadlock, and what a dry run reads does not wait at all.</summary>
+    [CatalogSqlServerFact]
+    public async Task AWaitThatOutlastsTheTimeoutIsContentionAndADryRunDoesNotWait()
+    {
+        using var database = new SqlServerCatalogDatabase();
+        SqlServerContentAuthoringStore setup = Store(database, "first", () => { });
+        await setup.InitializeAsync(ContentAuthoringSchemaMode.AutoCreate);
+        await ApplyAsync(setup, [Add("pending")]);
+        await setup.FreezeChangesAsync(0);
+        SqlServerContentAuthoringStore impatient = Store(database, "second", () => { }, database.ConnectionString + ";Command Timeout=1");
+        await using var holder = new SqlConnection(database.ConnectionString);
+        await holder.OpenAsync();
+        await using var hold = (SqlTransaction)await holder.BeginTransactionAsync();
+        await using (SqlCommand draft = holder.CreateCommand())
+        {
+            draft.Transaction = hold;
+            draft.CommandText = "SELECT COUNT(*) FROM dbo.catalog_draft WITH (UPDLOCK, HOLDLOCK) WHERE draft_key = 1;";
+            await draft.ExecuteScalarAsync();
+        }
+
+        Assert.Equal(0, (await impatient.ReadPublishBaselineAsync()).VersionNumber);
+        Assert.NotNull(await impatient.GetOpenDraftAsync());
+        ContentAuthoringException refused = await Assert.ThrowsAsync<ContentAuthoringException>(
+            () => impatient.DiscardDraftAsync(Actor, Operator));
+
+        Assert.Equal((ContentAuthoringRefusal.TransactionContended, (int?)-2), (refused.Refusal, refused.SqlErrorNumber));
     }
 
     /// <summary>An opener that finds a draft reads its edits to name it, while a discard takes the edits before the draft.</summary>
@@ -116,7 +142,6 @@ public sealed class SqlServerDraftLockOrderTests
         {
             case "row freeze": return () => store.FreezeDraftAsync(Base);
             case "freeze": return () => store.FreezeChangesAsync(Base);
-            case "baseline": return () => store.ReadPublishBaselineAsync();
             case "pin": return () => store.SetPinnedVersionAsync(1, Actor, Operator);
             case "row edits": return () => store.ApplyEditsAsync(late.RowEdits, Actor, Operator, "late");
             case "edits": return () => store.ApplyChangesAsync(late, Actor, Operator, "late");
@@ -157,9 +182,10 @@ public sealed class SqlServerDraftLockOrderTests
         }
     }
 
-    static SqlServerContentAuthoringStore Store(SqlServerCatalogDatabase database, string pack, Action atTheClock)
+    static SqlServerContentAuthoringStore Store(
+        SqlServerCatalogDatabase database, string pack, Action atTheClock, string? connectionString = null)
         => new(
-            database.ConnectionString,
+            connectionString ?? database.ConnectionString,
             TextRegistry(),
             new FileSystemPackStore(Path.Combine(database.Root, pack)),
             () =>

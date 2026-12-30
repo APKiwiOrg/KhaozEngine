@@ -100,7 +100,7 @@ public sealed record CatalogDiffPayload(
     IReadOnlyList<CatalogDiffChangePayload> Changes,
     IReadOnlyList<CatalogChunkSummaryPayload> ChunkSummary)
 {
-    /// <summary>The draft this answer shows, or null when it shows none. A publish sends it back as <c>expectedDraftHash</c>.</summary>
+    /// <summary>The draft whose change against the live version this answer shows, or null for any other diff. A publish sends it back as <c>expectedDraftHash</c>.</summary>
     public string? DraftHash { get; init; }
 
     /// <summary>

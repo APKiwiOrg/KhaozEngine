@@ -95,12 +95,6 @@ internal sealed class CatalogPublishActions(
             }
         }
 
-        int active = await store.GetActiveVersionAsync(cancellationToken).ConfigureAwait(false);
-        if (from == 0)
-        {
-            from = active;
-        }
-
         // Both endpoints are checked to EXIST. A 0 is the caller's "use the active one" on from and "diff the
         // open draft" on to, and neither names a version. Any other number that the store does not hold is a
         // typo, and answering an empty change set to a typo tells an operator their edit is already published
@@ -118,20 +112,29 @@ internal sealed class CatalogPublishActions(
 
         try
         {
+            ContentDraft? draft = null;
+            ContentDraftCandidate? candidate = null;
+            if (to == 0)
+            {
+                draft = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
+                candidate = await CandidateAsync(draft, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (from == 0)
+            {
+                from = candidate?.BaseVersion ?? await store.GetActiveVersionAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             List<ContentRowRevision> source = from == 0
                 ? []
                 : await CatalogRequest.LiveRowsAsync(store, registry, from, cancellationToken).ConfigureAwait(false);
 
             ContentDiff diff;
-            ContentDraft? draft = null;
-            bool provisional = to == 0;
             ContentVersionTextSnapshot? before = await CatalogTextReads
                 .SnapshotAsync(store, from, cancellationToken).ConfigureAwait(false);
             (IReadOnlyList<CatalogTextChangePayload> Changes, IReadOnlyList<CatalogTextLanguagePayload> Introduced)? text = null;
-            if (provisional)
+            if (candidate is not null)
             {
-                draft = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
-                ContentDraftCandidate candidate = await CandidateAsync(draft, cancellationToken).ConfigureAwait(false);
                 diff = ContentDiff.Between(from, source, null, candidate.Rows, registry);
                 ContentVersionTextSnapshot? standing = from == candidate.BaseVersion
                     ? before
@@ -154,9 +157,10 @@ internal sealed class CatalogPublishActions(
                 }
             }
 
-            return AdminActionResult.Ok(Render(diff, provisional) with
+            return AdminActionResult.Ok(Render(diff, provisional: candidate is not null) with
             {
-                DraftHash = draft?.Hash,
+                // Only the change against the live version shows everything that publishing this draft would change.
+                DraftHash = from == candidate?.BaseVersion ? draft?.Hash : null,
                 TextKnown = text is not null,
                 TextChanges = text?.Changes ?? [],
                 LanguagesIntroduced = text?.Introduced ?? [],

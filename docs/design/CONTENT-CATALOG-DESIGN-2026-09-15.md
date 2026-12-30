@@ -3431,7 +3431,8 @@ race into an error message.
 
 `expectedDraftHash` is REQUIRED too and names the draft that was reviewed. The base version does not move when a second
 person edits the draft, so without it an edit made between the diff and the publish goes out unseen. The diff and the
-dry run each read the draft once and return the hash of exactly that read. The store's freeze compares it in the step
+dry run each read the draft once and return the hash of exactly that read. The diff does so only against the active
+version, because that is what a publish changes. The store's freeze compares it in the step
 that reads what it publishes. Any other draft is a 409 under `frozen-draft-changed` with a remedy and nothing written,
 and the answer leaves out the hash that now stands, so a console cannot send it back unread.
 

@@ -24605,7 +24605,7 @@ host trigger. `StoredEditOperationUnknown` carries `Type`, `Id`, `ActualOperatio
 need these refusals. A database ordinal is distinct from the submitted batch's zero-based `EditOrdinal`.
 SQL Server additionally reports `DraftEditIdentityMissing` with `Type` and `Id`, and `FamilyIdentityMissing`
 with `Type` and `FamilyKey`, when an insert returns no identity. Its contention adapter reports
-`TransactionContended` with `SqlErrorNumber` 1205 or 3960, while retaining the legacy `base-version-moved`
+`TransactionContended` with `SqlErrorNumber` 1205, 3960 or -2 (a wait past the command timeout), while retaining the legacy `base-version-moved`
 token and the same 409 handling. These provider numbers are typed values, never parsed message text.
 
 Text binding reports `TextBindingRowUnknown` with `Type`, `Id` 0 and `RowKey`. Final-row checks

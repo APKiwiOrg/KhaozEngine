@@ -33,6 +33,9 @@ public sealed partial class SqlServerContentAuthoringStore
     /// <summary>Snapshot update conflict, which a snapshot-isolation database answers with instead.</summary>
     const int SnapshotConflict = 3960;
 
+    /// <summary>The command timeout, as the provider reports it.</summary>
+    const int TimedOut = -2;
+
     /// <summary>A fresh pooled connection, open. The caller owns it.</summary>
     async Task<SqlConnection> OpenAsync(CancellationToken cancellationToken)
     {
@@ -126,7 +129,15 @@ public sealed partial class SqlServerContentAuthoringStore
         // ends one of them. HOLDLOCK also holds the place of a draft that is not open yet.
         await using SqlCommand command = Command(
             scope, "SELECT 1 FROM dbo.catalog_draft WITH (UPDLOCK, HOLDLOCK) WHERE draft_key = 1;");
-        await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqlException waited) when (waited.Number == TimedOut)
+        {
+            // Here, and at no other statement, only another writer can have used up the time.
+            throw Contended(waited);
+        }
     }
 
     /// <summary>

@@ -48,7 +48,7 @@ SQL Server's insert-identity guards use `DraftEditIdentityMissing` (`Type`, `Id`
 `SCOPE_IDENTITY()` null, so these are input refusals. The identity is read through a bigint output
 parameter, so result sets from an `AFTER INSERT` trigger cannot redirect family blocks or edit fields.
 A contention refusal uses `TransactionContended`
-with the typed `SqlErrorNumber` (1205 or 3960). Its legacy token remains `base-version-moved`, so existing
+with the typed `SqlErrorNumber` (1205, 3960 or -2). Its legacy token remains `base-version-moved`, so existing
 409 handling keeps working. No provider message is parsed.
 
 Operator imports support `IContentPolicyImportStore.ImportWithPolicyAsync` with a required-policy
@@ -325,8 +325,10 @@ every write runs in an `IsolationLevel.Serializable` transaction.
 Every transaction that writes the draft, and the one that sets the version hold, locks the draft's row first with
 `UPDLOCK, HOLDLOCK`, whether or not a draft is open. The second one waits there and then works on what the first one
 left. Without that order both read under shared locks and each keeps the other from writing, so SQL Server ends one of
-them as a deadlock victim, which can be the publish. The wait counts against the command timeout. An edit that arrives
-while step 10 is running waits for it and opens a new draft on the new version.
+them as a deadlock victim, which can be the publish. An edit that arrives while step 10 is running waits for it and
+opens a new draft on the new version. A wait that outlasts the command timeout is a `TransactionContended` with
+`SqlErrorNumber` -2 and nothing written. Reads take no place in the line, so a diff or a dry run waits for step 10
+only at its end, once the draft is deleted.
 
 A publish writes every pack file first, at content-addressed names nothing references yet, and then commits ONE
 transaction: the version row, every row close and insert, every appended rule, every chunk row, every audit
@@ -352,7 +354,7 @@ current draft is intentionally ready to publish. Step 10 confirms the marker
 and the edits step 1 froze before it writes anything, and refuses a draft that changed.
 
 **A serialization failure keeps that legacy reason token.** SQL error 1205 (deadlock victim) and 3960
-(snapshot update conflict) have the same remedy as a moved base: nothing was written, so re-read the baseline
+(snapshot update conflict), and a wait for another draft writer past the command timeout, have the same remedy as a moved base: nothing was written, so re-read the baseline
 and prepare again. The structured refusal is TransactionContended with SqlErrorNumber, since the provider
 knows which SQL rule refused the transaction but no expected or actual version pair.
 

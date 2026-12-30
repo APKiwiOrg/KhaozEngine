@@ -277,8 +277,8 @@ both publish the same draft: the second one's expectation is stale. The row publ
 
 `ContentPublishRequest.ExpectedDraftHash` names the draft that was reviewed, and every caller has to set it. Take it
 from the `ContentDraft.Hash` of the draft the person saw. The store's freeze compares it in the step that reads what
-the publish takes and refuses any other draft with `FrozenDraftChanged` and nothing written, so an edit made since the
-review does not go out unseen. Null publishes whichever draft stands, which is right for a seed, an import or a test
+the publish takes and refuses any other draft with `FrozenDraftChanged`, so an edit made since the review does not go
+out unseen. The engine's stores write nothing then. Another store with text is frozen first, compared and released. Null publishes whichever draft stands, which is right for a seed, an import or a test
 and says so at the call. `ContentDraft.Hash` is a SHA-256 in lower hex over the draft's opening, note, rows, text and
 languages, computed on each read. A freeze does not change it.
 
@@ -410,7 +410,7 @@ Text apply reuses `TextBindingRowUnknown` and `TextLanguageUndeclared` with thei
 | `StoredEditOperationUnknown` | A persisted edit operation outside the four supported operations | `Type`, `Id`, `ActualOperation`, persisted `StoredEditOrdinal` (Int64) |
 | `DraftEditIdentityMissing` | A SQL Server draft-edit insert returning no identity | `Type`, `Id` |
 | `FamilyIdentityMissing` | A SQL Server family insert returning no identity | `Type`, `FamilyKey` |
-| `TransactionContended` | A SQL Server transaction refused with error 1205 or 3960 | `SqlErrorNumber` |
+| `TransactionContended` | A SQL Server transaction refused with error 1205 or 3960, or a wait for another draft writer past the command timeout (-2) | `SqlErrorNumber` |
 
 `TextRowType` and `TextRowId` identify rows without changing the existing store-wide legacy `Type` and
 `Id` values of default and 0. Pinning an absent version reports `VersionUnknown` with `VersionNumber` and

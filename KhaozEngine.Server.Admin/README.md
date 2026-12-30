@@ -165,8 +165,9 @@ deliberately no validation override flag anywhere in these actions, because a pu
 validator would make boot the only real gate while boot fails closed. The repair path for a validator bug is
 an engine patch: export the failing candidate and replay it in a unit test.
 
-**`expectedDraftHash` on a publish is REQUIRED and names the draft that was reviewed.** `catalog-diff` with `to` 0 and
-`catalog-validate` return it as `draftHash`, or null when no draft is open. Send the hash of the diff the operator saw,
+**`expectedDraftHash` on a publish is REQUIRED and names the draft that was reviewed.** `catalog-validate` and a
+`catalog-diff` of the active version against the draft (`from` 0 and `to` 0) return it as `draftHash`, or null when no
+draft is open. A diff from an older version returns null, because publishing changes the active version. Send the hash of the diff the operator saw,
 and only when the dry run returned the same one. A script without a reviewer calls `catalog-validate` and sends its
 hash. A publish of any other draft is a 409 under `frozen-draft-changed` with a `remedy`, and nothing is written. The
 answer leaves out the hash that now stands, so the draft has to be read again. A request without the field is a 400
@@ -403,8 +404,8 @@ blocked rollback adds `code`, `blockedByRules[]` and a `remedy`.
 
 The legacy `ContentAuthoringException.Reason` token controls this HTTP projection. Adding `Refusal`
 does not change a status, detail, remedy or payload shape, and a consumer-built exception with a null enum
-keeps the same mapping. `publish-in-progress`, `edit-target-collision`, `text-state-mismatch` and
-`draft-open` map to 409 in the shared refusal adapter. Other tokens map to 400 there, with a null token
+keeps the same mapping. `publish-in-progress`, `edit-target-collision`, `text-state-mismatch`,
+`frozen-draft-changed` and `draft-open` map to 409 in the shared refusal adapter. Other tokens map to 400 there, with a null token
 rendered as `malformed-request`. Action-specific conflict bodies still carry their existing context.
 Text reads likewise recognize the legacy `text-provenance-unknown` and `text-operation-unavailable`
 tokens as unknown text rather than an empty snapshot, whether or not the exception carries an enum.

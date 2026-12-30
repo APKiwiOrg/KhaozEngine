@@ -69,8 +69,7 @@ class cover_sampler {
     /// the whole coordinate, so a tile past the edge of the region or on another plane has a slot like any other.
     template <class Value> class tile_slots {
       public:
-        /// The value of a tile until the next call. `read` makes it unless the slot has it, and a failed one is not
-        /// kept.
+        /// The value of a tile until the next call. A failed read is not kept.
         template <class Read> const Value& at(tile_coord tile, const product_outcome& outcome, Read read) {
             const auto column = static_cast<std::uint32_t>(tile.x) % columns,
                        row = static_cast<std::uint32_t>(tile.z) % rows;

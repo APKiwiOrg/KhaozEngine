@@ -65,8 +65,8 @@ class cover_sampler {
         bool overlay;
     };
 
-    /// A scan that goes along a region row by row comes back to a tile before another one takes its slot. The key is
-    /// the whole coordinate, so a tile past the edge of the region or on another plane has a slot like any other.
+    /// The key is the whole coordinate with its plane, so a slot that another tile took costs one more read and never
+    /// gives another value.
     template <class Value> class tile_slots {
       public:
         /// The value of a tile until the next call. A failed read is not kept.

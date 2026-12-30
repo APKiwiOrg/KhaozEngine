@@ -7499,9 +7499,10 @@ cannot refuse a batch, and the first one that fails names the refusal. The blend
 plant and is not kept. The neighbours of the fade are not kept either, because their rule cuts a tile another way.
 
 There are 256 slots for each of the two, 64 columns by 4 rows, and 20 KB together. The scan goes along the region
-row by row, so it comes back to a tile before another one takes its slot. The key of a slot is the whole coordinate of
-the tile with its plane. A tile past the edge of the region needs no rule of its own, and two layers on different planes
-never share a value.
+row by row, so it comes back to most tiles before another one takes their slot. The first and the last column of
+corners take each other's slot, and each layer reads its tiles again. The key of a slot is the whole coordinate of the
+tile with its plane, so a lost slot costs one more read and never gives another value. A tile past the edge of the
+region needs no rule of its own.
 
 The tiles of an object pass are not the 64 by 64 of the region. A sample can lie on the north edge, and world metres are
 float, so with 1.2 m tiles the west edge of region 15 falls on the tile before it. The pass covers each tile that a

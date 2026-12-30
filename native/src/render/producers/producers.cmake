@@ -26,9 +26,15 @@ if(BUILD_TESTING)
             "${PROJECT_SOURCE_DIR}/tests/test_render_producers_tile_ground.cpp")
         khaoz_add_doctest(render.Cpu.ProducersTerrain 3 --test-suite=RenderProducersTerrain)
         khaoz_add_doctest(render.Cpu.ProducersTileGround 1 --test-suite=RenderProducersTileGround)
-        target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp")
-        set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp"
-            TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+        # This test opens an FP scope of its own, and the shared test program carries no FP options.
+        add_library(khaoz_render_producer_tests OBJECT
+            "${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp")
+        target_include_directories(khaoz_render_producer_tests PRIVATE "${PROJECT_SOURCE_DIR}/include"
+            "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/worlddata/include")
+        target_link_libraries(khaoz_render_producer_tests PRIVATE
+            khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+        target_compile_options(khaoz_render_producer_tests PRIVATE ${render_fp_environment})
+        target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_render_producer_tests>)
         khaoz_add_doctest(render.Cpu.ProducersInteriors 4 --test-suite=RenderProducersInteriors)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_ground_cover.cpp")
         khaoz_add_doctest(render.Cpu.ProducersGroundCover 4 --test-suite=RenderProducersGroundCover)

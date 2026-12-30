@@ -139,7 +139,8 @@ class WindowsSetupTests(unittest.TestCase):
                  ".EndBlock.Statements.Extent.Text")
         setup = subprocess.run(["pwsh", "-NoProfile", "-Command", calls], cwd=ROOT, capture_output=True, text=True,
                                check=True)
-        self.assertIn("Disable-DriverAvx512", setup.stdout.splitlines())
+        statements = setup.stdout.splitlines()
+        self.assertLess(statements.index("Disable-DriverAvx512"), statements.index("if (-not $Evidence) { return }"))
         for reported, status in (("0", 0), ("1", 1), (None, 1)):
             line = "" if reported is None else f"util_cpu_caps.has_avx512f = {reported}"
             with self.subTest(reported=reported), tempfile.TemporaryDirectory() as directory:

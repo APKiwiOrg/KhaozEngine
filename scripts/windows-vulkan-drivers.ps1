@@ -40,7 +40,7 @@ function Assert-NoVulkanDriver {
     if ($found) { throw "Another Vulkan driver is registered: $($found -join '; ')" }
 }
 
-# LLVM 21.1.4 makes wrong AVX-512 code for the Intel Xeon 8573C. "avx" leaves out AVX-512 only, AVX2 and FMA stay.
+# lavapipe 25.2.5 with LLVM 21.1.4 draws wrong with AVX-512 on the Intel Xeon 8573C. "avx" leaves out AVX-512 only.
 # https://github.com/APKiwiOrg/KhaozEngine/issues/2337
 function Disable-DriverAvx512 {
     param([scriptblock]$OpenDriver = { vulkaninfo --summary })

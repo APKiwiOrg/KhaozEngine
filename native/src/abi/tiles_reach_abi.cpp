@@ -129,7 +129,7 @@ khaoz_status answer_reach(const live_map& owner, khaoz_tiles_reach_call& call, k
 
     const live_map::reading map(owner);
     const live_flag_plane flags(map, question.plane);
-    const reach_rule rule(flags, target, question.agent_size, question.policy);
+    const reach_rule rule(flags, question.agent_size, target, question.policy);
     if (question.kind == KHAOZ_TILES_REACH_CONTAINS) {
         answer.found = static_cast<std::uint8_t>(rule.contains(question.from.x, question.from.z));
         return KHAOZ_OK;

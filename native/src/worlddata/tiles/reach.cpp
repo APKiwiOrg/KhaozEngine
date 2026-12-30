@@ -40,10 +40,10 @@ class seen_anchors {
     }
 
     /// True the first time.
-    [[nodiscard]] bool add(std::int32_t x, std::int32_t z) noexcept {
+    [[nodiscard]] bool add(tile_coord anchor) noexcept {
         // Modular offsets, so an anchor that wrapped past an end of an int stays inside the box.
-        const auto dx = static_cast<std::uint32_t>(x) - static_cast<std::uint32_t>(origin_x_);
-        const auto dz = static_cast<std::uint32_t>(z) - static_cast<std::uint32_t>(origin_z_);
+        const auto dx = static_cast<std::uint32_t>(anchor.x) - static_cast<std::uint32_t>(origin_x_);
+        const auto dz = static_cast<std::uint32_t>(anchor.z) - static_cast<std::uint32_t>(origin_z_);
         const auto bit = dz * side_ + dx;
         auto& word = words_[static_cast<std::size_t>(bit / 64U)];
         const auto mask = std::uint64_t{1} << (bit % 64U);
@@ -78,16 +78,17 @@ bool overlaps_footprint(const reach_footprint& target, std::int32_t x, std::int3
            z < std::int64_t{target.z} + target.height && std::int64_t{z} + size > target.z;
 }
 
-reach_rule::reach_rule(const live_flag_plane& flags, const reach_footprint& target, std::int32_t agent_size,
+reach_rule::reach_rule(const live_flag_plane& flags, std::int32_t agent_size, const reach_footprint& target,
                        std::uint8_t policy) noexcept
-    : flags_(flags), target_(target), size_(agent_size), policy_(policy & (reach_diagonals | reach_overlap)) {}
+    : flags_(flags), target_(target), size_(agent_size),
+      policy_(static_cast<std::uint8_t>(std::uint32_t{policy} & std::uint32_t{reach_policy_bits})) {}
 
 bool reach_rule::stands(std::int32_t x, std::int32_t z, std::int32_t size) const noexcept {
     return stand_with(flags_, {x, z, 0}, size);
 }
 
 /// A tile beside the footprint that the footprint tile next to it can step out onto.
-bool reach_rule::cardinal(std::int32_t x, std::int32_t z) const noexcept {
+bool reach_rule::cardinal(std::int32_t x, std::int32_t z) const {
     if (inside(target_, x, z))
         return false;
     for (std::uint8_t outward = 0; outward < first_diagonal; ++outward) {
@@ -129,7 +130,7 @@ template <typename Visit> void reach_rule::each_one_tile(Visit&& visit) const {
 }
 
 /// Membership of the one tile set, the same tiles as each_one_tile visits.
-bool reach_rule::one_tile(std::int32_t x, std::int32_t z) const noexcept {
+bool reach_rule::one_tile(std::int32_t x, std::int32_t z) const {
     if (cardinal(x, z))
         return true;
     const auto x1 = target_.x + target_.width, z1 = target_.z + target_.height;
@@ -203,7 +204,7 @@ std::uint64_t reach_rule::anchors(std::int32_t plane, std::span<khaoz_tiles_tile
                     continue;
                 if (policy_ != 0 && !stands(anchor_x, anchor_z, size_))
                     continue;
-                if (seen.add(anchor_x, anchor_z))
+                if (seen.add({anchor_x, anchor_z, plane}))
                     write(anchor_x, anchor_z);
             }
         }

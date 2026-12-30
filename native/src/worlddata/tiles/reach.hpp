@@ -8,7 +8,7 @@
 namespace khaoz::worlddata::tiles {
 
 /// The bits of the managed TileInteractionReachPolicy. With neither one the rule is that of TileReach.
-inline constexpr std::uint8_t reach_diagonals = 1, reach_overlap = 2;
+inline constexpr std::uint8_t reach_diagonals = 1, reach_overlap = 2, reach_policy_bits = 3;
 
 /// The tiles that a target covers, with its far edges exclusive.
 struct reach_footprint {
@@ -29,7 +29,7 @@ struct reach_footprint {
 /// The anchors from which a body acts on one footprint, for a footprint that is not empty and whose far edges fit.
 class reach_rule {
   public:
-    reach_rule(const live_flag_plane& flags, const reach_footprint& target, std::int32_t agent_size,
+    reach_rule(const live_flag_plane& flags, std::int32_t agent_size, const reach_footprint& target,
                std::uint8_t policy) noexcept;
 
     /// Whether the managed Contains answers true for the tile. It builds no list.
@@ -39,8 +39,8 @@ class reach_rule {
     [[nodiscard]] std::uint64_t anchors(std::int32_t plane, std::span<khaoz_tiles_tile_coord> out) const;
 
   private:
-    [[nodiscard]] bool cardinal(std::int32_t x, std::int32_t z) const noexcept;
-    [[nodiscard]] bool one_tile(std::int32_t x, std::int32_t z) const noexcept;
+    [[nodiscard]] bool cardinal(std::int32_t x, std::int32_t z) const;
+    [[nodiscard]] bool one_tile(std::int32_t x, std::int32_t z) const;
     [[nodiscard]] bool stands(std::int32_t x, std::int32_t z, std::int32_t size) const noexcept;
     template <typename Visit> void each_one_tile(Visit&& visit) const;
 

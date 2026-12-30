@@ -57,9 +57,9 @@ struct asked {
 
     void lend() noexcept {
         call.anchors = anchors.data();
-        call.anchor_capacity = anchors.size();
+        call.anchor_capacity = static_cast<std::uint32_t>(anchors.size());
         call.steps = steps.data();
-        call.step_capacity = steps.size();
+        call.step_capacity = static_cast<std::uint32_t>(steps.size());
         call.scratch = {distances.data(), parents.data(), queue.data(), goals.data(), window_cells, 8, 0, 0};
     }
 

@@ -1,5 +1,7 @@
 #include "tile_interior_raster.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

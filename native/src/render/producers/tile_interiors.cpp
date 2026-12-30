@@ -1,6 +1,7 @@
 #include "tile_interiors.hpp"
 
 #include "../frame_math.hpp"
+#include "common/fp_scope.hpp"
 
 #include <algorithm>
 #include <cmath>

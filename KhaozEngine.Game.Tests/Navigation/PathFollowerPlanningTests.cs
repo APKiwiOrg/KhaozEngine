@@ -109,6 +109,9 @@ public sealed partial class PathFollowerPlanningTests
         {
             Assert.Equal(expected, result.State);
             Assert.Null(follower.ActivePath);
+            using var next = Incremental(planner).BeginPath(Start, goal, 0f, Budget(2), pool);
+            next.Advance(new(1));
+            Assert.Equal(0, pool.Waits);
         }
         else
         {

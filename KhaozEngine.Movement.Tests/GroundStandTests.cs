@@ -34,6 +34,8 @@ public sealed class GroundStandTests
                     listed += feet.Count;
                     stacked += feet.GroupBy(at => (at.X, at.Z)).Count(column => column.Count() > 1);
                 }
+        map.FindStands(Vector3.One, float.MaxValue, feet);
+        Assert.Equal(Expected(map, Vector3.One, float.MaxValue), feet);
         Assert.True(listed > 0);
         if (name is "two-layers" or "three-layers") Assert.True(stacked > 0);
     }

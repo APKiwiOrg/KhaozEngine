@@ -30,11 +30,18 @@ internal sealed unsafe class NavNativeLayers : IDisposable
 
     private khaoz_nav_layer Layer(NavGrid grid, NavTraversalLayer? decisions)
     {
-        int cells = grid.Width * grid.Height;
-        Bytes += Pages(grid.Width) * Pages(grid.Height) * PageSide * PageSide * PageCellBytes;
-        var clearance = Allocate<ushort>(cells);
+        var clearance = Allocate<ushort>(grid.Width * grid.Height);
         ReadOnlySpan<byte> stored = grid.Clearance;
-        for (int i = 0; i < cells; i++) clearance[i] = stored[i];
+        int pagesWide = Pages(grid.Width);
+        var open = new bool[pagesWide * Pages(grid.Height)];
+        for (int z = 0, i = 0; z < grid.Height; z++)
+            for (int x = 0; x < grid.Width; x++, i++)
+            {
+                clearance[i] = stored[i];
+                if (stored[i] != 0) open[z / PageSide * pagesWide + x / PageSide] = true;
+            }
+        // The native map makes no page without an open cell.
+        Bytes += (long)open.AsSpan().Count(true) * PageSide * PageSide * PageCellBytes;
         (float sin, float cos) = grid.CellYaw;
         return new()
         {
@@ -58,7 +65,7 @@ internal sealed unsafe class NavNativeLayers : IDisposable
         };
     }
 
-    private static long Pages(int side) => (side - 1) / PageSide + 1;
+    private static int Pages(int side) => (side - 1) / PageSide + 1;
 
     private T* Allocate<T>(int count) where T : unmanaged
     {

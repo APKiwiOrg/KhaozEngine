@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using KhaozEngine.Navigation;
 using Xunit;
@@ -41,6 +42,68 @@ public class GridPathPlannerScratchTests
         var region = new NavGoalRegion(Goal, 1f, feet => Vector3.Distance(feet, Goal) <= 1f);
         AssertAllocatesOnlyThePath("region query",
             () => planner.FindPath(Start, region, AgentRadius, Budget));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WarmedSlicedRequestAllocatesOnlyItsPath(bool reachable)
+    {
+        IIncrementalRegionPathPlanner planner = new GridPathPlanner(WalledSpace);
+        var region = new NavGoalRegion(Goal, 1f, feet => reachable && Vector3.Distance(feet, Goal) <= 1f);
+        using var pool = planner.CreateWorkspaces(1, Budget);
+        PathPlanRequest Pending()
+        {
+            PathPlanRequest request = planner.BeginPath(Start, region, AgentRadius, Budget, pool);
+            request.Advance(new(1));
+            Assert.Null(request.Result);
+            return request;
+        }
+        NavPath path;
+        using (PathPlanRequest warm = Pending())
+        {
+            warm.Advance(new(int.MaxValue));
+            path = Assert.IsType<NavPath>(warm.Result);
+        }
+        Assert.Equal(reachable ? NavPathStatus.Complete : NavPathStatus.Unreachable, path.Status);
+
+        using PathPlanRequest request = Pending();
+        long allocated = AllocationMeasurement.Measure("publishing advance", () => request.Advance(new(int.MaxValue)));
+
+        Assert.NotNull(request.Result);
+        Assert.Equal(reachable ? PathBytes(path) : 0, allocated);
+    }
+
+    [Fact]
+    public void WarmedRefusedQueryAllocatesNothing()
+    {
+        var planner = new GridPathPlanner(WalledSpace);
+        var region = new NavGoalRegion(Goal, 1f, _ => false);
+        NavPath Refused() => planner.FindPath(Start, region, AgentRadius, Budget);
+        Assert.Equal(NavPathStatus.Unreachable, Refused().Status);
+
+        AllocationMeasurement.NoPerCallAllocation("refused query", () => Refused());
+    }
+
+    [Fact]
+    public void ASpaceDoesNotOutliveItsPlanners()
+    {
+        WeakReference space = PlanOnce();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(space.IsAlive);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static WeakReference PlanOnce()
+    {
+        NavSpace space = NavSpace.Single(NavGrid.FromWalkable(8, 8, 1f, 0f, 0f, (_, _) => true));
+        NavPath path = new GridPathPlanner(space).FindPath(new(0.5f, 0f, 0.5f), new Vector3(6.5f, 0f, 6.5f), 0f, Budget);
+        Assert.Equal(NavPathStatus.Complete, path.Status);
+        return new WeakReference(space);
     }
 
     [Fact]
@@ -113,11 +176,16 @@ public class GridPathPlannerScratchTests
         Assert.True(path.Waypoints.Count > 1, $"{description} should exercise the search, not the straight shot");
         query();
 
-        // An equal path built directly allocates its waypoint array, the read-only view and the path.
-        Func<NavPath> pathOnly = () => new NavPath(path.Status, new NavWaypoint[path.Waypoints.Count]);
-        pathOnly();
-        long expected = AllocationMeasurement.Measure($"{description} path alone", () => GC.KeepAlive(pathOnly()));
+        long expected = PathBytes(path);
         long actual = AllocationMeasurement.Measure(description, () => GC.KeepAlive(query()));
         Assert.True(actual == expected, $"{description} allocated {actual} bytes, its path alone costs {expected}");
+    }
+
+    // An equal path built directly allocates its waypoint array, the read-only view and the path.
+    static long PathBytes(NavPath path)
+    {
+        Func<NavPath> pathOnly = () => new NavPath(path.Status, new NavWaypoint[path.Waypoints.Count]);
+        pathOnly();
+        return AllocationMeasurement.Measure("path alone", () => GC.KeepAlive(pathOnly()));
     }
 }

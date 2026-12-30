@@ -197,7 +197,7 @@ public class GridPathPlannerDisconnectedProgressTests
     public void RoundedLegacySnapUsesTheActualSearchNodeOrFallsThrough()
     {
         // At 2^24 the float spacing is 2. Cell 1's centre rounds to origin+2, which CellOf
-        // resolves as blocked cell 2. The old search can leave that cell and progress through cell 3.
+        // resolves as blocked cell 2. The search can leave that cell and progress through cell 3.
         const float origin = 16_777_216f;
         NavSpace space = NavSpace.Single(Grid(7, 1, (x, _) => x is 1 or 3 or 6, originX: origin));
         NavPath path = Check(new JudgedPlanner(space), new Vector3(origin + 2f, 0f, 0.5f),

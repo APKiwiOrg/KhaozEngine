@@ -499,12 +499,12 @@ waypoints. `MoveToRange` straightens them under `RouteApproachOptions.Straighten
 `FindStands` lists every place where the body may stand in the square around a point and in the point's own cell. A
 half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
 height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
-that is kept allocates nothing once it is large enough. `GroundMapCoverage.Partial` says that a part of the map in
-that square is not loaded. A whole bake always answers `Whole`.
+that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
+square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
 
-`WholeSpace` is the baked topology for tools and tests. It is null for a profile that holds only loaded parts of a
-map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the route's own map. Compare it with
-other waypoints of that route and do not index `WholeSpace` with it.
+`WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
+profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
+route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer

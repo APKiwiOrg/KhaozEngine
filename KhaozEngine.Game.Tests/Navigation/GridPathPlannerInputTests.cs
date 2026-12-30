@@ -83,6 +83,18 @@ public class GridPathPlannerInputTests
             ? new GridPathPlanner(space, Graph(space)) : new GridPathPlanner(space)).ParamName);
     }
 
+    [Theory]
+    [InlineData(NavLinkKind.Stair)]
+    [InlineData(NavLinkKind.Drop)]
+    public void AStairOrDropWithoutAPriceIsRefused(NavLinkKind kind)
+    {
+        // The centres lie further apart than a float can say, and neither grid has heights for a drop.
+        NavGrid Far(float originX) => NavGrid.FromWalkable(1, 1, 1f, originX, 0f, (_, _) => true);
+        var space = new NavSpace([Far(float.MaxValue), Far(-float.MaxValue)], [new NavLink(0, 0, 0, 1, 0, 0) { Kind = kind }]);
+
+        Assert.Throws<ArgumentException>(() => new GridPathPlanner(space));
+    }
+
     [Fact]
     public void AnEndlessSnapRadiusOnAClosedGridIsUnreachable()
     {

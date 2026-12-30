@@ -26,7 +26,6 @@ namespace KhaozEngine.Tests.MapEditTool
     /// tools through the wire: list, call with JSON arguments, and read the returned content. This exercises the
     /// attribute discovery, DI construction, JSON (de)serialization, and the McpException error mapping end to
     /// end, not just the service methods in isolation.</summary>
-    [Collection(McpWireCollection.Name)]
     public partial class McpAdapterTests
     {
         /// <summary>All 101 verb names, spelled exactly as the plan header's verb table: the original 39 (including
@@ -450,6 +449,8 @@ namespace KhaozEngine.Tests.MapEditTool
 
             public async ValueTask DisposeAsync()
             {
+                // Stopping waits for running handlers, so one that never returns would hide the timeout naming its request.
+                if (McpWire.HasStalled(Client)) return;
                 await Client.DisposeAsync();
                 await _host.StopAsync();
                 _host.Dispose();

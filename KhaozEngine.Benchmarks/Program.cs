@@ -103,6 +103,12 @@ if (Array.IndexOf(args, "--journal") >= 0 || Array.IndexOf(args, "--journal-soak
     return;
 }
 
+if (Array.IndexOf(args, "--resident-memory-check") >= 0)
+{
+    ResidentMemoryCheck.Run(Console.Out);
+    return;
+}
+
 if (Array.IndexOf(args, "--items") >= 0)
 {
     ItemsBenchmarkConfig itemsConfig = ItemsBenchmarkConfig.Parse(args);

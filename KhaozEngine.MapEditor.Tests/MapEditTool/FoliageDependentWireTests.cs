@@ -21,7 +21,6 @@ namespace KhaozEngine.Tests.MapEditTool;
 
 /// <summary>The public finalizer, the bound editor and the released wire verbs publish the same foliage rows for every
 /// dependent edit, each beside its own base effects.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class FoliageDependentWireTests
 {
     [Fact]

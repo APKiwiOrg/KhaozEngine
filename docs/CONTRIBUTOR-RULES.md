@@ -429,6 +429,23 @@ from the required Product CI run.
 With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
 verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
+### Hosted timing
+
+Time code with the `Hosted timing` workflow, because a number from a shared desktop is noise. Start it by hand:
+
+```sh
+gh workflow run hosted-timing.yml -f ref=<branch or SHA> -f project=<path of a console .csproj> -f arguments="<words>"
+```
+
+It builds the engine, the shipping native library and the program of that ref in Release, then runs the program in one
+to five jobs (`repeats`) on standard Linux or Windows machines (`systems`). Each job may take 45 minutes. Output,
+processor name and load stand in the run summary and in the artifact `timing` for seven days. `native-target` also
+builds one CMake program. The program finds it in the folder `TIMING_NATIVE` and leaves files in `TIMING_OUTPUT`.
+
+It measures and never judges. A job fails when the program does, so a program never fails because of a time, and no
+gate reads a run. The timing program stays on its branch and never lands. Compare both sides inside one job, because
+each job can get another processor. Load and stress runs stay with `stress-test.yml` and the owner's permission.
+
 ### Native gate
 
 `python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree,

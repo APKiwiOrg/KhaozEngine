@@ -124,6 +124,22 @@ TEST_SUITE("RenderProducersMemory") {
             desc.meshes = &unread;
             fail_each_allocation_of<khaoz_producers_tile_interiors_result>(
                 [&](auto* result) { return khaoz_producers_tile_interiors(named->token, &desc, result); });
+
+            // The first allocation of the call comes after it has taken its share of the names.
+            using field = test::producer_answer<khaoz_producers_tile_interiors_result>;
+            using names = test::producer_answer<khaoz_producers_interior_meshes_result>;
+            field undisturbed, crossed;
+            REQUIRE(khaoz_producers_tile_interiors(named->token, &desc, undisturbed.out()) == KHAOZ_OK);
+            const auto token = named->token;
+            auto* const out = crossed.out();
+            test::on_next_allocation([](void* held) { static_cast<void>(static_cast<names*>(held)->end()); }, &named);
+            const auto status = khaoz_producers_tile_interiors(token, &desc, out);
+            test::on_next_allocation(nullptr, nullptr);
+            REQUIRE(status == KHAOZ_OK);
+            CHECK(named.untouched());
+            const auto bytes = std::size_t{4} * 64 * 64;
+            CHECK(test::bytes_of(crossed->texels, bytes) == test::bytes_of(undisturbed->texels, bytes));
+            CHECK(khaoz_producers_tile_interiors(token, &desc, crossed.out()) == KHAOZ_ERROR_STALE_HANDLE);
         }
     }
 }

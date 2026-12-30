@@ -8,8 +8,8 @@
 namespace khaoz::render::producers {
 namespace {
 
-// The first byte is one that no other area gives its tokens.
-constexpr worlddata::token_kind result_kind{0x5000001000000000ULL};
+// Bits 36 to 39 stay clear of the physics kinds 1 to 4, whose tokens count through the bits above.
+constexpr worlddata::token_kind result_kind{0x5000008000000000ULL};
 
 using result_table = worlddata::token_table<const producer_result, result_kind>;
 

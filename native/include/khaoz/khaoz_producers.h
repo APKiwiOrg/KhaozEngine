@@ -14,8 +14,8 @@ extern "C" {
 /* worlddata domain. */
 /* No door does work that it throws away. A door with buffers checks them before it starts. A door whose result has a */
 /* token calculates once and keeps the rows: they stay readable and unchanged until khaoz_producers_release, also */
-/* after the lease of the call has ended. With KHAOZ_OK there is always a token, also for a result without rows, and */
-/* a refusal hands out none. A pointer without a row is null. */
+/* after the lease of the call has ended. With KHAOZ_OK there is always a token, also for a result without rows. Only */
+/* a call that asks and makes no result has none, and neither has a refusal. A pointer without a row is null. */
 
 /* The owner of the rows of one result. */
 typedef uint64_t khaoz_producers_token;

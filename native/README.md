@@ -2695,12 +2695,14 @@ use and no exception leaves a call. A door may run on any thread. A door that re
 its own share of the leased version, so the caller may release the lease once the call returns.
 
 No door does work that it throws away. The size of a result is known only when it is made, so a caller that brought
-the buffers would guess, and a wrong guess would cost the whole calculation again. There are two kinds of door:
+the buffers would guess, and a wrong guess would cost the whole calculation again. Two kinds of door make rows:
 
 | Door | Result |
 | --- | --- |
 | `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`, `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors`, `khaoz_producers_prop_cluster` | A `khaoz_producers_token`, the counts and pointers to the finished rows |
 | `khaoz_producers_terrain_chunk`, `khaoz_producers_foliage_patches` | Written into the caller's buffers, whose size follows from the descriptor and is checked before the work |
+
+`khaoz_producers_tile_interiors_generation` makes none and answers with a fixed size.
 
 The rows of a token stay readable and unchanged until `khaoz_producers_release`, which every render library exports.
 Threads may hold any number of results side by side. A token holds the finished rows and never the lease or a version,

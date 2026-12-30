@@ -767,8 +767,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
                            "SettingsDrawNativelyWithinThePairedPixelBar(row: 32)")
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
-        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
-                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
+        tile_edit = ("KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests."
+                     "AnEditOfALoadedWorldReachesTheNativeImage(width: 80, height: 56)")
         for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
                                       ("windows-vulkan-native-renderer", 1175)):
             with self.subTest(suite=suite):
@@ -776,7 +776,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
-                for contract in (settings_parity, temporal_settings_parity, tile_tracking):
+                for contract in (settings_parity, temporal_settings_parity, tile_edit):
                     self.assertTrue(contract in cases, contract)
                     with self.subTest(contract=contract), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)

@@ -256,7 +256,8 @@ if args[:1] == ['api'] and '-X' not in args:
         for job in ("build", "worlddata"):
             for offset, rid in enumerate(LINUX):
                 start = 100 * offset + (10 if job == "worlddata" else 0)
-                entries = [dict(id=start + age, key=f"native-objects-v1-{job}-{rid}-hash-{age}") for age in (1, 2, 3, 4)]
+                entries = [dict(id=start + age, key=f"native-objects-v1-{job}-{rid}-hash-{age}", created_at=f"2026-12-30T{10 - age:02}:00:00.5Z")
+                           for age in (1, 2, 3, 4)]
                 self.answer(f"actions/caches?key=native-objects-v1-{job}-{rid}-&ref=refs/heads/main",
                             {"actions_caches": entries})
 
@@ -281,14 +282,19 @@ if args[:1] == ['api'] and '-X' not in args:
         folder.mkdir(exist_ok=True)
         (folder / f"native-object-compare-{rid}.json").write_text(json.dumps(record))
 
-    def report(self, code=0):
+    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None):
+        output = self.temp / "output"
+        output.write_text("")
+        (self.host / "calls").unlink(missing_ok=True)
         result = subprocess.run(
             [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"), str(self.findings)], cwd=self.temp,
             env={**os.environ, "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                  "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine",
-                 "LIBRARY_RUN_ID": "900", "LIBRARY_HEAD_SHA": self.head, "PYTHONDONTWRITEBYTECODE": "1"},
+                 "LIBRARY_RUN_ID": "900", "LIBRARY_HEAD_SHA": self.head, "LIBRARY_ENDED": ended,
+                 "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"},
             capture_output=True, text=True, timeout=60)
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+        self.assertEqual("done=true\n" if code == 0 or done else "", output.read_text())
         calls = [json.loads(line) for line in (self.host / "calls").read_text().splitlines()]
         deleted = {int(call[-1].rpartition("/")[2]) for call in calls if "DELETE" in call}
         return calls, deleted
@@ -305,7 +311,6 @@ if args[:1] == ['api'] and '-X' not in args:
             ("a red run without findings", None),
         ):
             with self.subTest(case):
-                (self.host / "calls").unlink(missing_ok=True)
                 shutil.rmtree(self.findings)
                 self.findings.mkdir()
                 if changes:
@@ -342,13 +347,33 @@ if args[:1] == ['api'] and '-X' not in args:
         # A branch name of a landing is text from outside, and the issue carries none of it.
         self.assertNotIn("@everyone", body)
 
-    def test_an_open_switch_gets_a_comment_instead_of_a_second_issue(self):
+    def test_a_difference_keeps_what_a_later_library_run_saved(self):
         self.finding()
-        self.answer("issues?labels=native-object-cache-off&state=open&per_page=100",
-                    [{"number": 31, "title": "linux-x64 differs"}])
-        calls, _ = self.report()
-        issue, = self.opened(calls)
-        self.assertEqual(["issue", "comment", "31"], issue[:3])
+        self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, self.report(ended="2026-12-30T07:30:00Z")[1])
+
+    def test_a_difference_is_reported_once(self):
+        self.finding()
+        issues = "issues?labels=native-object-cache-off&state=all&per_page=100"
+        for job in policy.CACHE_JOBS:
+            for rid in LINUX:
+                self.answer(f"actions/caches?key={policy.cache_prefix(job, rid)}&ref=refs/heads/main", {"actions_caches": []})
+        body = self.opened(self.report()[0])[0][-1]
+        for case, issue, comments, expected in (
+            ("a closed one of another run", {"state": "closed"}, [], "create"),
+            ("an open one of another run", {"state": "open"}, [], "comment"),
+            ("an open one of another platform", {"state": "open", "title": "linux-arm64 differs"}, [], "create"),
+            ("an open one of this run", {"state": "open", "body": body}, [], None),
+            ("a closed one of this run", {"state": "closed", "body": body}, [], None),
+            ("a comment of this run", {"state": "open"}, [{"body": "Looking"}, {"body": body}], None),
+        ):
+            with self.subTest(case):
+                self.answer(issues, [{"number": 31, "title": "linux-x64 differs", "body": None, **issue}])
+                self.answer("issues/31/comments?per_page=100", comments)
+                self.assertEqual([expected] if expected else [], [call[1] for call in self.opened(self.report()[0])])
+
+    def test_a_job_that_github_let_down_is_not_done(self):
+        self.answer("actions/caches?key=native-objects-v1-build-linux-x64-&ref=refs/heads/main", {"message": "Bad gateway"})
+        self.assertEqual({103, 104, 113, 114, 13, 14}, self.report(code=1)[1])
 
     def test_a_finding_that_is_not_what_the_check_writes_is_refused(self):
         for case, changes in (
@@ -362,9 +387,8 @@ if args[:1] == ['api'] and '-X' not in args:
                                                      "reused_objects": 1}}),
         ):
             with self.subTest(case):
-                (self.host / "calls").unlink(missing_ok=True)
                 self.finding(**changes)
-                calls, deleted = self.report(code=1)
+                calls, deleted = self.report(code=1, done=True)
                 self.assertEqual([], self.opened(calls))
                 self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, deleted)
 

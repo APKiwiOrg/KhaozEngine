@@ -68,15 +68,16 @@ def read_findings(folder, head, problems):
     return findings
 
 
-def trim_caches(differing, problems):
-    """Keep the two newest entries of each prefix, and none of a platform whose library differed."""
+def trim_caches(differing, ended, problems):
+    """Keep the two newest entries of each prefix. Of a platform whose library differed keep only what came after its run."""
     for job in CACHE_JOBS:
         for rid in LINUX_RIDS:
             prefix = cache_prefix(job, rid)
             try:
                 listed = api(f"actions/caches?key={prefix}&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100")
                 entries = [entry for entry in listed["actions_caches"] if entry["key"].startswith(prefix)]
-                for entry in entries[0 if rid in differing else KEPT_ENTRIES:]:
+                for entry in ([entry for entry in entries if entry["created_at"] <= ended] if rid in differing
+                              else entries[KEPT_ENTRIES:]):
                     api(f"actions/caches/{int(entry['id'])}", "-X", "DELETE")
             except (subprocess.CalledProcessError, ValueError, TypeError, KeyError) as error:
                 problems.append(f"Could not trim the caches of {prefix}: {error}")
@@ -104,11 +105,14 @@ def landings(good, head):
     return lines
 
 
+def subject(rid, run_id):
+    return f"The byte check of {run_url(run_id)} found that `{rid}` files built from nothing differ from those of "
+
+
 def switch_body(rid, finding, run_id):
     partner = finding["partner"]
     lines = [
-        f"The byte check of {run_url(run_id)} found that `{rid}` files built from nothing differ from those of "
-        f"{run_url(partner['run'])}, which reused {partner['reused_objects']} objects.",
+        f"{subject(rid, run_id)}{run_url(partner['run'])}, which reused {partner['reused_objects']} objects.",
         "", "Differing files", "", *(f"- `{name}`" for name in finding["differences"]), "",
         f"Builds of {rid} now compile every object. Close this issue when the difference is explained.", "",
     ]
@@ -120,11 +124,18 @@ def switch_body(rid, finding, run_id):
 
 
 def open_switch(rid, finding, run_id):
+    """Report a difference once, also when an earlier job got this far and then failed, or when the issue is closed."""
+    issues = [issue for issue in api(f"issues?labels={SWITCH_LABEL}&state=all&per_page=100")
+              if "pull_request" not in issue and names(issue["title"], rid)]
+    for issue in issues:
+        texts = [issue, *api(f"issues/{int(issue['number'])}/comments?per_page=100")]
+        if any((text["body"] or "").startswith(subject(rid, run_id)) for text in texts):
+            return
     with tempfile.TemporaryDirectory() as temp:
         body = Path(temp) / "body.md"
         body.write_text(switch_body(rid, finding, run_id), encoding="utf-8")
-        for issue in api(f"issues?labels={SWITCH_LABEL}&state=open&per_page=100"):
-            if "pull_request" not in issue and names(issue["title"], rid):
+        for issue in issues:
+            if issue["state"] == "open":
                 gh("issue", "comment", str(int(issue["number"])), "--repo", repository(), "--body-file", str(body))
                 return
         gh("label", "create", SWITCH_LABEL, "--repo", repository(), "--color", "b60205", "--force",
@@ -140,19 +151,22 @@ def main():
     args = parser.parse_args()
     run_id = int(os.environ["LIBRARY_RUN_ID"])
     head = os.environ["LIBRARY_HEAD_SHA"]
-    problems = []
-    findings = read_findings(args.findings, head, problems) if args.findings.is_dir() else {}
+    refused, problems = [], []
+    findings = read_findings(args.findings, head, refused) if args.findings.is_dir() else {}
     differing = {rid: finding for rid, finding in findings.items() if finding["status"] == "different"}
     # The caches go first, so a switch that cannot be opened still leaves nothing to reuse.
-    trim_caches(differing, problems)
+    trim_caches(differing, os.environ["LIBRARY_ENDED"], problems)
     for rid, finding in differing.items():
         try:
             open_switch(rid, finding, run_id)
         except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
             problems.append(f"Could not open the switch of {rid}: {error}")
-    for problem in problems:
+    for problem in refused + problems:
         print(f"native-object-report: {problem}", file=sys.stderr)
-    return 1 if problems else 0
+    if not problems:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            stream.write("done=true\n")
+    return 1 if refused + problems else 0
 
 
 if __name__ == "__main__":

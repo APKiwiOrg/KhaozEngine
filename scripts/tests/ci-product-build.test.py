@@ -884,7 +884,6 @@ def check_linux_check_jobs():
     jobs = workflow['jobs']
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
-    abi, = [step for step in jobs['native-lint']['steps'] if 'check-native-abi-bump.py' in step.get('run', '')]
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
         f'native-{kind}-{rid}' for kind in ('build', 'managed') for rid in ('osx-arm64', 'win-x64')
     } | {
@@ -919,7 +918,7 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos'}) | {'metal-test-output'}, (linux_only, skipped)
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'}, (linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -930,13 +929,12 @@ def check_linux_check_jobs():
                     assert runners and all(runner.startswith('ubuntu') for runner in runners), (name, runners)
                 else:
                     assert job['runs-on'].startswith('ubuntu'), name
-        assert run.holds(run.condition(abi['if'])) == bool(linux_only), 'A Linux check must find a missing ABI bump'
         assert run.value(finish['full']) == ('false' if linux_only else 'true')
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
-            calls | {jobs[name]['name'] for name in calls} | {'metal-test-output', jobs['metal-test-output']['name']}
+            calls | {jobs[name]['name'] for name in calls | {'metal-test-output', 'base-checks'}} | {'metal-test-output', 'base-checks'}
         )
 
 
@@ -1097,7 +1095,8 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == {'terrain-pr-macos'} | (set() if event == 'merge_group' else {'metal-test-output'}), (event, skipped_ids)
+        assert skipped_ids == {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
+                                                      'push': {'metal-test-output', 'base-checks'}}[event], (event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
             path = ROOT / '.github/workflows' / filename
@@ -1204,7 +1203,7 @@ def check_merge_group_reuse(scratch):
     outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
         ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert json.loads(outputs['test-parts']) == [], outputs
@@ -1229,11 +1228,11 @@ def check_partial_merge_group_reuse(scratch):
     scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
     outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets'], outputs
-    assert 'Runs Test: secrets.' in outputs['reason'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks'], outputs
+    assert 'Runs Test: secrets, Test: against the base.' in outputs['reason'], outputs
     assert 'test-secrets' in summary, summary
 
 
@@ -1286,7 +1285,7 @@ def check_merge_group_jobs(scratch):
                    'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
                    'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
         results = full_scope_run('merge_group', outputs).with_results(jobs, {})
-        expected = {'scope', 'test-secrets', 'ci-passed'}
+        expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
         if renderer:

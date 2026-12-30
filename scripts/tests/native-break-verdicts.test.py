@@ -23,6 +23,13 @@ CAUGHT = [
     fault("first-by-script-alone", "rows.cpp", "rows[0]", "rows[1]", "rows.script", own_build=True),
     fault("first-by-relative-path", "rows.cpp", "rows[0]", "rows[1]", "rows.relative", own_build=True),
     fault("alone-fails", "alone.c", "return 0;", "return 1;", "rows.alone"),
+    # Only a program that the named test does not start has a source in which this does not compile.
+    fault("doubled-breaks-boot", "rows.hpp", "return value * 2;",
+          "\n#ifdef ROWS_FOR_BOOT\n#error\n#endif\nreturn value * 3;", "rows.doubled", own_build=True),
+    fault("kept-is-more", "kept.cpp", "value + 1", "value + 2", "rows.kept", own_build=True),
+    fault("known-is-more", "known.hpp", "value + 1", "value + 2", "rows.known"),
+    fault("start-crashes", "boot.cpp", "? 5 : 6", "? (_exit(134), 5) : 6", "rows.boot-started", own_build=True,
+          expect="crash"),
     first_fault("hang-as-expected", "for (;;) pause();", "rows.timed", expect="hang"),
     first_fault("crash-as-expected", "_exit(134);", "rows.first", expect="crash"),
     # The first test crashes, which proves nothing, and the second one fails.
@@ -36,6 +43,15 @@ HARMLESS = [
      "survived"),
     (fault("unnamed-is-zero", "sizes.cpp", "{ return value; }", "{ return 0; }", "rows.unnamed"), "not reached"),
     (fault("alone-is-not-loaded", "alone.c", "return 0;", "return 1;", "rows.first"), "not reached"),
+    (fault("alone-is-not-loaded-alone", "alone.c", "return 0;", "return 1;", "rows.first", own_build=True),
+     "not reached"),
+    # No program takes this object from its archive.
+    (fault("shelved-is-more", "shelved.cpp", "value + 1", "value + 2", "rows.kept", own_build=True), "not reached"),
+    # An object that comes before the changed one calls it before the marks can tell that it is there.
+    (fault("boot-crashes-early", "boot.cpp", "return 7;", "_exit(134);", "rows.boot", own_build=True, expect="crash"),
+     "unclear"),
+    (fault("known-is-as-large", "known.hpp", "sizeof(char)", "sizeof(bool)", "rows.known", own_build=True),
+     "same code"),
     (fault("wide-is-spelled-out", "sizes.cpp", "sizeof(long long)", "sizeof(long long int)", "rows.sizes",
            own_build=True), "same code"),
     (fault("limit-is-text", "rows.cpp", "LIMIT = 4", 'LIMIT = "text"', "rows.limit"), "not built"),

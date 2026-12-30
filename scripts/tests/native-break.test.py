@@ -242,6 +242,16 @@ class CppRuns(CppFixture):
         self.addCleanup(os.utime, source, ns=(before.st_atime_ns, before.st_mtime_ns))
         self.assertEqual(self.run_faults([FIRST], CHANGE_SOURCE=str(source))[0], 2)
 
+    def test_a_dev_build_that_its_commands_no_longer_give_is_not_the_clean_side(self):
+        status, results, log = self.run_faults([{**FIRST, "own-build": True}], EXTRA_OPTION="-O0")
+        self.assertEqual((status, results), (1, {FIRST["name"]: "no result"}), log)
+
+    def test_a_run_says_first_how_many_objects_it_compiles(self):
+        # Three objects of the tests read the header. One of them also shows that the dev build is current.
+        header = fault("doubled-is-tripled", "rows.hpp", "value * 2", "value * 3", "rows.doubled", own_build=True)
+        status, _, log = self.run_faults([FIRST, header])
+        self.assertEqual((status, log[:log.find(" ")]), (0, "5"), log)
+
     def test_a_case_cannot_override_the_private_home(self):
         self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.override"]}])[0], 2)
 

@@ -300,7 +300,8 @@ In this repository:
     when a build of the tree would still change it, so build it first, and again after a commit.
   - A fault inside an ordinary function is compiled once with the others, behind a guard. Everything else gets a build
     of its own, `constexpr` functions included. Set `own-build = true` for a fault about floating point contraction,
-    inlining or data layout, because a guard can hide it.
+    inlining or data layout, because a guard can hide it. Each such fault compiles every object that reads its file and
+    that a named test links, so a fault in a widely read header costs minutes. The first line of a run says how many.
   - C# constants, default arguments and signatures are compiled into the projects that use them. When a fault changes
     one, the tool compiles those projects again too. It uses xUnit v2 from the test output and applies the managed
     codec settings unless native tests are enabled.

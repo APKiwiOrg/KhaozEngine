@@ -163,6 +163,23 @@ The checkout comparison excludes its top-level `.worktrees/` folder. Check any r
 since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
 packages and exits after writing the results, even if a foreground thread is still running.
 
+A C++ fault is compiled with the dev build's own commands and an overlay that names the changed copy of its file.
+Only objects that a named test links and that read the file are compiled, and a fault counts as `not built` only
+when one of those does not compile. The first line of a run gives their number. More follow when a guard does not
+build. The clean side of a fault with a build of its own is the dev build's own objects, so a fault that changes
+neither code nor line information gives the same bytes. The runner compiles the smallest of them again without the
+fault and stops when the bytes differ, as after a change of the compiler or of a variable that it reads.
+
+The marks that tell whether a process loaded a changed object and ended normally are an object of their own, linked in
+front of the first changed one. An object in an archive gets them by a partial link instead, because a program takes
+only what it needs from an archive.
+
+Objects use their precompiled header as in the dev build. A header that itself holds the changed file cannot show the
+fault, so the objects that use it are compiled without it, once with the fault and once clean. An object without a
+header takes several times as long, because it opens about a thousand library headers and each of them can take 10 ms
+or more on a busy Mac. Eight compilers run at a time, since they wait for files more than for the processor. The runner
+makes no header of its own for such objects, because one changes what the compiler inlines.
+
 Limits on the evidence include the following.
 
 - A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which

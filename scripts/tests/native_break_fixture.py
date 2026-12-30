@@ -11,8 +11,8 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ("scripts/native-break.py", "scripts/native_break_cpp.py", "scripts/native_break_csharp.py",
-         "scripts/native_break_faults.py", "scripts/native_break_guards.py", "scripts/native_break_runs.py",
-         "scripts/native_break_work.py", "scripts/native_break_host.cs",
+         "scripts/native_break_faults.py", "scripts/native_break_guards.py", "scripts/native_break_objects.py",
+         "scripts/native_break_runs.py", "scripts/native_break_work.py", "scripts/native_break_host.cs",
          *(f"native/scripts/{name}.py" for name in
            ("check-native-dev-sources", "check-vendored-includes", "compile_commands", "native_compile_sources",
             "native_file_readers", "native_isa", "native_sub_builds", "ninja_qualification")))

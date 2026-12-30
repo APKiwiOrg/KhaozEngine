@@ -15,6 +15,7 @@ import native_break_faults
 
 BUILD = "native/out/build/dev"
 # The library has a version in its name and a folder of its own, and one test starts the program through a script.
+# Known has debug information, which tells whether an object used its precompiled header. Version 4 has no checksums.
 PROJECT = """cmake_minimum_required(VERSION 3.28)
 project(break_runner LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -22,11 +23,16 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 enable_testing()
 add_library(rows SHARED src/rows.cpp src/sizes.cpp)
 set_target_properties(rows PROPERTIES VERSION 1.2 SOVERSION 1 LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
+add_library(kept STATIC src/kept.cpp src/shelved.cpp)
+add_library(known OBJECT src/known.cpp)
+target_compile_options(known PRIVATE -gdwarf-4)
+target_precompile_headers(known PRIVATE src/known.hpp)
 add_executable(rows-tests src/tests.cpp)
-target_link_libraries(rows-tests PRIVATE rows)
+target_link_libraries(rows-tests PRIVATE $<TARGET_OBJECTS:known> rows kept)
 add_executable(alone src/alone.c)
 add_executable(boot src/before.cpp src/boot.cpp)
 add_test(NAME rows.boot COMMAND boot)
+add_test(NAME rows.boot-started COMMAND boot started)
 target_link_libraries(rows-tests PRIVATE ${CMAKE_DL_LIBS})
 file(WRITE "${PROJECT_BINARY_DIR}/baseline" "before")
 add_test(NAME rows.override COMMAND rows-tests first)
@@ -37,7 +43,7 @@ add_test(NAME rows.margin COMMAND rows-tests margin)
 set_tests_properties(rows.margin PROPERTIES TIMEOUT 3)
 add_test(NAME rows.once COMMAND rows-tests first)
 set_tests_properties(rows.once PROPERTIES TIMEOUT 2)
-foreach(name first other last limit doubled sizes unnamed area area-agrees edge failing not-reached)
+foreach(name first other last limit doubled sizes unnamed area area-agrees edge failing not-reached kept known)
     add_test(NAME rows.${name} COMMAND rows-tests ${name})
 endforeach()
 add_test(NAME rows.script COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:rows-tests>"
@@ -75,12 +81,30 @@ if(NOT result STREQUAL "0")
     message(FATAL_ERROR "first failed")
 endif()
 """,
-    "native/src/before.cpp": """int boot();
+    "native/src/before.cpp": """#define ROWS_FOR_BOOT
+#include "rows.hpp"
+int boot();
+int started();
 static int early;
 __attribute__((constructor(101))) static void initialise() { early = boot(); }
-int main() { (void)boot(); return early != 7; }
+int main(int count, char**) { (void)boot(); return early != 7 || (count > 1 && started() != 5); }
 """,
-    "native/src/boot.cpp": "int boot() { return 7; }\n",
+    "native/src/boot.cpp": """#include <unistd.h>
+int boot() { return 7; }
+static int start() { return getpid() > 0 ? 5 : 6; }
+static const int at_start = start();
+int started() { return at_start; }
+""",
+    "native/src/kept.cpp": "__attribute__((visibility(\"hidden\"))) int kept(int value) { return value + 1; }\n",
+    "native/src/shelved.cpp": "int shelved(int value) { return value + 1; }\n",
+    "native/src/known.hpp": """#pragma once
+#include <cstdlib>
+inline int known_size() { return sizeof(char); }
+inline int known_next(int value) { return value + 1; }
+""",
+    "native/src/known.cpp": """#include "known.hpp"
+int known(int value) { return known_next(value) + known_size(); }
+""",
     "native/src/alone.c": "int main(void) { return 0; }\n",
     "native/src/unread.hpp": "inline int unread() { return 1; }\n",
     "native/src/rows.hpp": """#pragma once
@@ -120,6 +144,8 @@ int unnamed(int value) { return value; }
 #include <poll.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
+__attribute__((visibility("hidden"))) int kept(int value);
+int known(int value);
 static bool passes(const char* name) {
     const auto is = [&](const char* other) { return strcmp(name, other) == 0; };
     const int rows[] = {3, 5};
@@ -203,6 +229,8 @@ static bool passes(const char* name) {
     if (is("area")) return known_area == 9;
     if (is("area-agrees")) return area(side) == known_area;
     if (is("edge")) return known_edge == 12;
+    if (is("kept")) return kept(1) == 2;
+    if (is("known")) return known(1) == 3;
     if (is("not-reached")) {
         FILE* choice = fopen(getenv("KHAOZ_NATIVE_BREAK"), "r");
         int number = 0;
@@ -244,7 +272,7 @@ class CppFixture(unittest.TestCase):
         cls.tree = Tree(scratch.name, SOURCES)
         compiler = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("clang++-18")
         wrapper = cls.tree.scratch / "compiler"
-        wrapper.write_text(f'#!/bin/sh\nif test -n "$CHANGE_SOURCE"; then touch "$CHANGE_SOURCE"; fi\nexec "{compiler}" "$@"\n')
+        wrapper.write_text(f'#!/bin/sh\nif test -n "$CHANGE_SOURCE"; then touch "$CHANGE_SOURCE"; fi\nexec "{compiler}" "$@" $EXTRA_OPTION\n')
         wrapper.chmod(0o755)
         cls.tree.tool("cmake", "-S", "native", "-B", BUILD, "-G", "Ninja", f"-DCMAKE_CXX_COMPILER={wrapper}",
                       "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")

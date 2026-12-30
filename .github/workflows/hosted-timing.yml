@@ -1,7 +1,7 @@
 # Timing on hosted machines, for numbers that a shared desktop cannot give. It measures and never judges:
 # started by hand, no limit on a time, and no gate reads it. How to use it is in docs/CONTRIBUTOR-RULES.md.
 name: Hosted timing
-run-name: Timing of ${{ inputs.project }} at ${{ inputs.ref }}
+run-name: ${{ inputs.project && format('Timing of {0} at {1}', inputs.project, inputs.ref) || 'Self test of the timing workflow' }}
 
 on:
   workflow_dispatch:
@@ -32,9 +32,22 @@ on:
         default: '3'
         type: choice
         options: ['1', '2', '3', '4', '5']
+  # A pull request that changes this file runs it once on both systems, with the first value of each line of env.
+  pull_request:
+    paths: ['.github/workflows/hosted-timing.yml']
 
 permissions:
   contents: read
+
+concurrency:
+  group: hosted-timing-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.ref }}
+  PROJECT: ${{ github.event_name == 'pull_request' && 'KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj' || inputs.project }}
+  ARGUMENTS: ${{ github.event_name == 'pull_request' && '--query-cost --quick' || inputs.arguments }}
+  NATIVE_TARGET: ${{ github.event_name == 'pull_request' && 'khaoz_native_abi_header' || inputs.native-target }}
 
 jobs:
   build:
@@ -48,14 +61,12 @@ jobs:
     env:
       BUILD_DIR: native/out/build/timing
       DOMAINS: gpu;physics;render;worlddata
-      NATIVE_TARGET: ${{ inputs.native-target }}
       PROGRAM: ${{ github.workspace }}/obj/timing-program
-      PROJECT: ${{ inputs.project }}
       RID: ${{ matrix.rid }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ env.REF }}
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -151,7 +162,7 @@ jobs:
       fail-fast: false
       matrix:
         rid: ${{ fromJSON(inputs.systems == 'linux' && '["linux-x64"]' || inputs.systems == 'windows' && '["win-x64"]' || '["linux-x64", "win-x64"]') }}
-        repeat: ${{ fromJSON('{"1":[1],"2":[1,2],"3":[1,2,3],"4":[1,2,3,4],"5":[1,2,3,4,5]}')[inputs.repeats] }}
+        repeat: ${{ fromJSON('{"1":[1],"2":[1,2],"3":[1,2,3],"4":[1,2,3,4],"5":[1,2,3,4,5]}')[inputs.repeats || '1'] }}
     steps:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -163,8 +174,6 @@ jobs:
       - name: Run the program
         shell: bash
         env:
-          ARGUMENTS: ${{ inputs.arguments }}
-          PROJECT: ${{ inputs.project }}
           RUN: ${{ matrix.rid }} ${{ matrix.repeat }}
           TIMING_NATIVE: ${{ github.workspace }}/program/native
           TIMING_OUTPUT: ${{ github.workspace }}/result

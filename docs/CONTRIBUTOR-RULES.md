@@ -445,6 +445,7 @@ builds one CMake program. The program finds it in the folder `TIMING_NATIVE` and
 It measures and never judges. A job fails when the program does, so a program never fails because of a time, and no
 gate reads a run. The timing program stays on its branch and never lands. Compare both sides inside one job, because
 each job can get another processor. Load and stress runs stay with `stress-test.yml` and the owner's permission.
+A pull request that changes `hosted-timing.yml` runs it once by itself, on both systems.
 
 ### Native gate
 

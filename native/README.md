@@ -7766,7 +7766,7 @@ since the last good comparison of a library run. A comparison is good when the b
 landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
 for any other reason reports no difference.
 
-Two things turn reuse off, and `Scope` reads both in each pull request and merge group run.
+Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
 - The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
   skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
@@ -7775,8 +7775,11 @@ Two things turn reuse off, and `Scope` reads both in each pull request and merge
   which has no job. Without any library run there is no cache, so reuse stays allowed.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
   A title that names none turns off both. Only people with write access can set the label.
+- An entry under `native-objects-` that belongs to another ref than `main`. A pull request that changes the workflow
+  can save one, and GitHub restores an entry of the run's own ref or of its base branch before one of `main`. The
+  summary names the ref. Reuse returns when the entry is deleted or GitHub evicts it.
 
-A run that cannot read either compiles everything. The way back is a green library run and, for an open issue,
+A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
 its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
 the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
 green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
@@ -7784,7 +7787,7 @@ honest partner. Once the artifact of the landing has expired, after seven days, 
 compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
 issue still holds reuse off until someone closes it.
 
-The first of the two needs no write right and no `workflow_run` event. The switch issue is a record and a message.
+The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
 Only the trimming and that message depend on `native-library.yml`.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files

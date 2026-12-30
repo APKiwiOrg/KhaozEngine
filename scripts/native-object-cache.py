@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
-from native_object_policy import (LIBRARY_RUNS, LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
+from native_object_policy import (CACHE_ENTRIES, LIBRARY_RUNS, LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
                                   byte_check_passed, library_runs, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import (domain_set, inventory_files, read_inventory, require_fresh_objects, sha256, validate,
@@ -62,6 +62,14 @@ def confirmed_rids():
     return set(LINUX_RIDS)
 
 
+def foreign_refs():
+    """The refs beside main that hold an object cache entry. GitHub restores one of the run's own ref before main's."""
+    listing = RESOLVER["github_object"](CACHE_ENTRIES)
+    if listing["total_count"] > len(listing["actions_caches"]):
+        raise ValueError("There are more object cache entries than listed")
+    return sorted({entry["ref"] for entry in listing["actions_caches"]} - {"refs/heads/main"})
+
+
 def switch(_args):
     off = set(LINUX_RIDS)
     if os.environ["GITHUB_EVENT_NAME"] in REUSE_EVENTS:
@@ -71,7 +79,11 @@ def switch(_args):
             if unconfirmed:
                 summarize(f"The newest library run on main did not confirm {', '.join(sorted(unconfirmed))}, "
                           "so it compiles everything.")
-            off = issues | unconfirmed
+            foreign = foreign_refs()
+            if foreign:
+                summarize(f"Main did not save the object cache entries of {', '.join(foreign)}, so this run compiles "
+                          "everything until they are deleted.")
+            off = set(LINUX_RIDS) if foreign else issues | unconfirmed
         except Exception as error:  # Any doubt about the switch compiles everything.
             summarize(f"The object cache switch could not be read, so this run compiles everything: {error}")
     output("reuse", [rid for rid in LINUX_RIDS if rid not in off])

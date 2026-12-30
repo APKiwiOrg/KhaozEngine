@@ -22,6 +22,13 @@ class SwitchTests(Fixture):
     def setUp(self):
         super().setUp()
         self.publish_library_runs()
+        self.publish_entries("refs/heads/main")
+
+    def publish_entries(self, *refs, total=None):
+        """What GitHub lists for the prefix of the object caches, one entry for each ref."""
+        entries = [{"ref": ref, "key": f"native-objects-v1-build-{RID}-hash-{run}"} for run, ref in enumerate(refs)]
+        (self.host / "actions_caches?key=native-objects-&per_page=100").write_text(json.dumps(
+            {"total_count": len(entries) if total is None else total, "actions_caches": entries}))
 
     def publish_library_runs(self, *runs, total=None):
         """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
@@ -90,7 +97,23 @@ class SwitchTests(Fixture):
                 self.publish_library_runs(*runs)
                 self.assertEqual(expected, self.switch(issues=[]))
 
-    def test_a_library_run_that_cannot_be_read_compiles_everything(self):
+    def test_an_entry_that_main_did_not_save_turns_reuse_off(self):
+        main = "refs/heads/main"
+        for case, refs, expected in (
+            ("no entry", [], LINUX),
+            ("of main", [main, main], LINUX),
+            # GitHub looks in the run's own scope before it looks in that of main.
+            ("of a pull request", [main, "refs/pull/7/merge"], []),
+            ("of a branch that others start from", ["refs/heads/feature/7", main], []),
+        ):
+            with self.subTest(case):
+                self.summary.write_text("")
+                self.publish_entries(*refs)
+                self.assertEqual(expected, self.switch(issues=[]))
+                for ref in set(refs) - {main}:
+                    self.assertIn(ref, self.summary.read_text())
+
+    def test_a_source_of_the_switch_that_cannot_be_read_compiles_everything(self):
         def jobs_lost():
             self.publish_library_runs(("success", ("success", "success")))
             next(self.host.glob("actions_runs_900_*")).unlink()
@@ -99,8 +122,12 @@ class SwitchTests(Fixture):
             ("the runs", lambda: (self.host / policy.LIBRARY_RUNS.replace("/", "_")).unlink()),
             ("its jobs", jobs_lost),
             ("older than the listed runs", lambda: self.publish_library_runs(total=101)),
+            ("the entries", lambda: (self.host / "actions_caches?key=native-objects-&per_page=100").unlink()),
+            ("more entries than listed", lambda: self.publish_entries("refs/heads/main", total=101)),
         ):
             with self.subTest(case):
+                self.publish_library_runs()
+                self.publish_entries("refs/heads/main")
                 spoil()
                 self.assertEqual([], self.switch(issues=[]))
 

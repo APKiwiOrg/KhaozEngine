@@ -153,7 +153,7 @@ class StageTests(unittest.TestCase):
                         if line.strip().startswith("name: "))
         fallback_upload = fallback.split(f"          name: {artifact}\n", 1)[1]
         product_upload = native.split(f"          name: {artifact}\n", 1)[1]
-        self.assertIn("if: matrix.rid == 'osx-arm64'\n        with:", native.split(f"          name: {artifact}\n")[0])
+        self.assertIn("if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}\n        with:", native.split(f"          name: {artifact}\n")[0])
         for variable, library in (("KE_METAL_WINDOW_PRODUCT_LIBRARY", "libkhaoz_native.dylib"),
                                   ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
             self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", fallback_upload)

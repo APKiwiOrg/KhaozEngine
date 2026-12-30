@@ -13,17 +13,11 @@ public enum TileRegionResidencyState
     Gameplay,
 }
 
-/// <summary>Opt-in three-state TileWorld residency in Chebyshev region distance. Regions inside
-/// <see cref="GameplayRadius"/> use the full interactive representation. Regions through
-/// <see cref="DecorRadius"/> use the render-only far representation. An already resident region stays as decor
-/// through <see cref="UnloadRadius"/> to prevent border churn.</summary>
-/// <param name="GameplayRadius">Outer inclusive radius of full interactive regions.</param>
-/// <param name="DecorRadius">Outer inclusive radius of render-only regions.</param>
-/// <param name="UnloadRadius">Outer inclusive hysteresis boundary for an already resident region.</param>
-public sealed record TileRegionResidencyProfile(int GameplayRadius, int DecorRadius, int UnloadRadius)
+/// <summary>The inclusive Chebyshev radii, in regions, of a <see cref="TileRegionResidency"/>, and its loads per update.</summary>
+public sealed record TileRegionResidencyProfile(int GameplayRadius, int DecorRadius, int UnloadRadius,
+    int MaxLoadsPerUpdate = 2)
 {
-    /// <summary>Throws when the three rings are not strictly ordered.</summary>
-    /// <param name="paramName">The argument name reported by a caller validating on another API's behalf.</param>
+    /// <summary>Throws an <see cref="ArgumentException"/> for rings that are not strictly ordered or a budget below 1.</summary>
     public void Validate(string? paramName = null)
     {
         if (GameplayRadius < 0)
@@ -34,6 +28,8 @@ public sealed record TileRegionResidencyProfile(int GameplayRadius, int DecorRad
         if (UnloadRadius <= DecorRadius)
             throw new ArgumentException(
                 $"UnloadRadius ({UnloadRadius}) must exceed DecorRadius ({DecorRadius}).", paramName);
+        if (MaxLoadsPerUpdate < 1)
+            throw new ArgumentException($"MaxLoadsPerUpdate ({MaxLoadsPerUpdate}) must be positive.", paramName);
     }
 
     /// <summary>Classifies one region relative to a focus region. A region already held by the view receives the

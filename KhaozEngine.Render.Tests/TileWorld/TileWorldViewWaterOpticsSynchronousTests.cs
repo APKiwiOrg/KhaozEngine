@@ -31,8 +31,8 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
             var scene = new RecordingTileWorldScene();
             var dispatcher = new ManualTileBuildDispatcher();
             using var view = View(scene, source.Document, dispatcher: dispatcher);
-            var residency = new TileRegionResidency(source, view, new TileResidencyConfig(1, 2, int.MaxValue),
-                new TileRegionResidencyProfile(0, 1, 2));
+            var residency = new TileRegionResidency(source, view,
+                new TileRegionResidencyProfile(0, 1, 2, MaxLoadsPerUpdate: int.MaxValue));
             BeginPromotion(view, dispatcher, Origin);
             dispatcher.RunAll();
             Exception? refusal = null;
@@ -90,7 +90,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
         source.EnsureLoaded(East);
         var scene = new RecordingTileWorldScene();
         using var view = View(scene, source.Document, new TileWorldViewOptions());
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, new TileRegionResidencyProfile(0, 1, 2));
         Exception? refusal = null;
         scene.BeforeMeshLoad = () =>
         {

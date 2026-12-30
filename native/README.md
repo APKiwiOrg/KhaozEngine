@@ -4453,8 +4453,8 @@ Published scenes keep their descriptors, transforms and storey text in counted a
 admission charges the owned source rows, published view and lookup storage with fixed native row
 sizes. The child rows of placed buildings belong to the enumeration and are freed with it as soon as
 the annotations, markers, seats and roofs are built. The product keeps only what its views still
-read of them: the patches with their records, the names and the lists. Both sides of that moment are
-charged with the bytes they own. A child row leaves out its reference list, which
+read of them: the patches with their records, the names and the lists. These stay charged from then
+until the publication takes them over. A child row leaves out its reference list, which
 `remapped_prefab_slots` makes again. Generation and asset storage stays shared across scene
 acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
@@ -4682,8 +4682,8 @@ The map reader admits payload-1 manifests with exact member and resource-kind sp
 asset metadata and dependency lists in authored order during validation. Each round requests the
 lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
 sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
-Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
-manifest. Two IDs with the same path and digest still produce separate reads.
+Paths are opaque to the graph. The reader hashes the lent bytes of each reply and parses a manifest
+from them, without a copy. Two IDs with the same path and digest still produce separate reads.
 
 After all reads, the reader checks descriptor references and dependencies, then removes nodes with
 no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
@@ -4750,7 +4750,8 @@ Allocation sweeps cover child remapping, asset annotations and support splits.
 
 **Verified prefab assets**
 
-A verified asset graph retains the submitted resource bytes and their manifest declarations.
+A verified asset graph retains the manifest declarations and the bytes of the resources that a later
+step decodes: colliders, selections, surfaces, lights and prefabs.
 The typed closure opens support and light leaves in asset ID order, using each descriptor's
 authored attachment order. It then admits prefab definitions in resource registration order.
 Each definition passes closure-free checks before resolving its implicit support and light
@@ -5130,6 +5131,15 @@ cell center and a door search with targeted doors each charge 1 plus one unit fo
 prepared rows. Both readers charge one unit before evaluating a hit in the original level and rank order
 and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
 pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
+
+`scene_plant_window` makes the plants of one window, one chunk per call, all under one byte allowance. The
+inputs go with the last chunk and the finished rows stay. A refused chunk ends the window: its rows and inputs
+go, and every later call returns the same refusal. The capture compares `map.json` with the opened map at its
+start and again after its last read, so a change in between refuses the window.
+
+`summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
+bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers
+equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chunk without plants has no summary.
 
 **Ground shapes and answers**
 

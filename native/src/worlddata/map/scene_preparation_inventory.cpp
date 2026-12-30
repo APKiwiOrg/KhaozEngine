@@ -91,12 +91,9 @@ std::uint64_t scene_product_workspace(const effective_source_input& source) noex
     return bytes;
 }
 
-std::uint64_t scene_product_inventory(const effective_product& product) noexcept {
-    const auto& context = product.context();
+std::uint64_t scene_kept_geometry(const sealed_effective_context& context) noexcept {
+    auto bytes = context.geometry_bytes();
     const auto source = context.source();
-    auto bytes = 512U + surfaces_bytes(source.surfaces) + product_patch_row * source.patches.size() +
-                 context.geometry_bytes() + transform_row * product.transforms().size() + product_rows(product) +
-                 64U * source.record_poses.size() + 48U * source.storeys.size();
     const auto authored = context.authored_patches();
     auto borrowed = authored.begin();
     for (const auto& row : source.patches) {
@@ -111,6 +108,18 @@ std::uint64_t scene_product_inventory(const effective_product& product) noexcept
             bytes += static_cast<std::uint64_t>(*payload);
         }
     }
+    return bytes;
+}
+
+std::uint64_t scene_product_inventory(const effective_product& product) noexcept {
+    const auto& context = product.context();
+    const auto source = context.source();
+    const auto kept = scene_kept_geometry(context);
+    if (kept == std::numeric_limits<std::uint64_t>::max())
+        return kept;
+    auto bytes = 512U + surfaces_bytes(source.surfaces) + product_patch_row * source.patches.size() + kept +
+                 transform_row * product.transforms().size() + product_rows(product) +
+                 64U * source.record_poses.size() + 48U * source.storeys.size();
     for (const auto& row : product.paint_regions())
         bytes += row.retained_bytes;
     return bytes;

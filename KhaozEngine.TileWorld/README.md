@@ -65,7 +65,11 @@ shared layer goes into new memory, so a version keeps what it was handed.
 
 A native renderer needs a complete world that stays valid while its workers read it.
 `TileNativeWorld.TryPublishForRenderer` shows the current version and gives the renderer a `TileRendererLease`.
-Both types are internal to the engine. Only tests take a lease so far.
+Both types are internal to the engine. The ground builds of `KhaozEngine.TileWorld.Render3D` take one per request
+through `TryPublishForRenderer`, and release it when the build has run or can no longer run. Publishing there matters:
+without a shown version a failed edit step hands the whole world over again, and the document keeps every region that
+was ever unloaded on record. Inside a running edit step, which publishes nothing, they take the lease of the version
+that `Ask(catalogs)` gives, in the same expression, because the next `Ask` retires it.
 
 A lease covers the whole world with the catalog selection the caller names. It holds its own share of the shown version.
 Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the

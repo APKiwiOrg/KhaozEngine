@@ -77,6 +77,21 @@ The numbers of this table and of the region tables are of the world with 30 regi
 `f5df699d3` on a busy Apple M2 Max. Objects and markers have moved to packed rows since. They show the size of a cost and
 are no limit.
 
+The ground of `KhaozEngine.TileWorld.Render3D` takes a lease on the scene thread for each region and plane that it
+builds, so a region that crosses the border pays this there:
+
+| Ground capture on the scene thread | Cost |
+|---|---|
+| First capture of a world | 54 us |
+| World unchanged | 28 us |
+| After an edit of one tile | 28 us |
+| After a region arrived | 29 us |
+| Of each, the scan for the material ids of the region | 25 us |
+
+The lease itself is under 1 us. The capture before it copied nine regions, which shares their layers and cost 3 us.
+These are the smallest of 15 rounds in a world of nine regions, with tiered compilation off, on an Apple M2 Max on
+30 December 2026.
+
 ## Region tables
 
 A renderer asks for the tables of one region and plane by a bit mask.

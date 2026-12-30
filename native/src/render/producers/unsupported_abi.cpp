@@ -6,3 +6,9 @@ khaoz_status KHAOZ_CALL khaoz_producers_terrain_chunk(khaoz_worldstore_token, co
                                                       khaoz_producers_terrain_chunk_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
+
+khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token, const khaoz_producers_tile_ground_desc*,
+                                                    const khaoz_producers_tile_ground_buffers*,
+                                                    khaoz_producers_tile_ground_result*) {
+    return KHAOZ_ERROR_UNSUPPORTED;
+}

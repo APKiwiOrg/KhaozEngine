@@ -11,14 +11,16 @@ internal abstract record TileProfileBuildInput;
 /// <summary>The CPU result of one profile build, applied on the scene thread.</summary>
 internal abstract record TileProfileBuildOutput;
 
-/// <summary>One region-plane's ground snapshot, materials and mesher settings.</summary>
+/// <summary>One region-plane's ground capture, materials and mesher settings. The snapshot is there only for a
+/// build that records an optical surface.</summary>
 internal sealed record TileGroundBuildInput(
-    TileWorldDocument Document,
+    TileGroundCapture Capture,
+    TileWorldDocument? Witness,
     TileWorldCatalogs Catalogs,
     RegionCoord Region,
     int Plane,
     TileGroundLod Lod,
-    TileGroundMesherOptions Options, TileWaterPreparation Water, bool CaptureOpticalSurface) : TileProfileBuildInput;
+    TileGroundMesherOptions Options, TileWaterPreparation Water) : TileProfileBuildInput;
 
 /// <summary>A built ground mesh, null when the region-plane has no drawable tile.</summary>
 internal sealed record TileGroundBuildOutput(TileGroundCpuBuild Ground, TileWaterPreparation Water) : TileProfileBuildOutput;
@@ -45,6 +47,8 @@ public sealed partial class TileWorldView
 
     internal int MaterialCaptures { get; private set; }
 
+    internal Action<TileGroundCapture>? GroundCaptured { get; set; }
+
     long NextProfileGeneration() => ++_profileGeneration;
 
     TileWorldDocument CaptureGround(RegionCoord region)
@@ -66,14 +70,21 @@ public sealed partial class TileWorldView
         _onCpuBuild?.Invoke(request.Key);
         return request.Input switch
         {
-            TileGroundBuildInput ground => new TileGroundBuildOutput(TileGroundCpuBuild.Build(
-                ground.Document, ground.Catalogs, ground.Region, ground.Plane, ground.Lod, ground.Options,
-                ground.CaptureOpticalSurface), ground.Water),
+            TileGroundBuildInput ground => new TileGroundBuildOutput(TileGroundCpuBuild.Build(ground.Capture,
+                ground.Witness, ground.Catalogs, ground.Region, ground.Plane, ground.Lod, ground.Options),
+                ground.Water),
             TileCoverBuildInput cover => new TileCoverBuildOutput(cover.Build()),
             TileWaterCertificationInput certification => certification.Build(_proofs.Permit()),
             _ => throw new InvalidOperationException($"Unknown profile build input {request.Input.GetType().Name}."),
         };
     }
+
+    // Hands the world over before the view changes anything, so a refused hand-over leaves the view as it was. The
+    // captures that follow meet the same version.
+    void AskForWorld() => TileGroundLease.Take(_doc, _catalogs).Dispose();
+
+    // The queue calls this once for every request, run or dropped.
+    static void ReleaseProfileInput(TileProfileBuildInput input) => (input as TileGroundBuildInput)?.Capture.Dispose();
 
     void ApplyProfileBuild(TileWorldBuildResult<TileProfileBuildOutput> result)
     {

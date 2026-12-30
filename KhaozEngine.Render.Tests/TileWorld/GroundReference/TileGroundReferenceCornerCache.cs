@@ -1,21 +1,9 @@
 using System.Numerics;
+using KhaozEngine.TileWorld;
 
-namespace KhaozEngine.TileWorld;
+namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>
-/// The lattice answers one <see cref="TileGroundMesher"/> build reads at a corner, computed once per corner rather
-/// than once per tile touching it. A corner is shared by four tiles, and each of them used to rebuild its height,
-/// its central-difference normal (four more height reads), its jitter and its material slot (four visible-underlay
-/// walks apiece), so a 64 by 64 region paid about 16k corner evaluations for its 4225 corners.
-/// <para>Scoped to one build of one region-plane, which is what makes it safe: nothing writes the document during a
-/// build (the view thread meshes the live document between edits, a worker meshes a detached snapshot), and every
-/// answer here is a pure function of the document, the plane and the options. A cached answer is the value the
-/// direct computation returns, stored, so the memoised mesh is bit for bit the one the direct path builds. The
-/// backing arrays are allocated on first use, so a region-plane with no drawable tile pays nothing for them, and
-/// they are kept one per answer rather than one array of records so each stays under the large object heap
-/// threshold and a rebuild's memo is an ordinary short-lived allocation.</para>
-/// </summary>
-internal sealed class TileGroundCornerCache
+internal sealed class TileGroundReferenceCornerCache
 {
     const int Side = TileRegion.Size + 1;
 
@@ -33,17 +21,7 @@ internal sealed class TileGroundCornerCache
     Vector3[]? _normal;
     float[]? _jitter;
     int[]? _slot;
-
-    /// <summary>A cache for one region-plane of one build.</summary>
-    /// <param name="doc">The world being meshed.</param>
-    /// <param name="options">The mesher options in force: flat or smooth normals, the jitter amplitude, the slot map.</param>
-    /// <param name="originX">World tile x of the region's lowest corner.</param>
-    /// <param name="originZ">World tile z of the region's lowest corner.</param>
-    /// <param name="plane">The plane being meshed.</param>
-    /// <param name="memoise">False computes every answer afresh, which is the direct path the memo is proved
-    /// against.</param>
-    /// <param name="audit">Optional geometry-height witness recorder for this build.</param>
-    internal TileGroundCornerCache(TileWorldDocument doc, TileGroundMesherOptions options, int originX, int originZ,
+    internal TileGroundReferenceCornerCache(TileWorldDocument doc, TileGroundMesherOptions options, int originX, int originZ,
                                    int plane, bool memoise, TileGroundSurfaceAudit.Builder? audit = null)
     {
         _doc = doc;
@@ -55,8 +33,6 @@ internal sealed class TileGroundCornerCache
         _memoise = memoise;
         _audit = audit;
     }
-
-    /// <summary>The corner's height in centimetres, <see cref="TileWorldDocument.CornerHeightCm"/>.</summary>
     internal short HeightCm(int cornerX, int cornerZ)
     {
         if (!TryEntry(cornerX, cornerZ, out int at))
@@ -74,10 +50,6 @@ internal sealed class TileGroundCornerCache
         _audit?.ReadHeight(cornerX, cornerZ, height);
         return height;
     }
-
-    /// <summary>What a vertex at this corner carries apart from its slots and weights: its region-local position
-    /// by the shared <see cref="TileGroundTriangles"/> corner rule, its normal (the lattice normal, or up when the
-    /// options ask for flat shading) and its brightness jitter.</summary>
     internal void Point(int cornerX, int cornerZ, out Vector3 position, out Vector3 normal, out float jitter)
     {
         position = TileGroundTriangles.CornerPosition(cornerX, cornerZ, HeightCm(cornerX, cornerZ), _originX, _originZ,
@@ -97,8 +69,6 @@ internal sealed class TileGroundCornerCache
         normal = _normal![at];
         jitter = _jitter![at];
     }
-
-    /// <summary>The slot the options' slot map holds this corner's <see cref="TileGroundMesher.CornerMaterial"/> in.</summary>
     internal int Slot(int cornerX, int cornerZ)
     {
         if (!TryEntry(cornerX, cornerZ, out int at)) return ComputeSlot(cornerX, cornerZ);

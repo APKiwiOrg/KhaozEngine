@@ -69,6 +69,14 @@ lowest tile corner with Y left at 0 because the vertices already carry absolute 
 existing `ModelVertex`, with its fields repurposed for the tile-ground pipeline (`Scene3D.LoadTileGroundMaterial`),
 so nothing in the upload path moves.
 
+`Build` meshes in the native library, so it needs one that holds the `render` and `worlddata` domains. A catalog with a
+null entry cannot be handed over and throws `InvalidOperationException`. It hands the
+document to its native side first and therefore runs on the thread that owns the document. A view's background build
+takes a share of the published world on the scene thread and meshes on a worker, which also makes the outline
+normals, merges the equal vertices and narrows the indices, so the scene thread only copies. `ITileGroundSlotMap.SlotOf`
+is asked on the thread that meshes, for every material id of the region and of the ring of tiles around it, and for 0,
+so it can be asked about an id that no vertex names.
+
 - **Four material slots per TILE, weights per vertex.** Every triangle of a tile carries the same four slots, one
   per corner in SW, SE, NW, NE order, as floats in `Uv.x`, `Uv.y`, `Tangent.x` and `Tangent.y`. `Color` is that
   vertex's four weights over them: one-hot at a corner, 0.5 and 0.5 at a mid-edge point of an overlay cut.
@@ -673,7 +681,8 @@ Everything the view does to a scene goes through `ITileWorldScene`: `LoadMesh`, 
 `DrawOverlayMesh`,
 `LoadPropMeshes`, `UnloadPropMeshes`, `DrawProps`, plus the ground-material trio `LoadTileGroundMaterial`,
 `UnloadTileGroundMaterial` and the `LoadMesh(mesh, material)` overload that binds a mesh to the tile-ground
-pipeline, `DrawWater(in WaterPlane)` for the water surfaces, and `DrawMeshSilhouette(handle, world, color,
+pipeline, `LoadGround(prepared, material)` for a ground that a build finished (by default it uploads `prepared.Mesh`
+through that overload, and the shipped scene copies the finished streams), `DrawWater(in WaterPlane)` for the water surfaces, and `DrawMeshSilhouette(handle, world, color,
 widthMetres)` for the per-entity highlight rim (18.3.0). `BeginMeshOutline(color, widthPixels)` plus
 `DrawMeshOutline(group, handle, world)` submit a multipart selected object as one screen-space union.
 `DrawMeshDissolved(handle, world, dissolve, edgeWidth,
@@ -968,7 +977,10 @@ collision, navigation, simulation, replication or hashes.
   beds that read it before they switch together, and a demotion keeps the full ground and its water until the
   coarse ground replaces both. A synchronous load, a settled prime arrival and an offline capture finish their
   proofs before returning.
-- Ground, cover and HLOD CPU work runs on background workers over detached snapshots. Completed generations are
+- Ground, cover and HLOD CPU work runs on background workers. Ground is meshed from a leased version of the
+  world, which the view publishes first unless an edit step runs, and cover and HLOD read detached snapshots. A world
+  the hand-over refuses, such as one whose loaded regions have another plane count than `PlaneCount`, throws a
+  `TileWorldException` before the view changes. Completed generations are
   applied on the scene thread, with ready water proofs before distance and nearest region first within each
   priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
   of full ground. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked

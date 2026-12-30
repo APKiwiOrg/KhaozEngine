@@ -14,7 +14,7 @@ namespace KhaozEngine.Render3D
             IGpuResourceSet? outlineMaterial = null, int splatMaterial = -1,
             float alphaCutoff = 0f, int tileGroundMaterial = -1, Vector3[]? outlineNormals = null,
             IGpuTexture? cutoutAlbedo = null, TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
-            SurfaceMaps nativeMaps = default)
+            SurfaceMaps nativeMaps = default, PreparedGroundUpload? prepared = null)
         {
             var f = _gd.Factory;
             IGpuBuffer? vb = null, outlineNormalVb = null, ib = null;
@@ -23,11 +23,8 @@ namespace KhaozEngine.Render3D
             {
                 if (alphaCutoff > 0f && cutoutAlbedo is not null)
                     shadowCutout = _model.ShadowMap.CreateCutoutMaterialSet(cutoutAlbedo);
-                outlineNormals ??= OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32);
-                GroundUploadStreams upload = tileGroundMaterial >= 0
-                    ? ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32)
-                    : new(mesh.Vertices, outlineNormals, mesh.Indices32);
-                var narrowed = NarrowIndices(upload.Indices, mesh.IndexFormat);
+                GroundUploadStreams upload = prepared?.Streams ?? PrepareStreams(mesh, tileGroundMaterial >= 0, outlineNormals);
+                var narrowed = prepared is null ? NarrowIndices(upload.Indices, mesh.IndexFormat) : prepared.Indices16;
                 if (_nativeRenderer is null)
                 {
                     vb = f.CreateBuffer(new GpuBufferDescription(
@@ -43,7 +40,7 @@ namespace KhaozEngine.Render3D
                 var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps,
                     NativeResourceGap.None, ground, tileGroundProgram);
 
-                return PublishMesh(mesh, vb, outlineNormalVb, ib, material, outlineMaterial,
+                return PublishMesh(prepared?.Publication ?? SceneUploadPublication.From(mesh), vb, outlineNormalVb, ib, material, outlineMaterial,
                     splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, tileGroundProgram: tileGroundProgram,
                     nativeUpload: nativeUpload);
             }
@@ -57,6 +54,14 @@ namespace KhaozEngine.Render3D
                 shadowCutout?.Dispose();
                 throw;
             }
+        }
+
+        static GroundUploadStreams PrepareStreams(GltfMesh mesh, bool tileGround, Vector3[]? outlineNormals)
+        {
+            outlineNormals ??= OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32);
+            return tileGround
+                ? ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32)
+                : new(mesh.Vertices, outlineNormals, mesh.Indices32);
         }
 
         static ushort[]? NarrowIndices(uint[] indices, GpuIndexFormat format) =>

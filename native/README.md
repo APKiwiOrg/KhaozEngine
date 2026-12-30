@@ -113,7 +113,8 @@ changed file that the build reads. An ignored input outside this build folder is
 lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
-- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- Ninja's dependency log names the units that read a file, whatever kind of file it is. The hash of a file for the
+  [checkpoint identity](#checkpoint-area) counts as no reader.
 - A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
   every unit.
 - The includes and the build files of the whole folder name the readers that this build does not compile, such as the
@@ -3046,6 +3047,20 @@ ideal box face planes for every authored quarter turn.
 The checkpoint area captures a world between steps for restore by the same native build identity and
 schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
 configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+
+The inputs are all headers and C++ sources under `include`, `src` and Jolt, and the CMake files that go with them. The
+[rules](src/physics/checkpoint/CMakeLists.txt) sort their names during the configure and cut the list into pieces of 50
+files. The build hashes each piece ([`hash_inputs.cmake`](src/physics/checkpoint/hash_inputs.cmake)) and joins the pieces
+with the compiler and the settings of the configure into `checkpoint_build.hpp`
+([`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)). An edit hashes one piece again, compiles
+`checkpoint.cpp` and runs no configure. A new, renamed or deleted file runs one, because the glob notices it.
+[`test_checkpoint_identity.py`](scripts/test_checkpoint_identity.py) holds the identity of a small tree. The order and
+form of what is hashed must not change, because a checkpoint stores the result.
+
+Only `checkpoint.cpp` includes the header, so an object cache loses that one object to an edit. A tool that parses the
+sources of a folder that was only configured has to build the target `khaoz_checkpoint_identity` first, as the lint jobs
+of Product CI do. A qualified build accepts exactly these commands in the library's closure and refuses any other text.
+
 The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each

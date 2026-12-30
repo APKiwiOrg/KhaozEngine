@@ -35,10 +35,11 @@ def package_assemblies(selection):
         output = project.parent / OUTPUT.parent
         if str(project) in run or not output.is_dir():
             continue
-        own = [str(path) for path in output.rglob(f'{project.stem}.dll')]
-        if not own:
+        # A project may take its assembly name from an import, so the name comes from what the compiler wrote.
+        own = [output / path.relative_to(project.parent / 'obj/Release') for path in project.parent.glob('obj/Release/*/*.dll')]
+        if not own or not all(path.is_file() for path in own):
             raise ValueError(f'No compiled Release output of {project}')
-        assemblies += own
+        assemblies += map(str, own)
     return sorted(assemblies)
 
 

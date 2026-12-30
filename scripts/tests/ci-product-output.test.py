@@ -20,7 +20,9 @@ ACTION = Document('action.yml', (ROOT / '.github/actions/product-build/action.ym
 A, B, C, D = (f'{name}.Tests/{name}.Tests.csproj' for name in ('Alpha', 'Beta', 'Gamma', 'Delta'))
 PARTS = [[A, B], [C]]
 ENGINE = 'Engine/Engine.csproj'
-ASSEMBLIES = [f'Engine/bin/Release/{framework}/Engine.dll' for framework in ('net10.0', 'netstandard2.0')]
+SMOKE = 'Smoke/SmokeCompile.csproj'
+ASSEMBLIES = [*(f'Engine/bin/Release/{framework}/Engine.dll' for framework in ('net10.0', 'netstandard2.0')),
+              'Smoke/bin/Release/net10.0/Alpha.Tests.dll']
 
 
 def library(project):
@@ -35,7 +37,7 @@ class ArchiveTests(unittest.TestCase):
         self.checkout, self.archives = self.scratch / 'checkout', self.scratch / 'archives'
         self.checkout.mkdir()
         self.git('init', '-q')
-        for project in (A, B, C, D, ENGINE, 'NotBuilt/NotBuilt.csproj'):
+        for project in (A, B, C, D, ENGINE, SMOKE, 'NotBuilt/NotBuilt.csproj'):
             path = self.checkout / project
             path.parent.mkdir()
             path.touch()
@@ -43,7 +45,8 @@ class ArchiveTests(unittest.TestCase):
         self.git('commit', '-q', '-m', 'the tested commit')
         for project in (A, B, C, D):
             self.compile(library(project), f'compiled {project}')
-        for path in (*ASSEMBLIES, 'Engine/bin/Release/net10.0/Dependency.dll'):
+        for path in (*ASSEMBLIES, 'Engine/bin/Release/net10.0/Dependency.dll', 'Engine/obj/Release/net10.0/ref/Reference.dll',
+                     *(path.replace('/bin/', '/obj/') for path in ASSEMBLIES)):
             self.compile(path, 'compiled Engine')
 
     def compile(self, path, text):
@@ -67,14 +70,14 @@ class ArchiveTests(unittest.TestCase):
         self.clear()
 
     def clear(self):
-        for project in (A, B, C, D, ENGINE):
+        for project in (A, B, C, D, ENGINE, SMOKE):
             shutil.rmtree(self.checkout / Path(project).parent / 'bin', ignore_errors=True)
 
     def unpacked(self, checkout=None):
         return {project for project in (A, B, C, D) if ((checkout or self.checkout) / library(project)).is_file()}
 
     def unpacked_assemblies(self):
-        return sorted(str(path.relative_to(self.checkout)) for path in (self.checkout / 'Engine').rglob('*.dll'))
+        return sorted(str(path.relative_to(self.checkout)) for folder in ('Engine', 'Smoke') for path in (self.checkout / folder / 'bin').rglob('*.dll'))
 
     def refused(self, named, *arguments, **options):
         result = self.output('take', *arguments, **options)
@@ -148,11 +151,15 @@ class ArchiveTests(unittest.TestCase):
             self.clear()
 
     def test_a_compiled_package_without_its_own_assembly_fails_the_pack(self):
-        for path in ASSEMBLIES:
-            (self.checkout / path).unlink()
-        packed = self.output('pack', [A, C, D])
-        self.assertEqual(1, packed.returncode)
-        self.assertIn(ENGINE, packed.stderr)
+        for case, project, missing in (('one framework', ENGINE, ASSEMBLIES[1]), ('a name from an import', SMOKE, ASSEMBLIES[2]),
+                                       ('nothing the compiler wrote', SMOKE, ASSEMBLIES[2].replace('/bin/', '/obj/'))):
+            with self.subTest(case):
+                (self.checkout / missing).unlink()
+                packed = self.output('pack', [A, C, D])
+                self.assertEqual(1, packed.returncode)
+                self.assertIn(project, packed.stderr)
+                shutil.rmtree(self.archives)
+                self.compile(missing, 'compiled again')
 
 
 class StepTests(unittest.TestCase):

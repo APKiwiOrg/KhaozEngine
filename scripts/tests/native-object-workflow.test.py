@@ -86,7 +86,7 @@ class ReuseTests(unittest.TestCase):
             for event in EVENTS:
                 for library in (True, False):
                     for ref in ("refs/heads/main", "refs/heads/feature/x"):
-                        for status in ("equal", "no-partner", "different", None):
+                        for status in ("equal", "no-partner", "different", "unreadable", None):
                             run = dispatched(library, **{
                                 "github.event_name": event, "github.ref": ref, "steps.compare.outputs.status": status,
                                 **{f"needs.{need}.result": "success" for need in JOBS[name]["needs"]}})

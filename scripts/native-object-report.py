@@ -17,7 +17,7 @@ from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, 
                                   cache_prefix, names)
 
 KEPT_ENTRIES = 2
-STATUSES = ("equal", "different", "no-partner")
+STATUSES = ("equal", "different", "no-partner", "unreadable")
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -52,7 +52,7 @@ def checked_finding(path, rid, head):
             or not all(isinstance(name, str) and asset.fullmatch(name) and ".." not in name for name in differences)):
         raise ValueError(f"The {rid} finding does not list the files of {rid}")
     partner = record["partner"]
-    if partner is not None or record["status"] != "no-partner":
+    if partner is not None or record["status"] in ("equal", "different"):
         if (set(partner or ()) != {"run", "attempt", "commit", "reused_objects"}
                 or any(type(partner[key]) is not int or partner[key] < 0 for key in ("run", "attempt", "reused_objects"))
                 or not SHA.fullmatch(str(partner["commit"]))):

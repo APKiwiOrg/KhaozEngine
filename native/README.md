@@ -7725,6 +7725,13 @@ group run of the same native inputs, which can have reused objects. When they ar
 the job saves the objects of that platform, on `main` only. When they differ the job is red, saves nothing and
 names the files in its `native-object-compare-<rid>` artifact.
 
+`no-partner` means that no run holds such a library. A run that built none and one whose artifact expired hold
+none. A run that does hold one and cannot be read, such as after a missing log, a changed log format or an
+artifact that differs from its logged digest, makes the result `unreadable`. The job is then red and saves
+nothing, but no cache is deleted and no switch opens. An older run is still compared, and a difference from it
+stands as `different`. An equal result behind an unreadable run stays `unreadable`. Rerun the failed job to
+repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+
 ```sh
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```

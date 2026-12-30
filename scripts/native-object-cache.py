@@ -75,25 +75,37 @@ def compare(args):
     # A listing that fails raises here, so it never reads as a run without a partner.
     candidates = [run for run in RESOLVER["successful_runs"]() if run["event"] in REUSE_EVENTS]
     finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None}
+    refused = []
     with tempfile.TemporaryDirectory() as temp:
         try:
             partner, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "partner.json",
-                                           candidates, allow_reused_objects=True)
-        except StageUnavailable as error:
-            summarize(f"`{rid}`: no pull request or merge group run has this library to compare with. {error}")
-        else:
-            producer = record["producer"]
+                                           candidates, allow_reused_objects=True, refused=refused)
+        except StageUnavailable:
+            partner = None
+        except RESOLVER["GitHubTransientFailure"] as error:
+            partner = None
+            refused.append({"run": None, "reason": str(error)})
+        if partner:
+            producer, reused = record["producer"], record["reused_objects"] or 0
             differences = differing_files(fresh, partner, rid)
             finding.update(status="different" if differences else "equal", differences=differences, partner={
                 "run": producer["run"], "attempt": producer["attempt"], "commit": record["producer_source"]["commit"],
-                "reused_objects": record["reused_objects"] or 0})
+                "reused_objects": reused})
             verdict = f"differs in {', '.join(differences)}" if differences else "is byte for byte equal"
             summarize(f"`{rid}`: the library from nothing {verdict} to that of {run_url(producer['run'])}, "
-                      f"which reused {record['reused_objects'] or 0} objects.")
+                      f"which reused {reused} objects.")
+    # A newer run that cannot be read may hold another library, so only a difference stands without it.
+    if refused and finding["status"] != "different":
+        finding["status"] = "unreadable"
+        causes = "".join(f"\n- {run_url(item['run']) if item['run'] else 'GitHub'}: {item['reason']}" for item in refused)
+        summarize(f"`{rid}`: not compared, because a library of these native inputs could not be read. Nothing is "
+                  f"saved and no switch opens. Rerun this job to repair it.{causes}")
+    elif finding["status"] == "no-partner":
+        summarize(f"`{rid}`: no pull request or merge group run has this library to compare with.")
     args.finding.parent.mkdir(parents=True, exist_ok=True)
     args.finding.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
     output("status", finding["status"])
-    return 1 if finding["status"] == "different" else 0
+    return 1 if finding["status"] in ("different", "unreadable") else 0
 
 
 def landing_runs_first():

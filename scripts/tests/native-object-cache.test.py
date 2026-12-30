@@ -123,6 +123,36 @@ class Fixture(unittest.TestCase):
         write_inventory(stage, inventory)
         self.publish(stage, run_id=run_id, event="pull_request", commit=head, checkout=merge, day=day)
 
+    def spoil(self, jobs, how):
+        """Change what GitHub serves for a published run, as an outage or a changed format would."""
+        package = jobs["Package: native"]
+        log = self.host / f"actions_jobs_{package}_logs"
+        archive = self.host / f"actions_artifacts_{package + 100}_zip"
+        listing = next(self.host.glob("actions_runs_*_jobs?per_page=100"),  None)
+        if how == "log answers 404":
+            log.unlink()
+        elif how == "log words its upload differently":
+            log.write_text(log.read_text().replace("SHA256 digest of uploaded artifact is", "Uploaded with digest"))
+        elif how == "log names no checkout":
+            log.write_text(log.read_text().replace("Syncing repository", "Fetching repository"))
+        elif how == "artifact differs from its logged digest":
+            with archive.open("ab") as stream:
+                stream.write(b"x")
+        elif how == "artifact expired":
+            archive.unlink()
+        elif how == "built no library":
+            recorded = json.loads(listing.read_text())
+            next(job for job in recorded["jobs"] if job["id"] == package)["conclusion"] = "skipped"
+            listing.write_text(json.dumps(recorded))
+        else:
+            raise ValueError(how)
+
+    def withdraw_runs(self):
+        self.runs = []
+        self.publish_listing()
+        for path in self.host.glob("actions_*"):
+            path.unlink()
+
     def publish_listing(self):
         (self.host / "runs.json").write_text(json.dumps(self.runs))
 
@@ -199,9 +229,41 @@ class CompareTests(Fixture):
         self.assertEqual(("equal", 41), (finding["status"], finding["partner"]["run"]))
 
     def test_no_partner_is_green_and_says_so(self):
-        finding = self.compare(self.stage("fresh"))
-        self.assertEqual(("no-partner", None), (finding["status"], finding["partner"]))
-        self.assertIn(RID, self.summary.read_text())
+        for case in ("no run", "artifact expired", "built no library", "other native inputs"):
+            with self.subTest(case):
+                self.withdraw_runs()
+                partner = self.stage(f"partner-{case}", changed=[library_path(RID)])
+                if case == "other native inputs":
+                    inventory = read_inventory(partner)
+                    for entry in inventory.values():
+                        entry["source"]["native_inputs"] = "0" * 40
+                    write_inventory(partner, inventory)
+                    self.publish_pull_request(partner, run_id=42)
+                elif case != "no run":
+                    self.spoil(self.publish(partner, run_id=42), case)
+                finding = self.compare(self.stage(f"fresh-{case}"))
+                self.assertEqual(("no-partner", None), (finding["status"], finding["partner"]))
+                self.assertIn(RID, self.summary.read_text())
+
+    def test_a_partner_that_cannot_be_read_is_red_and_no_missing_partner(self):
+        for case in ("log answers 404", "log words its upload differently", "log names no checkout",
+                     "artifact differs from its logged digest"):
+            with self.subTest(case):
+                self.withdraw_runs()
+                self.spoil(self.publish(self.stage(f"partner-{case}", changed=[library_path(RID)]), run_id=42), case)
+                finding = self.compare(self.stage(f"fresh-{case}"), code=1)
+                self.assertEqual(("unreadable", None, []),
+                                 (finding["status"], finding["partner"], finding["differences"]))
+
+    def test_an_older_partner_behind_an_unreadable_run_can_only_report_a_difference(self):
+        for case, changed, status in (("equal", [], "unreadable"), ("different", [library_path(RID)], "different")):
+            with self.subTest(case):
+                self.withdraw_runs()
+                self.publish(self.stage(f"older-{case}", reused=2, changed=changed), run_id=40, day=1)
+                newer = self.publish(self.stage(f"newer-{case}"), run_id=42, day=2)
+                self.spoil(newer, "log answers 404")
+                finding = self.compare(self.stage(f"fresh-{case}"), code=1)
+                self.assertEqual((status, 40), (finding["status"], finding["partner"]["run"]))
 
     def test_a_listing_that_fails_is_an_error_and_no_missing_partner(self):
         self.assertIsNone(self.compare(self.stage("fresh"), code=1, FIXTURE_LISTING_FAILS="1"))
@@ -376,13 +438,19 @@ if args[:1] == ['api'] and '-X' not in args:
         return [call for call in calls if call[:2] in (["issue", "create"], ["issue", "comment"])]
 
     def test_without_a_difference_the_two_newest_entries_of_each_prefix_stay(self):
-        for case, statuses in (("equal", "equal"), ("no partner", "no-partner"), ("a red run without findings", None)):
+        for case, changes in (
+            ("equal", {"status": "equal"}),
+            ("no partner", {"status": "no-partner", "partner": None}),
+            ("unreadable", {"status": "unreadable", "partner": None}),
+            ("unreadable behind an older partner", {"status": "unreadable"}),
+            ("a red run without findings", None),
+        ):
             with self.subTest(case):
                 (self.host / "calls").unlink(missing_ok=True)
                 shutil.rmtree(self.findings)
                 self.findings.mkdir()
-                if statuses:
-                    self.finding(status=statuses)
+                if changes:
+                    self.finding(**changes)
                 calls, deleted = self.report()
                 self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, deleted)
                 self.assertEqual([], self.opened(calls))

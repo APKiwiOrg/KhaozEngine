@@ -555,6 +555,14 @@ def matching_inventory(package, native_inputs):
         return None
 
 
+def names_other_inputs(package, native_inputs):
+    try:
+        entries = read_inventory(package).values()
+        return bool(entries) and all(entry["source"]["native_inputs"] != native_inputs for entry in entries)
+    except INVALID_INVENTORY:
+        return False
+
+
 def check_stage(stage, domains, source):
     inventory = validate(stage, domains, set(LIBRARIES), source)
     require_fresh_objects(inventory)
@@ -562,9 +570,17 @@ def check_stage(stage, domains, source):
 
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
-                           pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False):
+                           pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False, refused=None):
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
+
+    def unread(reason):
+        if refused is not None:
+            refused.append({"run": run["databaseId"], "reason": reason})
+
+    # A successful run without a package job built no library.
+    if pinned_jobs is None and jobs is not None and all(job["name"] != PACKAGE_JOB for job in jobs):
+        return None
     pack_job = producer(jobs, PACKAGE_JOB)
     build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
     if pinned_jobs is None:
@@ -576,6 +592,7 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         if pinned_jobs is not None:
             raise StageRefusal("SOURCE", "Product CI pack job checked out another commit",
                                job=pack_job["id"], expected=run["headSha"], actual=checkout)
+        unread("The package job log does not name the checkout of the run")
         return None
     package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
     if authenticate_upload is not None:
@@ -589,6 +606,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
             raise StageRefusal("SOURCE", "Product CI inventory does not describe the selected checkout",
                                job=pack_job["id"], artifact=package_artifact[0], expected=run["headSha"],
                                actual={rid: entry["source"] for rid, entry in entries.items()})
+        if match is not None or not names_other_inputs(package, native_inputs):
+            unread("The package inventory does not describe the checkout of the run")
         return None
 
     if not allow_reused_objects:
@@ -647,7 +666,7 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
-                 allow_reused_objects=False, candidates=None, tree=None):
+                 allow_reused_objects=False, candidates=None, tree=None, refused=None):
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
@@ -666,7 +685,8 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             try:
                 provenance = {}
                 match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
-                                               provenance=provenance, allow_reused_objects=allow_reused_objects)
+                                               provenance=provenance, allow_reused_objects=allow_reused_objects,
+                                               refused=refused)
                 if match is None:
                     continue
                 inventory, origin = match
@@ -693,6 +713,9 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError) as error:
                 if isinstance(error, OSError) and error.errno in LOCAL_FAULTS:
                     raise
+                # An expired artifact is a library that no longer exists, not one that could not be read.
+                if refused is not None and not isinstance(error, ArtifactUnavailable):
+                    refused.append({"run": run_id, "reason": str(error)})
                 continue
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)
             try:

@@ -18,6 +18,8 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Cpu.ProducersTerrain 3 --test-suite=RenderProducersTerrain)
         khaoz_add_doctest(render.Cpu.ProducersTileGround 1 --test-suite=RenderProducersTileGround)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp")
+        set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp"
+            TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
         khaoz_add_doctest(render.Cpu.ProducersInteriors 3 --test-suite=RenderProducersInteriors)
     endif()
 

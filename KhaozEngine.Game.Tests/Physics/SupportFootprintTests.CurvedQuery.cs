@@ -179,13 +179,13 @@ public partial class SupportFootprintTests
         }
     }
 
-    static void ContainsCurvedBounds(double lower, double upper, B reference)
+    internal static void ContainsCurvedBounds(double lower, double upper, B reference)
     {
         Assert.True(R.From(lower) <= reference.Lower && R.From(upper) >= reference.Upper,
             $"Certified [{lower:R}, {upper:R}], independent [{reference.Lower}, {reference.Upper}].");
     }
 
-    static void ContainsCurvedVector(Vector3 value, float error, P reference)
+    internal static void ContainsCurvedVector(Vector3 value, float error, P reference)
     {
         Assert.True(float.IsFinite(error) && error >= 0);
         R e = R.From(error);

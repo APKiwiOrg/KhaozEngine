@@ -196,7 +196,7 @@ struct corner_call {
 
 khaoz_tiles_corner_range request_of(const corner_range& range) {
     return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_corner_range)),
-            KHAOZ_NATIVE_ABI_VERSION,
+            khaoz_native_abi_version(),
             range.plane,
             range.x0,
             range.x1,

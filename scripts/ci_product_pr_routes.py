@@ -48,6 +48,8 @@ def full_non_test_skips(event):
              *(f'Tooling validation macOS / {suite}' for suite in ('items', 'nav', 'coverage', 'physics-trace'))]
     if event != 'merge_group':
         skips += ['metal-test-output', 'Build: Metal test output']
+    if event == 'push':
+        skips += ['base-checks', 'Test: against the base']
     for call in GPU_CALLS:
         skips.extend(f'{call} / {job}' for job in GPU_NON_TEST_SKIPS)
         if call == 'GPU' or event != 'merge_group':
@@ -110,7 +112,7 @@ def group_reuse(plan, vouch):
         return plan
     metal = plan['pr_routes']['gpu']
     tooling = 'renderer' in plan['pr_tooling_suites']
-    required = ['test-secrets', *(['gpu-pr-metal'] if metal else []), *(['tooling-pr-macos'] if tooling else [])]
+    required = ['test-secrets', 'base-checks', *(['gpu-pr-metal'] if metal else []), *(['tooling-pr-macos'] if tooling else [])]
     return {**plan, 'native': False, 'candidate': False, 'physics_rids': [], 'native_test_rids': [],
             'world_data_tests': [], 'pr_physics_rids': ['osx-arm64'] if metal else [],
             'pr_tooling_rids': ['osx-arm64'] if tooling else [],

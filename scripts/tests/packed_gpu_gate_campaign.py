@@ -110,6 +110,9 @@ class Campaign:
             name = "khaoz-native-stage-" + rid
             shutil.copytree(stage / "lib" / rid, self.root / "product" / name)
             uploads[rid] = self.job("product", f"Build: native-{rid}", ["Test: native GPU ABI"], [name])
+            if rid != "osx-arm64":
+                system = "Windows" if rid == "win-x64" else "Linux offline"
+                self.job("product", f"Test: native-worlddata-{rid}", [f"Test: native world data on {system}"])
             managed = ["Test: managed native"]
             if rid == "osx-arm64":
                 managed.append("Test: native physics")

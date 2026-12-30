@@ -56,13 +56,12 @@ class counted_storage final : public std::pmr::memory_resource {
     bool do_is_equal(const memory_resource& other) const noexcept override { return this == &other; }
 };
 
-// The arena frees nothing, so it holds every capacity its record list has had, up to 4.5 times the records with
-// MSVC's growth by half. Its blocks grow ahead of use and are taken to hold three times what is in them.
+// Records reserve one block. Text and list subrows still live in arena blocks that grow ahead of use.
 constexpr std::size_t arena_budget(std::size_t records) {
     constexpr std::size_t set_node = sizeof(std::pmr::string) + 4 * sizeof(void*);
     constexpr std::size_t slot_cell = sizeof(std::uint64_t);
     constexpr std::size_t first_blocks = 8192;
-    return 3 * (records * 9 / 2 * sizeof(topology_record) + records * (set_node + slot_cell)) + first_blocks;
+    return records * sizeof(topology_record) + 3 * records * (set_node + slot_cell) + first_blocks;
 }
 
 } // namespace

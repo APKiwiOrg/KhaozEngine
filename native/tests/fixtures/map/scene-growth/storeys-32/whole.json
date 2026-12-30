@@ -1,0 +1,253 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "storey-0",
+        "name": "Storey 0",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-1",
+        "name": "Storey 1",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-10",
+        "name": "Storey 10",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-11",
+        "name": "Storey 11",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-12",
+        "name": "Storey 12",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-13",
+        "name": "Storey 13",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-14",
+        "name": "Storey 14",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-15",
+        "name": "Storey 15",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-16",
+        "name": "Storey 16",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-17",
+        "name": "Storey 17",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-18",
+        "name": "Storey 18",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-19",
+        "name": "Storey 19",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-2",
+        "name": "Storey 2",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-20",
+        "name": "Storey 20",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-21",
+        "name": "Storey 21",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-22",
+        "name": "Storey 22",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-23",
+        "name": "Storey 23",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-24",
+        "name": "Storey 24",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-25",
+        "name": "Storey 25",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-26",
+        "name": "Storey 26",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-27",
+        "name": "Storey 27",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-28",
+        "name": "Storey 28",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-29",
+        "name": "Storey 29",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-3",
+        "name": "Storey 3",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-30",
+        "name": "Storey 30",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-31",
+        "name": "Storey 31",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-4",
+        "name": "Storey 4",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-5",
+        "name": "Storey 5",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-6",
+        "name": "Storey 6",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-7",
+        "name": "Storey 7",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-8",
+        "name": "Storey 8",
+        "instanceId": null
+      },
+      {
+        "payloadVersion": 1,
+        "id": "storey-9",
+        "name": "Storey 9",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

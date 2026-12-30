@@ -41,7 +41,7 @@ struct terrain_document : khaoz::test::OwnedWorldDocument {
 auto flat_config() {
     khaoz_terrain_config_desc desc{};
     desc.byte_size = sizeof(desc);
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     return desc;
 }
 
@@ -56,7 +56,7 @@ auto tile_at(khaoz_terrain_tile_coord coord, std::size_t index, float delta) {
 auto patch(float cell_size) {
     khaoz_terrain_sculpt_patch_desc desc{};
     desc.byte_size = sizeof(desc);
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     desc.cell_size = cell_size;
     return desc;
 }

@@ -1,0 +1,6 @@
+#ifndef KHAOZ_ABI_VERSION_H
+#define KHAOZ_ABI_VERSION_H
+
+#define KHAOZ_NATIVE_ABI_VERSION 60u
+
+#endif

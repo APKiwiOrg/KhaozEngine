@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using SweepInteger = KhaozEngine.Physics.Geometry.SweepExactWorkspace.Integer;
 
 namespace KhaozEngine.Physics.Geometry;
@@ -7,27 +8,28 @@ namespace KhaozEngine.Physics.Geometry;
 internal static partial class BoundedGeometryArithmetic
 {
     // Every shift, carry and multiplication is checked before writing a 4097th bit.
-    internal static bool TryAddSweepInteger(SweepInteger a, SweepInteger b, out SweepInteger result)
+    // result must be neither operand, because it is written while they are still read.
+    internal static bool TryAddSweepInteger(in SweepInteger a, in SweepInteger b, out SweepInteger result)
     {
-        result = default;
-        if (a.Sign == 0) { result = b; return true; }
-        if (b.Sign == 0) { result = a; return true; }
+        ClearSweepHeader(out result);
+        if (a.Sign == 0) { CopySweepInteger(in b, ref result); return true; }
+        if (b.Sign == 0) { CopySweepInteger(in a, ref result); return true; }
         int exponent = Math.Min(a.Exponent, b.Exponent);
         long shiftA = (long)a.Exponent - exponent, shiftB = (long)b.Exponent - exponent;
-        long required = Math.Max(SweepBits(a) + shiftA, SweepBits(b) + shiftB);
+        long required = Math.Max(SweepBits(in a) + shiftA, SweepBits(in b) + shiftB);
         if (required + (a.Sign == b.Sign ? 1 : 0) > MaximumPredicateBits) return false;
         int sa = (int)shiftA, sb = (int)shiftB, bits = (int)required;
         int length = (bits + 31) / 32;
         int comparison = 0;
         for (int i = length - 1; i >= 0 && comparison == 0; i--)
-            comparison = Shifted(a, sa, i).CompareTo(Shifted(b, sb, i));
+            comparison = Shifted(in a, sa, i).CompareTo(Shifted(in b, sb, i));
         if (a.Sign != b.Sign && comparison == 0) return true;
         result.Sign = a.Sign == b.Sign || comparison > 0 ? a.Sign : b.Sign;
         result.Exponent = exponent;
         ulong carry = 0;
         for (int i = 0; i < length; i++)
         {
-            uint av = Shifted(a, sa, i), bv = Shifted(b, sb, i);
+            uint av = Shifted(in a, sa, i), bv = Shifted(in b, sb, i);
             if (a.Sign == b.Sign)
             {
                 ulong sum = (ulong)av + bv + carry;
@@ -51,15 +53,17 @@ internal static partial class BoundedGeometryArithmetic
         return TryNormalizeSweepInteger(ref result);
     }
 
-    internal static bool TryMultiplySweepInteger(SweepInteger a, SweepInteger b, out SweepInteger result)
+    // result must be neither operand, because it is cleared and filled while they are still read.
+    internal static bool TryMultiplySweepInteger(in SweepInteger a, in SweepInteger b, out SweepInteger result)
     {
-        result = default;
+        ClearSweepHeader(out result);
         if (a.Sign == 0 || b.Sign == 0) return true;
-        if (SweepBits(a) + SweepBits(b) > MaximumPredicateBits) return false;
+        if (SweepBits(in a) + SweepBits(in b) > MaximumPredicateBits) return false;
         long exponent = (long)a.Exponent + b.Exponent;
         if (exponent < int.MinValue || exponent > int.MaxValue) return false;
         result.Sign = a.Sign * b.Sign;
         result.Exponent = (int)exponent;
+        ((Span<uint>)result.Digits)[..Math.Min(128, a.Length + b.Length)].Clear();
         for (int i = 0; i < a.Length; i++)
         {
             ulong carry = 0;
@@ -79,10 +83,26 @@ internal static partial class BoundedGeometryArithmetic
         return TryNormalizeSweepInteger(ref result);
     }
 
-    static int SweepBits(SweepInteger value) => value.Length == 0 ? 0 :
+    internal static void CopySweepInteger(in SweepInteger source, ref SweepInteger target)
+    {
+        int length = source.Length;
+        target.Sign = source.Sign;
+        target.Exponent = source.Exponent;
+        target.Length = length;
+        ((ReadOnlySpan<uint>)source.Digits)[..length].CopyTo(target.Digits);
+    }
+
+    // The words stay uninitialised, so that each operation pays only for the words it uses.
+    static void ClearSweepHeader(out SweepInteger value)
+    {
+        Unsafe.SkipInit(out value);
+        value.Sign = value.Exponent = value.Length = 0;
+    }
+
+    static int SweepBits(in SweepInteger value) => value.Length == 0 ? 0 :
         32 * (value.Length - 1) + 32 - BitOperations.LeadingZeroCount(value.Digits[value.Length - 1]);
 
-    static uint Shifted(SweepInteger value, int shift, int digit)
+    static uint Shifted(in SweepInteger value, int shift, int digit)
     {
         int index = digit - shift / 32, offset = shift % 32;
         uint low = index >= 0 && index < value.Length ? value.Digits[index] : 0;
@@ -93,7 +113,7 @@ internal static partial class BoundedGeometryArithmetic
     internal static bool TryNormalizeSweepInteger(ref SweepInteger value)
     {
         while (value.Length > 0 && value.Digits[value.Length - 1] == 0) value.Length--;
-        if (value.Length == 0) { value = default; return true; }
+        if (value.Length == 0) { value.Sign = value.Exponent = 0; return true; }
         int words = 0;
         while (value.Digits[words] == 0) words++;
         int shift = BitOperations.TrailingZeroCount(value.Digits[words]);

@@ -39,8 +39,7 @@ public static class MapSurfaceCompiler
         try
         {
             long count = CountFaces(validated, cells, logical);
-            if (DemandDiagnostics.Check(validated, "MapSurfaceCompiler.MaxFacesPerPatch.1", "MaxFacesPerPatch", 0, count, maxFaces, count > maxFaces, CapacityDemandLifetime.Cumulative)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, $"compiled patch exceeds face budget {maxFaces}")
-            { Patch = patch.Key, SurfaceId = surface.Id, Budget = "MaxFacesPerPatch", ActualCount = count, Limit = maxFaces };
+            CheckFaceLimit(surface, patch, count, maxFaces, validated);
             if (surface.Role == MapSurfaceRole.PaintOverride)
                 throw new MapDocumentException(MapDocumentRefusal.SurfacePaintPhysicalCompileUnsupported, "paint override has no physical faces. Use ApplyPaintOverride.")
                 { Patch = patch.Key, SurfaceId = surface.Id };
@@ -55,6 +54,17 @@ public static class MapSurfaceCompiler
         }
     }
 
+    internal static long SubdivisionWorkspaceBytes(MapSurfacePatch patch) => checked(16L * patch.Width * patch.Depth);
+
+    internal static void CheckFaceLimit(MapSurfaceRef surface, MapSurfacePatch patch, long count, int maxFaces,
+        object validation)
+    {
+        if (DemandDiagnostics.Check(validation, "MapSurfaceCompiler.MaxFacesPerPatch.1", "MaxFacesPerPatch", 0, count, maxFaces,
+            count > maxFaces, CapacityDemandLifetime.Cumulative))
+            throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, $"compiled patch exceeds face budget {maxFaces}")
+            { Patch = patch.Key, SurfaceId = surface.Id, Budget = "MaxFacesPerPatch", ActualCount = count, Limit = maxFaces };
+    }
+
     internal static long CountFaces(MapSurfaceRef surface, MapSurfacePatch patch, MapSlotCellMask cells) =>
         CountFaces(new MapValidatedSurfacePatch(surface, patch), cells, logical: false);
 
@@ -64,7 +74,7 @@ public static class MapSurfaceCompiler
         MapSurfaceRef surface = validated.Surface;
         MapSurfacePatch patch = validated.Patch;
         using var subdivisionWorkspace = Scene.MapSceneAdmission.Current?.Workspace();
-        subdivisionWorkspace?.Reserve(checked(16L * patch.Width * patch.Depth));
+        subdivisionWorkspace?.Reserve(SubdivisionWorkspaceBytes(patch));
         int[] subdivisions = Subdivisions(patch);
         long count = 0;
         for (int z = 0; z < patch.Depth; z++)
@@ -115,7 +125,7 @@ public static class MapSurfaceCompiler
         var paint = new List<MapPaintCoverage>(count);
         var fallback = new List<MapFallbackCell>();
         using var subdivisionWorkspace = Scene.MapSceneAdmission.Current?.Workspace();
-        subdivisionWorkspace?.Reserve(checked(16L * patch.Width * patch.Depth));
+        subdivisionWorkspace?.Reserve(SubdivisionWorkspaceBytes(patch));
         int[] subdivisions = Subdivisions(patch);
         Span<MapLatticeTriangle> parents = stackalloc MapLatticeTriangle[4];
         Span<MapSurfaceVertex> boundary = stackalloc MapSurfaceVertex[MaxChildrenPerParent];

@@ -64,7 +64,7 @@ TEST_CASE("FailedCatalogAppendCannotResumeWithoutCleanupMemory" * doctest::test_
     khaoz_tiles_refusal refusal{};
     constexpr std::string_view header = R"({"formatVersion":1,"id":"world"})";
     const khaoz_tiles_manifest_desc desc{static_cast<uint32_t>(sizeof(desc)),
-                                         KHAOZ_NATIVE_ABI_VERSION,
+                                         khaoz_native_abi_version(),
                                          catalog_bytes("world"),
                                          catalog_bytes(header.data()),
                                          5,
@@ -75,7 +75,7 @@ TEST_CASE("FailedCatalogAppendCannotResumeWithoutCleanupMemory" * doctest::test_
     REQUIRE_FALSE(refusal.present);
     constexpr std::string_view json = R"({"materials":[{"id":1,"name":"soil","color":"#123456"}]})";
     const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
-                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            khaoz_native_abi_version(),
                                             catalog_bytes("soil"),
                                             catalog_bytes(json.data()),
                                             4,

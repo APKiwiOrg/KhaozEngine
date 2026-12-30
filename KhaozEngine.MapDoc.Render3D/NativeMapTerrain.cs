@@ -92,6 +92,9 @@ public static class NativeMapTerrain
         { throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Terrain geometry is not exactly representable."); }
     }
 
+    internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>
+        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView));
+
     static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources)
     {
         using var preparation = admission.BeginPreparation();

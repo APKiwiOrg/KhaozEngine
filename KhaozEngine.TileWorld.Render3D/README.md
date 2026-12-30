@@ -89,7 +89,9 @@ so nothing in the upload path moves.
 
 `Build` meshes in the native library, so it needs one that holds the `render` and `worlddata` domains. A catalog with a
 null entry cannot be handed over and throws `InvalidOperationException`. It hands the
-document to its native side first and therefore runs on the thread that owns the document. A view's background build
+document to its native side first and therefore runs on the thread that owns the document. Nothing checks that. Two
+builds of one document at the same time, or a build beside an edit, race with an undefined result, so a worker needs
+a document of its own. A view's background build
 takes a share of the published world on the scene thread and meshes on a worker, which also makes the outline
 normals, merges the equal vertices and narrows the indices, so the scene thread only copies. `ITileGroundSlotMap.SlotOf`
 is asked on the thread that meshes, for every material id of the region and of the ring of tiles around it, and for 0,

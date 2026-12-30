@@ -1,0 +1,636 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [
+      {
+        "payloadVersion": 1,
+        "id": "light-0",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-1",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-10",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-11",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-12",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-13",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-14",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-15",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-16",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-17",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-18",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-19",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-2",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-20",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-21",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-22",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-23",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-24",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-25",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-26",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-27",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-28",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-29",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-3",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-30",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-31",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-4",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-5",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-6",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-7",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-8",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      },
+      {
+        "payloadVersion": 1,
+        "id": "light-9",
+        "owner": null,
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "colour": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "intensity": 1,
+        "radius": 2,
+        "castShadows": false
+      }
+    ],
+    "markers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

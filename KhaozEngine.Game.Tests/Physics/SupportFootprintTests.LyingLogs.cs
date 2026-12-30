@@ -1,78 +1,17 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
-using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
-using Proof = KhaozEngine.Tests.Physics.SupportFootprintCurvedProofOracle;
+using static KhaozEngine.Tests.Physics.LyingLogSupportTests;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
 namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> LyingLogRows()
-    {
-        foreach (bool capsule in new[] { false, true })
-            foreach (float radius in new[] { 0.1f, 0.15f, 0.3f })
-                foreach (bool aboutX in new[] { false, true })
-                    foreach (int sign in new[] { -1, 1 })
-                        yield return [capsule, radius, aboutX, sign];
-    }
-
-    public static IEnumerable<object[]> LyingLogFlankRows() => LyingLogRepresentations(LyingLogRows());
-
-    static IEnumerable<object[]> LyingLogRepresentations(IEnumerable<object[]> geometry)
-    {
-        foreach (object[] row in geometry)
-        {
-            yield return [.. row, true];
-            yield return [.. row, false];
-        }
-    }
-
-    [Theory, MemberData(nameof(LyingLogFlankRows)), Trait("Category", "NativePhysics")]
-    public void LyingLogFlankSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, int sign, bool horizontal)
-    {
-        for (int rebuild = 0; rebuild < 2; rebuild++)
-        {
-            using var scene = new SupportFootprintScene();
-            scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
-            Quaternion rotation = ContactFollowupScenes.LogRotation(aboutX, horizontal);
-            StaticHandle owner = InstallLyingLog(scene, capsule, radius, rotation);
-            var query = LyingLogQuery(radius, aboutX, sign * 0.25f);
-            var request = FootSupport.DescribeFootprint(query);
-            var source = scene.CurvedParts(owner)[0];
-            Assert.Equal(horizontal, source.Axis.Y.Lower == R.Zero);
-            Assert.InRange(Math.Abs(source.Tangent.Axis.Y), 0, 1e-6);
-            var expected = SupportFootprintOracle.Select(Members(scene, request), request);
-            Assert.Equal(owner, expected.Static);
-            using var lease = scene.AcquireQueryReadLease();
-            foreach (bool reference in new[] { false, true })
-            {
-                using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-                Check(FootSupport.Find(null, scene.Physics, lease, query));
-                Check(FootSupport.Find(null, scene.Physics, lease, query));
-                FootSupport.Find(null, scene.Physics, lease, query with { Axis = new(0.07f, -0.03f) });
-                Check(FootSupport.Find(null, scene.Physics, lease, query));
-                CheckLyingLogParts(scene, owner, request, horizontal: horizontal, lease: lease);
-            }
-
-            void Check(SupportSample sample)
-            {
-                Assert.Equal(SupportStatus.Walkable, sample.Status);
-                Assert.Equal(owner, sample.Static);
-                Assert.Equal(expected.ElementId, sample.FeatureId);
-                Assert.True((double)sample.Height - sample.HeightError <= expected.HeightLower);
-                Assert.True((double)sample.Height + sample.HeightError >= expected.HeightUpper);
-                Assert.InRange(sample.HeightError, 0f, 0.0005f);
-            }
-        }
-    }
-
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -273,87 +212,12 @@ public partial class SupportFootprintTests
         Assert.InRange(maximum.Lower, 0.2, 0.22);
     }
 
-    public static IEnumerable<object[]> LyingLogSeamRows()
-    {
-        foreach (bool capsule in new[] { false, true })
-            foreach (float radius in new[] { 0.15f, 0.3f })
-                foreach (bool aboutX in new[] { false, true })
-                    foreach (float across in new[] { 0f, -0.25f, 0.25f })
-                        foreach (float along in new[] { -0.5f, MathF.BitDecrement(-0.5f), MathF.BitIncrement(-0.5f),
-                            0.5f, MathF.BitDecrement(0.5f), MathF.BitIncrement(0.5f) })
-                            yield return [capsule, radius, aboutX, across, along];
-    }
-
-    // Every seam row, including the exact end seams and their adjacent binary32 axes, certifies against the
-    // represented oracle. The former refusals came only from the coefficient box spanning both readings.
-    public static IEnumerable<object[]> LyingLogPoseSeamRows() => LyingLogRepresentations(LyingLogSeamRows());
-
-    [Theory, MemberData(nameof(LyingLogPoseSeamRows)), Trait("Category", "NativePhysics")]
-    public void LyingLogRolesAndEndSeamsKeepRawParts(bool capsule, float radius, bool aboutX, float across, float along,
-        bool horizontal)
-    {
-        for (int rebuild = 0; rebuild < 2; rebuild++)
-        {
-            using var scene = new SupportFootprintScene();
-            scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
-            StaticHandle owner = InstallLyingLog(scene, capsule, radius,
-                ContactFollowupScenes.LogRotation(aboutX, horizontal));
-            var query = LyingLogQuery(radius, aboutX, across);
-            query = query with { Axis = aboutX ? new(across, along) : new(along, across) };
-            using var lease = scene.AcquireQueryReadLease();
-            foreach (bool reference in new[] { false, true })
-            {
-                using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-                CheckLyingLogParts(scene, owner, FootSupport.DescribeFootprint(query), horizontal: horizontal, lease: lease);
-                FootSupport.Find(null, scene.Physics, lease, LyingLogQuery(radius, aboutX, across));
-                CheckLyingLogParts(scene, owner, FootSupport.DescribeFootprint(query), horizontal: horizontal, lease: lease);
-            }
-        }
-    }
-
-    static StaticHandle InstallLyingLog(SupportFootprintScene scene, bool capsule, float radius, Quaternion rotation)
-    {
-        Vector3 centre = new(0, radius, 0);
-        return scene.InstallCurvedFixture(capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1),
-            new(capsule ? centre : centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation), rotation));
-    }
-
-    static FootSupportQuery LyingLogQuery(float radius, bool aboutX, float across) =>
+    internal static FootSupportQuery LyingLogQuery(float radius, bool aboutX, float across) =>
         new(aboutX ? new(across, 0) : new(0, across), radius == 0.3f ? 0.3f : 0f,
             0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
 
-    void CheckLyingLogParts(SupportFootprintScene scene, StaticHandle owner,
-        SupportFootprintRequest request, bool horizontal = false, IPhysicsQueryLease? lease = null)
-    {
-        var parts = scene.CurvedParts(owner);
-        var expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
-            .OfType<FootprintOracleMember>().OrderBy(m => m.ElementId).ToArray();
-        using var ownedLease = lease is null ? scene.AcquireQueryReadLease() : null;
-        var members = new SupportFootprintMember[256];
-        var result = Capability(scene.Physics).QuerySupportFootprint(lease ?? ownedLease!, request, members, new ulong[1024]);
-        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-        var actual = members.Take(result.Members).Where(m => m.Static == owner).OrderBy(m => m.ElementId).ToArray();
-        Assert.Equal(expected.Select(m => m.ElementId), actual.Select(m => m.ElementId));
-        for (int i = 0; i < actual.Length; i++)
-        {
-            Assert.Equal(owner, actual[i].Static);
-            Assert.InRange(actual[i].WitnessCount, 0, 2);
-            var source = parts.Single(p => p.Tangent.ElementId == actual[i].ElementId);
-            if (!horizontal) CheckTiltedMember(actual[i], expected[i], source, request);
-            else
-            {
-                var exact = SupportFootprintClosedFormOracle.Measure(source, request);
-                Assert.Equal(exact.Witnesses.Count, actual[i].WitnessCount);
-                if (exact.Maximum is { } maximum)
-                    ContainsCurvedBounds(actual[i].DiscHeightLower, actual[i].DiscHeightUpper, maximum);
-                for (int j = 0; j < actual[i].WitnessCount; j++)
-                {
-                    var witness = j == 0 ? actual[i].First : actual[i].Second;
-                    Assert.Equal(exact.Witnesses[j].Role, witness.Role);
-                    ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, exact.Witnesses[j].Position);
-                    ContainsCurvedVector(witness.Normal, witness.NormalError, exact.Witnesses[j].Normal);
-                }
-            }
-        }
-    }
+    static void CheckLyingLogParts(SupportFootprintScene scene, StaticHandle owner,
+        SupportFootprintRequest request, bool horizontal, IPhysicsQueryLease lease) =>
+        LyingLogSupportTests.CheckLyingLogParts(scene, owner, request,
+            DescribeLyingLogParts(scene, owner, request, horizontal), lease);
 }

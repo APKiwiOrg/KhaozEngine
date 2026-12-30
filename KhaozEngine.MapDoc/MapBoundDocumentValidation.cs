@@ -15,11 +15,15 @@ public static class MapBoundDocumentValidation
 {
     /// <summary>Validates a complete document against an explicitly supplied verified asset closure.</summary>
     public static void Validate(MapDocument document, MapAssetClosure assets, MapDocRegistry? registry = null)
+        => ValidateUnder(document, assets, registry, null);
+
+    internal static void ValidateUnder(MapDocument document, MapAssetClosure assets, MapDocRegistry? registry,
+        MapPrefabExpansionLimits? expansionLimits)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ValidateLocal(document, registry);
         RequireRoots(document.NativeAssets, assets);
-        MapPrefabIdentity.RequireOwnership(document, assets);
+        MapPrefabIdentity.RequireOwnership(document, assets, expansionLimits?.MaxChildren);
         RequireWaterMaterials(document.Water, assets);
         Require(MapFoliageValidation.ValidateBoundFindings(document, assets));
         foreach (MapPlacement placement in document.Placements) RequireClosureAsset(placement, assets);

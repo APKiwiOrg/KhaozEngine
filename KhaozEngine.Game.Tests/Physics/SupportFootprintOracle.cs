@@ -51,12 +51,12 @@ internal static class SupportFootprintOracle
     internal static FootprintOracleMember? Polygon(OracleFace face, in SupportFootprintRequest request)
     {
         (double bottom, double top) = Volume(request);
+        var radius = InstalledPoseOracle.R.From(request.Radius);
         var expanded = SupportFootprintExactOracle.Disc(face, request.Axis.X, request.Axis.Y,
-            InstalledPoseOracle.R.From(request.Radius) + InstalledPoseOracle.R.From(request.ContactBand));
+            radius + InstalledPoseOracle.R.From(request.ContactBand));
         if (expanded is not { } column || column.Minimum.Lower > InstalledPoseOracle.R.From(top) ||
             column.Maximum.Upper < InstalledPoseOracle.R.From(bottom)) return null;
-        var disc = SupportFootprintExactOracle.Disc(face, request.Axis.X, request.Axis.Y,
-            InstalledPoseOracle.R.From(request.Radius));
+        var disc = SupportFootprintExactOracle.Disc(face, request.Axis.X, request.Axis.Y, radius);
         var plane = face.Normal.Y > 0 ? SupportFootprintExactOracle.Plane(face, request.Axis.X, request.Axis.Y)
             : (SupportFootprintExactOracle.Bounds?)null;
         OracleVector witness = disc?.Witness.Middle ?? default;

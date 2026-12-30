@@ -29,8 +29,8 @@ change. A failed materialization releases all its shares before the caller can a
 
 ## Native versions
 
-A document can have a native counterpart, a native document of its own that is made at the first internal use. Only
-comparison tests ask for one today. The public methods read and edit the managed document, so a document without a
+A document can have a native counterpart, a native document of its own that is made at the first internal use. The
+ground builds of `KhaozEngine.TileWorld.Render3D` and comparison tests ask for one. The public methods here read and edit the managed document, so a document without a
 counterpart hands nothing over. The counterpart needs no owner, its handles are freed with the document.
 
 The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not

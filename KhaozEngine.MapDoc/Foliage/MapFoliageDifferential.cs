@@ -84,6 +84,11 @@ public static class MapFoliageDifferential
                 digest.AppendData(length); digest.AppendData(bytes);
             }
         }
+        catch (Scene.MapSceneCapacityException refusal) when (refusal.LimitName == MapFoliageClearanceWork.Name)
+        {
+            return new(MapFoliageStatus.CapacityExceeded, added, removed, changed, "", before.SnapshotId, after.SnapshotId, meter.Work(peak))
+            { Capacity = refusal.Capacity };
+        }
         catch (MapFoliageRefusal refusal) { return new(refusal.Status, added, removed, changed, "", before.SnapshotId, after.SnapshotId, meter.Work(peak)); }
     }
 

@@ -1,0 +1,121 @@
+{
+  "formatVersion": 9,
+  "id": "invented-native-scene",
+  "displayName": "",
+  "bounds": {
+    "minX": -32000,
+    "minZ": -32000,
+    "maxX": 32000,
+    "maxZ": 32000
+  },
+  "tileSize": 1,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "terrainOverrides": {
+    "cellSize": 0.03125,
+    "tiles": []
+  },
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "storey",
+        "name": "Storey",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor-0",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "d0ad4e783f7faebe75080b1d2e1f4427799d1c6df27dbbe229d56d16a7e249e7"
+    },
+    {
+      "id": "floor-1",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "fbe1f83308db18b40310eb4979b6aff0f9491f14a3aa27a2a211906931a31d00"
+    },
+    {
+      "id": "floor-2",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "c1949e6be2ad589e512cbda419fefda1db368f79afab8acc979293987dd4e2b6"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"prism","id":"prism-0","payloadVersion":1,"space":{"id":"room-0","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"parent":{"id":"outside","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"instanceId":"","storeyId":"storey","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"0","minZ":"0","maxX":"130","maxZ":"1"}],"rings":[]},"lowerY":0,"upperY":3},{"type":"space","id":"room-0","kind":2,"parent":{"id":"outside","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]},{"key":{"surfaceId":"floor-1","slotX":"2","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"prism","id":"prism-1","payloadVersion":1,"space":{"id":"room-1","anchor":{"surfaceId":"floor-1","slotX":"2","slotZ":"0"}},"parent":{"id":"outside","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"instanceId":"","storeyId":"storey","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"128","minZ":"0","maxX":"258","maxZ":"1"}],"rings":[]},"lowerY":0,"upperY":3},{"type":"space","id":"room-1","kind":2,"parent":{"id":"outside","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]},{"key":{"surfaceId":"floor-2","slotX":"4","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"prism","id":"prism-2","payloadVersion":1,"space":{"id":"room-2","anchor":{"surfaceId":"floor-2","slotX":"4","slotZ":"0"}},"parent":{"id":"outside","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"instanceId":"","storeyId":"storey","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"256","minZ":"0","maxX":"386","maxZ":"1"}],"rings":[]},"lowerY":0,"upperY":3},{"type":"space","id":"room-2","kind":2,"parent":{"id":"outside","anchor":{"surfaceId":"floor-0","slotX":"0","slotZ":"0"}},"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "playableBounds": {
+    "minX": -32000,
+    "minZ": -32000,
+    "maxX": 32000,
+    "maxZ": 32000
+  },
+  "nativeAssets": [],
+  "numericIdHighWaterMark": "1",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

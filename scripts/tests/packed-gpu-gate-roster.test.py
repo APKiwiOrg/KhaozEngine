@@ -137,6 +137,9 @@ class RosterTests(unittest.TestCase):
                f"needs.native-build-{rid}.result == 'success'", f"needs.native-build-{rid}.result == 'skipped'"),
                {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}")})
               for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")),
+            ("world data job excluded", (product, "native-worlddata", "needs.scope.outputs.native == 'true'", "false"),
+             {(f"product/worlddata/{rid}", "job", f"Test: native-worlddata-{rid}")
+              for rid in ("linux-x64", "linux-arm64", "win-x64")}),
             ("renderer fault part omitted",
              (product, "native-gpu-faults-linux-x64", "part: [1, 2, 3]", "part: [1, 2]"),
              {("product/vulkan-faults/3", "job", "Test: native-gpu-faults-linux-x64 (3)")}),

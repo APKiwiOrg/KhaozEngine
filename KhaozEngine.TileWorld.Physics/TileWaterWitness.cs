@@ -10,13 +10,15 @@ namespace KhaozEngine.TileWorld.Physics;
 /// <summary>One closest-point projection to a representable, strictly wet column inside its owner.</summary>
 internal sealed class TileWaterWitness
 {
-    readonly record struct Basis(int A, int B = -1);
+    internal readonly record struct Basis(int A, int B = -1);
     readonly P[] _planes;
     readonly Basis[] _bases;
     readonly float _minX, _maxX, _minZ, _maxZ;
     readonly V _reference;
 
-    internal TileWaterWitness(TileWaterPrism prism)
+    internal ReadOnlySpan<Basis> Bases => _bases;
+
+    internal TileWaterWitness(TileWaterPrism prism, TileWaterSharedLists? lists = null)
     {
         _reference = prism.Reference;
         _minX = FloatUlp.Up(prism.Column.Minimum.X);
@@ -32,15 +34,18 @@ internal sealed class TileWaterWitness
         planes.Add(new(V.Point(0, 0, -1), _reference.Z - I.Point(_minZ)));
         planes.Add(new(V.Point(0, 0, 1), I.Point(_maxZ) - _reference.Z));
         _planes = planes.ToArray();
-        var bases = new List<Basis> { new(-1) };
+        // Eight planes give at most one empty set, eight singles and twenty eight pairs.
+        Span<Basis> bases = stackalloc Basis[37];
+        int count = 0;
+        bases[count++] = new(-1);
         for (int a = 0; a < _planes.Length; a++)
         {
             if (!TileWaterLinearRank.Independent(_planes, a, -1, -1)) continue;
-            bases.Add(new(a));
+            bases[count++] = new(a);
             for (int b = a + 1; b < _planes.Length; b++)
-                if (TileWaterLinearRank.Independent(_planes, a, b, -1)) bases.Add(new(a, b));
+                if (TileWaterLinearRank.Independent(_planes, a, b, -1)) bases[count++] = new(a, b);
         }
-        _bases = bases.ToArray();
+        _bases = lists?.WitnessSets.Share(bases[..count]) ?? bases[..count].ToArray();
     }
 
     internal bool TryLocate(double worldX, double worldZ, out Vector2 column)

@@ -1,0 +1,149 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [
+    {
+      "id": "leaf-0",
+      "kind": "cosmetic",
+      "x": 1,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "1",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-1",
+      "kind": "cosmetic",
+      "x": 2,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "2",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-2",
+      "kind": "cosmetic",
+      "x": 3,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "3",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-3",
+      "kind": "cosmetic",
+      "x": 4,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "4",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-4",
+      "kind": "cosmetic",
+      "x": 5,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "5",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-5",
+      "kind": "cosmetic",
+      "x": 6,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "6",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-6",
+      "kind": "cosmetic",
+      "x": 7,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "7",
+      "assetId": "branch"
+    },
+    {
+      "id": "leaf-7",
+      "kind": "cosmetic",
+      "x": 8,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "8",
+      "assetId": "branch"
+    }
+  ],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

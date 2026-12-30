@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the tooling runner in small repositories with their own manifests."""
 
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -19,7 +20,11 @@ class FixtureTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name).resolve()
+        self.root = Path(directory.name).resolve() / "repo"
+        self.bin = self.root.parent / "bin"
+        self.bin.mkdir()
+        (self.bin / "git").symlink_to(shutil.which("git"))
+        (self.bin / "python3").symlink_to(sys.executable)
         (self.root / "scripts/tests").mkdir(parents=True)
         shutil.copyfile(ROOT / RUNNER, self.root / RUNNER)
         self.git("init", "-q", "--template=")
@@ -46,9 +51,16 @@ class FixtureTests(unittest.TestCase):
         self.git("commit", "-qm", "fixture")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def run_runner(self, *args, expected=0):
+    def run_runner(self, *args, expected=0, ci=False, held=False, actions=None):
+        environment = {**os.environ, "PATH": str(self.bin)}
+        environment.pop("GITHUB_ACTIONS", None)
+        environment.pop("BUILD_SLOT_HELD", None)
+        if ci or actions is not None:
+            environment["GITHUB_ACTIONS"] = "true" if ci else actions
+        if held:
+            environment["BUILD_SLOT_HELD"] = "1"
         result = subprocess.run([sys.executable, "-B", RUNNER, *args], cwd=self.root, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=environment)
         self.assertEqual(expected, result.returncode, result.stdout)
         return result.stdout
 
@@ -65,7 +77,7 @@ class FixtureTests(unittest.TestCase):
                                "sys.stdout.flush()\nprint('planted failure', file=sys.stderr)\nraise SystemExit(7)\n")
         success = self.fixture("success", "print('passing log')\n")
         self.manifest(f"python3 -B {failure}", f"python3 {success}")
-        output = self.run_runner("--all", expected=1)
+        output = self.run_runner("--all", expected=1, ci=True)
         self.assertIn(f"{failure}: exit 7", output)
         self.assertIn("planted failure", output)
         self.assertNotIn("discard-me", output)
@@ -74,19 +86,19 @@ class FixtureTests(unittest.TestCase):
 
     def test_empty_manifest_is_refused(self):
         self.manifest()
-        self.run_runner("--all", expected=2)
+        self.run_runner("--all", expected=2, ci=True)
 
     def test_cut_manifest_is_refused_before_launch(self):
         kept = self.fixture("kept", "from pathlib import Path\nPath('launched').touch()\n")
         self.fixture("dropped")
         self.manifest(f"python3 {kept}")
-        self.run_runner("--all", expected=2)
+        self.run_runner("--all", expected=2, ci=True)
         self.assertFalse((self.root / "launched").exists())
 
     def test_missing_listed_file_is_refused_before_launch(self):
         kept = self.fixture("kept", "from pathlib import Path\nPath('launched').touch()\n")
         self.manifest(f"python3 {kept}", "python3 scripts/tests/missing.test.py")
-        self.run_runner("--all", expected=2)
+        self.run_runner("--all", expected=2, ci=True)
         self.assertFalse((self.root / "launched").exists())
 
     def test_a_change_runs_the_tests_that_name_it_and_reports_the_rest(self):
@@ -130,7 +142,10 @@ class FixtureTests(unittest.TestCase):
         output = self.run_runner()
         self.assert_ran(output)
         self.assertEqual({test}, self.listed(output, "Left to Product CI: "))
-        self.assert_ran(self.run_runner("--all", expected=1), test)
+        named = self.run_runner(test, expected=2)
+        self.assert_ran(named)
+        self.assertIn("python3 -B scripts/linux-check.py --tooling", named)
+        self.assert_ran(self.run_runner("--all", expected=1, ci=True), test)
         self.write("obj/checkout/matcher.py", "")
         self.assert_ran(self.run_runner(), test)
 
@@ -139,14 +154,52 @@ class FixtureTests(unittest.TestCase):
         alone = self.fixture("alone", "from pathlib import Path\n"
                              "assert Path('before').is_file() and not Path('after').exists()\nPath('alone').touch()\n")
         after = self.fixture("after", "from pathlib import Path\nassert Path('alone').is_file()\nPath('after').touch()\n")
-        self.manifest(f"python3 {before}", f"python3 {alone} # serial", f"python3 {after}")
-        self.assert_ran(self.run_runner("--all", "--jobs", "3"), before, alone, after)
+        self.manifest(f"python3 {before}", f"python3 {alone} # serial slow", f"python3 {after}")
+        self.assert_ran(self.run_runner("--all", "--jobs", "3", ci=True), before, alone, after)
 
     def test_environment_prefix_reaches_only_its_command(self):
         first = self.fixture("prefixed", "import os\nassert os.environ.get('SCRIPT_RUNNER_FIXTURE') == 'a b'\n")
         second = self.fixture("plain", "import os\nassert 'SCRIPT_RUNNER_FIXTURE' not in os.environ\n")
         self.manifest(f"SCRIPT_RUNNER_FIXTURE='a b' python3 {first}", f"python3 {second}")
-        self.assert_ran(self.run_runner("--all"), first, second)
+        self.assert_ran(self.run_runner("--all", ci=True), first, second)
+
+    def test_local_all_and_nested_slot_are_refused_before_launch(self):
+        test = self.fixture("ordinary")
+        self.manifest(f"python3 {test}")
+        output = self.run_runner("--all", expected=2)
+        self.assertIn("python3 -B scripts/linux-check.py --tooling", output)
+        self.assert_ran(output)
+        for value in ("", "false"):
+            self.assert_ran(self.run_runner("--all", expected=2, actions=value))
+        output = self.run_runner(test, expected=2, held=True)
+        self.assertIn("python3 -B scripts/run-script-tests.py directly", output)
+        self.assert_ran(output)
+
+    def test_local_slow_test_requires_naming_it(self):
+        test = self.fixture("slow")
+        self.manifest(f"python3 {test} # slow")
+        self.base()
+        self.write(test, "# changed\n")
+        output = self.run_runner()
+        self.assert_ran(output)
+        self.assertIn(f"Left to Product CI (slow): {test}", output)
+        self.assertIn("python3 -B scripts/linux-check.py --tooling", output)
+        self.assert_ran(self.run_runner("slow"), test)
+
+    def test_local_named_tests_each_get_their_own_slot_in_manifest_order(self):
+        first = self.fixture("first", "from pathlib import Path\nimport os\n"
+                             "assert os.environ['FIXTURE_SLOT'] == 'script-test:first.test.py'\n"
+                             "Path('first-finished').touch()\n")
+        second = self.fixture("second", "from pathlib import Path\nimport os\n"
+                              "assert os.environ['FIXTURE_SLOT'] == 'script-test:second.test.py'\n"
+                              "assert Path('first-finished').is_file()\n")
+        slot = self.bin / "build-slot"
+        slot.write_text("#!/bin/sh\n"
+                        '[ "$1 $2 $3 $5" = "--kind test --label --" ] || exit 2\n'
+                        'export FIXTURE_SLOT="$4"\nshift 5\nexec "$@"\n', encoding="utf-8")
+        slot.chmod(0o755)
+        self.manifest(f"python3 {first}", f"python3 {second}")
+        self.assert_ran(self.run_runner("second.test.py", first), first, second)
 
 
 class Inventory(unittest.TestCase):

@@ -329,14 +329,15 @@ refuses a plan whose base moved, with reason `base-version-moved`.
 
 Serializable covers step 10 alone, so what holds the DRAFT across steps 1 to 10 is a durable marker instead:
 step 1 writes `catalog_draft.frozen_for_base_version`, and `ApplyEditsAsync` and `DiscardDraftAsync` refuse
-while it stands, with reason `publish-in-progress`. The publish clears it on every exit path, a marker naming
-a version the database has moved past is a dead publish's leftover that the next baseline read clears, and
-a marker naming the current version may belong to a live publisher or one that died before commit. Draft
-writes never clear that ambiguous marker. After proving no publisher is live, call
+while it stands, with reason `publish-in-progress`. The publish clears it on every exit path but one, a failed
+first publish onto an empty catalog that found it standing. A marker naming a version the database has moved
+past was left by an older server, and the next baseline read clears it. A marker naming the current version
+may belong to a live publisher or one that died before commit, so draft writes never clear it. After proving
+no publisher is live, call
 `IContentAuthoringStore.ClearDraftFreezeAsync` from a host recovery path to release the marker and preserve
 every pending edit, so editing or an intentional discard can continue. Run `catalog-publish` only when the
-current draft is intentionally ready to publish. The draft delete at step 10 is scoped to the edits step 1
-froze.
+current draft is intentionally ready to publish. Step 10 confirms the marker
+and the edits step 1 froze before it writes anything, and refuses a draft that changed.
 
 **A serialization failure keeps that legacy reason token.** SQL error 1205 (deadlock victim) and 3960
 (snapshot update conflict) have the same remedy as a moved base: nothing was written, so re-read the baseline

@@ -1,5 +1,6 @@
 """Exercise the desktop feed command against immutable Product CI archive fixtures."""
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 import os
@@ -57,6 +58,7 @@ TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "
              *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
              "Test: native-smoke-unsupported", "CI passed",
              *(f"Test: native-managed-{rid}" for rid in LIBRARIES),
+             "Test: native-worlddata-linux-x64", "Test: native-worlddata-linux-arm64", "Test: native-worlddata-win-x64",
              *(f"Test: native-smoke-{rid}" for rid in LIBRARIES))
 TARGET_RID = "linux-arm64"
 TARGET_PART = f"khaoz-native-stage-{TARGET_RID}"
@@ -205,6 +207,8 @@ class ProductFixture:
                 continue
             if fault == "missing-test-job" and name == f"Test: native-managed-{TARGET_RID}":
                 continue
+            if fault == "missing-world-data-job" and name == f"Test: native-worlddata-{TARGET_RID}":
+                continue
             if fault == "missing-sanitizer-job" and name == "Test: native-gpu-sanitized-linux-x64":
                 continue
             conclusion = "cancelled" if fault == "cancelled-fault-part" and name == "Test: native-gpu-faults-linux-x64 (2)" else "success"
@@ -308,6 +312,16 @@ def dotnet():
             shutil.copyfile(package, output / package.name)
 
 
+def qualify_case(root, fault):
+    root.mkdir()
+    fixture = ProductFixture(root)
+    fixture.scaffold_fake_pack()
+    fixture.serve(fault)
+    output = fixture.repo / "ignored-output" if fault == "checkout-output" else root / "output"
+    result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"), output=output)
+    return root, fixture, output, result
+
+
 class DesktopFeedTests(unittest.TestCase):
     def test_run_pinned_feed_accepts_one_control_and_refuses_each_mismatch(self):
         cases = {
@@ -319,6 +333,7 @@ class DesktopFeedTests(unittest.TestCase):
             "wrong-branch": ("WRONG_BRANCH", {"artifact": 110, "expected_branch": BRANCH, "actual_branch": "other-branch"}),
             "partial-stage": ("PARTIAL_STAGE", {"missing": ["Build: native-linux-arm64"]}),
             "missing-test-job": ("PRODUCT_RUN", {"missing": [f"Test: native-managed-{TARGET_RID}"]}),
+            "missing-world-data-job": ("PRODUCT_RUN", {"missing": [f"Test: native-worlddata-{TARGET_RID}"]}),
             "missing-sanitizer-job": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-sanitized-linux-x64"]}),
             "cancelled-fault-part": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-faults-linux-x64 (2)"]}),
             "wrong-rid": ("WRONG_RID", {"expected": [TARGET_RID], "actual": ["linux-x64"]}),
@@ -333,14 +348,14 @@ class DesktopFeedTests(unittest.TestCase):
             "missing-consumer-root": ("MISSING_ASSETS", {"missing": ["KhaozEngine.Render3D"]}),
             "checkout-output": ("PRIVATE_FEED", {}),
         }
+        with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(max_workers=4) as pool:
+            runs = {fault: pool.submit(qualify_case, Path(temp) / fault, fault) for fault in cases}
+            self.check_cases(cases, runs)
+
+    def check_cases(self, cases, runs):
         for fault, (reason, fields) in cases.items():
-            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
-                fixture = ProductFixture(root)
-                fixture.scaffold_fake_pack()
-                fixture.serve(fault)
-                output = fixture.repo / "ignored-output" if fault == "checkout-output" else root / "output"
-                result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"), output=output)
+            with self.subTest(fault=fault):
+                root, fixture, output, result = runs[fault].result()
                 if reason:
                     self.assertEqual(result.returncode, 21, result.stderr)
                     problem = json.loads(result.stderr.splitlines()[-1])

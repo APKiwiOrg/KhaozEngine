@@ -13440,6 +13440,15 @@ Capture a complete immutable context once and reuse it across chunk calls. Compl
 `SnapshotId`, `ClosureHash` and an explicit dependency `Witness`. Its `Generate` and `Query` overloads preserve complete
 generation's exact keys, matrices, ranks, dependencies and atomic refusals within the captured generation window.
 The window includes adjacent generation chunks whose conservative model reach enters the requested bounds.
+| Foliage allowance | Scope | Inclusive limit |
+| --- | --- | ---: |
+| `MaxFoliageRuleChecks` | Applicable clearance rules checked across placements during scene capture | 2,097,152 |
+| `MaxFoliageOwnerWork` | Bucket probes and owner-row visits in a foliage window | 1,048,576 |
+| `MaxFoliageClearanceWork` | Clearance work across an entire generation, area query or comparison call | 1,048,576 |
+
+The clearance allowance charges searches, rows reached before a blocking answer, and 32 units per target
+lookup, including a reused answer. A refused generation or query returns `CapacityExceeded` with its
+`Capacity` naming the budget, first refused count and allowance. An area refusal publishes no batches.
 
 ```csharp
 using KhaozEngine.MapDoc.Foliage;
@@ -25067,22 +25076,24 @@ to. Before every publish it freezes the draft, re-reads it and requires exactly 
 base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
 draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
 did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
-ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once.
+ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a
+host that died is finished by the next one without a person.
 
-What it cannot guarantee through this seam, stated plainly. Discarding a draft, applying into an empty one and
-the freeze itself are narrowed and not closed. The store offers no compare and act, so an operator edit landing
-in the one re-read between the proof and the discard, or on the same target in the window where the runner saw
-no draft, can be lost. And `FreezeDraftAsync` overwrites any standing marker and carries no identity, so a
-console publish that froze the same draft in the gap between the runner's read and the runner's own freeze
-loses its marker to the runner's and gets it released when the re-proof fails. An operator edit made under that
-released marker, on a target inside the console publish's frozen edit set, is deleted unpublished by that
-publish's own commit. A rival upgrade RUNNER is not exposed to it, because its own re-proof refuses the same
-contaminated draft. Run a hosted upgrade in a maintenance window with editing AND console publishing stopped,
-and give the runner a DEDICATED actor string that no console user authenticates as. A local automatic boot has
-no operator.
+What it cannot guarantee through this seam, stated plainly. Discarding a draft and applying into an empty one are
+narrowed and not closed. The store offers no compare and act, so an operator edit landing in the one re-read
+between the proof and the discard, or on the same target in the window where the runner saw no draft, can be
+lost. A console publish of the same draft can be refused because the runner released the marker both share. It
+writes nothing then and can be repeated. Run a hosted upgrade in a maintenance window with editing AND console
+publishing stopped, and give the runner a DEDICATED actor string that no console user authenticates as. A local
+automatic boot has no operator.
+
+A shipped definition never changes its content. A correction is a new id, because the ledger knows an upgrade only
+by its id.
 
 The hosted arm never upgrades implicitly. A deploy step runs the game's command in `Preview`, then `Apply`
-with `ExpectedVersion` set to the version the preview printed, before the server starts. `Preview` writes
+with `ExpectedVersion` set to the version the preview printed, before the server starts. An apply accepts a newer
+version when the ledger shows that upgrades of this build published every version since, and refuses any other with
+`KECU0007`. `Preview` writes
 nothing, and since 19.12.0 it says what the apply would RECORD for the first pending definition: would publish
 a new version with these changes, or is already present and would only be recorded with no version published.
 A catalog seeded or repaired before the ledger existed reads as the second for every definition, so an

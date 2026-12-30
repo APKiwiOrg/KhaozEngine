@@ -77,6 +77,8 @@ struct membership_cold_result {
     std::vector<std::string_view> unused_path_;
 };
 
+void identify_cold_part(const membership_cold_view& view, membership_occupied_part& part);
+
 /// Results borrow the cold view and its acquisition, which must both outlive the result.
 void query_cold_membership(const membership_cold_view& view, membership_frame_point presentation,
                            std::optional<exact_point> exact, std::span<const membership_bound_request> extra,

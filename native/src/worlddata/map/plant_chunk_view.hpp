@@ -64,6 +64,23 @@ struct plant_limits {
     std::int64_t query_samples = 262'144;
 };
 
+struct plant_work {
+    std::int64_t candidates{};
+    std::int64_t samples{};
+    std::int64_t prepare_scopes{};
+    std::int64_t faces{};
+    std::int64_t rule_candidates{};
+    std::int64_t mask_candidates{};
+    std::int64_t surface_queries{};
+    std::int64_t retained_bytes{};
+
+    bool operator==(const plant_work&) const noexcept = default;
+};
+
+class scene_acquisition_admission;
+class scene_foliage_kernel;
+class plant_dependency_parts;
+
 /// An owner of clearing as the managed side prepared it: its pose, and the surface it is seated on or the status
 /// that its seat refused with.
 struct plant_owner {
@@ -77,6 +94,7 @@ struct plant_blocker {
     std::string_view asset_id;
     std::span<const std::string_view> tags;
     plant_owner owner;
+    std::string_view id{};
 };
 
 /// MapPaintRegion, the partial coverage of one face.
@@ -121,7 +139,10 @@ struct plant_chunk_view {
     std::int64_t masks_inspected;
     /// False for a chunk outside the window a window context captured, which MapWindowFoliageContext refuses.
     bool captured = true;
+    const scene_foliage_kernel* kernel = nullptr;
+    plant_dependency_parts* dependencies = nullptr;
     std::size_t* grid_discovery_steps = nullptr;
+    scene_acquisition_admission* admission = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

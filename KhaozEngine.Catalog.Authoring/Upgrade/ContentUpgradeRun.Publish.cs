@@ -13,7 +13,7 @@ namespace KhaozEngine.Catalog.Authoring;
 /// <para>
 /// <b>Contention with a second runner is waited out rather than reported.</b> Two replicas booting together
 /// is an ordinary deployment, and a boot that lost a race is a real outage. The catalog offers no lock that
-/// spans a whole publish (the freeze marker is durable and overwritable by design), so the runner stands off
+/// spans a whole publish (publishers of one version share the freeze marker), so the runner stands off
 /// while another publish holds the one draft and replans when it is free. The ledger's primary key is what
 /// makes standing off safe: an upgrade that DID land cannot be published a second time.
 /// </para>
@@ -133,14 +133,9 @@ sealed partial class ContentUpgradeRun
                     // and the store refuses a discard while any marker stands. The release is idempotent, so
                     // the finally then does nothing.
                     //
-                    // The marker cleared may not be the one this attempt set: the seam's freeze OVERWRITES
-                    // and carries no identity, so a console publish that froze this same draft in the gap
-                    // between the read above and this attempt's own freeze has already lost its marker to
-                    // this one, and releasing takes it away. That is the third residual window, and it is
-                    // narrow enough to accept next to the other two: a rival RUNNER's own re-proof under its
-                    // own freeze refuses this contaminated draft exactly as this one just did, and only the
-                    // admin console publishes a draft with no plan proof at all. Leaving the marker instead
-                    // wedges the draft for certain, every time, which is worse.
+                    // A console publish of the same version shares the marker, so this can take it away. Its
+                    // commit then refuses with nothing written. Leaving the marker would wedge the draft for
+                    // certain, every time, which is worse.
                     await ReleaseFreezeAsync().ConfigureAwait(false);
                     return await ResolveObstructionAsync(
                         definition,
@@ -196,8 +191,7 @@ sealed partial class ContentUpgradeRun
     /// against, then read back under that marker. While the marker stands the store refuses
     /// <see cref="IContentAuthoringStore.ApplyEditsAsync"/> and
     /// <see cref="IContentAuthoringStore.DiscardDraftAsync"/>, so what comes back here is what the publish
-    /// will take. The store's own publish overwrites the marker with its own, so freezing first costs the
-    /// publish nothing.
+    /// will take. The store's own publish takes the marker over, so freezing first costs the publish nothing.
     /// <para>
     /// A draft gone after a freeze that succeeded is a rival that discarded it in the one moment it could,
     /// which is contention. It is raised as such and resolved through the ledger like any other.
@@ -329,7 +323,7 @@ sealed partial class ContentUpgradeRun
             return Fail(definition, what);
         }
 
-        await Task.Delay(standOff.Delay, CancellationToken).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromMilliseconds(standOff.Delay), Options.Time, CancellationToken).ConfigureAwait(false);
         return await RetryOrStopAsync(definition).ConfigureAwait(false);
     }
 

@@ -1,7 +1,11 @@
 #include "common/fp_scope.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/plant_cell_proof.hpp"
 #include "worlddata/map/plant_ground.hpp"
+#include "worlddata/map/plant_world_paint.hpp"
+#include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/scoped_scene.hpp"
 
 #include <doctest/doctest.h>
 
@@ -15,6 +19,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -106,32 +111,66 @@ void add_records(map::patch_storage& target, std::string_view scene) {
         target.records.push_back({"seam", map::surface_seam{proof_edge, proof_edge, {}}});
 }
 
-map::surface_patch patch(map::patch_key_view key, std::string_view scene) {
-    constexpr std::size_t side = 16;
-    constexpr std::size_t corners = (side + 1) * (side + 1);
+map::surface_patch patch(map::patch_key_view key, std::string_view scene, std::int32_t side = 16,
+                         map::surface_cell material = {1, 0, 0, 0, 0, 0}) {
+    const auto width = static_cast<std::size_t>(side);
+    const auto corners = (width + 1) * (width + 1);
     auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 1U << 20U);
     auto* heights = storage->allocate<std::int32_t>(corners);
-    for (std::size_t z = 0; z <= side; ++z)
-        for (std::size_t x = 0; x <= side; ++x) {
+    for (std::size_t z = 0; z <= width; ++z)
+        for (std::size_t x = 0; x <= width; ++x) {
             auto value = 100;
             if (scene == "near-zero")
                 value += static_cast<std::int32_t>(x);
             if ((scene == "reference-height" || scene == "search-band") && x > 5)
                 value = 200;
-            heights[z * (side + 1) + x] = value;
+            heights[z * (width + 1) + x] = value;
         }
-    auto* cells = storage->allocate<map::surface_cell>(side * side);
-    std::fill_n(cells, side * side, map::surface_cell{1, 0, 0, 0, 0, 0});
+    const auto count = width * width;
+    auto* cells = storage->allocate<map::surface_cell>(count);
+    std::fill_n(cells, count, material);
     if (scene == "fallback")
-        cells[5 * side + 5].flags = map::cell_no_draw;
-    auto* presence = storage->allocate<std::uint64_t>(side * side / 64);
-    std::fill_n(presence, side * side / 64, UINT64_MAX);
-    storage->view = {
-        key, {0, 0, side, side}, {heights, corners}, {cells, side * side}, {presence, side * side / 64}, {}, {}, {}};
+        cells[5 * width + 5].flags = map::cell_no_draw;
+    const auto words = (count + 63) / 64;
+    auto* presence = storage->allocate<std::uint64_t>(words);
+    std::fill_n(presence, words, UINT64_MAX);
+    if (count % 64 != 0)
+        presence[words - 1] = (std::uint64_t{1} << (count % 64)) - 1;
+    storage->view = {key, {0, 0, side, side}, {heights, corners}, {cells, count}, {presence, words}, {}, {}, {}};
     if (key == floor_key)
         add_records(*storage, scene);
     return map::patch_storage::finish(std::move(storage));
 }
+
+struct world_paint_fixture {
+    static constexpr map::patch_key_view first{"paint-floor", 0, 0};
+    static constexpr map::patch_key_view second{"paint-floor", 1, 0};
+    const map::effective_surface source{
+        {"world-paint", cell_frame, static_cast<std::uint8_t>(map::surface_role::paint_override)},
+        {},
+        {},
+        first.surface_id};
+    const map::surface_patch paint = patch({source.ground.id, 0, 0}, {}, 1, {2, 0, 0, 0, 0, 0});
+
+    [[nodiscard]] static map::ground_shape floor(map::patch_key_view key) {
+        const auto document = patch(key, {}, 1);
+        const auto validated = map::validate_ground({key.surface_id, cell_frame}, document);
+        const auto* ground = std::get_if<map::validated_ground>(&validated);
+        REQUIRE(ground != nullptr);
+        auto compiled = map::compile_ground(*ground);
+        auto* shape = std::get_if<map::ground_shape>(&compiled);
+        REQUIRE(shape != nullptr);
+        return std::move(*shape);
+    }
+
+    [[nodiscard]] std::array<map::paint_coverage, 2> apply(map::plant_world_paint& work,
+                                                           const map::ground_shape_view& target) const {
+        REQUIRE(target.paint.size() == 2);
+        auto output = std::array{target.paint[0], target.paint[1]};
+        REQUIRE(work.apply(target, source, paint, output) == map::plant_status::complete);
+        return output;
+    }
+};
 
 foliage::binding binding(std::string_view scene) {
     using enum foliage::support_kind;
@@ -370,6 +409,71 @@ void acquired_edge() {
 } // namespace
 
 TEST_SUITE("map_plants") {
+    TEST_CASE("world paint compiles each retained source once and clips each target") {
+        const world_paint_fixture fixture;
+        const auto first = world_paint_fixture::floor(world_paint_fixture::first);
+        const auto second = world_paint_fixture::floor(world_paint_fixture::second);
+        const auto run = [&](bool cache, std::optional<std::int64_t> bytes) {
+            map::scene_acquisition_limits limits;
+            limits.demand.prepared_bytes = bytes.value_or(0);
+            map::scene_acquisition_admission admission(limits);
+            std::size_t compiles = 0;
+            map::plant_world_paint work(bytes ? &admission : nullptr, cache, &compiles);
+            const auto a = fixture.apply(work, first.data()), b = fixture.apply(work, second.data());
+            const auto material = [](const auto& row) {
+                return std::tuple{row.underlay, row.overlay, row.overlay_covers, row.feather};
+            };
+            return std::tuple{compiles, admission.counts().prepared_faces,
+                              std::array{material(a[0]), material(a[1]), material(b[0]), material(b[1])}};
+        };
+        const auto allowance = map::scene_acquisition_limits{}.demand.prepared_bytes;
+        const auto [exact_compiles, exact_faces, exact] = run(false, allowance);
+        const auto [shared_compiles, shared_faces, shared] = run(true, allowance);
+        const auto [tight_compiles, tight_faces, tight] = run(true, 0);
+        const auto [unfunded_compiles, unfunded_faces, unfunded] = run(true, std::nullopt);
+        CHECK(exact_compiles == 2);
+        CHECK(shared_compiles == 1);
+        CHECK(tight_compiles == exact_compiles);
+        CHECK(unfunded_compiles == exact_compiles);
+        CHECK(exact_faces == 4);
+        CHECK(shared_faces == exact_faces);
+        CHECK(tight_faces == exact_faces);
+        CHECK(unfunded_faces == 0);
+        CHECK(std::get<0>(exact[0]) == 2);
+        CHECK(std::get<0>(exact[2]) == 1);
+        CHECK(shared == exact);
+        CHECK(tight == exact);
+        CHECK(unfunded == exact);
+    }
+
+    TEST_CASE("a second world paint use charges its faces before applying") {
+        const world_paint_fixture fixture;
+        const auto first = world_paint_fixture::floor(world_paint_fixture::first);
+        const auto second = world_paint_fixture::floor(world_paint_fixture::second);
+        for (const bool cache : {false, true}) {
+            CAPTURE(cache);
+            map::scene_acquisition_limits limits;
+            limits.prepared_faces = 2;
+            map::scene_acquisition_admission admission(limits);
+            map::plant_world_paint work(&admission, cache, nullptr);
+            const auto applied = fixture.apply(work, first.data());
+            CHECK(applied.front().underlay == 2);
+            std::array<map::paint_coverage, 2> output{};
+            std::optional<map::refusal> refusal;
+            try {
+                static_cast<void>(work.apply(second.data(), fixture.source, fixture.paint, output));
+            } catch (const map::refusal_error& error) {
+                refusal = error.detail;
+            }
+            REQUIRE(refusal.has_value());
+            const auto& detail = map::filled(refusal);
+            CHECK(detail.budget().view() == "MaxPreparedFaces");
+            CHECK(detail.actual_count() == 4);
+            CHECK(detail.limit() == 2);
+            CHECK(admission.counts().prepared_faces == 2);
+        }
+    }
+
     TEST_CASE("unit cell proof has the managed outcome for each trap") {
         std::ifstream fixture("fixtures/map/plant-cell-traps.tsv");
         REQUIRE(fixture.is_open());

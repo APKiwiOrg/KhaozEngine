@@ -208,7 +208,7 @@ int main(int argc, char** argv) try {
     platform = {JPH::Allocate, JPH::Reallocate, JPH::AlignedAllocate};
     khaoz::physics::install_solver_allocator({allocate, reallocate, aligned_allocate});
 
-    const khaoz_world_desc desc{sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {}, 16, 64, 64, 4096,
+    const khaoz_world_desc desc{sizeof(khaoz_world_desc), khaoz_native_abi_version(), {}, 16, 64, 64, 4096,
                                 KHAOZ_WORKER_SINGLE};
     const std::string_view mode(argv[1]);
     if (mode == "scratch")

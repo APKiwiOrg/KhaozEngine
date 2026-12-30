@@ -3,7 +3,14 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/pack-packages.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-mkdir -p "$fixture/bin"
+repo="$fixture/repo"
+mkdir -p "$fixture/bin" "$repo/scripts"
+cp "$root/scripts/pack-packages.sh" "$root/scripts/check-shader-package-graph.py" "$repo/scripts/"
+python3 -B "$root/scripts/tests/pack-stage-fixture.py" copy "$repo"
+git -C "$repo" init -q --template=
+git -C "$repo" add -f scripts native
+git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
+  commit -q --no-verify -m fixture
 export PACK_COMMANDS="$fixture/commands"
 export PACK_STAGES="$fixture/stages"
 export PACK_OUTPUT="$fixture/artifact output"
@@ -26,7 +33,7 @@ pack() {
   stage_arg=$1
   shift
   PACK_ARTIFACT=${PACK_ARTIFACT:-"$fixture/runtime.nupkg"} KHAOZ_NATIVE_STAGE=$stage_arg \
-    sh "$root/scripts/pack-packages.sh" -c Release -o "$PACK_OUTPUT" --no-build "$@" || code=$?
+    sh "$repo/scripts/pack-packages.sh" -c Release -o "$PACK_OUTPUT" --no-build "$@" || code=$?
 }
 
 archive() {
@@ -43,11 +50,11 @@ PY
 
 archive "$fixture/runtime.nupkg" lib/net10.0/Vortice.D3DCompiler.dll runtimes/linux-x64/native/libkhaoz_native.so
 stage="$fixture/verified stage"
-python3 -B "$root/scripts/tests/pack-stage-fixture.py" stage "$root" "$stage"
+faults='missing-rid wrong-rid wrong-digest stale-inputs wrong-image wrong-compiler wrong-cmake wrong-ninja'
+python3 -B "$root/scripts/tests/pack-stage-fixture.py" stage-set "$repo" "$stage" $faults
 stage=$(cd "$stage" && pwd -P)
 # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2042
-relative_stage=$(python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$stage" "$root")
-pack "$relative_stage"
+pack '../verified stage'
 expected_domains=$(awk '$2 != "core" { print $2 }' "$root/native/areas.txt" | LC_ALL=C sort -u | paste -sd ';' -)
 expected_domains=$(printf '%s' "$expected_domains" | sed 's/;/%3B/g')
 cat > "$fixture/expected" <<EOF
@@ -74,14 +81,12 @@ if [ "$code" != 0 ] || ! cmp "$fixture/expected-override" "$PACK_COMMANDS"; then
   failures=$((failures + 1))
 fi
 
-for fault in absent missing-rid wrong-rid wrong-digest stale-inputs wrong-image wrong-compiler wrong-cmake wrong-ninja; do
+for fault in absent $faults; do
   stage_arg="$fixture/$fault"
   expected=21
   if [ "$fault" = absent ]; then
     stage_arg=''
     expected=20
-  else
-    python3 -B "$root/scripts/tests/pack-stage-fixture.py" stage "$root" "$stage_arg" "$fault"
   fi
   pack "$stage_arg"
   if [ "$code" != "$expected" ] || [ -s "$PACK_COMMANDS" ]; then

@@ -11,13 +11,13 @@ public sealed partial class MapStoredSurfaceSource
 {
     /// <summary>The manifest-level checks the loaded document runs, through the same validation code. Prefab
     /// reservations against standalone content follow in <see cref="IdentityContentDigest"/>.</summary>
-    internal void RequireIdentityManifest(MapAssetClosure assets)
+    internal void RequireIdentityManifest(MapAssetClosure assets, long? maximumPlacedImplicitChildren = null)
     {
         MapDocument complete = MapTiledFile.GlobalsOnly(_globals);
         complete.Foliage = MapFoliageStorage.ReadComplete(_globals.Foliage, _pinnedTiles.Foliage, _directory);
         MapBoundDocumentValidation.ValidateLocal(complete);
         MapBoundDocumentValidation.RequireRoots(_nativeAssets, assets);
-        MapPrefabValidation.RequireDocument(complete, assets);
+        MapPrefabValidation.RequireDocument(complete, assets, maximumPlacedImplicitChildren);
         MapBoundDocumentValidation.RequireWaterMaterials(complete.Water, assets);
         var foliageFindings = MapFoliageValidation.ValidateBoundFindings(complete, assets);
         if (foliageFindings.Count > 0) throw MapDocumentRefusalFactory.FromFinding(foliageFindings[0],

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <StartupObject>KhaozEngine.WaterProbe.Program</StartupObject>
+    <WaterProbeTests>../../KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj</WaterProbeTests>
+    <!-- The timing workflow names its native build folder in BUILD_DIR. -->
+    <WaterProbeLibrary>$(KhaozNativeLibPath)</WaterProbeLibrary>
+    <WaterProbeLibrary Condition="'$(WaterProbeLibrary)' == '' and '$(BUILD_DIR)' != ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '$(BUILD_DIR)'))</WaterProbeLibrary>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../scripts/processor-facts.cs" Link="processor-facts.cs" />
+    <ProjectReference Include="$(WaterProbeTests)" ReferenceOutputAssembly="false" Private="false"
+                      AdditionalProperties="KhaozNativeLibPath=$(WaterProbeLibrary);KhaozNativeLibraryOnly=true"
+                      OutputItemType="WaterProbeTestAssembly" />
+    <None Include="../../native/probes/water-draw/data/*.*" Exclude="../../native/probes/water-draw/data/.gitattributes" Link="draw/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The setup of the Windows Vulkan leg finds its parts beside itself, so they keep their places. -->
+    <None Include="../../scripts/setup-windows-vulkan-leg.ps1;../../scripts/windows-vulkan-drivers.ps1;../../scripts/windows-vulkan-leg-driver.json"
+          Link="setup/scripts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../native/probes/window-system/windows-loader-witness.ps1"
+          Link="setup/native/probes/window-system/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The leg runs the tests from their build folder, so this takes that folder as it is. -->
+  <Target Name="PublishWaterTests" AfterTargets="Publish">
+    <Error Condition="'@(WaterProbeTestAssembly)' == ''" Text="The build gave no test assembly." />
+    <PropertyGroup>
+      <_WaterTestFolder>@(WaterProbeTestAssembly->'%(RootDir)%(Directory)')</_WaterTestFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <_WaterTestFile Include="$(_WaterTestFolder)**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WaterTestFile)" SkipUnchangedFiles="true"
+          DestinationFiles="@(_WaterTestFile->'$([MSBuild]::EnsureTrailingSlash('$(PublishDir)'))tests/%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
+</Project>

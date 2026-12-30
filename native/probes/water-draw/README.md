@@ -25,7 +25,8 @@ what each value has to be from the position that the shader itself reports.
 | `atmosphere.bin`, `frame.bin` | The two other uniform blocks of the set, which this draw does not use for its colour |
 | `vertices.bin` | The four corners of the water |
 | `field.r32` | The 64 by 2 optics texture, read back from the GPU of the red run |
-| `depth.r32` | Depth of the opaque scene, for the depth attachment and the depth texture |
+| `depth.r32` | Depth of the opaque scene, for the depth attachment |
+| `scene-depth.r32` | The same as a texture. In the sky it holds the clear value of the engine |
 | `opaque.ppm`, `right.ppm`, `wrong.ppm` | The scene without water, the right picture and the wrong one, all of the red run |
 
 `make_trace.py` writes both trace fragments. It adds instructions and keeps every one of the original.

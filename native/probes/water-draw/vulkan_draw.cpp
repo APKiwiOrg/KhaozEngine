@@ -119,8 +119,8 @@ struct vulkan_draw::state {
                 destroy(item);
             for (const auto& item : buffers)
                 destroy(item);
-            for (const auto sampler : samplers)
-                vkDestroySampler(device, sampler, nullptr);
+            for (const auto item : samplers)
+                vkDestroySampler(device, item, nullptr);
             vkDestroyShaderModule(device, vertex, nullptr);
             vkDestroyDescriptorPool(device, pool, nullptr);
             vkDestroyPipelineLayout(device, layout, nullptr);
@@ -324,7 +324,7 @@ struct vulkan_draw::state {
         return result;
     }
 
-    template <typename Record> void submit(const Record& record) const {
+    template <typename Work> void submit(const Work& write) const {
         auto request = make<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
         request.commandPool = commands;
         request.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -334,12 +334,12 @@ struct vulkan_draw::state {
         auto begin = make<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check(vkBeginCommandBuffer(list, &begin), "vkBeginCommandBuffer");
-        record(list);
+        write(list);
         check(vkEndCommandBuffer(list), "vkEndCommandBuffer");
-        auto work = make<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
-        work.commandBufferCount = 1;
-        work.pCommandBuffers = &list;
-        check(vkQueueSubmit(queue, 1, &work, VK_NULL_HANDLE), "vkQueueSubmit");
+        auto batch = make<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+        batch.commandBufferCount = 1;
+        batch.pCommandBuffers = &list;
+        check(vkQueueSubmit(queue, 1, &batch, VK_NULL_HANDLE), "vkQueueSubmit");
         check(vkQueueWaitIdle(queue), "vkQueueWaitIdle");
         vkFreeCommandBuffers(device, commands, 1, &list);
     }

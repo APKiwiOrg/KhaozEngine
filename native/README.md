@@ -7488,6 +7488,21 @@ both:
 
 One rule for both would change the material of points on a cut, or fade toward other neighbours.
 
+**The plants of a build share what they read.** Several plants stand on one tile, so one
+[sampler](src/worlddata/tiles/cover_surface.hpp) takes all samples of a build and ends with it. It keeps two things:
+
+- The cut of a tile with the heights of its corners.
+- The finished smooth normal of a corner, which up to four tiles share. A flat normal reads none.
+
+Each is read when a plant first needs it and in the order of a sample on its own. So a value that no plant asks for
+cannot refuse a batch, and the first one that fails names the refusal. The blend between the corners belongs to one
+plant and is not kept. The neighbours of the fade are not kept either, because their rule cuts a tile another way.
+
+There are 256 slots for each of the two, 64 columns by 4 rows, and 20 KB together. The scan goes along the region
+row by row, so it comes back to a tile before another one takes its slot. The key of a slot is the whole coordinate of
+the tile with its plane. A tile past the edge of the region needs no rule of its own, and two layers on different planes
+never share a value.
+
 The tiles of an object pass are not the 64 by 64 of the region. A sample can lie on the north edge, and world metres are
 float, so with 1.2 m tiles the west edge of region 15 falls on the tile before it. The pass covers each tile that a
 point of the region can fall on, and one more to every side for the fade.

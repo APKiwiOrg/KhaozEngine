@@ -5,6 +5,7 @@
 #include "doctest_shared_ptr.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_channel_frames.hpp"
+#include "tiles_channel_rows.hpp"
 #include "tiles_cover_fixture.hpp"
 #include "tiles_cover_frames.hpp"
 #include "tiles_inventory.hpp"
@@ -415,6 +416,45 @@ built_batch build(const std::shared_ptr<const version>& snapshot, region_coord r
     return built;
 }
 
+/// Slopes, cuts and water that differ on both planes and go on past the region. The two sparse layers come first and
+/// ask for the same tiles, one on each plane.
+test::product_input uneven_world() {
+    const auto spaced = [](std::int32_t plane, float spacing) {
+        auto layer = cover::grass_on(plane);
+        layer.spacing = spacing;
+        layer.edge_fade = spacing < 1.0F ? 0.5F : 0.0F;
+        return layer;
+    };
+    std::vector<region_coord> regions;
+    for (std::int32_t rz = -1; rz <= 1; ++rz)
+        for (std::int32_t rx = -1; rx <= 1; ++rx)
+            regions.push_back({rx, rz});
+    auto world = cover::planted_world(regions, {spaced(0, 9.0F), spaced(1, 9.0F), spaced(0, 0.5F), spaced(1, 0.5F)});
+    std::uint32_t state = 1;
+    const auto below = [&state](std::uint32_t limit) {
+        state = state * 1664525U + 1013904223U;
+        return (state >> 16U) % limit;
+    };
+    constexpr std::array<std::uint16_t, 4> overlays{0, 0, cover::soil_key, cover::water_key};
+    for (auto& body : world.residents)
+        for (auto& plane : body.planes) {
+            std::vector<std::int16_t> heights(region_tiles);
+            std::vector<std::uint16_t> overlay(region_tiles);
+            std::vector<std::uint8_t> shape(region_tiles), rotation(region_tiles);
+            for (std::size_t at = 0; at < region_tiles; ++at) {
+                heights[at] = static_cast<std::int16_t>(below(300));
+                overlay[at] = overlays.at(below(4));
+                shape[at] = static_cast<std::uint8_t>(below(4));
+                rotation[at] = static_cast<std::uint8_t>(below(4));
+            }
+            plane.heights.emplace(heights);
+            plane.overlay.emplace(overlay);
+            plane.overlay_shape.emplace(shape);
+            plane.overlay_rotation.emplace(rotation);
+        }
+    return world;
+}
+
 /// SurfaceTransform of GroundCoverCandidateEvaluator.cs with every factor of its three products.
 world_matrix managed_product(const khaoz::fp::FpScope& scope, const cover_instance& row) {
     const auto times = [](const world_matrix& left, const world_matrix& right) {
@@ -506,6 +546,77 @@ TEST_SUITE("tiles_cover_channel") {
         CHECK(different == 0);
         // Rows of both kinds.
         CHECK((finite > 1000 && finite + 1000 < scales.size() * yaws.size() * normals.size() * positions.size()));
+    }
+
+    TEST_CASE("APlantOfABatchIsTheSampleTakenAlone") {
+        test::product_document document;
+        const auto world = document.publish(uneven_world());
+        const khaoz::fp::FpScope scope;
+        const test::channels::row_source from(scope, *world.snapshot);
+        const auto& layers = foliage_of(*world.snapshot);
+        product_outcome outcome;
+        const auto objects = collect_cover_objects(scope, from.view, layers, home, from.view.order, outcome);
+        const auto expected = test::channels::plants_over(from, home);
+        for (const bool smooth : {true, false}) {
+            CAPTURE(smooth);
+            const auto channel = build_cover_channel(scope, from.view, 1, home, smooth, outcome);
+            REQUIRE((channel != nullptr));
+            for (const auto& layer : channel->layers)
+                CHECK(layer.instance_count > 0);
+            std::vector<test::channels::plant_place> planted;
+            std::size_t different = 0;
+            for (const auto& row : channel->instances) {
+                planted.push_back({row.layer, row.position.x, row.position.z});
+                const auto& layer = required_row(layers.at(row.layer));
+                const auto alone = sample_cover(scope, from.view, {layer, objects.on(layer.plane), smooth},
+                                                {row.position.x, row.position.z}, outcome);
+                const auto normal = terrain::normalize_dotnet({alone.normal.x, alone.normal.y, alone.normal.z});
+                different += row.position.y != alone.height || row.normal != vec3{normal.x, normal.y, normal.z};
+            }
+            CHECK((planted == expected));
+            CHECK(different == 0);
+        }
+        CHECK_FALSE(outcome.failed());
+    }
+
+    TEST_CASE("ASampleReadsOnlyTheCornersOfItsTriangle") {
+        // Tile 63, 63 is cut from southwest to northeast. Three of its corners belong to other regions, whose layers
+        // end behind the heights that the cut itself needs.
+        constexpr planar_point southeast{63.75F, -63.25F}, northwest{63.25F, -63.75F};
+        const auto world_with = [](std::size_t northern_heights, std::size_t northeastern_heights) {
+            auto world = wide_open_world();
+            plane_of(world, north).heights.emplace(northern_heights);
+            plane_of(world, northeast).heights.emplace(northeastern_heights);
+            return world;
+        };
+        test::product_document document;
+        const khaoz::fp::FpScope scope;
+        const auto check = [&](const test::product_input& input, planar_point at,
+                               std::optional<std::pair<region_coord, std::uint32_t>> missing) {
+            CAPTURE(at.x);
+            const auto snapshot = document.publish_drafted(input).snapshot;
+            const auto view = product_view_of(*snapshot, product_need::catalog);
+            const foliage_rows& layers = foliage_of(*snapshot);
+            product_outcome searched;
+            const auto objects = collect_cover_objects(scope, view, layers, home, view.order, searched);
+            cover_sampler sampler(scope, view);
+            for (const bool smooth : {false, true, true}) {
+                CAPTURE(smooth);
+                product_outcome outcome;
+                static_cast<void>(sampler.sample({required_row(layers.front()), objects.on(0), smooth}, at, outcome));
+                CHECK(outcome.failed() == (smooth && missing));
+                if (smooth && missing) {
+                    CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
+                    CHECK((outcome.region == missing->first && outcome.index == missing->second));
+                }
+            }
+        };
+        // Only the normal of the northwestern corner asks for the second row of the northern region.
+        const auto northern = world_with(64, region_tiles);
+        check(northern, southeast, std::nullopt);
+        check(northern, northwest, std::pair(north, 127U));
+        // The triangle names the northeastern corner first.
+        check(world_with(64, 1), northwest, std::pair(northeast, 1U));
     }
 
     TEST_CASE("ALayerIsCheckedAsItsConstructorDoes") {

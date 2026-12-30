@@ -66,6 +66,8 @@ std::size_t canonical_cells(std::string_view text, std::span<std::string_view> c
 /// The bytes between the quotes of a canonical text, escapes included. Two equal texts have equal bytes.
 [[nodiscard]] std::string_view canonical_inside(std::string_view quoted);
 [[nodiscard]] std::string canonical_decoded(std::string_view quoted);
+/// What a canonical text says, in UTF-16.
+[[nodiscard]] std::u16string canonical_units(std::string_view quoted);
 /// The order of two canonical texts by the UTF-16 units of what they say, as StringComparer.Ordinal has it.
 [[nodiscard]] int canonical_order(std::string_view a, std::string_view b);
 /// The one line form of an indented canonical value.

@@ -137,16 +137,13 @@ std::string without_first(std::string_view row, std::string_view name) {
 
 /// Whether a path stays below the folder that the caller gives, on every system.
 bool safe_path(std::string_view quoted) {
-    const auto path = canonical_decoded(quoted);
-    if (!std::ranges::all_of(path, [](char unit) { return unit > 0; }))
-        return false;
-    std::string_view rest(path);
+    const auto path = canonical_units(quoted);
+    std::u16string_view rest(path);
     while (true) {
-        const auto end = rest.find('/');
-        const auto part = rest.substr(0, end);
-        if (std::holds_alternative<files::error>(files::entry_name::parse(std::u16string(part.begin(), part.end()))))
+        const auto end = rest.find(u'/');
+        if (std::holds_alternative<files::error>(files::entry_name::parse(rest.substr(0, end))))
             return false;
-        if (end == std::string_view::npos)
+        if (end == std::u16string_view::npos)
             return true;
         rest.remove_prefix(end + 1);
     }

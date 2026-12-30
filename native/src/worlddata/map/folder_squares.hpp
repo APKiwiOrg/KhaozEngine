@@ -59,9 +59,11 @@ class folder_squares {
     /// Reads a square with everything that stands in it.
     [[nodiscard]] std::optional<folder_failure> load(square_place square) noexcept;
     /// Reads all squares of a window, then the squares of everything that reaches into them, then the squares in which
-    /// a name stands that one of these uses, and checks the numbers of all.
+    /// a name stands that one of these uses, and checks the numbers of all. Corners in the wrong order are
+    /// out_of_range.
     [[nodiscard]] std::optional<folder_failure> load(const square_window& window) noexcept;
-    /// Reads the plants that can stand in a window. Plants of this reach stand there although their root is outside.
+    /// Reads the plants that can stand in a window. Plants of this reach stand there although their root is outside. A
+    /// reach that is negative or not a number is out_of_range.
     [[nodiscard]] std::optional<folder_failure> load_plants(const square_window& window, float reach) noexcept;
 
     [[nodiscard]] square_state state(square_place square) const noexcept;

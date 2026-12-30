@@ -33,6 +33,12 @@ bool inside(const square_window& window, square_place square) noexcept {
            square.z <= window.last.z;
 }
 
+/// Refuses a window that holds no square, because "nothing there" would be the wrong answer to it.
+void require_window(const square_window& window) {
+    if (window.first.x > window.last.x || window.first.z > window.last.z)
+        throw folder_refused({folder_fault::out_of_range, {folder_kind::world}});
+}
+
 /// Whether a failure says something about the file. The others say something about this moment.
 bool is_damage(folder_fault fault) noexcept {
     return fault != folder_fault::over_budget && fault != folder_fault::out_of_memory;
@@ -96,16 +102,14 @@ struct region_range {
 };
 
 /// The regions that a stretch of metres touches.
-std::optional<region_range> regions_around(const square_window& window, double margin) noexcept {
+region_range regions_around(const square_window& window, double margin) noexcept {
     constexpr double region_metres = square_metres * region_squares;
     const auto region = [](double metres) {
         return static_cast<std::int32_t>(std::clamp(std::floor(metres / region_metres), -4097.0, 4096.0));
     };
     const auto low = [&](std::int32_t square) { return region(square * double{square_metres} - margin); };
     const auto high = [&](std::int32_t square) { return region((square + 1.0) * square_metres + margin); };
-    if (!(margin >= 0))
-        return std::nullopt;
-    return region_range{{low(window.first.x), low(window.first.z)}, {high(window.last.x), high(window.last.z)}};
+    return {{low(window.first.x), low(window.first.z)}, {high(window.last.x), high(window.last.z)}};
 }
 
 } // namespace
@@ -240,6 +244,7 @@ std::optional<folder_failure> folder_squares::load(square_place square) noexcept
 
 std::optional<folder_failure> folder_squares::load(const square_window& window) noexcept {
     return failure_of([&]() -> std::optional<folder_failure> {
+        require_window(window);
         std::optional<folder_failure> first;
         {
             const auto add_all = [&](place_list& places) {
@@ -307,14 +312,15 @@ void folder_squares::read_plants(loaded_region& region, const settings_layer& la
 
 std::optional<folder_failure> folder_squares::load_plants(const square_window& window, float reach) noexcept {
     return failure_of([&]() -> std::optional<folder_failure> {
+        require_window(window);
+        if (!(reach >= 0))
+            throw folder_refused({folder_fault::out_of_range, {folder_kind::world}});
         for (const auto& layer : map_.settings().layers()) {
             // A chunk belongs to the region of its first corner, so one that begins next door can stand in the window.
             const auto range = regions_around(window, 32.0 * layer.cell_size + reach);
-            if (!range)
-                continue;
             for (const auto& entry : map_.start().regions) {
                 const auto at = entry.place;
-                if (at.x < range->first.x || at.x > range->last.x || at.z < range->first.z || at.z > range->last.z)
+                if (at.x < range.first.x || at.x > range.last.x || at.z < range.first.z || at.z > range.last.z)
                     continue;
                 auto* region = region_at(at);
                 if (region == nullptr)

@@ -1876,7 +1876,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderDigests 6 --test-suite=map_folder_digests)
     khaoz_add_doctest(worlddata.MapFolderRead 11 --test-suite=map_folder_read)
     khaoz_add_doctest(worlddata.MapFolderDamage 8 --test-suite=map_folder_damage)
-    khaoz_add_doctest(worlddata.MapFolderSquares 11 --test-suite=map_folder_squares)
+    khaoz_add_doctest(worlddata.MapFolderSquares 12 --test-suite=map_folder_squares)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp")
     khaoz_add_doctest(worlddata.MapFolderMemory 9 TARGET khaoz_native_tiles_allocation_tests

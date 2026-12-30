@@ -77,7 +77,7 @@ A layer is written as `MapFoliageJson.WriteLayer` writes it in format 9, with th
 - `exceptionMasks`, `ownerSupports` and `chunks` stand in pieces.
 - `clearanceRules` stay here, because they grow with the number of models, not with the area.
 
-`nativeAssets[].path` is the only path in the whole format. **An absolute path and `..` are refused:** the path is relative to the asset folder that the caller gives, its parts are divided by `/`, and each part must be a plain file name on every system (`entry_name::parse`).
+`nativeAssets[].path` is the only path in the whole format. **An absolute path and `..` are refused:** the path is relative to the asset folder that the caller gives, its parts are divided by `/`, and each part must be a plain file name on every system (`entry_name::parse`). Letters outside ASCII are allowed.
 
 ## 4. Pieces
 

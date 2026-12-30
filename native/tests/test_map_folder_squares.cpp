@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -158,6 +159,20 @@ TEST_CASE("a window reads the plants of a chunk that begins in the next region")
     CHECK_FALSE(plants_read({{1, 0}, {1, 0}}, 0));
     CHECK_FALSE(plants_read({{1, 0}, {1, 0}}, 55));
     CHECK(plants_read({{1, 0}, {1, 0}}, 57));
+}
+
+TEST_CASE("a window or a reach that makes no sense is refused, never answered with nothing") {
+    loaded_map map(public_map("yard"));
+    const auto fault = [](const std::optional<folder_failure>& answer) { return failure_of(answer).fault; };
+    constexpr square_window here{{-1, -1}, {0, 0}};
+    for (const square_window turned : {square_window{{0, -1}, {-1, 0}}, {{-1, 0}, {0, -1}}}) {
+        CHECK(fault(map->load(turned)) == folder_fault::out_of_range);
+        CHECK(fault(map->load_plants(turned, 0)) == folder_fault::out_of_range);
+    }
+    for (const float reach : {-0.5F, -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+        CHECK(fault(map->load_plants(here, reach)) == folder_fault::out_of_range);
+    CHECK(map->all().empty());
+    CHECK_FALSE(map->load_plants(here, std::numeric_limits<float>::infinity()).has_value());
 }
 
 TEST_CASE("a square is empty only when somebody has looked") {
@@ -455,9 +470,11 @@ TEST_CASE("the values inside map.json have one form too") {
         return good;
     };
     CHECK(opens({"assets/manifest", "assets/deep/manifest.json"}));
+    // A name may have letters outside ASCII. Its units count, and not the bytes of its UTF-8.
+    CHECK(opens({"assets/manifest", "assets/caf\\u00E9/\\uD83C\\uDF33"}));
     for (const std::string_view path :
          {"/assets/manifest", "../manifest", "assets/../manifest", "assets//manifest", "assets/manifest/", "", ".",
-          "assets\\\\manifest", "C:/manifest", "assets/con"}) {
+          "assets\\\\manifest", "C:/manifest", "assets/con", "assets/com\\u00B9"}) {
         CAPTURE(path);
         CHECK_FALSE(opens({"assets/manifest", path}));
     }

@@ -23,6 +23,15 @@ struct node {
     friend bool operator==(node, node) = default;
 };
 
+/// A position in the plane of the ground.
+struct ground_point {
+    float x, z;
+    friend bool operator==(ground_point, ground_point) = default;
+};
+
+/// What a managed cast from float to int gives: it stops at the ends of the range, and NaN is zero.
+[[nodiscard]] int32_t managed_int(float value) noexcept;
+
 struct grid_axis {
     float origin, size;
 };
@@ -70,6 +79,8 @@ struct layer {
     cell_key first_key{};
     bool has_surfaces{};
     bool plain{};
+    /// An open cell of a grid with heights can hold NaN, which is not a missing height.
+    bool keeps_nan_heights{};
     std::size_t page_width{};
     std::vector<std::unique_ptr<page>> pages;
 
@@ -80,6 +91,10 @@ struct layer {
     [[nodiscard]] cell_state cell(int x, int z) const noexcept;
     [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
     [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
+    /// The cell as the managed grid names it, also for a point far outside or one that is not a number.
+    [[nodiscard]] direction managed_cell_of(float x, float z) const noexcept;
+    [[nodiscard]] ground_point to_local(ground_point world) const noexcept;
+    [[nodiscard]] ground_point center(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(int x, int z, const cell_state& state) const noexcept;
 };
@@ -100,18 +115,25 @@ struct capture {
 };
 
 class exclusion_cache;
+class search_bound;
 class search_topology;
+
+/// Baked: with captured columns and the decisions of one body. Guarded: the decisions without the columns.
+/// Plain: neither, so each question brings its own radius.
+enum class map_kind : uint8_t { baked, guarded, plain };
 
 struct map {
     map();
     ~map();
 
+    map_kind kind{};
     khaoz_nav_body body{};
     capture columns;
     std::vector<layer> layers;
     std::size_t page_count{};
     uint32_t known_areas{};
     std::unique_ptr<exclusion_cache> exclusions;
+    std::unique_ptr<search_bound> bound;
     std::unique_ptr<search_topology> topology;
     [[nodiscard]] const layer* layer_at(int32_t index) const noexcept;
     [[nodiscard]] cell_state cell(node at) const noexcept;

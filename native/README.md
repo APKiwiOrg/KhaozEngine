@@ -2974,15 +2974,47 @@ Its walk rule also resolves both endpoints and follows the directed exits or a c
 Within the engine the same checks can be advanced one operation at a time for quota-based work.
 `khaoz_nav_list_cells` returns admitted goal candidates in layer, Z and X order, and
 `khaoz_nav_read_columns` returns the column prefixes and surface rows for an in-bounds rectangle.
-Both report the required count before writing when capacity is insufficient. A plain grid without
-captured columns supports goal queries. Additional exclusions, segment checks and column reads
-require a capture. The native parity test reads the committed Managed GroundCorpus sets directly.
+Both report the required count before writing when capacity is insufficient. Additional exclusions,
+segment checks and column reads require a capture. The native parity test reads the committed Managed
+GroundCorpus sets directly.
 Qualified source snapshots include those sets from the same commit.
+
+What a map holds makes one of three kinds, and one search class serves them all:
+
+| Kind | Layers | Columns | Ends of a question | Radius | Route of a point question |
+| --- | --- | --- | --- | --- | --- |
+| Baked | `accepted`, `exits` | Yes | Admitted by the footprint, then their own cell | The baked one | Cell centres, straightened when asked |
+| Guarded | `accepted`, `exits` | No | Their own cell | The baked one | Cell centres |
+| Plain | Neither | No | Snapped to an open cell | Any, for each question | Pulled tight |
+
+A map without columns may have layers of different origin, cell size or yaw. Its price bound then counts
+metres in the world and not steps. The map measures every step and link once when it is made, because
+rounded centres can lie farther apart than a step costs. A cheap link lowers the bound to the next double
+below its ratio, also when it ends on a closed cell. A link of infinite price turns the bound off.
+Between layers of one frame a region is bounded by its members, otherwise by the square around its anchor.
+A baked map refuses layers of different frames.
+
+A plain map follows the managed `GridPathPlanner` to the bit, with its rounding:
+
+- An end snaps ring by ring around its own cell, up to the snap radius in cells, rounded up. The first ring
+  with an open cell wins, in it the nearest centre, and on a tie the earlier cell in Z then X. A goal whose
+  own cell wins keeps its exact position. A snap radius below minus one cell finds nothing, and one that is
+  not a number looks only at the own cell.
+- A goal on the start's layer in a clear line needs no search while the bound is one, so no link is cheaper
+  than its length. Such an answer has no opened cells, and its price is the length of the line.
+- The pull keeps the farthest cell in sight within a run of walked cells. It never passes a link. A stair
+  or hop landing in the goal's cell moves to the exact goal. A drop keeps its landing, and the goal follows.
+- Far from the origin the centre of a snapped start can round into another cell, which the search then
+  starts from, even when it is closed. A cell past the end of its row is the next one in the map's order,
+  as the managed index has it. Past the last cell the answer is unreachable.
+
+A goal of chosen cells walks its square like any other region on a map without columns, so it costs the
+same units as the managed predicate.
 
 The internal ground search uses the same cursor for bounded slices and an uninterrupted request.
 It follows directed exits and the stored link order, keeps exact accumulated prices and returns raw
 cell-center routes. It resolves start and point-goal layers in map order, and tests reach membership
-in the goal's bounded window on each layer. Search requires a shared grid frame. Each map builds
+in the goal's bounded window on each layer. Each map builds
 weak components from every admitted exit and link once. Excluding areas leaves those labels valid
 because it only removes edges. Components above 32,768 cells omit the member list.
 
@@ -3000,7 +3032,9 @@ judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a 
 stay. Nothing is moved or added.
 
 A `work_limit` stops a question between two operations and `resume` goes on with it, in the work units
-and the order of the managed requests. Every goal and every view can be stopped this way. A search
+and the order of the managed requests. Every goal and every view can be stopped this way. A point question
+of a plain map has no managed units. It pays the units of the search, 2 for each cell that a line of sight
+tests, 3 for each line that the pull tries and 1 for each cell of its runs. A search
 holds one question at a time and a new start gives it up. It keeps its view alive while it computes,
 so the caller may release the view in between. A second call on a search that is in use is refused,
 never queued. A route that does not fit the waypoint buffer waits in its search, and a resume with
@@ -3008,7 +3042,7 @@ more room copies it without new work. A refused question names its reason in its
 the rest of the batch alone. A warmed search allocates nothing for an equal batch.
 
 `khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
-whether the body may stand there. A caller uses it to decide whether a finished route still serves a
+whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.

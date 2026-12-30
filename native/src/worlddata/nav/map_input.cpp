@@ -1,5 +1,6 @@
 #include "map.hpp"
 #include "map_admission.hpp"
+#include "search_bound.hpp"
 #include "search_topology.hpp"
 
 #include <algorithm>
@@ -76,10 +77,22 @@ bool copy_columns(const khaoz_nav_columns& src, capture& dst) {
     return true;
 }
 
-bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_count, layer& dst) {
+page& page_for(map& owner, layer& grid, int x, int z) {
+    auto& entry = grid.pages[grid.page_index(x, z)];
+    if (!entry) {
+        entry = std::make_unique<page>();
+        entry->index = owner.page_count++;
+    }
+    return *entry;
+}
+
+// A map without columns takes what the managed grid and graph allow: any band, any height on an open cell, and a graph
+// that accepts a blocked cell, which stays closed.
+bool copy_layer(const khaoz_nav_layer& src, cell_key first, map& owner, layer& dst) {
+    const bool baked = owner.kind == map_kind::baked;
     if (!(finite(src.cell_size, src.origin_x, src.origin_z, src.yaw_radians, src.cell_yaw_cosine, src.cell_yaw_sine,
                  src.box_yaw_cosine, src.box_yaw_sine) &&
-          src.cell_size > 0.0F && src.y_min <= src.y_max && std::abs(src.cell_yaw_cosine) <= 1.0F &&
+          src.cell_size > 0.0F && (!baked || src.y_min <= src.y_max) && std::abs(src.cell_yaw_cosine) <= 1.0F &&
           std::abs(src.cell_yaw_sine) <= 1.0F && std::abs(src.box_yaw_cosine) <= 1.0 &&
           std::abs(src.box_yaw_sine) <= 1.0))
         return false;
@@ -91,7 +104,8 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_co
     dst.grid.exits = nullptr;
     dst.first_key = first;
     dst.has_surfaces = src.surface_heights != nullptr;
-    dst.plain = src.accepted == nullptr;
+    dst.plain = !src.accepted && !src.exits;
+    dst.keeps_nan_heights = !baked && (src.surface_heights || src.resting_heights);
     const auto pages = [](int32_t side) { return static_cast<std::size_t>((side - 1) / page_side) + 1; };
     dst.page_width = pages(src.width);
     dst.pages.resize(dst.page_width * pages(src.height));
@@ -104,21 +118,20 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_co
             if ((src.accepted && src.accepted[i] > 1) || (!accepted && exits != 0))
                 return false;
             if (src.clearance[i] == 0) {
-                if (accepted)
+                if (accepted && baked)
                     return false;
+                // A start can round into this cell, and the managed search then leaves it by its exits.
+                if (exits != 0)
+                    page_for(owner, dst, x, z).cells[page::offset(x, z)].exits = exits;
                 continue;
-            }
-            auto& entry = dst.pages[dst.page_index(x, z)];
-            if (!entry) {
-                entry = std::make_unique<page>();
-                entry->index = page_count++;
             }
             const auto missing = std::numeric_limits<float>::quiet_NaN();
             const float surface = src.surface_heights ? src.surface_heights[i] : missing;
             const float resting = src.resting_heights ? src.resting_heights[i] : surface;
-            if ((!std::isnan(surface) && !std::isfinite(surface)) || (!std::isnan(resting) && !std::isfinite(resting)))
+            if (baked && (std::isinf(surface) || std::isinf(resting)))
                 return false;
-            entry->cells[page::offset(x, z)] = {src.clearance[i], accepted, exits, surface, resting};
+            page_for(owner, dst, x, z).cells[page::offset(x, z)] = {src.clearance[i], accepted, exits, surface,
+                                                                    resting};
         }
     }
     for (int z = 0; z < src.height; ++z) {
@@ -127,14 +140,17 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_co
             if (!entry)
                 continue;
             auto& cell = entry->cells[page::offset(x, z)];
-            if (!cell.accepted)
+            if (!cell.accepted && cell.exits == 0)
                 continue;
             for (std::size_t i = 0; i < directions.size(); ++i) {
                 const auto [dx, dz] = directions[i];
                 const auto bit = static_cast<uint8_t>(1u << i);
                 if (src.exits) {
-                    if ((cell.exits & bit) && !dst.cell(x + dx, z + dz).accepted)
+                    if (!(cell.exits & bit) || dst.cell(x + dx, z + dz).accepted)
+                        continue;
+                    if (baked)
                         return false;
+                    cell.exits &= static_cast<uint8_t>(~bit);
                 } else if (dst.cell(x + dx, z + dz).accepted &&
                            (!dx || !dz || (dst.cell(x + dx, z).accepted && dst.cell(x, z + dz).accepted))) {
                     cell.exits |= bit;
@@ -145,15 +161,23 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, std::size_t& page_co
     return true;
 }
 
+// Without columns a link may end on a blocked cell or cost infinity. No search takes it, yet it still bounds the price.
+bool valid_link(const khaoz_nav_link& link, const map& owner) noexcept {
+    const auto valid_end = [&](node at) {
+        const auto* grid = owner.layer_at(at.layer);
+        return grid && (owner.kind == map_kind::baked ? grid->cell(at.x, at.z).accepted : grid->contains(at.x, at.z));
+    };
+    return valid_end({link.from_layer, link.from_x, link.from_z}) && valid_end({link.to_layer, link.to_x, link.to_z}) &&
+           link.cost >= 0.0F && (std::isfinite(link.cost) || owner.kind != map_kind::baked);
+}
+
 bool copy_links(const khaoz_nav_map_desc& input, map& dst) {
     for (const auto& link : std::span(input.links, input.link_count)) {
-        if (!dst.cell({link.from_layer, link.from_x, link.from_z}).accepted ||
-            !dst.cell({link.to_layer, link.to_x, link.to_z}).accepted || !(link.cost >= 0.0F) ||
-            !std::isfinite(link.cost) || link.kind > KHAOZ_NAV_LINK_DROP || link.terrain > 1 ||
+        if (!valid_link(link, dst) || link.kind > KHAOZ_NAV_LINK_DROP || link.terrain > 1 ||
             (!link.terrain && link.areas != 0) || !reserved_is_zero(link.reserved))
             return false;
         auto& layer = dst.layers[static_cast<std::size_t>(link.from_layer)];
-        layer.pages[layer.page_index(link.from_x, link.from_z)]->links.push_back(link);
+        page_for(dst, layer, link.from_x, link.from_z).links.push_back(link);
     }
     const auto offset = [](const khaoz_nav_link& link) { return page::offset(link.from_x, link.from_z); };
     for (auto& layer : dst.layers)
@@ -171,6 +195,16 @@ bool copy_links(const khaoz_nav_map_desc& input, map& dst) {
             }
         }
     return true;
+}
+
+std::optional<map_kind> kind_of(const khaoz_nav_map_desc& input) noexcept {
+    if (input.columns.starts)
+        return map_kind::baked;
+    const std::span layers(input.layers, input.layer_count);
+    const auto plain = std::ranges::count_if(layers, [](const auto& grid) { return !grid.accepted && !grid.exits; });
+    if (plain == 0)
+        return map_kind::guarded;
+    return static_cast<std::size_t>(plain) == layers.size() ? std::optional(map_kind::plain) : std::nullopt;
 }
 
 } // namespace
@@ -191,7 +225,11 @@ khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map
         body.radius > std::numeric_limits<float>::max() || body.height < 0.0 || body.surface_reach < 0.0 ||
         body.step < 0.0 || body.checks_headroom > 1 || !reserved_is_zero(body.reserved))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const auto kind = kind_of(input);
+    if (!kind)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
     auto owned = std::make_shared<map>();
+    owned->kind = *kind;
     owned->body = body;
     if (!copy_columns(input.columns, owned->columns))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -203,7 +241,7 @@ khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map
         const auto count = cell_count(grid.width, grid.height);
         if (count > std::numeric_limits<cell_key>::max() - first)
             return KHAOZ_ERROR_UNSUPPORTED;
-        if (!copy_layer(grid, first, owned->page_count, owned->layers[i]))
+        if (!copy_layer(grid, first, *owned, owned->layers[i]))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         first += count;
     }
@@ -211,6 +249,7 @@ khaoz_status make_map(const khaoz_nav_map_desc& input, std::shared_ptr<const map
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (!owned->topology->build(*owned))
         return KHAOZ_ERROR_UNSUPPORTED;
+    owned->bound->build(*owned);
     for (const auto& surface : owned->columns.surfaces)
         owned->known_areas |= surface.areas;
     for (const auto& link : std::span(input.links, input.link_count))

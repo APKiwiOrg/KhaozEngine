@@ -20,6 +20,10 @@ void route_query::begin(std::shared_ptr<const view> selected, const route_questi
         finish(route_state::finished);
         return;
     }
+    if (!view_->owner->columns.present()) {
+        begin_search();
+        return;
+    }
     endpoint_.emplace(*view_, question_.search.start);
     stage_ = stage::admit_start;
 }
@@ -114,8 +118,9 @@ bool route_query::search(ground_search& search, uint64_t quota, uint64_t& spent)
         finish(cells ? route_state::invalid_cells : route_state::invalid_goal);
         return true;
     }
-    result_ = {found.status,    found.price, found.expanded, static_cast<uint32_t>(found.route.size()),
-               found.certified, false,       found.route};
+    result_ = {found.status,    found.price,     found.expanded,
+               found.raw_count, found.certified, found.route.size() < found.raw_count,
+               found.route};
     if (!question_.straighten || found.status == search_status::unreachable) {
         finish(route_state::finished);
         return true;

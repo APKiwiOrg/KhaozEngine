@@ -1,13 +1,14 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "worlddata/nav/footprint_geometry.hpp"
 #include "worlddata/nav/map_admission.hpp"
 #include "worlddata/nav/map_handles.hpp"
 #include "worlddata/nav/route_handles.hpp"
-#include "worlddata/nav/search_topology.hpp"
 #include "worldstore_tokens.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 
 namespace khaoz::worlddata::nav {
@@ -77,20 +78,29 @@ search_goal read_goal(const khaoz_nav_goal& source) noexcept {
     return goal;
 }
 
+// Without columns the managed rule holds for every region: heights on all layers, and a square that bounds the goal.
+bool valid_region(const map& owner, const khaoz_nav_goal& goal) noexcept {
+    return finite(goal.anchor) && std::isfinite(goal.extent) && goal.extent >= 0.0F &&
+           std::ranges::all_of(owner.layers, &layer::has_surfaces);
+}
+
 khaoz_nav_reason start_question(route_query& query, const khaoz_nav_batch& batch, const khaoz_nav_question& asked) {
     std::shared_ptr<const view> held;
     if (acquire_view(asked.view, held) != KHAOZ_OK)
         return KHAOZ_NAV_REASON_VIEW;
     const auto& owner = *held->owner;
-    if (!owner.columns.present() || !owner.topology->shared_frame())
+    const bool baked = owner.kind == map_kind::baked;
+    if (baked ? !owner.bound->shared_frame() : asked.straighten != 0)
         return KHAOZ_NAV_REASON_MAP;
-    if (asked.radius != static_cast<float>(owner.body.radius))
+    if (owner.kind != map_kind::plain && asked.radius != static_cast<float>(owner.body.radius))
         return KHAOZ_NAV_REASON_RADIUS;
     const auto& goal = asked.goal;
-    if (goal.kind > KHAOZ_NAV_GOAL_CELLS)
+    if (goal.kind > KHAOZ_NAV_GOAL_CELLS || (!baked && goal.kind != KHAOZ_NAV_GOAL_POINT && !valid_region(owner, goal)))
         return KHAOZ_NAV_REASON_GOAL;
     route_question question{
-        {asked.start, read_goal(goal), asked.cell_limit, asked.walk_only != 0}, {}, asked.straighten != 0};
+        {asked.start, read_goal(goal), asked.cell_limit, asked.walk_only != 0, asked.radius, asked.snap_radius},
+        {},
+        asked.straighten != 0};
     if (goal.kind == KHAOZ_NAV_GOAL_CELLS) {
         if (goal.first_cell > batch.cell_count || goal.cell_count > batch.cell_count - goal.first_cell)
             return KHAOZ_NAV_REASON_CELLS;
@@ -225,7 +235,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch) {
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C entry point preserves the public ABI signature.
 khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, const khaoz_nav_vector* feet,
-                                              uint32_t count, khaoz_nav_cell* cells, uint8_t* admitted) {
+                                              uint32_t count, float radius, float snap_radius, khaoz_nav_cell* cells,
+                                              uint8_t* admitted) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
         const std::array ranges{output_range(cells, count), output_range(admitted, count), output_range(feet, count)};
@@ -236,15 +247,20 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, cons
         if (const auto status = acquire_view(token, held); status != KHAOZ_OK)
             return status;
         const auto& owner = *held->owner;
-        if (!owner.columns.present() || !owner.topology->shared_frame() || owner.layers.empty())
+        const bool baked = owner.kind == map_kind::baked;
+        if (owner.layers.empty() || (baked && !owner.bound->shared_frame()))
             return KHAOZ_ERROR_UNSUPPORTED;
         search_workspace workspace;
         ground_search search(workspace);
         for (uint32_t i = 0; i < count; ++i) {
-            const auto start = search.start_cell(*held, feet[i]);
+            const auto start = search.start_cell(*held, {feet[i], {}, 0, false, radius, snap_radius});
             cells[i] = start ? khaoz_nav_cell{start->layer, start->x, start->z,
                                               owner.layer_at(start->layer)->feet(start->x, start->z)}
                              : khaoz_nav_cell{-1, -1, -1, {}};
+            if (!baked) {
+                admitted[i] = static_cast<uint8_t>(start.has_value());
+                continue;
+            }
             endpoint_request standing(*held, feet[i]);
             while (standing.next() != operation::done)
                 standing.step(std::numeric_limits<uint32_t>::max());

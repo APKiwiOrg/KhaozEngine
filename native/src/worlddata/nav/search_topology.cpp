@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <utility>
 
 namespace khaoz::worlddata::nav {
@@ -67,20 +66,21 @@ class unions {
     std::vector<uint32_t> parents_, sizes;
 };
 
-double constrain(double scale, float cost, double span) noexcept {
-    if (!std::isfinite(cost) || !std::isfinite(span))
-        return 0.0;
-    if (span == 0.0 || cost >= span)
-        return scale;
-    if (cost <= 0.0F)
-        return 0.0;
-    return std::min(scale, std::nextafter(cost / span, -std::numeric_limits<double>::infinity()));
-}
-
 node link_target(const khaoz_nav_link& link) noexcept { return {link.to_layer, link.to_x, link.to_z}; }
 
 uint32_t target_id(const layer& grid, node cell) noexcept {
     return page_cell(*grid.page_at(cell.x, cell.z), page::offset(cell.x, cell.z));
+}
+
+// A plain grid joins diagonal neighbours even where a corner is closed, like the managed labels.
+unsigned joining_exits(const layer& grid, node from, const cell_state& cell) noexcept {
+    if (!grid.plain)
+        return cell.exits;
+    unsigned exits = 0;
+    for (std::size_t i = 0; i < directions.size(); ++i)
+        if (grid.cell(from.x + directions[i].x, from.z + directions[i].z).accepted)
+            exits |= 1u << i;
+    return exits;
 }
 
 } // namespace
@@ -88,19 +88,6 @@ uint32_t target_id(const layer& grid, node cell) noexcept {
 bool search_topology::build(const map& owner) {
     if (owner.page_count > no_component / page_cells)
         return false;
-    if (owner.layers.empty())
-        return true;
-    const auto& frame = owner.layers.front().grid;
-    orthogonal_ = frame.cell_size;
-    diagonal_ = orthogonal_ * 0x1.6a09e6p+0F;
-    if (!std::isfinite(diagonal_))
-        scale_ = 0.0;
-    for (const auto& grid : owner.layers)
-        shared_frame_ &= grid.grid.origin_x == frame.origin_x && grid.grid.origin_z == frame.origin_z &&
-                         grid.grid.cell_size == frame.cell_size && grid.grid.yaw_radians == frame.yaw_radians &&
-                         grid.grid.cell_yaw_cosine == frame.cell_yaw_cosine &&
-                         grid.grid.cell_yaw_sine == frame.cell_yaw_sine;
-
     labels_.resize(owner.page_count);
     for (auto& page : labels_)
         page.fill(no_component);
@@ -110,15 +97,14 @@ bool search_topology::build(const map& owner) {
     });
     for_cells(owner, [&](const layer& grid, const page& page, node from, std::size_t offset, const cell_state& cell) {
         const uint32_t id = page_cell(page, offset);
-        for (unsigned exits = cell.exits; exits != 0; exits &= exits - 1) {
+        for (unsigned exits = joining_exits(grid, from, cell); exits != 0; exits &= exits - 1) {
             const auto [dx, dz] = directions[static_cast<std::size_t>(std::countr_zero(exits))];
             joined.join(id, target_id(grid, {from.layer, from.x + dx, from.z + dz}));
         }
         for (const auto& link : page.links_at(offset)) {
             const node to = link_target(link);
-            joined.join(id, target_id(*owner.layer_at(to.layer), to));
-            if (shared_frame_)
-                scale_ = constrain(scale_, link.cost, distance(from, to));
+            if (owner.cell(to).accepted)
+                joined.join(id, target_id(*owner.layer_at(to.layer), to));
         }
     });
 
@@ -151,20 +137,6 @@ bool search_topology::build(const map& owner) {
             members_[first + written[label]++] = cell;
     });
     return true;
-}
-
-double search_topology::distance(node from, node to) const noexcept {
-    const int dx = std::abs(from.x - to.x);
-    const int dz = std::abs(from.z - to.z);
-    const int diagonals = std::min(dx, dz);
-    double span = std::abs(dx - dz) * static_cast<double>(orthogonal_);
-    if (diagonals != 0)
-        span += diagonals * static_cast<double>(diagonal_);
-    return span;
-}
-
-double search_topology::priority(node from, node to) const noexcept {
-    return scale_ == 0.0 ? 0.0 : scale_ * distance(from, to);
 }
 
 uint32_t search_topology::component(const layer& grid, node cell) const noexcept {

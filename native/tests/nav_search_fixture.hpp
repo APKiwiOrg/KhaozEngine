@@ -4,6 +4,8 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+
 namespace nav_test {
 
 using namespace khaoz::worlddata::nav;
@@ -15,6 +17,8 @@ struct search_map {
     std::vector<std::vector<uint8_t>> exits;
     std::vector<khaoz_nav_layer> layers;
     std::vector<khaoz_nav_link> links;
+    // A capture without surfaces makes the map a baked one. The search alone never reads it.
+    std::array<uint32_t, 2> starts{};
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Width comes first, as in NavGrid.
     search_map(int width, int height, std::size_t count = 1, float size = 1.0F)
@@ -55,6 +59,7 @@ struct search_map {
         input.links = links.data();
         input.layer_count = static_cast<uint32_t>(layers.size());
         input.link_count = static_cast<uint32_t>(links.size());
+        input.columns = {starts.data(), nullptr, 1, 1, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, 0};
         std::shared_ptr<const map> owner;
         REQUIRE(make_map(input, owner) == KHAOZ_OK);
         return {std::move(owner), 0};

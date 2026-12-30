@@ -442,7 +442,7 @@ TEST_SUITE("nav_route") {
             CAPTURE(i);
             khaoz_nav_cell cell{};
             uint8_t admitted = 9;
-            REQUIRE(khaoz_nav_find_starts(map.value, &starts[i].feet, 1, &cell, &admitted) == KHAOZ_OK);
+            REQUIRE(khaoz_nav_find_starts(map.value, &starts[i].feet, 1, 0.0F, 0.0F, &cell, &admitted) == KHAOZ_OK);
             CHECK(cell.layer == starts[i].layer);
             CHECK(cell.x == starts[i].x);
             CHECK(cell.z == starts[i].z);
@@ -452,11 +452,13 @@ TEST_SUITE("nav_route") {
         const std::array feet{ground.feet(3, 1), ground.feet(1, 1)};
         std::array<khaoz_nav_cell, 2> cells{};
         std::array<uint8_t, 2> admitted{};
-        REQUIRE(khaoz_nav_find_starts(map.value, feet.data(), 2, cells.data(), admitted.data()) == KHAOZ_OK);
+        REQUIRE(khaoz_nav_find_starts(map.value, feet.data(), 2, 0.0F, 0.0F, cells.data(), admitted.data()) ==
+                KHAOZ_OK);
         CHECK(cells[0].x == 3);
         CHECK(admitted[0] == 1);
         CHECK(cells[0].feet.x == 3.5F);
-        REQUIRE(khaoz_nav_find_starts(dry.value, feet.data(), 2, cells.data(), admitted.data()) == KHAOZ_OK);
+        REQUIRE(khaoz_nav_find_starts(dry.value, feet.data(), 2, 0.0F, 0.0F, cells.data(), admitted.data()) ==
+                KHAOZ_OK);
         CHECK(cells[0].layer == -1);
         CHECK(admitted[0] == 0);
         CHECK(cells[1].x == 1);

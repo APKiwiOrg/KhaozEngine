@@ -1,5 +1,6 @@
 #include "map.hpp"
 #include "exclusions.hpp"
+#include "search_bound.hpp"
 #include "search_topology.hpp"
 
 #include <algorithm>
@@ -15,8 +16,18 @@ std::optional<int32_t> floor_cell(float value) noexcept {
 }
 } // namespace
 
-map::map() : exclusions(std::make_unique<exclusion_cache>()), topology(std::make_unique<search_topology>()) {}
+map::map()
+    : exclusions(std::make_unique<exclusion_cache>()), bound(std::make_unique<search_bound>()),
+      topology(std::make_unique<search_topology>()) {}
 map::~map() = default;
+
+int32_t managed_int(float value) noexcept {
+    if (std::isnan(value))
+        return 0;
+    if (value < -2147483648.0F)
+        return std::numeric_limits<int32_t>::lowest();
+    return value >= 2147483648.0F ? std::numeric_limits<int32_t>::max() : static_cast<int32_t>(value);
+}
 
 std::span<const khaoz_nav_link> page::links_at(std::size_t offset) const noexcept {
     const auto at = std::ranges::lower_bound(groups, offset, {}, &link_group::offset);
@@ -63,15 +74,33 @@ std::optional<direction> layer::cell_of(float x, float z) const noexcept {
     return cell && contains(cell->x, cell->z) ? cell : std::nullopt;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
+direction layer::managed_cell_of(float x, float z) const noexcept {
+    const auto local = to_local({x, z});
+    return {managed_int(std::floor(local.x / grid.cell_size)), managed_int(std::floor(local.z / grid.cell_size))};
+}
+
+ground_point layer::to_local(ground_point world) const noexcept {
+    const float dx = world.x - grid.origin_x;
+    const float dz = world.z - grid.origin_z;
+    return {dx * grid.cell_yaw_cosine + dz * grid.cell_yaw_sine, -dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine};
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
+ground_point layer::center(int x, int z) const noexcept {
+    const float dx = (static_cast<float>(x) + 0.5F) * grid.cell_size;
+    const float dz = (static_cast<float>(z) + 0.5F) * grid.cell_size;
+    return {grid.origin_x + dx * grid.cell_yaw_cosine - dz * grid.cell_yaw_sine,
+            grid.origin_z + dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine};
+}
+
 khaoz_nav_vector layer::feet(int x, int z) const noexcept { return feet(x, z, cell(x, z)); }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
 khaoz_nav_vector layer::feet(int x, int z, const cell_state& state) const noexcept {
-    const float dx = (static_cast<float>(x) + 0.5F) * grid.cell_size;
-    const float dz = (static_cast<float>(z) + 0.5F) * grid.cell_size;
-    return {grid.origin_x + dx * grid.cell_yaw_cosine - dz * grid.cell_yaw_sine,
-            std::isnan(state.resting) ? 0.0F : state.resting,
-            grid.origin_z + dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine};
+    const auto middle = center(x, z);
+    const bool missing = std::isnan(state.resting) && !(keeps_nan_heights && state.clearance != 0);
+    return {middle.x, missing ? 0.0F : state.resting, middle.z};
 }
 
 const layer* map::layer_at(int32_t index) const noexcept {
@@ -91,7 +120,7 @@ std::span<const khaoz_nav_link> map::links(node at) const noexcept {
 }
 
 std::size_t map::storage_bytes() const noexcept {
-    std::size_t bytes = sizeof(map) + sizeof(exclusion_cache) + topology->storage_bytes() +
+    std::size_t bytes = sizeof(map) + sizeof(exclusion_cache) + bound->storage_bytes() + topology->storage_bytes() +
                         layers.capacity() * sizeof(layer) + columns.starts.capacity() * sizeof(uint32_t) +
                         columns.surfaces.capacity() * sizeof(khaoz_nav_surface);
     for (const auto& grid : layers) {

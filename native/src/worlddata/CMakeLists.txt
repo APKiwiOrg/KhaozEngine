@@ -4,20 +4,25 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp"
     nav/column_interest.cpp
+    nav/endpoint_snap.cpp
     nav/exclusions.cpp
     nav/footprint.cpp
     nav/footprint_geometry.cpp
     nav/goal_cells.cpp
     nav/map.cpp
     nav/map_input.cpp
+    nav/route_pull.cpp
     nav/route_query.cpp
     nav/search.cpp
+    nav/search_bound.cpp
     nav/search_goal.cpp
+    nav/search_plain.cpp
     nav/search_prepare.cpp
     nav/search_start.cpp
     nav/search_topology.cpp
     nav/search_workspace.cpp
     nav/segment.cpp
+    nav/sight_line.cpp
     nav/straightening.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -631,6 +636,7 @@ if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_grids.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_route.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_route_corpus.cpp"
@@ -871,6 +877,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPages 12 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.NavMap 1 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
+    khaoz_add_doctest(worlddata.NavGrids 21 --test-suite=nav_grids)
     khaoz_add_doctest(worlddata.NavQueries 11 --test-suite=nav_queries)
     khaoz_add_doctest(worlddata.NavSearch 10 --test-suite=nav_search)
     khaoz_add_doctest(worlddata.NavSearchCorpus 1 --test-suite=nav_search_corpus)
@@ -1359,7 +1366,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPaintRegionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.NavSearchAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.NavSearchAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=nav_search_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)

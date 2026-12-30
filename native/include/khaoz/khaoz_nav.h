@@ -28,9 +28,9 @@ typedef struct khaoz_nav_layer {
     double box_yaw_cosine;
     double box_yaw_sine;
     const uint16_t* clearance;
-    const float* surface_heights; /* null for a plain grid without heights */
+    const float* surface_heights; /* null for a grid without heights */
     const float* resting_heights; /* null when they are the surface heights */
-    const uint8_t* accepted;      /* null with exits for a plain grid */
+    const uint8_t* accepted;      /* null with exits for a plain map */
     const uint8_t* exits;
 } khaoz_nav_layer;
 
@@ -54,7 +54,7 @@ typedef struct khaoz_nav_surface {
     uint32_t areas;
 } khaoz_nav_surface;
 
-/* The capture that the body's footprint reads. Null columns for a plain grid. */
+/* The capture that the body's footprint reads. Null for a guarded and a plain map. */
 typedef struct khaoz_nav_columns {
     const uint32_t* starts;
     const khaoz_nav_surface* surfaces;
@@ -76,6 +76,12 @@ typedef struct khaoz_nav_body {
     uint8_t reserved[7];
 } khaoz_nav_body;
 
+/* What the layers and the columns hold makes one of three kinds of map: */
+/*   baked    accepted, exits and columns. The baked body and its footprint decide where a question starts and ends. */
+/*   guarded  accepted and exits, no columns. The baked radius, the cell of each end, raw routes on cell centres. */
+/*   plain    neither. Each question brings its radius and its snap radius, and a point route is pulled tight. */
+/* A map without columns holds only accepted layers or only plain ones. It may have layers of different origin, cell */
+/* size or yaw. Its links may end on a closed cell or cost infinity. No search takes those, but they bound the price. */
 typedef struct khaoz_nav_map_desc {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -91,7 +97,7 @@ typedef struct khaoz_nav_map_desc {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_map_create(const khaoz_nav_map_desc* desc, khaoz_worldstore_token* map);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_map_release(khaoz_worldstore_token map);
 
-/* Adds exclusions to the input view and returns an independently releasable view of the same map. */
+/* Adds exclusions to the input view and returns an independently releasable view of the same map. Needs columns. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_map_exclude(khaoz_worldstore_token map, uint32_t areas,
                                                         khaoz_worldstore_token* view);
 
@@ -110,7 +116,9 @@ enum khaoz_nav_goal_kind {
     KHAOZ_NAV_GOAL_CELLS = 4        /* cells that the caller has chosen from khaoz_nav_list_cells */
 };
 
-/* A reach goal is searched in the square of half side extent around the anchor. The yaw pair turns a box. */
+/* A reach goal is searched in the square of half side extent around the anchor. The yaw pair turns a box. On a map */
+/* without columns chosen cells need the anchor and the extent of their square too, and all layers need heights for */
+/* any goal but a point. */
 typedef struct khaoz_nav_goal {
     khaoz_nav_vector anchor;
     float extent;
@@ -149,11 +157,12 @@ enum khaoz_nav_reason {
     KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search */
     KHAOZ_NAV_REASON_NOTHING_TO_RESUME = 3, /* the search holds no question */
     KHAOZ_NAV_REASON_VIEW = 4,              /* the token names no live view */
-    KHAOZ_NAV_REASON_MAP = 5,               /* the view has no captured columns or no shared grid frame */
+    KHAOZ_NAV_REASON_MAP = 5,               /* columns over layers of different frames, or straighten without columns */
     KHAOZ_NAV_REASON_QUESTION = 6,          /* a flag above one or a reserved byte that is not zero */
-    KHAOZ_NAV_REASON_RADIUS = 7,            /* the radius is not the baked body's */
+    KHAOZ_NAV_REASON_RADIUS = 7,            /* the radius is not the baked body's, a plain map takes any */
     KHAOZ_NAV_REASON_GOAL = 8,              /* not a goal, or a reach goal over a layer without heights */
-    KHAOZ_NAV_REASON_CELLS = 9              /* a range outside the list, or a cell that is not open or is named twice */
+    KHAOZ_NAV_REASON_CELLS = 9              /* a range outside the list, a cell that is not open or is named twice, */
+                                            /* or one outside the goal's square on a map without columns */
 };
 
 typedef struct khaoz_nav_question {
@@ -162,12 +171,12 @@ typedef struct khaoz_nav_question {
     khaoz_nav_vector start;
     float radius;
     khaoz_nav_goal goal;
-    float snap_radius;   /* a baked map snaps within the cell of each end and does not read it */
+    float snap_radius;   /* how far a plain map moves an end to an open cell. The others keep to the end's own cell */
     uint32_t cell_limit; /* the most cells the search expands */
     uint32_t work_limit; /* work units for this call, zero runs to the end. The first step runs even if it costs more */
     uint8_t resume;      /* goes on with the held question, only search and work_limit are read beside the flags */
     uint8_t walk_only;
-    uint8_t straighten;
+    uint8_t straighten; /* by the walk rule over the columns */
     uint8_t reserved;
 } khaoz_nav_question;
 
@@ -183,12 +192,12 @@ typedef struct khaoz_nav_waypoint {
 /* Before READY or ROUTE_ROOM only state, reason and work_spent mean something. With ROUTE_ROOM no waypoint is */
 /* written and waypoint_count is the room that the route needs. */
 typedef struct khaoz_nav_answer {
-    double price;
+    double price;        /* of the found cells in metres, or the length of a line of sight that needed no search */
     uint64_t work_spent; /* in this call */
     uint32_t expanded_cells;
     uint32_t first_waypoint;
     uint32_t waypoint_count;
-    uint32_t raw_waypoint_count; /* before straightening */
+    uint32_t raw_waypoint_count; /* before straightening or the pull of a plain map */
     uint32_t reason;
     uint8_t state;
     uint8_t status;
@@ -213,15 +222,20 @@ typedef struct khaoz_nav_batch {
 /* one question, and a new start gives up the one before it, also within a batch. So only the last question that a */
 /* search was given can be resumed, and questions that may stop or lack room need a search each. A refused question */
 /* leaves its search as it was, except a GOAL or CELLS that only the search finds, which gives it up. A start or a */
-/* point goal where the body may not stand is no refusal. It answers READY with UNREACHABLE. */
+/* point goal where the body may not stand, or that finds no open cell, is no refusal. It answers READY with */
+/* UNREACHABLE. */
+/* A point question on a plain map also pays 2 units for each cell that a line of sight tests, before the search and */
+/* in the pull, 3 for each line that the pull tries and 1 for each cell of its runs. */
 /* A call that returns an error for its batch has written nothing, except when memory runs out. Then no answer */
 /* counts, and the search that was running has given up its question. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
-/* start cell the row is layer, x and z of -1. A route starts only where admitted is one. */
+/* start cell the row is layer, x and z of -1. A route starts only where admitted is one. Only a plain map reads the */
+/* two radii, which are those of the question. Without columns admitted says that there is a start cell. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
-                                                        uint32_t count, khaoz_nav_cell* cells, uint8_t* admitted);
+                                                        uint32_t count, float radius, float snap_radius,
+                                                        khaoz_nav_cell* cells, uint8_t* admitted);
 
 /* The rule of a body that already follows a route, and of the bake's proofs. */
 typedef struct khaoz_nav_segment {
@@ -236,7 +250,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_toke
                                                            const khaoz_nav_segment* segments, uint32_t count,
                                                            uint8_t* allowed);
 
-/* Accepted cells whose feet lie in the square around the anchor, ordered by layer, Z and X. */
+/* Accepted cells whose feet lie in the square around the anchor, ordered by layer, Z and X. A plain map measures */
+/* them against its body's radius, so a map that is asked with several radii is made with the smallest. */
 /* With insufficient capacity, only needed is written. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_list_cells(khaoz_worldstore_token view, khaoz_nav_vector anchor,
                                                        float extent, khaoz_nav_cell* cells, uint32_t capacity,

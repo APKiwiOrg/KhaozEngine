@@ -1,5 +1,5 @@
 #include "counted_allocations.hpp"
-#include "nav_route_fixture.hpp"
+#include "nav_grid_fixture.hpp"
 #include "nav_search_fixture.hpp"
 
 using namespace khaoz::worlddata::nav;
@@ -96,5 +96,40 @@ TEST_SUITE("nav_search_allocations") {
         CHECK(status == KHAOZ_OK);
         CHECK(after == before);
         CHECK(batch.waypoints_needed == total);
+    }
+
+    TEST_CASE("a second equal batch on a plain map allocates nothing through snaps, sight, search and pull") {
+        nav_test::grid_map ground;
+        ground.add(20, 12, {}, 3.0F);
+        ground.add(20, 12, {0.5F, 1.0F, 0.0F, 0.3F});
+        for (int z = 0; z < 9; ++z)
+            ground.close(9, z);
+        ground.join({0, 16, 3}, {1, 4, 4}, 2.0F, KHAOZ_NAV_LINK_DROP);
+        const nav_test::grid_world world(ground);
+        const nav_test::search_token other;
+        const auto lower = world.view.hold()->owner->layers[1].feet(15, 9);
+        auto across = world.to({2.5F, 3.0F, 2.5F}, lower, 2.0F, 0.4F);
+        auto blocked = world.to({9.4F, 3.0F, 5.5F}, {12.2F, 3.0F, 6.1F}, 3.0F, 0.4F);
+        auto sliced = across;
+        sliced.search = other.value;
+        sliced.work_limit = 90;
+        auto resumed = sliced;
+        resumed.resume = 1;
+        resumed.work_limit = 0;
+        const std::array questions{across, blocked, sliced, resumed};
+        std::array<khaoz_nav_answer, 4> answers{};
+        std::array<khaoz_nav_waypoint, 256> waypoints{};
+        auto batch = nav_test::batch_of(questions.data(), answers.data(), 4, waypoints.data(), 256);
+        REQUIRE(khaoz_nav_find_paths(&batch) == KHAOZ_OK);
+        REQUIRE(answers[0].status == KHAOZ_NAV_STATUS_COMPLETE);
+        REQUIRE(answers[0].straightened == 1);
+        REQUIRE(answers[2].state == KHAOZ_NAV_STATE_WORK_LIMIT);
+        REQUIRE(answers[3].state == KHAOZ_NAV_STATE_READY);
+
+        const auto before = khaoz::test::scalar_allocations();
+        const auto status = khaoz_nav_find_paths(&batch);
+        const auto after = khaoz::test::scalar_allocations();
+        CHECK(status == KHAOZ_OK);
+        CHECK(after == before);
     }
 }

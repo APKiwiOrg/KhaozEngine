@@ -7,8 +7,9 @@
 
 namespace khaoz::worlddata::nav {
 
-// The work kinds of a whole route: the search phases, then the endpoint and segment operations, then straightening.
-inline constexpr std::size_t endpoint_work = static_cast<std::size_t>(search_phase::done);
+// The work kinds of a whole route: the managed search phases, then the endpoint and segment operations, then
+// straightening. The sight and the pull of a plain map have no kind.
+inline constexpr std::size_t endpoint_work = managed_phases;
 inline constexpr std::size_t straightening_work = endpoint_work + static_cast<std::size_t>(operation::done);
 inline constexpr std::size_t route_work_kinds =
     straightening_work + static_cast<std::size_t>(straighten_operation::segment);
@@ -27,12 +28,15 @@ struct route_result {
     search_status status{search_status::unreachable};
     double price{};
     uint32_t expanded{}, raw_count{};
-    bool certified{}, straightened{};
+    bool certified{};
+    // A waypoint was dropped, by the straightening or by the pull of a plain map.
+    bool straightened{};
     std::span<const raw_waypoint> route;
 };
 
-// One route query that stops at its quota and goes on: the admission of the start and of a point goal, the search and
-// the straightening. It keeps its storage from one question to the next and its view only while it computes.
+// One route query that stops at its quota and goes on: the admission of the start and of a point goal by the captured
+// columns when the map has them, the search and the straightening. It keeps its storage from one question to the next
+// and its view only while it computes.
 class route_query {
   public:
     route_query() = default;
@@ -43,7 +47,7 @@ class route_query {
     [[nodiscard]] bool claim() noexcept { return !claimed_.test_and_set(std::memory_order_acquire); }
     void unclaim() noexcept { claimed_.clear(std::memory_order_release); }
 
-    // Gives up what the query held. The view has captured columns and one shared frame, and the goal is valid.
+    // Gives up what the query held. The goal is valid for the map, and only a map with columns straightens.
     void begin(std::shared_ptr<const view> selected, const route_question& question);
     // Spends whole operations up to the quota, the first one even when it is heavier. Zero runs to the end.
     uint64_t run(uint64_t quota);

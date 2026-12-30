@@ -49,7 +49,7 @@ public sealed partial class GroundNavigation
         khaoz_nav_vector* feet = stackalloc khaoz_nav_vector[] { GroundQuery.Vector(first), GroundQuery.Vector(second) };
         khaoz_nav_cell* cells = stackalloc khaoz_nav_cell[2];
         byte* admitted = stackalloc byte[2];
-        int status = khaoz_nav_find_starts(view.Token, feet, 2, cells, admitted);
+        int status = khaoz_nav_find_starts(view.Token, feet, 2, 0f, 0f, cells, admitted);
         GC.KeepAlive(view);
         GroundNativeStatus.ThrowIfFailed(status, "start");
         // A point without a start cell reports layer -1, and two such points do not match.

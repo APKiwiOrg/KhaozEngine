@@ -1,4 +1,5 @@
 #include "search.hpp"
+#include "footprint_geometry.hpp"
 #include "search_topology.hpp"
 
 #include <algorithm>
@@ -10,8 +11,17 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
-constexpr std::array<unsigned, static_cast<std::size_t>(search_phase::done)> weights{2, 2, 2, 4, 1, 1, 0, 4, 4,
-                                                                                     1, 6, 3, 1, 1, 2, 2, 1};
+constexpr auto phases = static_cast<std::size_t>(search_phase::done);
+constexpr std::array<unsigned, phases> weights{2, 2, 2, 4, 1, 1, 0, 4, 4, 1, 6, 3, 1, 1, 2, 2, 1, 2, 1, 3, 2};
+// These phases take many operations of one weight in one step.
+constexpr auto repeats = [] {
+    std::array<bool, phases> result{};
+    for (const auto phase : {search_phase::snap, search_phase::certificate_progress, search_phase::search_progress,
+                             search_phase::sight, search_phase::pull_run, search_phase::pull_cell})
+        result[static_cast<std::size_t>(phase)] = true;
+    return result;
+}();
+constexpr uint8_t every_exit = 0xff;
 
 double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     const double dx = static_cast<double>(a.x) - b.x;
@@ -19,6 +29,9 @@ double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     const double dz = static_cast<double>(a.z) - b.z;
     return dx * dx + dy * dy + dz * dz;
 }
+
+// The managed minimum gives NaN when either side is NaN.
+double managed_min(double a, double b) noexcept { return std::isnan(a) || std::isnan(b) ? a + b : std::min(a, b); }
 
 } // namespace
 
@@ -30,16 +43,14 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
         const auto weight = weights[index];
         if (spent != 0 && (spent >= limit || weight > limit - spent))
             break;
-        const bool compares = phase_ == search_phase::certificate_progress || phase_ == search_phase::search_progress;
-        const auto operations = compares ? std::min<uint64_t>(workspace_.members_.size() - progress_index_,
-                                                              std::max<uint64_t>(1, (limit - spent) / weight))
-                                         : 1;
+        const auto most = repeats[index] ? std::max<uint64_t>(1, (limit - spent) / weight) : 1;
+        uint64_t operations = 1;
         switch (phase_) {
         case search_phase::layer:
             probe_layer();
             break;
         case search_phase::snap:
-            snap();
+            operations = snap(most);
             break;
         case search_phase::member_box:
             member_box();
@@ -52,7 +63,7 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
             break;
         case search_phase::certificate_progress:
         case search_phase::search_progress:
-            compare_progress(static_cast<std::size_t>(operations));
+            operations = compare_progress(most);
             break;
         case search_phase::seed:
             seed();
@@ -81,12 +92,20 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
         case search_phase::copy:
             copy();
             break;
+        case search_phase::sight:
+            operations = sight(most);
+            break;
+        case search_phase::pull_run:
+        case search_phase::pull_line:
+        case search_phase::pull_cell:
+            operations = pull(most);
+            break;
         default:
             std::abort();
         }
         const auto units = weight * operations;
         spent += units;
-        if (work)
+        if (work && index < managed_phases)
             (*work)[index] += units;
     }
     return spent - spent_before;
@@ -103,6 +122,8 @@ void ground_search::finish(search_status status) noexcept {
     answer_.state = search_state::ready;
     answer_.status = status;
     workspace_.release_blocks();
+    rings_.reset();
+    line_.reset();
     view_ = {};
     phase_ = search_phase::done;
 }
@@ -139,6 +160,7 @@ void ground_search::certificate_label() {
 void ground_search::begin_progress(node cell, progress_use use) {
     progress_use_ = use;
     progress_feet_ = feet(cell);
+    nan_progress_ = nan_members_ || (!baked_ && !finite(progress_feet_));
     progress_ = std::numeric_limits<double>::infinity();
     progress_index_ = 0;
     phase_ = use == progress_use::certificate_start || use == progress_use::certificate_node
@@ -146,13 +168,19 @@ void ground_search::begin_progress(node cell, progress_use use) {
                  : search_phase::search_progress;
 }
 
-void ground_search::compare_progress(std::size_t operations) {
-    const auto end = progress_index_ + operations;
+uint64_t ground_search::compare_progress(uint64_t most) {
     const auto& members = workspace_.members_;
-    for (; progress_index_ < end; ++progress_index_)
-        progress_ = std::min(progress_, distance_squared(progress_feet_, members[progress_index_].feet));
+    const auto operations = std::min<uint64_t>(members.size() - progress_index_, most);
+    const auto end = progress_index_ + static_cast<std::size_t>(operations);
+    if (nan_progress_)
+        for (auto i = progress_index_; i < end; ++i)
+            progress_ = managed_min(progress_, distance_squared(progress_feet_, members[i].feet));
+    else
+        for (auto i = progress_index_; i < end; ++i)
+            progress_ = std::min(progress_, distance_squared(progress_feet_, members[i].feet));
+    progress_index_ = end;
     if (end != members.size())
-        return;
+        return operations;
     switch (progress_use_) {
     case progress_use::certificate_start:
         start_progress_ = progress_;
@@ -169,6 +197,7 @@ void ground_search::compare_progress(std::size_t operations) {
         finish_pop();
         break;
     }
+    return operations;
 }
 
 void ground_search::certificate_progress() {
@@ -187,6 +216,16 @@ void ground_search::certificate_progress() {
 }
 
 void ground_search::seed() {
+    // A start that rounded out of its grid is measured where it is and searched from the cell that its index names.
+    const auto measured = start_;
+    if (!grid(start_).contains(start_.x, start_.z)) {
+        const auto named = indexed_cell(start_);
+        if (!named) {
+            finish();
+            return;
+        }
+        start_ = *named;
+    }
     closest_ = workspace_.locate(view_, start_);
     auto& block = workspace_.blocks_[closest_.block];
     block.prices[closest_.offset] = 0.0;
@@ -194,7 +233,7 @@ void ground_search::seed() {
     block.edges[closest_.offset] = incoming_edge::walk;
     block.states[closest_.offset] = search_workspace::cell_phase::open;
     workspace_.push(closest_, priority(start_));
-    begin_progress(start_, progress_use::search_start);
+    begin_progress(measured, progress_use::search_start);
 }
 
 void ground_search::next_pop() {
@@ -237,6 +276,10 @@ void ground_search::finish_pop() {
     exits_ = block.map_page ? block.map_page->cells[offset].exits : 0;
     if (view_.areas != 0)
         exits_ &= static_cast<uint8_t>(~block.refusals.at(offset).exits);
+    // A start can round into a blocked cell, and a plain search leaves it in every direction.
+    else if (plain_ && !(block.map_page && block.map_page->cells[offset].accepted))
+        exits_ = every_exit;
+    walking_ = view_.owner->bound->walking(current_node_.layer);
     direction_ = 0;
     phase_ = search_phase::neighbor;
 }
@@ -246,10 +289,10 @@ void ground_search::neighbor() {
     const auto [layer, x, z] = current_node_;
     const node target{layer, x + dx, z + dz};
     const bool diagonal = direction_ >= 4;
-    // An admitted exit already certifies the target on the base map.
-    if ((exits_ & (1u << direction_)) != 0 && (view_.areas == 0 || allowed(target)) &&
+    // An admitted exit already certifies the target on the base map for the baked body.
+    if ((exits_ & (1u << direction_)) != 0 && (!judges_targets_ || allowed(target)) &&
         (!diagonal || (allowed({layer, x + dx, z}) && allowed({layer, x, z + dz}))))
-        relax(target, current_price_ + view_.owner->topology->walk_price(diagonal), incoming_edge::walk);
+        relax(target, current_price_ + (diagonal ? walking_.diagonal : walking_.orthogonal), incoming_edge::walk);
 
     if (++direction_ < directions.size())
         return;
@@ -329,6 +372,10 @@ void ground_search::begin_decode() {
         if (workspace_.blocks_[first_edge.block].edges[first_edge.offset] == incoming_edge::walk)
             waypoint_ = 1;
     }
+    answer_.raw_count = static_cast<uint32_t>(chain.size() - waypoint_);
+    // The pull needs the start cell, which is where its first line begins.
+    if (pulls())
+        waypoint_ = 0;
     phase_ = search_phase::decode;
 }
 
@@ -337,7 +384,11 @@ void ground_search::decode() {
     const auto position = workspace_.position(cell);
     const auto center = feet(position);
     workspace_.decoded_.push_back({position, center.x, center.z, workspace_.blocks_[cell.block].edges[cell.offset]});
-    if (waypoint_ == workspace_.chain_.size())
+    if (waypoint_ != workspace_.chain_.size())
+        return;
+    if (pulls())
+        begin_pull();
+    else
         phase_ = search_phase::allocate;
 }
 

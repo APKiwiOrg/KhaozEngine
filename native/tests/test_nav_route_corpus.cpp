@@ -124,7 +124,7 @@ void verify_start(const nav_corpus::corpus& corpus, const nav_corpus::path_quest
                   tally& total) {
     khaoz_nav_cell cell{};
     uint8_t admitted = 0;
-    REQUIRE(khaoz_nav_find_starts(view, &path.request.start, 1, &cell, &admitted) == KHAOZ_OK);
+    REQUIRE(khaoz_nav_find_starts(view, &path.request.start, 1, 0.0F, 0.0F, &cell, &admitted) == KHAOZ_OK);
     if (path.answer.raw.empty())
         return;
     CHECK(admitted == 1);
@@ -152,8 +152,8 @@ void verify_admissions(const nav_corpus::corpus& corpus, khaoz_worldstore_token 
         const std::array ends{question.segment.from, question.segment.to};
         std::array<khaoz_nav_cell, 2> cells{};
         std::array<uint8_t, 2> admitted{};
-        REQUIRE(khaoz_nav_find_starts(view_of(map, question.exclusions, views), ends.data(), 2, cells.data(),
-                                      admitted.data()) == KHAOZ_OK);
+        REQUIRE(khaoz_nav_find_starts(view_of(map, question.exclusions, views), ends.data(), 2, 0.0F, 0.0F,
+                                      cells.data(), admitted.data()) == KHAOZ_OK);
         CHECK(admitted[0] == static_cast<uint8_t>(walked));
         CHECK(admitted[1] == static_cast<uint8_t>(walked));
     }

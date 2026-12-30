@@ -71,8 +71,7 @@ public static partial class TileGroundMesher
     /// <see cref="ITileGroundSlotMap.MissingSlot"/> layer with.</summary>
     public static readonly Vector4 MissingMaterialColor = new(1f, 0f, 1f, 1f);
 
-    /// <summary>The ground mesh of one region-plane in region-local coordinates (draw it with
-    /// <see cref="WorldMatrix"/>), or null when the region-plane has no drawable tile.</summary>
+    /// <summary>The region-local ground mesh of one region-plane or null without a drawable tile, built on the document's thread.</summary>
     public static GltfMesh? Build(
         TileWorldDocument doc,
         TileWorldCatalogs catalogs,
@@ -81,8 +80,7 @@ public static partial class TileGroundMesher
         TileGroundMesherOptions? options = null)
         => Build(doc, catalogs, region, plane, TileGroundLod.Full, options);
 
-    /// <summary>The ground mesh of one region-plane at the requested detail, in region-local coordinates, or
-    /// null when the region-plane has no drawable tile.</summary>
+    /// <summary>The same mesh at the requested detail.</summary>
     public static GltfMesh? Build(
         TileWorldDocument doc,
         TileWorldCatalogs catalogs,

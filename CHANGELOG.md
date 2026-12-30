@@ -305,6 +305,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - On macOS, the native ABI reports the C++ standard-library exception message through
   `khaoz_last_error_message` when a call fails with an internal error.
 - Native ABI 59 defines `KHAOZ_NATIVE_ABI_VERSION` in `khaoz_abi_version.h`. It was in `khaoz_core.h` before.
+- Native ABI 60 adds the `producers` area, which makes drawable data from a leased world with
+  `khaoz_producers_terrain_chunk` and `khaoz_producers_tile_ground`. A library without world data answers
+  `KHAOZ_ERROR_UNSUPPORTED` from both.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -587,6 +590,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   it. `NativeRendererFeature.Prop` keeps its number and no frame of a `Scene3D` is refused for it. A silhouette or an
   outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
 - Splat and tile ground materials, `Scene3D.InteriorCut` and foliage batches load natively on a native scene.
+- A streamed terrain chunk is meshed in one native call with the same bits as before. The finest chunk takes 1.8 ms on
+  the build thread instead of 4.9 ms on an Apple M2 Max. A chunk with a splat material no longer copies its mesh on the
+  frame thread. A host's `splatRule` runs as before.
+- The ground of a tile world is meshed in the native library with the same bits as before. The build also makes the
+  outline normals, merges equal vertices and narrows the indices, so the scene thread only copies. The upload of one
+  region and plane with 25,494 vertices takes 0.15 ms there instead of 4.75 ms on an Apple M2 Max.
+- New `PreparedTileGround` and `ITileWorldScene.LoadGround`. The default uploads the mesh as before. A scene that wraps
+  `Scene3DTileWorldScene` forwards `LoadGround` to get the finished streams.
+- **Breaking.** `TileGroundMesher.Build` needs a native library with the render and world data areas, and it hands the
+  document over, so it runs on the thread that owns the document. Nothing checks that. On another thread it races with
+  any other use of the document, also with a second build, and the result is undefined. Give a worker a document of its
+  own. The background builds of `TileWorldView` read a leased version and are not affected.
+- **Breaking.** `TileWorldView` refuses a world whose loaded regions have another plane count than `PlaneCount`, before
+  it changes anything. It throws the `TileWorldException` that a save of such a world throws, with the reason
+  `RegionPlaneCountMismatch`, `Region`, `ActualPlaneCount` and `ExpectedPlaneCount`.
+- `ITileGroundSlotMap.SlotOf` is asked for every material id of a region and of the ring of tiles around it, also for ids
+  that no vertex names. Return the missing slot for an unknown id, as the shipped maps do.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
   batch of `Scene3D.CreateFoliageBatch` goes up when the first view that submits it is prepared, and
   `Scene3D.LastFoliageStats` names its bytes in the first recorded view that draws it. If the device has no room for it,
@@ -771,7 +791,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 59 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 60 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

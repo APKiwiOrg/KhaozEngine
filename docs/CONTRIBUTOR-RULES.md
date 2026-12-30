@@ -777,11 +777,12 @@ manual path and publishes. See [CI selection and release design](design/CI-SELEC
 minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
 `Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
 a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
-Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file
-size check is gone, because those two pass without one. Through build-slot it is one job of kind `lint`.
+Vulkan skips and required test names, the Mac tests of a landing, and the document versions. It also fails when the
+baseline of the prose or the file size check is gone, because those two pass without one. Through build-slot it is one
+job of kind `lint`.
 
-Run by hand, the check of the managed renderer tests sees tracked files only, so add a new test with `git add -N`
-first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
+Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
+`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
 file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
 minutes on a machine that scans each open. They skip an untracked file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A

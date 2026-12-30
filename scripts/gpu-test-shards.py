@@ -39,7 +39,7 @@ or more than one, except the coverage cost method, which must match none. `repor
 assembly and count every result whatever the console verbosity or parallelism. `summarize` then reads one
 report per shard and fails the backend when a shard is missing, a shard's suite did not succeed, a test
 assembly ran on two shards or twice on one, Render.Tests ran outside its slices, or a test project of the
-plan ran nowhere. `check-landing` refuses shipped macOS code that no test of a landing covers.
+plan ran nowhere. `check-mac-tests.py` refuses shipped macOS code that no test of a landing covers.
 
 THE BALANCE comes from the per-test durations in the TRX files of dispatch runs 39039926687 and
 39072468288, with the Windows project split also reading assembly durations from 39074411898.
@@ -300,12 +300,6 @@ LANDING_FILTER = "(GpuDevice=Required|MacLanding~KhaozEngine.)"
 GPU_TEST = ("GpuFact", "GpuTheory"), re.compile(
     r"^[ \t]*\[(?:[^\[\]\n]*,[ \t]*)?(?:\w+\.)*\w*Gpu(?:Fact|Theory)\b", re.M)
 MAC_TEST = ("MacLanding",), re.compile(r'^[ \t]*\[(?:assembly: Assembly)?Trait\("MacLanding", "([\w.]+)"\)\]', re.M)
-# Code that only macOS runs: a question for the system, or a library or a folder that only macOS has.
-MAC_WORDS = ("OperatingSystem.IsMacOS", "OSPlatform.OSX", 'SupportedOSPlatform("macos', '.dylib"', '"/System/Library')
-MAC_CODE = re.compile("^(?![ \\t]*//).*(?:" + "|".join(map(re.escape, MAC_WORDS)) + ")", re.M)
-# A landing runs Render.Tests whole. It covers the macOS code of these projects.
-RENDER_COVERS = ("KhaozEngine.Gpu", "KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan", "KhaozEngine.Render2D",
-                 "KhaozEngine.Render3D")
 
 
 def sources_naming(base, *words):
@@ -945,30 +939,6 @@ def cmd_summarize(args):
         sys.exit(1)
 
 
-def cmd_check_landing(args):
-    """Refuse macOS code in a shipped project that no test of a landing covers."""
-    [solution] = args
-    base, covered, faults, uncovered = Path(solution).resolve().parent, set(RENDER_COVERS), [], []
-    tests = {str(PurePosixPath(path).parent) for path in solution_test_projects(solution).values()}
-    shipped = {str(PurePosixPath(path).parent) for path in (project.attrib["Path"] for project in ET.parse(solution).iter("Project"))
-               if "<IsPackable>false</IsPackable>" not in (base / path).read_text(encoding="utf-8")} - tests
-    for name, text in sources_naming(base, *MAC_TEST[0], *MAC_WORDS):
-        project = folder_of(name, tests | shipped)
-        if project in tests:
-            covers = set(MAC_TEST[1].findall(text))
-            covered |= covers
-            faults += [f"{name} covers {other}, which is no shipped project of {solution}" for other in sorted(covers - shipped)]
-        elif project in shipped and MAC_CODE.search(text):
-            uncovered.append((project, name))
-    faults += [f"{name} has code for macOS, and a landing runs no test of it on its Mac. Give the test class that covers it "
-               f'[Trait("MacLanding", "{project}")]' for project, name in uncovered if project not in covered]
-    for fault in faults:
-        print(f"::error title=Mac tests of a landing::{fault}")
-    print(f"{len(uncovered)} shipped files have code for macOS. The tests of a landing's Mac cover {len(covered)} projects.")
-    if faults:
-        sys.exit(1)
-
-
 ORDINARY_ROWS = "NativeRendererGpu!=Required"
 
 
@@ -1050,7 +1020,6 @@ COMMANDS = {
     "fault-filter": cmd_fault_filter,
     "solution": cmd_solution,
     "build-solution": cmd_build_solution,
-    "check-landing": cmd_check_landing,
     "check-render": cmd_check_render,
     "report": cmd_report,
     "summarize": cmd_summarize,

@@ -844,12 +844,17 @@ printf '    [GpuTheory]\n    public void Draws() { }\n' >> "$S/KhaozEngine.Movem
 check "a project with its first test that draws has to run in a landing" 1 "$(run summarize metal-landing "$TMPROOT/reports" "$S/Fixture.slnx")"
 git -C "$S" checkout -q -- KhaozEngine.Movement.Tests/Paths.cs
 
-echo "check-landing: shipped code for macOS needs a test on the Mac of a landing"
+echo "check-mac-tests: shipped code for macOS needs a test on the Mac of a landing"
+check_mac_tests() { # solution. Echoes the exit code
+  _rc=0
+  python3 -B "$here/../check-mac-tests.py" "$1" > "$OUTFILE" 2>&1 || _rc=$?
+  echo "$_rc"
+}
 mac_code() { # text of Lib/Folder.cs, who covers it, then the text of a comment. Echoes the exit code
   printf '%s\n' "$1" > "$S/Lib/Folder.cs"
   printf '[assembly: AssemblyTrait("MacLanding", "%s")]\n' "$2" > "$S/KhaozEngine.Server.Tests/MacLanding.cs"
   printf '[Trait("MacLanding", "%s")]\npublic class Files { }\n' "$2" > "$S/KhaozEngine.Catalog.Tests/Files.cs"
-  run check-landing "$S/Fixture.slnx"
+  check_mac_tests "$S/Fixture.slnx"
 }
 check "covered macOS code passes" 0 "$(mac_code 'if (OperatingSystem.IsMacOS()) return;' Lib)"
 check "macOS code that no test covers fails" 1 "$(mac_code 'if (OperatingSystem.IsMacOS()) return;' KhaozEngine.Render.Tests)"
@@ -863,7 +868,7 @@ sed 's|<Project Path="Lib/Lib.csproj" />|&<Project Path="tools/Other/Other.cspro
 other_code() { # text of a file in the other project
   printf '%s\n' "$1" > "$S/tools/Other/Code.cs"
   git -C "$S" add .
-  run check-landing "$S/Other.slnx"
+  check_mac_tests "$S/Other.slnx"
 }
 mac_code 'return;' Lib > /dev/null
 for code in 'if (OperatingSystem.IsMacOS()) return;' 'os == OSPlatform.OSX' '[SupportedOSPlatform("macos")]' '[DllImport("libSystem.dylib")]' 'Font("/System/Library/Fonts")'; do

@@ -453,7 +453,8 @@ A change of `KhaozEngine.TileWorld` always selects that job.
 
 The convention check `mac tests of a landing` turns red for a shipped file that asks for macOS or loads a library of
 macOS while no test of the set names its project. Give the class that covers it the trait
-`[Trait("MacLanding", "KhaozEngine.Project")]`. `RENDER_COVERS` in the script names the projects that `Render.Tests` covers.
+`[Trait("MacLanding", "KhaozEngine.Project")]`. `RENDER_COVERS` in
+[`check-mac-tests.py`](../../scripts/check-mac-tests.py) names the projects that `Render.Tests` covers.
 The check reads names of projects, so it does not see whether a test reaches the new branch.
 
 A fault that only managed code on a Mac shows, in a test outside the set, is found by the nightly run on a Mac. That run,

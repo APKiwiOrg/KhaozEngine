@@ -54,8 +54,7 @@ public sealed partial class Scene3D
     public FoliageBatch CreateFoliageBatch(ReadOnlySpan<FoliageInstance> instances, float patchSize = 8f)
     {
         ObjectDisposedException.ThrowIf(_foliageDisposed, this);
-        FoliagePatchLayout layout = FoliagePatchLayout.Build(instances, FoliageBounds, patchSize, meshOrder: FoliageMeshOrder);
-        var data = PackFoliage(layout);
+        FoliagePatchLayout layout = FoliagePatchLayout.BuildPacked(instances, FoliageMesh, out var data, patchSize);
         var batch = new FoliageBatch(this, layout, data) { PacketKey = ++_foliageKeys };
         _foliageBatches.Add(batch);
         return batch;
@@ -63,15 +62,19 @@ public sealed partial class Scene3D
 
     MeshBounds? FoliageBounds(MeshHandle handle)
     {
-        if (!_slots.IsValid(handle.Index, handle.Generation)) return null;
-        if (_meshes[handle.Index] is not { } mesh) return null;
-        if (mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0)
+        FoliageMeshFacts mesh = FoliageMesh(handle);
+        if (mesh.Unusable)
             throw new ArgumentException("Foliage requires a model mesh, not a terrain material.", nameof(handle));
         return mesh.Bounds;
     }
 
-    // Preparation order survives recycled indices and asynchronous publication of coplanar multipart foliage.
-    long FoliageMeshOrder(MeshHandle handle) => _slots.AllocationOrder(handle.Index, handle.Generation);
+    FoliageMeshFacts FoliageMesh(MeshHandle handle)
+    {
+        if (!_slots.IsValid(handle.Index, handle.Generation) || _meshes[handle.Index] is not { } mesh) return default;
+        if (mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0) return new(null, Unusable: true);
+        // Preparation order survives recycled indices and asynchronous publication of coplanar multipart foliage.
+        return new(mesh.Bounds, mesh.AlphaCutoff, _slots.AllocationOrder(handle.Index, handle.Generation));
+    }
 
     /// <summary>Queue conservative patch prefixes. Wind and exact distance fades run on the GPU.
     /// Returns candidate mesh instances, including blades the shader may reject. At most four cosmetic

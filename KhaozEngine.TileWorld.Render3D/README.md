@@ -810,7 +810,12 @@ catalog archetype up front, so a region load is placements alone.
   decorative objects remain eligible. `LoadRegion` builds `GroundCoverInstance` values once in a
   `GroundCoverBatch` with cached range bounds. Dirty flushes rebuild affected caches and `UnloadRegion`
   drops them. Distant ranges are rejected before individual placements are visited. `GeneratedCoverCount` and `LastDrawnCover` expose the
-  cached and submitted counts. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
+  cached and submitted counts.
+  Under a residency profile the cover is built off the frame thread, so it can appear some frames after its ground.
+  The native library expands the plants from the published world. Where only the managed rules serve a region, the
+  frame thread captures the ground around it and the build runs those rules. A rebuild whose plants are the ones
+  already shown keeps them, with their uploaded batch. With `UseGpuBatches` the worker also lays out and packs the
+  draw batch, and a batch whose models, motion or policy changed meanwhile is built again instead of shown. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
   distant thinning, fade mode, per-instance fade width and shadow policy without regenerating positions. A world with no foliage performs no
   distribution work.
 
@@ -839,6 +844,11 @@ catalog archetype up front, so a region load is placements alone.
   either. The next mark waits in `PendingRebuilds` for the ground of the mark before it, which lands in `Draw`, so
   calling `Flush` again and again cannot empty the queue. Keep calling `Draw` for progress, or call `SettleForCapture`
   offline.
+- Under a residency profile, one `Draw` takes over finished ground and cover up to about 8 MiB of upload, ground
+  first, and always at least one piece, which is the planes of one region's ground or one region's cover. The rest
+  applies in later frames, so a border crossing with dense cover takes several, and cover waits while new ground
+  keeps arriving. `SettleForCapture` applies everything, and `PrimeAround` applies the ground it settles without
+  this limit.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.
@@ -998,11 +1008,12 @@ collision, navigation, simulation, replication or hashes.
   coarse ground replaces both. A synchronous load, a settled prime arrival and an offline capture finish their
   proofs before returning.
 - Ground, cover and HLOD CPU work runs on background workers. Ground is meshed from a leased version of the
-  world, which the view publishes first unless an edit step runs, and cover and HLOD read detached snapshots. A world
+  world, which the view publishes first unless an edit step runs. Cover reads a lease too, or a detached snapshot where
+  only the managed build serves the region, and HLOD reads detached snapshots. A world
   the hand-over refuses, such as one whose loaded regions have another plane count than `PlaneCount`, throws a
   `TileWorldException` before the view changes. Completed generations are
-  applied on the scene thread, with ready water proofs before distance and nearest region first within each
-  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
+  applied on the scene thread, with ready water proofs first, cover behind all ready ground, and the nearest region first
+  within each priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
   of full ground. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.

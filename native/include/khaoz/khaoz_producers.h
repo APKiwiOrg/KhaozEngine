@@ -8,9 +8,10 @@
 extern "C" {
 #endif
 
-/* Producers make drawable data from one leased world data version. Every door may run on any thread. */
+/* Producers make drawable data. Every door may run on any thread. */
 /* A refusal writes nothing, except that a short buffer writes the counts it needs. */
-/* A library without the worlddata domain answers KHAOZ_ERROR_UNSUPPORTED from every door. */
+/* A door that reads a leased world data version answers KHAOZ_ERROR_UNSUPPORTED in a library without the */
+/* worlddata domain. */
 
 #define KHAOZ_PRODUCERS_SPLAT_CHANNELS 5u
 #define KHAOZ_PRODUCERS_BIOMES 6u
@@ -309,6 +310,177 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_worldstor
                                                                  const khaoz_producers_tile_interiors_desc* desc,
                                                                  const khaoz_producers_tile_interiors_buffers* buffers,
                                                                  khaoz_producers_tile_interiors_result* result);
+
+/* Flags of khaoz_producers_ground_cover_desc. */
+#define KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS 1u
+/* Answers whether the rows can be read, and writes no row. */
+#define KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY 2u
+
+/* One plant. The transform is row major, as the managed Matrix4x4, and the position is in world metres. */
+typedef struct khaoz_producers_cover_plant {
+    float transform[16];
+    float position[3];
+    float rank;
+    /* Index into the model table. */
+    uint32_t model;
+    uint32_t reserved0;
+} khaoz_producers_cover_plant;
+
+typedef struct khaoz_producers_ground_cover_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_read_context context;
+    int32_t rx;
+    int32_t rz;
+    uint32_t flags;
+    uint32_t reserved0;
+} khaoz_producers_ground_cover_desc;
+
+typedef struct khaoz_producers_ground_cover_buffers {
+    khaoz_producers_cover_plant* plants;
+    /* The name of each model. */
+    khaoz_producers_text_range* models;
+    uint16_t* text;
+    uint32_t plant_capacity;
+    uint32_t model_capacity;
+    uint32_t text_capacity;
+    uint32_t plant_stride;
+    uint32_t model_stride;
+    uint32_t reserved0;
+} khaoz_producers_ground_cover_buffers;
+
+typedef struct khaoz_producers_ground_cover_result {
+    uint32_t plant_count;
+    uint32_t model_count;
+    uint32_t text_length;
+    uint32_t reserved0;
+} khaoz_producers_ground_cover_result;
+
+/* The plants of one region's ground cover, every layer in document order. Inputs that only the managed build */
+/* serves answer KHAOZ_ERROR_UNSUPPORTED. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token lease,
+                                                               const khaoz_producers_ground_cover_desc* desc,
+                                                               const khaoz_producers_ground_cover_buffers* buffers,
+                                                               khaoz_producers_ground_cover_result* result);
+
+/* Foliage layout reads no world data, so every library with the render domain answers it. */
+
+/* A mesh that is absent has its instances left out, and one that foliage cannot draw refuses the call. */
+enum khaoz_producers_foliage_mesh_state {
+    KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT = 0,
+    KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT = 1,
+    KHAOZ_PRODUCERS_FOLIAGE_MESH_UNUSABLE = 2
+};
+
+typedef struct khaoz_producers_foliage_mesh {
+    /* The preparation order of the mesh. Patches of one cell are sorted by it, then by index and generation. */
+    int64_t order;
+    int32_t index;
+    int32_t generation;
+    float bounds_min[3];
+    float bounds_max[3];
+    float alpha_cutoff;
+    uint32_t state;
+} khaoz_producers_foliage_mesh;
+
+typedef struct khaoz_producers_foliage_instance {
+    /* Row major, as the managed Matrix4x4. */
+    float transform[16];
+    /* Interactor bend scale, maximum lean, wind scale and shiver. */
+    float motion[4];
+    float rank;
+    /* Index into the mesh table. */
+    uint32_t mesh;
+    uint32_t casts_shadows;
+    uint32_t reserved0;
+} khaoz_producers_foliage_instance;
+
+/* One instance in the layout of the foliage vertex stream. */
+typedef struct khaoz_producers_foliage_packed {
+    float model[16];
+    /* Rank, local root Y, inverse local height and alpha cutoff. */
+    float parameters[4];
+    float motion[4];
+} khaoz_producers_foliage_packed;
+
+enum khaoz_producers_foliage_patch_flags {
+    KHAOZ_PRODUCERS_FOLIAGE_PATCH_CASTS_SHADOWS = 1,
+    KHAOZ_PRODUCERS_FOLIAGE_PATCH_CUSTOM_MOTION = 2
+};
+
+/* One rank sorted run of one mesh in one cell. */
+typedef struct khaoz_producers_foliage_patch {
+    uint32_t mesh;
+    uint32_t first_instance;
+    uint32_t instance_count;
+    uint32_t flags;
+    float bounds_min[3];
+    float bounds_max[3];
+    float root_min[2];
+    float root_max[2];
+    float max_height;
+    float lean_height;
+    float shiver_height;
+    float wind_scale_height;
+} khaoz_producers_foliage_patch;
+
+typedef struct khaoz_producers_foliage_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    /* The origin that the transforms are relative to, or zero. Cells are cut in absolute metres. */
+    double anchor_x;
+    double anchor_z;
+    float patch_size;
+    uint32_t instance_count;
+    uint32_t instance_stride;
+    uint32_t mesh_count;
+    uint32_t mesh_stride;
+    uint32_t reserved0;
+    const khaoz_producers_foliage_instance* instances;
+    const khaoz_producers_foliage_mesh* meshes;
+    /* Optional. The absolute X and Z of every instance, which then choose its cell instead of the anchor. */
+    const float* roots;
+} khaoz_producers_foliage_desc;
+
+typedef struct khaoz_producers_foliage_buffers {
+    khaoz_producers_foliage_packed* packed;
+    /* The input index of every packed instance. */
+    uint32_t* input_order;
+    khaoz_producers_foliage_patch* patches;
+    uint32_t instance_capacity;
+    uint32_t patch_capacity;
+    uint32_t instance_stride;
+    uint32_t patch_stride;
+} khaoz_producers_foliage_buffers;
+
+typedef struct khaoz_producers_foliage_result {
+    uint32_t instance_count;
+    uint32_t patch_count;
+} khaoz_producers_foliage_result;
+
+/* Why an instance refuses the call. The first instance in input order that fails names the reason. */
+enum khaoz_producers_foliage_reason {
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_NONE = 0,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_RANK = 1,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_NOT_AFFINE = 2,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_SINGULAR = 3,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_UNUSABLE = 4,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_MESH_BOUNDS = 5,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_BOUNDS = 6,
+    KHAOZ_PRODUCERS_FOLIAGE_REASON_WORLD_HEIGHT = 7
+};
+
+typedef struct khaoz_producers_foliage_refusal {
+    uint32_t reason;
+    uint32_t instance;
+} khaoz_producers_foliage_refusal;
+
+/* One patch per square cell, mesh and shadow policy, by rank with equal ranks in input order, packed for drawing. */
+/* A refused instance writes only the refusal. Buffers of instance_count entries always suffice. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_producers_foliage_desc* desc,
+                                                                  const khaoz_producers_foliage_buffers* buffers,
+                                                                  khaoz_producers_foliage_result* result,
+                                                                  khaoz_producers_foliage_refusal* refusal);
 
 #ifdef __cplusplus
 }

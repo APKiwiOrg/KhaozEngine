@@ -228,7 +228,11 @@ public sealed partial class TileWorldView : IDisposable
             (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher,
             input => input.Lease.Dispose());
         _profileBuilds = new TileWorldBuildQueue<TileProfileBuildInput, TileProfileBuildOutput>(
-            BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher, ReleaseProfileInput);
+            BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher, ReleaseProfileInput)
+        {
+            UploadBytes = UploadBytesOf,
+            UploadByteLimit = ProfileUploadByteLimit,
+        };
 
         // A throw part way through frees the sets already uploaded, because a constructor that throws never
         // produces the object whose Dispose would have freed them. The resolver is caller code and the upload is a

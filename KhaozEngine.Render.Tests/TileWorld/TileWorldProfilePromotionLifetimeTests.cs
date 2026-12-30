@@ -17,13 +17,15 @@ public sealed class TileWorldProfilePromotionLifetimeTests
     static readonly Vector3 Focus = ProfileFixture.Focus(Origin);
 
     [Fact]
-    public void Every_ground_capture_ends_its_lease_when_its_build_can_no_longer_run()
+    public void Every_capture_ends_its_lease_when_its_build_can_no_longer_run()
     {
         TileWorldDocument doc = Meadow(regions: 2);
         var dispatcher = new ManualTileBuildDispatcher();
         using TileWorldView view = ProfileFixture.CreateView(new RecordingTileWorldScene(), doc, dispatcher,
             new ProfileBuildWitness());
         var captures = new List<TileGroundCapture>();
+        var covers = new List<TileCoverRowsInput>();
+        view.CoverTaken = covers.Add;
         view.GroundCaptured = captures.Add;
         RegionCoord east = Origin.Offset(1, 0);
 
@@ -38,13 +40,17 @@ public sealed class TileWorldProfilePromotionLifetimeTests
 
         Assert.True(captures.Count > 3);
         Assert.Contains(captures, HoldsItsLease);
+        Assert.Contains(covers, job => Holds(job.Lease));
         view.Dispose();
         Assert.DoesNotContain(captures, HoldsItsLease);
+        Assert.DoesNotContain(covers, job => Holds(job.Lease));
     }
 
-    static bool HoldsItsLease(TileGroundCapture capture)
+    static bool HoldsItsLease(TileGroundCapture capture) => Holds(capture.Lease!);
+
+    static bool Holds(TileRendererLease lease)
     {
-        try { return capture.Lease!.Token != 0; }
+        try { return lease.Token != 0; }
         catch (ObjectDisposedException) { return false; }
     }
 

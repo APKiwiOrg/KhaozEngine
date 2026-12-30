@@ -31,3 +31,9 @@ khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_worldstore_token,
                                                        khaoz_producers_tile_interiors_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
+
+khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token, const khaoz_producers_ground_cover_desc*,
+                                                     const khaoz_producers_ground_cover_buffers*,
+                                                     khaoz_producers_ground_cover_result*) {
+    return KHAOZ_ERROR_UNSUPPORTED;
+}

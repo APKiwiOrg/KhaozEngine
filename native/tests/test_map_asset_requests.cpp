@@ -62,23 +62,69 @@ TEST_CASE("asset request limits admit the boundary and refuse before retaining e
     }
 }
 
-TEST_CASE("verified asset bytes and descriptors survive source buffer reuse" * doctest::test_suite("map_asset_graph")) {
-    std::string source(empty_manifest);
-    const auto hash = hex_text(sha256(bytes(source)));
+TEST_CASE("payloads that are decoded later survive source buffer reuse and the others are only counted" *
+          doctest::test_suite("map_asset_graph")) {
+    struct leaf {
+        std::string_view id;
+        std::string_view kind;
+        bool held = false;
+    };
+    constexpr std::array leaves{
+        leaf{"a", "Mesh"},
+        leaf{"b", "Material"},
+        leaf{"c", "Collider", true},
+        leaf{"d", "Selection", true},
+        leaf{"e", "Surface", true},
+        leaf{"f", "Light", true},
+        leaf{"g", "Lod"},
+        leaf{"h", "Prefab", true},
+        leaf{"i", "Manifest"},
+    };
+    const auto body = [](const leaf& row) {
+        return row.kind == "Manifest" ? std::string(empty_manifest) : "payload of " + std::string(row.id);
+    };
+    std::string manifest = R"({"payloadVersion":1,"assets":[],"resources":[)";
+    for (const auto& row : leaves) {
+        if (row.id != leaves.front().id)
+            manifest += ',';
+        manifest.append(R"({"reference":{"id":")").append(row.id).append(R"(","path":")").append(row.id);
+        manifest.append(R"(","sha256":")").append(hex_text(sha256(bytes(body(row)))));
+        manifest.append(R"(","payloadVersion":1},"kind":")").append(row.kind).append(R"(","dependencies":[]})");
+    }
+    manifest += "]}";
+    const auto hash = hex_text(sha256(bytes(manifest)));
     const std::array<std::optional<asset_reference_input>, 1> roots{{asset_reference_input{"root", "path", hash, 1}}};
     std::shared_ptr<const asset_graph> graph;
     {
         asset_requests requests(roots);
+        std::string source = manifest;
         requests.answer(bytes(source));
+        for (const auto& row : leaves) {
+            source = body(row);
+            REQUIRE(requests.requests().size() == 1);
+            CHECK(requests.requests().front().reference->id == row.id);
+            requests.answer(bytes(source));
+        }
         graph = requests.graph();
         REQUIRE(graph);
         source.assign(source.size(), 'x');
     }
-    const auto* verified = graph->find_resource("root");
-    REQUIRE(verified);
-    CHECK(hex_text(sha256(verified->bytes())) == hash);
-    CHECK(std::ranges::equal(verified->bytes(), bytes(empty_manifest)));
     CHECK(graph->roots().front()->id == "root");
+    const auto* root = graph->find_resource("root");
+    REQUIRE(root);
+    CHECK(root->payload().empty());
+    CHECK(root->byte_count() == manifest.size());
+    for (const auto& row : leaves) {
+        CAPTURE(row.kind);
+        const auto* resource = graph->find_resource(row.id);
+        REQUIRE(resource);
+        const auto expected = body(row);
+        CHECK(resource->byte_count() == expected.size());
+        if (row.held)
+            CHECK(std::ranges::equal(resource->payload(), bytes(expected)));
+        else
+            CHECK(resource->payload().empty());
+    }
 }
 
 TEST_CASE("asset budgets accumulate between manifest and leaf reads" * doctest::test_suite("map_asset_graph")) {

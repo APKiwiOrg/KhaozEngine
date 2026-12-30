@@ -1298,7 +1298,7 @@ if(BUILD_TESTING)
         --test-suite=map_payload_allocations)
     khaoz_add_doctest(worlddata.MapPrefabAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_prefab_allocations)
-    khaoz_add_doctest(worlddata.MapAssetAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapAssetAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_asset_allocations)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_water_scoped_allocations.cpp")

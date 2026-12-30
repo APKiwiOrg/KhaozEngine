@@ -296,7 +296,7 @@ TEST_CASE("every hand-written root has C#'s answer" * doctest::test_suite("map_r
 TEST_CASE("the roots of the public maps answer as C# does" * doctest::test_suite("map_root_seeds")) {
     const auto answers = lines_of("root-public.tsv");
     std::size_t row = 0;
-    for (const std::string_view map : {"cave", "river", "rooms", "shore", "stacked"}) {
+    for (const std::string_view map : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
         for (const auto form : {root_form::document, root_form::manifest}) {
             const bool manifest = form == root_form::manifest;
             const auto path =

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.MapDoc.Foliage;
@@ -17,23 +18,48 @@ namespace KhaozEngine.Tests.MapDoc;
 public sealed partial class NativeMapFoliageTests
 {
     [Fact]
-    public void Columns_UploadInputsDetachAfterReservationInsteadOfBorrowingCanonicalArrays()
+    public void Columns_SinkUploadHasLetGoOfTheRowsWhenBeginUploadReturns()
     {
         using var host = new NativeUploadTestScene();
-        var matrices = new Matrix4x4[0]; var positions = new Vector3[0]; var ranks = new float[0]; var indices = new int[0];
-        var source = new EmptyColumnSource(GroundCoverInstanceColumns.TakeOwnership(matrices, positions, ranks, indices, []));
-        var payload = MapFoliageResource.FromResident(default, source, []);
-        var stamp = new MapResourceStamp("closure", "source", "scope", "policy", 1);
-        var resource = new MapPreparedResource(new(new(MapRenderKind.Foliage, "empty", "instances", 0), stamp), default, payload, "digest");
-        var data = new MapScene3DSink(host.Scene).UploadInput(resource).Foliage!;
-        Assert.True(MemoryMarshal.TryGetArray(data.Transforms, out var matrixInput));
-        Assert.True(MemoryMarshal.TryGetArray(data.Ranks, out var rankInput));
-        Assert.True(MemoryMarshal.TryGetArray(data.ModelIndices, out var indexInput));
-        Assert.NotSame(matrices, matrixInput.Array);
-        Assert.NotSame(ranks, rankInput.Array);
-        Assert.NotSame(indices, indexInput.Array);
+        var scene = host.Scene;
+        var sink = new MapScene3DSink(scene);
+        var part = Prepared(MapRenderKind.Placement, "part", new MapRigidResource(NativeResourceUploadTests.Triangle(), default));
+        using var partUpload = sink.BeginUpload(part, new NativeUploadReservation(sink.MeasureUpload(part)));
+        partUpload.Advance(long.MaxValue);
+        var mesh = scene.ResourceMesh(new(partUpload.Publish().Value));
+        var (matrices, ranks, indices) = Rows();
+        var copied = new SceneFoliageSource(default, matrices, ranks, indices, [new("one", [mesh], default, true)]);
+        var expected = NativeResourceUploadTests.Publish(scene, new(null, null, copied, default));
+
+        var (upload, rows) = BeginFoliage(sink, part.Reference);
+        using var foliage = upload;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        Assert.All(rows, reference => Assert.False(reference.IsAlive));
+        foliage.Advance(long.MaxValue);
+        var handle = foliage.Publish();
+
+        Assert.Equal(scene.ResourceOf(expected).PreparedFoliage!.PackedInstances.ToArray(),
+            scene.ResourceOf(new(handle.Value)).PreparedFoliage!.PackedInstances.ToArray());
     }
-    sealed class EmptyColumnSource(GroundCoverInstanceColumns columns) : IGroundCoverInstanceSource
+    static (Matrix4x4[] Matrices, float[] Ranks, int[] Indices) Rows() =>
+        ([Matrix4x4.CreateTranslation(1, 2, 3), Matrix4x4.CreateTranslation(4, 5, 6)], [.2f, .7f], [0, 0]);
+    static MapPreparedResource Prepared(MapRenderKind kind, string id, MapResourcePayload payload) =>
+        new(new(new(kind, id, "resource", 0), new("closure", "source", "scope", "policy", 1)), default, payload, id);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static (IMapRenderUpload Upload, WeakReference[] Rows) BeginFoliage(MapScene3DSink sink, MapResourceReference part)
+    {
+        var (matrices, ranks, indices) = Rows();
+        var columns = GroundCoverInstanceColumns.TakeOwnership(matrices,
+            matrices.Select(m => m.Translation).ToArray(), ranks, indices, ["one"]);
+        var payload = MapFoliageResource.FromResident(default, new RowSource(columns), [new("one", [part], default, true)]);
+        var resource = Prepared(MapRenderKind.Foliage, "plants", payload);
+        var upload = sink.BeginUpload(resource, new NativeUploadReservation(sink.MeasureUpload(resource)));
+        payload.ReleaseResident();
+        return (upload, [new(matrices), new(ranks), new(indices)]);
+    }
+    sealed class RowSource(GroundCoverInstanceColumns columns) : IGroundCoverInstanceSource
     {
         public int Count => columns.Count;
         public GroundCoverInstanceColumns Columns => columns;

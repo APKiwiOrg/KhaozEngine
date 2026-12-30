@@ -1,4 +1,4 @@
-#include "map_ground_trace.hpp"
+#include "map_plant_columns.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
@@ -20,6 +20,8 @@
 
 namespace {
 using namespace map_prefab_inventory_trace;
+using map_plant_columns::column_digest;
+using map_plant_columns::work_text;
 
 template <typename T> T integer(std::string_view text) {
     T value{};
@@ -231,41 +233,6 @@ TEST_CASE("the foliage window supplies the managed retained product inputs" *
 
 namespace {
 
-std::string column_digest(const scene_plant_batch& answer) {
-    map_ground_tests::words words;
-    const auto& columns = answer.columns;
-    words.add(static_cast<std::uint8_t>(answer.status));
-    words.add(columns.xs.size());
-    words.add(columns.models.size());
-    const auto text = [&](std::string_view value) {
-        words.add(value.size());
-        words.text(value);
-    };
-    for (const auto& model : columns.models)
-        text(model);
-    words.add(columns.supports.size());
-    for (const auto& support : columns.supports)
-        text(support);
-    for (std::size_t i = 0; i < columns.xs.size(); ++i) {
-        words.add(columns.xs[i]);
-        words.add(columns.zs[i]);
-        text(columns.supports[static_cast<std::size_t>(columns.support_indices[i])]);
-        words.add(columns.model_indices[i]);
-        words.add(columns.positions[i]);
-        for (const auto& matrix_row : columns.transforms[i].rows)
-            for (const auto item : matrix_row)
-                words.add(item);
-        words.add(columns.ranks[i]);
-    }
-    return words.digest();
-}
-
-std::string work_text(const plant_work& work) {
-    const std::array measured{work.candidates,      work.samples,         work.prepare_scopes,  work.faces,
-                              work.rule_candidates, work.mask_candidates, work.surface_queries, work.retained_bytes};
-    return field(measured, [](auto count) { return std::to_string(count); });
-}
-
 std::string capacity_text(const std::optional<refusal>& detail) {
     if (!detail)
         return "-";
@@ -291,7 +258,7 @@ void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::stri
     CHECK(capacity_text(batch.capacity) == row[18]);
     CHECK(batch.status == static_cast<plant_status>(integer<std::uint8_t>(row[11])));
     CHECK(batch.columns.xs.size() == integer<std::size_t>(row[12]));
-    CHECK(column_digest(batch) == row[13]);
+    CHECK(column_digest(batch.status, batch.columns) == row[13]);
     CHECK(batch.digest == row[14]);
     CHECK(work_text(batch.work) == row[15]);
 }
@@ -371,8 +338,8 @@ TEST_CASE("a window generates the managed foliage columns and admits the same wo
                 CHECK(second.digest == deck.digest);
                 CHECK(first.work == bank.work);
                 CHECK(second.work == deck.work);
-                CHECK(column_digest(first) == column_digest(bank));
-                CHECK(column_digest(second) == column_digest(deck));
+                CHECK(column_digest(first.status, first.columns) == column_digest(bank.status, bank.columns));
+                CHECK(column_digest(second.status, second.columns) == column_digest(deck.status, deck.columns));
             }
         } else if (line.starts_with("V\t")) {
             const auto generated = columns<3>(line, '\t');
@@ -407,9 +374,9 @@ TEST_CASE("swapped clearance rules change the chunk key and an unused tag preser
         REQUIRE(batch.status == plant_status::complete);
         CHECK(batch.columns.xs.size() == integer<std::size_t>(fields[1]));
         CHECK(batch.digest == fields[2]);
-        CHECK(column_digest(batch) == fields[3]);
+        CHECK(column_digest(batch.status, batch.columns) == fields[3]);
         keys[index] = batch.digest;
-        plants[index++] = column_digest(batch);
+        plants[index++] = column_digest(batch.status, batch.columns);
     }
     std::string extra;
     CHECK_FALSE(std::getline(trace, extra));

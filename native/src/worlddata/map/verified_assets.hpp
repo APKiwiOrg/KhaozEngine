@@ -10,7 +10,7 @@ namespace khaoz::worlddata::map {
 class verified_assets;
 using verified_assets_result = std::variant<std::shared_ptr<const verified_assets>, refusal, findings_refusal>;
 
-/// An immutable byte graph and its admitted typed attachments and prefab definitions.
+/// An immutable resource graph and its admitted typed attachments and prefab definitions.
 class verified_assets {
   public:
     [[nodiscard]] const asset_graph& graph() const noexcept { return *graph_; }

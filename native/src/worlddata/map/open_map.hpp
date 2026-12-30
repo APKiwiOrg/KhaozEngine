@@ -120,6 +120,12 @@ template <typename Key, typename Less> class name_numbers {
     std::map<Key, std::uint32_t, Less> rows_;
 };
 
+/// Told before each read of the map's file.
+struct map_file_observer {
+    void* context = nullptr;
+    void (*reading)(void*) = nullptr;
+};
+
 /// An open map. One caller at a time may reload it. Any thread may take a lease.
 class open_map {
   public:
@@ -134,6 +140,8 @@ class open_map {
     /// Whether the file holds other bytes than the lease was read from. A question for the moment when a file that
     /// the map names is missing or damaged, because a save may just have replaced it.
     [[nodiscard]] std::variant<bool, refusal> changed(const map_lease& since) const noexcept;
+    /// Only while no other thread uses the map.
+    void observe_file(map_file_observer observer) noexcept { observer_ = observer; }
 
   private:
     enum class origin : std::uint8_t { folder, file, memory };
@@ -165,6 +173,7 @@ class open_map {
 
     origin origin_;
     std::string path_;
+    map_file_observer observer_;
     document store_;
     name_numbers<map_tile_coord, std::less<>> tiles_;
     name_numbers<directory_page_ref, page_less> directory_;

@@ -332,6 +332,10 @@ void scene_owner_capture::add_globals() {
             const auto [id, owner] = output_.start({.kind = "WaterBody", .id = body.id}, {});
             owner.water = &body;
             owner.media = water->media();
+            const auto found = native_poses_.find({"WaterBody", body.id});
+            if (found != native_poses_.end())
+                owner.transforms.push_back(*found->second);
+            const auto pose = native_pose({"WaterBody", body.id});
             auto block = water_block::retain_views({}, std::span(&body, 1));
             prefab_child child{
                 {"WaterBody", body.id}, prefab_water_child{std::move(block)}, identity_frame, {}, "WaterBody"};
@@ -339,8 +343,7 @@ void scene_owner_capture::add_globals() {
             const auto bytes = static_cast<std::uint64_t>(scene_value(scene_child_bytes(child)));
             require(scan_.retain(bytes + id.size() + 128U + media_bytes_, deps.size() + 1));
             owner_rows rows(*this, id, owner);
-            rows.add(child, scene_value(scene_domain(body.domain, identity)), true,
-                     native_pose({"WaterBody", body.id}));
+            rows.add(child, scene_value(scene_domain(body.domain, pose)), true, pose);
         }
     patch_lights();
     output_.complete_edges();

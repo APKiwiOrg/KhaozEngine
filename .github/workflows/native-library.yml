@@ -2,6 +2,9 @@
 # pull request cannot change what it does. https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
 # Turning reuse off does not depend on it, since Scope reads the newest library run itself. The workflow_run job
 # only trims the caches and records a difference.
+# The end of a library run starts nothing, because the token of a workflow started it. So the end of any Product CI run
+# wakes that job, and it takes nothing else from the run that woke it.
+# https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs
 name: Native library
 
 on:
@@ -12,15 +15,9 @@ on:
   workflow_run:
     workflows: [Product CI]
     types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
-
-# Each library run has a group of its own, so a waiting maintenance run is never dropped for a later one.
-concurrency:
-  group: native-library-${{ github.event.workflow_run.id || 'dispatch' }}
-  cancel-in-progress: false
 
 jobs:
   # A newer library run replaces a waiting one in Product CI's concurrency group, and never a running one.
@@ -29,6 +26,9 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    concurrency:
+      group: native-library-dispatch
+      cancel-in-progress: false
     permissions:
       actions: write
     steps:
@@ -40,32 +40,67 @@ jobs:
 
   maintain:
     name: 'Deploy: native object caches'
-    if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.display_title == 'Product CI native library'
+    if: github.event_name == 'workflow_run'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    # A waiting one may go when a later one comes, since each looks for itself what is due.
+    concurrency:
+      group: native-library-maintenance
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: write
       issues: write
     steps:
+      # An artifact marks each attempt of a library run that is done. The oldest one after the last mark is due, and only
+      # the newest one where nothing holds a mark. An artifact of another branch or of a fork is no mark.
+      - id: due
+        name: Find the library run that is due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&per_page=100" |
+            jq -r --arg repository "$GITHUB_REPOSITORY" '[.workflow_runs[] | select(.status == "completed" and
+              .event == "workflow_dispatch" and .head_branch == "main" and .display_title == "Product CI native library" and
+              .head_repository.full_name == $repository)] | sort_by(-.id)[:10][] |
+              "\(.id) \(.run_attempt) \(.head_sha) \(.updated_at)"')
+          newest='' oldest='' marked=''
+          while read -r run attempt head ended; do
+            [ -n "$run" ] || break
+            marks=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=native-library-done-$run-$attempt&per_page=100" |
+              jq '[.artifacts[].workflow_run | select(.head_branch == "main" and .head_repository_id == .repository_id)] | length')
+            if [ "$marks" != 0 ]; then marked=yes; break; fi
+            oldest="$run $attempt $head $ended" newest=${newest:-$oldest}
+          done <<< "$runs"
+          read -r run attempt head ended <<< "$([ -n "$marked" ] && echo "$oldest" || echo "$newest")"
+          printf '%s\n' "run=$run" "attempt=$attempt" "head=$head" "ended=$ended" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.due.outputs.run
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.due.outputs.run
         with:
           pattern: native-object-compare-*
           path: ${{ runner.temp }}/findings
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.due.outputs.run }}
           github-token: ${{ github.token }}
-      - name: Trim the caches and report a difference
+      - id: report
+        name: Trim the caches and report a difference
+        if: steps.due.outputs.run
         env:
           GH_TOKEN: ${{ github.token }}
-          LIBRARY_RUN_ID: ${{ github.event.workflow_run.id }}
-          LIBRARY_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          LIBRARY_RUN_ID: ${{ steps.due.outputs.run }}
+          LIBRARY_HEAD_SHA: ${{ steps.due.outputs.head }}
+          LIBRARY_ENDED: ${{ steps.due.outputs.ended }}
         run: python3 -B scripts/native-object-report.py "$RUNNER_TEMP/findings"
+      # A finding that was refused stays refused, so its run is done too. Without the mark the next job tries again.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && steps.report.outputs.done == 'true' }}
+        with:
+          name: native-library-done-${{ steps.due.outputs.run }}-${{ steps.due.outputs.attempt }}
+          path: scripts/native_object_policy.py
+          retention-days: 90

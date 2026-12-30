@@ -601,7 +601,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in roster
     assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in roster
     assert 'python3 -B scripts/tests/check-required-test-names.test.py' in roster
-    check = 'python3 -B scripts/check-required-test-names.py'
+    check = 'python3 -B scripts/check_conventions.py'
     conventions = workflow.partition("      - name: 'Test: conventions'\n")[2].split('\n      - ', 1)[0]
     assert check in conventions and check in legacy
     assert 'python3 -B scripts/tests/check-required-test-names.test.py' in legacy

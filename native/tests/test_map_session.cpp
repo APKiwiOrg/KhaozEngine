@@ -311,7 +311,7 @@ TEST_CASE("a session finds and reads what C# finds and reads") {
 
 TEST_CASE("the index of a one-file map says what C# wrote into the pages of the same map") {
     scratch_folder work;
-    for (const std::string name : {"dense", "cave", "river", "rooms", "shore", "stacked"}) {
+    for (const std::string name : {"dense", "cave", "river", "rooms", "shore", "stacked", "yard"}) {
         CAPTURE(name);
         const auto tiled = name == "dense"
                                ? asked_map(name, work.path).open()

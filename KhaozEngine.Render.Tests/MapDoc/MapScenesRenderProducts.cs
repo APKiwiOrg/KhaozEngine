@@ -14,19 +14,16 @@ namespace KhaozEngine.Tests.Render.MapDoc;
 
 internal static class MapScenesRenderProducts
 {
+    const string GroundMaterial = "water-material";
+    static readonly string[] ClusteredAssets = ["tree", "deck", "roof"];
+
     internal static IEnumerable<MapScenesPart> Measure(MapScopedScene scene, MapAssetClosure assets)
     {
         foreach (var cell in Cells(scene)) yield return cell;
 
-        var proofs = MapRenderExtentValidator.Validate(assets, [], new(new())).Proofs
-            ?? throw new InvalidOperationException("Cannot prepare material-only extent proofs.");
-        var loaded = MapPreparedInputLease.LoadSelected(assets, [], ["water-material"], proofs, new(new()));
-        using var input = loaded.Input ?? throw new InvalidOperationException($"Cannot load terrain material: {loaded.Status}");
-        using var terrain = NativeMapTerrain.Prepare(scene, input, new Dictionary<ushort, string>
-        {
-            [0] = "water-material",
-            [1] = "water-material",
-        });
+        using var input = Ground(assets);
+        using var terrain = NativeMapTerrain.Prepare(scene, input,
+            Enumerable.Range(0, 8).ToDictionary(id => (ushort)id, _ => GroundMaterial));
         var stamp = new MapResourceStamp(assets.Hash, scene.Witness.SourceGeneration, scene.Witness.ScopeDigest, "public-map-scenes/1", 1);
         var recorder = new MapDrawRecorder();
         terrain.Register(stamp, recorder);
@@ -66,9 +63,26 @@ internal static class MapScenesRenderProducts
         }
     }
 
+    // The materials of the yard are stand-ins without a colour, so its ground gets one made here.
+    static MapPreparedInputLease Ground(MapAssetClosure assets)
+    {
+        var proofs = MapRenderExtentValidator.Validate(assets, [], new(new())).Proofs
+            ?? throw new InvalidOperationException("Cannot prepare material-only extent proofs.");
+        if (assets.CapturedResources.Any(resource => resource.Reference.Id == GroundMaterial))
+        {
+            var loaded = MapPreparedInputLease.LoadSelected(assets, [], [GroundMaterial], proofs, new(new()));
+            return loaded.Input ?? throw new InvalidOperationException($"Cannot load terrain material: {loaded.Status}");
+        }
+        var material = new MapRenderMaterial(GroundMaterial, new(.25f, .5f, .75f, 1), .7f, .1f, 0, new(null, null, null));
+        return MapPreparedInputLease.MaterialsOnly(assets,
+            new(new(StringComparer.Ordinal) { [GroundMaterial] = material }, new(new()), 0), proofs.Digest);
+    }
+
     static IEnumerable<MapScenesPart> Cells(MapScopedScene scene)
     {
-        var policy = new MapPlacementPolicy([new("buildings", new HashSet<string> { "tree" }, [], 0, 64, 32, 2, 0, true)], 64);
+        // A policy may name only assets that its map brings.
+        var clustered = scene.Source.Data.Assets.Assets.Select(asset => asset.Id).Intersect(ClusteredAssets).ToHashSet();
+        var policy = new MapPlacementPolicy([new("buildings", clustered, [], 0, 64, 32, 2, 0, true)], 64);
         var result = MapPlacementRouting.Create(scene, policy, new HashSet<string>());
         var routing = result.Routing ?? throw new InvalidOperationException($"Cannot route placements: {result.Status}");
         using var inventory = MapPlacementCellInventory.Capture(scene, routing);

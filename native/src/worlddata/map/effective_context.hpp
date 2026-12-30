@@ -17,8 +17,8 @@ class sealed_effective_context {
     [[nodiscard]] effective_source_input source() const noexcept;
     [[nodiscard]] std::span<const water_body* const> water_sources() const noexcept;
     [[nodiscard]] std::span<const effective_authored_patch> authored_patches() const noexcept;
-    [[nodiscard]] std::size_t geometry_rows() const noexcept;
-    [[nodiscard]] std::size_t supplemented_patches() const noexcept;
+    /// What the rows, names and lists of placed buildings take. The inventory charges the patches themselves.
+    [[nodiscard]] std::uint64_t geometry_bytes() const noexcept;
 
   private:
     friend effective_context_result build_effective_context(std::shared_ptr<const effective_enumeration>) noexcept;

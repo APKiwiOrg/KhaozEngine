@@ -17,7 +17,7 @@ struct scene_foliage_window {
     std::uint64_t owner_candidates{};
     std::uint64_t owner_key_visits{};
 
-    [[nodiscard]] scene_foliage_demand demand() const noexcept { return {owners, seats, prepared_bytes}; }
+    [[nodiscard]] scene_foliage_demand demand() const noexcept { return {owners, seats, prepared_bytes, true}; }
 };
 
 struct scene_foliage_window_failure {

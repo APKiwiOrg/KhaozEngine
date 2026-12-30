@@ -318,8 +318,10 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   discards stale generations and results completed after unload. `PropClusterCpuBuild.MergedMesh` is made from the
   streams when it is first read. The native merge fuses no sum, so its mesh is the same on every system. It differs
   from `PropHlod.BuildMergedMesh` by the last bits of a position or normal, and where those move a vertex over the
-  border of a cell, also by the averages of the two cells. Across the HLOD band, individuals and the merged
-  handle share one threshold with opposite keep sets in colour and shadow through `DissolveComplement`.
+  border of a cell, also by the averages of the two cells. The merge needs the `render` domain of the native
+  library, and a turned placement also its `worlddata` domain, for the merge as for the draw of the prop itself.
+  Without them `BuildCpu` throws nothing: it logs one line and returns a failed build, so the merged mesh is missing
+  and the individual props stay at every distance. Across the HLOD band, individuals and the merged handle share one threshold with opposite keep sets in colour and shadow through `DissolveComplement`.
   Selected outlines use the same threshold and phase. With one active handoff, coincident surfaces have no gaps
   or doubled coverage. Overlapping individual LOD and HLOD bands retain the existing three-way gap composition.
   If the draw-radius exit band overlaps the HLOD band, exit progress `e` reserves a shared gap in the noise
@@ -371,7 +373,10 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   selected sources yield an empty mesh.
   `PropClusterRenderer` builds the clusters it draws in the native library by the same rules, and keeps the accepted
   generation until invalidation or unload. The functions here serve selected outlines, map clusters and callers of
-  their own, and remain offline-ready if a future artifact bake wants them. The merged mesh keeps flat **vertex-colour** albedo (from the `PropLoader.LoadProp` source form), so it renders
+  their own, and remain offline-ready if a future artifact bake wants them. A turned placement takes its sine and
+  cosine from the `worlddata` domain of the native library, so an offline bake needs the library too. Without it
+  `Merge`, `BuildMergedMesh` and `BuildPlacementMesh` throw `NativeLibraryUnavailableException`, an
+  `InvalidOperationException`. The merged mesh keeps flat **vertex-colour** albedo (from the `PropLoader.LoadProp` source form), so it renders
   through the existing untextured `Scene3D.Draw` path with no atlas, no impostor card, and no new shader.
   Malformed source corners still collapse to a safe degenerate corner for live containment.
   `Scene3DChunkSink.MergeStats.MalformedCornersDropped` counts every contained corner exactly, alongside the

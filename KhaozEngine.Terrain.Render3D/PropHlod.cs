@@ -45,7 +45,7 @@ namespace KhaozEngine.Terrain
                                      IReadOnlyDictionary<string, GltfMesh> sourceMeshes)
             => MergeMeasured(placements, sourceMeshes, out _);
 
-        /// <summary>The live containment merge plus its exact count of malformed source corners.</summary>
+        /// <summary>The containment merge plus its exact count of malformed source corners.</summary>
         internal static GltfMesh MergeMeasured(IReadOnlyList<PropPlacement> placements,
                                                IReadOnlyDictionary<string, GltfMesh> sourceMeshes,
                                                out long malformedCornersDropped)
@@ -291,7 +291,7 @@ namespace KhaozEngine.Terrain
             return Compact(merged.Vertices, selectedIndices);
         }
 
-        /// <summary>The live containment build plus its exact count of malformed source corners.</summary>
+        /// <summary>The containment build plus its exact count of malformed source corners.</summary>
         internal static GltfMesh BuildMergedMeshMeasured(IReadOnlyList<PropPlacement> placements,
                                                          IReadOnlyDictionary<string, GltfMesh> sourceMeshes,
                                                          float weldCellSize, out long malformedCornersDropped)

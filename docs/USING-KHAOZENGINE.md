@@ -9829,6 +9829,10 @@ DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 // steps per stair) - register each with physicsWorld.AddStatic(shape, pose)
 ```
 
+`DungeonStamp.Build` needs `khaoz_native` with the worlddata domain as soon as a static is turned, by the plot's yaw
+or by the direction of a stair. Without the library it throws `NativeLibraryUnavailableException`, an
+`InvalidOperationException`. A layout with nothing turned still stamps, so the failure depends on the seed.
+
 Dungeons are open-top by default. Set `config.CeilingMode = DungeonCeilingMode.Roofed` (optionally
 `CeilingHeightMeters`, default the floor height) for turnkey roofed interiors: both sinks then roof every
 walkable cell - and each stair shaft's `StairVoid` headroom cutout - at that cell's `floorY + ceiling height`,

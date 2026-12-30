@@ -11,6 +11,7 @@ void route_pull::begin(const map& owner, float radius, std::span<const raw_waypo
     out_ = &out;
     line_.reset();
     run_start_ = run_end_ = 0;
+    shortened_ = false;
     next_ = pull_operation::run;
 }
 
@@ -91,6 +92,7 @@ void route_pull::judge_line() {
 
 void route_pull::keep(std::size_t index) {
     out_->push_back(chain_[index]);
+    shortened_ |= index > anchor_ + 1;
     anchor_ = index;
     select_line();
 }

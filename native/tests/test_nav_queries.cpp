@@ -294,6 +294,9 @@ TEST_SUITE("nav_queries") {
         SUBCASE("plain grid") {
             data.grid.accepted = nullptr;
             data.grid.exits = nullptr;
+            khaoz_worldstore_token none = 0;
+            CHECK(khaoz_nav_map_create(&data.input, &none) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            data.input.columns = {};
             expected = 0;
         }
         nav_test::token token;

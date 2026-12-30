@@ -100,6 +100,32 @@ TEST_SUITE("nav_grids") {
         CHECK_FALSE(world.start({-2147483520.0F, 0.0F, 0.5F}, infinity).found);
         CHECK_FALSE(world.start({infinity, 0.0F, 0.5F}, infinity).found);
         CHECK_FALSE(world.start({-infinity, 0.0F, 0.5F}, infinity).found);
+        const auto left = world.start({-50.5F, 0.0F, 1.5F}, infinity);
+        CHECK(std::array{left.cell.x, left.cell.z} == std::array{0, 1});
+        CHECK(world.start({-50.5F, 0.0F, 1.5F}, 51.0F).found);
+        CHECK_FALSE(world.start({-50.5F, 0.0F, 1.5F}, 50.0F).found);
+    }
+
+    TEST_CASE("a snap pays for the rings that miss the grid") {
+        grid_map map;
+        map.add(3, 3);
+        for (int z = 0; z < 3; ++z)
+            for (int x = 0; x < 3; ++x)
+                map.close(x, z);
+        const grid_world world(map);
+        const khaoz_nav_vector middle{1.5F, 0.0F, 1.5F};
+        CHECK_FALSE(world.start(middle, std::numeric_limits<float>::infinity()).found);
+        const auto cost = [&](khaoz_nav_vector from, float snap_radius) {
+            const auto answer = ask(world.to(from, middle, {snap_radius})).answer;
+            CHECK(answer.status == unreachable);
+            return answer.work_spent;
+        };
+        const auto cells = [](uint64_t rings) { return (2 * rings + 1) * (2 * rings + 1); };
+        for (const uint64_t rings : {0U, 1U, 2U, 40'000U}) {
+            CAPTURE(rings);
+            CHECK(cost(middle, static_cast<float>(rings)) == 2 * cells(rings));
+            CHECK(cost({-20.5F, 0.0F, 9.5F}, static_cast<float>(rings)) == 2 * cells(rings));
+        }
     }
 
     TEST_CASE("a goal in sight is one waypoint without a search and keeps its place only in its own cell") {
@@ -198,6 +224,10 @@ TEST_SUITE("nav_grids") {
             const auto landing = kind == KHAOZ_NAV_LINK_HOP ? hop : kind == KHAOZ_NAV_LINK_DROP ? drop : walk;
             check_route(ask(world.to({0.5F, 3.0F, 0.5F}, {8.75F, 0.0F, 0.5F})), complete,
                         {{4.5F, 0.5F, 0, walk}, {5.5F, 0.5F, 1, landing}, {8.75F, 0.5F, 1, walk}});
+            // The goal beside a drop's landing makes up for the waypoint that the pull took.
+            const auto beside = ask(world.to({2.5F, 3.0F, 0.5F}, {5.75F, 0.0F, 0.5F}));
+            CHECK(beside.answer.straightened == 1);
+            CHECK(ask(world.to({3.5F, 3.0F, 0.5F}, {5.75F, 0.0F, 0.5F})).answer.straightened == 0);
         }
     }
 

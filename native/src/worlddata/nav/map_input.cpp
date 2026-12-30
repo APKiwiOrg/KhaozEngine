@@ -198,13 +198,12 @@ bool copy_links(const khaoz_nav_map_desc& input, map& dst) {
 }
 
 std::optional<map_kind> kind_of(const khaoz_nav_map_desc& input) noexcept {
-    if (input.columns.starts)
-        return map_kind::baked;
     const std::span layers(input.layers, input.layer_count);
     const auto plain = std::ranges::count_if(layers, [](const auto& grid) { return !grid.accepted && !grid.exits; });
     if (plain == 0)
-        return map_kind::guarded;
-    return static_cast<std::size_t>(plain) == layers.size() ? std::optional(map_kind::plain) : std::nullopt;
+        return input.columns.starts ? map_kind::baked : map_kind::guarded;
+    const bool all = static_cast<std::size_t>(plain) == layers.size();
+    return all && !input.columns.starts ? std::optional(map_kind::plain) : std::nullopt;
 }
 
 } // namespace

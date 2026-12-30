@@ -55,6 +55,7 @@ uint64_t ground_search::pull(uint64_t most) {
         phase_ = search_phase::pull_cell;
         break;
     case pull_operation::done:
+        answer_.pulled = pull_.shortened();
         finish(reached_ ? search_status::complete : search_status::partial);
         break;
     }

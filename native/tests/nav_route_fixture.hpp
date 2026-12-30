@@ -47,13 +47,35 @@ struct route_map {
         return {static_cast<float>(x) + 0.5F, surfaces[layer][index(x, z)], static_cast<float>(z) + 0.5F};
     }
 
+    // Every open cell is accepted and leaves to each open neighbour whose corner is open.
+    [[nodiscard]] std::vector<uint8_t> graph(std::size_t layer, bool exits) const {
+        const auto open = [&](int x, int z) {
+            return x >= 0 && x < width && z >= 0 && z < height && clearance[layer][index(x, z)] != 0;
+        };
+        std::vector<uint8_t> result;
+        for (int z = 0; z < height; ++z)
+            for (int x = 0; x < width; ++x) {
+                unsigned bits = 0;
+                for (std::size_t i = 0; i < khaoz::worlddata::nav::directions.size(); ++i) {
+                    const auto [dx, dz] = khaoz::worlddata::nav::directions[i];
+                    if (open(x, z) && open(x + dx, z + dz) && open(x + dx, z) && open(x, z + dz))
+                        bits |= 1u << i;
+                }
+                result.push_back(exits ? static_cast<uint8_t>(bits) : static_cast<uint8_t>(open(x, z)));
+            }
+        return result;
+    }
+
     [[nodiscard]] khaoz_worldstore_token create() const {
         std::vector<khaoz_nav_layer> layers;
+        std::vector<std::vector<uint8_t>> accepted, exits;
         for (std::size_t i = 0; i < surfaces.size(); ++i) {
             const float floor = surfaces[i].front();
+            accepted.push_back(graph(i, false));
+            exits.push_back(graph(i, true));
             layers.push_back({width, height, 1.0F, origins[i], 0.0F, 0.0F, floor, floor, 1.0F, 0.0F, 1.0, 0.0,
-                              clearance[i].data(), i == heightless ? nullptr : surfaces[i].data(), nullptr, nullptr,
-                              nullptr});
+                              clearance[i].data(), i == heightless ? nullptr : surfaces[i].data(), nullptr,
+                              accepted.back().data(), exits.back().data()});
         }
         khaoz_nav_map_desc input{};
         input.byte_size = sizeof(input);

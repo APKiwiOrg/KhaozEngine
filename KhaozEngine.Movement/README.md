@@ -114,8 +114,7 @@ against the original baked profile with the same budget. A complete, valid origi
 `GroundPursuitDetail.ExcludedArea`. Otherwise the filtered query's existing detail is retained. This diagnostic
 can consume one extra query budget and never supplies steering or authorizes travel. Default construction
 without a narrowed view retains its existing behavior.
-The diagnostic needs the source profile of a view. The lower-level constructor has no original
-profile policy to compare.
+The diagnostic needs the source profile of a view.
 
 `GroundPursuitSettings(triggerRange, maximumPathLength, stopDistance)` requires finite positive trigger and path
 limits, and finite nonnegative stop distance. Trigger range applies only at admission. The path cap applies to the
@@ -1160,10 +1159,6 @@ public sealed class MoveToRange
 {
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow = null);
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
     public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);

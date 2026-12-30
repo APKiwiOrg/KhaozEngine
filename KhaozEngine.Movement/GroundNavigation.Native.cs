@@ -33,7 +33,7 @@ public sealed partial class GroundNavigation
     internal GroundRoute Ask(in GroundQuery query)
     {
         GroundNativeHandle view = NativeView;
-        // Callers can overlap, and a predicate can ask again, so each call takes its own search.
+        // Callers can overlap, so each call takes its own search.
         if (!_searches.TryTake(out GroundNativeSearch? search)) search = new GroundNativeSearch();
         khaoz_nav_answer answer = search.Start(view, query.Question, query.Cells);
         var route = new GroundRoute(search.Path(answer), answer.price, (int)answer.expanded_cells,

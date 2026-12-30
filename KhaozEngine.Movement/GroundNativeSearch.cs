@@ -7,8 +7,7 @@ using static KhaozEngine.Native.Interop.khaoz_nav_state;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>One native search and its route buffer. One caller at a time holds it.</summary>
-/// <remarks>Each call carries one question, because only the last question of a search can be resumed.</remarks>
+/// <summary>One native search and its route buffer, held by one caller at a time.</summary>
 internal sealed unsafe class GroundNativeSearch : IDisposable
 {
     private readonly GroundNativeHandle _search = GroundNativeHandle.CreateSearch();
@@ -80,7 +79,8 @@ internal sealed unsafe class GroundNativeSearch : IDisposable
         _search.Dispose();
     }
 
-    // Returns a ready or stopped answer. A route that waits for room is fetched with a larger buffer.
+    // One question for each call, because only the last question of a search can be resumed. A route that waits for
+    // room is fetched with a larger buffer.
     private khaoz_nav_answer Ask(khaoz_nav_question question, ReadOnlySpan<khaoz_nav_cell> cells)
     {
         question.search = _search.Token;

@@ -19,6 +19,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   advance and spends fewer units, so its route can be ready a call earlier.
 - A planning pool no longer sizes anything by its declared budget, and no longer refuses a budget that
   would need a frontier larger than an array. It still refuses a query above the budget.
+- An area exclusion judges a terrain drop at the edge of the map by the cells inside the map. Before, it read a
+  cell of another row there, or threw.
 
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.

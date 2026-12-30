@@ -19,9 +19,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
     {
         ValidateRadius(agentRadius);
-        bool straight = BeginRoute();
-        var query = GroundQuery.ToPoint(navigation, start, goal, budget, straight);
-        return Publish(navigation.Ask(query));
+        return Publish(navigation.Ask(GroundQuery.ToPoint(navigation, start, goal, budget, Straightens)));
     }
 
     public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
@@ -29,26 +27,27 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
         ArgumentNullException.ThrowIfNull(goal);
         ValidateRadius(agentRadius);
         RequireSurfaces();
-        bool straight = BeginRoute();
-        var query = GroundQuery.ToRegion(navigation, start, goal, budget, straight);
-        return Publish(navigation.Ask(query));
+        return Publish(navigation.Ask(GroundQuery.ToRegion(navigation, start, goal, budget, Straightens)));
     }
 
     /// <summary>Clears the visible straightened route and captures the one-shot fallback for this plan.</summary>
     internal bool BeginRoute()
     {
+        bool straight = Straightens;
         LastStraightened = null;
-        if (!straighten) return false;
-        if (!_fallBack) return true;
         _fallBack = false;
-        return false;
+        return straight;
     }
 
     /// <summary>Records the published route only if straightening removed a waypoint.</summary>
     internal void Record(NavPath? straightened) => LastStraightened = straightened;
 
+    private bool Straightens => straighten && !_fallBack;
+
     private NavPath Publish(GroundRoute route)
     {
+        // Only a finished plan uses the fallback up. One that throws leaves it for the next.
+        BeginRoute();
         Record(route.Straightened ? route.Path : null);
         return route.Path;
     }

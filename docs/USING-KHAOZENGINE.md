@@ -17692,12 +17692,11 @@ and endpoint membership use exact 3D reach including capsule extent and target h
 
 Pursuit always sets `PathQueryBudget.WalkOnly`, which makes the grid planner skip Hop and Drop links while keeping
 Stair and ordinary accepted walking exits. The default is false for existing queries. The profile planner and
-route straightener preserve the option. Pursuit also refuses every non-Walk waypoint, even from another planner.
+its straightening preserve the option. Pursuit also refuses every non-Walk waypoint.
 Actual-to-route entry and shortcuts use the profile's supported-walk segment guard. Partial, unreachable, empty,
 non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. Profile mismatch,
 airborne, swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL
-exceptions. The lower-level constructor accepts equivalent guarded planning, space and segment admission, with
-runtime profile compatibility owned by its caller.
+exceptions.
 
 An ability can refuse an area that ordinary movement permits by supplying
 `navigation.ExcludingAreas(wetSurfaceBit)`. Area bits come from the game's `NavAreaClassifier`.
@@ -17715,7 +17714,6 @@ original profile with the same budget. When that original route is complete and 
 the result is NoPath with `GroundPursuitDetail.ExcludedArea` and zero direction. Otherwise the existing filtered
 route detail remains. The diagnostic route never authorizes travel. Each failed filtered plan can therefore
 consume two query budgets. Omitting the view preserves existing pursuit behavior.
-Use the profile constructor for this diagnostic. The lower-level constructor has no original profile to compare.
 
 Load a server-side `GroundNavigation` profile for the actor's actual capsule and movement binding before
 constructing the pursuit. `GroundMoveContext` is caller-owned and used sequentially. The authoritative actor state

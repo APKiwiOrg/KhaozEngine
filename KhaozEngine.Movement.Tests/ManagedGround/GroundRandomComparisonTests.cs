@@ -20,11 +20,11 @@ public sealed class GroundRandomComparisonTests
     [Theory]
     [MemberData(nameof(Sets))]
     public void TheNativeSearchAnswersLikeTheManagedOne(string name, int seed)
-        => Compare(CorpusFixtures.Create(name).Map, 4177 + seed);
+        => Compare(CorpusFixtures.Create(name).Map, 4177 + seed, straightens: name is not ("directed" or "terrain-descent"));
 
     // The recorded sets hold no rotated layer.
     [Fact]
-    public void TheNativeSearchAnswersLikeTheManagedOneOnARotatedLayer() => Compare(Rotated(), 977);
+    public void TheNativeSearchAnswersLikeTheManagedOneOnARotatedLayer() => Compare(Rotated(), 977, straightens: true);
 
     private static GroundNavigation Rotated()
     {
@@ -64,7 +64,8 @@ public sealed class GroundRandomComparisonTests
         return new GroundNavigation(graph, tuning, new NavAreaFootprint(columns, options, tuning, default));
     }
 
-    private static void Compare(GroundNavigation map, int seed)
+    // On two of the maps every waypoint is needed, so no route there can be shortened.
+    private static void Compare(GroundNavigation map, int seed, bool straightens)
     {
         var random = new Random(seed);
         uint present = 0;
@@ -72,17 +73,35 @@ public sealed class GroundRandomComparisonTests
         uint area = present == 0 ? CorpusFixtures.Area : present & (~present + 1);
         var sides = new Dictionary<uint, Side> { [0] = new(map) };
         sides[area] = new(map.ExcludingAreas(area));
-        int complete = 0, unreachable = 0;
-        for (int index = 0; index < Questions; index++)
+        var reached = new Reached(straightens);
+        // Rare kinds of answers get more questions until each has been compared.
+        for (int index = 0; index < Questions || (!reached.Everything && index < 10 * Questions); index++)
         {
             Side side = sides[random.Next(3) == 0 ? area : 0];
-            NavPathStatus status = side.Ask(random, $"seed {seed}, question {index}");
-            if (status == NavPathStatus.Complete) complete++;
-            if (status == NavPathStatus.Unreachable) unreachable++;
+            side.Ask(random, $"seed {seed}, question {index}", reached);
         }
         foreach (Side side in sides.Values) side.Dispose();
         // A generator that only ever misses the map would compare nothing.
-        Assert.True(complete > Questions / 20 && unreachable > 0, $"{complete} complete, {unreachable} unreachable");
+        Assert.True(reached.Everything, reached.ToString());
+    }
+
+    private sealed class Reached(bool straightens)
+    {
+        private readonly int[] _complete = new int[5];
+        private int _unreachable, _shortened;
+
+        internal bool Everything => _complete.All(count => count > 0) && _unreachable > 0 &&
+            _shortened > 0 == straightens;
+
+        internal void Add(int kind, NavPath raw, NavPath final)
+        {
+            if (raw.Status == NavPathStatus.Complete) _complete[kind]++;
+            if (raw.Status == NavPathStatus.Unreachable) _unreachable++;
+            if (final.Waypoints.Count < raw.Waypoints.Count) _shortened++;
+        }
+
+        public override string ToString()
+            => $"complete by kind {string.Join(' ', _complete)}, unreachable {_unreachable}, shortened {_shortened}";
     }
 
     private sealed class Side(GroundNavigation view) : IDisposable
@@ -91,7 +110,7 @@ public sealed class GroundRandomComparisonTests
         private readonly CorpusRoutePrice _prices = new(view);
         private PathPlanWorkspaces? _pool;
 
-        internal NavPathStatus Ask(Random random, string label)
+        internal void Ask(Random random, string label, Reached reached)
         {
             Vector3 start = Feet(random);
             int kind = random.Next(5);
@@ -108,9 +127,9 @@ public sealed class GroundRandomComparisonTests
             {
                 Vector3 to = Feet(random);
                 NavPath raw = _managed.FindPath(start, to, view.AgentRadius, budget);
-                Check(raw, view.Ask(GroundQuery.ToPoint(view, start, to, budget, false)),
-                    view.Ask(GroundQuery.ToPoint(view, start, to, budget, straighten)));
-                return raw.Status;
+                reached.Add(kind, raw, Check(raw, view.Ask(GroundQuery.ToPoint(view, start, to, budget, false)),
+                    view.Ask(GroundQuery.ToPoint(view, start, to, budget, straighten))));
+                return;
             }
 
             NavGoalRegion goal = Goal(random, kind);
@@ -128,8 +147,8 @@ public sealed class GroundRandomComparisonTests
             NavPath expected = Check(managed, native,
                 view.Ask(GroundQuery.ToRegion(view, start, goal, budget, straighten)));
 
+            reached.Add(kind, managed, expected);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
-            return managed.Status;
 
             NavPath Check(NavPath raw, GroundRoute found, GroundRoute final)
             {
@@ -191,7 +210,8 @@ public sealed class GroundRandomComparisonTests
             if (kind == 4)
             {
                 float extent = view.Space.Layers[0].CellSize + range;
-                return new NavGoalRegion(target, extent, feet => ((int)MathF.Floor(feet.X * 2f) & 1) == 0 &&
+                int strip = random.Next(2);
+                return new NavGoalRegion(target, extent, feet => ((int)MathF.Floor(feet.X) & 1) == strip &&
                     Vector3.Distance(feet, target) <= extent);
             }
 

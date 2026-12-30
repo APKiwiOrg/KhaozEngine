@@ -28,7 +28,8 @@ public sealed partial class TileRegion
         get;
         set
         {
-            if (!IsNoted) BeforeWrite(content: false);
+            // Outside of a step nothing takes the flag back, and a save clears it when it must not fail any more.
+            if (World?.Step is not null && !IsNoted) BeforeWrite(content: false);
             field = value;
             World?.NoteDirtyWrite();
         }

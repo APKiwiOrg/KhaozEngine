@@ -149,6 +149,7 @@ internal sealed class TilePendingSave : IDisposable
         if (_spent) throw new InvalidOperationException("The save plan has already been committed.");
         if (_regionMembershipVersion != _doc.RegionMembershipVersion)
             throw new InvalidOperationException("The world's regions changed after save preparation. Prepare the save again.");
+        if (_content is not null) _doc.CatchUp(_content);
         _spent = true;
         TileWorldSaveOutcome outcome;
         try { outcome = _plan.Commit(); }
@@ -161,6 +162,7 @@ internal sealed class TilePendingSave : IDisposable
         {
             case TileWorldSaveOutcome.Saved:
             case TileWorldSaveOutcome.SavedWithLeftovers:
+                // The files are written, so nothing from here on may need memory.
                 _plan.RetainSnapshots(previous: false);
                 _doc.SaveState = _committed;
                 if (_index is not null) _doc.Source!.Install(_index);

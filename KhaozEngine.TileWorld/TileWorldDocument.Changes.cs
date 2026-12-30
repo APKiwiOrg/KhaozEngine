@@ -28,19 +28,14 @@ public sealed partial class TileWorldDocument
     /// <summary>The native counterpart, the same one for every thread that asks first.</summary>
     internal TileNativeWorld NativeCounterpart() => Native ?? LazyInitializer.EnsureInitialized(ref _native, () => new(this));
     internal TileSaveState SaveState { get; set; } = TileSaveState.Empty;
-    internal TileSavedContent? SavedContent
+    internal TileSavedContent? SavedContent { get; set; }
+
+    /// <summary>Notes what changed after this content was captured, so that a save can install it without memory.</summary>
+    internal void CatchUp(TileSavedContent content)
     {
-        get;
-        set
-        {
-            // A save installs what it captured earlier, so what changed since is still to compare.
-            if (value is not null && value.At != Now)
-            {
-                foreach (var region in _regionChanges.Since(value.At)) value.Note(region.Coord);
-                foreach (var key in UnloadedRegionHashes.Since(value.At).Keys) value.Note(key);
-            }
-            field = value;
-        }
+        if (content.At == Now) return;
+        foreach (var region in _regionChanges.Since(content.At)) content.Note(region.Coord);
+        foreach (var key in UnloadedRegionHashes.Since(content.At).Keys) content.Note(key);
     }
 
     internal void NoteSavedRegion(RegionCoord key) => SavedContent?.Note(key);

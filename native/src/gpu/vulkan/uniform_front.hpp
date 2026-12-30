@@ -12,7 +12,7 @@ class device;
 // Uniform copies in a command buffer that runs ahead of its recording, which has not used their bytes before them.
 class uniform_front {
   public:
-    explicit uniform_front(device& owner) noexcept : owner_(owner) {}
+    explicit uniform_front(device& owner) : owner_(owner) {}
 
     // The range counts from the start of the allocation, so the frame segment is in it.
     void note_use(const buffer& target, uint32_t offset, uint32_t length) {

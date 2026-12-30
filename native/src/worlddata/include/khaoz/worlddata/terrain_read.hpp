@@ -55,7 +55,7 @@ struct chunk_sample_grid {
 
 class chunk_sample_cache {
   public:
-    explicit chunk_sample_cache(float metres_per_origin_cell) noexcept : scale_(metres_per_origin_cell) {}
+    explicit chunk_sample_cache(float metres_per_origin_cell) : scale_(metres_per_origin_cell) {}
 
     void retire(int32_t x, int32_t z, uint32_t resolution);
 

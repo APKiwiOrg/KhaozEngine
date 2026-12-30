@@ -13,8 +13,7 @@ using resource_token = khaoz_render_resource_token;
 
 class resource_registry {
   public:
-    explicit resource_registry(gfx::device device,
-                               std::pmr::memory_resource* memory = std::pmr::new_delete_resource()) noexcept
+    explicit resource_registry(gfx::device device, std::pmr::memory_resource* memory = std::pmr::new_delete_resource())
         : device_(device), slots_(memory) {}
 
     template <gfx::object_kind Kind> resource_token add(gfx::owned_handle<Kind>&& owner) {

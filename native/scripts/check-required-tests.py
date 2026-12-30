@@ -1145,6 +1145,7 @@ REQUIRED = {
             "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
             "LastErrorIsThreadLocal",
             "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+            "ProducersBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",
             "ChildResolvesStagedLibraryFromTestOutput",
             'NativeGateHonorsOptIn(value: "0")',

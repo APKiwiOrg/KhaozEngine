@@ -460,9 +460,8 @@ namespace KhaozEngine.Terrain
                 // chunk size, so it is where the depth stops being a flat 0.3 m and starts following the coarsest
                 // cell that can meet this chunk's edge. A direct TerrainChunkBuilder.Build caller still gets the
                 // flat default.
-                Mesh = TerrainChunkBuilder.Build(_field, region, lod, _lodConfig,
-                                                 skirtDepth: _lodConfig.SkirtDepthFor(lod, _chunkSize),
-                                                 snowLine: _snowLine, splatRule: _splatRule),
+                Mesh = TerrainChunkBuilder.BuildForUpload(_field, region, lod, _lodConfig,
+                    _lodConfig.SkirtDepthFor(lod, _chunkSize), _snowLine, _splatRule, splatMesh: _material.IsValid),
                 LayerProps = ring == ChunkRing.Gameplay && !reusePlacements ? scatter! : EmptyLayers(),
                 Reason = reason,
             };

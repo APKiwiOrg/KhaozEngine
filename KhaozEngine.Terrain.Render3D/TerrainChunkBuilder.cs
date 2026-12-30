@@ -53,8 +53,22 @@ namespace KhaozEngine.Terrain
         /// chunk), and it is PRESENTATION ONLY (no field, collision, document, or world-identity impact).</para></summary>
         public static TerrainChunkMesh Build(TerrainField field, TerrainChunkRegion region, int lod, TerrainLodConfig lodConfig, float skirtDepth = 0.3f, float snowLine = 60f,
                                              Func<TerrainSplatContext, TerrainSplatWeights>? splatRule = null)
+            => BuildForUpload(field, region, lod, lodConfig, skirtDepth, snowLine, splatRule, splatMesh: false);
+
+        /// <summary>Meshes a chunk and, with <paramref name="splatMesh"/>, the packed mesh that a splat upload takes.</summary>
+        internal static TerrainChunkMesh BuildForUpload(TerrainField field, TerrainChunkRegion region, int lod,
+            TerrainLodConfig lodConfig, float skirtDepth, float snowLine,
+            Func<TerrainSplatContext, TerrainSplatWeights>? splatRule, bool splatMesh)
         {
             int res = lodConfig.ResolutionFor(lod);
+            return TerrainChunkNative.TryBuild(field, region, lod, res, skirtDepth, snowLine, splatRule, splatMesh)
+                ?? BuildManaged(field, region, lod, res, skirtDepth, snowLine, splatRule);
+        }
+
+        /// <summary>The managed mesher, for a field or region that the native producer cannot answer.</summary>
+        internal static TerrainChunkMesh BuildManaged(TerrainField field, TerrainChunkRegion region, int lod, int res,
+            float skirtDepth, float snowLine, Func<TerrainSplatContext, TerrainSplatWeights>? splatRule)
+        {
             int cols = res + 1;
             // Exact sizes, not capacities: the surface is a cols x cols grid and each of the four skirts adds one
             // dropped copy of its edge (cols vertices, res quads), so every total is known before a byte is written.

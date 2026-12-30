@@ -225,7 +225,8 @@ include(producers/producers.cmake)
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
-target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_render_objects> Threads::Threads)
+target_sources(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_render_objects>)
+target_link_libraries(khaoz_native_objects INTERFACE Threads::Threads)
 
 # cl makes the fused pose loops slower than C#, so Windows builds their file, and the trig probe, with clang-cl.
 if(MSVC)

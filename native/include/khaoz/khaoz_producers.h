@@ -12,6 +12,17 @@ extern "C" {
 /* A refusal writes nothing, except that a short buffer writes the counts it needs. */
 /* A door that reads a leased world data version answers KHAOZ_ERROR_UNSUPPORTED in a library without the */
 /* worlddata domain. */
+/* No door does work that it throws away. A door with buffers checks them before it starts. A door whose result has a */
+/* token calculates once and keeps the rows: they stay readable and unchanged until khaoz_producers_release, also */
+/* after the lease of the call has ended. With KHAOZ_OK there is always a token, also for a result without rows. Only */
+/* a call that asks and makes no result has none, and neither has a refusal. A pointer without a row is null. */
+
+/* The owner of the rows of one result. */
+typedef uint64_t khaoz_producers_token;
+
+/* Ends the rows of a result. Zero and a token that has ended answer KHAOZ_ERROR_STALE_HANDLE, and a token of another */
+/* area answers KHAOZ_ERROR_WRONG_KIND. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_release(khaoz_producers_token token);
 
 #define KHAOZ_PRODUCERS_SPLAT_CHANNELS 5u
 #define KHAOZ_PRODUCERS_BIOMES 6u
@@ -142,26 +153,19 @@ typedef struct khaoz_producers_tile_ground_desc {
     uint32_t reserved0;
 } khaoz_producers_tile_ground_desc;
 
-typedef struct khaoz_producers_tile_ground_buffers {
-    /* The mesh in the order of its triangles. */
-    khaoz_producers_model_vertex* vertices;
-    /* The vertices that differ in any byte of vertex and outline normal, in the order of their first use. */
-    khaoz_producers_model_vertex* merged_vertices;
-    /* Three floats for each merged vertex. */
-    float* outline_normals;
-    /* One index into the merged vertices for each mesh vertex. */
-    uint32_t* indices;
-    khaoz_producers_ground_range* ranges;
-    /* The capacity of each of the first four. */
-    uint32_t vertex_capacity;
-    uint32_t range_capacity;
-    uint32_t vertex_stride;
-    uint32_t range_stride;
-} khaoz_producers_tile_ground_buffers;
-
 typedef struct khaoz_producers_tile_ground_result {
+    khaoz_producers_token token;
+    /* The mesh in the order of its triangles. */
+    const khaoz_producers_model_vertex* vertices;
+    /* The vertices that differ in any byte of vertex and outline normal, in the order of their first use. */
+    const khaoz_producers_model_vertex* merged_vertices;
+    /* Three floats for each merged vertex. */
+    const float* outline_normals;
+    /* One index into the merged vertices for each mesh vertex. */
+    const uint32_t* indices;
+    const khaoz_producers_ground_range* ranges;
     uint32_t vertex_count;
-    /* At most vertex_count. Zero after a short buffer, which ends the call before the merge. */
+    /* At most vertex_count. */
     uint32_t merged_count;
     uint32_t range_count;
     uint32_t reserved0;
@@ -172,7 +176,6 @@ typedef struct khaoz_producers_tile_ground_result {
 /* range. The lease holds a tile world whose catalog is the one of the context. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token lease,
                                                               const khaoz_producers_tile_ground_desc* desc,
-                                                              const khaoz_producers_tile_ground_buffers* buffers,
                                                               khaoz_producers_tile_ground_result* result);
 
 /* A range of UTF-16 code units in the text of the same call. */
@@ -197,23 +200,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_generation(khao
                                                                             const khaoz_tiles_read_context* context,
                                                                             khaoz_producers_interiors_state* state);
 
-typedef struct khaoz_producers_interior_meshes_buffers {
-    khaoz_producers_text_range* names;
-    uint16_t* text;
-    uint32_t name_capacity;
-    uint32_t text_capacity;
-} khaoz_producers_interior_meshes_buffers;
-
 typedef struct khaoz_producers_interior_meshes_result {
+    /* It also keeps the interiors of the world for khaoz_producers_tile_interiors. */
+    khaoz_producers_token token;
+    const khaoz_producers_text_range* names;
+    const uint16_t* text;
     uint32_t name_count;
     uint32_t text_count;
 } khaoz_producers_interior_meshes_result;
 
-/* The mesh keys that the roofs of the world name, each once and in the order of their first roof. A roof without a */
-/* key names the empty text. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_meshes(
-    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
-    const khaoz_producers_interior_meshes_buffers* buffers, khaoz_producers_interior_meshes_result* result);
+/* Builds the interiors of the world and names the mesh keys of its roofs, each once and in the order of their first */
+/* roof. A roof without a key names the empty text. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_meshes(khaoz_worldstore_token lease,
+                                                                        const khaoz_tiles_read_context* context,
+                                                                        khaoz_producers_interior_meshes_result* result);
 
 /* The geometry of one name, as ranges of the positions and indices of the call. No index means that the host could */
 /* not read the mesh. Indices count from the first position of their own mesh. */
@@ -227,7 +227,6 @@ typedef struct khaoz_producers_interior_mesh {
 typedef struct khaoz_producers_tile_interiors_desc {
     uint32_t byte_size;
     uint32_t abi_version;
-    khaoz_tiles_read_context context;
     /* The window as KhaozEngine.Primitives.InteriorWindow. */
     float window_min_x;
     float window_min_z;
@@ -235,7 +234,7 @@ typedef struct khaoz_producers_tile_interiors_desc {
     int32_t cells;
     /* 1 when the caller's runtime fuses the sums of a vector transform. */
     uint32_t fused_transforms;
-    /* One mesh for each name of the meshes call on the same lease, in its order. */
+    /* One mesh for each name of the meshes call, in its order. */
     uint32_t mesh_count;
     const khaoz_producers_interior_mesh* meshes;
     /* Three floats for each position. */
@@ -282,38 +281,35 @@ typedef struct khaoz_producers_interior_issue {
     uint32_t reserved0;
 } khaoz_producers_interior_issue;
 
-typedef struct khaoz_producers_tile_interiors_buffers {
-    /* Four bytes for each cell, floor code then top code, high byte first, rows along positive Z. */
-    uint8_t* texels;
-    khaoz_producers_interior_issue* issues;
-    uint16_t* text;
-    uint32_t texel_capacity;
-    uint32_t issue_capacity;
-    uint32_t text_capacity;
-    uint32_t issue_stride;
-} khaoz_producers_tile_interiors_buffers;
-
 typedef struct khaoz_producers_tile_interiors_result {
+    khaoz_producers_token token;
+    /* Four bytes for each cell, floor code then top code, high byte first, rows along positive Z. */
+    const uint8_t* texels;
+    const khaoz_producers_interior_issue* issues;
+    const uint16_t* text;
+    uint32_t texel_bytes;
+    uint32_t issue_count;
+    uint32_t text_count;
     float base_y;
     float step_y;
     int32_t merged_cells;
     int32_t out_of_range_cells;
-    uint32_t issue_count;
-    uint32_t text_count;
+    uint32_t reserved0;
 } khaoz_producers_tile_interiors_result;
 
-/* Makes the interior height field of a window from the rows of the whole world, as TileWorldInteriors.Collect and */
-/* InteriorHeightFieldBuilder define it. A room whose ceiling is below its floor or with two equal sides is left out, */
-/* and a roof with a triangle that is not finite once placed counts as unreadable. Heights without an encoding are */
-/* refused with KHAOZ_ERROR_INVALID_ARGUMENT. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_worldstore_token lease,
+/* Makes the interior height field of a window from the interiors that the meshes call keeps, as */
+/* TileWorldInteriors.Collect and InteriorHeightFieldBuilder define it. The token of that call stays with its owner, */
+/* so more than one field can be made from it. A room whose ceiling is below its floor or with two equal sides is */
+/* left out, and a roof with a triangle that is not finite once placed counts as unreadable. Heights without an */
+/* encoding and another number of meshes than names are refused with KHAOZ_ERROR_INVALID_ARGUMENT, and the token of */
+/* another producer with KHAOZ_ERROR_WRONG_KIND. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_producers_token interiors,
                                                                  const khaoz_producers_tile_interiors_desc* desc,
-                                                                 const khaoz_producers_tile_interiors_buffers* buffers,
                                                                  khaoz_producers_tile_interiors_result* result);
 
 /* Flags of khaoz_producers_ground_cover_desc. */
 #define KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS 1u
-/* Answers whether the rows can be read, and writes no row. */
+/* Answers whether the rows can be read. It builds nothing, so its KHAOZ_OK has no token and every field is zero. */
 #define KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY 2u
 
 /* One plant. The transform is row major, as the managed Matrix4x4, and the position is in world metres. */
@@ -336,20 +332,12 @@ typedef struct khaoz_producers_ground_cover_desc {
     uint32_t reserved0;
 } khaoz_producers_ground_cover_desc;
 
-typedef struct khaoz_producers_ground_cover_buffers {
-    khaoz_producers_cover_plant* plants;
-    /* The name of each model. */
-    khaoz_producers_text_range* models;
-    uint16_t* text;
-    uint32_t plant_capacity;
-    uint32_t model_capacity;
-    uint32_t text_capacity;
-    uint32_t plant_stride;
-    uint32_t model_stride;
-    uint32_t reserved0;
-} khaoz_producers_ground_cover_buffers;
-
 typedef struct khaoz_producers_ground_cover_result {
+    khaoz_producers_token token;
+    const khaoz_producers_cover_plant* plants;
+    /* The name of each model. */
+    const khaoz_producers_text_range* models;
+    const uint16_t* text;
     uint32_t plant_count;
     uint32_t model_count;
     uint32_t text_length;
@@ -360,7 +348,6 @@ typedef struct khaoz_producers_ground_cover_result {
 /* serves answer KHAOZ_ERROR_UNSUPPORTED. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token lease,
                                                                const khaoz_producers_ground_cover_desc* desc,
-                                                               const khaoz_producers_ground_cover_buffers* buffers,
                                                                khaoz_producers_ground_cover_result* result);
 
 /* Foliage layout reads no world data, so every library with the render domain answers it. */
@@ -476,7 +463,8 @@ typedef struct khaoz_producers_foliage_refusal {
 } khaoz_producers_foliage_refusal;
 
 /* One patch per square cell, mesh and shadow policy, by rank with equal ranks in input order, packed for drawing. */
-/* A refused instance writes only the refusal. Buffers of instance_count entries always suffice. */
+/* A refused instance writes only the refusal. Both capacities have to be at least instance_count, which a short */
+/* buffer gets as both counts before the layout starts. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_producers_foliage_desc* desc,
                                                                   const khaoz_producers_foliage_buffers* buffers,
                                                                   khaoz_producers_foliage_result* result,
@@ -517,22 +505,16 @@ typedef struct khaoz_producers_prop_cluster_desc {
     float cell;
 } khaoz_producers_prop_cluster_desc;
 
-typedef struct khaoz_producers_prop_cluster_buffers {
-    khaoz_producers_model_vertex* vertices;
-    /* Three floats for each vertex. */
-    float* outline_normals;
-    /* Room for index_capacity indices of four bytes. The result says whether they were written with two. */
-    uint32_t* indices;
-    uint32_t vertex_capacity;
-    uint32_t index_capacity;
-    uint32_t vertex_stride;
-    uint32_t reserved0;
-} khaoz_producers_prop_cluster_buffers;
-
 /* Set when the first component of normal, colour, texture coordinate and tangent is finite in every vertex. */
 #define KHAOZ_PRODUCERS_PROP_CLUSTER_FINITE 1u
 
 typedef struct khaoz_producers_prop_cluster_result {
+    khaoz_producers_token token;
+    const khaoz_producers_model_vertex* vertices;
+    /* Three floats for each vertex. */
+    const float* outline_normals;
+    /* Indices of index_bytes bytes each. */
+    const void* indices;
     uint32_t vertex_count;
     uint32_t index_count;
     /* Two bytes, or four when an index is above 65,535. */
@@ -547,10 +529,8 @@ typedef struct khaoz_producers_prop_cluster_result {
 
 /* Merges the placed props of one cluster into one mesh in world space, thins it when a cell is given and prepares */
 /* what its upload copies. Vertices and triangles keep their order, and cells take the order of their first vertex. */
-/* Source counts are an upper bound of the counts it needs. More than 2,147,483,647 merged vertices or indices are */
-/* refused with KHAOZ_ERROR_OUT_OF_MEMORY. */
+/* More than 2,147,483,647 merged vertices or indices are refused with KHAOZ_ERROR_OUT_OF_MEMORY. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_prop_cluster(const khaoz_producers_prop_cluster_desc* desc,
-                                                               const khaoz_producers_prop_cluster_buffers* buffers,
                                                                khaoz_producers_prop_cluster_result* result);
 
 #ifdef __cplusplus

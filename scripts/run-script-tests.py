@@ -36,6 +36,8 @@ RUN_ELSEWHERE = {
 INTERPRETERS = {"sh": ".sh", "python3": ".py", "pwsh": ".ps1"}
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)=(.*)")
 WORD = re.compile(r"[\w.-]+")
+# build-slot refuses a label with one of these words under any other kind.
+BREAK_LABEL = re.compile(r"(?<![^\W\d_])(?:breaks?|brk|mutate|mutation|mutant|sabotage)(?![^\W\d_])", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -161,7 +163,9 @@ def run_test(root, test, build_slot=None):
     started = time.monotonic()
     command = test.command
     if build_slot:
-        command = [build_slot, "--kind", "test", "--label", f"script-test:{Path(test.path).name}", "--", *command]
+        name = Path(test.path).name
+        kind = "break" if BREAK_LABEL.search(name) else "test"
+        command = [build_slot, "--kind", kind, "--label", f"script-test:{name}", "--", *command]
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as output:
         try:
             process = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL,

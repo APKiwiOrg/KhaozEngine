@@ -21,7 +21,6 @@ using Xunit;
 namespace KhaozEngine.Tests.MapEditTool;
 
 /// <summary>The GUI command, the service and the MCP verbs publish identical marker documents, effects and refusals.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class MarkerWireTests
 {
     [Fact]

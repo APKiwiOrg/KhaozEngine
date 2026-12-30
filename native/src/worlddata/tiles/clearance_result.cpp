@@ -82,7 +82,7 @@ struct result_lists {
 /// Goes over a result once, either to measure its lists or to fill them.
 class result_pass {
   public:
-    result_pass(const clearance_plan& plan, const result_lists& lists) noexcept : plan_(plan), lists_(lists) {}
+    result_pass(const clearance_plan& plan, const result_lists& lists) : plan_(plan), lists_(lists) {}
 
     khaoz_tiles_clearance_failure run(const clearance_result& result) {
         for (const auto& issue : result.issues)

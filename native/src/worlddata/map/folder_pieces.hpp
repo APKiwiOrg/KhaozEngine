@@ -70,6 +70,9 @@ struct plants_piece {
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
 };
 
+/// The square of the first corner of a chunk, which owns it. A chunk far outside gives a square outside the range.
+[[nodiscard]] square_place square_of_chunk(const settings_layer& layer, const plant_row& chunk) noexcept;
+
 /// Each checks the whole file and throws folder_refused, as the functions of folder_pages.hpp do.
 [[nodiscard]] things_piece read_things_piece(folder_bytes file, square_place square, std::string_view map_id,
                                              const row_form& form, folder_budget& budget);

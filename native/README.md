@@ -6948,6 +6948,10 @@ logging to print a specific underlying render stream.
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
+| `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
+| `folder_homes` | the square of every name and number, and the names that a square uses from another one |
+| `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
@@ -6974,6 +6978,13 @@ are `malformed`. So a value that format 9 refuses is refused here too. Rows are 
 comparison charges 64 bytes for each byte of its text. The most that a text was seen to take is 38, a list of single
 digits in the place of walls. `map.json` goes the same way when the map opens.
 
+`write_pages` takes `map.json`, all pieces and the checked models, and never looks at an old page. It writes nothing to a
+disk. The code of format 9 says what a building, an object with floors or a light covers. A position is computed as
+`MapEffectiveTransform.Compose` does it, from the binary32 numbers of the rows, so packing or unpacking a building
+changes no place. A name of nothing that lives is `missing_target`, and a name or a number that is there twice is
+`number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
+for them, for what stays of every row and for the text of each page before it grows.
+
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 
@@ -6983,7 +6994,9 @@ they may change, the digest of every thing in the six public maps, and all diges
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
 Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
-and compares the bytes. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
+and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
+and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
+its marker must keep its place. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
 allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of
 them, and the same window reads the same files, the same bytes and takes the same memory. Only the rows of the start
 page grow, one for each region.

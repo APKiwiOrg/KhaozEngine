@@ -2,7 +2,6 @@
 
 #include "folder_numbers.hpp"
 #include "folder_refusal.hpp"
-#include "plant_chunk_axis.hpp"
 
 #include <algorithm>
 #include <array>
@@ -287,17 +286,8 @@ void folder_squares::read_plants(loaded_region& region, const settings_layer& la
         return read_plants_piece(taken(map_.read(name, file, budget_)), region.place, map_.start().map_id, layer,
                                  budget_);
     });
-    foliage::layer raster{};
-    raster.origin_x = layer.origin_x;
-    raster.origin_z = layer.origin_z;
-    raster.cell_size = layer.cell_size;
-    const plant_chunk_axis xs(raster, plant_axis::x), zs(raster, plant_axis::z);
     for (std::size_t row = 0; row < piece.chunks.size(); ++row) {
-        const auto square_at = [](float metres) {
-            return static_cast<std::int32_t>(
-                std::clamp(std::floor(metres / float{square_metres}), -32769.0F, 32768.0F));
-        };
-        const square_place square{square_at(xs.edge(piece.chunks[row].x)), square_at(zs.edge(piece.chunks[row].z))};
+        const auto square = square_of_chunk(layer, piece.chunks[row]);
         if (!square_in_range(square) || region_of(square) != region.place) {
             folder_failure failure{folder_fault::other_owner, name, file};
             failure.line = 3 + 2 * std::uint64_t{row};

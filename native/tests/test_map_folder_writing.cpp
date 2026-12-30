@@ -57,31 +57,32 @@ TEST_CASE("what a reader takes from a file is written with the same bytes") {
         const auto& start = map.start();
         const std::string_view id = start.map_id;
         folder_budget budget;
-        files.check({folder_kind::world}, write_start(start));
+        files.check({folder_kind::world}, write_start(start, budget));
         files.check({folder_kind::settings},
                     indented_form(canonical_line(
                         read_bytes(std::filesystem::path("fixtures/map/format-10") / name / "map.json"))));
         if (start.models)
-            files.check({folder_kind::models}, write_models(id, given(map.models(budget)).models));
+            files.check({folder_kind::models}, write_models(id, given(map.models(budget)).models, budget));
         for (const auto& ids : start.ids)
-            files.check({folder_kind::ids, {}, ids.n}, write_ids(ids.n, id, given(map.ids(ids.n, budget)).ids));
+            files.check({folder_kind::ids, {}, ids.n}, write_ids(ids.n, id, given(map.ids(ids.n, budget)).ids, budget));
         for (const auto& numbers : start.numbers) {
             const folder_file file{folder_kind::numbers, {}, numbers.n};
             const auto page = map.numbers_with(std::int64_t{numbers.n} * page_numbers + 1, budget);
-            files.check(file, write_numbers(file, id, given(page).numbers));
+            files.check(file, write_numbers(file, id, given(page).numbers, budget));
         }
         for (const auto& region : start.regions) {
             if (region.reach) {
                 const auto answer = map.reach(region.place, budget);
                 const auto& page = given(answer);
-                files.check({folder_kind::reach, region.place}, write_reach(region.place, id, page.things, page.names));
+                files.check({folder_kind::reach, region.place},
+                            write_reach(region.place, id, page.things, page.names, budget));
             }
             if (region.places)
                 files.check({folder_kind::places, region.place},
-                            write_places(region.place, id, given(map.places(region.place, budget)).places));
+                            write_places(region.place, id, given(map.places(region.place, budget)).places, budget));
             if (region.region)
                 files.check({folder_kind::region, region.place},
-                            write_region(region.place, id, given(map.region(region.place, budget))));
+                            write_region(region.place, id, given(map.region(region.place, budget)), budget));
         }
         folder_squares squares(map, budget);
         const square_window everything{{-32768, -32768}, {32767, 32767}};
@@ -95,11 +96,11 @@ TEST_CASE("what a reader takes from a file is written with the same bytes") {
                     rows.things[list].assign(of.begin(), of.end());
                 }
                 files.check({folder_kind::things, square->place},
-                            write_things(square->place, id, square->things->mark, rows));
+                            write_things(square->place, id, square->things->mark, rows, budget));
             }
             if (square->ground)
                 files.check({folder_kind::ground, square->place},
-                            write_ground(square->place, id, square->ground->patches));
+                            write_ground(square->place, id, square->ground->patches, budget));
         }
         for (const auto& region : start.regions)
             if (const auto* read = squares.region(region.place))
@@ -107,25 +108,27 @@ TEST_CASE("what a reader takes from a file is written with the same bytes") {
                     for (const auto& layer : map.settings().layers())
                         if (layer.number == plants.layer)
                             files.check({folder_kind::plants, region.place, layer.number},
-                                        write_plants(region.place, id, layer, plants.piece.chunks));
+                                        write_plants(region.place, id, layer, plants.piece.chunks, budget));
         CHECK(files.left().empty());
     }
 }
 
 TEST_CASE("a mark stands at the end of the head, and only when there is one") {
     const square_rows nothing;
-    CHECK(write_things({3, -4}, "\"e\"", 0, nothing) ==
+    folder_budget budget;
+    CHECK(write_things({3, -4}, "\"e\"", 0, nothing, budget) ==
           "{\"formatVersion\":10,\"map\":\"e\",\"piece\":\"things\",\"x\":3,\"z\":-4}\n\n{\"end\":true}\n");
-    CHECK(write_things({0, 0}, "\"e\"", 5, nothing) ==
+    CHECK(write_things({0, 0}, "\"e\"", 5, nothing, budget) ==
           "{\"formatVersion\":10,\"map\":\"e\",\"piece\":\"things\",\"x\":0,\"z\":0,\"mark\":5}\n\n{\"end\":true}\n");
 }
 
 TEST_CASE("a spawn is written in binary32 and a marker in binary64") {
+    folder_budget budget;
     const double tenth = 0.1F;
     const place_entry::point at{tenth, std::nullopt, tenth};
     const auto row = [&](place_kind kind, std::optional<std::string_view> archetype) {
         const place_entry place{{0, 0}, kind, true, "\"p\"", "\"\"", "\"\"", archetype, at};
-        const auto text = write_places({0, 0}, "\"e\"", std::span(&place, 1));
+        const auto text = write_places({0, 0}, "\"e\"", std::span(&place, 1), budget);
         const auto start = text.find("[\"");
         return text.substr(start, text.find('\n', start) - start);
     };
@@ -136,6 +139,7 @@ TEST_CASE("a spawn is written in binary32 and a marker in binary64") {
 }
 
 TEST_CASE("no file and no row is written over its limit") {
+    folder_budget budget;
     const auto refusal = [](const auto& write) {
         folder_failure failure{};
         try {
@@ -153,7 +157,7 @@ TEST_CASE("no file and no row is written over its limit") {
     const auto plants = [&](std::size_t bytes) {
         const std::string density(bytes, 'A');
         const plant_row chunk{0, 0, density, {}};
-        return write_plants({1, 2}, "\"e\"", layer, std::span(&chunk, 1));
+        return write_plants({1, 2}, "\"e\"", layer, std::span(&chunk, 1), budget);
     };
     const auto bare = plants(0).size();
     CHECK(plants(limit - bare).size() == limit);
@@ -161,18 +165,18 @@ TEST_CASE("no file and no row is written over its limit") {
     CHECK(failure.found_bytes == limit + 1);
     CHECK(failure.file == folder_file{folder_kind::plants, {1, 2}, 3});
 
-    const auto ground = [](std::size_t bytes) {
+    const auto ground = [&](std::size_t bytes) {
         const std::string patch(bytes, 'p');
         const std::string_view row(patch);
-        return write_ground({0, 0}, "\"e\"", std::span(&row, 1));
+        return write_ground({0, 0}, "\"e\"", std::span(&row, 1), budget);
     };
     CHECK(ground(1'048'576).size() > 1'048'576);
     CHECK(refusal([&] { return ground(1'048'577); }).file == folder_file{folder_kind::ground, {0, 0}});
-    const auto water = [](std::size_t bytes) {
+    const auto water = [&](std::size_t bytes) {
         const std::string body(bytes, 'w');
         square_rows rows;
         rows.things[static_cast<std::size_t>(thing_list::water)].push_back(body);
-        return write_things({0, 0}, "\"e\"", 0, rows);
+        return write_things({0, 0}, "\"e\"", 0, rows, budget);
     };
     CHECK(water(65'536).size() > 65'536);
     CHECK(refusal([&] { return water(65'537); }).found_bytes == 65'537);

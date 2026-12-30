@@ -3,9 +3,12 @@
 #include "canonical_text.hpp"
 #include "folder_budget.hpp"
 #include "folder_rows.hpp"
+#include "root_block.hpp"
+#include "surface_patch.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,6 +32,14 @@ class row_form {
                                                          folder_budget& budget) const;
     /// Whether a patch has the bytes of its codec. A patch over its size limit has not.
     [[nodiscard]] static bool patch(std::string_view row, folder_budget& budget);
+
+    /// The most memory that rows with a text of this length take in the types of format 9.
+    [[nodiscard]] static std::uint64_t typed_bytes(std::size_t text) noexcept;
+    /// Rows that are checked already, in the block of format 9 that holds their list. They are no plants and stand in
+    /// no block of their own. The caller has charged typed_bytes.
+    [[nodiscard]] std::unique_ptr<const root_block> read(thing_list list, std::span<const std::string_view> rows) const;
+    [[nodiscard]] static surface_patch read_patch(std::string_view row);
+
     [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
 
   private:
@@ -43,6 +54,8 @@ class row_form {
     };
 
     [[nodiscard]] envelope envelope_of(thing_list list, std::string_view first) const;
+    /// The text of the block, or nothing when the map has no version for it.
+    [[nodiscard]] std::string block_text(thing_list list, std::span<const std::string_view> rows) const;
     [[nodiscard]] bool same(thing_list list, std::span<const std::string_view> rows, folder_budget& budget) const;
 
     std::string prefabs_;

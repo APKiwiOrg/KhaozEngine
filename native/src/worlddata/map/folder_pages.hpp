@@ -108,6 +108,10 @@ struct name_entry {
     thing_kind kind;
 };
 
+/// Whether a row stands before another one on its page.
+[[nodiscard]] bool page_before(const reach_entry& a, const reach_entry& b);
+[[nodiscard]] bool page_before(const name_entry& a, const name_entry& b);
+
 struct reach_page {
     folder_bytes file;
     std::vector<reach_entry> things;

@@ -4,12 +4,14 @@
 #include "folder_lines.hpp"
 #include "folder_refusal.hpp"
 #include "patch_limits.hpp"
+#include "root_surfaces.hpp"
 
 #include "../common/sha256.hpp"
 #include "../json/dotnet_number_text.hpp"
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <initializer_list>
@@ -19,14 +21,24 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-/// The text of one file. It grows row by row and never over the limit of the file.
+/// The text of one file. It grows row by row and never over the limit of the file. The budget is charged before the
+/// text grows, and keeps the charge for a text that is finished.
 class file_writer {
   public:
-    file_writer(const folder_file& file, std::string_view map_id)
-        : file_(file), gap_(folder_gap(file.kind)), text_(folder_head(file, map_id)) {}
+    file_writer(const folder_file& file, std::string_view map_id, folder_budget& budget)
+        : file_(file), gap_(folder_gap(file.kind)), budget_(budget) {
+        const auto head = folder_head(file, map_id);
+        grow(head.size());
+        text_.append(head);
+    }
+    file_writer(const file_writer&) = delete;
+    file_writer& operator=(const file_writer&) = delete;
+    ~file_writer() { budget_.release(charged_); }
 
     /// One more member at the end of the head.
     void add_to_head(std::string_view name, std::string_view value) {
+        // Two quotes, the colon and the comma.
+        grow(name.size() + value.size() + 4);
         text_.pop_back();
         text_.append(",\"").append(name).append("\":").append(value).append("}");
     }
@@ -37,6 +49,7 @@ class file_writer {
             size += part.size();
         if (size > folder_limit(file_.kind))
             throw folder_refused({folder_fault::over_limit, file_, std::nullopt, size});
+        grow(size - text_.size());
         text_.append(gap_);
         for (const auto part : parts)
             text_.append(part);
@@ -48,13 +61,29 @@ class file_writer {
         add({"{\"", name, "\":", row, "}"});
     }
     [[nodiscard]] std::string finish() {
+        grow(gap_.size() + folder_end_line.size());
         text_.append(gap_).append(folder_end_line);
+        charged_ = 0;
         return std::move(text_);
     }
 
   private:
+    void grow(std::size_t bytes) {
+        const auto wanted = text_.size() + bytes;
+        if (wanted <= text_.capacity())
+            return;
+        const auto room = std::max(wanted, 2 * text_.capacity());
+        if (!budget_.charge(room))
+            throw folder_refused({folder_fault::over_budget, file_});
+        text_.reserve(room);
+        budget_.release(charged_);
+        charged_ = room;
+    }
+
     folder_file file_;
     std::string_view gap_;
+    folder_budget& budget_;
+    std::uint64_t charged_ = 0;
     std::string text_;
 };
 
@@ -80,14 +109,7 @@ class row_text {
     row_text& quoted(std::string_view plain) { return raw(std::string("\"").append(plain).append("\"")); }
     row_text& place(square_place place) { return whole(place.x).whole(place.z); }
     template <std::size_t Size> row_text& hash(const std::array<std::byte, Size>& digest) {
-        constexpr std::string_view digits("0123456789abcdef");
-        std::string hex;
-        for (const auto unit : digest) {
-            const auto value = std::to_integer<std::size_t>(unit);
-            hex.push_back(digits[value / 16]);
-            hex.push_back(digits[value % 16]);
-        }
-        return quoted(hex);
+        return quoted(hex_text(digest));
     }
     row_text& file(const file_ref& file) { return raw(file_text(file)); }
     [[nodiscard]] std::string close(char end) {
@@ -122,8 +144,9 @@ row_text numbered(std::string_view name, const numbered_file& row) {
 
 file_ref file_ref_of(std::string_view text) { return {sha256(std::as_bytes(std::span(text))), text.size()}; }
 
-std::string write_things(square_place square, std::string_view map_id, std::int32_t mark, const square_rows& rows) {
-    file_writer file({folder_kind::things, square}, map_id);
+std::string write_things(square_place square, std::string_view map_id, std::int32_t mark, const square_rows& rows,
+                         folder_budget& budget) {
+    file_writer file({folder_kind::things, square}, map_id, budget);
     if (mark != 0)
         file.add_to_head("mark", std::to_string(mark));
     for (std::size_t list = 0; list < thing_list_names.size(); ++list)
@@ -134,31 +157,26 @@ std::string write_things(square_place square, std::string_view map_id, std::int3
     return file.finish();
 }
 
-std::string write_ground(square_place square, std::string_view map_id, std::span<const std::string_view> patches) {
-    file_writer file({folder_kind::ground, square}, map_id);
+std::string write_ground(square_place square, std::string_view map_id, std::span<const std::string_view> patches,
+                         folder_budget& budget) {
+    file_writer file({folder_kind::ground, square}, map_id, budget);
     for (const auto patch : patches)
         file.add_named("patch", patch, max_patch_encoded_bytes);
     return file.finish();
 }
 
 std::string write_plants(square_place region, std::string_view map_id, const settings_layer& layer,
-                         std::span<const plant_row> chunks) {
-    file_writer file({folder_kind::plants, region, layer.number}, map_id);
+                         std::span<const plant_row> chunks, folder_budget& budget) {
+    file_writer file({folder_kind::plants, region, layer.number}, map_id, budget);
     file.add_to_head("id", layer.id);
     for (const auto& chunk : chunks)
-        file.add_named("chunk", row_text('{')
-                                    .name("x")
-                                    .whole(chunk.x)
-                                    .name("z")
-                                    .whole(chunk.z)
-                                    .name("density")
-                                    .quoted(chunk.density)
-                                    .close('}'));
+        file.add({R"({"chunk":{"x":)", std::to_string(chunk.x), R"(,"z":)", std::to_string(chunk.z), R"(,"density":")",
+                  chunk.density, R"("}})"});
     return file.finish();
 }
 
-std::string write_start(const start_page& page) {
-    file_writer file({folder_kind::world}, page.map_id);
+std::string write_start(const start_page& page, folder_budget& budget) {
+    file_writer file({folder_kind::world}, page.map_id, budget);
     file.add_named("settings", file_text(page.settings));
     if (page.models)
         file.add_named("models", file_text(*page.models));
@@ -183,8 +201,8 @@ std::string write_start(const start_page& page) {
     return file.finish();
 }
 
-std::string write_region(square_place region, std::string_view map_id, const region_page& page) {
-    file_writer file({folder_kind::region, region}, map_id);
+std::string write_region(square_place region, std::string_view map_id, const region_page& page, folder_budget& budget) {
+    file_writer file({folder_kind::region, region}, map_id, budget);
     for (const auto& square : page.squares) {
         row_text row('{');
         row.name("x").whole(square.place.x).name("z").whole(square.place.z);
@@ -211,8 +229,8 @@ std::string write_region(square_place region, std::string_view map_id, const reg
 }
 
 std::string write_reach(square_place region, std::string_view map_id, std::span<const reach_entry> things,
-                        std::span<const name_entry> names) {
-    file_writer file({folder_kind::reach, region}, map_id);
+                        std::span<const name_entry> names, folder_budget& budget) {
+    file_writer file({folder_kind::reach, region}, map_id, budget);
     const auto add_names = [&](const auto& stays_before) {
         for (; !names.empty() && stays_before(names.front().square); names = names.subspan(1)) {
             const auto& name = names.front();
@@ -239,8 +257,9 @@ std::string write_reach(square_place region, std::string_view map_id, std::span<
     return file.finish();
 }
 
-std::string write_places(square_place region, std::string_view map_id, std::span<const place_entry> places) {
-    file_writer file({folder_kind::places, region}, map_id);
+std::string write_places(square_place region, std::string_view map_id, std::span<const place_entry> places,
+                         folder_budget& budget) {
+    file_writer file({folder_kind::places, region}, map_id, budget);
     const fp::FpScope scope;
     // A spawn has binary32 coordinates and everything else has binary64.
     const auto number = [&](std::optional<double> value, bool narrow) {
@@ -267,8 +286,8 @@ std::string write_places(square_place region, std::string_view map_id, std::span
     return file.finish();
 }
 
-std::string write_ids(std::int32_t n, std::string_view map_id, std::span<const id_entry> ids) {
-    file_writer file({folder_kind::ids, {}, n}, map_id);
+std::string write_ids(std::int32_t n, std::string_view map_id, std::span<const id_entry> ids, folder_budget& budget) {
+    file_writer file({folder_kind::ids, {}, n}, map_id, budget);
     for (const auto& id : ids) {
         row_text row('[');
         row.raw(id.id).quoted(kind_name(id.kind)).place(id.square);
@@ -277,8 +296,9 @@ std::string write_ids(std::int32_t n, std::string_view map_id, std::span<const i
     return file.finish();
 }
 
-std::string write_numbers(const folder_file& name, std::string_view map_id, std::span<const number_entry> numbers) {
-    file_writer file(name, map_id);
+std::string write_numbers(const folder_file& name, std::string_view map_id, std::span<const number_entry> numbers,
+                          folder_budget& budget) {
+    file_writer file(name, map_id, budget);
     for (const auto& number : numbers) {
         row_text row('[');
         row.quoted(std::to_string(number.number)).quoted(kind_name(number.kind)).raw(number.id).place(number.square);
@@ -287,8 +307,8 @@ std::string write_numbers(const folder_file& name, std::string_view map_id, std:
     return file.finish();
 }
 
-std::string write_models(std::string_view map_id, std::span<const model_entry> models) {
-    file_writer file({folder_kind::models}, map_id);
+std::string write_models(std::string_view map_id, std::span<const model_entry> models, folder_budget& budget) {
+    file_writer file({folder_kind::models}, map_id, budget);
     for (const auto& model : models)
         file.add({row_text('[')
                       .quoted(model.prefab ? "prefab" : "asset")

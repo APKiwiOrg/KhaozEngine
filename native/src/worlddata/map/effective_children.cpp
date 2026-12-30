@@ -839,14 +839,14 @@ effective_enumeration_result enumerate_effective_children(std::shared_ptr<const 
                                                           std::shared_ptr<const verified_assets> assets,
                                                           const effective_enumeration_options& options) noexcept {
     try {
-        if (!root || !assets)
+        if (!assets || (!root && (!options.metadata_only || !options.authored.placements)))
             return refusal(reason::prefab_state_unreadable);
         const fp::FpScope scope;
         auto output = std::make_shared<effective_enumeration>();
         output->root = std::move(root);
         output->assets = std::move(assets);
         output->metadata_only = options.metadata_only;
-        output->authored = effective_root_defaults(*output->root, options.authored);
+        output->authored = output->root ? effective_root_defaults(*output->root, options.authored) : options.authored;
         auto kept = std::make_shared<effective_geometry_payloads>();
         kept->root = output->root;
         kept->assets = output->assets;

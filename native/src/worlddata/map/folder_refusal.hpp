@@ -5,7 +5,10 @@
 
 #include "../json/token_reader.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <exception>
+#include <optional>
 #include <system_error>
 
 namespace khaoz::worlddata::map {
@@ -27,6 +30,28 @@ template <typename Work> auto folder_guarded(const folder_file& file, const Work
         return work();
     } catch (...) {
         return caught_failure(file);
+    }
+}
+
+/// A row of a piece, which stands on every second line behind the head.
+struct row_place {
+    folder_file file;
+    std::size_t row;
+
+    [[nodiscard]] std::uint64_t line() const noexcept { return 3 + 2 * std::uint64_t{row}; }
+};
+
+[[noreturn]] void refuse_row(const row_place& place, folder_fault fault,
+                             std::optional<std::int64_t> number = std::nullopt);
+/// Throws the answer about a row for the exception that is being handled.
+[[noreturn]] void refuse_caught(const row_place& place);
+
+/// Runs the work on one row, so that every answer about its content names the row.
+template <typename Work> decltype(auto) at_row(const row_place& place, const Work& work) {
+    try {
+        return work();
+    } catch (...) {
+        refuse_caught(place);
     }
 }
 

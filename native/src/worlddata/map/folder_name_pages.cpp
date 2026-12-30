@@ -67,15 +67,6 @@ place_entry read_place(const folder_cells& cells, std::string_view row) {
     return entry;
 }
 
-bool before(const place_entry& a, const place_entry& b) {
-    if (a.square != b.square)
-        return place_order(a.square, b.square) < 0;
-    if (a.kind != b.kind)
-        return a.kind < b.kind;
-    const auto order = canonical_order(a.id, b.id);
-    return order != 0 ? order < 0 : canonical_order(a.name, b.name) < 0;
-}
-
 /// Whether a row ends with the word for a name or a number that nothing alive has.
 template <std::size_t Size>
 std::pair<std::array<std::string_view, Size>, bool> read_home(const folder_cells& cells, std::string_view row) {
@@ -96,7 +87,24 @@ bool stands_on(const folder_file& name, std::int64_t number) noexcept {
     return !given && number >= 1 && number < first_square_number && number / page_numbers == name.n;
 }
 
+/// The first four bytes of a hash say which page it is.
+std::int32_t bucket_of(const digest256& digest, std::int32_t buckets) {
+    std::uint32_t first = 0;
+    for (const auto unit : std::span(digest).first<sizeof(first)>())
+        first = first << 8U | std::to_integer<std::uint32_t>(unit);
+    return static_cast<std::int32_t>(first % static_cast<std::uint32_t>(buckets));
+}
+
 } // namespace
+
+bool page_before(const place_entry& a, const place_entry& b) {
+    if (a.square != b.square)
+        return place_order(a.square, b.square) < 0;
+    if (a.kind != b.kind)
+        return a.kind < b.kind;
+    const auto order = canonical_order(a.id, b.id);
+    return order != 0 ? order < 0 : canonical_order(a.name, b.name) < 0;
+}
 
 std::uint64_t places_page::retained_bytes() const noexcept { return file.bytes.capacity() + bytes_of(places); }
 std::uint64_t ids_page::retained_bytes() const noexcept { return file.bytes.capacity() + bytes_of(ids); }
@@ -115,7 +123,7 @@ places_page read_places_page(folder_bytes file, square_place region, std::string
         const folder_cells cells(lines, line);
         const auto entry = read_place(cells, row);
         cells.require(region_of(entry.square) == region, folder_fault::other_owner);
-        cells.require(page.places.empty() || before(page.places.back(), entry));
+        cells.require(page.places.empty() || page_before(page.places.back(), entry));
         page.places.push_back(entry);
     });
     return page;
@@ -158,6 +166,10 @@ numbers_page read_numbers_page(folder_bytes file, const folder_file& name, std::
     return page;
 }
 
+std::int32_t id_bucket_of(std::string_view group, std::int32_t buckets) {
+    return bucket_of(sha256(std::as_bytes(std::span(group))), buckets);
+}
+
 std::vector<std::int32_t> id_buckets_of(std::string_view name, std::int32_t buckets) {
     std::vector<std::int32_t> all;
     sha256_stream hash;
@@ -165,11 +177,7 @@ std::vector<std::int32_t> id_buckets_of(std::string_view name, std::int32_t buck
     for (std::size_t start = 0;;) {
         const auto end = name.find('/', start == 0 ? 0 : start + 1);
         hash.append(std::as_bytes(std::span(name.substr(start, end == std::string_view::npos ? end : end - start))));
-        const auto digest = hash.digest();
-        std::uint32_t first = 0;
-        for (const auto unit : std::span(digest).first<sizeof(first)>())
-            first = first << 8U | std::to_integer<std::uint32_t>(unit);
-        all.push_back(static_cast<std::int32_t>(first % static_cast<std::uint32_t>(buckets)));
+        all.push_back(bucket_of(hash.digest(), buckets));
         if (end == std::string_view::npos)
             break;
         start = end;

@@ -35,6 +35,9 @@ struct place_entry {
     std::optional<point> at;
 };
 
+/// Whether a row stands before another one on its page.
+[[nodiscard]] bool page_before(const place_entry& a, const place_entry& b);
+
 struct places_page {
     folder_bytes file;
     std::vector<place_entry> places;
@@ -82,6 +85,8 @@ struct numbers_page {
 [[nodiscard]] numbers_page read_numbers_page(folder_bytes file, const folder_file& name, std::string_view map_id,
                                              folder_budget& budget);
 
+/// The page for names that begin with this group: the text before a slash, or a whole name. It is plain UTF-8.
+[[nodiscard]] std::int32_t id_bucket_of(std::string_view group, std::int32_t buckets);
 /// The pages that can hold a name, the most likely one first. The name is plain UTF-8.
 [[nodiscard]] std::vector<std::int32_t> id_buckets_of(std::string_view name, std::int32_t buckets);
 

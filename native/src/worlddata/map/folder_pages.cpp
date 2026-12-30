@@ -114,28 +114,6 @@ reach_entry read_reach_entry(const folder_cells& cells, std::string_view value) 
     return entry;
 }
 
-std::string_view page_kind(const reach_entry& entry) noexcept {
-    return entry.patch ? "patch" : thing_kind_names[static_cast<std::size_t>(entry.kind)];
-}
-
-bool before(const reach_entry& a, const reach_entry& b) {
-    if (a.square != b.square)
-        return place_order(a.square, b.square) < 0;
-    if (const auto order = page_kind(a).compare(page_kind(b)); order != 0)
-        return order < 0;
-    if (const auto order = canonical_order(a.id, b.id); order != 0)
-        return order < 0;
-    if (const auto order = a.anchor.compare(b.anchor); order != 0)
-        return order < 0;
-    return place_order(a.owner, b.owner) < 0;
-}
-
-bool before(const name_entry& a, const name_entry& b) {
-    if (a.square != b.square)
-        return place_order(a.square, b.square) < 0;
-    return a.kind != b.kind ? a.kind < b.kind : canonical_order(a.id, b.id) < 0;
-}
-
 template <typename Row> const Row* at_place(const std::vector<Row>& rows, square_place place) noexcept {
     const auto found = std::ranges::lower_bound(
         rows, place, [](square_place a, square_place b) { return place_order(a, b) < 0; }, &Row::place);
@@ -148,7 +126,29 @@ template <typename Row> std::span<const Row> of_square(const std::vector<Row>& r
     return {found.begin(), found.end()};
 }
 
+std::string_view page_kind(const reach_entry& entry) noexcept {
+    return entry.patch ? "patch" : thing_kind_names[static_cast<std::size_t>(entry.kind)];
+}
+
 } // namespace
+
+bool page_before(const reach_entry& a, const reach_entry& b) {
+    if (a.square != b.square)
+        return place_order(a.square, b.square) < 0;
+    if (const auto order = page_kind(a).compare(page_kind(b)); order != 0)
+        return order < 0;
+    if (const auto order = canonical_order(a.id, b.id); order != 0)
+        return order < 0;
+    if (const auto order = a.anchor.compare(b.anchor); order != 0)
+        return order < 0;
+    return place_order(a.owner, b.owner) < 0;
+}
+
+bool page_before(const name_entry& a, const name_entry& b) {
+    if (a.square != b.square)
+        return place_order(a.square, b.square) < 0;
+    return a.kind != b.kind ? a.kind < b.kind : canonical_order(a.id, b.id) < 0;
+}
 
 const region_entry* start_page::region(square_place place) const noexcept { return at_place(regions, place); }
 const square_entry* region_page::square(square_place place) const noexcept { return at_place(squares, place); }
@@ -277,13 +277,13 @@ reach_page read_reach_page(folder_bytes file, square_place region, std::string_v
             const name_entry entry{place_of(cells, values[1], values[2]), place_of(cells, values[5], values[6]),
                                    cells.text(values[4]), kind_of(cells, values[3])};
             square = entry.square;
-            cells.require(entry.owner != square && (page.names.empty() || before(page.names.back(), entry)));
+            cells.require(entry.owner != square && (page.names.empty() || page_before(page.names.back(), entry)));
             cells.require(page.things.empty() || place_order(page.things.back().square, square) <= 0);
             page.names.push_back(entry);
         } else {
             const auto entry = read_reach_entry(cells, row);
             square = entry.square;
-            cells.require(page.things.empty() || before(page.things.back(), entry));
+            cells.require(page.things.empty() || page_before(page.things.back(), entry));
             cells.require(page.names.empty() || place_order(page.names.back().square, square) < 0);
             page.things.push_back(entry);
         }

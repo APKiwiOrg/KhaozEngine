@@ -5,6 +5,7 @@
 #include "folder_rows.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -35,6 +36,15 @@ struct placed_digest {
 
 /// The first 16 bytes of a digest, which only say whether something changed.
 [[nodiscard]] std::string short_hex(const digest256& digest);
+
+/// The bytes of a digest that one of these functions has given as hex digits.
+template <typename Digest> [[nodiscard]] Digest digest_bytes(std::string_view hex) noexcept {
+    const auto value = [](char digit) { return static_cast<unsigned>(digit <= '9' ? digit - '0' : digit - 'a' + 10); };
+    Digest digest{};
+    for (std::size_t at = 0; at < digest.size(); ++at)
+        digest[at] = static_cast<std::byte>(value(hex[2 * at]) << 4U | value(hex[2 * at + 1]));
+    return digest;
+}
 
 /// The floors, as the exact bytes of their ids, whose patches only paint another floor.
 using paint_floors = std::set<std::string_view>;

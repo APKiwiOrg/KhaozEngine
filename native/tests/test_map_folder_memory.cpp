@@ -1,16 +1,25 @@
 #include "failing_allocations.hpp"
 #include "map_folder_copy.hpp"
+#include "map_loose_pieces.hpp"
 #include "map_made_world.hpp"
 
+#include "worlddata/map/answer_errors.hpp"
+#include "worlddata/map/folder_page_sources.hpp"
 #include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_row_form.hpp"
 #include "worlddata/map/folder_squares.hpp"
+#include "worlddata/map/folder_writing.hpp"
 #include "worlddata/map/map_folder.hpp"
+#include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/root_digest.hpp"
+#include "worlddata/map/scene_capture_checks.hpp"
+
+#include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -328,22 +337,24 @@ TEST_CASE("a world costs only the pages that are read, however many squares it h
     }
 }
 
-/// Lets each allocation of a call fail in turn. The call gives the answer that it gives with enough memory, or it says
-/// that memory ran out.
+/// Whether a call says that memory ran out. If not, it must give the answer that it gives with enough memory.
+template <typename Call>
+bool tells_of_memory(std::string_view name, const Call& call, std::optional<folder_fault> expected) {
+    folder_budget budget;
+    const auto answer = call(budget);
+    const auto fault = fault_of(answer);
+    if (fault != expected && fault != folder_fault::out_of_memory) {
+        counted::cancel_allocation_failure();
+        const auto found = std::string(name) + " answers " + words_of(answer);
+        FAIL(found);
+    }
+    return fault == folder_fault::out_of_memory;
+}
+
+/// Lets each allocation of a call fail in turn.
 template <typename Call>
 void fail_each(std::string_view name, const Call& call, std::optional<folder_fault> expected = std::nullopt) {
-    counted::fail_each_allocation([] {},
-                                  [&] {
-                                      folder_budget budget;
-                                      const auto answer = call(budget);
-                                      const auto fault = fault_of(answer);
-                                      if (fault != expected && fault != folder_fault::out_of_memory) {
-                                          counted::cancel_allocation_failure();
-                                          const auto found = std::string(name) + " answers " + words_of(answer);
-                                          FAIL(found);
-                                      }
-                                      return fault == folder_fault::out_of_memory;
-                                  });
+    counted::fail_each_allocation([] {}, [&] { return tells_of_memory(name, call, expected); });
 }
 
 TEST_CASE("a map reports every failed allocation") {
@@ -429,12 +440,70 @@ TEST_CASE("a lack of memory has one answer, whoever tells it") {
     CHECK(told_by([] { throw std::length_error(""); }) == folder_fault::out_of_memory);
     CHECK(system(std::errc::not_enough_memory) == folder_fault::out_of_memory);
     CHECK(refused(refusal_reason::out_of_memory) == folder_fault::out_of_memory);
+    const refusal none(refusal_reason::out_of_memory), wide(refusal_reason::value_outside_range);
+    CHECK(told_by([&] { throw limit_reached(none); }) == folder_fault::out_of_memory);
+    CHECK(told_by([&] { throw scene_refused(scene_status::not_representable, none); }) == folder_fault::out_of_memory);
 
     CHECK(system(std::errc::permission_denied) == folder_fault::unreadable);
     CHECK(refused(refusal_reason::document_read_failed) == folder_fault::malformed);
+    CHECK(refused(refusal_reason::reference_missing) == folder_fault::missing_target);
+    CHECK(told_by([] { throw not_exact(exact_status::overflow); }) == folder_fault::out_of_range);
+    CHECK(told_by([&] { throw limit_reached(wide); }) == folder_fault::out_of_range);
+    CHECK(told_by([&] { throw scene_refused(scene_status::not_representable, wide); }) == folder_fault::out_of_range);
     CHECK(told_by([] { throw khaoz::worlddata::json::read_error(); }) == folder_fault::malformed);
     CHECK(told_by([] { throw budget_exceeded(); }) == folder_fault::over_budget);
     CHECK(told_by([] { throw std::runtime_error(""); }) == folder_fault::unreadable);
+}
+
+TEST_CASE("making pages charges what it takes and reports a lack of memory") {
+    const loose_pieces pieces("fixtures/map/format-10/yard");
+    const auto models = models_of("yard");
+    const auto write = [&](folder_budget& budget) { return write_pages(pieces.pieces(), models, budget); };
+    // The first run fills what the libraries keep.
+    folder_budget first;
+    REQUIRE_FALSE(fault_of(write(first)).has_value());
+    check_charges(write);
+    check_limit(write);
+    // Each part alone, because the largest one hides what the others forget.
+    const auto yard_pieces = pieces.pieces();
+    const row_form form(yard_pieces.settings.members());
+    folder_buildings buildings(models);
+    folder_budget rows;
+    const auto& square = *std::ranges::find(yard_pieces.squares, square_place{0, -1}, &square_pieces::place);
+    const typed_rows<prefab_set_block> instances(form, square, thing_list::instance, rows);
+    const auto build = [&](folder_budget& budget) -> folder_answer<standing_parts> {
+        return buildings.building(instances->data().instances.back(), budget);
+    };
+    REQUIRE_FALSE(fault_of(build(first)).has_value());
+    check_charges(build);
+    {
+        folder_budget one;
+        const auto empty = counted::live_bytes();
+        const auto parts = build(one);
+        CHECK(counted::live_bytes() - empty <= static_cast<std::ptrdiff_t>(one.used()));
+    }
+    const std::vector<id_entry> names(4'000, id_entry{"\"name\"", {1, 2}, thing_kind::placement, false});
+    check_charges(
+        [&](folder_budget& budget) -> folder_answer<std::string> { return write_ids(0, "\"yard\"", names, budget); });
+    const loose_pieces cave("fixtures/map/format-10/cave");
+    folder_buildings none(models_of("cave"));
+    folder_budget held;
+    const auto before = counted::live_bytes();
+    const khaoz::fp::FpScope scope;
+    const page_sources sources(scope, cave.pieces(), none, held);
+    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) + small_change);
+
+    // It makes too many allocations to fail each of them, so the steps grow.
+    for (std::size_t allowed = 0;; allowed += 1 + allowed / 16) {
+        CAPTURE(allowed);
+        counted::fail_allocation_after(allowed);
+        const bool reported = tells_of_memory("pages", write, std::nullopt);
+        const bool failed = !counted::allocation_failure_pending();
+        counted::cancel_allocation_failure();
+        REQUIRE(reported == failed);
+        if (!failed)
+            break;
+    }
 }
 
 TEST_SUITE_END();

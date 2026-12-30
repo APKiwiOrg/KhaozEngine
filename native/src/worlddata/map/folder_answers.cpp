@@ -8,11 +8,25 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-constexpr std::array<std::string_view, 18> fault_names{
-    "missing",        "over_limit",   "wrong_length",   "wrong_hash",     "not_a_plain_file",
-    "unreadable",     "cut",          "malformed",      "other_version",  "other_map",
-    "other_owner",    "out_of_range", "number_refused", "newer_revision", "rebuild_needed",
-    "models_changed", "over_budget",  "out_of_memory"};
+constexpr std::array<std::string_view, 19> fault_names{"missing",
+                                                       "over_limit",
+                                                       "wrong_length",
+                                                       "wrong_hash",
+                                                       "not_a_plain_file",
+                                                       "unreadable",
+                                                       "cut",
+                                                       "malformed",
+                                                       "other_version",
+                                                       "other_map",
+                                                       "other_owner",
+                                                       "out_of_range",
+                                                       "number_refused",
+                                                       "missing_target",
+                                                       "newer_revision",
+                                                       "rebuild_needed",
+                                                       "models_changed",
+                                                       "over_budget",
+                                                       "out_of_memory"};
 static_assert(fault_names.size() == static_cast<std::size_t>(folder_fault::out_of_memory) + 1);
 
 /// Whether another file stands there than the one that the page names, which a merge explains as well as damage.

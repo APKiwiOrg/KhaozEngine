@@ -5,9 +5,9 @@ work in one world at the same time, and a game reads only the squares around its
 text write the same bytes.
 
 The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the
-pieces of a window. It writes the bytes of each file from its rows, in memory only. It makes no page from pieces and
-saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads and writes format
-9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
+pieces of a window. It writes the bytes of each file from its rows and makes every page from the pieces, in memory
+only. It saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads and writes
+format 9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
 
 ## 1. The folder
 
@@ -150,6 +150,8 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 `rebuild` and a save write the same bytes for the same pieces, settings and models. Rows with a square are sorted by z, then x.
 
+**How a position is computed.** A number that format 9 keeps in binary32 is that binary32 value, widened, before a pose is computed with it. These are the numbers of a `MapTransform`, a placement, a light, a marker, and the unit and the boxes of a model. A `MapEffectiveTransform` is binary64 already. The calculation itself is in binary64, as `MapEffectiveTransform.Compose` does it, with the correctly rounded sine and cosine. A result is written as the shortest text of that binary64 value. So packing or unpacking a building changes no row while nothing moves.
+
 **`world`**, limit 16 MiB. Rows in this order:
 1. `{"settings":[hash,bytes]}` for `map.json`.
 2. `{"models":[hash,bytes]}`, left out when no model is in use.
@@ -186,7 +188,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no reach row,** and neither is a link, because they have no place of their own. A reader follows the anchor to the square of the room.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
-- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, also inside the changes of a building, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`. An anchor on a floor of `map.json` needs no row, the square follows from the slot.
+- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, also inside the changes of a building, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A removed building names nothing, and a name that is only kept is no target. An anchor on a floor of `map.json` needs no row, the square follows from the slot.
 - **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant, and reads the plant files of the regions that it then touches.
 
 **`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. A server reads all of these at start, so they are also the way from a place name to a square.
@@ -339,6 +341,7 @@ For every file, in this order:
 | not asked for yet | not loaded, its own answer beside empty, missing and damaged |
 | piece gone | `missing` |
 | a number above its mark, or an old mark of 2^52 or more | `number_refused`, with the number and the square |
+| a row names something that does not exist | `missing_target`, with the file and the line of the row. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it |
 | cut file | `wrong_length`. `rebuild` finds it as `cut`, by the missing end line |
 | piece of another map or another square | `wrong_hash` or `wrong_length`. `rebuild` says `other_map` or `other_owner` |
 | piece of an older or newer save, a merge, a hand edit | `wrong_hash` or `wrong_length` |
@@ -587,4 +590,4 @@ A chain on the ground, a chain that its transform raises by 1 m, and the strip `
 | rooms | `9fa549cf098cc4fbff850abcac7ef0a6a929a411cb3fc9f794f06d69e79c9665` | `f42a2ed1f83fd26a8b6571ba4258a7cd8a671dcef0f286361785df0850fc5272` |
 | shore | `bbefb16ef55d7069fd17dac52dae57ed74d1cac742e0eece450a3f3c99693545` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
 | stacked | `fea53816517210a4ef18f7c1e78584930097300628ca01dd18d2dc4939f72bc5` | `12d8ec6d776614cbaa0f5fd90d7edbe162a008646551c4562d66450f0f36d341` |
-| yard | `63bb3bb960606997a77073a11dd9d8f789c127797305374431105190fb8ffde7` | `d65d5c4714a5428b73e544fa20112335c2ea43244dc2851227fe9df93b5593ab` |
+| yard | `82c5a3f8c073eb6ffb755fdfc3fa1eddd7118f42f1e1c9a2f2add71f91bc2cb7` | `d65d5c4714a5428b73e544fa20112335c2ea43244dc2851227fe9df93b5593ab` |

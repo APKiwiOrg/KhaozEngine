@@ -32,6 +32,8 @@ enum class folder_fault : std::uint8_t {
     out_of_range,
     /// A number is not one that its square has given, or a name or a number is there twice.
     number_refused,
+    /// A row names something that does not exist.
+    missing_target,
     /// The start page changed since the map was opened, so a save ran in between.
     newer_revision,
     /// The start page is gone or not readable. Only a rebuild makes it again.

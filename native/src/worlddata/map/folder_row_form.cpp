@@ -62,31 +62,41 @@ constexpr std::uint64_t text_multiple = 64;
 /// What even the smallest value takes.
 constexpr std::uint64_t fixed_room = 32'768;
 
-/// Room for one comparison, given back when it is done.
-class working_room {
-  public:
-    working_room(folder_budget& budget, std::size_t text) : scope_(budget) {
-        if (!budget.charge(text * text_multiple + fixed_room))
-            throw budget_exceeded{};
-    }
+std::unique_ptr<const root_block> read_block(root_block_reader read, std::string_view text) {
+    json::token_reader reader(text);
+    const json_spans spans(reader);
+    return read(json_value::document(text, &spans), "$");
+}
 
-  private:
-    budget_scope scope_;
-};
+root_block_reader reader_of(thing_list list) noexcept {
+    switch (list) {
+    case thing_list::instance:
+    case thing_list::transfer:
+    case thing_list::attachment:
+        return read_prefab_set;
+    case thing_list::transform:
+        return read_resource_transforms;
+    case thing_list::water:
+        return read_water;
+    case thing_list::plant_owner:
+    case thing_list::plant_mask:
+        return read_foliage;
+    default:
+        return read_building_intent;
+    }
+}
 
 bool same_block(root_block_reader read, std::string_view text, folder_budget& budget) {
-    const working_room room(budget, text.size());
+    const budget_room room(budget, row_form::typed_bytes(text.size()));
     return accepted([&] {
-        json::token_reader reader(text);
-        const json_spans spans(reader);
-        const auto block = read(json_value::document(text, &spans), "$");
+        const auto block = read_block(read, text);
         const fp::FpScope scope;
         return written_as(text, scope, [&](form_writer& out) { block->write(out); });
     });
 }
 
 bool same_object(std::uint16_t type, std::string_view text, folder_budget& budget) {
-    const working_room room(budget, text.size());
+    const budget_room room(budget, row_form::typed_bytes(text.size()));
     return accepted([&] {
         const auto value = json_value::document(text);
         const fp::FpScope scope;
@@ -115,6 +125,23 @@ std::string joined(std::span<const std::string_view> rows) {
     for (const auto row : rows)
         text.append(text.empty() ? "" : ",").append(row);
     return text;
+}
+
+/// The patch in a row, or nothing when the row has no key that says which one it is.
+std::optional<surface_patch> decoded_patch(std::string_view row) {
+    const auto text = canonical_walk(row).maybe("key");
+    if (!text)
+        return std::nullopt;
+    const canonical_object key(*text);
+    const auto slot = [&](std::string_view name) { return canonical_int64(canonical_inside(key.at(name))); };
+    const auto x = slot("slotX"), z = slot("slotZ");
+    if (!x || !z)
+        return std::nullopt;
+    const auto surface = canonical_decoded(key.at("surfaceId"));
+    auto decoded = decode_surface_patch(row, {surface, *x, *z});
+    if (const auto* failure = std::get_if<patch_error>(&decoded))
+        reject(failure->first);
+    return std::get<surface_patch>(std::move(decoded));
 }
 
 bool is_plant_row(thing_list list) noexcept {
@@ -237,6 +264,24 @@ row_form::envelope row_form::envelope_of(thing_list list, std::string_view first
     }
 }
 
+std::string row_form::block_text(thing_list list, std::span<const std::string_view> rows) const {
+    const auto around = envelope_of(list, rows.front());
+    if (around.before.empty())
+        return {};
+    auto text = around.before;
+    if (is_plant_row(list)) {
+        for (const auto row : rows)
+            text.append(row.data() == rows.front().data() ? "" : ",").append(without_first(row, "layer"));
+    } else {
+        text.append(joined(rows));
+    }
+    return text.append(around.after);
+}
+
+std::unique_ptr<const root_block> row_form::read(thing_list list, std::span<const std::string_view> rows) const {
+    return read_block(reader_of(list), block_text(list, rows));
+}
+
 bool row_form::same(thing_list list, std::span<const std::string_view> rows, folder_budget& budget) const {
     switch (list) {
     case thing_list::placement:
@@ -252,32 +297,8 @@ bool row_form::same(thing_list list, std::span<const std::string_view> rows, fol
     default:
         break;
     }
-    const auto around = envelope_of(list, rows.front());
-    if (around.before.empty())
-        return false;
-    auto text = around.before;
-    if (is_plant_row(list)) {
-        for (const auto row : rows)
-            text.append(row.data() == rows.front().data() ? "" : ",").append(without_first(row, "layer"));
-    } else {
-        text.append(joined(rows));
-    }
-    text.append(around.after);
-    switch (list) {
-    case thing_list::instance:
-    case thing_list::transfer:
-    case thing_list::attachment:
-        return same_block(read_prefab_set, text, budget);
-    case thing_list::transform:
-        return same_block(read_resource_transforms, text, budget);
-    case thing_list::water:
-        return same_block(read_water, text, budget);
-    case thing_list::plant_owner:
-    case thing_list::plant_mask:
-        return same_block(read_foliage, text, budget);
-    default:
-        return same_block(read_building_intent, text, budget);
-    }
+    const auto text = block_text(list, rows);
+    return !text.empty() && same_block(reader_of(list), text, budget);
 }
 
 std::optional<std::size_t> row_form::first_wrong(thing_list list, std::span<const std::string_view> rows,
@@ -306,26 +327,26 @@ std::optional<std::size_t> row_form::first_wrong(thing_list list, std::span<cons
 }
 
 bool row_form::patch(std::string_view row, folder_budget& budget) {
-    const working_room room(budget, row.size());
+    const budget_room room(budget, typed_bytes(row.size()));
     return accepted([&] {
-        const auto text = canonical_walk(row).maybe("key");
-        if (!text)
+        const auto decoded = decoded_patch(row);
+        if (!decoded)
             return false;
-        const canonical_object key(*text);
-        const auto slot = [&](std::string_view name) { return canonical_int64(canonical_inside(key.at(name))); };
-        const auto x = slot("slotX"), z = slot("slotZ");
-        if (!x || !z)
-            return false;
-        const auto surface = canonical_decoded(key.at("surfaceId"));
-        const auto decoded = decode_surface_patch(row, {surface, *x, *z});
-        if (const auto* failure = std::get_if<patch_error>(&decoded))
-            reject(failure->first);
-        const auto encoded = encode_surface_patch(std::get<surface_patch>(decoded));
+        const auto encoded = encode_surface_patch(*decoded);
         if (const auto* failure = std::get_if<refusal>(&encoded))
             reject(*failure);
         return std::get<std::string>(encoded) == row;
     });
 }
+
+surface_patch row_form::read_patch(std::string_view row) {
+    auto decoded = decoded_patch(row);
+    if (!decoded)
+        throw json::read_error{};
+    return *std::move(decoded);
+}
+
+std::uint64_t row_form::typed_bytes(std::size_t text) noexcept { return text * text_multiple + fixed_room; }
 
 bool row_form::settings(const canonical_object& settings, folder_budget& budget) {
     const auto bounds = type_named("MapBounds");

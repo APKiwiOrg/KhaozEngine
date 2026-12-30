@@ -34,6 +34,22 @@ class folder_budget {
     std::uint64_t peak_ = 0;
 };
 
+/// Room that is charged as long as this lives. It throws budget_exceeded when there is not enough.
+class budget_room {
+  public:
+    budget_room(folder_budget& budget, std::uint64_t bytes) : budget_(budget), bytes_(bytes) {
+        if (!budget.charge(bytes))
+            throw budget_exceeded{};
+    }
+    budget_room(const budget_room&) = delete;
+    budget_room& operator=(const budget_room&) = delete;
+    ~budget_room() { budget_.release(bytes_); }
+
+  private:
+    folder_budget& budget_;
+    std::uint64_t bytes_;
+};
+
 /// Gives back what a piece of work has charged, apart from the bytes that it says stay.
 class budget_scope {
   public:

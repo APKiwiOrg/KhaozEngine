@@ -4,10 +4,12 @@
 #include "folder_page_rows.hpp"
 #include "foliage.hpp"
 #include "patch_limits.hpp"
+#include "plant_chunk_axis.hpp"
 
 #include "../common/base64.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -140,6 +142,18 @@ std::uint64_t things_piece::retained_bytes() const noexcept {
 }
 std::uint64_t ground_piece::retained_bytes() const noexcept { return file.bytes.capacity() + bytes_of(patches); }
 std::uint64_t plants_piece::retained_bytes() const noexcept { return file.bytes.capacity() + bytes_of(chunks); }
+
+square_place square_of_chunk(const settings_layer& layer, const plant_row& chunk) noexcept {
+    foliage::layer raster{};
+    raster.origin_x = layer.origin_x;
+    raster.origin_z = layer.origin_z;
+    raster.cell_size = layer.cell_size;
+    const auto square_at = [&](plant_axis axis, std::int32_t number) {
+        const auto squares = std::floor(plant_chunk_axis(raster, axis).edge(number) / float{square_metres});
+        return static_cast<std::int32_t>(std::clamp(squares, -32769.0F, 32768.0F));
+    };
+    return {square_at(plant_axis::x, chunk.x), square_at(plant_axis::z, chunk.z)};
+}
 
 things_piece read_things_piece(folder_bytes file, square_place square, std::string_view map_id, const row_form& form,
                                folder_budget& budget) {

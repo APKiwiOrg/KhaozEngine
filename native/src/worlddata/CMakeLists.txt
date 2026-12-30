@@ -27,7 +27,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/search.cpp
     nav/search_bound.cpp
     nav/search_goal.cpp
-    nav/search_plain.cpp
     nav/search_topology.cpp
     nav/segment.cpp
     nav/sight_line.cpp
@@ -914,7 +913,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavRoute 12 --test-suite=nav_route)
     khaoz_add_doctest(worlddata.NavRouteCorpus 1 --test-suite=nav_route_corpus)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
-    khaoz_add_doctest(worlddata.NavWorld 13 --test-suite=nav_world)
+    khaoz_add_doctest(worlddata.NavWorld 14 --test-suite=nav_world)
     khaoz_add_doctest(worlddata.NavWorldHandles 5 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldRest 6 --test-suite=nav_world_rest)
     khaoz_add_doctest(worlddata.NavWorldRoute 8 --test-suite=nav_world_route)

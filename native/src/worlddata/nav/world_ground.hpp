@@ -30,9 +30,7 @@ class rank_probe {
     int32_t rank_{};
 };
 
-/// The questions of map_ground, answered for a path world. A cell is a column with the rank of a stand in it, which the
-/// node holds in place of a layer. An answer that needs a block that exists and is not loaded is left open, and lacking
-/// then names the block.
+/// The questions of map_ground for a path world. The layer of a node holds the rank of a stand in its column.
 class world_ground {
   public:
     using selection = world_view;
@@ -137,8 +135,7 @@ class world_ground {
     [[nodiscard]] bool has(node cell) const noexcept {
         return cell.layer >= 0 && cell.layer < stand_count(cell.x, cell.z);
     }
-    /// The stand beside this one that a step or a stair joins with it, in whichever of the two directions. The step
-    /// goes before a stair, and the lowest stair before the others.
+    /// The stand beside this one that a step, or else the lowest stair, joins with it in either direction.
     [[nodiscard]] std::optional<node> joined(node cell, direction step) const noexcept;
     /// The water sampled in a column, or minus infinity.
     [[nodiscard]] float water_height(direction column) const noexcept;
@@ -146,6 +143,9 @@ class world_ground {
     [[nodiscard]] uint32_t area_of(node cell) const noexcept;
     [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept {
         return world().areas(view_.body).small_area(area);
+    }
+    [[nodiscard]] uint64_t columns_of(uint32_t area) const noexcept {
+        return uint64_t{world().areas(view_.body).at(area).parts} * block_columns;
     }
     [[nodiscard]] area_walk walk(uint32_t area) const noexcept { return {view_, area}; }
 

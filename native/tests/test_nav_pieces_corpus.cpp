@@ -47,8 +47,7 @@ struct corpus_map {
     [[nodiscard]] nav_test::whole_map at(int x, int z) const { return {{token.hold()}, {}, {}, {x, z}, {}}; }
 };
 
-/// Asks every recorded question of the whole map and of its loaded blocks, first the search alone and then the whole
-/// answer, and every recorded line.
+/// Asks every recorded question and line of the whole map and of its loaded blocks.
 void replay(const corpus_map& map, const nav_test::whole_map& whole, const nav_test::cut_pieces& pieces) {
     nav_test::world_judge judge(whole, nav_test::load(pieces));
     for (std::size_t i = 0; i < map.corpus.paths.size(); ++i) {
@@ -57,8 +56,9 @@ void replay(const corpus_map& map, const nav_test::whole_map& whole, const nav_t
         const auto found = judge.compare(path.request, path.exclusions, i % 3 == 0 ? 7 : 0);
         CHECK_FALSE(found.route);
         CHECK_FALSE(found.tied);
-        CHECK_FALSE(found.expanded);
-        CHECK_FALSE(found.certified);
+        // Where the whole map knows without a search that there is no way, the blocks may open cells to find out.
+        const bool searched = judge.whole().certified && !judge.blocks().certified;
+        CHECK((searched || !(found.expanded || found.certified)));
         CHECK(judge.blocks().status == path.answer.status);
     }
     nav_test::answer_judge answers(map.token.value, whole, pieces);

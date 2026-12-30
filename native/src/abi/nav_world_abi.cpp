@@ -1,8 +1,8 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "nav_piece_input.hpp"
+#include "worlddata/nav/ground_handles.hpp"
 #include "worlddata/nav/rest_height.hpp"
-#include "worlddata/nav/world_handles.hpp"
 #include "worldstore_tokens.hpp"
 
 namespace khaoz::worlddata::nav {
@@ -176,7 +176,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_rests(khaoz_worldstore_token world, const
             const auto& [x, y, z] = points[i];
             ground.ask_again();
             const auto found = std::isfinite(y) ? rest_at(ground, points[i]) : std::nullopt;
-            admitted[i] = static_cast<uint8_t>(found && admits(ground, {x, found->height, z}));
+            const bool stands = found && admits(ground, {x, found->height, z});
+            admitted[i] = verdict(ground, stands);
             // The footprint can reach into a block that is not loaded, where the height does not.
             rests[i] = row_of(ground.waits() ? std::nullopt : found, ground.waits());
         }

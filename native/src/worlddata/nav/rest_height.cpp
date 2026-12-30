@@ -6,8 +6,7 @@
 namespace khaoz::worlddata::nav {
 namespace {
 
-/// The four cells around a corner that a stand is joined with there. Bit zero of a place is the column along X, bit one
-/// the one along Z, both counted from the stand.
+/// The four cells around a corner that a stand is joined with there. A place has one bit for X and one for Z.
 class corner_cells {
   public:
     corner_cells(const world_ground& ground, node stand, direction side) noexcept : side_(side) {

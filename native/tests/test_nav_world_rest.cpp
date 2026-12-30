@@ -41,8 +41,7 @@ class resting_world {
         admitted = flag == 1;
         return found;
     }
-    /// The largest change of the height for one millimetre of a straight way that begins on a stand, or nothing when
-    /// the way leaves the ground.
+    /// The largest change of the height for one millimetre of a straight way, or nothing when it leaves the ground.
     [[nodiscard]] std::optional<float> steepest(node from, nav::ground_point to) {
         const nav::ground_point start{(static_cast<float>(from.x) + 0.5F) * cell_,
                                       (static_cast<float>(from.z) + 0.5F) * cell_};

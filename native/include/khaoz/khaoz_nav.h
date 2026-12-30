@@ -233,8 +233,15 @@ typedef struct khaoz_nav_batch {
 /* counts, and the search that was running has given up its question. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
+/* The byte that a question about a place or a line is answered with. On a map it is never BLOCK. */
+enum khaoz_nav_verdict {
+    KHAOZ_NAV_VERDICT_NO = 0,
+    KHAOZ_NAV_VERDICT_YES = 1,
+    KHAOZ_NAV_VERDICT_BLOCK = 2 /* it takes a block of a path world that exists and is not loaded */
+};
+
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
-/* start cell the row is layer, x and z of -1. A route starts only where admitted is one. Only a plain map reads the */
+/* start cell the row is layer, x and z of -1. A route starts only where admitted is YES. Only a plain map reads the */
 /* two radii, which are those of the question. Without columns admitted says that there is a start cell. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
                                                         uint32_t count, float radius, float snap_radius,
@@ -426,11 +433,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_blocks_facts(khaoz_worldstore_token 
 
 /* A path world is a list of loaded blocks that never changes, as one of its bodies sees it. Its token is a view for */
 /* questions, segments, starts, cells and columns, in one batch with maps too. */
-/* Its cells are stands: x and z count the columns of the path world and can be negative, and layer is the rank, never
- */
-/* a layer of a map. The ranks of two columns say nothing about each other. Cells are listed by Z, X and rank. */
-/* A column beyond the edge or in a square that does not exist is empty. Where a block exists and is not loaded, no */
-/* start is found and no segment is allowed, and the lists of cells and columns are KHAOZ_ERROR_UNSUPPORTED. */
+/* Its cells are stands: x and z count the columns of the path world and can be negative, and layer is the rank and */
+/* no layer of a map. The ranks of two columns say nothing about each other. Cells are listed by Z, X and rank. */
+/* A column beyond the edge or in a square that does not exist is empty. Where a block exists and is not loaded, the */
+/* verdict on a start, a segment or a place is BLOCK, and the lists of cells and columns are KHAOZ_ERROR_UNSUPPORTED. */
 
 typedef struct khaoz_nav_world_square {
     int32_t x, z;
@@ -501,9 +507,8 @@ typedef struct khaoz_nav_rest {
     uint32_t state;
 } khaoz_nav_rest;
 
-/* The height changes evenly between cells that a step or a stair joins, and no other cell has a part in it. So it does
- */
-/* not jump on a way that a body can walk. The areas of a view have no part in it either. */
+/* The height changes evenly between cells that a step or a stair joins, and no other cell has a part in it. So it */
+/* does not jump on a way that a body can walk. The areas of a view have no part in it either. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_rest_heights(khaoz_worldstore_token world,
                                                          const khaoz_nav_rest_point* points, uint32_t count,
                                                          khaoz_nav_rest* rests);

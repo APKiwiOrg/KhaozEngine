@@ -181,10 +181,8 @@ void joined_areas::join(uint32_t a, uint32_t b) noexcept {
 }
 
 std::size_t joined_areas::small_area(uint32_t area) const noexcept {
-    const auto& own = parts_[area];
-    // Its cells are found by a look at each column of its blocks.
-    const bool wide = own.parts > certificate_comparison_limit / block_columns;
-    return own.cells == open_area || wide ? 0 : own.cells;
+    const auto cells = parts_[area].cells;
+    return cells == open_area ? 0 : cells;
 }
 
 std::size_t joined_areas::storage_bytes() const noexcept {

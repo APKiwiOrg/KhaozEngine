@@ -12,13 +12,7 @@ struct rest {
     float water_depth;
 };
 
-/// The rest at a point near a stand, which lies in the column of the point or in one beside it. Nothing when no step
-/// or stair joins the two, and when the ground then waits for a block.
-///
-/// Between the centres the height is bilinear in each quarter of a cell. On the border of two cells that a step or a
-/// stair joins, both have the middle of their heights, and on a corner all cells that are joined around it have their
-/// mean. So the height is the same from both sides of each border that a body can cross, and a cell that is not joined
-/// has no part in it.
+/// The rest at a point beside a stand. Nothing when no step or stair joins the two, or when a block is missing.
 [[nodiscard]] std::optional<rest> rest_near(const world_ground& ground, node stand, ground_point point) noexcept;
 
 /// The rest at a point on the level whose stand is nearest to the height of the point.

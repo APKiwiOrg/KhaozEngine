@@ -1,4 +1,5 @@
 #include "search.hpp"
+#include "search_plain.hpp"
 #include "search_prepare.hpp"
 
 #include <algorithm>
@@ -20,6 +21,11 @@ constexpr auto repeats = [] {
         result[static_cast<std::size_t>(phase)] = true;
     return result;
 }();
+constexpr unsigned weight_of(search_phase phase) noexcept { return weights[static_cast<std::size_t>(phase)]; }
+
+// What a search spends on a cell and a walk does not. Both compare the cell with the goal.
+constexpr uint64_t search_weight = weight_of(search_phase::pop) + directions.size() * weight_of(search_phase::neighbor);
+
 double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     const double dx = static_cast<double>(a.x) - b.x;
     const double dy = static_cast<double>(a.y) - b.y;
@@ -137,6 +143,9 @@ template <class Ground> void basic_search<Ground>::begin_certificate() {
         return;
     const auto cells = ground_.small_area(area_);
     if (cells == 0 || workspace_.members_.size() > certificate_comparison_limit / cells)
+        return;
+    const auto searched = std::min<uint64_t>(cells, request_.cell_limit);
+    if (ground_.columns_of(area_) * weight_of(search_phase::area) >= searched * search_weight)
         return;
     walk_ = ground_.walk(area_);
     progress_index_ = 0;

@@ -6,8 +6,7 @@
 
 namespace khaoz::worlddata::nav {
 
-/// The search over every kind of ground. The ground answers what lies there, and everything else exists once: the ends,
-/// the goals, the order of the open list, the prices, the limits, the slices and the way back.
+/// The search over every kind of ground. The ground answers what lies there, and everything else exists once.
 template <class Ground> class basic_search {
   public:
     using workspace = basic_workspace<Ground>;
@@ -50,13 +49,20 @@ template <class Ground> class basic_search {
     }
 
     // What only a point question of a plain map does.
-    void begin_rings();
-    [[nodiscard]] uint64_t snap_rings(uint64_t most);
-    void look_at_goal();
-    [[nodiscard]] uint64_t sight(uint64_t most);
-    void go_straight();
-    void begin_pull();
-    [[nodiscard]] uint64_t pull(uint64_t most);
+    void begin_rings()
+        requires Ground::whole_map;
+    [[nodiscard]] uint64_t snap_rings(uint64_t most)
+        requires Ground::whole_map;
+    void look_at_goal()
+        requires Ground::whole_map;
+    [[nodiscard]] uint64_t sight(uint64_t most)
+        requires Ground::whole_map;
+    void go_straight()
+        requires Ground::whole_map;
+    void begin_pull()
+        requires Ground::whole_map;
+    [[nodiscard]] uint64_t pull(uint64_t most)
+        requires Ground::whole_map;
     [[nodiscard]] bool pulls() const noexcept {
         if constexpr (Ground::whole_map)
             return ground_.plain() && request_.goal.kind == goal_kind::point;
@@ -64,8 +70,7 @@ template <class Ground> class basic_search {
             return false;
     }
 
-    /// Whether the ground could not answer without a block that is not loaded. An operation asks before it changes
-    /// anything, so it can be done again once the block is there.
+    /// Whether the ground could not answer without a block that is not loaded, which ends the search.
     [[nodiscard]] bool waits() const noexcept { return ground_.waits(); }
 
     void begin_certificate();
@@ -131,14 +136,6 @@ using ground_search = basic_search<map_ground>;
 using search_workspace = basic_workspace<map_ground>;
 using world_search = basic_search<world_ground>;
 using world_workspace = basic_workspace<world_ground>;
-
-template <> void basic_search<map_ground>::begin_rings();
-template <> uint64_t basic_search<map_ground>::snap_rings(uint64_t most);
-template <> void basic_search<map_ground>::look_at_goal();
-template <> uint64_t basic_search<map_ground>::sight(uint64_t most);
-template <> void basic_search<map_ground>::go_straight();
-template <> void basic_search<map_ground>::begin_pull();
-template <> uint64_t basic_search<map_ground>::pull(uint64_t most);
 
 extern template class basic_workspace<map_ground>;
 extern template class basic_search<map_ground>;

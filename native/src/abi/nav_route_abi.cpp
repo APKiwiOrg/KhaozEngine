@@ -292,7 +292,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, cons
                 const auto start = basic_search<Ground>::start_cell(ground, feet[i], snap_radius);
                 cells[i] = start ? khaoz_nav_cell{start->layer, start->x, start->z, ground.feet(*start)}
                                  : khaoz_nav_cell{-1, -1, -1, {}};
-                admitted[i] = static_cast<uint8_t>(ground.footprints() ? admits(ground, feet[i]) : start.has_value());
+                const bool stands = ground.footprints() ? admits(ground, feet[i]) : start.has_value();
+                admitted[i] = verdict(ground, stands);
             }
             return KHAOZ_OK;
         });

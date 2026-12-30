@@ -49,8 +49,7 @@ struct loaded_block {
     std::shared_ptr<const joined_block> joined;
 };
 
-/// The connected areas of the loaded blocks for one body, joined over the list. An area that a question cannot go
-/// through has no cells: a large one, one that leads into a block that is not loaded, and one that shares its label.
+/// The connected areas of the loaded blocks for one body, joined over the list.
 class joined_areas {
   public:
     struct part {
@@ -63,6 +62,7 @@ class joined_areas {
     [[nodiscard]] uint32_t area_of(std::size_t block, uint8_t label) const noexcept {
         return parts_[first_[block] + label].area;
     }
+    /// Its cells, or zero when it is large, shares its label or leads into a block that is not loaded.
     [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept;
     [[nodiscard]] const part& at(uint32_t part) const noexcept { return parts_[part]; }
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
@@ -80,8 +80,7 @@ class path_world {
   public:
     /// A world without a loaded block. Throws piece_refused.
     [[nodiscard]] static std::shared_ptr<const path_world> create(world_identity identity);
-    /// A list with these blocks as well, each in place of the one that was there. It shares its blocks with this list,
-    /// which stays as it is. Throws piece_refused, also when a block leads to a stand that another one does not have.
+    /// A new list with these blocks as well, each in place of the one that was there. Throws piece_refused.
     [[nodiscard]] std::shared_ptr<const path_world> with(std::span<const std::shared_ptr<const block>> put) const;
 
     [[nodiscard]] const world_identity& identity() const noexcept { return *identity_; }
@@ -123,8 +122,7 @@ class path_world {
     std::vector<joined_areas> areas_;
 };
 
-/// Follows every step, note and link of a block into the blocks around it. Throws piece_refused with the column where
-/// a stand is missing.
+/// Follows every step, note and link of a block into others. Throws piece_refused where a stand is missing.
 [[nodiscard]] joined_block join_block(const path_world& world, std::shared_ptr<const block> facts);
 
 } // namespace khaoz::worlddata::nav

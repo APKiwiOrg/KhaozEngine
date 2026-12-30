@@ -177,12 +177,18 @@ TEST_SUITE("nav_world_handles") {
         CHECK(cells[0].layer == -1);
         CHECK(cells[1].x == 3);
         CHECK(cells[2].x == 63);
-        CHECK(admitted == std::array<uint8_t, 3>{0, 1, 0});
+        CHECK(admitted ==
+              std::array<uint8_t, 3>{KHAOZ_NAV_VERDICT_BLOCK, KHAOZ_NAV_VERDICT_YES, KHAOZ_NAV_VERDICT_BLOCK});
         const std::array segments{khaoz_nav_segment{feet[1], feet[0]}, khaoz_nav_segment{feet[1], feet[1]}};
         std::array<uint8_t, 2> allowed{7, 7};
         REQUIRE(khaoz_nav_check_segments(world, KHAOZ_NAV_SEGMENT_WALK, segments.data(), 2, allowed.data()) ==
                 KHAOZ_OK);
-        CHECK(allowed == std::array<uint8_t, 2>{0, 1});
+        CHECK(allowed == std::array<uint8_t, 2>{KHAOZ_NAV_VERDICT_BLOCK, KHAOZ_NAV_VERDICT_YES});
+        // Beyond the edge there is nothing to load, so the answer is no.
+        const khaoz_nav_vector outside{feet[1].x - 100.0F, feet[1].y, feet[1].z};
+        REQUIRE(khaoz_nav_find_starts(world, &outside, 1, 0.0F, 0.0F, cells.data(), admitted.data()) == KHAOZ_OK);
+        CHECK(cells[0].layer == -1);
+        CHECK(admitted[0] == KHAOZ_NAV_VERDICT_NO);
         uint32_t needed = 0;
         std::array<khaoz_nav_cell, 32> listed{};
         CHECK(khaoz_nav_list_cells(world, feet[2], 1.0F, listed.data(), 32, &needed) == KHAOZ_ERROR_UNSUPPORTED);

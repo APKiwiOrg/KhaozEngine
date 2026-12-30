@@ -59,8 +59,9 @@ void expect_same_routes(const level_map& map, direction first, spread asked) {
                 judge.compare(loaded.question(stands[from], stands[to], to % 5 == 0 ? 12 : 4096), asked.areas);
             CHECK_FALSE(found.route);
             CHECK_FALSE(found.tied);
-            CHECK_FALSE(found.expanded);
-            CHECK_FALSE(found.certified);
+            // Where the whole map knows without a search that there is no way, the blocks may open cells to find out.
+            const bool searched = judge.whole().certified && !judge.blocks().certified;
+            CHECK((searched || !(found.expanded || found.certified)));
             complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
         }
     CHECK(complete > 0);
@@ -164,8 +165,9 @@ TEST_SUITE("nav_world") {
                 map.at({0, x, z}) = 0.0F;
         for (int z = 1; z < 10; ++z)
             map.at({0, 100, z}) = 0.0F;
-        for (int x = 20; x < 30; ++x)
-            map.at({0, x, 5}) = 0.0F;
+        for (int z = 3; z < 8; ++z)
+            for (int x = 20; x < 40; ++x)
+                map.at({0, x, z}) = 0.0F;
         const loaded_world loaded(map);
         nav_test::world_judge judge(loaded.held.whole, loaded.world);
         auto far = judge.compare(loaded.question({0, 2, 1}, {0, 2, 9}));
@@ -179,7 +181,7 @@ TEST_SUITE("nav_world") {
             CHECK_FALSE(far.expanded);
         }
         // The island is nearer to no goal than its nearest cell, so from there the answer needs no search.
-        const auto refused = judge.compare(loaded.question({0, 29, 5}, {0, 199, 5 + 4}));
+        const auto refused = judge.compare(loaded.question({0, 39, 7}, {0, 199, 9}));
         CHECK_FALSE(refused.route);
         CHECK(judge.blocks().certified);
         CHECK(judge.blocks().expanded == 0);
@@ -199,6 +201,36 @@ TEST_SUITE("nav_world") {
         CHECK(judge.whole().certified);
         CHECK_FALSE(judge.blocks().certified);
         CHECK(judge.blocks().expanded == 1);
+    }
+
+    TEST_CASE("an area is gone through only where a search of it costs more, and the answer stays the same") {
+        struct strip {
+            direction size;
+            uint32_t limit;
+            bool gone_through;
+        };
+        // An island of four cells, one of 192 cells that a search may leave early, and strips over 64 and 65 blocks.
+        for (const auto& [size, limit, gone_through] :
+             {strip{{2, 2}, 9999, false}, strip{{24, 8}, 9999, true}, strip{{24, 8}, 50, false},
+              strip{{4096, 1}, 9999, false}, strip{{4096, 2}, 9999, true}, strip{{4160, 1}, 9999, false},
+              strip{{4160, 2}, 9999, true}}) {
+            CAPTURE(size.x);
+            CAPTURE(size.z);
+            level_map map(size.x + 8, size.z);
+            for (int z = 0; z < size.z; ++z)
+                for (int x = 0; x < size.x; ++x)
+                    map.at({0, x, z}) = 0.0F;
+            map.at({0, size.x + 6, 0}) = 0.0F;
+            const loaded_world loaded(map);
+            nav_test::world_judge judge(loaded.held.whole, loaded.world);
+            const auto found = judge.compare(loaded.question({0, size.x - 1, 0}, {0, size.x + 6, 0}, limit));
+            CHECK_FALSE(found.route);
+            CHECK(judge.whole().certified);
+            CHECK(judge.blocks().certified == gone_through);
+            const auto searched = std::min(limit, static_cast<uint32_t>(size.x * size.z));
+            CHECK(judge.blocks().expanded == (gone_through ? 0U : searched));
+            CHECK(judge.blocks().status == search_status::unreachable);
+        }
     }
 
     TEST_CASE("columns beyond the edge and in a square that does not exist are empty, and a block may be missed") {
@@ -460,7 +492,7 @@ TEST_SUITE("nav_world") {
         const loaded_world two(parted);
         const std::array<std::shared_ptr<const nav::block>, 1> put{two.pieces.blocks.at({1, 0})};
         const auto next = whole.world->with(put);
-        const auto far = two.question({0, 101, 1}, {0, 3, 1});
+        const auto far = two.question({0, 99, 1}, {0, 101, 1});
         const auto answer = ask(next, far).found;
         CHECK(answer.status == search_status::unreachable);
         CHECK(answer.certified);

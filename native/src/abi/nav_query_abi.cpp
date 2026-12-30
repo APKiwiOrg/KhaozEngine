@@ -77,7 +77,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_check_segments(khaoz_worldstore_token token, u
                 ground.ask_again();
                 segment_request request(ground, segments[i], rule == KHAOZ_NAV_SEGMENT_WALK);
                 request.advance();
-                allowed[i] = static_cast<uint8_t>(request.accepted());
+                allowed[i] = verdict(ground, request.accepted());
             }
             return KHAOZ_OK;
         });

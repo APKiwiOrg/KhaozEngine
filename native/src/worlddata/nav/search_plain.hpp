@@ -1,13 +1,23 @@
+#pragma once
+
+// What only a point question of a plain map does. Only search.cpp, which instantiates the search, includes it.
+
 #include "search.hpp"
 
 namespace khaoz::worlddata::nav {
 
-template <> void basic_search<map_ground>::begin_rings() {
+template <class Ground>
+void basic_search<Ground>::begin_rings()
+    requires Ground::whole_map
+{
     if (plain_.rings.emplace(ground_.rings(endpoint(), levels_[endpoint_], request_.snap_radius)).done())
         finish();
 }
 
-template <> uint64_t basic_search<map_ground>::snap_rings(uint64_t most) {
+template <class Ground>
+uint64_t basic_search<Ground>::snap_rings(uint64_t most)
+    requires Ground::whole_map
+{
     if (!plain_.rings)
         return 1;
     auto& rings = *plain_.rings;
@@ -29,7 +39,10 @@ template <> uint64_t basic_search<map_ground>::snap_rings(uint64_t most) {
 }
 
 // A point goal in sight of the start needs no search. A link cheaper than its length could still be shorter.
-template <> void basic_search<map_ground>::look_at_goal() {
+template <class Ground>
+void basic_search<Ground>::look_at_goal()
+    requires Ground::whole_map
+{
     if (!ground_.plain() || ground_.owner().bound->scale() != 1.0 || levels_[0] != levels_[1]) {
         begin_certificate();
         return;
@@ -41,7 +54,10 @@ template <> void basic_search<map_ground>::look_at_goal() {
         phase_ = search_phase::sight;
 }
 
-template <> uint64_t basic_search<map_ground>::sight(uint64_t most) {
+template <class Ground>
+uint64_t basic_search<Ground>::sight(uint64_t most)
+    requires Ground::whole_map
+{
     if (!plain_.line)
         return 1;
     auto& line = *plain_.line;
@@ -55,7 +71,10 @@ template <> uint64_t basic_search<map_ground>::sight(uint64_t most) {
     return taken;
 }
 
-template <> void basic_search<map_ground>::go_straight() {
+template <class Ground>
+void basic_search<Ground>::go_straight()
+    requires Ground::whole_map
+{
     const auto& goal = workspace_.members_.front().cell;
     workspace_.route_.push_back({goal, plain_.goal.x, plain_.goal.z, incoming_edge::walk});
     answer_.raw_count = 1;
@@ -63,13 +82,19 @@ template <> void basic_search<map_ground>::go_straight() {
     finish(search_status::complete);
 }
 
-template <> void basic_search<map_ground>::begin_pull() {
+template <class Ground>
+void basic_search<Ground>::begin_pull()
+    requires Ground::whole_map
+{
     plain_.pull.begin(ground_, workspace_.decoded_, reached_ ? std::optional(plain_.goal) : std::nullopt,
                       workspace_.route_);
     phase_ = search_phase::pull_run;
 }
 
-template <> uint64_t basic_search<map_ground>::pull(uint64_t most) {
+template <class Ground>
+uint64_t basic_search<Ground>::pull(uint64_t most)
+    requires Ground::whole_map
+{
     const auto taken = plain_.pull.step(most);
     switch (plain_.pull.next()) {
     case pull_operation::run:

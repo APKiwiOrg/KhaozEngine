@@ -3108,8 +3108,7 @@ cell, and the bound of a price. Everything that decides a route exists once in t
 push order, the prices, the limits, the slices, partial ends and the way back. `map_ground` answers for
 whole maps of all three kinds, `world_ground` for the loaded blocks of a
 [path world](#path-worlds). The footprint, the check of a line, the straightening and the sight line of a plain
-map ask the same classes. An operation asks before it changes anything, so one that needs a block which is not
-loaded can be done again later.
+map ask the same classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
@@ -3231,13 +3230,16 @@ map: the same cells, kinds, price bits, status and partial end. Three things can
 - Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
   smaller number.
 - A goal that cannot be reached is refused without a search only when the area of the start is small, has a label of
-  its own in every block, and lies in at most 64 blocks. Otherwise the search finds out, with the same status.
+  its own in every block, and costs more to search than a look at every column of its blocks. Otherwise the search
+  finds out, with the same status.
 - So `certified` and the number of opened cells can differ, and nothing else.
 
 A column beyond the edge or in a square that does not exist is empty. A block that exists and is not loaded is only
 missed when a question has to know what lies in it: a column under a footprint, a cell of the goal, a cell that it
-opens, or, when areas are left out, the cell beside a diagonal. The question is then refused with
-`KHAOZ_NAV_REASON_BLOCK`. A line that needs such a block is not allowed, and a point has no start there.
+opens, or, when areas are left out, the cell beside a diagonal. The search then ends with
+`KHAOZ_NAV_REASON_BLOCK`, and nothing of it can be resumed. Once the block is loaded the question starts anew on a list
+that has it. A start, a line or a place that needs such a block has the verdict `KHAOZ_NAV_VERDICT_BLOCK`, which is
+neither yes nor no.
 
 **Lines.** A footprint counts its columns from the edge, as in a whole map, so every rounding is the same. A line follows
 its level from column to column by the notes and arrives on the stand of its end or not at all. It crosses a diagonal

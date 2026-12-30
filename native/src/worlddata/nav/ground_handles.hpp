@@ -6,8 +6,12 @@
 
 namespace khaoz::worlddata::nav {
 
-/// Does the work of a call on the ground of a view, of a whole map or of a path world. Only a plain map reads the
-/// radius, and without one it takes its body's.
+/// Yes or no, or that the ground could not tell without a block that is not loaded.
+template <class Ground> [[nodiscard]] uint8_t verdict(const Ground& ground, bool admitted) noexcept {
+    return ground.waits() ? uint8_t{KHAOZ_NAV_VERDICT_BLOCK} : static_cast<uint8_t>(admitted);
+}
+
+/// Does the work of a call on the ground of a view. Only a plain map reads the radius, or else that of its body.
 template <class Work> khaoz_status on_ground(khaoz_worldstore_token token, std::optional<float> radius, Work work) {
     std::shared_ptr<const view> map;
     auto status = acquire_view(token, map);

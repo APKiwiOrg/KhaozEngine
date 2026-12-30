@@ -5,6 +5,7 @@
 #include "membership_prism.hpp"
 #include "paint_clip.hpp"
 #include "refusal_error.hpp"
+#include "scene_bound_preparation.hpp"
 #include "space_geometry.hpp"
 #include "space_links.hpp"
 #include "water_body.hpp"

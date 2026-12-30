@@ -1,5 +1,10 @@
 """Bind a desktop qualification to one successful Product CI attempt."""
 
+from pathlib import Path
+import runpy
+
+PLANNER = runpy.run_path(str(Path(__file__).with_name("ci-product-build.py")))
+
 
 class FeedRefusal(ValueError):
     def __init__(self, reason, **identifiers):
@@ -38,7 +43,7 @@ def pinned_jobs(resolver, run, attempt):
     build_jobs = set(resolver["RID_ARTIFACTS"])
     required = {"Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
                 "Test: native-lint", "Test: native-sanitized-linux-x64", "CI passed", "Build: GPU test output",
-                *(f"Test: product ({part})" for part in (1, 2, 3)),
+                "Build: product test output", *(f"Test: product ({part})" for part in PLANNER["full_test_parts"]()),
                 *(f"Test: native-tidy ({part})" for part in (1, 2, 3)),
                 "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
                 *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),

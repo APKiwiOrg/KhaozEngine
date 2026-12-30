@@ -18,20 +18,17 @@ The three navigation capture research fixtures and their helpers live in the out
 explicit free tooling route. Movement.Tests does not reference that assembly. Production navigation
 correctness tests remain here.
 
-Segment admission tests compare the synchronous guard and sliced requests against the frozen rectangle
-on the exact-footprint corpus. Literal traces pin the work and result visibility at each operation
-boundary, including endpoint tie order, the first footprint row and the first directed crossing.
-Route tests pin bitwise equality across quota schedules, the three guard lines and their early stops,
-profile ownership, query admission limits, the shared lease through publication and the synchronous-only
-policy for footprints with query-time area exclusions. A cancelled begin hook is refused with a free
-workspace or behind a live owner, and the next valid request can advance. The synchronous segment and straightening diagnostics have a separate untimed sampling-window
-check. Ordinary tests verify workload sizes, query endpoints, route positions, layer and waypoint kind,
-and the Stair workload's dependency on its directed link.
+The `GroundCorpus` sets hold recorded answers and judge the native search through the product's own calls,
+including the arrays that the native map is given. `ReferenceGround` asks the plain reference search of
+`KhaozEngine.Game.Tests/Navigation/Reference`, whose files this project links, with the profile's area rule for
+each cell, step and link. Its tests compare both on seeded random questions, in one go and in slices, on the corpus
+maps and a rotated layer. Lease tests cover waiting order, cancellation, disposal, a throwing goal and concurrent
+questions. The publication digests pin the call on which a route is ready.
 
-Workspace factory tests cover pool size, default and declared query budgets and refusals for a zero count
-and profiles with query-time area exclusions. Mover planning tests cover shared profile pools with per-mover
-fallback, rejection of an unrelated navigation space and delegate-only straightening, request adoption,
-lease hand-over on reset and arrival, and supported Drop and stall behavior while a request is pending.
-Allocation guards cover immediate and queued begins and a warmed pending slice.
+Workspace factory tests cover pool size, default and declared query budgets, a zero count and a view's own
+pool. Mover planning tests cover shared profile pools with per-mover fallback, rejection of an unrelated
+navigation space, request adoption, lease hand-over on reset and arrival, and supported Drop and stall
+behavior while a request is pending. Allocation guards cover immediate and queued begins and a warmed pending
+slice.
 
 Passing a research fixture does not authorize a measurement campaign.

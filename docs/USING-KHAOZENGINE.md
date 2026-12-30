@@ -10116,9 +10116,11 @@ smoothing, and their existing arithmetic.
 
 ### Plan a route
 
-`GridPathPlanner` is the shipped `IPathPlanner`: the legacy point query uses a same-layer line-of-sight
+`GridPathPlanner` is the shipped `IPathPlanner`: a point query without a graph uses a same-layer line-of-sight
 fast path, otherwise an 8-connected A* search with corner-cut prevention and string-pulled waypoints,
-crossing layers over `NavSpace.Links` where present:
+crossing layers over `NavSpace.Links` where present. The search is native, so the process needs the `khaoz_native`
+library of `KhaozEngine.Native`. The first planner over a space copies its grids into native memory, about 20 to 60
+bytes a cell, so make it at load and not in a tick. Later planners over the same space share the copy:
 
 ```csharp
 var planner = new GridPathPlanner(space);
@@ -10146,15 +10148,14 @@ shortcuts or string pulling.
 Region discovery records admitted members before expansion. In shared frames, priority scales local octile
 distance to the admitted members' containing cell-index box. This uses the same metric as the cached cost
 ratio despite rounded world centres at large origins. Differing frames retain scaled world XZ distance to
-the extent square. Both apply on every layer. The member box is a value in reused scratch and introduces
-no query allocation. Separate finite-safe progress compares actual admitted members. Point progress compares
-physical 3D feet positions.
+the extent square. Both apply on every layer. Separate finite-safe progress compares actual admitted members. Point
+progress compares physical 3D feet positions.
 Complete searches follow the [numeric cost contract](../KhaozEngine.Navigation/README.md#numeric-cost-contract),
 including its edge-count/arithmetic-envelope error bound and absolute-tolerance scale range. Unlimited
 finite reachability is exact, and finite-budget results are best effort.
 Route choices change in 23.3.0. Stair links cost at least their spatial metric span and one source cell,
 so diagonal Stairs no longer receive a discount. The Navigation README owns the complete cost contract.
-Work is `O(N + E*M)` and storage is `O(N + M)`.
+Work and storage follow the cells of the extent square, the expanded nodes and the members, never the size of the map.
 The AABB reduces exact predicate calls, not `M` for valid predicates. `MaxExpandedNodes` bounds expanded
 nodes only, so it does not bound topology discovery or all query work.
 
@@ -10476,7 +10477,7 @@ The returned profile owns pure data and stays usable after the builder, provider
 ```csharp
 public sealed class GroundNavigation
 {
-    public NavSpace Space { get; }
+    public NavSpace? WholeSpace { get; }
     public IRegionPathPlanner Planner { get; }
     public float AgentRadius { get; }
     public float AgentHeight { get; }
@@ -10487,6 +10488,7 @@ public sealed class GroundNavigation
     public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
+    public GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet);
     public void Validate(EffectiveMovementBinding binding);
     public void Validate(in MoveTuning tuning);
     public void PrepareTerrainDescents();
@@ -10549,9 +10551,21 @@ and area restrictions but leave clearance to placement and swept-shell proofs. A
 a climbable slab does not reject the resting pose for that floor's low headroom. The candidate's own headroom and
 raw surface ownership band still apply. Legacy footprints retain captured headroom checks. Grounded extraction respects
 `MaxLayerCells` before dense arrays, emits Stair seams and never creates Hop links. An opted-in Contact profile additionally proves one-way Drop links after ordinary traversal.
-`Space.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
+`WholeSpace.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
 `Planner` and `AllowsSegment`. The planner requires the exact profile radius and returns unsmoothed cell-centre
-waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`.
+waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`. Both ask the native
+ground search, described in the
+[Movement package guide](../KhaozEngine.Movement/README.md#the-native-ground-search) with its load-time costs.
+
+`FindStands` lists every place where the body may stand in the square around a point and in the point's own cell. A
+half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
+height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
+that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
+square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+
+`WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
+profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
+route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
 
 `AllowsSegment` is a pure endpoint and segment guard. It refuses unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and admits a cross-layer segment only
@@ -10934,7 +10948,7 @@ Round 2 D adds the driver layer in the same opt-in package. Keep the package ref
 <PackageReference Include="KhaozEngine.Movement" Version="25.0.0" />
 ```
 
-`MoveToRange` consumes a `GroundNavigation` profile or an equivalent guarded `IRegionPathPlanner` composition.
+`MoveToRange` consumes a `GroundNavigation` profile.
 It observes the mover's current capsule against the target's exact capsule, box or point shape with zero client
 tolerance. `MoveState.Position` is the mover's capsule centre. Navigation receives feet, using the mover's own
 half-height, and a capsule target uses its own half-height. The tick validates and evaluates current reach, then
@@ -10961,10 +10975,6 @@ public sealed class MoveToRange
 {
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow = null);
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
     public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);
@@ -11225,8 +11235,8 @@ target death, action dispatch and any final authoritative tolerance check.
 
 Use `PathFollowConfig.Planning` to spread region planning over simulation ticks. Check
 `GroundNavigation.SupportsPlanningRequests` and create a pool with
-`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile and every straightener bound
-to it, including the one `MoveToRange` creates when straightening is enabled. Use one workspace per
+`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile or view and every mover of it,
+including a `MoveToRange` with straightening enabled. Use one workspace per
 sharing follower or mover to avoid queueing. Prewarm for the largest expansion and snap limits the
 owners will use. Keep the pool alive while its owners use it, reset them before dropping them, and
 dispose the pool last. Serialize ticks, resets, reads and disposal for each pool. The
@@ -11236,9 +11246,9 @@ wiring.
 A call that has a workspace spends at most the larger of the quota and the largest indivisible
 operation weight. The first operation always runs and later operations must fit the remaining quota.
 `PathPlanningConfig.MinimumQuotaUnits` covers the largest weight, so a configured follower or mover
-stays within its quota. With the same engine version, equal frozen inputs and equal workspace stamp
-history spend equal total units under any quota schedule, on every machine whose numeric kernel makes
-the same planning decisions. A waiting request spends nothing. Once it holds a workspace, it completes on the
+stays within its quota. With the same engine version, equal frozen inputs spend equal total units under any
+quota schedule, on every machine whose numeric kernel makes the same planning decisions. A waiting request spends
+nothing. Once it holds a workspace, it completes on the
 call that runs its last operation, or on its first call if it has no operations. For total work W
 greater than zero, completion needs at most W planning calls, and at fixed quota q at least the largest
 weight L it needs at most `ceil(W / (q - L + 1))` calls. A quota bounds work. Elapsed time varies
@@ -11262,39 +11272,22 @@ and returning `InRange` also drops it. If the capsule no longer matches the navi
 tick refuses it before any cancellation, so reset the old mover and use a compatible profile. The
 result has the same status and waypoint bits as
 synchronous planning for the same frozen start, goal, radius and query budget, including the
-straightening fallback captured at the start. Leave `Planning` unset for point queries, custom
-planners and views with query-time area exclusions. They plan synchronously.
+straightening fallback captured at the start. Point queries plan synchronously. A request whose goal is your
+own function judges the goal's cells in one go on its first advance, outside the quota.
 
 Publication depends on the ordered operations and their weights, the sequence of owner calls and
 quotas, the workspace grant and the adoption rule. For equal publication ticks, keep simulation inputs,
 engine version, quotas, pool counts and memberships, call order within each tick, and Reset or
-cancellation events fixed. This also reproduces workspace stamp maintenance. A smaller pool makes
+cancellation events fixed. A smaller pool makes
 publication depend on the work and releases of earlier requests. Keep a supplied region predicate
 pure until the result is ready or cancelled. Equal route bits across platforms also depend on the
 numeric kernel.
 
-Choose a quota on the hardware that runs the simulation. From an engine source checkout, the
-calibration diagnostic reports sampled timings, work units by kind, and slice counts at several quotas.
-Compare those observations with the workload and time available on your own hardware. Work units
+Choose a quota on the hardware that runs the simulation. Time the owner's ticks on your own map at several quotas,
+with the longest routes that your creatures ask for, and take the largest quota that fits your tick. Work units
 and `PathPlanningConfig.MinimumQuotaUnits` can change between engine versions, so a tuned quota
 belongs to the engine version it was measured on. Check it against the runtime minimum after an
-upgrade.
-
-```bash
-DOTNET_TieredCompilation=0 KE_ROUTE_CALIBRATION_TIMING=1 dotnet test KhaozEngine.Movement.Tests -c Release --filter FullyQualifiedName~RouteCalibrationDiagnosticsTests.ReportsRouteCalibrationTimes --logger 'console;verbosity=detailed'
-```
-
-On 2026-11-22, one development machine (Apple M2 Max, arm64, .NET 10, tiered compilation off) provided
-the reference measurements. The machine was busy. Rescaling the measured operations to the calibrated
-table gives about 6 ns per unit for common work (5.7 to 6.7 ns), and 4.3 and 4.4 ns for the two rare
-reconstruction steps with weight 1. A search unit in a constrained unreachable fixture cost about
-2.7 ns against 6.7 ns in the open-ground expansion fixture. For the footprint-heavy requests at quotas
-of 1,024, 4,096 and 16,384 units under the weights in force before calibration, the observed 99th
-percentile advance cost per unit was about 1.2 to 1.45 times the median. Those advances were not
-measured again under the calibrated table. The 64 and 256 unit rows are left out of that range
-because clock overhead can be material at those quotas. These figures describe that machine and
-those fixtures. Use your own measurements for deployment
-and see the [calibration rationale](design/REGION-ROUTE-PLANNING.md#calibration) for the limits.
+upgrade. The [weight table](design/REGION-ROUTE-PLANNING.md#weight-table) says what one unit stands for.
 
 ### Route-free approach (`DirectMoveToRange`)
 
@@ -17724,12 +17717,11 @@ and endpoint membership use exact 3D reach including capsule extent and target h
 
 Pursuit always sets `PathQueryBudget.WalkOnly`, which makes the grid planner skip Hop and Drop links while keeping
 Stair and ordinary accepted walking exits. The default is false for existing queries. The profile planner and
-route straightener preserve the option. Pursuit also refuses every non-Walk waypoint, even from another planner.
+its straightening preserve the option. Pursuit also refuses every non-Walk waypoint.
 Actual-to-route entry and shortcuts use the profile's supported-walk segment guard. Partial, unreachable, empty,
 non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. Profile mismatch,
 airborne, swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL
-exceptions. The lower-level constructor accepts equivalent guarded planning, space and segment admission, with
-runtime profile compatibility owned by its caller.
+exceptions.
 
 An ability can refuse an area that ordinary movement permits by supplying
 `navigation.ExcludingAreas(wetSurfaceBit)`. Area bits come from the game's `NavAreaClassifier`.
@@ -17747,7 +17739,6 @@ original profile with the same budget. When that original route is complete and 
 the result is NoPath with `GroundPursuitDetail.ExcludedArea` and zero direction. Otherwise the existing filtered
 route detail remains. The diagnostic route never authorizes travel. Each failed filtered plan can therefore
 consume two query budgets. Omitting the view preserves existing pursuit behavior.
-Use the profile constructor for this diagnostic. The lower-level constructor has no original profile to compare.
 
 Load a server-side `GroundNavigation` profile for the actor's actual capsule and movement binding before
 constructing the pursuit. `GroundMoveContext` is caller-owned and used sequentially. The authoritative actor state
@@ -24581,13 +24572,19 @@ ContentDraft draft = await store.ApplyEditsAsync(
     ct);
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion)
+    {
+        ExpectedDraftHash = draft.Hash,             // the draft that was reviewed
+    },
     ct);
 ```
 
 `ExpectedBaseVersion` is required, not optional: two consoles cannot both publish the same draft, and the
 second one is refused with `base-version-moved` rather than producing a second version. The row publisher
 also reports `ContentAuthoringRefusal.BaseVersionMoved`, with `ExpectedBaseVersion` and `ActualBaseVersion`.
+`ExpectedDraftHash` has to be set as well. Give it the `ContentDraft.Hash` of the draft the person reviewed, and the
+store refuses any other draft with `FrozenDraftChanged`, so an edit made in between is not published unseen. Null
+publishes whichever draft stands and belongs in a seed or a test, never in a console.
 The result carries the
 new number, both manifest hashes, and the chunk accounting, so an operator sees that an edit to one row
 rewrote one chunk and reused the rest. `ContentRollback` builds a reviewable draft that restores an earlier
@@ -24632,7 +24629,7 @@ host trigger. `StoredEditOperationUnknown` carries `Type`, `Id`, `ActualOperatio
 need these refusals. A database ordinal is distinct from the submitted batch's zero-based `EditOrdinal`.
 SQL Server additionally reports `DraftEditIdentityMissing` with `Type` and `Id`, and `FamilyIdentityMissing`
 with `Type` and `FamilyKey`, when an insert returns no identity. Its contention adapter reports
-`TransactionContended` with `SqlErrorNumber` 1205 or 3960, while retaining the legacy `base-version-moved`
+`TransactionContended` with `SqlErrorNumber` 1205, 3960 or -2 (a wait past the command timeout), while retaining the legacy `base-version-moved`
 token and the same 409 handling. These provider numbers are typed values, never parsed message text.
 
 Text binding reports `TextBindingRowUnknown` with `Type`, `Id` 0 and `RowKey`. Final-row checks
@@ -24747,7 +24744,7 @@ ContentDraft draft = await text.ApplyChangesAsync(
     ct);
 
 await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion) { ExpectedDraftHash = draft.Hash },
     ct);
 ```
 
@@ -25214,7 +25211,7 @@ The operator adapter forwards a lower provider refusal as the original exception
 identifiers, findings and inner cause intact.
 
 The shared admin refusal adapter keeps its legacy token mappings and payload shapes. `publish-in-progress`,
-`edit-target-collision`, `text-state-mismatch` and `draft-open` map to 409. Other tokens map to 400 there,
+`edit-target-collision`, `text-state-mismatch`, `frozen-draft-changed` and `draft-open` map to 409. Other tokens map to 400 there,
 with a null token rendered as `malformed-request`. Details, remedies and action-specific conflicts retain
 their existing rendering. A consumer-built exception with a null `Refusal` remains supported.
 The admin text reads use the legacy `text-provenance-unknown` and `text-operation-unavailable` tokens to
@@ -25241,7 +25238,8 @@ The sixteen are `catalog-schema`, `catalog-list`, `catalog-get`, `catalog-edit`,
 `catalog-discard`, `catalog-validate`, `catalog-diff`, `catalog-publish`, `catalog-versions`, `catalog-pin`,
 `catalog-rollback`, `catalog-import`, `catalog-export`, `catalog-sweep` and `catalog-verify`. None returns
 202: an edit completes inside the request against the database, so an operator gets the real answer rather
-than an optimistic one. A rejected edit answers one object error carrying a stable reason token and EVERY
+than an optimistic one. A console sends the `draftHash` of the diff the operator saw back to `catalog-publish` as the
+required `expectedDraftHash`, and a draft that changed since then answers 409. A rejected edit answers one object error carrying a stable reason token and EVERY
 `KEC` finding rather than the first. Optimistic concurrency answers 409 naming both the expected and the
 actual base version, and a draft a publish holds frozen answers 409 naming the remedy. A mutating action
 reached by `GET` is refused 405 with `Allow: POST`. What the caller still owns is the console UI: the engine

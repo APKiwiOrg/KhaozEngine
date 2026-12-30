@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import runpy
@@ -9,8 +10,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
-from native_source import NATIVE, pack_source_identity
+from native_source import GROUND_CORPUS_SETS, NATIVE, pack_source_identity
 from native_build_recipe import needs_pinned_llvm
 from native_notices import MissingVendorNotice, render_notices
 from native_stage import LIBRARIES, StageRefusal, validate, write_inventory
@@ -150,17 +152,43 @@ class StageQualificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
+            corpus = root / GROUND_CORPUS_SETS / "ground.kenc"
+            corpus.parent.mkdir(parents=True)
+            corpus.write_bytes(b"committed corpus")
+            git(root, "add", GROUND_CORPUS_SETS)
+            git(root, "commit", "-qm", "ground corpus fixture")
             source = pack_source_identity(native)
+            corpus.write_bytes(b"edited corpus")
             (native / "core.c").write_text("#error edited working tree\n")
             build = root / "build"
             BUILD(rid, "fixture", build, [], native)
             self.assertTrue((build / LIBRARIES[rid]).is_file())
+            self.assertEqual((build / "source" / corpus.relative_to(root)).read_bytes(), b"committed corpus")
             receipt = verify_build(build, rid, [], source)
             self.assertEqual(receipt["source"]["native_inputs"], source["native_inputs"])
             commands = json.loads((build / COMPILE_EVIDENCE).read_text())
             self.assertEqual({Path(command["file"]).name for command in commands}, {"core.c", "vendor.c"})
             self.assertTrue(all((build.resolve() / "source/native") in Path(command["file"]).parents
                                 for command in commands))
+
+    def test_a_failed_build_shows_the_errors_of_every_source(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryFile() as output:
+            native, rid = native_project(Path(temp))
+            for source in ("core.c", "third_party/fixture/vendor.c"):
+                (native / source).write_text(f"#error {Path(source).stem} is broken\n")
+            git(temp, "commit", "-qam", "two errors")
+            shown = os.dup(1)
+            os.dup2(output.fileno(), 1)
+            try:
+                with mock.patch.dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL="1"), self.assertRaises(subprocess.CalledProcessError):
+                    BUILD(rid, "fixture", Path(temp) / "build", [], native)
+            finally:
+                os.dup2(shown, 1)
+                os.close(shown)
+            output.seek(0)
+            errors = output.read().decode()
+            for name in ("core", "vendor"):
+                self.assertIn(f"{name} is broken", errors)
 
     def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -195,9 +195,8 @@ public sealed class CatalogPublishActionTests : IDisposable
                        "fields": { "value": 12000, "stackable": false } } ] }
         """);
 
-        JsonElement body = await _harness.OkAsync("catalog-publish", $$"""
-        { "operator": "oid:8f2c", "note": "autumn price pass", "expectedBaseVersion": {{published}} }
-        """);
+        JsonElement body = await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(
+            published, """, "operator": "oid:8f2c", "note": "autumn price pass" """));
 
         Assert.Equal(published + 1, body.GetProperty("version").GetInt32());
         Assert.Equal(64, body.GetProperty("serverManifestHash").GetString()!.Length);
@@ -210,15 +209,17 @@ public sealed class CatalogPublishActionTests : IDisposable
     }
 
     /// <summary>
-    /// A publish requires an expected base version for optimistic concurrency, and a pin requires a
-    /// version or explicit null. Neither action treats an absent version as a default.
+    /// A publish requires the base version and the draft it was reviewed on, and a pin requires a version or
+    /// explicit null. Neither action treats an absent one as a default.
     /// </summary>
     [Theory]
-    [InlineData("catalog-publish", "expectedBaseVersion")]
-    [InlineData("catalog-pin", "version")]
-    public async Task AVersionMutationWithoutItsRequiredVersionIsRefused(string action, string fieldName)
+    [InlineData("catalog-publish", "expectedBaseVersion", """{ "expectedDraftHash": "any" }""")]
+    [InlineData("catalog-publish", "expectedDraftHash", """{ "expectedBaseVersion": 0 }""")]
+    [InlineData("catalog-publish", "expectedDraftHash", """{ "expectedBaseVersion": 0, "expectedDraftHash": "" }""")]
+    [InlineData("catalog-pin", "version", """{ "operator": "oid:8f2c" }""")]
+    public async Task AVersionMutationWithoutItsRequiredFieldIsRefused(string action, string fieldName, string request)
     {
-        JsonElement body = await _harness.RefusedAsync(action, """{ "operator": "oid:8f2c" }""");
+        JsonElement body = await _harness.RefusedAsync(action, request);
 
         Assert.Contains(fieldName, body.GetProperty("error").GetString()!, StringComparison.Ordinal);
     }
@@ -237,14 +238,54 @@ public sealed class CatalogPublishActionTests : IDisposable
                        "fields": { "value": 12000, "stackable": false } } ] }
         """);
 
-        JsonElement body = await _harness.ConflictAsync("catalog-publish", $$"""
-        { "operator": "oid:8f2c", "expectedBaseVersion": {{published - 1}} }
-        """);
+        JsonElement body = await _harness.ConflictAsync("catalog-publish", await _harness.PublishBodyAsync(published - 1));
 
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("error").GetString()));
         Assert.Equal(ContentAuthoringException.BaseVersionMovedReason, body.GetProperty("reason").GetString());
         Assert.Equal(published - 1, body.GetProperty("expectedBaseVersion").GetInt32());
         Assert.Equal(published, body.GetProperty("actualBaseVersion").GetInt32());
+    }
+
+    /// <summary>
+    /// A publish sends back the draft the diff and the dry run named. An edit made since then is refused, nothing is
+    /// written, and the answer does not hand out the new name, so the draft has to be read again.
+    /// </summary>
+    [Fact]
+    public async Task Publish_OfADraftThatChangedSinceItsReview_IsA409AndWritesNothing()
+    {
+        int published = await _harness.PublishThingsAsync("stone_sword");
+        await EditAsync("iron_sword");
+        string reviewed = await _harness.PublishBodyAsync(published);
+        string shown = (await _harness.OkAsync("catalog-diff", """{ "to": 0 }""")).GetProperty("draftHash").GetString()!;
+        Assert.Contains(shown, reviewed, StringComparison.Ordinal);
+        await EditAsync("bronze_sword");
+        string before = await _harness.SnapshotAsync();
+
+        JsonElement refused = await _harness.ConflictAsync("catalog-publish", reviewed);
+
+        Assert.Equal(ContentAuthoringException.FrozenDraftChangedReason, refused.GetProperty("reason").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(refused.GetProperty("remedy").GetString()));
+        Assert.DoesNotContain((await _harness.Store.GetOpenDraftAsync())!.Hash, refused.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(before, await _harness.SnapshotAsync());
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(published));
+    }
+
+    /// <summary>With no draft open the review actions name none, and neither does a diff of two published versions.</summary>
+    [Fact]
+    public async Task WithoutADraftNoneIsNamedAndNoneIsPublished()
+    {
+        int published = await _harness.PublishThingsAsync("stone_sword");
+
+        Assert.Equal(JsonValueKind.Null, (await _harness.OkAsync("catalog-validate", null)).GetProperty("draftHash").ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await _harness.OkAsync("catalog-diff", """{ "to": 0 }""")).GetProperty("draftHash").ValueKind);
+        JsonElement refused = await _harness.RefusedAsync(
+            "catalog-publish", $$"""{ "expectedBaseVersion": {{published}}, "expectedDraftHash": "gone" }""");
+        Assert.Equal(ContentAuthoringException.NoOpenDraftReason, refused.GetProperty("reason").GetString());
+
+        await EditAsync("iron_sword");
+        Assert.Equal(
+            JsonValueKind.Null,
+            (await _harness.OkAsync("catalog-diff", $$"""{ "to": {{published}} }""")).GetProperty("draftHash").ValueKind);
     }
 
     /// <summary>
@@ -278,9 +319,7 @@ public sealed class CatalogPublishActionTests : IDisposable
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
 
         string url = FormattableString.Invariant($"https://127.0.0.1:{http.BoundPort}/admin/actions/catalog-publish");
-        HttpResponseMessage stale = await client.PostAsync(url, Json($$"""
-        { "operator": "oid:8f2c", "expectedBaseVersion": {{published - 1}} }
-        """));
+        HttpResponseMessage stale = await client.PostAsync(url, Json(await _harness.PublishBodyAsync(published - 1)));
 
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         using JsonDocument refused = JsonDocument.Parse(await stale.Content.ReadAsStringAsync());
@@ -291,9 +330,7 @@ public sealed class CatalogPublishActionTests : IDisposable
 
         // The same draft under the RIGHT expectation publishes, which is what makes the 409 a race rather
         // than a wall: a caller re-reads the number and retries.
-        HttpResponseMessage fresh = await client.PostAsync(url, Json($$"""
-        { "operator": "oid:8f2c", "expectedBaseVersion": {{published}} }
-        """));
+        HttpResponseMessage fresh = await client.PostAsync(url, Json(await _harness.PublishBodyAsync(published)));
 
         Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
         using JsonDocument ok = JsonDocument.Parse(await fresh.Content.ReadAsStringAsync());
@@ -315,9 +352,7 @@ public sealed class CatalogPublishActionTests : IDisposable
         { "edits": [ { "op": "add", "typeKey": "thing", "key": "iron_sword", "fields": { "value": 12000 } } ] }
         """);
 
-        JsonElement body = await _harness.RefusedAsync("catalog-publish", $$"""
-        { "operator": "oid:8f2c", "expectedBaseVersion": {{published}} }
-        """);
+        JsonElement body = await _harness.RefusedAsync("catalog-publish", await _harness.PublishBodyAsync(published));
 
         Assert.Equal(ContentAuthoringException.CandidateInvalidReason, body.GetProperty("reason").GetString());
         Assert.Equal(new[] { "KEC0005" }, CatalogActionHarness.Codes(body));
@@ -393,7 +428,7 @@ public sealed class CatalogPublishActionTests : IDisposable
             CatalogActionHarness.Operator,
             "fixture");
         ContentPublishResult published = await old.Store.PublishAsync(
-            new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "fixture", 0, 4120, 4118));
+            new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "fixture", 0, 4120, 4118) { ExpectedDraftHash = null });
 
         JsonElement body = await old.OkAsync("catalog-pin", $$"""{ "version": {{published.VersionNumber}} }""");
 
@@ -415,7 +450,7 @@ public sealed class CatalogPublishActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", $$"""
         { "edits": [ { "op": "update", "typeKey": "thing", "id": {{sword}}, "fields": { "value": 9900 } } ] }
         """);
-        await _harness.OkAsync("catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(first));
 
         JsonElement body = await _harness.OkAsync("catalog-rollback", $$"""
         { "operator": "oid:8f2c", "toVersion": {{first}}, "note": "revert the autumn pass" }
@@ -439,7 +474,7 @@ public sealed class CatalogPublishActionTests : IDisposable
         await _harness.OkAsync("catalog-edit", $$"""
         { "edits": [ { "op": "retire", "typeKey": "thing", "id": {{sword}}, "policy": "placeholder" } ] }
         """);
-        await _harness.OkAsync("catalog-publish", $$"""{ "expectedBaseVersion": {{first}} }""");
+        await _harness.OkAsync("catalog-publish", await _harness.PublishBodyAsync(first));
 
         JsonElement body = await _harness.ConflictAsync("catalog-rollback", $$"""
         { "operator": "oid:8f2c", "toVersion": {{first}} }
@@ -470,6 +505,10 @@ public sealed class CatalogPublishActionTests : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _harness.Dispose();
+
+    Task EditAsync(string key) => _harness.OkAsync("catalog-edit", $$"""
+        { "edits": [ { "op": "add", "typeKey": "thing", "key": "{{key}}", "fields": { "value": 12000, "stackable": false } } ] }
+        """);
 
     static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 }

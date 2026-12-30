@@ -11,14 +11,16 @@ namespace {
 
 using reason = refusal_reason;
 
-std::string_view intern(std::set<std::string, std::less<>>& strings, std::string_view text) {
+std::string_view intern(prefab_remap_storage& memory, std::set<std::string_view>& strings, std::string_view text) {
     const auto position = strings.lower_bound(text);
     if (position != strings.end() && *position == text)
         return *position;
-    return *strings.emplace_hint(position, text);
+    const auto kept = memory.allocate<char>(text.size());
+    std::ranges::copy(text, kept.begin());
+    return *strings.emplace_hint(position, kept.data(), kept.size());
 }
 
-bool owns(const std::set<std::string, std::less<>>& strings, std::string_view text) noexcept {
+bool owns(const std::set<std::string_view>& strings, std::string_view text) noexcept {
     const auto found = strings.find(text);
     return found != strings.end() && found->data() == text.data();
 }
@@ -97,7 +99,7 @@ class world_edit final : public prefab_reference_edit {
 };
 
 prefab_child remap_child(prefab_remap_storage& memory, const prefab_child& child, prefab_world_bindings bindings,
-                         std::optional<record_ref> parent_space) {
+                         std::optional<record_ref> parent_space, remapped_slots slots = remapped_slots::listed) {
     world_edit edit(memory, child.references, bindings, parent_space);
     auto value = rewrite_prefab_value(child.value, edit);
     const auto id = resolve_world_binding(memory, bindings, child.key);
@@ -120,21 +122,23 @@ prefab_child remap_child(prefab_remap_storage& memory, const prefab_child& child
                            child.local_transform,
                            {},
                            memory.own(child.payload_kind)};
-    published.references = remapped_prefab_slots(published, memory, true);
+    if (slots == remapped_slots::listed)
+        published.references = remapped_prefab_slots(published, memory, true);
     return published;
 }
 
 } // namespace
 
 prefab_child remap_effective_child(prefab_remap_storage& memory, const prefab_child& child,
-                                   prefab_world_bindings bindings, std::optional<record_ref> parent) {
-    return remap_child(memory, child, bindings, parent);
+                                   prefab_world_bindings bindings, std::optional<record_ref> parent,
+                                   remapped_slots slots) {
+    return remap_child(memory, child, bindings, parent, slots);
 }
 
-std::string_view prefab_remap_storage::own(std::string_view text) { return intern(strings, text); }
+std::string_view prefab_remap_storage::own(std::string_view text) { return intern(*this, strings, text); }
 
 std::string_view prefab_remap_storage::scoped(std::string_view text, bool local) {
-    return intern(local ? local_strings : world_strings, text);
+    return intern(*this, local ? local_strings : world_strings, text);
 }
 
 std::optional<std::string_view> prefab_remap_storage::scope(std::string_view text) const noexcept {
@@ -143,6 +147,12 @@ std::optional<std::string_view> prefab_remap_storage::scope(std::string_view tex
     if (owns(world_strings, text))
         return "World";
     return {};
+}
+
+void prefab_remap_storage::seal() noexcept {
+    strings.clear();
+    local_strings.clear();
+    world_strings.clear();
 }
 
 water_domain prefab_remap_storage::copy(water_domain source) {
@@ -199,7 +209,8 @@ std::vector<prefab_reference_slot> remapped_prefab_slots(const prefab_child& chi
     if (error)
         reject(*error);
     std::ranges::sort(state.slots, [](const auto& left, const auto& right) { return left.path < right.path; });
-    return std::move(state.slots);
+    // Without the room that growing left, because a scene keeps the list.
+    return {state.slots.begin(), state.slots.end()};
 }
 
 prefab_remap_result remap_prefab_child(const prefab_child& child, prefab_world_bindings bindings,

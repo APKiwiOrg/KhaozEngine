@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -21,6 +23,65 @@ namespace KhaozEngine.Tests.Render3D
 
             s.Begin();
             Assert.Empty(s.Items);
+        }
+
+        [Fact]
+        public void A_queue_refuses_every_change_while_its_rows_are_read_and_takes_it_afterwards()
+        {
+            var rigid = new SceneInstances();
+            var mesh = new MeshHandle(1);
+            Matrix4x4 at = Matrix4x4.Identity;
+            Action[] rigidChanges =
+            [
+                () => rigid.Add(mesh, at, Color.White),
+                () => rigid.Add(mesh, at, Color.White, Material.None),
+                () => rigid.Add(new RigidInstanceDraw(mesh, at)),
+                () => rigid.Add(new RigidInstanceDraw(mesh, at), relevantCut: true),
+                () => rigid.Add(mesh, at, Color.White, Material.None, .5f, .1f, Color.White),
+                () => rigid.Add(mesh, at, Color.White, Material.None, .5f, .1f, Color.White, true),
+                () => rigid.Add(mesh, at, Color.White, Material.None, .5f, .1f, Color.White, true, true),
+                () => rigid.Add(mesh, at, Color.White, Material.None, .5f, .1f, Color.White, true, true, 1f),
+                () => rigid.AddShadowOnly(mesh, at),
+                () => rigid.SetInteriorCut(0, true),
+                rigid.Begin,
+            ];
+            var skinned = new SkinnedSceneInstances();
+            var skin = new SkinnedMeshHandle(1);
+            Action[] skinnedChanges =
+            [
+                () => skinned.Add(skin, at, Color.White, Material.None),
+                () => skinned.Add(skin, at, Color.White, Material.None, .5f, .1f, Color.White),
+                () => skinned.Add(skin, at, Color.White, Material.None, .5f, .1f, Color.White, false),
+                () => skinned.Add(new SkinnedInstanceDraw(skin, at)),
+                skinned.Begin,
+            ];
+            rigidChanges[0]();
+            skinnedChanges[0]();
+
+            using (var outer = rigid.Read())
+            using (var outerSkins = skinned.Read())
+            {
+                Assert.Throws<NotSupportedException>(ReadAndFail);
+                foreach (Action change in rigidChanges.Concat(skinnedChanges)) Assert.Throws<InvalidOperationException>(change);
+                Assert.Equal((1, 1), (outer.Rows.Length, outerSkins.Rows.Length));
+            }
+            Assert.False(rigid.Items[0].CutInsideInteriors);
+
+            // The last change of each list clears its queue.
+            foreach (Action change in rigidChanges[..^1].Concat(skinnedChanges[..^1])) change();
+            Assert.Equal((10, 5), (rigid.Items.Count, skinned.Items.Count));
+            Assert.True(rigid.Items[0].CutInsideInteriors);
+            rigid.Begin();
+            skinned.Begin();
+            Assert.Empty(rigid.Items);
+            Assert.Empty(skinned.Items);
+
+            void ReadAndFail()
+            {
+                using var inner = rigid.Read();
+                using var innerSkins = skinned.Read();
+                throw new NotSupportedException();
+            }
         }
 
         [Fact]

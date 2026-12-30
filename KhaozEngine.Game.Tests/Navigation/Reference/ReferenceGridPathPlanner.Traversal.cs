@@ -1,5 +1,3 @@
-// Frozen allocating reference after the #1712 spatial-bound ruling for 23.3.0.
-// Keep independent of production scratch. Change only with an evidenced reference update.
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -12,18 +10,14 @@ internal sealed partial class ReferenceGridPathPlanner
 {
     readonly NavTraversalGraph? _traversal;
 
-    /// <summary>
-    /// Searches the profile's owned space snapshot using accepted nodes, directed exits and links.
-    /// Queries must use the exact baked radius. Clearance is not eroded again. Returned waypoints
-    /// remain on validated cell centers, including the goal, without shortcuts or string pulling.
-    /// Both endpoints must already occupy admitted raw-passable cells. Snap radius cannot authorize
-    /// crossing other nodes to substitute an accepted cell for a rejected endpoint.
-    /// The supplied space must contain the same immutable grids and original links in the same order.
-    /// </summary>
-    public ReferenceGridPathPlanner(NavSpace space, NavTraversalGraph traversal, float hopCostCells = 4f)
+    readonly Func<NavLink, bool>? _allowsTraversal;
+
+    /// <summary>Searches the accepted cells, exits and links of a graph over the same grids. A caller's
+    /// <paramref name="allowsTraversal"/> can close more: a cell as a link to itself, and each step and link.</summary>
+    public ReferenceGridPathPlanner(NavSpace space, NavTraversalGraph traversal, float hopCostCells = 4f,
+        Func<NavLink, bool>? allowsTraversal = null)
         : this(ValidateTraversalSpace(space, traversal), hopCostCells, traversal)
-    {
-    }
+        => _allowsTraversal = allowsTraversal;
 
     static NavSpace ValidateTraversalSpace(NavSpace space, NavTraversalGraph traversal)
     {
@@ -50,10 +44,17 @@ internal sealed partial class ReferenceGridPathPlanner
     bool Blocks(int layer, float agentRadius, int x, int z)
         => _traversal is null
             ? Blocks(_space.Layers[layer], agentRadius, x, z)
-            : Blocks(_space.Layers[layer], 0f, x, z) || !_traversal.IsNodePassable(layer, x, z);
+            : Blocks(_space.Layers[layer], 0f, x, z) || !_traversal.IsNodePassable(layer, x, z) ||
+                !Allows(new(layer, x, z, layer, x, z));
 
-    bool CanTraverse(int fromLayer, int fromX, int fromZ, int toLayer, int toX, int toZ)
-        => _traversal is null || _traversal.CanTraverse(fromLayer, fromX, fromZ, toLayer, toX, toZ);
+    bool CanWalk(int layer, int x, int z, int nx, int nz)
+        => (_traversal is null || _traversal.CanWalkNeighbor(layer, x, z, nx, nz)) && Allows(new(layer, x, z, layer, nx, nz));
+
+    bool CanCross(NavLink link)
+        => (_traversal is null || _traversal.CanTraverse(link.FromLayer, link.FromX, link.FromZ, link.ToLayer, link.ToX, link.ToZ)) &&
+            Allows(link);
+
+    bool Allows(NavLink step) => _allowsTraversal is null || _allowsTraversal(step);
 
     Vector2? SnapTraversal(int layer, int x, int z, out bool snappedToOwnCell)
     {
@@ -61,20 +62,22 @@ internal sealed partial class ReferenceGridPathPlanner
         return snappedToOwnCell ? _space.Layers[layer].CellCenter(x, z) : null;
     }
 
-    NavPath ReconstructTraversal(List<int> chain, bool reachedGoal)
+    // Every cell but the start, which only a link that leaves it keeps.
+    NavPath ReconstructTraversal(List<int> chain, NavLinkKind?[] cameBy, bool reachedGoal)
     {
         var waypoints = new List<NavWaypoint>();
-        int first = chain.Count > 1 && IsGridStep(Decode(chain[0]), Decode(chain[1])) &&
-            !_hopEdges.Contains((chain[0], chain[1])) ? 1 : 0;
-        for (int i = first; i < chain.Count; i++)
+        for (int i = chain.Count > 1 && cameBy[chain[1]] is null ? 1 : 0; i < chain.Count; i++)
         {
             (int layer, int x, int z) = Decode(chain[i]);
-            bool hop = i > 0 && _hopEdges.Contains((chain[i - 1], chain[i]));
-            waypoints.Add(new NavWaypoint(_space.Layers[layer].CellCenter(x, z), layer)
-            {
-                Kind = hop ? NavWaypointKind.Hop : NavWaypointKind.Walk,
-            });
+            waypoints.Add(new NavWaypoint(_space.Layers[layer].CellCenter(x, z), layer) { Kind = Marker(cameBy[chain[i]]) });
         }
         return new NavPath(reachedGoal ? NavPathStatus.Complete : NavPathStatus.Partial, waypoints);
     }
+
+    static NavWaypointKind Marker(NavLinkKind? link) => link switch
+    {
+        NavLinkKind.Hop => NavWaypointKind.Hop,
+        NavLinkKind.Drop => NavWaypointKind.Drop,
+        _ => NavWaypointKind.Walk,
+    };
 }

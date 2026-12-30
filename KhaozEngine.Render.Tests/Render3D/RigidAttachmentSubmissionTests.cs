@@ -80,7 +80,7 @@ public sealed class RigidAttachmentSubmissionTests
 
         var data = new List<ModelRenderer.InstanceData>();
         var runs = new List<Scene3D.MeshRun>();
-        Scene3D.GroupInstances(fixture.Rig.Scene.QueuedInstancesForTests, data, runs);
+        Scene3D.GroupInstances(fixture.Rig.Scene.QueuedInstancesForTests.ToArray(), data, runs);
         RecordingGpuCommandList.Upload upload = Assert.Single(commands.Uploads,
             item => item.Bytes == bound.DrawCount * ModelRenderer.InstanceData.SizeInBytes);
         ModelRenderer.InstanceData[] packed = MemoryMarshal.Cast<byte, ModelRenderer.InstanceData>(upload.Data!).ToArray();

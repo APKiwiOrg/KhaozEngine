@@ -1,6 +1,7 @@
 """Run a test in a copy of its folder and within a time limit, and tell how it ended."""
 
 from dataclasses import dataclass
+import contextlib
 import ctypes
 import fcntl
 import os
@@ -101,11 +102,15 @@ def prove(fault, attempt):
 
 
 def descendants(process):
-    table = subprocess.run(["ps", "-axo", "pid=,ppid="], check=True, capture_output=True, text=True).stdout
+    listing = subprocess.Popen(["ps", "-axo", "pid=,ppid="], stdout=subprocess.PIPE, text=True)
+    table, _ = listing.communicate()
+    if listing.returncode:
+        raise subprocess.CalledProcessError(listing.returncode, listing.args)
     children = {}
     for line in table.splitlines():
         child, parent = map(int, line.split())
-        children.setdefault(parent, []).append(child)
+        if child != listing.pid:
+            children.setdefault(parent, []).append(child)
     found = [process]
     for parent in found:
         found.extend(children.get(parent, []))
@@ -113,11 +118,23 @@ def descendants(process):
 
 
 def end_tree(process):
-    for started in reversed(descendants(process)):
-        try:
-            os.kill(started, signal.SIGKILL)
-        except ProcessLookupError:
-            continue
+    """End a process and all it started, each stopped first, so that none can answer the end of a child."""
+    stopped = []
+    try:
+        while running := [started for started in descendants(process) if started not in stopped]:
+            for started in running:
+                stopped.append(started)
+                if started != os.getpid():
+                    send(started, signal.SIGSTOP)
+    finally:
+        for started in reversed(stopped or [process]):
+            send(started, signal.SIGKILL)
+
+
+def send(process, number):
+    # A process of another user refuses the signal, and the rest of the tree has to end all the same.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(process, number)
 
 
 def close_writers(output):

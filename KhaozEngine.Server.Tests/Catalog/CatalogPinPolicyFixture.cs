@@ -59,7 +59,7 @@ internal sealed class CatalogPinPolicyFixture : IDisposable
         _files.Dispose();
     }
 
-    static ContentPublishRequest Request(int version) => new("trusted-server", "server", "matching artifacts", version);
+    static ContentPublishRequest Request(int version) => new("trusted-server", "server", "matching artifacts", version) { ExpectedDraftHash = null };
 }
 
 internal sealed class GuardPinValue(bool fail = false) : IContentPublishPolicy

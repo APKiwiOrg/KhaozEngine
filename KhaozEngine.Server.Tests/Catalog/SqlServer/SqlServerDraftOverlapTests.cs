@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.Catalog.SqlServer;
 [Collection(SqlServerCatalogCollection.Name)]
 public sealed class SqlServerDraftOverlapTests
 {
-    static readonly TimeSpan WaiterBound = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan WaiterBound = TimeSpan.FromSeconds(30);
 
     /// <summary>The second opener waits for the first one's commit and reads its draft, where shared locks would make one of them a deadlock victim.</summary>
     [CatalogSqlServerFact]
@@ -96,12 +96,13 @@ public sealed class SqlServerDraftOverlapTests
             SqlServerTextFixtures.Operator,
             key));
 
-    static async Task<bool> WaitsAsync(SqlServerCatalogDatabase database, Func<bool> wentOn)
+    /// <summary>Whether the server reports <paramref name="sessions"/> blocked sessions before the late one goes on.</summary>
+    internal static async Task<bool> WaitsAsync(SqlServerCatalogDatabase database, Func<bool> wentOn, int sessions = 1)
     {
         var bound = Stopwatch.StartNew();
         while (bound.Elapsed < WaiterBound && !wentOn())
         {
-            if (database.Scalar("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id > 0;") > 0)
+            if (database.Scalar("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id > 0;") >= sessions)
             {
                 return true;
             }

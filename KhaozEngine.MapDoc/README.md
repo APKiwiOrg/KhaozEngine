@@ -319,6 +319,8 @@ The complete prefab, world and foliage builders still require complete documents
 Discovery includes each placement's effective origin, descriptor render bounds, every LOD, light reach, KECL collider
 and selection reach, and explicit finite nonnegative motion padding. Shape discovery streams conservative local bounds
 without decoding physics objects. Origin-owned cell queries remain conservative for offset geometry.
+A light, marker or water body with an entry in `NativeResourceTransforms`, as an unpacked building leaves it, is
+discovered and resolved at its transformed place.
 Generated foliage bounds cover source-unit model bounds, maximum scale, root offset and support-aligned orientations.
 Y is unbounded during discovery until support seating. Padding participates in scope identity.
 `RequiredAssetIds` names every placement and foliage model in the source, including off-window owners.

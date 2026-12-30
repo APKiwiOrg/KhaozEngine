@@ -115,7 +115,7 @@ public sealed class CatalogTextEndToEndTests : IDisposable
     async Task<ContentManifest> PublishAsync(int expectedBaseVersion)
     {
         JsonElement published = await _harness.OkAsync(
-            "catalog-publish", $$"""{ "operator": "oid:8f2c", "expectedBaseVersion": {{expectedBaseVersion}} }""");
+            "catalog-publish", await _harness.PublishBodyAsync(expectedBaseVersion));
         ContentManifestRead client = await ContentPackReader.ReadManifestAsync(
             _harness.Pack,
             published.GetProperty("clientManifestHash").GetString()!,

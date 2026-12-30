@@ -5,6 +5,8 @@
 #include "worlddata/map/foliage_json.hpp"
 #include "worlddata/map/prefab_digest.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
+#include "worlddata/map/prefab_reconcile.hpp"
+#include "worlddata/map/prefab_reference_edit.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/surface_session.hpp"
 #include "worlddata/map/verified_assets.hpp"
@@ -59,7 +61,10 @@ std::string geometry(const effective_context& context) {
         view.patches, ',', [](const auto& row) { return patch(row.patch->data().key).append("~").append(row.digest); });
     const auto children = join(context.enumeration().children, ',', [](const auto& row) {
         REQUIRE(row.payload != nullptr);
-        const auto hash = prefab_child_digest(*row.payload);
+        prefab_remap_storage memory;
+        auto listed = prefab_document::borrow_prefab_child(*row.payload);
+        listed.references = remapped_prefab_slots(listed, memory, true);
+        const auto hash = prefab_child_digest(listed);
         if (const auto* failure = std::get_if<refusal>(&hash))
             FAIL(map_root_trace::refusal_row(*failure));
         return std::get<std::string>(hash);

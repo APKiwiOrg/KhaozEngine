@@ -1,0 +1,48 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Navigation;
+
+namespace KhaozEngine.Movement;
+
+/// <summary>The searches leased to one profile's requests.</summary>
+internal sealed class GroundPlanningWorkspaces : NavNativeWorkspaces
+{
+    private readonly GroundNavigation _navigation;
+
+    internal GroundPlanningWorkspaces(GroundNavigation navigation, int count, PathQueryBudget largestBudget)
+        : base(count, largestBudget)
+        => _navigation = navigation;
+
+    internal static GroundPlanningWorkspaces Require(PathPlanWorkspaces workspaces)
+    {
+        ArgumentNullException.ThrowIfNull(workspaces);
+        return workspaces as GroundPlanningWorkspaces
+            ?? throw new ArgumentException("The workspace pool belongs to another planner.", nameof(workspaces));
+    }
+
+    internal void Validate(GroundNavigation navigation, PathQueryBudget budget)
+    {
+        using var call = new PoolCall(this);
+        ThrowIfDisposed();
+        RequireProfile(navigation);
+        ValidateBudget(budget);
+    }
+
+    /// <summary>Freezes a request. The planner's fallback is consumed only once the pool accepts the query.</summary>
+    internal PathPlanRequest Begin(GroundPlanner planner, Vector3 start, NavGoalRegion goal, PathQueryBudget budget,
+        Action validate)
+    {
+        using var call = new PoolCall(this);
+        ThrowIfDisposed();
+        RequireProfile(planner.Navigation);
+        validate();
+        ValidateBudget(budget);
+        return Attach(new GroundPathRequest(this, planner, start, goal, budget, planner.BeginRoute()));
+    }
+
+    private void RequireProfile(GroundNavigation navigation)
+    {
+        if (!ReferenceEquals(_navigation, navigation))
+            throw new ArgumentException("The workspace pool belongs to another planner.", "workspaces");
+    }
+}

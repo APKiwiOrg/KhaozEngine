@@ -25,6 +25,16 @@ worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
+worlddata.NavMap
+worlddata.NavCorpus
+worlddata.NavGrids
+worlddata.NavQueries
+worlddata.NavRoute
+worlddata.NavRouteCorpus
+worlddata.NavSearch
+worlddata.NavSearchAllocations
+worlddata.NavSearchCorpus
+worlddata.NavSearchPrices
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage
@@ -227,6 +237,10 @@ worlddata.MapFoliagePackAllocations
 worlddata.MapSceneFoliage
 worlddata.MapSceneFoliageKernelSeeds
 worlddata.MapScenePlantChunkSeeds
+worlddata.MapScenePlantWindowSeeds
+worlddata.MapScenePlantWindow
+worlddata.MapPlantChunkSummary
+worlddata.MapScenePlantWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission

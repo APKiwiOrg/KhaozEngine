@@ -29,6 +29,8 @@ class scoped_scene {
     [[nodiscard]] const scene_generation& generation() const noexcept { return *generation_; }
     [[nodiscard]] std::shared_ptr<const scene_generation> generation_owner() const noexcept { return generation_; }
     [[nodiscard]] const effective_product& product() const noexcept { return *product_; }
+    [[nodiscard]] std::shared_ptr<const effective_product> product_owner() const noexcept { return product_; }
+    [[nodiscard]] std::shared_ptr<const scene_foliage_result> foliage_owner() const noexcept { return foliage_; }
     [[nodiscard]] const scoped_acquisition& acquisition() const noexcept { return *acquisition_; }
     [[nodiscard]] map_effective_view surface_view() const noexcept {
         return product_->bind_building_intent(acquisition_->view());

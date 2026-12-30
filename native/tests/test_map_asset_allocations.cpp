@@ -112,6 +112,25 @@ TEST_CASE("failed allocation during graph verification never publishes a partial
     }
 }
 
+TEST_CASE("a resource that is only checked leaves no copy in the graph" *
+          doctest::test_suite("map_asset_allocations")) {
+    const std::string mesh(std::size_t{1} << 20U, 'm');
+    const manifest_source source(manifest(std::string(R"({"reference":{"id":"mesh","path":"mesh","sha256":")")
+                                              .append(hex_text(sha256(bytes(mesh))))
+                                              .append(R"(","payloadVersion":1},"kind":"Mesh","dependencies":[]})")));
+    const auto roots = source.roots();
+    const auto before = allocation::live_bytes();
+    std::shared_ptr<const asset_graph> graph;
+    {
+        asset_requests requests(roots);
+        requests.answer(bytes(source.text));
+        requests.answer(bytes(mesh));
+        graph = requests.graph();
+    }
+    REQUIRE(graph);
+    CHECK(allocation::live_bytes() - before < static_cast<std::ptrdiff_t>(mesh.size()));
+}
+
 TEST_CASE("repeated declared dependencies stay authored while one graph edge is verified" *
           doctest::test_suite("map_asset_allocations")) {
     constexpr std::size_t target_bytes = std::size_t{16} * 1024 * 1024;

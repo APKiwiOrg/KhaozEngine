@@ -56,14 +56,14 @@ public sealed class CatalogTextSqliteAdminTests : IDisposable
         """);
         Assert.Equal(1, added.GetProperty("applied").GetInt32());
         Assert.Equal(1, added.GetProperty("textApplied").GetInt32());
-        Assert.Equal(1, (await OkAsync(_admin, "catalog-publish", """{ "expectedBaseVersion": 0 }""")).GetProperty("version").GetInt32());
+        Assert.Equal(1, (await OkAsync(_admin, "catalog-publish", await CatalogActionHarness.PublishBodyAsync(_admin, 0))).GetProperty("version").GetInt32());
 
         JsonElement renamed = await OkAsync(_admin, "catalog-edit", """
         { "textEdits": [ { "op": "set", "typeKey": "thing", "key": "stone_sword", "field": "name", "language": "en", "value": "Stone Blade" } ] }
         """);
         Assert.Equal(0, renamed.GetProperty("applied").GetInt32());
         Assert.Equal(1, renamed.GetProperty("textApplied").GetInt32());
-        Assert.Equal(2, (await OkAsync(_admin, "catalog-publish", """{ "expectedBaseVersion": 1 }""")).GetProperty("version").GetInt32());
+        Assert.Equal(2, (await OkAsync(_admin, "catalog-publish", await CatalogActionHarness.PublishBodyAsync(_admin, 1))).GetProperty("version").GetInt32());
 
         JsonElement rolledBack = await OkAsync(_admin, "catalog-rollback", """{ "operator": "oid:8f2c", "toVersion": 1 }""");
         Assert.True(rolledBack.GetProperty("draftCreated").GetBoolean());

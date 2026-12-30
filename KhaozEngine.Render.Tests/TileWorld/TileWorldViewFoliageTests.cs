@@ -192,40 +192,42 @@ public class TileWorldViewFoliageTests
     public void Residency_RebuildsDistantCoverWhenADoorRegionLoadsAndUnloads()
     {
         using var tmp = new TempDir();
-        string dir = TileRenderTestData.SaveGrid(tmp, 3, 1);
+        string dir = TileRenderTestData.SaveGrid(tmp, 4, 1);
         TileWorldDocument authored = TileWorldFile.Load(dir);
-        authored.SetFoliageLayer(WideLayer(clearance: 70f, regions: 3));
+        authored.SetFoliageLayer(WideLayer(clearance: 140f, regions: 4));
         authored.AddObject("doorway", 63, 30, 0, 0, ["door"]);
         TileWorldFile.Save(authored, dir);
-        TileWorldSource source = TileWorldSource.Open(dir);
-        var scene = new RecordingTileWorldScene();
-        using var view = new TileWorldView(
-            scene, source.Document, TileRenderTestData.Catalogs, new GreyboxMeshResolver());
-        var residency = new TileRegionResidency(source, view,
-            new TileResidencyConfig(LoadRadius: 2, UnloadRadius: 3, MaxLoadsPerUpdate: 1));
-        var east = new RegionCoord(2, 0);
-        var observerEast = new TileCoord(east.OriginX, 0, 0);
+        // Only gameplay regions carry cover, so the door stands three regions away and can leave without it.
+        using var fixture = ProfileFixture.Open(dir, new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2,
+            UnloadRadius: 3, MaxLoadsPerUpdate: 3), new TileWorldViewOptions());
+        TileWorldView view = fixture.View;
+        var door = new RegionCoord(0, 0);
+        var east = new RegionCoord(3, 0);
+        Vector3 focus = ProfileFixture.Focus(east);
+        TileCoord near = TileRenderTestData.CentreOf(new RegionCoord(2, 0));
 
-        residency.Update(observerEast);
-        view.Flush(int.MaxValue);
+        fixture.Residency.Update(near);
+        fixture.Settle(focus);
+        Assert.False(fixture.Source.IsLoaded(door));
         int beforeDoorLoads = view.CoverIn(east).Count;
-        residency.Update(observerEast);
-        residency.Update(observerEast);
-        view.Flush(int.MaxValue);
+        fixture.Residency.Update(near);
+        fixture.Settle(focus);
+        Assert.True(fixture.Source.IsLoaded(door));
         int withDoor = view.CoverIn(east).Count;
 
         Assert.True(withDoor < beforeDoorLoads);
-        var freshWithDoor = new TileFoliageSurface(source.Document, TileRenderTestData.Catalogs,
-            source.Document.GetFoliageLayer("wide")!);
+        var freshWithDoor = new TileFoliageSurface(fixture.Document, TileRenderTestData.Catalogs,
+            fixture.Document.GetFoliageLayer("wide")!);
         Assert.DoesNotContain(view.CoverIn(east), p =>
             freshWithDoor.Sample(p.Position.X, p.Position.Z).Density == 0f);
 
-        residency.Update(new TileCoord(4 * TileRegion.Size, 0, 0));
-        view.Flush(int.MaxValue);
+        fixture.Residency.Update(TileRenderTestData.CentreOf(new RegionCoord(4, 0)));
+        fixture.Settle(focus);
 
-        Assert.True(view.CoverIn(east).Count > withDoor);
-        var freshWithoutDoor = new TileFoliageSurface(source.Document, TileRenderTestData.Catalogs,
-            source.Document.GetFoliageLayer("wide")!);
+        Assert.False(fixture.Source.IsLoaded(door));
+        Assert.Equal(beforeDoorLoads, view.CoverIn(east).Count);
+        var freshWithoutDoor = new TileFoliageSurface(fixture.Document, TileRenderTestData.Catalogs,
+            fixture.Document.GetFoliageLayer("wide")!);
         Assert.DoesNotContain(view.CoverIn(east), p =>
             freshWithoutDoor.Sample(p.Position.X, p.Position.Z).Density == 0f);
     }

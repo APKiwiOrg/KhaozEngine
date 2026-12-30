@@ -620,6 +620,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   document over, so it runs on the thread that owns the document. Nothing checks that. On another thread it races with
   any other use of the document, also with a second build, and the result is undefined. Give a worker a document of its
   own. The background builds of `TileWorldView` read a leased version and are not affected.
+- **Breaking.** `TileRegionResidency` takes one tuning type. `TileResidencyConfig`, `Config` and the ring without a profile
+  are gone. `TileRegionResidencyProfile` is required and carries `MaxLoadsPerUpdate`, 2 by default.
+  - Before `new TileRegionResidency(source, view, TileResidencyConfig.Default)`, after
+    `new TileRegionResidency(source, view, new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3))`.
+  - Before `new TileRegionResidency(source, view, config, profile)`, after
+    `new TileRegionResidency(source, view, profile with { MaxLoadsPerUpdate = config.MaxLoadsPerUpdate })`.
+  - A ring that had no profile now also keeps decor regions outside its gameplay regions. Ground and cover of a region that
+    `Update` loads come from the background some frames later. `PrimeAround` still returns with the gameplay ground done.
 - **Breaking.** `TileWorldView` refuses a world whose loaded regions have another plane count than `PlaneCount`, before
   it changes anything. It throws the `TileWorldException` that a save of such a world throws, with the reason
   `RegionPlaneCountMismatch`, `Region`, `ActualPlaneCount` and `ExpectedPlaneCount`.

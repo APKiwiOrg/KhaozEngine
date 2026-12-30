@@ -12,7 +12,8 @@ public sealed class TileRegionResidencyAllocTests
 {
     static TileWorldView View(RecordingTileWorldScene scene, TileWorldSource source) =>
         new(scene, source.Document, TileRenderTestData.Catalogs,
-            new GreyboxMeshResolver(source.Document.TileSize, source.Document.PlaneHeight));
+            new GreyboxMeshResolver(source.Document.TileSize, source.Document.PlaneHeight), options: null,
+            buildQueueOptions: null, new ManualTileBuildDispatcher());
 
     static IReadOnlyList<RegionCoord> Sorted(IEnumerable<RegionCoord> regions) =>
         regions.OrderBy(c => c.Rz).ThenBy(c => c.Rx).ToList();
@@ -24,7 +25,7 @@ public sealed class TileRegionResidencyAllocTests
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 3, 3));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, new TileRegionResidencyProfile(0, 1, 2));
         residency.PrimeAround(TileRenderTestData.CentreOf(new RegionCoord(1, 1)));
 
         var list = new List<RegionCoord> { new(99, 99) };
@@ -54,7 +55,7 @@ public sealed class TileRegionResidencyAllocTests
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 3, 3));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, new TileRegionResidencyProfile(0, 1, 2));
         TileCoord observer = TileRenderTestData.CentreOf(new RegionCoord(1, 1));
         residency.PrimeAround(observer);
         // Warm the ring's reused sets and lists at the size a settled ring holds.

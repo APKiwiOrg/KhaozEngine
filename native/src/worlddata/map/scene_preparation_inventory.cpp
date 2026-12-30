@@ -101,7 +101,7 @@ std::uint64_t scene_product_inventory(const effective_product& product) noexcept
     const auto& context = product.context();
     const auto source = context.source();
     auto bytes = 512U + surfaces_bytes(source.surfaces) + product_patch_row * source.patches.size() +
-                 supplemented_patch_row * context.supplemented_patches() + payload_row * context.geometry_rows() +
+                 supplemented_patch_row * context.supplemented_patches() + context.geometry_bytes() +
                  transform_row * product.transforms().size() + product_rows(product) +
                  64U * source.record_poses.size() + 48U * source.storeys.size();
     const auto authored = context.authored_patches();

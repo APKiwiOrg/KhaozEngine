@@ -1051,7 +1051,7 @@ if(BUILD_TESTING)
         set(path "fixtures/map/placement-cell-union/assets/${asset}")
         configure_file("${PROJECT_SOURCE_DIR}/tests/${path}" "${PROJECT_BINARY_DIR}/${path}" COPYONLY)
     endforeach()
-    foreach(map cave river rooms shore stacked)
+    foreach(map cave river rooms shore stacked yard)
         file(GLOB_RECURSE map_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/foliage/*.pack")
@@ -1060,7 +1060,7 @@ if(BUILD_TESTING)
                            "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
         endforeach()
     endforeach()
-    foreach(map cave river rooms shore stacked)
+    foreach(map cave river rooms shore stacked yard)
         file(GLOB assets CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
             "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/assets/*")
         foreach(file IN LISTS assets)
@@ -1463,7 +1463,8 @@ if(BUILD_TESTING)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_slots.cpp)
-target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_remap.cpp map/prefab_value_edit.cpp map/support_children.cpp)
+target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_payload_bytes.cpp map/prefab_remap.cpp
+    map/prefab_value_edit.cpp map/support_children.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_remap.cpp")
@@ -1811,7 +1812,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSceneSharedByteCeilings 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_shared_byte_ceilings)
     set_tests_properties(worlddata.MapSceneSharedByteCeilings PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture cave river rooms shore stacked)
+    foreach(fixture cave river rooms shore stacked yard)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-shared-bytes-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-shared-bytes-${fixture}.tsv" COPYONLY)
     endforeach()
@@ -1827,7 +1828,7 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.MapSceneAcquisition worlddata.MapSceneAcquisitionSeeds
         worlddata.MapSceneAcquisitionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture cave river rooms shore stacked damage foliage limits)
+    foreach(fixture cave river rooms shore stacked yard damage foliage limits)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-windows-${fixture}.tsv"
                        "${PROJECT_BINARY_DIR}/fixtures/map/scene-windows-${fixture}.tsv" COPYONLY)
     endforeach()

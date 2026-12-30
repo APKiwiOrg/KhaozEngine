@@ -1,0 +1,1 @@
+{"resourceSchema":"kemap/light-resource","payloadVersion":1,"id":"glow","owner":{"scope":"Local","kind":"Placement","id":"$owner"},"position":{"x":0,"y":2,"z":0},"colour":{"x":1,"y":1,"z":1},"intensity":1,"radius":3,"castShadows":false}

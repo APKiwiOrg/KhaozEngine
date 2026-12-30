@@ -278,7 +278,7 @@ void check_stale(const scene_acquisition_result& result) {
     CHECK(filled(result.detail).reason == refusal_reason::document_stale_window);
 }
 
-void compare_public_windows(std::string_view scene) {
+void compare_public_windows(std::string_view scene, std::size_t expected = 22) {
     const auto path = std::filesystem::path("fixtures/map/maps") / scene;
     const auto whole = map_trace::opened(open_map::from_file((path / "whole.json").string()));
     const auto tiled = map_trace::opened(open_map::from_folder((path / "tiled").string()));
@@ -306,7 +306,7 @@ void compare_public_windows(std::string_view scene) {
         }
         ++cases;
     }
-    CHECK(cases == 22);
+    CHECK(cases == expected);
 }
 
 space_scope point_seat(float x, float z) {
@@ -325,6 +325,7 @@ TEST_CASE("public scene acquisitions reproduce managed window witnesses" *
     SUBCASE("rooms") { compare_public_windows("rooms"); }
     SUBCASE("shore") { compare_public_windows("shore"); }
     SUBCASE("stacked") { compare_public_windows("stacked"); }
+    SUBCASE("yard") { compare_public_windows("yard", 26); }
 }
 
 TEST_CASE("explicit foliage seats contribute facts without widening the main view" *
@@ -562,6 +563,7 @@ TEST_CASE("native scene windows fit their managed preparation peaks" *
     SUBCASE("rooms") { check_public_byte_ceilings("rooms"); }
     SUBCASE("shore") { check_public_byte_ceilings("shore"); }
     SUBCASE("stacked") { check_public_byte_ceilings("stacked"); }
+    SUBCASE("yard") { check_public_byte_ceilings("yard"); }
 }
 
 TEST_CASE("whole-world coverage needs both the draw and physical rectangles" *

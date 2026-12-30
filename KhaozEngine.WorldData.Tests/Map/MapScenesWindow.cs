@@ -10,9 +10,13 @@ namespace KhaozEngine.Tests.WorldData.MapScenes;
 internal static class MapScenesWindow
 {
     internal static MapSceneScope Full { get; } = Create(-8, -8, 16, 12);
+    internal static MapSceneScope MovedPool { get; } = Create(4, -24, 6, -21);
+    internal static MapSceneScope PoolBeforeMove { get; } = Create(5, -7, 7, -5);
+    internal static MapSceneScope Whole(string map) => map == "yard" ? Create(-8, -32, 72, 0) : Full;
     internal static MapSceneScope Border(string map) => map switch
     {
         "cave" => Create(2, 2.5f, 6, 3.5f),
+        "yard" => Create(-2, -6, 4, -1),
         "stacked" => Create(6, -3, 8, -1),
         _ => Create(-1, -1, 2, 2),
     };

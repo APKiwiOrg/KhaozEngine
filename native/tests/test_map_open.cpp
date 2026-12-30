@@ -85,7 +85,7 @@ TEST_SUITE_BEGIN("map_open");
 TEST_CASE("every public map opens under the names that C# gives it") {
     std::istringstream answers(bytes_of("fixtures/map/open-maps.tsv"));
     std::string expected;
-    for (const std::string_view map : {"cave", "river", "rooms", "shore", "stacked"}) {
+    for (const std::string_view map : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
         const auto file = public_map(map) / "whole.json";
         const auto whole = opened(open_map::from_file(text_of(file)));
         REQUIRE(std::getline(answers, expected));

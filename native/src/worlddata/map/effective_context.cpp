@@ -118,8 +118,8 @@ std::span<const effective_authored_patch> sealed_effective_context::authored_pat
     return geometry_->authored_patches;
 }
 
-std::size_t sealed_effective_context::geometry_rows() const noexcept {
-    return retained_geometry_rows(*geometry_->payloads);
+std::uint64_t sealed_effective_context::geometry_bytes() const noexcept {
+    return retained_geometry_bytes(*geometry_->payloads);
 }
 
 std::size_t sealed_effective_context::supplemented_patches() const noexcept {

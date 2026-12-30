@@ -17,7 +17,7 @@ class sealed_effective_context {
     [[nodiscard]] effective_source_input source() const noexcept;
     [[nodiscard]] std::span<const water_body* const> water_sources() const noexcept;
     [[nodiscard]] std::span<const effective_authored_patch> authored_patches() const noexcept;
-    [[nodiscard]] std::size_t geometry_rows() const noexcept;
+    [[nodiscard]] std::uint64_t geometry_bytes() const noexcept;
     [[nodiscard]] std::size_t supplemented_patches() const noexcept;
 
   private:

@@ -689,10 +689,7 @@ Windows Vulkan golden, Showcase and size jobs share one authenticated feed. The 
 publish inventories from every headless RID. The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt)
 runs locally to keep physical evidence private. Its fixtures run in the full Product CI tooling step.
 The full PR verdict allows the skipped setup and dispatch-only caller jobs by display name through
-`FULL_PR_NON_TEST_SKIPS`. This includes the Metal window fixture build, which a current-stage GPU
-call skips because the native macOS build already uploads the pair. Dispatches and retained-stage
-calls build the pair when they select the Cocoa window contracts. Route inputs and receipts are documented
-in the cross-platform guide for
+`FULL_PR_NON_TEST_SKIPS`. Route inputs and receipts are documented in the cross-platform guide for
 the [headless routes](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification) and the
 [packed desktop cells](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 

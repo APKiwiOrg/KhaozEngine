@@ -173,8 +173,8 @@ class RosterTests(unittest.TestCase):
               "if: inputs.window-profiles != ''\n        with:\n          name: desktop-publish-sizes-"),
              {(f"desktop-packed/{rid}/{mode}", "archive", f"desktop-publish-sizes-{rid}")
               for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64") for mode in ("jit", "aot")}),
-            ("runner changed", ("cross-platform-gpu.yml", "metal-window-fixture", "runs-on: macos-26", "runs-on: macos-15"),
-             {("all/cocoa-fixture", "runner", "macos-26")}),
+            ("runner changed", ("metal-packed-qualification.yml", "smoke", "runs-on: macos-15", "runs-on: macos-26"),
+             {("metal-packed-macos-15/draw", "runner", "macos-15")}),
             ("archive that waits for an output no run gives",
              ("cross-platform-gpu.yml", "vulkan-stage",
               "available == 'true'\n        with:\n          name: vulkan-suite-native-linux-x64",
@@ -207,8 +207,7 @@ class RosterTests(unittest.TestCase):
              | {(f"all/windows-vulkan/candidate/{shard}", "job", f"windows-latest / vulkan-native / {shard}")
                 for shard in SHARDS["shards"]("windows-vulkan-native")[-1:]}
              | {(f"{STOCK_METAL}/{shard}", "job", f"macos-26 / {STOCK_METAL} / {shard}")
-                for shard in SHARDS["shards"](STOCK_METAL)[-1:]}
-             | {("all/cocoa-fixture", "job", "Build: Metal window fixture")}),
+                for shard in SHARDS["shards"](STOCK_METAL)[-1:]}),
             ("ci_product_pr_routes.py", "('win32-lavapipe', 'win32-swiftshader')", "('win32-lavapipe',)",
              {(f"desktop-packed/window/{profile}", "job", f"{window} / Test: win-x64 packed window profiles")
               for profile in ("win32-lavapipe", "win32-swiftshader")}),

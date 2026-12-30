@@ -1061,8 +1061,8 @@ def check_split_job_verdict():
         assert build['steps'] == jobs['native-build-osx-arm64']['steps']
     artifacts = {step['with']['name']: step['with']['retention-days'] for step in build['steps']
                  if step.get('uses', '').startswith('actions/upload-artifact@')}
-    assert artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7
-    assert artifacts['metal-cocoa-test-fixture'] == 1
+    assert (artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['metal-cocoa-test-fixture'] ==
+            artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7)
     for case, action, outputs, build, required in (
         ('every suite', 'synchronize', {'full': 'true', 'water': 'true', 'native': 'true', 'test-parts': '[1,2,3]',
                                         'ready-build': 'true'}, 'success', split | native),

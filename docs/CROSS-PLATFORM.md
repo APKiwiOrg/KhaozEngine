@@ -1317,8 +1317,13 @@ bytes, apply coalesced resize and VSync while an old present is in flight, and r
 AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
 candidate processes. The public entry point opens a borrowed Cocoa window against a GPU product
 binary built alongside the window fixture, independently of the hosted physics stage. A Product CI
-call with a current stage takes both dylibs from the native macOS build, which builds every shipping
-domain. Direct dispatches and calls with a retained stage build the pair when they select the contracts. The hidden
+call takes both dylibs from the `Build: native-osx-arm64` that made its stage, which builds every
+shipping domain, in the same run or in the one that a retained stage comes from.
+`scripts/metal-window-fixture.py` reads that run from the receipt of the stage, or from the
+inventory when a library run took the stage over, and checks artifact ID and digest against the log
+of the build, as the stage lookup does. The pair lasts as long as the stage, seven days. A direct
+dispatch, or a call whose build has no pair, builds it in the part that runs the contracts, and no
+other part waits for it. The hidden
 Silk `AppWindow` starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The SDL resize row does the same on a leased platform window.

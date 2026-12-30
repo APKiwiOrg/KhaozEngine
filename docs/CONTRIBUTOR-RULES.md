@@ -480,6 +480,10 @@ that no test names and leaves tests marked `# slow` and tests missing a CI check
 explicitly runs it locally. The change selection is a quick look, since a test can reach a script through another script.
 `--all` is reserved for Product CI.
 
+A process start is costly on a Mac, so a script test with many cases that share no state runs them up to four at a
+time through [`case-groups.sh`](../scripts/tests/case-groups.sh), which prints them in the order they started. A group
+sets up everything it reads, since it sees nothing that another group made.
+
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The
 window tests of the Metal leg run in the merge queue and not in a pull request. After a change of the windows, their

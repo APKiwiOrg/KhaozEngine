@@ -19,7 +19,6 @@ TESTS = "scripts/tests"
 MANIFEST = f"{TESTS}/tooling-tests.txt"
 LINUX_CHECK = "python3 -B scripts/linux-check.py"
 RUN_ELSEWHERE = {
-    "desktop-feed.test.py": "pack-local-feed.test.sh",
     "gpu-shard-build.test.sh": "gpu-test-shards.test.sh",
     "metal-suite-evidence.test.py": "gpu-test-shards.test.sh",
     "native-renderer-leg.test.py": "gpu-test-shards.test.sh",

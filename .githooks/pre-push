@@ -4,14 +4,11 @@
 # Bypass with `git push --no-verify`.
 fail=0
 
-refs_file=$(mktemp)
-cat > "$refs_file"
-
 # Shared release-tag standard (sourced so pre-push and scripts/tag-release.sh agree on one rule).
 if [ -f scripts/tag-standard.sh ]; then . scripts/tag-standard.sh; have_tagstd=1; else have_tagstd=0; fi
 
 main_push=0
-while read -r local_ref local_sha remote_ref remote_sha; do
+while read -r local_ref local_sha remote_ref remote_sha <&3; do
   [ -z "$local_ref" ] && continue
   [ "$remote_ref" = refs/heads/main ] && main_push=1
   [ "$local_ref" = "(delete)" ] && continue
@@ -39,8 +36,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             pushver=$(git show "$local_sha:Directory.Build.props" 2>/dev/null | tag_props_version)
             if [ -n "$pushver" ] && [ "$(tag_release_window "$pushver" "$local_sha")" = past-tag ]; then
               tagc=$(git rev-parse -q --verify "refs/tags/v$pushver^{commit}" 2>/dev/null)
-              tagshort=$(git rev-parse --short "$tagc" 2>/dev/null)
               if tag_version_bearing "$tagc" "$local_sha"; then
+                tagshort=$(git rev-parse --short "$tagc" 2>/dev/null)
                 echo "pre-push: '$br' is at version $pushver, but v$pushver is already released at $tagshort." >&2
                 echo "          This push is past that tag and carries changes that ship inside a package," >&2
                 echo "          so it would put a released version number on content no tag describes, and" >&2
@@ -94,7 +91,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
           fi ;;
       esac ;;
   esac
-done < "$refs_file"
+done 3<&0 < /dev/null
 
 # RELEASE LOCK (issue #1439). While another session holds a fresh lock from scripts/release-lock.sh,
 # refuse any push that updates the remote main, whatever the local ref. Tags and other branches pass.
@@ -110,7 +107,5 @@ if [ -f scripts/check-doc-versions.sh ]; then
     fail=1
   fi
 fi
-
-rm -f "$refs_file"
 
 exit $fail

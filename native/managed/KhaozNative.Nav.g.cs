@@ -289,6 +289,7 @@ internal enum khaoz_nav_reason
     KHAOZ_NAV_REASON_RADIUS = 7,
     KHAOZ_NAV_REASON_GOAL = 8,
     KHAOZ_NAV_REASON_CELLS = 9,
+    KHAOZ_NAV_REASON_BLOCK = 10,
 }
 
 internal partial struct khaoz_nav_question
@@ -410,6 +411,13 @@ internal unsafe partial struct khaoz_nav_batch
 
     [NativeTypeName("uint32_t")]
     public uint waypoints_needed;
+}
+
+internal enum khaoz_nav_verdict
+{
+    KHAOZ_NAV_VERDICT_NO = 0,
+    KHAOZ_NAV_VERDICT_YES = 1,
+    KHAOZ_NAV_VERDICT_BLOCK = 2,
 }
 
 internal partial struct khaoz_nav_segment
@@ -736,6 +744,104 @@ internal unsafe partial struct khaoz_nav_block_rows
     public uint water_needed;
 }
 
+internal partial struct khaoz_nav_world_square
+{
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+}
+
+internal unsafe partial struct khaoz_nav_world_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("const khaoz_nav_square_body *")]
+    public khaoz_nav_square_body* bodies;
+
+    [NativeTypeName("const khaoz_nav_world_square *")]
+    public khaoz_nav_world_square* squares;
+
+    [NativeTypeName("const khaoz_worldstore_token *")]
+    public ulong* blocks;
+
+    [NativeTypeName("uint32_t")]
+    public uint body_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint square_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint block_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint rules;
+
+    public float cell_size;
+
+    public float origin_x;
+
+    public float origin_z;
+
+    public khaoz_nav_world_edge edge;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_nav_stand
+{
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("uint32_t")]
+    public uint rank;
+}
+
+internal partial struct khaoz_nav_waypoint_stand
+{
+    public khaoz_nav_stand stand;
+
+    [NativeTypeName("uint32_t")]
+    public uint new_level;
+}
+
+internal partial struct khaoz_nav_rest_point
+{
+    public float x;
+
+    public float z;
+
+    public khaoz_nav_stand stand;
+}
+
+internal enum khaoz_nav_rest_state
+{
+    KHAOZ_NAV_REST_NONE = 0,
+    KHAOZ_NAV_REST_FOUND = 1,
+    KHAOZ_NAV_REST_BLOCK = 2,
+}
+
+internal partial struct khaoz_nav_rest
+{
+    public khaoz_nav_stand stand;
+
+    public float height;
+
+    public float water_depth;
+
+    [NativeTypeName("uint32_t")]
+    public uint state;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -793,4 +899,32 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_nav_blocks_facts([NativeTypeName("khaoz_worldstore_token")] ulong blocks, [NativeTypeName("uint32_t")] uint block, [NativeTypeName("uint32_t")] uint body, [NativeTypeName("uint32_t")] uint exclusions, khaoz_nav_block_rows* rows);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_create([NativeTypeName("const khaoz_nav_world_desc *")] khaoz_nav_world_desc* desc, [NativeTypeName("khaoz_worldstore_token *")] ulong* world, khaoz_nav_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_put([NativeTypeName("khaoz_worldstore_token")] ulong world, [NativeTypeName("const khaoz_worldstore_token *")] ulong* blocks, [NativeTypeName("uint32_t")] uint count, [NativeTypeName("khaoz_worldstore_token *")] ulong* next, khaoz_nav_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_view([NativeTypeName("khaoz_worldstore_token")] ulong world, [NativeTypeName("uint32_t")] uint body, [NativeTypeName("uint32_t")] uint areas, [NativeTypeName("khaoz_worldstore_token *")] ulong* view);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_world_release([NativeTypeName("khaoz_worldstore_token")] ulong world);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_find_paths_on_stands(khaoz_nav_batch* batch, khaoz_nav_waypoint_stand* stands);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_rest_heights([NativeTypeName("khaoz_worldstore_token")] ulong world, [NativeTypeName("const khaoz_nav_rest_point *")] khaoz_nav_rest_point* points, [NativeTypeName("uint32_t")] uint count, khaoz_nav_rest* rests);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_nav_find_rests([NativeTypeName("khaoz_worldstore_token")] ulong world, [NativeTypeName("const khaoz_nav_vector *")] khaoz_nav_vector* points, [NativeTypeName("uint32_t")] uint count, khaoz_nav_rest* rests, [NativeTypeName("uint8_t *")] byte* admitted);
 }

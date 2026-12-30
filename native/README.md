@@ -8022,6 +8022,15 @@ tests out with `build-qualified.py --without-tests worlddata`, and its flag, flo
 take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
 the build job, because hosted Macs are scarce. A library of a run without a passing world data job for each of the three
 platforms is refused by the stage lookup, and so by later runs, the local feed and a release.
+The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
+many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
+of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
+them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+[`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
+`khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
+folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way
+on Windows. It is set for the program and not for one process, Windows names each dump after its process, and the
+largest case keeps about 315,000 blocks alive, under 3 GB at two pages each.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

@@ -7731,8 +7731,8 @@ Another pull request can build the same native inputs, so its run says nothing a
 stands in only where no run of the landing holds a library, because it built none or its artifact expired after
 seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
 
-`no-partner` means that no run holds such a library. A run that built none and one whose artifact expired
-hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
+`no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
+from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
 format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
 differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
 to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.

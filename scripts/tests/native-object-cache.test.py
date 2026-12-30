@@ -156,6 +156,13 @@ class Fixture(unittest.TestCase):
                 stream.write(b"x")
         elif how == "artifact expired":
             archive.unlink()
+        elif how == "job listing is incomplete":
+            recorded = json.loads(listing.read_text())
+            listing.write_text(json.dumps({**recorded, "total_count": recorded["total_count"] + 1}))
+        elif how == "comes from a fork":
+            run = json.loads(listing.read_text())["jobs"][0]["run_id"]
+            for path in (self.host / f"actions_runs_{run}", self.host / f"actions_runs_{run}_attempts_1"):
+                path.write_text(json.dumps({**json.loads(path.read_text()), "head_repository": {"id": 77}}))
         elif how == "built no library":
             recorded = json.loads(listing.read_text())
             next(job for job in recorded["jobs"] if job["id"] == package)["conclusion"] = "skipped"
@@ -340,6 +347,13 @@ class CompareTests(Fixture):
         finding = self.compare(self.stage("fresh"))
         self.assertEqual(("equal", 41), (finding["status"], finding["partner"]["run"]))
 
+    def test_a_run_from_a_fork_is_passed_over(self):
+        self.publish_pull_request(self.stage("landing", reused=2), run_id=41, day=2, head=self.head)
+        self.spoil(self.publish_pull_request(self.stage("fork", changed=[library_path(RID)]), run_id=40, day=3,
+                                             head=self.head), "comes from a fork")
+        finding = self.compare(self.stage("fresh"))
+        self.assertEqual(("equal", 41), (finding["status"], finding["partner"]["run"]))
+
     def test_another_run_stands_in_only_where_the_landing_has_no_library(self):
         library = [library_path(RID)]
         for case, landing, changed, spoiled, expected in (
@@ -381,7 +395,7 @@ class CompareTests(Fixture):
 
     def test_a_partner_that_cannot_be_read_is_red_and_no_missing_partner(self):
         for case in ("log answers 404", "log words its upload differently", "log names no checkout",
-                     "artifact differs from its logged digest"):
+                     "artifact differs from its logged digest", "job listing is incomplete"):
             with self.subTest(case):
                 self.withdraw_runs()
                 self.spoil(self.publish(self.stage(f"partner-{case}", changed=[library_path(RID)]), run_id=42), case)

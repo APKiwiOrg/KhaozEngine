@@ -57,6 +57,10 @@ class ArtifactUnavailable(subprocess.CalledProcessError):
     pass
 
 
+class ForeignRun(ValueError):
+    pass
+
+
 class GitHubTransientFailure(RuntimeError):
     pass
 
@@ -306,6 +310,11 @@ def same_repository(metadata):
     return base.get("full_name") == REPO and type(base.get("id")) is int and head.get("id") == base.get("id")
 
 
+def other_repository(metadata):
+    ids = [(metadata.get(key) or {}).get("id") for key in ("repository", "head_repository")]
+    return all(type(value) is int for value in ids) and ids[0] != ids[1]
+
+
 def matches_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
                 "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
@@ -320,6 +329,8 @@ def attempt_jobs(run):
         return None
     path = f"actions/runs/{run_id}"
     info = github_object(path)
+    if other_repository(info):
+        raise ForeignRun(f"Product CI run {run_id} comes from another repository")
     attempt = info.get("run_attempt")
     if not matches_run(info, run) or type(attempt) is not int or attempt <= 0:
         return None
@@ -713,8 +724,8 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError) as error:
                 if isinstance(error, OSError) and error.errno in LOCAL_FAULTS:
                     raise
-                # An expired artifact is a library that no longer exists, not one that could not be read.
-                if refused is not None and not isinstance(error, ArtifactUnavailable):
+                # An expired artifact is a library that no longer exists, and one from a fork is never taken.
+                if refused is not None and not isinstance(error, (ArtifactUnavailable, ForeignRun)):
                     refused.append({"run": run_id, "reason": str(error)})
                 continue
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)

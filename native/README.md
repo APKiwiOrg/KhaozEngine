@@ -2695,6 +2695,15 @@ and ramp colour of each vertex, the indices and the bounds, with the same bits a
 A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
 mesh that was made from it.
 
+`khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
+`height` and `materials` channels, with the same bits as the managed rules that the test reference of
+`TileGroundMesher` holds. The host keeps the material slot map and passes it as a table sorted by material, so a
+material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
+mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
+replays. A call that lacks room writes only the counts. The merge looks a vertex up in a fixed number of probes and
+then in a tree, so no set of positions makes it quadratic.
+
 ## Audio and image domains
 
 ### Device-free audio mixer

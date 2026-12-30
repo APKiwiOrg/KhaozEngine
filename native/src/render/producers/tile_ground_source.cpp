@@ -19,7 +19,7 @@ std::int32_t wrapped(std::int32_t origin, std::int32_t local) noexcept {
 }
 
 std::size_t corner_index(std::int32_t x, std::int32_t z) noexcept {
-    return static_cast<std::size_t>(z * corner_side + x);
+    return static_cast<std::size_t>(z) * static_cast<std::size_t>(corner_side) + static_cast<std::size_t>(x);
 }
 
 } // namespace
@@ -36,6 +36,7 @@ tile_ground_source::tile_ground_source(const tiles::ground_channel& ground, cons
             corners_.push_back(read_corner(x, z));
 }
 
+// NOLINTBEGIN(bugprone-easily-swappable-parameters): x comes before z in every lattice call.
 const tiles::cell_desc& tile_ground_source::cell(std::int32_t x, std::int32_t z) const noexcept {
     constexpr auto halo = tiles::ground_channel::halo;
     const auto at = static_cast<std::size_t>(z + halo) * tiles::ground_channel::stride;
@@ -53,6 +54,8 @@ std::int16_t tile_ground_source::height_cm(std::int32_t x, std::int32_t z) const
     const auto at = static_cast<std::size_t>(z + halo) * tiles::height_channel::stride;
     return height_.corners[at + static_cast<std::size_t>(x + halo)].legacy.height_cm;
 }
+
+// NOLINTEND(bugprone-easily-swappable-parameters)
 
 /// The underlay that a neighbour sees. A drawn full overlay without a feather hides it.
 std::uint16_t tile_ground_source::visible_underlay(std::int32_t x, std::int32_t z) const noexcept {

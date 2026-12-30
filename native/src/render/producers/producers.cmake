@@ -1,6 +1,8 @@
 # Producers read the world data. A library without that domain still exports every door.
 if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
-    set(producer_sources producers/terrain_chunk.cpp producers/terrain_chunk_abi.cpp)
+    set(producer_sources producers/terrain_chunk.cpp producers/terrain_chunk_abi.cpp producers/tile_ground_abi.cpp
+        producers/tile_ground_feather.cpp producers/tile_ground_mesher.cpp producers/tile_ground_source.cpp
+        producers/tile_ground_streams.cpp)
     target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/worlddata/include")
     set_source_files_properties(${producer_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
 else()

@@ -68,6 +68,7 @@ void overlay_boundary::add_edge(xy a, xy b, xy inside) {
     add_half(middle, b, inside);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The edge, then a point on its covered side.
 void overlay_boundary::add_half(xy a, xy b, xy inside) {
     const auto edge = b - a;
     xy outward{-edge.y, edge.x};
@@ -109,6 +110,7 @@ float overlay_boundary::distance_metres(xyz position, float tile_size) const noe
     return best * tile_size;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Sizes before the slot, then the triangle in its order.
 void add_feather(ground_triangles& into, const overlay_boundary& boundary, float tile_size, float width,
                  std::int32_t overlay_slot, const ground_point& a, const ground_point& b, const ground_point& c) {
     const auto centre = (a.position + b.position + c.position) / 3.0F;

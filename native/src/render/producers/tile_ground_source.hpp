@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -29,7 +30,8 @@ struct tile_ground_settings {
 };
 
 /// Thrown when the mesh needs a material that the slot table leaves out.
-struct missing_slot {
+struct missing_slot : std::exception {
+    explicit missing_slot(std::uint16_t value) noexcept : material(value) {}
     std::uint16_t material;
 };
 

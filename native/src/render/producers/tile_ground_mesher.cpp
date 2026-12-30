@@ -119,6 +119,7 @@ std::optional<std::uint16_t> surface_of(const tile_ground_source& source, std::i
 }
 
 /// The sides of a coarse cell that take every tile edge point: the region's border and a different neighbour.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The cell's place, then what it shows.
 std::uint32_t transitions_of(const tile_ground_source& source, std::int32_t x, std::int32_t z, std::uint16_t surface) {
     const auto differs = [&](std::int32_t near_x, std::int32_t near_z) {
         return surface_of(source, near_x, near_z) != surface;
@@ -139,6 +140,7 @@ ground_point canonical_point(tile_ground_source& source, std::int32_t x, std::in
     return source.point(x, z, uniform_slots(source.corner_slot(x, z)), corner_weights[0]);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The cell's place, then its sides.
 void add_transition_cell(ground_triangles& into, tile_ground_source& source, std::int32_t x, std::int32_t z,
                          std::uint32_t sides) {
     std::vector<ground_mesh_vertex> perimeter;

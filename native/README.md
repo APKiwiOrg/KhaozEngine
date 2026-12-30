@@ -3383,9 +3383,9 @@ Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` 
 query with a bad radius, window or size emits fields 900 and 901 instead. In the case names a tile is absent when no
 stored region holds it, and a goal is outside when the window does not reach it.
 
-The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It has no such
-array for the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
-largest radius take 335 MB, so that side searches with the default radius there and only counts the cells of the largest
+The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It does not
+read the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
+largest radius take about 600 MB, so that side searches with the default radius there and only counts the cells of the largest
 one.
 
 Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
@@ -5200,8 +5200,6 @@ the first of the shortest walks among the anchors, in the same call.
   With a policy bit the offsets wrap and a larger body has to stand.
 - `ANCHORS` and `NEAREST` write the anchors into the caller's buffer, and `NEAREST` searches it as its goal list. A
   short buffer reports all needs, which count anchors as goals, and the caller asks again.
-
-`khaoz_tiles_footprint_distance` is the gap that `NEAREST` measures.
 
 `khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
 only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:

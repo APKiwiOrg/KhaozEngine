@@ -160,11 +160,3 @@ khaoz_status KHAOZ_CALL khaoz_tiles_find_reach(const void* view, khaoz_tiles_rea
         return status;
     });
 }
-
-khaoz_status KHAOZ_CALL khaoz_tiles_footprint_distance(const khaoz_tiles_reach_question* question, int64_t* distance) {
-    const output_range input(question), reply(distance);
-    if (!question || !distance || !input.valid || !reply.valid || input.intersects(reply))
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    *distance = footprint_distance(footprint_of(*question), question->from.x, question->from.z);
-    return KHAOZ_OK;
-}

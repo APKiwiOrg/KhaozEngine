@@ -26,7 +26,7 @@ internal static unsafe class TileLiveReach
         khaoz_tiles_reach_answer answer;
         khaoz_tiles_path_needs needs;
         int status = map.Live.FindReach(&call, &answer, &needs);
-        if (status != (int)KHAOZ_OK) TileNativeRefusal.ThrowIfFailed(status, default);
+        if (status != (int)KHAOZ_OK) TileLiveCollisionMap.Check(status);
         Check(footprint, answer);
         return answer.found != 0;
     }
@@ -50,18 +50,7 @@ internal static unsafe class TileLiveReach
         return true;
     }
 
-    /// <summary>The Chebyshev gap between the tile and the footprint, 0 on it.</summary>
-    internal static long FootprintDistance(TileRect footprint, TileCoord from)
-    {
-        var question = Question(KHAOZ_TILES_REACH_NEAREST, footprint, from.Plane, 1, 0, from, 1);
-        long distance;
-        int status = khaoz_tiles_footprint_distance(&question, &distance);
-        if (status != (int)KHAOZ_OK) TileNativeRefusal.ThrowIfFailed(status, default);
-        return distance;
-    }
-
-    /// <summary>Asks in the buffers of the scratch, and again with more room when one of them was short. A question
-    /// that needs no buffer leaves a missing scratch missing.</summary>
+    /// <summary>Asks in the buffers of the scratch, and again with more room when one of them was short.</summary>
     private static khaoz_tiles_reach_answer Ask(TileCollisionMap map, TileRect footprint, khaoz_tiles_reach_question question,
         ref TilePathfinderScratch? held)
     {
@@ -80,7 +69,7 @@ internal static unsafe class TileLiveReach
                 Check(footprint, answer);
                 return answer;
             }
-            if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileNativeRefusal.ThrowIfFailed(status, default);
+            if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileLiveCollisionMap.Check(status);
             held ??= TilePathfinderScratch.OneOff();
             int anchors = held.Live.Targets.Length;
             held.Live.ReserveTargets(checked((int)needs.goals));

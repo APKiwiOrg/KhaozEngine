@@ -43,7 +43,7 @@ public static class TilePathfinder
     public const int DefaultMaxRadius = 64;
 
     /// <summary>The largest half width <see cref="FindPath"/> and <see cref="FindPathToAny"/> accept. The window's scratch arrays are
-    /// <c>(2r + 1)^2</c> entries EACH, so this cap is already about 335 MB of allocation on one call. A radius
+    /// <c>(2r + 1)^2</c> entries EACH, so this cap is already about 600 MB of allocation on one call. A radius
     /// above it is far likelier to be a unit mix-up than a search anyone meant to run.</summary>
     public const int MaxSearchRadius = 4096;
 

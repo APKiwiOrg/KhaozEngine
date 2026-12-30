@@ -3270,10 +3270,6 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_footprint_distance([NativeTypeName("const khaoz_tiles_reach_question *")] khaoz_tiles_reach_question* question, [NativeTypeName("int64_t *")] long* distance);
-
-    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_patch_collision_map([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("const khaoz_tiles_map_patch *")] khaoz_tiles_map_patch* patch, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

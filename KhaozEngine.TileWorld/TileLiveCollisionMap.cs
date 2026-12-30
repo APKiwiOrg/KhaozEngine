@@ -88,7 +88,7 @@ internal sealed unsafe class TileLiveCollisionMap
     static khaoz_tiles_map_region_block Row(RegionCoord region, TileNativeBlock? flags) =>
         new() { key = new() { rx = region.Rx, rz = region.Rz }, block = flags?.Token ?? 0 };
 
-    static void Check(int status)
+    internal static void Check(int status)
     {
         if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileNativeRefusal.ThrowIfFailed(status, default);

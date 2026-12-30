@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
-#include <new>
+#include <unordered_set>
 #include <vector>
 
 namespace khaoz::worlddata::tiles {
@@ -24,15 +24,17 @@ constexpr bool inside(const reach_footprint& target, std::int64_t x, std::int64_
 
 /// The anchors already written. Every one of them lies within size tiles west or south of the footprint's ring.
 class seen_anchors {
-    static constexpr std::uint64_t most_side = std::uint64_t{1} << 20U, most_bits = std::uint64_t{1} << 30U;
+    static constexpr std::uint64_t most_bits = std::uint64_t{1} << 20U;
 
   public:
     seen_anchors(const reach_footprint& target, std::int32_t size)
         : origin_x_(offset_tile(target.x, -size)), origin_z_(offset_tile(target.z, -size)),
           side_(std::uint64_t(target.width) + std::uint64_t(size) + 1U) {
         const auto depth = std::uint64_t(target.height) + std::uint64_t(size) + 1U;
-        if (side_ > most_side || depth > most_side || side_ * depth > most_bits)
-            throw std::bad_alloc();
+        if (side_ * depth > most_bits) {
+            listed_ = true;
+            return;
+        }
         const auto words = static_cast<std::size_t>((side_ * depth + 63U) / 64U);
         if (words > small_.size())
             large_.resize(words);
@@ -40,11 +42,13 @@ class seen_anchors {
     }
 
     /// True the first time.
-    [[nodiscard]] bool add(tile_coord anchor) noexcept {
+    [[nodiscard]] bool add(tile_coord anchor) {
         // Modular offsets, so an anchor that wrapped past an end of an int stays inside the box.
         const auto dx = static_cast<std::uint32_t>(anchor.x) - static_cast<std::uint32_t>(origin_x_);
         const auto dz = static_cast<std::uint32_t>(anchor.z) - static_cast<std::uint32_t>(origin_z_);
         const auto bit = dz * side_ + dx;
+        if (listed_)
+            return list_.insert(bit).second;
         auto& word = words_[static_cast<std::size_t>(bit / 64U)];
         const auto mask = std::uint64_t{1} << (bit % 64U);
         const bool fresh = (word & mask) == 0;
@@ -58,6 +62,9 @@ class seen_anchors {
     std::array<std::uint64_t, 64> small_{};
     std::vector<std::uint64_t> large_;
     std::span<std::uint64_t> words_;
+    // Past most_bits the anchors are listed, because a bit for each place would take too much memory.
+    bool listed_ = false;
+    std::unordered_set<std::uint64_t> list_;
 };
 
 } // namespace

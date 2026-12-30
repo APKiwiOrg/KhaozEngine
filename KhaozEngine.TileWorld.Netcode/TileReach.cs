@@ -34,9 +34,7 @@ namespace KhaozEngine.TileWorld.Netcode;
 /// </summary>
 public static class TileReach
 {
-    // The cardinals in the order the whole package tie-breaks on, which is TileDirections.All's order with the
-    // diagonals dropped. Held as its own array rather than filtered out of All at each call, so the order a
-    // reach tile is chosen by is stated in one readable place.
+    // FacingToward asks in the order in which C++ lists the reach tiles of a footprint tile.
     static readonly TileDirection[] Cardinals =
         { TileDirection.W, TileDirection.E, TileDirection.S, TileDirection.N };
 
@@ -265,8 +263,4 @@ public static class TileReach
         if (xOverlap && z1 == fz0) return TileDirection.N;
         return TileDirection.W;
     }
-
-    // The gap that TryNearest refuses past maxRadius + agentSize, as C++ measures it.
-    internal static long FootprintDistance(TileRect footprint, TileCoord from) =>
-        TileLiveReach.FootprintDistance(footprint, from);
 }

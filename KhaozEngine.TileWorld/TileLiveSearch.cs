@@ -46,7 +46,7 @@ internal static unsafe class TileLiveSearch
             // A search with a window rewrites the arrays that an older walk is read from.
             if (needs.cells != 0) held.Native?.Active = default;
             if (status == (int)KHAOZ_OK) break;
-            if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileNativeRefusal.ThrowIfFailed(status, default);
+            if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileLiveCollisionMap.Check(status);
             if (!live.Grow(needs.cells, needs.goals, needs.steps)) throw new InvalidDataException();
         }
 

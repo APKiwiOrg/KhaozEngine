@@ -1697,9 +1697,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_paths(const void* view, khaoz
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_reach(const void* view, khaoz_tiles_reach_call* call,
                                                          khaoz_tiles_reach_answer* answer,
                                                          khaoz_tiles_path_needs* needs);
-/* The Chebyshev gap between the from tile and the footprint, 0 on it. NEAREST refuses a gap past radius plus size. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_footprint_distance(const khaoz_tiles_reach_question* question,
-                                                                 int64_t* distance);
 
 /* A collision flag map is a document of its own family. Lineage and base are zero for its first patch. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_patch_collision_map(khaoz_worldstore_token document,

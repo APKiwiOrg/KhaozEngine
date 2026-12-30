@@ -12,7 +12,6 @@ khaoz_tiles_find_path
 khaoz_tiles_find_paths
 khaoz_tiles_find_reach
 khaoz_tiles_finish_catalog
-khaoz_tiles_footprint_distance
 khaoz_tiles_hash_bytes
 khaoz_tiles_is_drawable
 khaoz_tiles_is_water

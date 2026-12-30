@@ -205,7 +205,7 @@ internal static unsafe class TilePathRows
     /// <summary>What the shipping search made its own scratch hold.</summary>
     private static TileRow[] LiveSizes(TileCollisionMap map, Query query)
     {
-        // The largest window takes 335 MB, so its search runs in the default one and only its cells are counted.
+        // The largest window takes about 600 MB, so its search runs in the default one and only its cells are counted.
         bool counted = query.Radius == TilePathfinder.MaxSearchRadius;
         var scratch = new TilePathfinderScratch();
         try

@@ -18,11 +18,12 @@ The three navigation capture research fixtures and their helpers live in the out
 explicit free tooling route. Movement.Tests does not reference that assembly. Production navigation
 correctness tests remain here.
 
-The `GroundCorpus` sets hold the answers that the first managed search gave, and judge the native one through
-the product's own calls, including the arrays that the native map is given. `ManagedGround` keeps that managed
-search beside them and compares both on seeded random questions, in one go and in slices, on the corpus maps
-and a rotated layer. Lease tests cover waiting order, cancellation, disposal, a throwing goal and concurrent
-questions. The calibration tests pin the work of the grid search.
+The `GroundCorpus` sets hold recorded answers and judge the native search through the product's own calls,
+including the arrays that the native map is given. `ReferenceGround` asks the plain reference search of
+`KhaozEngine.Game.Tests/Navigation/Reference`, whose files this project links, with the profile's area rule for
+each cell, step and link. Its tests compare both on seeded random questions, in one go and in slices, on the corpus
+maps and a rotated layer. Lease tests cover waiting order, cancellation, disposal, a throwing goal and concurrent
+questions. The publication digests pin the call on which a route is ready.
 
 Workspace factory tests cover pool size, default and declared query budgets, a zero count and a view's own
 pool. Mover planning tests cover shared profile pools with per-mover fallback, rejection of an unrelated

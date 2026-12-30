@@ -1,16 +1,34 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Navigation;
 
-/// <summary>Hands the grids of a space to the native search, which copies them.</summary>
+/// <summary>The native maps of grids without columns, one for each space or graph and hop price.</summary>
 internal static unsafe class NativeGridMap
 {
+    // A map lives as long as its space or graph, so one more planner over the same grids copies nothing.
+    private static readonly ConditionalWeakTable<object, Dictionary<float, NavNativeHandle>> Maps = [];
+
     /// <summary>A plain map without a graph, a guarded one with it.</summary>
-    internal static NavNativeHandle Create(NavSpace space, NavTraversalGraph? traversal, float hopCostCells)
+    internal static NavNativeHandle For(NavSpace space, NavTraversalGraph? traversal, float hopCostCells)
     {
+        Dictionary<float, NavNativeHandle> prices = Maps.GetOrCreateValue((object?)traversal ?? space);
+        lock (prices)
+        {
+            if (!prices.TryGetValue(hopCostCells, out NavNativeHandle? map))
+                prices.Add(hopCostCells, map = Create(space, traversal, hopCostCells));
+            return map;
+        }
+    }
+
+    private static NavNativeHandle Create(NavSpace space, NavTraversalGraph? traversal, float hopCostCells)
+    {
+        foreach (NavGrid grid in space.Layers)
+            if (!float.IsFinite(grid.CellSize) || !float.IsFinite(grid.OriginX) || !float.IsFinite(grid.OriginZ))
+                throw new ArgumentException("Every grid needs a finite cell size and origin.", nameof(space));
         khaoz_nav_link[] links = Links(space, traversal?.Links ?? space.Links, hopCostCells);
         using var layers = new NavNativeLayers(space.Layers, traversal?.Layers);
         fixed (khaoz_nav_link* first = links)
@@ -32,12 +50,14 @@ internal static unsafe class NativeGridMap
 
     private static khaoz_nav_link[] Links(NavSpace space, IReadOnlyList<NavLink> links, float hopCostCells)
     {
-        bool shared = PlannerSpatialBound.SharedFrame(space.Layers);
+        var prices = new PlannerLinkPrices(space, hopCostCells);
         var result = new khaoz_nav_link[links.Count];
         for (int i = 0; i < result.Length; i++)
         {
             NavLink link = links[i];
-            float cost = PlannerLinkPrices.Cost(space, link, PlannerSpatialBound.Span(space.Layers, shared, link), hopCostCells);
+            if (link.Kind is not (NavLinkKind.Stair or NavLinkKind.Hop or NavLinkKind.Drop))
+                throw new ArgumentException($"Link {i} has the unknown kind {link.Kind}.", nameof(space));
+            float cost = prices.Cost(link);
             result[i] = new()
             {
                 from_layer = link.FromLayer,

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
@@ -63,18 +64,19 @@ internal sealed unsafe class NavNativeHandle : SafeHandle
             cells[0].layer == cells[1].layer && cells[0].x == cells[1].x && cells[0].z == cells[1].z;
     }
 
-    /// <summary>The open cells of a square in the order of layer, Z and X.</summary>
-    internal khaoz_nav_cell[] ListCells(Vector3 anchor, float extent)
+    /// <summary>The open cells of a square in the order of layer, Z and X, in an array of the shared pool.</summary>
+    internal khaoz_nav_cell[] RentCells(Vector3 anchor, float extent, out int count)
     {
         khaoz_nav_vector centre = NavNativeQuery.Vector(anchor);
         uint needed = 0;
         int status = khaoz_nav_list_cells(Token, centre, extent, null, 0, &needed);
         if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
             NavNativeStatus.ThrowIfFailed(status, "goal cell");
-        var cells = new khaoz_nav_cell[needed];
+        khaoz_nav_cell[] cells = ArrayPool<khaoz_nav_cell>.Shared.Rent((int)needed);
         fixed (khaoz_nav_cell* first = cells)
             NavNativeStatus.ThrowIfFailed(khaoz_nav_list_cells(Token, centre, extent, first, needed, &needed), "goal cell");
         GC.KeepAlive(this);
+        count = (int)needed;
         return cells;
     }
 

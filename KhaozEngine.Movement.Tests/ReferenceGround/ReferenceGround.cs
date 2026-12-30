@@ -6,31 +6,18 @@ using KhaozEngine.Tests.Navigation;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>The managed profile search and its segment rule, kept to judge the native ones.</summary>
-internal sealed class ManagedGround : IRegionPathPlanner
+/// <summary>The reference search with a profile's areas, and its segment rule, that judge the native ones.</summary>
+internal sealed class ReferenceGround
 {
     private readonly GroundNavigation _navigation;
     private readonly ReferenceGridPathPlanner _reference;
 
-    internal ManagedGround(GroundNavigation navigation)
+    internal ReferenceGround(GroundNavigation navigation)
     {
         _navigation = navigation;
         _reference = new ReferenceGridPathPlanner(navigation.Space, navigation.Graph, allowsTraversal:
             navigation.AreaExclusionSource is null ? null : link => ContactTerrainAreaExclusions.Allows(navigation, link));
-        Grid = navigation.AreaExclusionSource is null
-            ? new GridPathPlanner(navigation.Space, navigation.Graph)
-            : new GridPathPlanner(navigation.Space, navigation.Graph,
-                link => ContactTerrainAreaExclusions.Allows(navigation, link));
     }
-
-    internal GridPathPlanner Grid { get; }
-
-    public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
-        => Resolve(_navigation, start, out _) && Resolve(_navigation, goal, out _)
-            ? Grid.FindPath(start, goal, agentRadius, budget) : NavPath.Unreachable;
-
-    public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
-        => Resolve(_navigation, start, out _) ? Grid.FindPath(start, goal, agentRadius, budget) : NavPath.Unreachable;
 
     internal ReferenceRoute Ask(Vector3 start, Vector3 goal, PathQueryBudget budget)
         => Resolve(_navigation, start, out _) && Resolve(_navigation, goal, out _)

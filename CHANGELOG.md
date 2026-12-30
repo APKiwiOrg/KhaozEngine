@@ -21,7 +21,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   would need a frontier larger than an array. It still refuses a query above the budget.
 - An area exclusion judges a terrain drop at the edge of the map by the cells inside the map. Before, it read a
   cell of another row there, or threw.
-
+- `GridPathPlanner` asks the native search too, over a space alone and over a `NavTraversalGraph`. Its API, routes,
+  statuses and prices are unchanged. `KhaozEngine.Navigation` now needs the native library of `KhaozEngine.Native` at run
+  time, also in a process that only plans over plain grids.
+- The first `GridPathPlanner` over a space copies its grids and links into native memory: 21 bytes a cell on an open grid
+  of 1000 by 1000 cells, in about 0.1 s, and 59 on a dungeon of 4,320 cells. Planners over the same space or graph with
+  the same hop price share the copy, which lives as long as the space. The working memory of a planner no longer grows
+  with the map.
+- A path query whose start rounds past the last cell of its space, far from the origin, answers unreachable. Before, it
+  threw `IndexOutOfRangeException`.
+- A reach goal over a grid with a standable height that is not finite skips that cell. Before, the query threw
+  `ArgumentOutOfRangeException`.
+- `GridPathPlanner` refuses a grid whose cell size or origin is not finite, and a link of an unknown `NavLinkKind`, with
+  `ArgumentException`. Before, it accepted them.
+- Fixed: a query without a traversal graph and with a very large `PathQueryBudget.SnapRadius`, no open cell near, took time
+  with the cube of the radius, and an infinite radius never came back. Only the rings that touch the grid are looked at.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.

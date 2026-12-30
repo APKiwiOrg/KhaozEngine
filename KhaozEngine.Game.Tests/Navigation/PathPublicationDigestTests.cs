@@ -2,7 +2,7 @@ using System.Numerics;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Shared;
 using Xunit;
-using static KhaozEngine.Tests.Navigation.GridSearchRequestFixtures;
+using static KhaozEngine.Tests.Navigation.GridPathRequestFixtures;
 
 namespace KhaozEngine.Tests.Navigation;
 

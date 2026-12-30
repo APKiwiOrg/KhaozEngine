@@ -2,13 +2,12 @@ using System.Numerics;
 using KhaozEngine.Navigation;
 using Xunit;
 using static KhaozEngine.Tests.Navigation.DisconnectedPlannerFixture;
-using static KhaozEngine.Tests.Navigation.GridPathPlannerDisconnectedProgressTests;
-using static KhaozEngine.Tests.Navigation.GridSearchRequestFixtures;
-using Phase = KhaozEngine.Navigation.GridPathPlanner.SearchPhase;
+using static KhaozEngine.Tests.Navigation.GridPathRequestFixtures;
 
 namespace KhaozEngine.Tests.Navigation;
 
-public partial class GridSearchRequestEqualityTests
+/// <summary>Small rules of a route, asked at once and spread over calls.</summary>
+public class GridPathRequestRuleTests
 {
     [Theory]
     [InlineData(2_147_483_520f, 0.5f, 127f)]
@@ -38,8 +37,7 @@ public partial class GridSearchRequestEqualityTests
     {
         var hop = new NavLink(0, 0, 0, 0, 1, 0) { Kind = NavLinkKind.Hop };
         var space = new NavSpace([Grid(2, 1, (_, _) => true)], [hop]);
-        var query = new RegionQuery("ordinary-before-hop", new GridPathPlanner(space, hopCostCells: 1f),
-            Start, End(2), Budget(2), NavPathStatus.Complete);
+        var query = new RegionQuery("ordinary-before-hop", space, Start, End(2), Budget(2), NavPathStatus.Complete, 1f);
         AssertBothDrivers(query, new NavPath(NavPathStatus.Complete, [new NavWaypoint(new(1.5f, 0.5f), 0)]));
     }
 
@@ -54,8 +52,7 @@ public partial class GridSearchRequestEqualityTests
                 [0, 0, 0, 0, 5, 4, 0, 1, 0])], []);
         var start = new Vector3(1.5f, 0f, 1.5f);
         var goal = Member(new(2.5f, 0f, 2.5f));
-        var query = new RegionQuery("offset-tie", new GridPathPlanner(space, graph), start, goal,
-            Budget(2), NavPathStatus.Partial);
+        var query = new RegionQuery("offset-tie", space, start, goal, Budget(2), NavPathStatus.Partial, Graph: graph);
         AssertBothDrivers(query, new NavPath(NavPathStatus.Partial, [new NavWaypoint(new(2.5f, 1.5f), 0)]));
     }
 
@@ -67,7 +64,7 @@ public partial class GridSearchRequestEqualityTests
     {
         var link = new NavLink(0, 0, 0, 1, 0, 0) { Kind = kind };
         var space = new NavSpace([Grid(1, 1, (_, _) => true, 4f), Grid(1, 1, (_, _) => true)], [link]);
-        var query = new RegionQuery("walk-only", new GridPathPlanner(space), Start with { Y = 4f },
+        var query = new RegionQuery("walk-only", space, Start with { Y = 4f },
             Member(Start), Budget(2) with { WalkOnly = true }, status);
         AssertBothDrivers(query, status == NavPathStatus.Complete
             ? VerticalLanding(NavWaypointKind.Walk) : NavPath.Unreachable);
@@ -77,7 +74,7 @@ public partial class GridSearchRequestEqualityTests
     public void StaleEntryStillQueuedAtTheExpansionCapIsNotPopped()
     {
         RegionQuery query = StaleEntry();
-        var planner = Incremental(query.Planner);
+        var planner = query.Planner;
         PathQueryBudget budget = query.Budget with { MaxExpandedNodes = 2 };
         using var pool = planner.CreateWorkspaces(1, budget);
         using var request = planner.BeginPath(query.Start, query.Goal, 0f, budget, pool);
@@ -87,37 +84,22 @@ public partial class GridSearchRequestEqualityTests
     }
 
     [Fact]
-    public void ResultArrayIsAllocatedOnlyAtTheAllocateCut()
+    public void AGuardedStartInItsOwnCellNeedsNoSnapRadius()
     {
-        var planner = Incremental(Corridor(1));
-        PathQueryBudget budget = Budget(1);
-        using var pool = planner.CreateWorkspaces(1, budget);
-        using var request = Assert.IsType<GridPathPlanner.GridSearchRequest>(
-            planner.BeginPath(Start, End(1), 0f, budget, pool));
-
-        // The one-cell route spends 22 units through its only Decode.
-        request.Advance(new PathWorkBudget(22));
-        Assert.Equal(22, request.WorkSpent);
-        Assert.Equal(Phase.Allocate, request.NextPhaseForTests);
-        Assert.False(request.HasStagedResultArrayForTests);
-        Assert.Null(request.Result);
-
-        request.Advance(new PathWorkBudget(2));
-        Assert.Equal(24, request.WorkSpent);
-        Assert.Equal(Phase.Copy, request.NextPhaseForTests);
-        Assert.True(request.HasStagedResultArrayForTests);
-        Assert.Null(request.Result);
+        var space = NavSpace.Single(Grid(1, 1, (_, _) => true));
+        var graph = new NavTraversalGraph(space, 0f, 1f, [new NavTraversalLayer(1, 1, [true], [0])], []);
+        var query = new RegionQuery("guarded-own-cell", space, Start, End(1), Budget(1) with { SnapRadius = -2f },
+            NavPathStatus.Complete, Graph: graph);
+        AssertBothDrivers(query, new NavPath(NavPathStatus.Complete, [new NavWaypoint(new(0.5f, 0.5f), 0)]));
     }
 
     [Fact]
-    public void SingleLegacyLayerCanRefuseBeforeAnySnapWork()
+    public void ANegativeSnapRadiusRefusesOnTheFirstCallWithoutWork()
     {
         var planner = Incremental(Corridor());
         PathQueryBudget budget = Budget(8) with { SnapRadius = -2f };
         using var pool = planner.CreateWorkspaces(1, budget);
-        using var request = Assert.IsType<GridPathPlanner.GridSearchRequest>(
-            planner.BeginPath(Start, End(), 0f, budget, pool));
-        Assert.Equal(Phase.Done, request.NextPhaseForTests);
+        using var request = planner.BeginPath(Start, End(), 0f, budget, pool);
         Assert.Equal(PathPlanState.Pending, request.State);
         Assert.Null(request.Result);
         request.Advance(new PathWorkBudget(1));
@@ -134,49 +116,13 @@ public partial class GridSearchRequestEqualityTests
 
     static void AssertBothDrivers(RegionQuery query, NavPath expected)
     {
-        var planner = Incremental(query.Planner);
+        var planner = query.Planner;
         EqualBits(expected, planner.FindPath(query.Start, query.Goal, 0f, query.Budget));
         using var pool = planner.CreateWorkspaces(1, query.Budget);
-        foreach (int quantum in LiteralTraceQuanta)
+        foreach (int quantum in new[] { 1, 2, 3, 5, 6, 7, 64, int.MaxValue })
         {
             using var request = planner.BeginPath(query.Start, query.Goal, 0f, query.Budget, pool);
             EqualBits(expected, Finish(request, quantum));
         }
-    }
-
-    [Theory]
-    [InlineData("certified-terminal", 32, 2, 0, 1)]
-    [InlineData("certificate-node-cap", 32_769, 1, 1, 0)]
-    [InlineData("certificate-comparison-cap", 1025, 256, 1, 0)]
-    public void CertificateTerminalAndCapsSpendWorkInTheExpectedPhase(string name, int nodes, int members,
-        long searches, long certificates)
-    {
-        RegionQuery query = Disconnected(name, nodes, members);
-        var planner = Incremental(query.Planner);
-        var before = query.Planner.WorkForTests;
-        Assert.Equal(NavPathStatus.Unreachable, planner.FindPath(query.Start, query.Goal, 0f, query.Budget).Status);
-        var afterSync = query.Planner.WorkForTests;
-        Assert.Equal((searches, certificates), (afterSync.Searches - before.Searches, afterSync.Certificates - before.Certificates));
-
-        using var pool = planner.CreateWorkspaces(1, query.Budget);
-        using var request = planner.BeginPath(query.Start, query.Goal, 0f, query.Budget, pool);
-        Assert.Equal(NavPathStatus.Unreachable, Finish(request, 7).Status);
-        var afterRequest = query.Planner.WorkForTests;
-        Assert.Equal((searches, certificates),
-            (afterRequest.Searches - afterSync.Searches, afterRequest.Certificates - afterSync.Certificates));
-    }
-
-    [Fact]
-    public void CertificateAtTheExactComparisonCapRefusesWithoutSearchInBothDrivers()
-    {
-        RegionQuery query = Assert.Single(AdditionalTimingQueries(), row => row.Name == "certificate-near-comparison-cap");
-        var planner = Incremental(query.Planner);
-        Assert.Equal(NavPathStatus.Unreachable, planner.FindPath(query.Start, query.Goal, 0f, query.Budget).Status);
-        Assert.Equal((0, 1), query.Planner.WorkForTests);
-
-        using var pool = planner.CreateWorkspaces(1, query.Budget);
-        using var request = planner.BeginPath(query.Start, query.Goal, 0f, query.Budget, pool);
-        Assert.Equal(NavPathStatus.Unreachable, Finish(request, 64).Status);
-        Assert.Equal((0, 2), query.Planner.WorkForTests);
     }
 }

@@ -21,9 +21,8 @@ namespace KhaozEngine.Navigation;
 /// waiting. In a smaller pool, new requests queue in order and spend no work until granted a workspace.
 /// Completion or reset passes the workspace immediately to the oldest waiter, which can spend its quota on
 /// its next tick. Tick order determines whether that happens in the same simulation tick or the next.</para>
-/// <para>A grid planner's workspace preallocates its storage for every layer cell and stays fixed during
-/// planning. A ground profile's workspace is a native search that grows with what its queries need and keeps
-/// that storage. Publishing a nonempty route allocates its result.</para>
+/// <para>A workspace is a native search that grows with what its queries need, never with the map, and keeps that
+/// storage. Publishing a nonempty route allocates its result.</para>
 /// </remarks>
 public abstract class PathPlanWorkspaces : IDisposable
 {

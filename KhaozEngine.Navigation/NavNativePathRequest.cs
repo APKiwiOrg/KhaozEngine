@@ -41,9 +41,7 @@ internal abstract class NavNativePathRequest : LeasedPathRequest
         if (!_stopped)
         {
             (NavNativeHandle view, NavNativeQuery query) = Freeze(_start);
-            khaoz_nav_question question = query.Question;
-            question.work_limit = limit;
-            answer = search.Start(view, question, query.Cells);
+            answer = search.Start(view, query, limit);
         }
         else
             answer = search.Resume(limit);

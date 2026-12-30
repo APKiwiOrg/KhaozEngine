@@ -19,12 +19,10 @@ internal interface IIncrementalRegionPathPlanner : IRegionPathPlanner
     NavSpace Space { get; }
 
     /// <summary>Creates a pool of search workspaces that refuses a query above <paramref name="largestBudget"/>.</summary>
-    /// <exception cref="NotSupportedException">The planner requires synchronous queries. A grid traversal
-    /// constraint can scan a footprint inside one search operation. Region goals also require surface heights
-    /// on every grid layer.</exception>
+    /// <exception cref="NotSupportedException">The planner requires synchronous queries. Region goals require surface
+    /// heights on every grid layer.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below one or
     /// <paramref name="largestBudget"/> has a NaN snap radius.</exception>
-    /// <exception cref="ArgumentException">The budget requires a frontier larger than an array.</exception>
     PathPlanWorkspaces CreateWorkspaces(int count, PathQueryBudget largestBudget);
 
     /// <summary>Checks eligibility, ownership and declared budget before a follower keeps this pool.</summary>
@@ -38,7 +36,7 @@ internal interface IIncrementalRegionPathPlanner : IRegionPathPlanner
     /// Freezes <paramref name="start"/>, <paramref name="goal"/>, <paramref name="agentRadius"/> and
     /// <paramref name="budget"/> into a pending request and spends no work. The request takes a free workspace from
     /// <paramref name="workspaces"/> now when nothing waits, else it joins the pool's queue. The owner advances it
-    /// in the same call. The goal's predicate must stay pure until the request is Ready or Cancelled.
+    /// in the same call. The goal's predicate must stay pure until the first advance that holds a workspace.
     /// </summary>
     /// <exception cref="NotSupportedException">The planner requires synchronous queries. Check
     /// <see cref="SupportsRequests"/> before creating a workspace or beginning a request.</exception>

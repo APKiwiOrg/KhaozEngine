@@ -16,8 +16,8 @@ public sealed class RoutePublicationDigestTests
     [InlineData(2, "6E4C8E09AA583E91/95FB3B09C9E31FD5")]
     public void StraightenedRequestsPublishIdenticalRouteBitsAndCalls(int schedule, string expected)
     {
-        var fixtures = RouteCalibrationFixture.StraighteningRows()
-            .Concat(RouteCalibrationFixture.WholeRoutes().Take(3));
+        var fixtures = RoutePublicationFixture.StraighteningRows()
+            .Concat(RoutePublicationFixture.WholeRoutes());
         var digest = new PathPublicationDigest();
         foreach (var fixture in fixtures)
         {

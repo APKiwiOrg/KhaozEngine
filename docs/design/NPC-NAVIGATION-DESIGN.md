@@ -111,18 +111,17 @@ the public constructors.
 
 ## Planner
 
-Baked ground profiles of `KhaozEngine.Movement` do not use this planner at run time. They ask the native
-ground search (`khaoz_nav`), which follows the same proven exits and links and returns the same routes and
-prices in slices or in one go. `GridPathPlanner` serves plain grids, such as the dungeon's, and the bake's
-checks. It implements `IPathPlanner` over a `NavSpace`:
+One native search (`khaoz_nav`) answers all of it, in slices or in one go. Baked ground profiles of
+`KhaozEngine.Movement` ask it over their proven exits and links. `GridPathPlanner` asks it for plain grids, such as the
+dungeon's, and implements `IPathPlanner` over a `NavSpace`:
 
-- **Fast path first.** When no link undercuts the spatial bound and `GridRay.IsClear` from start to goal at the agent's clearance, return the
+- **Fast path first.** When no link undercuts the spatial bound and the line from start to goal is clear at the agent's clearance, return the
   trivial two-point path with no A* at all. Open-terrain chase, the overwhelmingly common case, costs
   one DDA walk.
 - **A\***, 8-connected with corner-cut prevention, a construction-time scaled spatial bound across layers, uniform cost. A per-cell cost
   field is a recorded follow-up seam (it would be a parallel array, the clearance byte leaves no
   room).
-- **String-pulling** on the raw cell path via `GridRay` line-of-sight, so the output is a short list
+- **String-pulling** on the raw cell path by line of sight, so the output is a short list
   of world-space waypoints, not a cell staircase. Smoothing never crosses an inter-layer link, stairs
   stay explicit waypoints.
 - **Node budget.** Every query carries a max-explored-nodes cap. On cap or exhaustion the planner

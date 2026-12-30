@@ -10112,9 +10112,11 @@ smoothing, and their existing arithmetic.
 
 ### Plan a route
 
-`GridPathPlanner` is the shipped `IPathPlanner`: the legacy point query uses a same-layer line-of-sight
+`GridPathPlanner` is the shipped `IPathPlanner`: a point query without a graph uses a same-layer line-of-sight
 fast path, otherwise an 8-connected A* search with corner-cut prevention and string-pulled waypoints,
-crossing layers over `NavSpace.Links` where present:
+crossing layers over `NavSpace.Links` where present. The search is native, so the process needs the `khaoz_native`
+library of `KhaozEngine.Native`. The first planner over a space copies its grids into native memory, about 20 to 60
+bytes a cell, so make it at load and not in a tick. Later planners over the same space share the copy:
 
 ```csharp
 var planner = new GridPathPlanner(space);
@@ -10142,15 +10144,14 @@ shortcuts or string pulling.
 Region discovery records admitted members before expansion. In shared frames, priority scales local octile
 distance to the admitted members' containing cell-index box. This uses the same metric as the cached cost
 ratio despite rounded world centres at large origins. Differing frames retain scaled world XZ distance to
-the extent square. Both apply on every layer. The member box is a value in reused scratch and introduces
-no query allocation. Separate finite-safe progress compares actual admitted members. Point progress compares
-physical 3D feet positions.
+the extent square. Both apply on every layer. Separate finite-safe progress compares actual admitted members. Point
+progress compares physical 3D feet positions.
 Complete searches follow the [numeric cost contract](../KhaozEngine.Navigation/README.md#numeric-cost-contract),
 including its edge-count/arithmetic-envelope error bound and absolute-tolerance scale range. Unlimited
 finite reachability is exact, and finite-budget results are best effort.
 Route choices change in 23.3.0. Stair links cost at least their spatial metric span and one source cell,
 so diagonal Stairs no longer receive a discount. The Navigation README owns the complete cost contract.
-Work is `O(N + E*M)` and storage is `O(N + M)`.
+Work and storage follow the cells of the extent square, the expanded nodes and the members, never the size of the map.
 The AABB reduces exact predicate calls, not `M` for valid predicates. `MaxExpandedNodes` bounds expanded
 nodes only, so it does not bound topology discovery or all query work.
 
@@ -11230,9 +11231,9 @@ wiring.
 A call that has a workspace spends at most the larger of the quota and the largest indivisible
 operation weight. The first operation always runs and later operations must fit the remaining quota.
 `PathPlanningConfig.MinimumQuotaUnits` covers the largest weight, so a configured follower or mover
-stays within its quota. With the same engine version, equal frozen inputs and equal workspace stamp
-history spend equal total units under any quota schedule, on every machine whose numeric kernel makes
-the same planning decisions. A ground profile's native search has no stamp history. A waiting request spends nothing. Once it holds a workspace, it completes on the
+stays within its quota. With the same engine version, equal frozen inputs spend equal total units under any
+quota schedule, on every machine whose numeric kernel makes the same planning decisions. A waiting request spends
+nothing. Once it holds a workspace, it completes on the
 call that runs its last operation, or on its first call if it has no operations. For total work W
 greater than zero, completion needs at most W planning calls, and at fixed quota q at least the largest
 weight L it needs at most `ceil(W / (q - L + 1))` calls. A quota bounds work. Elapsed time varies
@@ -11262,33 +11263,16 @@ own function judges the goal's cells in one go on its first advance, outside the
 Publication depends on the ordered operations and their weights, the sequence of owner calls and
 quotas, the workspace grant and the adoption rule. For equal publication ticks, keep simulation inputs,
 engine version, quotas, pool counts and memberships, call order within each tick, and Reset or
-cancellation events fixed. This also reproduces workspace stamp maintenance. A smaller pool makes
+cancellation events fixed. A smaller pool makes
 publication depend on the work and releases of earlier requests. Keep a supplied region predicate
 pure until the result is ready or cancelled. Equal route bits across platforms also depend on the
 numeric kernel.
 
-Choose a quota on the hardware that runs the simulation. From an engine source checkout, the
-calibration diagnostic reports sampled timings, work units by kind, and slice counts at several quotas.
-Compare those observations with the workload and time available on your own hardware. Work units
+Choose a quota on the hardware that runs the simulation. Time the owner's ticks on your own map at several quotas,
+with the longest routes that your creatures ask for, and take the largest quota that fits your tick. Work units
 and `PathPlanningConfig.MinimumQuotaUnits` can change between engine versions, so a tuned quota
 belongs to the engine version it was measured on. Check it against the runtime minimum after an
-upgrade.
-
-```bash
-DOTNET_TieredCompilation=0 KE_ROUTE_CALIBRATION_TIMING=1 dotnet test KhaozEngine.Movement.Tests -c Release --filter FullyQualifiedName~RouteCalibrationDiagnosticsTests.ReportsRouteCalibrationTimes --logger 'console;verbosity=detailed'
-```
-
-On 2026-11-22, one development machine (Apple M2 Max, arm64, .NET 10, tiered compilation off) provided
-the reference measurements. The machine was busy. Rescaling the measured operations to the calibrated
-table gives about 6 ns per unit for common work (5.7 to 6.7 ns), and 4.3 and 4.4 ns for the two rare
-reconstruction steps with weight 1. A search unit in a constrained unreachable fixture cost about
-2.7 ns against 6.7 ns in the open-ground expansion fixture. For the footprint-heavy requests at quotas
-of 1,024, 4,096 and 16,384 units under the weights in force before calibration, the observed 99th
-percentile advance cost per unit was about 1.2 to 1.45 times the median. Those advances were not
-measured again under the calibrated table. The 64 and 256 unit rows are left out of that range
-because clock overhead can be material at those quotas. These figures describe that machine and
-those fixtures. Use your own measurements for deployment
-and see the [calibration rationale](design/REGION-ROUTE-PLANNING.md#calibration) for the limits.
+upgrade. The [weight table](design/REGION-ROUTE-PLANNING.md#weight-table) says what one unit stands for.
 
 ### Route-free approach (`DirectMoveToRange`)
 

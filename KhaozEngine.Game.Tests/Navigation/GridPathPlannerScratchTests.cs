@@ -8,9 +8,8 @@ using Xunit;
 namespace KhaozEngine.Tests.Navigation;
 
 /// <summary>
-/// The planner's reused search scratch (KhaozEngine#1288): a warmed query allocates only the path it
-/// returns, routes stay right across the generation stamp's wraparound, and overlapping queries on one
-/// planner never share working memory.
+/// The working memory that a planner reuses (KhaozEngine#1288): a warmed query allocates only the path it returns,
+/// and overlapping queries on one planner never share it.
 /// </summary>
 [Collection("AllocSensitive")]
 public class GridPathPlannerScratchTests
@@ -42,32 +41,6 @@ public class GridPathPlannerScratchTests
         var region = new NavGoalRegion(Goal, 1f, feet => Vector3.Distance(feet, Goal) <= 1f);
         AssertAllocatesOnlyThePath("region query",
             () => planner.FindPath(Start, region, AgentRadius, Budget));
-    }
-
-    [Fact]
-    public void RoutesStayIdenticalAcrossTheGenerationWraparound()
-    {
-        for (int seed = 1; seed <= 6; seed++)
-        {
-            var corpus = new PlannerCorpus(3000 + seed);
-            NavSpace space = corpus.NextSpace(surfaces: true);
-            var planner = new GridPathPlanner(space);
-            for (int q = 0; q < 24; q++)
-            {
-                // Two searches before the wrap leave stamps at the counter's top. Without the wrap's
-                // clear they would read as live nodes with stale scores in every later search.
-                if (q == 4) planner.SeedScratchGeneration(int.MaxValue - 5);
-                Vector3 start = corpus.NextPoint();
-                NavGoalRegion region = corpus.NextRegion();
-                Vector3 goal = corpus.NextPoint();
-                GridPathPlannerEqualityCorpusTests.AssertSame(
-                    new GridPathPlanner(space).FindPath(start, goal, 0f, PathQueryBudget.Default),
-                    planner.FindPath(start, goal, 0f, PathQueryBudget.Default), null, $"seed {seed} point {q}");
-                GridPathPlannerEqualityCorpusTests.AssertSame(
-                    new GridPathPlanner(space).FindPath(start, region, 0f, PathQueryBudget.Default),
-                    planner.FindPath(start, region, 0f, PathQueryBudget.Default), null, $"seed {seed} region {q}");
-            }
-        }
     }
 
     [Fact]

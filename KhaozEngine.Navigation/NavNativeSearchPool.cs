@@ -16,7 +16,7 @@ internal sealed class NavNativeSearchPool
     {
         // Callers can overlap, so each call takes its own search.
         if (!_searches.TryTake(out NavNativeSearch? search)) search = new NavNativeSearch();
-        khaoz_nav_answer answer = search.Start(view, query.Question, query.Cells);
+        khaoz_nav_answer answer = search.Start(view, query);
         var route = new NavNativeRoute(search.Path(answer), answer.price, (int)answer.expanded_cells,
             answer.certified != 0, answer.straightened != 0);
         _searches.Add(search);

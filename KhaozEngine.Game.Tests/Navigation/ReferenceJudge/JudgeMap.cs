@@ -5,9 +5,9 @@ using System.Numerics;
 using KhaozEngine.Dungeon;
 using KhaozEngine.Navigation;
 
-namespace KhaozEngine.Tests.Navigation.NativeJudge;
+namespace KhaozEngine.Tests.Navigation.ReferenceJudge;
 
-/// <summary>One map on which the managed grid search judges the native one. Every map comes from a fixed seed.</summary>
+/// <summary>One map on which the reference search judges the planner. Every map comes from a fixed seed.</summary>
 internal sealed record JudgeMap(NavSpace Space, NavTraversalGraph? Graph = null)
 {
     const float Step = 0.4f;
@@ -18,11 +18,6 @@ internal sealed record JudgeMap(NavSpace Space, NavTraversalGraph? Graph = null)
         "flat", "hops", "two layers", "three layers", "other cell size", "other origin", "other yaw", "all frames",
         "turned", "turned back", "dungeon", "guarded", "guarded frames", "far", "rounding", "pages", "pages guarded",
     ];
-
-    /// <summary>Cells so small and so far out that their centres round into other cells.</summary>
-    internal bool Rounds { get; private init; }
-
-    internal bool HasHeights => Space.Layers.All(grid => grid.HasSurfaceHeights);
 
     internal static JudgeMap Create(string name)
     {
@@ -44,22 +39,13 @@ internal sealed record JudgeMap(NavSpace Space, NavTraversalGraph? Graph = null)
             "guarded" => Guarded(random, Stacked(random, new Frame(), new Frame()).Space),
             "guarded frames" => Guarded(random, Stacked(random, new Frame(), new Frame { Size = 0.8f, Yaw = 0.35f }).Space),
             "far" => Stacked(random, new Frame { Size = 0.1f, X = 100_000.3f, Z = -80_000.7f }),
-            "rounding" => Stacked(random, new Frame { Size = 0.006f, X = 100_000.3f, Z = -80_000.7f }) with { Rounds = true },
+            // Cells so small and so far out that their centres round into other cells.
+            "rounding" => Stacked(random, new Frame { Size = 0.006f, X = 100_000.3f, Z = -80_000.7f }),
             "pages" => new(Pages(random)),
             "pages guarded" => Guarded(random, Pages(random)),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
     }
-
-    /// <summary>The same cells with a floor at zero, which a region goal needs. The search over it is the same.</summary>
-    internal NavSpace WithFloors()
-        => HasHeights ? Space : new NavSpace(Space.Layers.Select(grid =>
-        {
-            var blocked = new bool[grid.Width * grid.Height];
-            for (int i = 0; i < blocked.Length; i++) blocked[i] = grid.ClearanceAt(i % grid.Width, i / grid.Width) == 0;
-            return NavGrid.FromBlockedSurfaces(grid.Width, grid.Height, grid.CellSize, grid.OriginX, grid.OriginZ, blocked,
-                new float[blocked.Length], grid.YMin, grid.YMax, grid.YawRadians);
-        }).ToArray(), Space.Links);
 
     readonly record struct Frame()
     {

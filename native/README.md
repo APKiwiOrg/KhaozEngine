@@ -2994,7 +2994,7 @@ below its ratio, also when it ends on a closed cell. A link of infinite price tu
 Between layers of one frame a region is bounded by its members, otherwise by the square around its anchor.
 A baked map refuses layers of different frames.
 
-A plain map follows the managed `GridPathPlanner` to the bit, with its rounding:
+A plain map answers every question of `GridPathPlanner`. Its rules, down to the rounding:
 
 - An end snaps ring by ring around its own cell, up to the snap radius in cells, rounded up. The first ring
   with an open cell wins, in it the nearest centre, and on a tie the earlier cell in Z then X. A goal whose
@@ -3005,11 +3005,11 @@ A plain map follows the managed `GridPathPlanner` to the bit, with its rounding:
 - The pull keeps the farthest cell in sight within a run of walked cells. It never passes a link. A stair
   or hop landing in the goal's cell moves to the exact goal. A drop keeps its landing, and the goal follows.
 - Far from the origin the centre of a snapped start can round into another cell, which the search then
-  starts from, even when it is closed. A cell past the end of its row is the next one in the map's order,
-  as the managed index has it. Past the last cell the answer is unreachable.
+  starts from, even when it is closed. A cell past the end of its row is the next one in the map's order.
+  Past the last cell the answer is unreachable.
 
 A goal of chosen cells walks its square like any other region on a map without columns, so it costs the
-same units as the managed predicate.
+same units.
 
 The internal ground search uses the same cursor for bounded slices and an uninterrupted request.
 It follows directed exits and the stored link order, keeps exact accumulated prices and returns raw

@@ -21,7 +21,7 @@ internal static class CorpusMap
         writer.Write(body.required_areas);
         writer.Write(body.excluded_areas);
         writer.Write(body.checks_headroom != 0);
-        writer.Write(PlannerWalkingPrices.Cost(1f, diagonal: true));
+        writer.Write(MathF.Sqrt(2f));
 
         WriteColumns(writer, navigation.Footprint.Columns);
         writer.Write(navigation.Graph.Layers.Count);

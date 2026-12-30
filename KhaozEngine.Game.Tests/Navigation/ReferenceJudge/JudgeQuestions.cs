@@ -4,7 +4,7 @@ using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 
-namespace KhaozEngine.Tests.Navigation.NativeJudge;
+namespace KhaozEngine.Tests.Navigation.ReferenceJudge;
 
 /// <summary>One question to both searches. A goal without a region is a point.</summary>
 internal readonly record struct JudgeQuestion(Vector3 Start, Vector3 Goal, NavGoalRegion? Region, string Shape, float Radius,
@@ -13,7 +13,7 @@ internal readonly record struct JudgeQuestion(Vector3 Start, Vector3 Goal, NavGo
 /// <summary>Draws questions from a fixed seed: ends in the open, on walls, on borders, on corners and outside.</summary>
 internal sealed class JudgeQuestions(JudgeMap map, int seed)
 {
-    /// <summary>The kinds of region goals. The last one is a function that only C# can judge.</summary>
+    /// <summary>The kinds of region goals. The last one is a function of the caller.</summary>
     internal static readonly string[] Shapes = ["capsule", "box", "reach", "function"];
 
     static readonly float[] Radii = [0f, 0f, 0.3f, 0.9f, 1.6f];

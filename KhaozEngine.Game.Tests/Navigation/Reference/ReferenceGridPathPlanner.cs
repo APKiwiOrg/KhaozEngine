@@ -118,6 +118,9 @@ internal sealed partial class ReferenceGridPathPlanner : IRegionPathPlanner
         return RunAStar(startLayer, from, goalLayer, goalPoint, agentRadius, budget);
     }
 
+    /// <summary>The factor below which no step or link is cheaper than its length.</summary>
+    internal double PriceBound => _spatialBound.Scale;
+
     /// <summary>Whether a search from either point starts in one cell.</summary>
     internal bool SharesStart(Vector3 first, Vector3 second, float agentRadius, float snapRadius)
         => StartCell(first, agentRadius, snapRadius) is { } cell && StartCell(second, agentRadius, snapRadius) == cell;

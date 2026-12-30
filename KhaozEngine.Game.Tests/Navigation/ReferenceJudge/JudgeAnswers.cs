@@ -3,9 +3,9 @@ using System.Linq;
 using KhaozEngine.Navigation;
 using Xunit;
 
-namespace KhaozEngine.Tests.Navigation.NativeJudge;
+namespace KhaozEngine.Tests.Navigation.ReferenceJudge;
 
-/// <summary>Counts what the managed search answered, because a kind of goal that is never met compares nothing.</summary>
+/// <summary>Counts what the reference answered, because a kind of goal that is never met compares nothing.</summary>
 internal sealed class JudgeAnswers
 {
     readonly SortedDictionary<string, int> _counts = [];

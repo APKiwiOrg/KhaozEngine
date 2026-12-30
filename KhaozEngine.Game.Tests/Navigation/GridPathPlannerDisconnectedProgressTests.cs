@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Navigation;
 using Xunit;
 using static KhaozEngine.Tests.Navigation.DisconnectedPlannerFixture;
+using static KhaozEngine.Tests.Navigation.GridPathRequestFixtures;
 
 namespace KhaozEngine.Tests.Navigation;
 
@@ -17,7 +18,7 @@ public class GridPathPlannerDisconnectedProgressTests
         NavSpace space = NavSpace.Single(Grid(3, 2, (x, z) => z == 0 && x != 1));
         NavGrid replacement = Grid(3, 2, (x, z) => z == 1 || x != 1);
         NavTraversalGraph graph = Graph(space);
-        var planner = guarded ? new GridPathPlanner(space, graph) : new GridPathPlanner(space);
+        var planner = guarded ? new JudgedPlanner(space, graph) : new JudgedPlanner(space);
         NavSpace owned = guarded ? graph.Space : space;
         Exception? mutation = Record.Exception(() =>
         {
@@ -41,7 +42,7 @@ public class GridPathPlannerDisconnectedProgressTests
     public void DisconnectedTerminalCertifiesButEarlierUsefulPartialStillSearches(int expansions)
     {
         NavSpace space = NavSpace.Single(Grid(7, 1, (x, _) => x != 4));
-        var planner = new GridPathPlanner(space);
+        var planner = new JudgedPlanner(space);
         var goal = new Vector3(6.5f, 0f, 0.5f);
         PathQueryBudget budget = Budget(expansions);
         Check(planner, new Vector3(3.5f, 0f, 0.5f), goal, budget, certified: true);
@@ -58,7 +59,7 @@ public class GridPathPlannerDisconnectedProgressTests
     {
         NavSpace space = NavSpace.Single(Grid(5, 3, (x, z) =>
             (x == 1 || x == 2) && z == 0 || x == 0 && z == 2 || x == 4 && z == 0));
-        var planner = new GridPathPlanner(space);
+        var planner = new JudgedPlanner(space);
         var start = new Vector3(1.5f, 0f, 0.5f);
         // The anchor is only a discovery bound. Progress must reduce the actual members in order.
         var equal = new NavGoalRegion(new Vector3(2f, 0f, 1f), 3f,
@@ -71,7 +72,7 @@ public class GridPathPlannerDisconnectedProgressTests
         NavSpace tied = NavSpace.Single(Grid(3, 3, (x, z) => z == 0 && x != 1 || x == 1 && z == 2));
         var link = new NavLink(0, 0, 0, 0, 2, 0);
         tied = new NavSpace(tied.Layers, new[] { link });
-        Check(new GridPathPlanner(tied), new Vector3(0.5f, 0f, 0.5f),
+        Check(new JudgedPlanner(tied), new Vector3(0.5f, 0f, 0.5f),
             Member(new Vector3(1.5f, 0f, 2.5f)), Budget(8), certified: true);
     }
 
@@ -89,7 +90,7 @@ public class GridPathPlannerDisconnectedProgressTests
         var graph = new NavTraversalGraph(space, 0f, 1f,
             new[] { new NavTraversalLayer(1, 1, new[] { true }, new byte[1]),
                 new NavTraversalLayer(1, 1, new[] { true }, new byte[1]) }, new[] { link });
-        foreach (GridPathPlanner planner in new[] { new GridPathPlanner(space), new GridPathPlanner(space, graph) })
+        foreach (JudgedPlanner planner in new[] { new JudgedPlanner(space), new JudgedPlanner(space, graph) })
         {
             NavPath path = Check(planner, new Vector3(0.5f, 4f, 0.5f), Member(new Vector3(0.5f, 0f, 0.5f)),
                 Budget(8) with { WalkOnly = walkOnly }, certified: false);
@@ -104,7 +105,7 @@ public class GridPathPlannerDisconnectedProgressTests
         NavSpace space = NavSpace.Single(Grid(2, 1, (_, _) => true));
         var graph = new NavTraversalGraph(space, 0f, 1f,
             new[] { new NavTraversalLayer(2, 1, new[] { true, true }, new byte[] { 1, 0 }) }, Array.Empty<NavLink>());
-        var planner = new GridPathPlanner(space, graph);
+        var planner = new JudgedPlanner(space, graph);
         NavPath path = Check(planner, new Vector3(1.5f, 0f, 0.5f), Member(new Vector3(0.5f, 0f, 0.5f)), Budget(8), false);
         Assert.Same(NavPath.Unreachable, path);
         Check(planner, new Vector3(0.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 0.5f), Budget(8), false);
@@ -130,7 +131,7 @@ public class GridPathPlannerDisconnectedProgressTests
             new[] { new NavTraversalLayer(5, 5, accepted, exits) }, Array.Empty<NavLink>());
         int dx = NavTraversalLayer.NeighborX(direction), dz = NavTraversalLayer.NeighborZ(direction);
         var goal = new Vector3(2.5f + 2 * dx, 0f, 2.5f + 2 * dz);
-        NavPath path = Check(new GridPathPlanner(space, graph), new Vector3(2.5f, 0f, 2.5f), Member(goal), Budget(8), false);
+        NavPath path = Check(new JudgedPlanner(space, graph), new Vector3(2.5f, 0f, 2.5f), Member(goal), Budget(8), false);
         Assert.Equal(NavPathStatus.Partial, path.Status);
         Assert.Equal(new[] { new NavWaypoint(new Vector2(2.5f + dx, 2.5f + dz), 0) }, path.Waypoints);
     }
@@ -146,7 +147,7 @@ public class GridPathPlannerDisconnectedProgressTests
             ? NavGrid.FromBlockedSurfaces(3, 1, 1f, 0f, 0f, new[] { false, true, false }, new[] { 4f, 0f, 0f })
             : Grid(3, 1, (x, _) => x != 1);
         var space = new NavSpace(new[] { grid }, new[] { link });
-        foreach (GridPathPlanner planner in new[] { new GridPathPlanner(space), new GridPathPlanner(space, Graph(space)) })
+        foreach (JudgedPlanner planner in new[] { new JudgedPlanner(space), new JudgedPlanner(space, Graph(space)) })
         {
             NavPath path = Check(planner, new Vector3(0.5f, kind == NavLinkKind.Drop ? 4f : 0f, 0.5f),
                 Member(new Vector3(2.5f, 0f, 0.5f)), Budget(8), false);
@@ -155,23 +156,23 @@ public class GridPathPlannerDisconnectedProgressTests
     }
 
     [Fact]
-    public void SeededPointAndRegionCorpusMatchesTheUnchangedSearchIncludingWalkOnly()
+    public void SeededPointAndRegionCorpusMatchesTheReferenceIncludingWalkOnly()
     {
         var seen = new GridPathPlannerEqualityCorpusTests.StatusTally();
         for (int seed = 1; seed <= 12; seed++)
         {
             var corpus = new PlannerCorpus(5000 + seed);
             NavSpace space = corpus.NextSpace(surfaces: true);
-            foreach (GridPathPlanner planner in new[] { new GridPathPlanner(space), new GridPathPlanner(space, corpus.NextGraph()) })
+            foreach (JudgedPlanner planner in new[] { new JudgedPlanner(space), new JudgedPlanner(space, corpus.NextGraph()) })
                 for (int q = 0; q < 24; q++)
                 {
                     Vector3 start = corpus.NextPoint(), goal = corpus.NextPoint();
                     NavGoalRegion region = corpus.NextRegion();
                     PathQueryBudget budget = corpus.NextBudget() with { WalkOnly = q % 2 == 0 };
-                    GridPathPlannerEqualityCorpusTests.AssertSame(planner.FindPathWithoutCertificateForTests(start, goal, 0f, budget),
-                        planner.FindPath(start, goal, 0f, budget), seen, $"point seed {seed}, query {q}");
-                    GridPathPlannerEqualityCorpusTests.AssertSame(planner.FindPathWithoutCertificateForTests(start, region, 0f, budget),
-                        planner.FindPath(start, region, 0f, budget), seen, $"region seed {seed}, query {q}");
+                    GridPathPlannerEqualityCorpusTests.AssertSame(planner.Reference.FindPath(start, goal, 0f, budget),
+                        planner.Planner.FindPath(start, goal, 0f, budget), seen, $"point seed {seed}, query {q}");
+                    GridPathPlannerEqualityCorpusTests.AssertSame(planner.Reference.FindPath(start, region, 0f, budget),
+                        planner.Planner.FindPath(start, region, 0f, budget), seen, $"region seed {seed}, query {q}");
                 }
         }
         seen.AssertCoversEveryStatus();
@@ -181,7 +182,7 @@ public class GridPathPlannerDisconnectedProgressTests
     public void LegacySnapTieAndExactMembershipRunBeforeTheCertificate()
     {
         NavSpace space = NavSpace.Single(Grid(5, 1, (x, _) => x is 0 or 2 or 4));
-        var planner = new GridPathPlanner(space);
+        var planner = new JudgedPlanner(space);
         var blockedStart = new Vector3(1.5f, 0f, 0.5f);
         var goal = new Vector3(4.5f, 0f, 0.5f);
         Check(planner, blockedStart, Member(goal), Budget(8), false, searches: false);
@@ -199,33 +200,28 @@ public class GridPathPlannerDisconnectedProgressTests
         // resolves as blocked cell 2. The old search can leave that cell and progress through cell 3.
         const float origin = 16_777_216f;
         NavSpace space = NavSpace.Single(Grid(7, 1, (x, _) => x is 1 or 3 or 6, originX: origin));
-        NavPath path = Check(new GridPathPlanner(space), new Vector3(origin + 2f, 0f, 0.5f),
+        NavPath path = Check(new JudgedPlanner(space), new Vector3(origin + 2f, 0f, 0.5f),
             Member(new Vector3(origin + 6f, 0f, 0.5f)), Budget(8) with { SnapRadius = 3f }, false);
         Assert.Equal(NavPathStatus.Partial, path.Status);
         Assert.Equal(new[] { new NavWaypoint(new Vector2(origin + 4f, 0.5f), 0) }, path.Waypoints);
     }
 
     [Fact]
-    public void GuardedRejectionsAndQueryRestrictionsRemainConservative()
+    public void AGuardedRejectionIsNoCertificate()
     {
         NavSpace space = NavSpace.Single(Grid(3, 1, (_, _) => true));
         var graph = new NavTraversalGraph(space, 0.2f, 1f,
             new[] { new NavTraversalLayer(3, 1, new[] { false, true, true }, new byte[] { 0, 1, 0 }) }, Array.Empty<NavLink>());
-        var planner = new GridPathPlanner(space, graph);
-        Assert.Throws<ArgumentException>(() => planner.FindPath(Vector3.Zero, Member(Vector3.Zero), 0f, Budget(8)));
-        Assert.Same(NavPath.Unreachable, planner.FindPath(new Vector3(0.5f, 0f, 0.5f),
-            Member(new Vector3(2.5f, 0f, 0.5f)), 0.2f, Budget(8) with { SnapRadius = 3f }));
-        Assert.Equal((0, 0), planner.WorkForTests);
-        var restricted = new GridPathPlanner(space, graph, edge => edge.FromX == edge.ToX);
-        NavPath path = restricted.FindPath(new Vector3(1.5f, 0f, 0.5f), Member(new Vector3(2.5f, 0f, 0.5f)), 0.2f, Budget(8));
-        Assert.Same(NavPath.Unreachable, path);
-        Assert.Equal((1, 0), restricted.WorkForTests);
+        var planner = new JudgedPlanner(space, graph);
+        Assert.Throws<ArgumentException>(() => planner.Planner.FindPath(Vector3.Zero, Member(Vector3.Zero), 0f, Budget(8)));
+        Check(planner, new Vector3(0.5f, 0f, 0.5f), Member(new Vector3(2.5f, 0f, 0.5f)),
+            Budget(8) with { SnapRadius = 3f }, certified: false, searches: false, radius: 0.2f);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void NonFiniteProgressFallsThroughToTheUnchangedSearch(bool nanAtStart)
+    public void NonFiniteProgressFallsThroughToTheSearch(bool nanAtStart)
     {
         int width = nanAtStart ? 3 : 4;
         int nanCell = nanAtStart ? 0 : 1;
@@ -237,7 +233,7 @@ public class GridPathPlannerDisconnectedProgressTests
         Assert.True(grid.IsPassable(nanCell, 0, 0f));
         Assert.True(float.IsNaN(grid.RestingHeightAt(nanCell, 0)!.Value));
         var goal = new Vector3(width - 0.5f, 0f, 0.5f);
-        NavPath path = Check(new GridPathPlanner(NavSpace.Single(grid)), new Vector3(0.5f, 0f, 0.5f),
+        NavPath path = Check(new JudgedPlanner(NavSpace.Single(grid)), new Vector3(0.5f, 0f, 0.5f),
             Member(goal), Budget(8), certified: false);
         Assert.Same(NavPath.Unreachable, path);
     }
@@ -251,7 +247,7 @@ public class GridPathPlannerDisconnectedProgressTests
     {
         NavSpace space = NavSpace.Single(Grid(componentNodes + 2, members, (x, z) =>
             x < componentNodes && z == 0 || x == componentNodes + 1));
-        var planner = new GridPathPlanner(space);
+        var planner = new JudgedPlanner(space);
         var start = new Vector3(componentNodes - 0.5f, 0f, 0.5f);
         var region = new NavGoalRegion(new Vector3(componentNodes + 1.5f, 0f, 0.5f), members,
             feet => feet.X == componentNodes + 1.5f);
@@ -262,7 +258,7 @@ public class GridPathPlannerDisconnectedProgressTests
     public void ExactDuckTerminalRequestHasEightMembersAndSkipsTheSearch()
     {
         NavSpace space = DuckSpace();
-        var planner = new GridPathPlanner(space, Graph(space, 0.2f));
+        var planner = new JudgedPlanner(space, Graph(space, 0.2f));
         NavGoalRegion region = DuckRegion();
         int members = 0;
         NavGrid grid = space.Layers[0];
@@ -276,23 +272,18 @@ public class GridPathPlannerDisconnectedProgressTests
         Check(planner, DuckStart, region, new PathQueryBudget { MaxExpandedNodes = 4096, SnapRadius = 3f, WalkOnly = false }, true, radius: 0.2f);
     }
 
-    internal static PathQueryBudget Budget(int expansions) => new() { MaxExpandedNodes = expansions, SnapRadius = 0f };
+    static NavPath Check(JudgedPlanner planner, Vector3 start, Vector3 goal, PathQueryBudget budget, bool certified)
+        => Check(planner.Reference.FindPath(start, goal, 0f, budget), planner.Planner.Ask(start, goal, 0f, budget),
+            budget, certified, searches: true);
 
-    static NavPath Check(GridPathPlanner planner, Vector3 start, Vector3 goal, PathQueryBudget budget,
-        bool certified, bool searches = true)
-        => CheckCore(planner, () => planner.FindPathWithoutCertificateForTests(start, goal, 0f, budget),
-            () => planner.FindPath(start, goal, 0f, budget), certified, searches);
-
-    static NavPath Check(GridPathPlanner planner, Vector3 start, NavGoalRegion goal, PathQueryBudget budget,
+    static NavPath Check(JudgedPlanner planner, Vector3 start, NavGoalRegion goal, PathQueryBudget budget,
         bool certified, bool searches = true, float radius = 0f)
-        => CheckCore(planner, () => planner.FindPathWithoutCertificateForTests(start, goal, radius, budget),
-            () => planner.FindPath(start, goal, radius, budget), certified, searches);
+        => Check(planner.Reference.FindPath(start, goal, radius, budget), planner.Planner.Ask(start, goal, radius, budget),
+            budget, certified, searches);
 
-    static NavPath CheckCore(GridPathPlanner planner, Func<NavPath> unchanged, Func<NavPath> enabled, bool certified, bool searches)
+    static NavPath Check(NavPath expected, NavNativeRoute answer, PathQueryBudget budget, bool certified, bool searches)
     {
-        NavPath expected = unchanged();
-        (int beforeSearches, int beforeCertificates) = planner.WorkForTests;
-        NavPath actual = enabled();
+        NavPath actual = answer.Path;
         Assert.Equal(expected.Status, actual.Status);
         Assert.Equal(expected.Waypoints, actual.Waypoints);
         for (int i = 0; i < expected.Waypoints.Count; i++)
@@ -301,9 +292,22 @@ public class GridPathPlannerDisconnectedProgressTests
             Assert.Equal(BitConverter.SingleToInt32Bits(expected.Waypoints[i].Position.Y), BitConverter.SingleToInt32Bits(actual.Waypoints[i].Position.Y));
             Assert.Equal(expected.IsCollinearPassThrough(i), actual.IsCollinearPassThrough(i));
         }
-        Assert.Equal(beforeCertificates + (certified ? 1 : 0), planner.WorkForTests.Certificates);
-        Assert.Equal(beforeSearches + (!certified && searches ? 1 : 0), planner.WorkForTests.Searches);
+        Assert.Equal(certified, answer.Certified);
+        Assert.Equal(!certified && searches && budget.MaxExpandedNodes > 0, answer.Expanded > 0);
         if (certified) Assert.Same(NavPath.Unreachable, actual);
         return actual;
+    }
+
+    /// <summary>The planner beside the reference, which always searches where the planner may refuse before.</summary>
+    sealed class JudgedPlanner
+    {
+        internal JudgedPlanner(NavSpace space) => (Planner, Reference) = (new(space), new(space));
+
+        internal JudgedPlanner(NavSpace space, NavTraversalGraph graph)
+            => (Planner, Reference) = (new(space, graph), new(space, graph));
+
+        internal GridPathPlanner Planner { get; }
+
+        internal ReferenceGridPathPlanner Reference { get; }
     }
 }

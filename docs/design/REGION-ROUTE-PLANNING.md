@@ -20,8 +20,8 @@ straightener's fallback. Start admission and each shortcut guard use the same ca
 crossing rules as synchronous admission. Each guard resolves both endpoints and their layers, scans
 footprint rows and columns, then checks directed crossings. Straightening retains required anchors and
 checks the centre, positive and negative side lines in order. The cursors retain scan state between
-calls without allocating a scan buffer. Beginning a request allocates its handle and admission.
-Prewarmed scratch stays fixed during advances, and a nonempty published route allocates its result.
+calls without allocating a scan buffer. Beginning a request allocates its handle.
+A workspace is a native search that keeps its memory between requests, and a nonempty published route allocates its result.
 
 While the route is pending, the follower drops the previous path and holds at zero motion.
 `MoveToRange` preserves its stall window during this wait. An exhausted Partial route's cooldown
@@ -39,9 +39,8 @@ range or capsule clears pending work through its shape reset.
 
 Consumers opt in through a follower or a mover. Direct request handles and straightener-specific
 pools stay engine-owned so the public route goes through the owner and its space, lease, budget and
-adoption checks. Point queries and custom planners plan synchronously. A view with query-time area
-exclusions also plans synchronously because one search edge can scan a whole footprint under that
-traversal constraint. Including that scan in one ordinary edge charge would hide its work.
+adoption checks. Point queries and custom planners plan synchronously. A view with excluded areas plans in slices too,
+because its native view holds the refused cells, steps and links before the first question.
 
 ## Work contract
 
@@ -53,15 +52,15 @@ fixed quota q at least the largest weight L, a nonfinal call spends at least q -
 finishes within `ceil(W / (q - L + 1))` calls. A zero-work request finishes on the first call with a
 workspace. A mover that is suspended or waiting for a lease makes no advances on those ticks.
 
-Equal frozen inputs and equal workspace stamp history spend equal units. Publication additionally
+Equal frozen inputs spend equal units. Publication additionally
 depends on the owner's calls and quotas, exact workspace grant order and adoption. To replay it,
 hold simulation inputs, engine version, quotas, pool sizes and memberships, per-tick call order and
 Reset or cancellation events fixed. The numeric kernel also determines cross-platform bit equality.
 
 A weight counts work, so data can change its elapsed cost. An edge may push to a heap, a captured column
-may hold many surfaces, a predicate may perform caller work and publication may allocate storage for a
-large route. The quota leaves those times and first-use costs unbounded. Synchronous queries keep their
-own scratch and directly drive the same route rules without leasing a workspace.
+may hold many surfaces and publication may allocate storage for a large route. A goal that is a function of the caller
+is asked for all its cells on the first advance. The quota leaves those times and first-use costs unbounded. Synchronous
+queries run the same native search to its end without leasing a workspace.
 
 ## Weight table
 
@@ -73,7 +72,6 @@ own scratch and directly drive the same route rules without leasing a workspace.
 | Member | 4 | Test one candidate cell and record its membership. |
 | CertificateLabel | 1 | Check one region member's connectivity label. |
 | CertificateProgress | 1 | Compare one node in the certified component against one member. |
-| Wrap | 2 | Clear one fixed block of stamps on workspace generation wrap. |
 | Seed | 4 | Seed the open set with the start node. |
 | Pop | 4 | Take one open-set entry and check its search state. |
 | SearchProgress | 1 | Compare the current search node against one region member. |
@@ -99,44 +97,11 @@ own scratch and directly drive the same route rules without leasing a workspace.
 
 ## Calibration
 
-The route calibration diagnostic used fixed fixtures, phase windows and whole requests cut at several
-quotas. It warmed the requests, recorded per-kind operation counts separately and timed slices in
-held no-collection windows. Workloads dominated by a kind and isolated phase probes estimated its
-cost. The crossing probe compared windows of 128 and 256 crossings, with a mixed fixture as a cross
-check. The data price Neighbor, Pop and SearchProgress as an expansion bundle. They cannot price
-those three separately. The projected-row probe is indicative at the clock's resolution, so the
-mixed fixture supplied the FootprintRow estimate.
+The weights were calibrated on 2026-11-22 on the managed search that came before the native one, with fixed fixtures and
+windows of one work kind (Apple M2 Max, tiered compilation off). They priced a unit at about 6 ns there, and 2.7 ns in a
+search without a way out. The native search keeps the table and not the prices: a weight decides on which tick a route is
+ready, so a new table would move replays. The publication digests in the tests pin those ticks.
 
-The measurements came from one busy development machine on 2026-11-22 (Apple M2 Max, arm64, .NET 10,
-tiered compilation off). Rescaling the measured operation costs gives 5.7 to 6.7 ns per unit for the
-common kinds under the calibrated table, about 6 ns. Parent and Copy are about 4.3 and 4.4 ns per unit
-at weight 1. Search in the constrained unreachable fixture was about 2.7 ns per unit against 6.7 ns
-for the open-ground expansion fixture. The model therefore transfers poorly to some searches. For
-the footprint-heavy requests at quotas of 1,024, 4,096 and 16,384 units, measured under the weights
-in force before calibration, the 99th percentile advance cost per unit was about 1.2 to 1.45 times
-the median. Advances were not measured again under the calibrated table. The 64 and 256 unit rows
-were report-only and are left out of that range because clock overhead can be material at those
-quotas. The measurements supply no elapsed-time bound.
-
-FootprintSetup, shared by EndpointStart and SegmentStart, and the straightening feet, candidate and
-offset charges were set by scaling their related segment charges and rounding up. Straightening
-allocation and copy keep the analogous search weights. Layer, MemberBox, CertificateLabel, Seed,
-Wrap and Allocate lack separate cost estimates and keep their weights. Member and Link were measured
-and their charges target the common per-unit cost. The numerical table only changes accounting.
-The same operations and route bits are covered by literal traces and publication digests.
-
-The calibration ranked integer tables by the spread of cost per unit across kinds that accounted for
-at least 1 percent of a whole request. A table with the minimum spread of 1.32 uses Neighbor 12, Pop 8,
-SearchProgress 2, FootprintColumn 11, CellCrossing 9, EndpointLayer 7, FootprintRow 4 and Decode 3. The
-shipped table's spread is 1.55. Parent and Copy hold under 2 percent of each request and already have
-the minimum weight of 1. Among kinds with at least 2 percent of a request, the shipped table's spread
-is 1.17 compared with 1.29 for the minimum-spread table.
-
-The shipped table takes the same or fewer calls at all three estimated time budgets on the measured
-request shapes. At 0.3 ms it projects 5, 15 and 6 calls for the median, largest and unreachable
-requests. The minimum-spread table projects 5, 16 and 7. The shipped table keeps the expansion bundle
-weights and keeps the largest operation at 7 units instead of 12. A smaller largest operation lowers
-the quota floor exposed by `PathPlanningConfig.MinimumQuotaUnits` and the quota a call can leave unused
-when its next operation does not fit, at most 6 units instead of 11. Those tradeoffs carry more weight
-than reducing the spread of the two rare reconstruction steps. See the [consumer guide](../USING-KHAOZENGINE.md#planning-routes-across-calls)
-for measuring quotas on deployment hardware.
+The table is not the one that spread the price of a unit least. That one had an operation of 12 units, and this one has none
+above 7. The largest operation is the quota floor of `PathPlanningConfig.MinimumQuotaUnits`, and a call leaves at most 6 units
+unused when its next operation does not fit. See the [consumer guide](../USING-KHAOZENGINE.md#planning-routes-across-calls) for choosing a quota on your own hardware.

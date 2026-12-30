@@ -14,13 +14,15 @@ internal sealed unsafe class NavNativeSearch : IDisposable
     private NavNativeHandle? _stopped;
     private float _radius;
 
-    /// <summary>Starts the question, spending at most its work limit, or all it needs for a limit of zero.</summary>
-    internal khaoz_nav_answer Start(NavNativeHandle view, khaoz_nav_question question,
-        ReadOnlySpan<khaoz_nav_cell> cells)
+    /// <summary>Starts the question, spending at most the work limit, or all it needs for a limit of zero.</summary>
+    internal khaoz_nav_answer Start(NavNativeHandle view, in NavNativeQuery query, uint workLimit = 0)
     {
+        khaoz_nav_question question = query.Question;
         question.view = view.Token;
+        question.work_limit = workLimit;
         _radius = question.radius;
-        khaoz_nav_answer answer = Ask(question, cells);
+        khaoz_nav_answer answer = Ask(question, query.ChosenCells);
+        query.ReturnCells();
         _stopped = answer.state == (byte)KHAOZ_NAV_STATE_WORK_LIMIT ? view : null;
         GC.KeepAlive(view);
         return answer;
@@ -38,9 +40,9 @@ internal sealed unsafe class NavNativeSearch : IDisposable
     internal void Settle()
     {
         if (_stopped is not { } view) return;
-        // A start that is not finite is not admitted, so the new question ends at once and holds nothing.
+        // Its cell limit of zero ends the new question at once, also where a start without a place names an open cell.
         var nowhere = new khaoz_nav_vector { x = float.NaN, y = float.NaN, z = float.NaN };
-        Start(view, new khaoz_nav_question { start = nowhere, radius = _radius, goal = { anchor = nowhere } }, default);
+        Start(view, new(new khaoz_nav_question { start = nowhere, radius = _radius, goal = { anchor = nowhere } }, []));
     }
 
     /// <summary>The route of a ready answer.</summary>

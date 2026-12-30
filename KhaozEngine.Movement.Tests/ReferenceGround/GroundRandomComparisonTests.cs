@@ -12,7 +12,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>The managed search and the native one on seeded random questions, in one go and in slices.</summary>
+/// <summary>The ground planner against the reference on seeded random questions, in one go and in slices.</summary>
 public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
 {
     private const int Questions = 200;
@@ -21,12 +21,12 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Sets))]
-    public void TheNativeSearchAnswersLikeTheManagedOne(string name, int seed)
+    public void TheGroundPlannerAnswersLikeTheReference(string name, int seed)
         => Compare(CorpusFixtures.Create(name).Map, 4177 + seed, straightens: name is not ("directed" or "terrain-descent"));
 
     // The recorded sets hold no rotated layer.
     [Fact]
-    public void TheNativeSearchAnswersLikeTheManagedOneOnARotatedLayer() => Compare(Rotated(), 977, straightens: true);
+    public void TheGroundPlannerAnswersLikeTheReferenceOnARotatedLayer() => Compare(Rotated(), 977, straightens: true);
 
     private static GroundNavigation Rotated()
     {
@@ -110,8 +110,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
 
     private sealed class Side(GroundNavigation view) : IDisposable
     {
-        private readonly ManagedGround _managed = new(view);
-        private readonly CorpusRoutePrice _prices = new(view);
+        private readonly ReferenceGround _reference = new(view);
         private PathPlanWorkspaces? _pool;
 
         internal void Ask(Random random, string label, Reached reached)
@@ -130,49 +129,32 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             if (kind == 0)
             {
                 Vector3 to = Feet(random);
-                NavPath raw = _managed.FindPath(start, to, view.AgentRadius, budget);
-                Judge(_managed.Ask(start, to, budget), view.Ask(view.ToPoint(start, to, budget, false)));
-                reached.Add(kind, raw, Check(raw, view.Ask(view.ToPoint(start, to, budget, false)),
+                ReferenceRoute point = _reference.Ask(start, to, budget);
+                reached.Add(kind, point.Path, Check(point, view.Ask(view.ToPoint(start, to, budget, false)),
                     view.Ask(view.ToPoint(start, to, budget, straighten))));
                 return;
             }
 
             NavGoalRegion goal = Goal(random, kind);
-            var question = CorpusQuestion.Path(start, new(GoalKind.Point, goal.Anchor));
-            long expanded = _managed.Grid.SynchronousWorkForTests.Expanded;
-            int certificates = _managed.Grid.SynchronousWorkForTests.Certificates;
-            NavPath managed = _managed.FindPath(start, goal, view.AgentRadius, budget);
-            NavNativeRoute native = view.Ask(view.ToRegion(start, goal, budget, false));
-            Judge(_managed.Ask(start, goal, budget), native);
-            Assert.True(_managed.Grid.SynchronousWorkForTests.Expanded - expanded == native.Expanded, $"{label}. Expanded.");
-            Assert.True(_managed.Grid.SynchronousWorkForTests.Certificates - certificates == (native.Certified ? 1 : 0),
-                $"{label}. Certificate.");
-            double price = _prices.Sum(view, question, managed);
-            Assert.True(BitConverter.DoubleToInt64Bits(price) == BitConverter.DoubleToInt64Bits(native.Price),
-                $"{label}. Price {price} against {native.Price}.");
-            NavPath expected = Check(managed, native,
+            ReferenceRoute raw = _reference.Ask(start, goal, budget);
+            NavPath expected = Check(raw, view.Ask(view.ToRegion(start, goal, budget, false)),
                 view.Ask(view.ToRegion(start, goal, budget, straighten)));
 
-            reached.Add(kind, managed, expected);
+            reached.Add(kind, raw.Path, expected);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
 
-            // The reference knows no refusal before a search, so it opens cells where a certified answer opens none.
-            void Judge(ReferenceRoute judged, NavNativeRoute found)
+            NavPath Check(ReferenceRoute judged, NavNativeRoute found, NavNativeRoute final)
             {
-                Same(judged.Path, found.Path, $"{label}. Reference route.");
+                Same(judged.Path, found.Path, $"{label}. Raw route.");
+                // The reference knows no refusal before a search, so it opens cells where a certified answer opens none.
                 Assert.True((found.Certified ? 0 : judged.Expanded) == found.Expanded,
                     $"{label}. Opened {found.Expanded} against {judged.Expanded}.");
                 Assert.True(judged.Price == found.Price, $"{label}. Price {found.Price} against {judged.Price}.");
-            }
-
-            NavPath Check(NavPath raw, NavNativeRoute found, NavNativeRoute final)
-            {
-                Same(raw, found.Path, $"{label}. Raw route.");
                 NavPath wanted = straighten
-                    ? new ManagedRouteStraightener(new Fixed(raw), view.Space,
-                            (from, to) => ManagedGround.AllowsSegment(view, from, to))
+                    ? new ManagedRouteStraightener(new Fixed(judged.Path), view.Space,
+                            (from, to) => ReferenceGround.AllowsSegment(view, from, to))
                         .FindPath(start, default(Vector3), view.AgentRadius, budget)
-                    : raw;
+                    : judged.Path;
                 Same(wanted, final.Path, $"{label}. Final route.");
                 return wanted;
             }
@@ -187,7 +169,10 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             for (int call = 0; request.State == PathPlanState.Pending; call++)
             {
                 Assert.True(call < 2_000_000, $"{label}. The sliced request does not end.");
+                long before = request.WorkSpent;
                 request.Advance(new(quota));
+                Assert.True(request.WorkSpent - before <= Math.Max(quota, PathPlanningConfig.MinimumQuotaUnits),
+                    $"{label}. One call spent {request.WorkSpent - before} units at quota {quota}.");
             }
             Same(expected, request.Result!, $"{label}. Sliced at quota {quota}.");
 
@@ -197,7 +182,7 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
                 reach * ((float)random.NextDouble() - 0.5f));
             bool same = BitConverter.SingleToInt32Bits(feet.X) == BitConverter.SingleToInt32Bits(start.X) &&
                 feet.Y == start.Y && feet.Z == start.Z;
-            Assert.True(request.StartsFrom(feet) == (same || _managed.SharesStart(start, feet)),
+            Assert.True(request.StartsFrom(feet) == (same || _reference.SharesStart(start, feet)),
                 $"{label}. StartsFrom {feet}.");
         }
 

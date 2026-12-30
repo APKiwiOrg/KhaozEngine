@@ -107,6 +107,9 @@ internal static class CorpusFile
         return new(kind, excluded, from, goal, budget, ReadFlag(reader), ReadFlag(reader));
     }
 
+    // The work kinds that the recorded sets list, see the README beside them.
+    private const int WorkKinds = 29;
+
     private static RouteAnswer ReadRoute(BinaryReader reader)
     {
         var status = (NavPathStatus)reader.ReadByte();
@@ -119,7 +122,7 @@ internal static class CorpusFile
         for (int i = 0; i < slices.Length; i++)
         {
             int quota = reader.ReadInt32(), readyCall = reader.ReadInt32();
-            var work = new long[ReadCount(reader.ReadInt32(), (int)PathWorkKind.Count)];
+            var work = new long[ReadCount(reader.ReadInt32(), WorkKinds)];
             for (int j = 0; j < work.Length; j++) work[j] = reader.ReadInt64();
             slices[i] = new(quota, readyCall, work);
         }

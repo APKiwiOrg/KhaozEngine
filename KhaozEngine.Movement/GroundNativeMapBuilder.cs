@@ -71,7 +71,7 @@ internal static unsafe class GroundNativeMapBuilder
     internal static khaoz_nav_link[] Links(GroundNavigation navigation)
     {
         var space = navigation.Space;
-        bool shared = PlannerSpatialBound.SharedFrame(space.Layers);
+        var prices = new PlannerLinkPrices(space);
         var graph = navigation.Graph.Links;
         var result = new khaoz_nav_link[graph.Count];
         var terrain = navigation.Terrain;
@@ -88,7 +88,7 @@ internal static unsafe class GroundNativeMapBuilder
             target.to_layer = link.ToLayer;
             target.to_x = link.ToX;
             target.to_z = link.ToZ;
-            target.cost = PlannerLinkPrices.Cost(space, link, PlannerSpatialBound.Span(space.Layers, shared, link));
+            target.cost = prices.Cost(link);
             target.kind = (byte)link.Kind;
             // The exclusion rule looks a terrain drop up by its cells alone, whatever the kind of this link.
             NavLink drop = link with { Kind = NavLinkKind.Drop };

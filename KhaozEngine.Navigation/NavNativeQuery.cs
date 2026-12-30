@@ -1,11 +1,13 @@
 using System;
+using System.Buffers;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_nav_goal_kind;
 
 namespace KhaozEngine.Navigation;
 
-/// <summary>One path question in the native form, with the cells of a goal that only C# can judge.</summary>
+/// <summary>One path question in the native form, with the cells of a goal that only C# can judge. The search that
+/// starts it gives the rented cells back.</summary>
 internal readonly record struct NavNativeQuery(khaoz_nav_question Question, khaoz_nav_cell[] Cells)
 {
     internal static NavNativeQuery ToPoint(Vector3 start, Vector3 goal, float radius, PathQueryBudget budget,
@@ -26,12 +28,20 @@ internal readonly record struct NavNativeQuery(khaoz_nav_question Question, khao
         question.goal.extent = goal.HorizontalExtent;
         if (goal.Predicate is { } reach && reach.TryDescribe(ref question.goal)) return new(question, []);
         // Without a place to stand at the start there is no route, and the caller's function is not asked.
+        int chosen = 0;
         khaoz_nav_cell[] cells = view.SharesStart(start, start, radius, budget.SnapRadius)
-            ? Choose(view, goal, radius, measured)
+            ? Choose(view, goal, radius, measured, out chosen)
             : [];
         question.goal.kind = (byte)KHAOZ_NAV_GOAL_CELLS;
-        question.goal.cell_count = (uint)cells.Length;
+        question.goal.cell_count = (uint)chosen;
         return new(question, cells);
+    }
+
+    internal ReadOnlySpan<khaoz_nav_cell> ChosenCells => Cells.AsSpan(0, (int)Question.goal.cell_count);
+
+    internal void ReturnCells()
+    {
+        if (Cells.Length > 0) ArrayPool<khaoz_nav_cell>.Shared.Return(Cells);
     }
 
     internal static khaoz_nav_vector Vector(Vector3 value) => new() { x = value.X, y = value.Y, z = value.Z };
@@ -47,15 +57,15 @@ internal readonly record struct NavNativeQuery(khaoz_nav_question Question, khao
     };
 
     // The caller's own predicate is asked once for each open cell of the goal's square.
-    private static khaoz_nav_cell[] Choose(NavNativeHandle view, NavGoalRegion goal, float radius, NavSpace? measured)
+    private static khaoz_nav_cell[] Choose(NavNativeHandle view, NavGoalRegion goal, float radius, NavSpace? measured,
+        out int chosen)
     {
-        khaoz_nav_cell[] cells = view.ListCells(goal.Anchor, goal.HorizontalExtent);
-        int chosen = 0;
-        foreach (khaoz_nav_cell cell in cells)
+        khaoz_nav_cell[] cells = view.RentCells(goal.Anchor, goal.HorizontalExtent, out int listed);
+        chosen = 0;
+        foreach (khaoz_nav_cell cell in cells.AsSpan(0, listed))
             if ((measured is null || measured.Layers[cell.layer].IsPassable(cell.x, cell.z, radius)) &&
                 goal.Contains(new Vector3(cell.feet.x, cell.feet.y, cell.feet.z)))
                 cells[chosen++] = cell;
-        Array.Resize(ref cells, chosen);
         return cells;
     }
 }

@@ -717,13 +717,13 @@ The Navigation project references are exactly `KhaozEngine.Primitives`, `KhaozEn
 `KhaozEngine.Terrain` and `KhaozEngine.Native`. The grounded layered bake, immutable traversal graph,
 goal-region planner, and region follower add no project reference. Navigation holds the one internal way to
 the native search, its handles, questions, requests and the form of a grid. Movement uses them from there,
-and no native type is public. `GridPathPlanner` still searches in managed code. An internal native planner
-answers the same questions, and tests compare the two. Navigation has no edge to `KhaozEngine.Physics` or
+and no native type is public. `GridPathPlanner` and Movement's ground profiles ask that one search. The engine has no
+second one outside its tests, where a plain reference search judges it. Navigation has no edge to `KhaozEngine.Physics` or
 `KhaozEngine.Locomotion`: games provide surface and column probes through `INavSurfaceProvider` or
 `INavColumnProvider`, and consume raw follower output from their movement layer.
 
 `IPathPlanner` (`FindPath(start, goal, agentRadius, budget) -> NavPath`) is the seam callers code against.
-`GridPathPlanner` is the one shipped implementation, grid A* over a `NavSpace`. Unlike the seams in the table
+`GridPathPlanner` is the one shipped implementation, native grid A* over a `NavSpace`. Unlike the seams in the table
 above, there is no third-party library on the other side of this one: the point of the interface is not
 containment but swappability of the *algorithm* itself, so a future planner (a navmesh, a flow field, a
 hierarchical search) can replace or sit alongside `GridPathPlanner` without touching `PathFollower` or any

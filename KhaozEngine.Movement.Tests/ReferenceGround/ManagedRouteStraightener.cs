@@ -6,7 +6,7 @@ using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>The straightening of the managed search, kept beside it to judge the native one.</summary>
+/// <summary>A straightening of its own that judges the native one.</summary>
 internal sealed class ManagedRouteStraightener(IRegionPathPlanner inner, NavSpace space,
     Func<Vector3, Vector3, bool> allowsSegment) : IStraighteningPlanner
 {

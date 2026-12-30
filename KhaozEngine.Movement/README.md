@@ -27,7 +27,7 @@ RID (see the Native package).
 - Concurrent questions on one profile each use their own native search. A predicate can ask the planner
   again.
 
-The bake's proofs and drops, and plain grids in `KhaozEngine.Navigation`, run in managed code.
+Plain grids go to the same search through `GridPathPlanner`. The bake's proofs and drops run in managed code.
 
 ## Fixed-quota region planning
 

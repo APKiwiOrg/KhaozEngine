@@ -57,6 +57,7 @@ struct search_result {
     double price{};
     // What the route held before a plain map pulled it tight.
     uint32_t raw_count{};
+    bool pulled{};
     std::span<const raw_waypoint> route;
 };
 

@@ -15,6 +15,8 @@ class route_pull {
     void begin(const map& owner, float radius, std::span<const raw_waypoint> chain, std::optional<ground_point> goal,
                std::vector<raw_waypoint>& out);
     [[nodiscard]] pull_operation next() const noexcept { return next_; }
+    /// Whether a cell of the chain has lost its waypoint.
+    [[nodiscard]] bool shortened() const noexcept { return shortened_; }
     /// Takes one operation, or up to that many cells of a run or a line. Returns how many it took.
     uint64_t step(uint64_t cells);
 
@@ -36,6 +38,7 @@ class route_pull {
     std::optional<sight_line> line_;
     std::size_t run_start_{}, run_end_{}, anchor_{}, candidate_{};
     pull_operation next_{pull_operation::done};
+    bool shortened_{};
 };
 
 } // namespace khaoz::worlddata::nav

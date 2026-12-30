@@ -118,9 +118,7 @@ bool route_query::search(ground_search& search, uint64_t quota, uint64_t& spent)
         finish(cells ? route_state::invalid_cells : route_state::invalid_goal);
         return true;
     }
-    result_ = {found.status,    found.price,     found.expanded,
-               found.raw_count, found.certified, found.route.size() < found.raw_count,
-               found.route};
+    result_ = {found.status, found.price, found.expanded, found.raw_count, found.certified, found.pulled, found.route};
     if (!question_.straighten || found.status == search_status::unreachable) {
         finish(route_state::finished);
         return true;

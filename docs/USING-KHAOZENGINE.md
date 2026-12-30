@@ -16273,6 +16273,10 @@ A dirty region is never streamed out (unloading unsaved edits would throw, so it
 a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
 carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
 
+**Profile ground and cover arrive over several frames.** One `Draw` applies at most about 8 MiB of upload for a
+region kept by a residency profile, ground before cover and always at least one region's worth of either, so dense
+cover can appear some frames after its ground. `PrimeAround` and `SettleForCapture` apply everything at once.
+
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range
 indicators. A custom scene that has not implemented this optional member throws `NotSupportedException`

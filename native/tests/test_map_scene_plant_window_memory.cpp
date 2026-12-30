@@ -2,6 +2,7 @@
 #include "failing_allocations.hpp"
 #include "map_plant_columns.hpp"
 #include "map_prefab_inventory_trace.hpp"
+#include "worlddata/map/plant_chunk_summary.hpp"
 #include "worlddata/map/scene_plant_window.hpp"
 
 #include <doctest/doctest.h>
@@ -112,4 +113,29 @@ TEST_CASE("a plant window that runs out of memory in its capture or a chunk leav
     CHECK(refusals > 0);
     window.reset();
     CHECK(counted::live_allocations() == baseline);
+}
+
+TEST_CASE("a chunk summary that runs out of memory says so and leaves nothing behind" *
+          doctest::test_suite("map_scene_plant_window_allocations")) {
+    plant_columns columns;
+    columns.models = {"a model with a name past the small buffer"};
+    columns.model_indices = {0};
+    columns.ranks = {0.5F};
+    columns.positions = {{1, 2, 3}};
+    columns.transforms = {{{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {1, 2, 3, 1}}}}};
+    const std::array extents{plant_model_extent{columns.models.front(), {}, {1, 1, 1}, 1, 0}};
+    bool leaked = false;
+    khaoz::test::fail_each_allocation([] {},
+                                      [&] {
+                                          const auto before = counted::live_allocations();
+                                          bool refused = false;
+                                          {
+                                              const auto result =
+                                                  summarize_plant_chunk(columns, "layer", {}, extents, {});
+                                              refused = result.status == plant_status::capacity_exceeded;
+                                          }
+                                          leaked = leaked || counted::live_allocations() != before;
+                                          return refused;
+                                      });
+    CHECK_FALSE(leaked);
 }

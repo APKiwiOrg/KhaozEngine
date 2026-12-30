@@ -1843,8 +1843,9 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp
     map/plant_binding_band.cpp map/plant_compact_budget.cpp map/plant_dependencies.cpp
     map/scene_plant_area.cpp map/scene_plant_chunk.cpp map/scene_plant_input.cpp
-    map/scene_plant_window.cpp)
+    map/scene_plant_window.cpp map/plant_chunk_summary.cpp)
 set_property(SOURCE map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp
+    map/plant_chunk_summary.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     set(foliage_kernel_test "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage_kernel.cpp")
@@ -1859,14 +1860,19 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapScenePlantWindowSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_plant_window_seeds)
     khaoz_add_doctest(worlddata.MapScenePlantWindow 3 --test-suite=map_scene_plant_window)
+    set(plant_summary_test "${PROJECT_SOURCE_DIR}/tests/test_map_plant_chunk_summary.cpp")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${plant_summary_test}")
+    khaoz_add_doctest(worlddata.MapPlantChunkSummary 1 --test-suite=map_plant_chunk_summary)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_plant_window_memory.cpp")
-    khaoz_add_doctest(worlddata.MapScenePlantWindowAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapScenePlantWindowAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_plant_window_allocations)
     set_tests_properties(worlddata.MapSceneFoliageKernelSeeds worlddata.MapScenePlantChunkSeeds
         worlddata.MapScenePlantWindowAllocations worlddata.MapScenePlantWindowSeeds worlddata.MapScenePlantWindow
+        worlddata.MapPlantChunkSummary
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv scene-plant-window.tsv)
+    foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv scene-plant-window.tsv
+            plant-chunk-summary.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

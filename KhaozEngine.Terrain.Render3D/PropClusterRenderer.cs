@@ -8,7 +8,7 @@ using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Terrain
 {
-    internal delegate GltfMesh PropClusterMerge(
+    internal delegate PropClusterMesh PropClusterMerge(
         IReadOnlyList<PropPlacement> placements,
         IReadOnlyDictionary<string, GltfMesh> sourceMeshes,
         float weldCell,
@@ -16,7 +16,7 @@ namespace KhaozEngine.Terrain
 
     internal interface IPropClusterRenderBackend
     {
-        MeshHandle LoadMesh(GltfMesh mesh);
+        MeshHandle LoadMesh(PropClusterMesh mesh);
         void UnloadMesh(MeshHandle handle);
         int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float dissolveFloor);
         int DrawShadowOnlyProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus,
@@ -55,7 +55,7 @@ namespace KhaozEngine.Terrain
         /// <summary>Create a prop cluster owner backed by a live scene.</summary>
         public PropClusterRenderer(Scene3D scene)
             : this(new SceneBackend(scene ?? throw new ArgumentNullException(nameof(scene))),
-                   PropHlod.BuildMergedMeshMeasured,
+                   PropClusterNative.Build,
                    static (message, error) => Trace.TraceWarning($"{message}: {error}"))
         {
         }
@@ -70,7 +70,7 @@ namespace KhaozEngine.Terrain
 
         internal static PropClusterRenderer CreateCpuOnly() => new(
             new CpuOnlyBackend(),
-            PropHlod.BuildMergedMeshMeasured,
+            PropClusterNative.Build,
             static (message, error) => Trace.TraceWarning($"{message}: {error}"));
 
         /// <summary>Cumulative successful HLOD build and apply totals for this owner.</summary>
@@ -108,11 +108,11 @@ namespace KhaozEngine.Terrain
             {
                 try
                 {
-                    GltfMesh merged = _merge(placements, layer.HlodSourceMeshes!, layer.HlodWeldCell,
-                                             out long malformedCornersDropped);
-                    GltfMesh? result = merged.TriangleCount > 0 ? merged : null;
+                    PropClusterMesh merged = _merge(placements, layer.HlodSourceMeshes!, layer.HlodWeldCell,
+                                                    out long malformedCornersDropped);
+                    PropClusterMesh? result = merged.TriangleCount > 0 ? merged : null;
                     Interlocked.Increment(ref _hlodBuilt);
-                    Interlocked.Add(ref _hlodBuiltBytes, MeshBytes(result));
+                    Interlocked.Add(ref _hlodBuiltBytes, result?.Bytes ?? 0L);
                     Interlocked.Add(ref _hlodMalformedCornersDropped, malformedCornersDropped);
                     return new PropClusterCpuBuild(request.Key, request.Generation, request.Area, layer,
                         placements, result, reusesCurrent: false, countsHlod: true, failure: null, epoch);
@@ -170,7 +170,7 @@ namespace KhaozEngine.Terrain
                     return;
                 }
 
-                MeshHandle? fresh = build.MergedMesh is { } mesh ? _backend.LoadMesh(mesh) : null;
+                MeshHandle? fresh = build.Merged is { } mesh ? _backend.LoadMesh(mesh) : null;
                 var next = new Cluster(build.Generation, build.Area, build.Layer, build.PlacementBatch,
                     filterPlacements, fresh, build.Generation);
                 _clusters[key] = next;
@@ -179,7 +179,7 @@ namespace KhaozEngine.Terrain
                 if (build.CountsHlod)
                 {
                     Interlocked.Increment(ref _hlodUploaded);
-                    Interlocked.Add(ref _hlodUploadedBytes, MeshBytes(build.MergedMesh));
+                    Interlocked.Add(ref _hlodUploadedBytes, build.Merged?.Bytes ?? 0L);
                 }
                 if (old?.Handle is { } prior) _backend.UnloadMesh(prior);
             }
@@ -344,10 +344,6 @@ namespace KhaozEngine.Terrain
             return copy;
         }
 
-        static long MeshBytes(GltfMesh? mesh) => mesh is null
-            ? 0L
-            : (long)mesh.Vertices.Length * ModelVertex.SizeInBytes + (long)mesh.Indices32.Length * sizeof(uint);
-
         void ThrowIfDisposed()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -383,7 +379,7 @@ namespace KhaozEngine.Terrain
             readonly Scene3D _scene;
 
             public SceneBackend(Scene3D scene) => _scene = scene;
-            public MeshHandle LoadMesh(GltfMesh mesh) => _scene.LoadMesh(mesh);
+            public MeshHandle LoadMesh(PropClusterMesh mesh) => _scene.LoadPreparedMesh(mesh.Upload);
             public void UnloadMesh(MeshHandle handle) => _scene.UnloadMesh(handle);
 
             public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus,
@@ -426,7 +422,7 @@ namespace KhaozEngine.Terrain
         sealed class CpuOnlyBackend : IPropClusterRenderBackend
         {
             static InvalidOperationException NoScene() => new("This prop cluster owner has no Scene3D backend.");
-            public MeshHandle LoadMesh(GltfMesh mesh) => throw NoScene();
+            public MeshHandle LoadMesh(PropClusterMesh mesh) => throw NoScene();
             public void UnloadMesh(MeshHandle handle) => throw NoScene();
             public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus,
                                   float dissolveFloor) => throw NoScene();

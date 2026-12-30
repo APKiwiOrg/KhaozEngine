@@ -255,6 +255,43 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_producers_ground_cover_result.model_count),
                  nameof(khaoz_producers_ground_cover_result.text_length),
                  nameof(khaoz_producers_ground_cover_result.reserved0)]);
+            CheckNativeLayout<khaoz_producers_prop_placement>(native, ref member,
+                [nameof(khaoz_producers_prop_placement.position),
+                 nameof(khaoz_producers_prop_placement.scale),
+                 nameof(khaoz_producers_prop_placement.yaw),
+                 nameof(khaoz_producers_prop_placement.mesh)]);
+            CheckNativeLayout<khaoz_producers_prop_mesh>(native, ref member,
+                [nameof(khaoz_producers_prop_mesh.vertices),
+                 nameof(khaoz_producers_prop_mesh.indices),
+                 nameof(khaoz_producers_prop_mesh.vertex_count),
+                 nameof(khaoz_producers_prop_mesh.index_count)]);
+            CheckNativeLayout<khaoz_producers_prop_cluster_desc>(native, ref member,
+                [nameof(khaoz_producers_prop_cluster_desc.byte_size),
+                 nameof(khaoz_producers_prop_cluster_desc.abi_version),
+                 nameof(khaoz_producers_prop_cluster_desc.placements),
+                 nameof(khaoz_producers_prop_cluster_desc.meshes),
+                 nameof(khaoz_producers_prop_cluster_desc.placement_count),
+                 nameof(khaoz_producers_prop_cluster_desc.mesh_count),
+                 nameof(khaoz_producers_prop_cluster_desc.placement_stride),
+                 nameof(khaoz_producers_prop_cluster_desc.mesh_stride),
+                 nameof(khaoz_producers_prop_cluster_desc.vertex_stride),
+                 nameof(khaoz_producers_prop_cluster_desc.cell)]);
+            CheckNativeLayout<khaoz_producers_prop_cluster_buffers>(native, ref member,
+                [nameof(khaoz_producers_prop_cluster_buffers.vertices),
+                 nameof(khaoz_producers_prop_cluster_buffers.outline_normals),
+                 nameof(khaoz_producers_prop_cluster_buffers.indices),
+                 nameof(khaoz_producers_prop_cluster_buffers.vertex_capacity),
+                 nameof(khaoz_producers_prop_cluster_buffers.index_capacity),
+                 nameof(khaoz_producers_prop_cluster_buffers.vertex_stride),
+                 nameof(khaoz_producers_prop_cluster_buffers.reserved0)]);
+            CheckNativeLayout<khaoz_producers_prop_cluster_result>(native, ref member,
+                [nameof(khaoz_producers_prop_cluster_result.vertex_count),
+                 nameof(khaoz_producers_prop_cluster_result.index_count),
+                 nameof(khaoz_producers_prop_cluster_result.index_bytes),
+                 nameof(khaoz_producers_prop_cluster_result.flags),
+                 nameof(khaoz_producers_prop_cluster_result.dropped_corners),
+                 nameof(khaoz_producers_prop_cluster_result.bounds_min),
+                 nameof(khaoz_producers_prop_cluster_result.bounds_max)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

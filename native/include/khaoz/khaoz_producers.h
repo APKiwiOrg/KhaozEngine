@@ -482,6 +482,77 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_foliage_patches(const khaoz_pr
                                                                   khaoz_producers_foliage_result* result,
                                                                   khaoz_producers_foliage_refusal* refusal);
 
+/* Merged props read no world data either. */
+
+/* One copy of a source mesh: scaled, turned about positive Y and moved, in that order. */
+typedef struct khaoz_producers_prop_placement {
+    float position[3];
+    float scale;
+    /* In radians. */
+    float yaw;
+    /* Index into the source meshes. */
+    uint32_t mesh;
+} khaoz_producers_prop_placement;
+
+/* Borrowed for the call. A mesh without a vertex leaves its placements out, so it also stands for an unknown one. */
+typedef struct khaoz_producers_prop_mesh {
+    const khaoz_producers_model_vertex* vertices;
+    const uint32_t* indices;
+    uint32_t vertex_count;
+    uint32_t index_count;
+} khaoz_producers_prop_mesh;
+
+typedef struct khaoz_producers_prop_cluster_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_producers_prop_placement* placements;
+    const khaoz_producers_prop_mesh* meshes;
+    uint32_t placement_count;
+    uint32_t mesh_count;
+    uint32_t placement_stride;
+    uint32_t mesh_stride;
+    /* The stride of the source vertices. */
+    uint32_t vertex_stride;
+    /* The side in metres of the cubes whose vertices become one, or zero to keep every vertex. */
+    float cell;
+} khaoz_producers_prop_cluster_desc;
+
+typedef struct khaoz_producers_prop_cluster_buffers {
+    khaoz_producers_model_vertex* vertices;
+    /* Three floats for each vertex. */
+    float* outline_normals;
+    /* Room for index_capacity indices of four bytes. The result says whether they were written with two. */
+    uint32_t* indices;
+    uint32_t vertex_capacity;
+    uint32_t index_capacity;
+    uint32_t vertex_stride;
+    uint32_t reserved0;
+} khaoz_producers_prop_cluster_buffers;
+
+/* Set when the first component of normal, colour, texture coordinate and tangent is finite in every vertex. */
+#define KHAOZ_PRODUCERS_PROP_CLUSTER_FINITE 1u
+
+typedef struct khaoz_producers_prop_cluster_result {
+    uint32_t vertex_count;
+    uint32_t index_count;
+    /* Two bytes, or four when an index is above 65,535. */
+    uint32_t index_bytes;
+    uint32_t flags;
+    /* Corners that named a vertex their source mesh does not have. */
+    uint64_t dropped_corners;
+    /* All zero without a vertex. */
+    float bounds_min[3];
+    float bounds_max[3];
+} khaoz_producers_prop_cluster_result;
+
+/* Merges the placed props of one cluster into one mesh in world space, thins it when a cell is given and prepares */
+/* what its upload copies. Vertices and triangles keep their order, and cells take the order of their first vertex. */
+/* Source counts are an upper bound of the counts it needs. More than 2,147,483,647 merged vertices or indices are */
+/* refused with KHAOZ_ERROR_OUT_OF_MEMORY. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_prop_cluster(const khaoz_producers_prop_cluster_desc* desc,
+                                                               const khaoz_producers_prop_cluster_buffers* buffers,
+                                                               khaoz_producers_prop_cluster_result* result);
+
 #ifdef __cplusplus
 }
 #endif

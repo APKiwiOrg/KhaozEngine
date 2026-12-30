@@ -472,11 +472,12 @@ rule. Objects on another plane, and objects whose archetype the catalogs do not 
 skipped rather than thrown on, because content outlives a catalog edit. `AnchorPosition` puts a placement at the
 centre of the ROTATED footprint at the document's ground height there, so a mesh is authored centred on its own
 footprint with its base at y 0. `YawRadians` is NEGATIVE per quarter turn
-(`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes `Matrix4x4.CreateRotationY` turn
+(`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes the turn about +Y run
 CLOCKWISE seen from above with north up, the tile-world rotation convention (0 west, 1 north, 2 east, 3 south),
 and the archetype's yaw offset folds in under the same sign. Both forward to `TileObjectPlacement` in
-`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. The document's
-`LocalToWorld` matrix evaluates the rotation with correctly rounded trigonometry.
+`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. A drawn prop, its
+merged mesh, its outline and silhouette and its animated foliage all take the turn of the document's `LocalToWorld`
+matrix, whose correctly rounded sine and cosine have the same bits on every system.
 
 `ITileMeshResolver.Resolve(archetype)` is where a game hands over its own meshes, keyed off the archetype's mesh
 reference. Returning null means "no mesh for this archetype", which the view answers with a placeholder box (one
@@ -748,7 +749,8 @@ cannot produce interior borders. Clustered objects follow the same full-to-LOD1 
 ordinary prop renderer. During the HLOD handoff, an on-demand mask mesh comes from
 `PropHlod.BuildPlacementMesh`, which runs the canonical cluster weld over every placement before retaining the
 selected placement's triangles. The selected border therefore follows the live merged geometry without adding
-object IDs to the retained HLOD draw.
+object IDs to the retained HLOD draw. The live mesh comes from the native merge, whose sums never fuse, so the two
+can differ by the last bits of a position, and by the averages of two cells where a vertex lies on their border.
 It is shaped exactly on what `Scene3D` and the prop renderer
 already offer, because its job is to let the view's bookkeeping run without a device, not to add an abstraction of
 its own. `Scene3DTileWorldScene` is the shipped implementation and forwards straight through, and a test drives a

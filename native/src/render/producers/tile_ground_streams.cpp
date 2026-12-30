@@ -1,7 +1,7 @@
 #include "tile_ground_streams.hpp"
 
 #include "common/fp_scope.hpp"
-#include "khaoz/khaoz_assets.h"
+#include "outline_normals.hpp"
 
 #include <array>
 #include <bit>
@@ -12,8 +12,6 @@
 
 namespace khaoz::render::producers {
 namespace {
-
-static_assert(sizeof(xyz) == 3 * sizeof(float));
 
 /// The words of one vertex with its outline normal, which the merge compares as they stand.
 using tuple_words = std::array<std::uint32_t, (sizeof(ground_mesh_vertex) + sizeof(xyz)) / sizeof(std::uint32_t)>;
@@ -67,29 +65,6 @@ class tuple_table {
     std::map<tuple_words, std::uint32_t> overflow_;
 };
 
-khaoz_status outline_normals(std::span<const ground_mesh_vertex> source, std::vector<xyz>& into) {
-    std::vector<std::uint32_t> indices(source.size());
-    for (std::uint32_t i = 0; i < indices.size(); ++i)
-        indices[i] = i;
-    into.resize(source.size());
-    khaoz_assets_outline_part part{};
-    part.vertices = source.data();
-    part.vertex_bytes = source.size_bytes();
-    part.vertex_count = static_cast<std::uint32_t>(source.size());
-    part.vertex_stride = sizeof(ground_mesh_vertex);
-    part.indices = indices.data();
-    part.index_bytes = indices.size() * sizeof(std::uint32_t);
-    part.index_count = part.vertex_count;
-    part.normals = &into.data()->x;
-    part.normal_bytes = into.size() * sizeof(xyz);
-    khaoz_assets_outline_desc desc{};
-    desc.size = sizeof(desc);
-    desc.version = KHAOZ_ASSETS_DESCRIPTOR_VERSION;
-    desc.parts = &part;
-    desc.part_count = 1;
-    return khaoz_assets_outline_normals(&desc);
-}
-
 } // namespace
 
 khaoz_status prepare_ground_streams(const fp::FpScope&, std::span<const ground_mesh_vertex> source,
@@ -97,8 +72,11 @@ khaoz_status prepare_ground_streams(const fp::FpScope&, std::span<const ground_m
     into = {};
     if (source.empty())
         return KHAOZ_OK;
+    std::vector<std::uint32_t> ordinals(source.size());
+    for (std::uint32_t i = 0; i < ordinals.size(); ++i)
+        ordinals[i] = i;
     std::vector<xyz> normals;
-    if (const auto status = outline_normals(source, normals); status != KHAOZ_OK)
+    if (const auto status = build_outline_normals(source, ordinals, normals); status != KHAOZ_OK)
         return status;
 
     tuple_table unique(source.size());

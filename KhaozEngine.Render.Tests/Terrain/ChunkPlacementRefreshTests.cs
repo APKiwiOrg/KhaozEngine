@@ -304,11 +304,11 @@ namespace KhaozEngine.Tests.Terrain
             Assert.Equal(2, load.LayerProps[0].Count);
         }
 
-        static GltfMesh Merge(IReadOnlyList<PropPlacement> placements,
+        static PropClusterMesh Merge(IReadOnlyList<PropPlacement> placements,
             IReadOnlyDictionary<string, GltfMesh> meshes, float weldCell, out long dropped)
         {
             dropped = 0;
-            return MeshPrimitives.Box(1f);
+            return new PropClusterMesh(MeshPrimitives.Box(1f));
         }
 
         sealed class RecordingBackend : IPropClusterRenderBackend
@@ -317,7 +317,7 @@ namespace KhaozEngine.Tests.Terrain
             readonly List<(float X, float Z)> _drawn = new();
             public readonly List<int> Unloaded = new();
 
-            public MeshHandle LoadMesh(GltfMesh mesh) => new(++_next);
+            public MeshHandle LoadMesh(PropClusterMesh mesh) => new(++_next);
             public void UnloadMesh(MeshHandle handle) => Unloaded.Add(handle.Index);
 
             public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus,

@@ -122,6 +122,12 @@ from a flush floor), matching the greybox stair mesh. See `KhaozEngine.Showcase`
 for a wiring example (generate once, stamp, load the kit meshes, spawn the player at the `Entrance`
 marker). Note the demo wires rendering and the walk camera only, it does not register the physics statics.
 
+A static that is turned takes its orientation from the `worlddata` domain of the native library, so that it has the
+same bits on every system. On a system without a native library, or in a source run that has not staged one, `Build`
+throws `NativeLibraryUnavailableException`, which a caller catches as `InvalidOperationException`. A library built
+without `worlddata` gives an `EntryPointNotFoundException`. Under a plot without yaw only a stair can be turned, so
+one seed stamps without the library and the next one does not. Check for the library before you rely on a stamp.
+
 ## Kit contract (`DungeonKitMap`)
 
 The generator never references kit content directly. A sink resolves each `DungeonPiece` to a kit id through

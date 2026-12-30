@@ -7729,10 +7729,14 @@ names the files in its `native-object-compare-<rid>` artifact.
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
-Windows and macOS build on a Linux runner in a library run when a stage of the same commit with zero reused
-objects exists. `Scope` uploads it, the build job verifies and uploads it again under the same name, and no
-Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of that name passed
-in the run and attempt that made the stage. Without such a stage the job builds as always.
+Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
+source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
+event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
+native inputs. `Scope` takes the newest that fits. The build job checks the tree again, names this commit in the
+inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt and commit, and uploads the stage
+under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
+that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.
 
 Library runs share the concurrency group `product-ci-native-library`. A running one is never cancelled, and
 a newer one replaces a waiting one, since it contains the older sources.

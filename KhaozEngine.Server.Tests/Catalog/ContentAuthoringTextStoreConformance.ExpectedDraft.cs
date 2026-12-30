@@ -45,7 +45,30 @@ public abstract partial class ContentAuthoringTextStoreConformance
 
         ContentDraft unchanged = await ApplySwordAsync(store);
         await store.FreezeChangesAsync(1);
-        Assert.Equal(2, (await store.PublishAsync(Request(1) with { ExpectedDraft = unchanged })).VersionNumber);
+        Assert.Equal(2, (await store.PublishAsync(Request(1) with { ExpectedDraftHash = unchanged.Hash })).VersionNumber);
+    }
+
+    /// <summary>Every call that returns the draft names it alike, whatever the store does to the opening time or the order of fields.</summary>
+    [Fact]
+    public virtual async Task EveryReadOfADraftReturnsTheSameHash()
+    {
+        DateTimeOffset finerThanAnyColumn = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.FromHours(2)).AddTicks(1_234_567);
+        IContentTextAuthoringStore store = await OpenAsync(() => finerThanAnyColumn);
+        ContentEdit twoFields = ContentEdit.Add(
+            Item, new ContentKey("bow"), [.. Value(1), new ContentFieldEdit("legacy", ContentFieldValue.OfNumber(ContentFieldKind.Bool, 1))]);
+
+        string opened = (await OpenUpgradeDraftAsync(store, 0)).Hash;
+        Assert.Equal(opened, (await store.GetOpenDraftAsync())!.Hash);
+
+        string rowsChanged = (await store.ApplyEditsAsync([twoFields], Actor, Operator, string.Empty)).Hash;
+        Assert.NotEqual(opened, rowsChanged);
+        Assert.Equal(rowsChanged, (await store.GetOpenDraftAsync())!.Hash);
+
+        string changed = (await ApplyAsync(store, null, Set("bow", NameField, "fr", "Arc\u00a0"))).Hash;
+        Assert.Equal(changed, (await store.GetOpenDraftAsync())!.Hash);
+        Assert.Equal(changed, (await store.FreezeChangesAsync(0)).Draft.Hash);
+        Assert.Equal(changed, (await store.GetOpenDraftAsync())!.Hash);
+        Assert.Equal(1, (await store.PublishAsync(Request(0) with { ExpectedDraftHash = changed })).VersionNumber);
     }
 
     static Task<ContentDraft> ApplySwordAsync(IContentTextAuthoringStore store)
@@ -60,7 +83,7 @@ public abstract partial class ContentAuthoringTextStoreConformance
         int audits = (await AuditAsync(store)).Count;
 
         var refused = await Record.ExceptionAsync(
-            () => store.PublishAsync(Request(1) with { ExpectedDraft = compared })) as ContentAuthoringException;
+            () => store.PublishAsync(Request(1) with { ExpectedDraftHash = compared.Hash })) as ContentAuthoringException;
 
         Assert.True(refused?.Refusal == ContentAuthoringRefusal.FrozenDraftChanged, change);
         Assert.Equal(ContentAuthoringException.FrozenDraftChangedReason, refused!.Reason);

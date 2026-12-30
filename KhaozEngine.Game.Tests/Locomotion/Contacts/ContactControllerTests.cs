@@ -15,20 +15,20 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public partial class ContactControllerTests
 {
-    static readonly MoveTuning Tuning = MoveTuning.Default;
+    internal static readonly MoveTuning Tuning = MoveTuning.Default;
     static readonly GroundCoreSettings Settings = new(FootRadiusFraction: 0.5f);
-    const float Dt = 1f / 30f;
+    internal const float Dt = 1f / 30f;
     const float Skin = ShellMotion.ContactSkin;
     const float HalfSkin = Skin / 2;
     static float HalfHeight => Tuning.CapsuleHalfHeight;
     static float Gravity => Tuning.Gravity;
-    static float Banded => Tuning.MaxSlopeRadians + Tuning.TractionHysteresisRadians;
+    internal static float Banded => Tuning.MaxSlopeRadians + Tuning.TractionHysteresisRadians;
 
-    static float Abyss(float x, float z) => -1000;
+    internal static float Abyss(float x, float z) => -1000;
     static float Flat(float x, float z) => 0;
 
     /// <summary>What the body moves on: installed statics over a terrain far below, or analytic terrain.</summary>
-    sealed class Ground(FootSupportScene? scene, Func<float, float, float> height,
+    internal sealed class Ground(FootSupportScene? scene, Func<float, float, float> height,
         Func<float, float, Vector3>? normal = null) : IDisposable
     {
         internal FootSupportScene? Scene => scene;
@@ -64,7 +64,7 @@ public partial class ContactControllerTests
     public static IEnumerable<object[]> Grounds() => [["box"], ["mesh"], ["terrain"]];
     public static IEnumerable<object[]> Physical() => [["box"], ["mesh"]];
 
-    static MoveState Standing(Vector3 feet) => new() { Position = feet + HalfHeight * Vector3.UnitY, Grounded = true };
+    internal static MoveState Standing(Vector3 feet) => new() { Position = feet + HalfHeight * Vector3.UnitY, Grounded = true };
 
     static MoveState Falling(Vector3 feet) =>
         new() { Position = feet + HalfHeight * Vector3.UnitY, TimeSinceGrounded = 1 };

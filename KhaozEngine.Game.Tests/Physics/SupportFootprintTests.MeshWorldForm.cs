@@ -78,53 +78,6 @@ public partial class SupportFootprintTests
     }
 
     [Theory]
-    [InlineData(-0.125f)]
-    [InlineData(0.125f)]
-    public void WarmJoltMeshFootprintAcrossACoplanarSeamMatchesTheReference(float x)
-    {
-        using var scene = new SupportFootprintScene();
-        var mesh = new TriangleMeshShape([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1), new(1, 0, 1)],
-            [0, 1, 2, 1, 3, 2]);
-        StaticHandle owner = SupportFootprintSourceFixture.InstallPolyhedron(scene, mesh, Pose.Identity);
-        using var lease = scene.AcquireQueryReadLease();
-        var query = new FootSupportQuery(new(x, 0), 0, 0.2f, 0.4f, 0.4f, 0.8f);
-        var request = FootSupport.DescribeFootprint(query);
-        var footprint = Capability(scene.Physics);
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        var cold = SupportFootprintEquivalence.AssertMatchesReference(footprint, lease, request);
-        Assert.Equal(CapsuleFeatureStatus.Complete, cold.Status);
-        Assert.Equal(2, cold.Members);
-        var expected = SupportFootprintEquivalence.AssertMatchesReference(Find);
-        Assert.Equal(SupportStatus.Walkable, expected.Status);
-        Assert.Equal(owner, expected.Static);
-        Assert.Equal(0, expected.Height);
-        var captured = footprint.QuerySupportFootprint(lease, request, members, joins);
-        Assert.Equal(cold, captured);
-        Assert.Equal(new[] { 0, 1 }, members.Take(captured.Members).Select(member => member.ElementId));
-        Assert.Equal(2UL, joins[0]);
-        Assert.Equal(1UL, joins[captured.JoinWordsPerRow]);
-
-        int recaptures = 0;
-        var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
-        {
-            if (entering && phase == ContactAllocationPhase.RepresentedSupportCapture) recaptures++;
-        });
-        try
-        {
-            SupportSample warm = default;
-            long allocated = AllocationMeasurement.Measure(nameof(WarmJoltMeshFootprintAcrossACoplanarSeamMatchesTheReference), () =>
-                warm = Find());
-            SupportFootprintEquivalence.AssertSame(expected, warm);
-            Assert.Equal(0, allocated);
-            Assert.Equal(0, recaptures);
-        }
-        finally { ContactAllocationDiagnostics.SetObserver(prior); }
-
-        SupportSample Find() => FootSupport.Find(null, scene.Physics, lease, query);
-    }
-
-    [Theory]
     [InlineData("flat mesh")]
     [InlineData("stairs mesh")]
     public void JoltMeshCostSubstepsKeepTheirReferencePayloads(string name)

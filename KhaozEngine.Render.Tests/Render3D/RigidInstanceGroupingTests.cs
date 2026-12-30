@@ -93,11 +93,11 @@ public sealed class RigidInstanceGroupingTests
     [InlineData(4096)]
     public void WarmedGroupingWithMoreThan64MeshRunsAllocatesNothing(int population)
     {
-        var items = new List<SceneInstances.Instance>();
+        var items = new SceneInstances.Instance[population];
         var keep = new bool[population];
         for (int i = 0; i < keep.Length; i++)
         {
-            items.Add(new SceneInstances.Instance(new MeshHandle(i % 128), Matrix4x4.Identity, Color.White));
+            items[i] = new SceneInstances.Instance(new MeshHandle(i % 128), Matrix4x4.Identity, Color.White);
             keep[i] = (i & 1) == 0;
         }
         var data = new List<ModelRenderer.InstanceData>();

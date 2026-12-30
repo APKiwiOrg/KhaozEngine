@@ -28,7 +28,7 @@ public sealed class InteriorCutContractTests
         queue.Add(new RigidInstanceDraw(mesh, Matrix4x4.Identity));
         var data = new List<ModelRenderer.InstanceData>();
         var runs = new List<Scene3D.MeshRun>();
-        Scene3D.GroupInstances(queue.Items, data, runs);
+        Scene3D.GroupInstances(queue.Items.ToArray(), data, runs);
         Assert.True(queue.Items[0].CutInsideInteriors);
         Assert.All(queue.Items.Skip(1), item => Assert.False(item.CutInsideInteriors));
         Assert.Equal(new[] { 1f, 0f, 0f, 0f }, data.Select(item => item.SpecParams.W));

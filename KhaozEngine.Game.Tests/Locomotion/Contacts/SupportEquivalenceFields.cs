@@ -20,10 +20,12 @@ internal sealed class SupportEquivalenceFields
     {
         internal string Hash => Rehash(Fields);
         internal string Line => Summary + " " + Hash;
+        internal string? NumericFailure { get; init; }
     }
 
     readonly List<Field> fields = [];
     string prefix = "";
+    string? numericFailure;
     void I(string name, string kind, int value) => fields.Add(new(prefix + name, kind, 4, unchecked((uint)value).ToString("X8")));
     void L(string name, string kind, long value) => fields.Add(new(prefix + name, kind, 8, unchecked((ulong)value).ToString("X16")));
     void F(string name, string kind, float value) => I(name, kind, BitConverter.SingleToInt32Bits(value));
@@ -62,9 +64,9 @@ internal sealed class SupportEquivalenceFields
                     faces, QueryFilter.StaticsOnly, out authoredFeature, addresses)
                 : ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, targetHandle, probe, q.Pose, q.Band,
                     faces, QueryFilter.StaticsOnly);
-            if (geometry is not null)
-                Assert.Null(SupportDecisionOracle.AuditFeature(q, geometry, world, lease, candidateHandle ?? stableTarget,
-                    geometry.IsMesh, r, faces, authoredFeature, addresses).NumericFailure);
+            if (geometry is not null && SupportDecisionOracle.AuditFeature(q, geometry, world, lease, candidateHandle ?? stableTarget,
+                geometry.IsMesh, r, faces, authoredFeature, addresses).NumericFailure is { } failure)
+                return new(q.Row, q.SceneDigest, "", q.Row, []) { NumericFailure = failure };
             int target = r.Status == CapsuleFeatureStatus.Complete
                 ? CanonicalBody(r.Target, candidateHandle, stableTarget.Value) : r.Target.Value;
             int feature = r.Status == CapsuleFeatureStatus.Complete
@@ -92,7 +94,7 @@ internal sealed class SupportEquivalenceFields
             summary = $"{q.Row} {r.Status} {r.Elements} {joined}";
         }
         return new(q.Row, q.SceneDigest, JsonSerializer.Serialize(SupportEquivalenceQueryAnchors.Bits.Encode(q)),
-            summary, [.. capture.fields]);
+            summary, [.. capture.fields]) { NumericFailure = capture.numericFailure };
     }
 
     (SupportNeighborhoodResult, int) Neighborhood(SupportEquivalenceQueryAnchor q, IPhysicsWorld world,
@@ -111,8 +113,12 @@ internal sealed class SupportEquivalenceFields
             ? ((IAuthoredSupportQueries)world).QuerySupportNeighborhood(lease, probe, q.Pose, q.Band,
                 elements, joins, QueryFilter.StaticsOnly, addresses)
             : capability.QuerySupportNeighborhood(lease, probe, q.Pose, q.Band, elements, joins, QueryFilter.StaticsOnly);
-        if (geometry is not null)
-            Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, geometry, capability, lease, r, elements, joins, addresses).NumericFailure);
+        if (geometry is not null && SupportDecisionOracle.AuditNeighborhood(q, geometry, capability, lease, r, elements, joins,
+            addresses).NumericFailure is { } failure)
+        {
+            numericFailure ??= failure;
+            return default;
+        }
         prefix = section;
         I("status", "eligibility", (int)r.Status);
         I("elements", "eligibility", r.Elements);

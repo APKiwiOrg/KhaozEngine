@@ -11,6 +11,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.
+- `JsonSchemaValidator.Prepare` builds a JSON Schema once for checking many instances. The `PreparedJsonSchema` it returns
+  gives the reports of `JsonSchemaValidator.Validate` when every `$ref` resolves at build, and serves one thread at a time.
+- Validating a tiled map with `ke-mapedit` builds each schema once instead of once per surface patch or loaded tile. CPU
+  time of the first validation on an Apple M2 Max, before and after: 3.2 to 0.24 s for a map with 257 surface patches and
+  1.4 to 0.07 s for a window of 208 tiles.
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
 - **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)
@@ -643,6 +648,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Merged prop clusters need its render area. Without that `PropClusterRenderer` logs one line and keeps the individual
   props at every distance.
 - `PropClusterCpuBuild.MergedMesh` is made when it is first read.
+- The renderers read the queued draws of a frame without copying them. With 6,000 props in view the native renderer
+  prepares and records them in less than half the time, 0.48 ms instead of 1.18 ms on an Apple M2 Max under load. The
+  managed renderer takes 0.60 ms instead of 0.79 ms.
 - **Breaking.** `Scene3D.CreateFoliageBatch` needs the native library with either renderer, and so do `DrawGroundCover`
   with `UseGpuBatches` and animated foliage.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
@@ -1217,6 +1225,26 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
   (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
   anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** `catalog-publish` has a new required field, `expectedDraftHash`, which names the draft that was reviewed.
+  `catalog-validate` and a `catalog-diff` of the active version against the draft return it as `draftHash`. A console sends the hash of the diff the
+  operator saw, and a script without a reviewer calls `catalog-validate` first. Without the field the answer is a 400
+  under `malformed-request`. A draft that changed since then is a 409 under `frozen-draft-changed` with a remedy and
+  nothing published. Before, an edit that a second person made between the diff and the publish went out unseen. The
+  diff now reads the draft once, so its rows and its text always belong to the same draft.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- **Breaking.** `ContentPublishRequest` has a new required property, `ExpectedDraftHash`. Every caller sets it, to the
+  new `ContentDraft.Hash` of the draft that was reviewed or to null to publish whichever draft stands. The store
+  refuses any other draft with `ContentAuthoringRefusal.FrozenDraftChanged`. A store wrapper that
+  builds a new request copies the property, and a store with a publish of its own compares the hash itself. The admin
+  actions answer the reason `frozen-draft-changed` with 409 instead of 400.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- Two writes to a catalog draft on SQL Server at the same moment no longer end in a deadlock. The second one waits for
+  the first. SQL Server used to end one of them with `ContentAuthoringRefusal.TransactionContended`, and that could be a
+  publish that was already writing its version, or a person's save while a second console saved or discarded. Setting
+  the version hold during a publish waits as well. An edit that arrives while a publish writes its version waits for it
+  and opens a new draft on the new version. It used to be refused with `publish-in-progress`. A wait past the command
+  timeout is a `TransactionContended` with `SqlErrorNumber` -2. A diff and a dry run take no place in the line.
+  [#2474](https://github.com/APKiwiOrg/KhaozEngine/issues/2474)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

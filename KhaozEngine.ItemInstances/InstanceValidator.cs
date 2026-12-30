@@ -6,8 +6,7 @@ namespace KhaozEngine.ItemInstances;
 
 /// <summary>
 /// Spec 12.2's thirteen checks over a stored container, accumulating and never throwing, following
-/// contracts 10.4's shape and <c>JsonSchemaValidator</c>'s run-to-the-end sweep
-/// (<c>KhaozEngine.Content/JsonSchemaValidator.cs:11-101</c>).
+/// contracts 10.4's shape and the run-to-the-end sweep of <c>JsonSchemaValidator.ValidateDirectory</c>.
 /// <para>
 /// <b>It is PURE.</b> No store read, no ambient state, no logging, no counter and no throw for a content
 /// reason. A throw from it is a bug in the validator. The caller logs, counts and quarantines, and

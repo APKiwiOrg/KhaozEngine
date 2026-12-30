@@ -21,6 +21,8 @@
          test that pins how many cells one interaction click floods has to read TilePathfinderScratch's counters
          from the netcode side. -->
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Netcode.Tests" />
+    <!-- TileReach and TileInteractionReach ask the reach questions of TileLiveReach. -->
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Netcode" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Editing" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Render3D" />
     <!-- The authored-bed facts read strict corner heights directly, the same internal read the ground

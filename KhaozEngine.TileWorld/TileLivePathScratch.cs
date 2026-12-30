@@ -98,4 +98,27 @@ internal sealed unsafe class TileLivePathScratch(bool borrows = false)
             return status;
         }
     }
+
+    /// <summary>One reach question in these buffers. The tile buffer of the goals takes the anchors.</summary>
+    internal int FindReach(TileCollisionMap map, khaoz_tiles_reach_call call, khaoz_tiles_reach_answer* answer,
+        khaoz_tiles_path_needs* needs)
+    {
+        fixed (khaoz_tiles_tile_coord* anchors = Targets, written = Steps)
+        fixed (int* distances = _distances, queue = _queue, goalCells = _goals)
+        fixed (byte* parents = _parents)
+        {
+            call.anchors = anchors;
+            call.anchor_capacity = (uint)Targets.Length;
+            call.steps = written;
+            call.step_capacity = (uint)Steps.Length;
+            call.scratch = new()
+            {
+                distances = distances, queue = queue, goal_cells = goalCells, parents = parents,
+                cell_capacity = (uint)_distances.Length, goal_capacity = (uint)_goals.Length, clean_cells = _cleanCells,
+            };
+            int status = map.Live.FindReach(&call, answer, needs);
+            _cleanCells = call.scratch.clean_cells;
+            return status;
+        }
+    }
 }

@@ -2822,6 +2822,114 @@ internal partial struct khaoz_tiles_path_needs
     public uint steps;
 }
 
+internal enum khaoz_tiles_reach_kind
+{
+    KHAOZ_TILES_REACH_ANCHORS = 0,
+    KHAOZ_TILES_REACH_CONTAINS = 1,
+    KHAOZ_TILES_REACH_NEAREST = 2,
+}
+
+internal partial struct khaoz_tiles_reach_question
+{
+    public khaoz_tiles_tile_coord from;
+
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int width;
+
+    [NativeTypeName("int32_t")]
+    public int height;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("int32_t")]
+    public int agent_size;
+
+    [NativeTypeName("int32_t")]
+    public int radius;
+
+    [NativeTypeName("uint8_t")]
+    public byte kind;
+
+    [NativeTypeName("uint8_t")]
+    public byte policy;
+
+    [NativeTypeName("uint8_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal unsafe partial struct khaoz_tiles_reach_call
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_reach_question question;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    public khaoz_tiles_tile_coord* anchors;
+
+    public khaoz_tiles_tile_coord* steps;
+
+    public khaoz_tiles_path_scratch scratch;
+
+    [NativeTypeName("uint32_t")]
+    public uint anchor_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint step_capacity;
+}
+
+internal partial struct khaoz_tiles_reach_answer
+{
+    public khaoz_tiles_product_outcome outcome;
+
+    [NativeTypeName("int64_t")]
+    public long expanded_cells;
+
+    public khaoz_tiles_tile_coord anchor;
+
+    [NativeTypeName("uint32_t")]
+    public uint anchor_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint step_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint searches;
+
+    [NativeTypeName("uint8_t")]
+    public byte found;
+
+    [NativeTypeName("uint8_t")]
+    public byte far_edge;
+
+    [NativeTypeName("uint8_t[6]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(6)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
 internal partial struct khaoz_tiles_file_path
 {
     [NativeTypeName("uint32_t")]
@@ -3155,6 +3263,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_find_paths([NativeTypeName("const void *")] void* view, khaoz_tiles_path_batch* batch, khaoz_tiles_path_needs* needs);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_find_reach([NativeTypeName("const void *")] void* view, khaoz_tiles_reach_call* call, khaoz_tiles_reach_answer* answer, khaoz_tiles_path_needs* needs);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_footprint_distance([NativeTypeName("const khaoz_tiles_reach_question *")] khaoz_tiles_reach_question* question, [NativeTypeName("int64_t *")] long* distance);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

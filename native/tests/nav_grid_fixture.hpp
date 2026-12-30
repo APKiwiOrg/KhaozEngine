@@ -79,6 +79,10 @@ struct start_answer {
     bool found{};
 };
 
+struct reach {
+    float snap{}, radius{};
+};
+
 // A map with its view and one search.
 struct grid_world {
     token view;
@@ -86,11 +90,10 @@ struct grid_world {
 
     explicit grid_world(const grid_map& map) { REQUIRE(map.create(view.value) == KHAOZ_OK); }
 
-    [[nodiscard]] khaoz_nav_question to(khaoz_nav_vector from, khaoz_nav_vector goal, float snap_radius = 0.0F,
-                                        float radius = 0.0F) const {
+    [[nodiscard]] khaoz_nav_question to(khaoz_nav_vector from, khaoz_nav_vector goal, reach within = {}) const {
         auto question = point_question(view.value, search.value, from, goal);
-        question.radius = radius;
-        question.snap_radius = snap_radius;
+        question.radius = within.radius;
+        question.snap_radius = within.snap;
         question.straighten = 0;
         return question;
     }

@@ -113,7 +113,7 @@ TEST_SUITE("nav_grids") {
         CHECK(seen.answer.raw_waypoint_count == 1);
         // From the centre of the start cell.
         CHECK(seen.answer.price == std::sqrt(3.75 * 3.75 + 3.25 * 3.25));
-        const auto snapped = ask(world.to({0.5F, 0.0F, 2.5F}, {6.2F, 0.0F, 2.6F}, 1.0F));
+        const auto snapped = ask(world.to({0.5F, 0.0F, 2.5F}, {6.2F, 0.0F, 2.6F}, {1.0F}));
         check_route(snapped, complete, {{5.5F, 2.5F, 0, walk}});
         CHECK(ask(world.to({0.5F, 0.0F, 2.5F}, {6.2F, 0.0F, 2.6F})).answer.status == unreachable);
     }
@@ -280,16 +280,16 @@ TEST_SUITE("nav_grids") {
         map.radius = 0.25;
         map.decide(1);
         const grid_world world(map);
-        const auto route = ask(world.to({0.9F, 0.0F, 0.5F}, {3.1F, 0.0F, 0.5F}, 3.0F, 0.25F));
+        const auto route = ask(world.to({0.9F, 0.0F, 0.5F}, {3.1F, 0.0F, 0.5F}, {3.0F, 0.25F}));
         check_route(route, complete, {{1.5F, 0.5F, 0, walk}, {2.5F, 0.5F, 0, walk}, {3.5F, 0.5F, 0, walk}});
-        CHECK(ask(world.to({3.5F, 0.0F, 0.5F}, {0.5F, 0.0F, 0.5F}, 3.0F, 0.25F)).answer.status == unreachable);
-        CHECK(ask(world.to({0.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}, 3.0F, 0.3F)).answer.reason ==
+        CHECK(ask(world.to({3.5F, 0.0F, 0.5F}, {0.5F, 0.0F, 0.5F}, {3.0F, 0.25F})).answer.status == unreachable);
+        CHECK(ask(world.to({0.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}, {3.0F, 0.3F})).answer.reason ==
               KHAOZ_NAV_REASON_RADIUS);
         // The graph accepts the blocked cell, which stays closed all the same, and no snap leaves it.
         map.close(2, 0);
         const grid_world closed(map);
-        CHECK(ask(closed.to({2.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}, 3.0F, 0.25F)).answer.status == unreachable);
-        CHECK(ask(closed.to({0.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}, 3.0F, 0.25F)).answer.status == partial);
+        CHECK(ask(closed.to({2.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}, {3.0F, 0.25F})).answer.status == unreachable);
+        CHECK(ask(closed.to({0.5F, 0.0F, 0.5F}, {3.5F, 0.0F, 0.5F}, {3.0F, 0.25F})).answer.status == partial);
     }
 
     TEST_CASE("guarded layers may lie in different frames") {
@@ -345,7 +345,7 @@ TEST_SUITE("nav_grids") {
         const grid_world world(map);
         CHECK(world.start({origin + 2.0F, 0.0F, 0.5F}, 3.0F).cell.x == 2);
         const auto answer =
-            ask(to_region(world.to({origin + 2.0F, 0.0F, 0.5F}, {}, 3.0F), {origin + 6.0F, 0.0F, 0.5F}, 0.0F));
+            ask(to_region(world.to({origin + 2.0F, 0.0F, 0.5F}, {}, {3.0F}), {origin + 6.0F, 0.0F, 0.5F}, 0.0F));
         check_route(answer, partial, {{origin + 4.0F, 0.5F, 0, walk}});
         // Past the end of its row the index of the cell names the first one of the next row.
         grid_map wrapped;
@@ -354,11 +354,12 @@ TEST_SUITE("nav_grids") {
         const grid_world rows(wrapped);
         CHECK(rows.start({origin + 2.0F, 0.0F, 0.5F}, 1.0F).cell.x == 2);
         const auto next_row =
-            ask(to_region(rows.to({origin + 2.0F, 0.0F, 0.5F}, {}, 1.0F), {origin, 0.0F, 1.5F}, 0.0F));
+            ask(to_region(rows.to({origin + 2.0F, 0.0F, 0.5F}, {}, {1.0F}), {origin, 0.0F, 1.5F}, 0.0F));
         CHECK(next_row.answer.status == complete);
         CHECK(next_row.answer.expanded_cells == 1);
         // Past the last row it names nothing.
-        const auto nowhere = ask(to_region(rows.to({origin + 2.0F, 0.0F, 1.5F}, {}, 1.0F), {origin, 0.0F, 1.5F}, 0.0F));
+        const auto nowhere =
+            ask(to_region(rows.to({origin + 2.0F, 0.0F, 1.5F}, {}, {1.0F}), {origin, 0.0F, 1.5F}, 0.0F));
         CHECK(nowhere.answer.status == unreachable);
     }
 
@@ -404,9 +405,9 @@ TEST_SUITE("nav_grids") {
             map.close(4, z);
         map.join({0, 10, 8}, {1, 9, 4}, 1.5F, KHAOZ_NAV_LINK_DROP);
         const grid_world world(map);
-        const auto point = world.to({3.5F, 2.0F, 8.5F}, {1.25F, 0.0F, 7.75F}, 2.0F, 0.4F);
+        const auto point = world.to({3.5F, 2.0F, 8.5F}, {1.25F, 0.0F, 7.75F}, {2.0F, 0.4F});
         const auto seen = world.to({5.5F, 0.0F, 0.5F}, {11.5F, 0.0F, 8.5F});
-        const auto snapped = world.to({-0.6F, 2.0F, 6.5F}, {8.5F, 2.0F, 2.5F}, 4.0F);
+        const auto snapped = world.to({-0.6F, 2.0F, 6.5F}, {8.5F, 2.0F, 2.5F}, {4.0F});
         for (const auto& question : {point, seen, snapped, to_region(point, {2.0F, 0.0F, 7.0F}, 1.0F)}) {
             const auto whole = ask(question);
             CAPTURE(question.start.x);

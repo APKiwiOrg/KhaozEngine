@@ -233,8 +233,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch) {
     });
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C entry point preserves the public ABI signature.
 khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, const khaoz_nav_vector* feet,
+                                              // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): C ABI order.
                                               uint32_t count, float radius, float snap_radius, khaoz_nav_cell* cells,
                                               uint8_t* admitted) {
     const khaoz::fp::FpScope scope;

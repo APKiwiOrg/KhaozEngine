@@ -4,11 +4,15 @@
 
 namespace khaoz::worlddata::nav {
 
+struct sight_ends {
+    ground_point from, to;
+};
+
 /// Whether a body of one radius sees one point of a plain grid from another: each cell that the line between them
 /// touches must be open to it. The two end cells are not asked. An exact corner is passed along X first.
 class sight_line {
   public:
-    sight_line(const layer& grid, float radius, ground_point from, ground_point to) noexcept;
+    sight_line(const layer& grid, float radius, const sight_ends& ends) noexcept;
     [[nodiscard]] bool done() const noexcept { return left_ == 0; }
     [[nodiscard]] bool clear() const noexcept { return clear_; }
     /// Tests up to that many cells. Returns how many it took.

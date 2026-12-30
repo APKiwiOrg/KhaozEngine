@@ -4,11 +4,16 @@
 
 namespace khaoz::worlddata::nav {
 
+/// How wide a body is, and how far its point may move to an open cell.
+struct snap_reach {
+    float radius, distance;
+};
+
 /// Finds the open cell of a plain grid nearest to a point, ring by ring around the point's own cell. The first ring
 /// with an open cell wins, and in it the nearest centre, the earlier one in Z then X order on a tie.
 class endpoint_snap {
   public:
-    endpoint_snap(const layer& grid, ground_point point, float radius, float snap_radius) noexcept;
+    endpoint_snap(const layer& grid, ground_point point, snap_reach reach) noexcept;
     [[nodiscard]] bool done() const noexcept { return done_; }
     /// Tests up to that many cells, also those outside the grid. Returns how many it took.
     uint64_t step(uint64_t cells) noexcept;

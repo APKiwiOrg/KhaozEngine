@@ -10,7 +10,7 @@ void ground_search::begin_snap() {
         return;
     const auto point = endpoint_ == 0 ? request_.start : request_.goal.anchor;
     const auto& layer = *view_.owner->layer_at(endpoint_layers_[endpoint_]);
-    if (rings_.emplace(layer, ground_point{point.x, point.z}, request_.radius, request_.snap_radius).done())
+    if (rings_.emplace(layer, ground_point{point.x, point.z}, snap_reach{request_.radius, request_.snap_radius}).done())
         finish();
 }
 
@@ -107,7 +107,7 @@ std::optional<node> ground_search::start_cell(const view& selected, const search
     if (selected.owner->kind == map_kind::guarded)
         return guarded_cell(feet, layer_id);
     const auto& layer = *selected.owner->layer_at(layer_id);
-    endpoint_snap rings(layer, {feet.x, feet.z}, request.radius, request.snap_radius);
+    endpoint_snap rings(layer, {feet.x, feet.z}, {request.radius, request.snap_radius});
     static_cast<void>(rings.step(std::numeric_limits<uint64_t>::max()));
     if (!rings.found())
         return std::nullopt;

@@ -8,7 +8,7 @@ void ground_search::look_at_goal() {
         begin_certificate();
         return;
     }
-    line_.emplace(*view_.owner->layer_at(endpoint_layers_[0]), request_.radius, start_point_, goal_point_);
+    line_.emplace(*view_.owner->layer_at(endpoint_layers_[0]), request_.radius, sight_ends{start_point_, goal_point_});
     if (line_->done())
         go_straight();
     else

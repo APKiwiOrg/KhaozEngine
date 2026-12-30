@@ -108,8 +108,8 @@ TEST_SUITE("nav_search_allocations") {
         const nav_test::grid_world world(ground);
         const nav_test::search_token other;
         const auto lower = world.view.hold()->owner->layers[1].feet(15, 9);
-        auto across = world.to({2.5F, 3.0F, 2.5F}, lower, 2.0F, 0.4F);
-        auto blocked = world.to({9.4F, 3.0F, 5.5F}, {12.2F, 3.0F, 6.1F}, 3.0F, 0.4F);
+        auto across = world.to({2.5F, 3.0F, 2.5F}, lower, {2.0F, 0.4F});
+        auto blocked = world.to({9.4F, 3.0F, 5.5F}, {12.2F, 3.0F, 6.1F}, {3.0F, 0.4F});
         auto sliced = across;
         sliced.search = other.value;
         sliced.work_limit = 90;

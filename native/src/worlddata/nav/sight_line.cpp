@@ -27,10 +27,10 @@ void sight_line::axis::advance() noexcept {
     cell = static_cast<int32_t>(int64_t{cell} + direction);
 }
 
-sight_line::sight_line(const layer& grid, float radius, ground_point from, ground_point to) noexcept
+sight_line::sight_line(const layer& grid, float radius, const sight_ends& ends) noexcept
     : grid_(&grid), radius_(radius) {
-    const auto start = grid.to_local(from);
-    const auto end = grid.to_local(to);
+    const auto start = grid.to_local(ends.from);
+    const auto end = grid.to_local(ends.to);
     const auto crossed = x_.start(start.x, end.x, grid.grid.cell_size) + z_.start(start.z, end.z, grid.grid.cell_size);
     left_ = crossed == 0 ? 0 : crossed - 1;
 }

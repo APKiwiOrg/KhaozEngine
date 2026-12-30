@@ -74,7 +74,7 @@ void route_pull::start_line() {
         keep(candidate_);
         return;
     }
-    line_.emplace(*map_->layer_at(chain_[run_start_].cell.layer), radius_, at(anchor_), at(candidate_));
+    line_.emplace(*map_->layer_at(chain_[run_start_].cell.layer), radius_, sight_ends{at(anchor_), at(candidate_)});
     next_ = pull_operation::cell;
     if (line_->done())
         judge_line();

@@ -12,10 +12,10 @@ constexpr int64_t highest = std::numeric_limits<int32_t>::max();
 
 } // namespace
 
-endpoint_snap::endpoint_snap(const layer& grid, ground_point point, float radius, float snap_radius) noexcept
-    : grid_(&grid), point_(point), radius_(radius), query_x_(grid.managed_cell_of(point.x, point.z).x),
+endpoint_snap::endpoint_snap(const layer& grid, ground_point point, snap_reach reach) noexcept
+    : grid_(&grid), point_(point), radius_(reach.radius), query_x_(grid.managed_cell_of(point.x, point.z).x),
       query_z_(grid.managed_cell_of(point.x, point.z).z),
-      last_ring_(managed_int(std::ceil(snap_radius / grid.grid.cell_size))), x_(query_x_), z_(query_z_),
+      last_ring_(managed_int(std::ceil(reach.distance / grid.grid.cell_size))), x_(query_x_), z_(query_z_),
       done_(last_ring_ < 0) {}
 
 uint64_t endpoint_snap::step(uint64_t cells) noexcept {

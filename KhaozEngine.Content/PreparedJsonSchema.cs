@@ -26,7 +26,7 @@ public sealed class PreparedJsonSchema
         }
     }
 
-    /// <summary>Validates one instance JSON string, malformed text throws.</summary>
+    /// <summary>Validates one instance JSON string, malformed text throws unless the schema is already refused.</summary>
     public ValidationReport Validate(string instanceJson)
     {
         if (_schema is null) return new ValidationReport(false, new[] { _refusal! });

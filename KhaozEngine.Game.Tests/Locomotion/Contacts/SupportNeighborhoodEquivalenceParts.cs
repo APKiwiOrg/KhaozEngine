@@ -38,8 +38,13 @@ public class SupportNeighborhoodEquivalenceCoverageTests
         Assert.Equal(1952, SupportEquivalenceQueryAnchors.FrozenRows.Count);
         AssertCovered(SupportEquivalenceQueryAnchors.FrozenRows);
         AssertCovered(BepuCutoverBaseline.SupportRows.Value.Keys);
-        AssertCovered(File.ReadAllLines(SupportEquivalenceFields.Fixture("support-equivalence.txt")));
-        AssertCovered(File.ReadAllLines(SupportEquivalenceFields.Fixture("support-jolt-exact-ids.txt")));
+        string[] recorded = File.ReadAllLines(SupportEquivalenceFields.Fixture("support-equivalence.txt"));
+        string[] exact = File.ReadAllLines(SupportEquivalenceFields.Fixture("support-jolt-exact-ids.txt"));
+        AssertCovered(recorded);
+        AssertCovered(exact);
+        // A part sees only the order within its own rows.
+        Assert.Equal(SupportEquivalenceQueryAnchors.FrozenRows, recorded.Select(line => line[..line.IndexOf(' ')]));
+        Assert.Equal(exact.Order(StringComparer.Ordinal), exact);
         AssertCovered(File.ReadAllLines(SupportEquivalenceFields.Fixture("support-bepu-refusal-ids.txt")));
         Assert.Equal(BepuCutoverBaseline.HistoricalRows.Value.Keys.Order(StringComparer.Ordinal),
             generators.SelectMany(SupportEquivalenceQueryAnchors.HistoricalScenesOf).Order(StringComparer.Ordinal));

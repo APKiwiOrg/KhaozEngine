@@ -6353,8 +6353,8 @@ The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets
 triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
 not zero and its flag is set. Otherwise it paints ground from the underlay. There the managed
 mesher blends the materials of the tile's four corners, so the cell's own underlay is not its full
-look. See the [overlay](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Overlays.cs) and
-[corner material](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Materials.cs) sources.
+look. See the [mesher](src/render/producers/tile_ground_mesher.cpp) and
+[corner material](src/render/producers/tile_ground_source.cpp) sources.
 
 #### Walk rows and frames
 

@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.Versioning;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Tests.TileWorld;
 using KhaozEngine.TileWorld;
 using static KhaozEngine.Tests.MapDocOracle.ShippedSceneComparison;
 
@@ -12,7 +13,7 @@ namespace KhaozEngine.Tests.MapDocOracle;
 
 [UnsupportedOSPlatform("windows")]
 internal sealed record SceneTerrainFace(SceneSurfaceTriangle Triangle, Vector3 Normal, ushort Underlay, ushort Overlay,
-    bool OverlayCovers, TileOverlayBoundary? Boundary, int X, int Z);
+    bool OverlayCovers, TileGroundReferenceBoundary? Boundary, int X, int Z);
 
 /// <summary>Source ground triangles and the released overlay boundary supply all expected payload values.</summary>
 [UnsupportedOSPlatform("windows")]

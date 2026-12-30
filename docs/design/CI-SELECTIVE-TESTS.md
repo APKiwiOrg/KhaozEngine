@@ -644,6 +644,28 @@ this decision. The cost is one short serial job before `build-test-pack` on tags
 with a stubbed `gh` (match, no match, failed, cancelled and in-progress runs, other event, commit,
 workflow or repository, API error, pagination gap, malformed responses, report-only and usage errors).
 
+### A tag needs a green complete Metal suite
+
+A landing can leave the tests that passed on Linux off the Mac, so a green landing does not show that a release works
+there. The job `metal-gate` of `ci.yml` therefore asks for the complete Metal suite at the exact commit, through
+`scripts/release-metal-gate.py`. `build-test-pack` starts on a `v*` tag only after it passed, so a refusal costs seconds and
+publishes nothing. A dispatch of `ci` on the tag publishes too and is held to the same rule. Away from a `v*` tag the job
+reports the state and passes.
+
+- It reads the job `macos-26 / metal-native / full suite` and not the run, because a red Vulkan leg says nothing about
+  the Mac.
+- Dispatches of `cross-platform-gpu` and nightly Mac runs count. Only a run with the part `rest` holds the complete set. A
+  dispatch that plans the jobs of a merge group can lack it and then does not count, nor does a bake or a filtered run,
+  which has no `full suite` job.
+- The newest result decides, so a red run after a green one refuses and a rerun of the failed jobs can turn it green. A
+  rerun that has no result yet refuses, because it took back the result of its run. A first attempt that still works
+  changes nothing when another run has a result.
+- An API error, a list that is cut off or a run of another repository refuses.
+
+The refusal names the command that starts a suite on the tag. It has no switch to publish without one. A dispatch with
+`tier` set to `capture` runs the same tests without the debug layer and counts as well, because GitHub does not say with
+which inputs a run started. Covered by `scripts/tests/release-metal-gate.test.py` with a stand-in for `gh`.
+
 ## Held pull requests
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs

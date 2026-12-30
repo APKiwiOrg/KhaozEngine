@@ -735,7 +735,8 @@ their own, as Sunday does.
 
 The run has its own concurrency group, also for the call of this workflow, so it cancels neither the weekly run nor a
 dispatch before a release, and they do not cancel it. A run that GitHub refuses to start has no job and opens no issue.
-`scripts/nightly-mac.py` decides and reports.
+`scripts/nightly-mac.py` decides and reports. `scripts/metal_suite_runs.py` reads the results, for the
+[release check](design/CI-SELECTIVE-TESTS.md#a-tag-needs-a-green-complete-metal-suite) as well.
 
 ### Weekly run
 

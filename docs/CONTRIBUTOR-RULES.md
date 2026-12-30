@@ -771,7 +771,8 @@ and packs, executes the three SQL Server jobs and never publishes. A tag push re
 pre-tag gate when `scripts/ci-prior-gate.sh` finds a successful manual run of `ci` at the tag's exact
 commit. It restores, builds, packs and publishes, skips the full test, determinism and SQL Server
 jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
-manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
+manual path. In both cases it publishes only with a green complete Metal suite at the tag's commit. See
+[CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
 `python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in one to two
 minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
@@ -952,6 +953,18 @@ default inputs runs the full suite on every backend. Tag that same commit. The t
 `prior-gate` job logs the reused run's URL, which the release report cites as the test evidence beside
 the tag run itself. A tag run that logs no reuse ran the full suite again, which is correct but means
 the gate dispatch was missing, red or at another commit.
+
+The tag run publishes nothing unless the complete Metal suite is green at exactly the tagged commit. Its `metal-gate`
+job reads the job `macos-26 / metal-native / full suite` of the `cross-platform-gpu` dispatches and the
+[nightly Mac runs](CROSS-PLATFORM.md#nightly-mac-run) at that commit. The newest result decides, and no answer from
+GitHub means no release. The `ci` dispatch before the tag reports the same state and never fails for it. After a refusal
+start the suite on the tag, wait until it is green and rerun the failed job of the tag run:
+
+```sh
+gh workflow run cross-platform-gpu.yml --ref vX.Y.Z -f legs=metal-native
+gh run rerun <tag run> --failed
+```
+
 Locally run only the whole-tree guards and `scripts/pack-local-feed.sh`. Do not repeat the full suite
 on the dev Mac. A push to `main` cancels an in-flight `ci` dispatch because both share the `ci`
 concurrency group for `main`, and the release lock prevents that push. The `cross-platform-gpu`
@@ -962,6 +975,10 @@ open issue that tracks it as intermittent. Those tests and the code they exercis
 the previous release tag. Every other test and leg of the gate passes. The release report records the
 issue, the failing run and that comparison. Any other failure blocks the release, and a waiver never
 covers a test that is new or whose code changed in the release.
+
+In the Metal suite the tag run also needs a green result after such a flake. Rerun the failed jobs of that run with
+`gh run rerun <run> --failed`, and the newest attempt counts. The native stage of a run is kept for one day. After that
+start a new run. A flake that fails in every attempt blocks the release until it is fixed.
 
 ## Documentation governance
 

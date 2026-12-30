@@ -9,6 +9,7 @@ name: ci
 #     proved, and the run cites that run's URL. Not found, or any doubt (API error, pagination gap, a
 #     response outside the query): the full sequence plus publish, as a dispatch runs it. Reuse cannot
 #     chain, because only workflow_dispatch runs qualify and a dispatch always runs everything.
+#     A tag publishes only after the metal-gate job found a green complete Metal suite at its commit.
 #   * Push (main) and pull_request run scripts/ci-selective-test.sh, which builds and tests only the
 #     slice the diff affects (empty on a docs-only push). The unconditional water gates below
 #     still build, test and create a private census-proof package. This path never publishes.
@@ -131,9 +132,31 @@ jobs:
           fi
           [ "$rc" -le 1 ]
 
+  # A release needs a green complete Metal suite of its own commit, because a landing runs only a part of it. Without one a
+  # v* tag builds and publishes nothing, also in a dispatch on the tag. Any other dispatch only reports the state.
+  metal-gate:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/metal_suite_runs.py
+            scripts/release-metal-gate.py
+          sparse-checkout-cone-mode: false
+      - name: Look for a green complete Metal suite at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release-metal-gate.py
+
   build-test-pack:
-    needs: prior-gate
-    if: ${{ !cancelled() }}
+    needs: [prior-gate, metal-gate]
+    if: ${{ !cancelled() && (needs.metal-gate.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-26.04
     # Includes three minutes for hosted stage retries.
     timeout-minutes: 63

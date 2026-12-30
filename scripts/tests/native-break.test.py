@@ -318,8 +318,8 @@ class CppRuns(CppFixture):
 
     def test_a_build_that_is_older_than_a_source_is_refused(self):
         source = self.tree.root / "native/src/sizes.cpp"
-        times = source.stat()
-        self.addCleanup(os.utime, source, ns=(times.st_atime_ns, times.st_mtime_ns))
+        # Its old time alone would leave an object that the runner compiles again in every later test.
+        self.addCleanup(self.build_again)
         os.utime(source)
         with self.assertRaises(ValueError):
             self.build.require_current()

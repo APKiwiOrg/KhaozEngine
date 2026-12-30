@@ -22,7 +22,6 @@ namespace KhaozEngine.Tests.MapEditTool;
 
 /// <summary>The five foliage verbs over real MCP calls: the exact inventory, detached discovery, parity with the direct
 /// command, atomic refusal and dry run, and whole-world verification of region packs.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class FoliageToolTests
 {
     const string Wire = FoliageFixtures.WireLayerId;

@@ -1,13 +1,14 @@
 #include "khaoz/khaoz_producers.h"
+#include "producer_result_fixture.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <vector>
 
 namespace {
 
@@ -28,12 +29,8 @@ struct prop_call {
     std::array<std::uint32_t, 3> corners{0, 1, 2};
     std::array<khaoz_producers_prop_mesh, 2> meshes{};
     std::array<khaoz_producers_prop_placement, 2> placements{};
-    std::array<khaoz_producers_model_vertex, 6> vertices{};
-    std::array<float, 18> outlines{};
-    std::array<std::uint32_t, 6> indices{};
     khaoz_producers_prop_cluster_desc desc{};
-    khaoz_producers_prop_cluster_buffers buffers{};
-    khaoz_producers_prop_cluster_result result{};
+    khaoz::test::producer_answer<khaoz_producers_prop_cluster_result> result;
 
     prop_call() {
         meshes[0] = {source.data(), corners.data(), 3, 3};
@@ -48,26 +45,15 @@ struct prop_call {
         desc.placement_stride = sizeof(khaoz_producers_prop_placement);
         desc.mesh_stride = sizeof(khaoz_producers_prop_mesh);
         desc.vertex_stride = sizeof(khaoz_producers_model_vertex);
-        buffers.vertices = vertices.data();
-        buffers.outline_normals = outlines.data();
-        buffers.indices = indices.data();
-        buffers.vertex_capacity = static_cast<std::uint32_t>(vertices.size());
-        buffers.index_capacity = static_cast<std::uint32_t>(indices.size());
-        buffers.vertex_stride = sizeof(khaoz_producers_model_vertex);
     }
 
-    khaoz_status run() { return khaoz_producers_prop_cluster(&desc, &buffers, &result); }
+    khaoz_status run() { return khaoz_producers_prop_cluster(&desc, result.out()); }
 
-    [[nodiscard]] std::array<std::uint16_t, 6> narrow() const {
-        std::array<std::uint16_t, 6> read{};
-        std::memcpy(read.data(), indices.data(), sizeof(read));
+    [[nodiscard]] std::vector<std::uint16_t> narrow() const {
+        REQUIRE(result->index_bytes == sizeof(std::uint16_t));
+        std::vector<std::uint16_t> read(result->index_count);
+        std::memcpy(read.data(), result->indices, read.size() * sizeof(std::uint16_t));
         return read;
-    }
-
-    [[nodiscard]] bool wrote_no_stream() const {
-        const auto bytes = std::bit_cast<std::array<std::byte, sizeof(vertices)>>(vertices);
-        return bytes == std::array<std::byte, sizeof(vertices)>{} && outlines == std::array<float, 18>{} &&
-               indices == std::array<std::uint32_t, 6>{};
     }
 };
 
@@ -88,24 +74,24 @@ TEST_CASE("placed props become one mesh in world space") {
     call.corners[2] = 3;
     REQUIRE(call.run() == KHAOZ_OK);
 
-    CHECK(call.result.vertex_count == 6);
-    CHECK(call.result.index_count == 6);
-    CHECK(call.result.index_bytes == 2);
-    CHECK(call.result.dropped_corners == 2);
-    CHECK((call.result.flags & KHAOZ_PRODUCERS_PROP_CLUSTER_FINITE) != 0);
-    CHECK(call.narrow() == std::array<std::uint16_t, 6>{0, 1, 0, 3, 4, 3});
-    check_at(call.vertices[1].position, {11, 0, 0});
+    CHECK(call.result->vertex_count == 6);
+    CHECK(call.result->index_count == 6);
+    CHECK(call.result->index_bytes == 2);
+    CHECK(call.result->dropped_corners == 2);
+    CHECK((call.result->flags & KHAOZ_PRODUCERS_PROP_CLUSTER_FINITE) != 0);
+    CHECK(call.narrow() == std::vector<std::uint16_t>{0, 1, 0, 3, 4, 3});
+    check_at(call.result->vertices[1].position, {11, 0, 0});
     // A quarter turn about positive Y sends positive X to negative Z and positive Z to positive X.
-    check_at(call.vertices[4].position, {0, 4, -2});
-    check_at(call.vertices[5].position, {0, 6, 0});
-    check_at(call.vertices[4].normal, {1, 0, 0});
-    CHECK(call.vertices[4].color[0] == 0.5F);
-    CHECK(call.vertices[4].uv[0] == 0.25F);
-    CHECK(call.vertices[4].tangent[3] == 0.0F);
-    check_at(call.result.bounds_min, {0, 0, -2});
-    check_at(call.result.bounds_max, {11, 6, 0});
+    check_at(call.result->vertices[4].position, {0, 4, -2});
+    check_at(call.result->vertices[5].position, {0, 6, 0});
+    check_at(call.result->vertices[4].normal, {1, 0, 0});
+    CHECK(call.result->vertices[4].color[0] == 0.5F);
+    CHECK(call.result->vertices[4].uv[0] == 0.25F);
+    CHECK(call.result->vertices[4].tangent[3] == 0.0F);
+    check_at(call.result->bounds_min, {0, 0, -2});
+    check_at(call.result->bounds_max, {11, 6, 0});
     // Both triangles collapsed, so every outline normal is the normal of its own vertex.
-    check_at(&call.outlines[12], {1, 0, 0});
+    check_at(&call.result->outline_normals[12], {1, 0, 0});
 }
 
 TEST_CASE("a product is rounded before it is added, so no processor fuses a sum") {
@@ -118,8 +104,8 @@ TEST_CASE("a product is rounded before it is added, so no processor fuses a sum"
     call.desc.placement_count = 1;
     REQUIRE(call.run() == KHAOZ_OK);
 
-    CHECK(call.vertices[1].position[0] == 0.0F);
-    CHECK(call.vertices[1].position[1] == 0.0F);
+    CHECK(call.result->vertices[1].position[0] == 0.0F);
+    CHECK(call.result->vertices[1].position[1] == 0.0F);
 }
 
 TEST_CASE("a cell turns its vertices into their mean and keeps the order of its first one") {
@@ -129,14 +115,14 @@ TEST_CASE("a cell turns its vertices into their mean and keeps the order of its 
     REQUIRE(call.run() == KHAOZ_OK);
 
     // The cells along X begin at 9.75 and 10.5, so the first corners of both props are apart and 11 joins 10.5.
-    REQUIRE(call.result.vertex_count == 5);
-    CHECK(call.result.index_count == 6);
-    CHECK(call.narrow() == std::array<std::uint16_t, 6>{0, 1, 2, 1, 3, 4});
-    check_at(call.vertices[1].position, {10.75F, 0, 0.125F});
-    CHECK(call.vertices[1].color[0] == 0.25F);
-    CHECK(call.vertices[1].uv[0] == 0.0F);
-    check_at(call.vertices[1].normal, {0, 0, 1});
-    check_at(call.vertices[3].position, {11.5F, 0, 0.25F});
+    REQUIRE(call.result->vertex_count == 5);
+    CHECK(call.result->index_count == 6);
+    CHECK(call.narrow() == std::vector<std::uint16_t>{0, 1, 2, 1, 3, 4});
+    check_at(call.result->vertices[1].position, {10.75F, 0, 0.125F});
+    CHECK(call.result->vertices[1].color[0] == 0.25F);
+    CHECK(call.result->vertices[1].uv[0] == 0.0F);
+    check_at(call.result->vertices[1].normal, {0, 0, 1});
+    check_at(call.result->vertices[3].position, {11.5F, 0, 0.25F});
 }
 
 TEST_CASE("cells at the ends of the number range and positions that are no number end in one pass") {
@@ -148,9 +134,9 @@ TEST_CASE("cells at the ends of the number range and positions that are no numbe
     REQUIRE(call.run() == KHAOZ_OK);
 
     // Every quotient of the first prop is past a 32-bit cell, or zero, so its first two corners share one.
-    CHECK(call.result.vertex_count == 4);
-    CHECK(call.result.index_count == 0);
-    CHECK(call.vertices[0].position[0] == std::numeric_limits<float>::infinity());
+    CHECK(call.result->vertex_count == 4);
+    CHECK(call.result->index_count == 0);
+    CHECK(call.result->vertices[0].position[0] == std::numeric_limits<float>::infinity());
 }
 
 TEST_CASE("a mesh without a vertex leaves its placement out") {
@@ -158,26 +144,37 @@ TEST_CASE("a mesh without a vertex leaves its placement out") {
     call.meshes[1] = {nullptr, call.corners.data(), 0, 3};
     call.placements[0].mesh = 1;
     REQUIRE(call.run() == KHAOZ_OK);
-    CHECK(call.result.vertex_count == 3);
-    CHECK(call.result.index_count == 3);
-    check_at(call.vertices[1].position, {0, 4, -2});
+    CHECK(call.result->vertex_count == 3);
+    CHECK(call.result->index_count == 3);
+    check_at(call.result->vertices[1].position, {0, 4, -2});
 
     call.placements[1].mesh = 1;
     REQUIRE(call.run() == KHAOZ_OK);
-    CHECK(call.result.vertex_count == 0);
-    CHECK(call.result.index_count == 0);
-    CHECK(call.result.index_bytes == 2);
-    check_at(call.result.bounds_max, {0, 0, 0});
+    CHECK(call.result->vertex_count == 0);
+    CHECK(call.result->index_count == 0);
+    CHECK(call.result->index_bytes == 2);
+    check_at(call.result->bounds_max, {0, 0, 0});
 }
 
-TEST_CASE("a short buffer reports the counts it needs and writes nothing else") {
-    prop_call call;
-    SUBCASE("too few vertices") { call.buffers.vertex_capacity = 5; }
-    SUBCASE("too few indices") { call.buffers.index_capacity = 5; }
-    CHECK(call.run() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
-    CHECK(call.result.vertex_count == 6);
-    CHECK(call.result.index_count == 6);
-    CHECK(call.wrote_no_stream());
+TEST_CASE("a token keeps its rows as they are until its one release") {
+    prop_call first, second;
+    REQUIRE(first.run() == KHAOZ_OK);
+    const auto vertices = khaoz::test::bytes_of(first.result->vertices, first.result->vertex_count);
+    const auto indices = first.narrow();
+    second.placements[0].position[0] = 20.0F;
+    REQUIRE(second.run() == KHAOZ_OK);
+    CHECK(second.result->token != first.result->token);
+    CHECK(second.result->vertices[0].position[0] == 20.0F);
+    const auto ended = second.result->token;
+    CHECK(second.result.end() == KHAOZ_OK);
+    CHECK(khaoz_producers_release(ended) == KHAOZ_ERROR_STALE_HANDLE);
+    CHECK(khaoz_producers_release(0) == KHAOZ_ERROR_STALE_HANDLE);
+    // The number of a living result with the kind of another area.
+    CHECK(khaoz_producers_release(first.result->token ^ (std::uint64_t{1} << 63U)) == KHAOZ_ERROR_WRONG_KIND);
+
+    CHECK(khaoz::test::bytes_of(first.result->vertices, first.result->vertex_count) == vertices);
+    CHECK(first.narrow() == indices);
+    CHECK(first.result.end() == KHAOZ_OK);
 }
 
 TEST_CASE("arguments that do not describe the props are refused") {
@@ -190,7 +187,6 @@ TEST_CASE("arguments that do not describe the props are refused") {
     SUBCASE("a stride of another layout") { call.desc.vertex_stride += 4; }
     SUBCASE("a cell below zero") { call.desc.cell = -1.0F; }
     SUBCASE("a cell that is not a number") { call.desc.cell = std::numeric_limits<float>::quiet_NaN(); }
-    SUBCASE("a capacity without a buffer") { call.buffers.outline_normals = nullptr; }
     // Both counts wrap in 32 bits. The refusal comes before a vertex is read.
     SUBCASE("vertex counts that wrap") {
         call.meshes[0].vertex_count = 0x80000001U;
@@ -201,8 +197,7 @@ TEST_CASE("arguments that do not describe the props are refused") {
         expected = KHAOZ_ERROR_OUT_OF_MEMORY;
     }
     CHECK(call.run() == expected);
-    CHECK(call.result.vertex_count == 0);
-    CHECK(call.wrote_no_stream());
+    CHECK(call.result.untouched());
 }
 
 TEST_SUITE_END();

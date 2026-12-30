@@ -1,61 +1,53 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Threading;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Internal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.TileWorld;
 
 /// <summary>One interior build. It owns its lease, which the queue ends.</summary>
 internal sealed record TileInteriorBuildInput(TileRendererLease Lease, ITileMeshGeometry Meshes, InteriorWindow Window,
-    InteriorHeightField? Applied, TileInteriorTexels Spare);
+    InteriorHeightField? Applied);
 
 /// <summary>A null field means that the applied one is still right.</summary>
 internal sealed record TileInteriorBuildOutput(InteriorHeightField? Field, IReadOnlyList<string> Issues);
 
-/// <summary>The texel buffer of the last build that published nothing, so that the next one allocates none.</summary>
-internal sealed class TileInteriorTexels
-{
-    byte[]? _spare;
-
-    internal byte[] Take(int length) =>
-        Interlocked.Exchange(ref _spare, null) is { } spare && spare.Length == length ? spare : new byte[length];
-
-    internal void Keep(byte[]? spare) => Volatile.Write(ref _spare, spare);
-}
-
 /// <summary>Makes an interior field from a leased version, off the thread that owns the document.</summary>
-internal static class TileInteriorBuild
+internal static unsafe class TileInteriorBuild
 {
     internal static TileInteriorBuildOutput Run(TileInteriorBuildInput input)
     {
         InteriorWindow window = input.Window;
-        string[] names = TileInteriorNative.MeshNames(input.Lease);
+        khaoz_producers_interior_meshes_result collected = TileInteriorNative.Collect(input.Lease);
+        using var interiors = new NativeProducerResult(collected.token);
+        string[] names = TileInteriorNative.MeshNames(interiors, collected);
         // The source is asked again in every build, because a file can be exported again without an edit.
         var meshes = new ClearanceMesh?[names.Length];
         var errors = new string?[names.Length];
         for (int i = 0; i < names.Length; i++) meshes[i] = Load(input.Meshes, names[i], out errors[i]);
 
-        byte[] texels = input.Spare.Take(checked(window.Cells * window.Cells * 4));
-        TileInteriorNativeField built = TileInteriorNative.Build(input.Lease, window, meshes, texels);
-        var issues = new string[built.Issues.Length];
-        for (int i = 0; i < issues.Length; i++) issues[i] = Line(built, built.Issues[i], window, names, errors);
-        if (Same(input.Applied, window, built, texels))
-        {
-            input.Spare.Keep(texels);
-            return new TileInteriorBuildOutput(null, issues);
-        }
-        return new TileInteriorBuildOutput(new InteriorHeightField(window, built.Encoding, texels, built.MergedCells,
-            built.OutOfRangeCells), issues);
+        khaoz_producers_tile_interiors_result built = TileInteriorNative.Build(interiors, window, meshes);
+        using var field = new NativeProducerResult(built.token);
+        ReadOnlySpan<byte> texels = field.Rows(built.texels, built.texel_bytes);
+        ReadOnlySpan<char> text = field.Rows((char*)built.text, built.text_count);
+        ReadOnlySpan<khaoz_producers_interior_issue> rows = field.Rows(built.issues, built.issue_count);
+        var issues = new string[rows.Length];
+        for (int i = 0; i < issues.Length; i++) issues[i] = Line(built.step_y, rows[i], text, window, names, errors);
+        return Same(input.Applied, window, built, texels)
+            ? new TileInteriorBuildOutput(null, issues)
+            : new TileInteriorBuildOutput(new InteriorHeightField(window,
+                new InteriorEncoding(built.base_y, built.step_y), texels.ToArray(), built.merged_cells,
+                built.out_of_range_cells), issues);
     }
 
-    static bool Same(InteriorHeightField? applied, InteriorWindow window, in TileInteriorNativeField built,
+    static bool Same(InteriorHeightField? applied, InteriorWindow window, in khaoz_producers_tile_interiors_result built,
         ReadOnlySpan<byte> texels) =>
-        applied is not null && applied.Window == window && applied.BaseY == built.Encoding.BaseY
-        && applied.StepY == built.Encoding.StepY && applied.MergedCells == built.MergedCells
-        && applied.OutOfRangeCells == built.OutOfRangeCells && applied.Texels.Span.SequenceEqual(texels);
+        applied is not null && applied.Window == window && applied.BaseY == built.base_y
+        && applied.StepY == built.step_y && applied.MergedCells == built.merged_cells
+        && applied.OutOfRangeCells == built.out_of_range_cells && applied.Texels.Span.SequenceEqual(texels);
 
     static ClearanceMesh? Load(ITileMeshGeometry meshes, string meshRef, out string? error)
     {
@@ -82,10 +74,10 @@ internal static class TileInteriorBuild
     }
 
     // The lines of TileWorldInteriors.Collect, with one for each room that is left out.
-    static string Line(in TileInteriorNativeField built, in khaoz_producers_interior_issue issue,
+    static string Line(float step, in khaoz_producers_interior_issue issue, ReadOnlySpan<char> text,
         InteriorWindow window, string[] names, string?[] errors)
     {
-        string key = built.Text.Substring((int)issue.archetype.offset, (int)issue.archetype.count);
+        string key = new(text.Slice((int)issue.archetype.offset, (int)issue.archetype.count));
         string subject = $"{key} #{issue.object_id} at ({issue.x}, {issue.z}) plane {issue.plane}";
         switch (issue.kind)
         {
@@ -98,7 +90,7 @@ internal static class TileInteriorBuild
                 return $"interior.roof-mesh: {subject}: mesh '{names[issue.mesh]}' cannot be read: {error}";
             case KHAOZ_PRODUCERS_INTERIOR_STEP:
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"interior.step: source height range {issue.highest - issue.lowest:0.###} m needs step {built.Encoding.StepY:0.######} m");
+                    $"interior.step: source height range {issue.highest - issue.lowest:0.###} m needs step {step:0.######} m");
             default:
                 string why = issue.reason == KHAOZ_PRODUCERS_ROOM_FLAT ? "two equal sides" : "its ceiling below its floor";
                 return $"interior.room: the room of tiles ({issue.x}, {issue.z}) to ({issue.x + (long)issue.width - 1}, "

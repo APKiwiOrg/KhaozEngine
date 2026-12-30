@@ -366,6 +366,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native ABI 63 adds the `nav` area to the `worlddata` domain. `khaoz_nav_map_create` and `khaoz_nav_search_create` hold
   a map and a search, `khaoz_nav_find_paths` answers many path questions in one call, and `khaoz_nav_check_segments`,
   `khaoz_nav_find_starts`, `khaoz_nav_list_cells` and `khaoz_nav_read_columns` answer what a mover asks beside them.
+- Native ABI 64 lets the producers calculate once. `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`,
+  `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors` and `khaoz_producers_prop_cluster` take no
+  buffers any more. They return a token with pointers to the finished rows, which `khaoz_producers_release` ends.
+  - The interiors of a world are calculated once for each build, not once for the names and again for the field.
+  - `khaoz_producers_foliage_patches` keeps its buffers and checks them before the layout. It asks for room for every
+    instance in both.
+  - Merging more than 2,147,483,647 vertices or indices of props throws `OutOfMemoryException`, also without a weld cell.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted

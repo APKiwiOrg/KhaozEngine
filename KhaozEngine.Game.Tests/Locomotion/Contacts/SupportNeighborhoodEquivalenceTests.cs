@@ -17,20 +17,29 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper output)
+public abstract partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper output, string generator)
 {
+    internal string Generator => generator;
+
     [Fact, Trait("Category", "NativePhysics")]
     public void NeighborhoodsAndSupportMatchTheRecordedFixture()
     {
         var lines = new List<string>();
         var anchors = new SupportEquivalenceQueryAnchors();
-        Generate(lines, anchors);
-        anchors.Complete();
-        string[] expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Locomotion", "Contacts",
-            "Fixtures", "support-equivalence.txt"));
+        anchors.GenerateScenes(generator, (query, scene, lease) =>
+        {
+            SupportFeatureCorrespondence? correspondence = scene.CandidateHandle.HasValue
+                ? SupportFeatureCorrespondence.FromEntries(BepuCutoverBaseline.SupportRows.Value[query.Row].Correspondence)
+                : null;
+            lines.Add(SupportEquivalenceFields.Read(query, scene.Receiver, lease, scene.CandidateHandle,
+                correspondence).Line);
+        });
+        anchors.Complete(generator);
+        string[] recorded = File.ReadAllLines(SupportEquivalenceFields.Fixture("support-equivalence.txt"));
+        Assert.Equal(1952, recorded.Length);
+        string[] expected = [.. SupportEquivalenceQueryAnchors.RowsOf(generator, recorded)];
         var mismatches = new List<string>();
         var exactRows = new List<string>();
-        Assert.Equal(1952, expected.Length);
         Assert.Equal(expected.Length, lines.Count);
         for (int i = 0; i < expected.Length; i++)
         {
@@ -45,32 +54,11 @@ public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper outpu
         AssertFrozenIds("support-jolt-exact-ids.txt", exactRows, 764);
     }
 
-    static void AssertFrozenIds(string filename, List<string> actualRows, int expectedCount)
+    void AssertFrozenIds(string filename, List<string> actualRows, int expectedCount)
     {
-        string[] expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Locomotion", "Contacts",
-            "Fixtures", filename));
+        string[] expected = File.ReadAllLines(SupportEquivalenceFields.Fixture(filename));
         Assert.Equal(expectedCount, expected.Length);
         Assert.Equal(expectedCount, expected.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(expected, actualRows.Order(StringComparer.Ordinal));
+        Assert.Equal(SupportEquivalenceQueryAnchors.RowsOf(generator, expected), actualRows.Order(StringComparer.Ordinal));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SupportEquivalenceAnchorsKeepEveryOriginalQueryBit(bool frozenHistory)
-    {
-        var anchors = new SupportEquivalenceQueryAnchors(verifyOnly: true, frozenHistory: frozenHistory);
-        Generate([], anchors);
-        anchors.Complete();
-    }
-
-    static void Generate(List<string> lines, SupportEquivalenceQueryAnchors anchors) =>
-        anchors.GenerateScenes((query, scene, lease) =>
-        {
-            SupportFeatureCorrespondence? correspondence = scene.CandidateHandle.HasValue
-                ? SupportFeatureCorrespondence.FromEntries(BepuCutoverBaseline.SupportRows.Value[query.Row].Correspondence)
-                : null;
-            lines.Add(SupportEquivalenceFields.Read(query, scene.Receiver, lease, scene.CandidateHandle,
-                correspondence).Line);
-        });
 }

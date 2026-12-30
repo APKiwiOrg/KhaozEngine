@@ -6,15 +6,15 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-public partial class SupportNeighborhoodEquivalenceTests
+public abstract partial class SupportNeighborhoodEquivalenceTests
 {
     [Fact, Trait("Category", "NativePhysics")]
     public void FrozenSupportDecisionsPreserveTheKnownBepuRefusals()
     {
         var baseline = BepuCutoverBaseline.SupportRows.Value;
         Assert.Equal(1952, baseline.Count);
-        AssertFrozenIds("support-bepu-refusal-ids.txt", baseline.Values.Where(row => row.Refusal is not null)
-            .Select(row => row.Row).ToList(), 26);
+        AssertFrozenIds("support-bepu-refusal-ids.txt", SupportEquivalenceQueryAnchors.RowsOf(generator,
+            baseline.Values.Where(row => row.Refusal is not null).Select(row => row.Row)).ToList(), 26);
         var mismatches = new List<string>();
         var failures = new List<string>();
         var scenes = new HashSet<string>();
@@ -22,7 +22,7 @@ public partial class SupportNeighborhoodEquivalenceTests
         double maximumDisplacement = 0;
         string? maximumScene = null;
         var anchors = new SupportEquivalenceQueryAnchors();
-        anchors.GenerateScenes((q, scene, lease) =>
+        anchors.GenerateScenes(generator, (q, scene, lease) =>
         {
             var frozen = baseline[q.Row];
             var geometry = scene.Represented(lease);
@@ -57,8 +57,8 @@ public partial class SupportNeighborhoodEquivalenceTests
             Assert.Equal(CapsuleFeatureStatus.Complete, audit.Actual);
             Assert.Null(audit.NumericFailure);
         });
-        anchors.Complete();
-        Assert.Equal(1952, checkedRows);
+        anchors.Complete(generator);
+        Assert.Equal(SupportEquivalenceQueryAnchors.RowsOf(generator, baseline.Keys).Count(), checkedRows);
         output.WriteLine($"{checkedRows} represented numeric rows checked, {failures.Count} failed. " +
             $"Authored displacement over {scenes.Count} scenes: {maximumDisplacement:E9} m ({maximumScene}).");
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(64)));

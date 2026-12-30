@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.TileWorld;
@@ -17,4 +19,8 @@ public sealed class PreparedTileGround
     public GltfMesh Mesh { get; }
 
     internal PreparedGroundUpload Upload { get; }
+
+    internal long UploadBytes => Upload.Streams.Vertices.Length * (long)Unsafe.SizeOf<ModelVertex>()
+        + Upload.Streams.OutlineNormals.Length * (long)Unsafe.SizeOf<Vector3>()
+        + Upload.Streams.Indices.Length * (Upload.Indices16 is null ? 4L : 2L);
 }

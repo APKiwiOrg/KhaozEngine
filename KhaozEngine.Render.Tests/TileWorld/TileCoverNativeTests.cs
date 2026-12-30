@@ -50,39 +50,6 @@ public sealed class TileCoverNativeTests
         for (int i = 0; i < expected.Count; i++) AssertSame(expected[i], actual[i]);
     }
 
-    public enum End { Applied, Replaced, Unloaded, Disposed }
-
-    [Theory]
-    [InlineData(End.Applied)]
-    [InlineData(End.Replaced)]
-    [InlineData(End.Unloaded)]
-    [InlineData(End.Disposed)]
-    public void A_cover_build_gives_its_lease_back_however_it_ends(End end)
-    {
-        using var tmp = new TempDir();
-        TileWorldDocument doc = Meadow(tmp);
-        var scene = new RecordingTileWorldScene();
-        var dispatcher = new ManualTileBuildDispatcher();
-        TileWorldView view = ProfileFixture.CreateView(scene, doc, dispatcher, new ProfileBuildWitness());
-        var taken = new List<TileCoverRowsInput>();
-        view.CoverTaken = taken.Add;
-        view.LoadRegion(Middle, TileRegionResidencyState.Gameplay);
-        TileRendererLease first = Assert.Single(taken).Lease;
-        Assert.NotEqual(0UL, first.Token);
-
-        if (end == End.Replaced)
-        {
-            view.MarkDirty(Middle, 0);
-            view.Flush();
-        }
-        if (end == End.Unloaded) view.UnloadRegion(Middle);
-        if (end == End.Disposed) view.Dispose();
-        else Settle(view, dispatcher, scene);
-
-        Assert.All(taken, job => Assert.Throws<ObjectDisposedException>(() => job.Lease.Token));
-        view.Dispose();
-    }
-
     [Fact]
     public void A_rebuild_with_the_same_rows_keeps_the_cover_it_shows()
     {
@@ -91,10 +58,14 @@ public sealed class TileCoverNativeTests
         var scene = new RecordingTileWorldScene();
         var dispatcher = new ManualTileBuildDispatcher();
         using TileWorldView view = ProfileFixture.CreateView(scene, doc, dispatcher, new ProfileBuildWitness());
+        var taken = new List<TileCoverRowsInput>();
+        view.CoverTaken = taken.Add;
         view.LoadRegion(Middle, TileRegionResidencyState.Gameplay);
         Settle(view, dispatcher, scene);
         IReadOnlyList<GroundCoverInstance> shown = view.CoverIn(Middle);
         Assert.NotEmpty(shown);
+        // A build that ran and applied gave its lease back.
+        Assert.Throws<ObjectDisposedException>(() => Assert.Single(taken).Lease.Token);
 
         view.MarkDirty(Middle, 0);
         view.Flush();

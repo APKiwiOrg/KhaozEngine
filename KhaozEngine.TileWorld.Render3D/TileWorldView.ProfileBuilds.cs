@@ -27,7 +27,14 @@ internal sealed record TileGroundBuildOutput(TileGroundCpuBuild Ground, TileWate
 
 /// <summary>A built region cover batch, and its finished draw batch where the scene asked for one.</summary>
 internal sealed record TileCoverBuildOutput(IReadOnlyList<GroundCoverInstance> Cover, GroundCoverFoliage? Foliage)
-    : TileProfileBuildOutput;
+    : TileProfileBuildOutput
+{
+    /// <summary>True where the rows are the ones already shown, whose batch is uploaded.</summary>
+    internal bool Kept { get; init; }
+
+    // Without a finished batch the scene expands the rows itself, at about one instance of 96 bytes a plant.
+    internal long UploadBytes => Kept ? 0 : Foliage?.UploadBytes ?? Cover.Count * 96L;
+}
 
 // The one background owner of profile ground and cover. Every request carries a view-wide generation, so a
 // result can only land on the residency, plane and kind that asked for it, even across demotion and reload.
@@ -37,6 +44,22 @@ public sealed partial class TileWorldView
     // The headless witness of every ground and cover CPU build, synchronous or worker. Null outside tests.
     readonly Action<TileWorldBuildKey>? _onCpuBuild;
     long _profileGeneration;
+
+    // About a millisecond of copying on the machine the copy times were measured on.
+    internal const long ProfileUploadByteLimit = 8L << 20;
+
+    internal long UploadByteLimit
+    {
+        get => _profileBuilds.UploadByteLimit;
+        set => _profileBuilds.UploadByteLimit = value;
+    }
+
+    static long UploadBytesOf(TileProfileBuildOutput output) => output switch
+    {
+        TileGroundBuildOutput ground => ground.Ground.Prepared?.UploadBytes ?? 0,
+        TileCoverBuildOutput cover => cover.UploadBytes,
+        _ => 0,
+    };
 
     /// <summary>Profile builds still queued, running or awaiting their frame apply.</summary>
     internal int TrackedProfileBuilds => _profileBuilds.TrackedCount + IdleChangeCount();

@@ -23,7 +23,7 @@ internal abstract record TileCoverJob : TileProfileBuildInput
     internal TileCoverBuildOutput Run()
     {
         IReadOnlyList<GroundCoverInstance> cover = Build();
-        if (Held is { } held && SameRows(held, cover)) return new TileCoverBuildOutput(held, null);
+        if (Held is { } held && SameRows(held, cover)) return new TileCoverBuildOutput(held, null) { Kept = true };
         // An empty batch draws nothing, and nothing would release a batch kept for it.
         GroundCoverFoliage? foliage = cover is GroundCoverBatch { Count: > 0 } batch ? Foliage?.Build(batch) : null;
         return new TileCoverBuildOutput(cover, foliage);

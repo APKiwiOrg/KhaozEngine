@@ -824,6 +824,10 @@ catalog archetype up front, so a region load is placements alone.
   either. The next mark waits in `PendingRebuilds` for the ground of the mark before it, which lands in `Draw`, so
   calling `Flush` again and again cannot empty the queue. Keep calling `Draw` for progress, or call `SettleForCapture`
   offline.
+- Under a residency profile, one `Draw` takes over finished ground and cover up to about 8 MiB of upload, ground
+  first, and always at least one piece, which is the planes of one region's ground or one region's cover. The rest
+  applies in later frames, so a border crossing with dense cover takes several. `PrimeAround` and `SettleForCapture`
+  are not limited.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.

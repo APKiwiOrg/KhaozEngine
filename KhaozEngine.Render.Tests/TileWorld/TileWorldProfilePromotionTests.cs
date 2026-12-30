@@ -132,6 +132,35 @@ public sealed class TileWorldProfilePromotionTests
         Assert.Equal(clusterLoadsBefore, scene.ClusterMeshLoads.Count);
         Assert.All(promotedRegions, r => Assert.Equal(coarse[r], drawn[r]));
     }
+
+    [Fact]
+    public void A_crossing_over_a_small_upload_limit_takes_one_piece_a_frame_and_ends_the_same()
+    {
+        using var tmp = new TempDir();
+        using var fixture = ProfileFixture.PrimedMeadow(tmp, new RegionCoord(5, 1));
+        TileWorldView view = fixture.View;
+        RegionCoord[] promoted = ProfileFixture.Column(0, ProfileFixture.RegionsZ);
+        view.UploadByteLimit = 1;
+        fixture.Residency.Update(TileRenderTestData.CentreOf(new RegionCoord(4, 1)));
+        Vector3 focus = ProfileFixture.Focus(new RegionCoord(4, 1));
+
+        int uploads = fixture.GroundUploads, covered = view.GeneratedCoverCount, frames = 0;
+        while (view.TrackedProfileBuilds > 0 && frames++ < 256)
+        {
+            fixture.Dispatcher.RunAll();
+            fixture.Scene.ClearFrame();
+            int before = view.GeneratedCoverCount;
+            view.Draw(focus);
+            int pieces = fixture.GroundUploads - uploads + (view.GeneratedCoverCount == before ? 0 : 1);
+            Assert.InRange(pieces, 0, 1);
+            uploads = fixture.GroundUploads;
+        }
+
+        Assert.Equal(0, view.TrackedProfileBuilds);
+        Assert.True(frames >= 2 * promoted.Length);
+        Assert.True(view.GeneratedCoverCount > covered);
+        Assert.All(promoted, r => Assert.Equal(fixture.ExpectedCover(r), view.CoverIn(r).Count));
+    }
 }
 
 /// <summary>Records every ground and cover CPU build the view starts, with the thread it ran on, and can refuse
@@ -149,6 +178,7 @@ internal sealed class ProfileBuildWitness
     }
 
     public void Clear() => Builds.Clear();
+
 }
 
 /// <summary>A meadow world with one HLOD tree per region, streamed through an explicit profile on a paused

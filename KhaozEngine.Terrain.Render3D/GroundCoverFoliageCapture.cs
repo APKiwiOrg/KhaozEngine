@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Terrain;
 
@@ -10,7 +12,10 @@ internal readonly record struct GroundCoverModelBinding(MeshHandle[]? Parts, Fol
 
 /// <summary>One cover batch expanded, sorted and packed away from the scene, with the bindings it was built from.</summary>
 internal sealed record GroundCoverFoliage(GroundCoverBatch Cover, GroundCoverGpuBindings Bindings,
-    FoliageProduct Product);
+    FoliageProduct Product)
+{
+    internal long UploadBytes => Product.Packed.Length * (long)Unsafe.SizeOf<ModelRenderer.FoliageInstanceData>();
+}
 
 /// <summary>What the foliage of a cover batch needs from the scene, taken on the scene thread and built on any.</summary>
 internal sealed class GroundCoverFoliageCapture

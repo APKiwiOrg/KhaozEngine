@@ -90,6 +90,10 @@ into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only t
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
 qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
 
+Pass the objects of an object library on with `target_sources(<target> INTERFACE $<TARGET_OBJECTS:...>)` and never with
+`target_link_libraries`. On macOS CMake opens each link item to look for an install name, so a configure of a finished
+build folder would take minutes longer.
+
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
 the objects of the top folder as well, so the next build compiles them again.

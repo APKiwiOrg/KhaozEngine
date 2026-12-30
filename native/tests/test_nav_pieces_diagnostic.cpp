@@ -89,7 +89,7 @@ nav_test::level_map random_map(std::mt19937& random) {
         if (!(map.at(from) > map.at(to)) || (from.x == to.x && from.z == to.z) || std::ranges::count(seen, key) != 0)
             continue;
         seen.push_back(key);
-        map.link(number(0, 1) == 0 ? KHAOZ_NAV_LINK_DROP : KHAOZ_NAV_LINK_HOP, from, to);
+        map.link(number(0, 1) == 0 ? uint8_t{KHAOZ_NAV_LINK_DROP} : uint8_t{KHAOZ_NAV_LINK_HOP}, from, to);
     }
     return map;
 }
@@ -115,7 +115,7 @@ TEST_SUITE("nav_pieces_diagnostic") {
             plain.value = map.create();
             turned.value = map.create(order);
             try {
-                const nav_test::whole_map whole{{plain.hold()}, {}, {}, first};
+                const nav_test::whole_map whole{{plain.hold()}, {}, {}, first, {}};
                 const auto pieces = nav_test::cut_and_read(whole);
                 const auto found = nav_test::compare(whole, pieces);
                 CHECK(found.total() == 0);
@@ -143,14 +143,14 @@ TEST_SUITE("nav_pieces_diagnostic") {
         const auto held = token.hold();
         const auto& capture = held->owner->columns;
         const auto column = [&](float minimum) { return static_cast<int>(std::lround(minimum / capture.cell_size)); };
-        const nav_test::whole_map whole{{held}, {}, {}, {column(capture.min_x), column(capture.min_z)}};
+        const nav_test::whole_map whole{{held}, {}, {}, {column(capture.min_x), column(capture.min_z)}, {}};
         const auto cut = whole.cut();
         std::cout << "PIECES planes_us "
                   << microseconds([&] { held->owner->exclusions->prepare(*held->owner, ~uint32_t{0}); }) << '\n';
 
         std::vector<double> raw, cut_us, write_us, read_us, blocks_us, areas_us, block_bytes, square_bytes, full_bytes;
         std::vector<double> components, outer, planes, covers;
-        const auto square = [](int32_t column) { return nav::floored<nav::square_side>(column); };
+        const auto square = [](int32_t at) { return nav::floored<nav::square_side>(at); };
         for (auto z = square(whole.first.z); z <= square(whole.first.z + capture.height - 1); ++z)
             for (auto x = square(whole.first.x); x <= square(whole.first.x + capture.width - 1); ++x) {
                 nav::square_facts facts;
@@ -172,8 +172,7 @@ TEST_SUITE("nav_pieces_diagnostic") {
                 const auto expected = nav_test::expected_of(facts);
                 read_us.push_back(smallest(3, [&] { read = nav::read_square(file, expected); }));
                 std::vector<std::shared_ptr<const nav::block>> blocks;
-                const auto hash = nav::square_hash(file);
-                blocks_us.push_back(smallest(3, [&] { blocks = nav::make_blocks(read, hash, 0xffffU); }) / 16);
+                blocks_us.push_back(smallest(3, [&] { blocks = nav::make_blocks(read, 0xffffU); }) / 16);
                 double total = 0;
                 for (const auto& block : blocks) {
                     const auto bytes = static_cast<double>(block->storage_bytes());

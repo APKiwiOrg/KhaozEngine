@@ -220,6 +220,12 @@ class judge {
         for (const auto& [place, block] : pieces_.blocks) {
             const auto& body = block->bodies()[body_];
             result_.components += body.component_count();
+            std::map<uint8_t, uint32_t> sizes;
+            for (uint32_t i = 0; i < body.columns().size(); ++i)
+                if (body.stands(i))
+                    ++sizes[body.component(i)];
+            for (const auto& [label, size] : sizes)
+                result_.areas += body.component_size(label) != size;
             for (const auto& to : body.outer_stands()) {
                 const auto there = at(place.x * 64 + to.x - map_.first.x, place.z * 64 + to.z - map_.first.z);
                 if (!there.block || to.rank >= there.block->bodies()[body_].stand_count(there.x, there.z)) {
@@ -288,7 +294,9 @@ nav::map_cut whole_map::cut() const {
         cut.push_back({bodies[i]->owner, {}});
         cut.back().source.fill(static_cast<uint8_t>(i + 1));
     }
-    return {capture(), water, std::move(cut), first};
+    const auto rows = capture().rows;
+    return {capture(), water, std::move(cut), first,
+            edge.value_or(nav::world_edge{rows.min_x, rows.min_z, rows.max_x, rows.max_z})};
 }
 
 nav::square_expected expected_of(const nav::square_facts& facts) {
@@ -304,7 +312,7 @@ cut_pieces cut_and_read(const whole_map& map) {
             const auto facts = cut.square({x, z}, 7);
             const auto& file = pieces.files[{x, z}] = nav::write_square(facts);
             auto read = nav::read_square(file, expected_of(facts));
-            for (auto& block : nav::make_blocks(read, nav::square_hash(file), 0xffffU))
+            for (auto& block : nav::make_blocks(read, 0xffffU))
                 pieces.blocks[block->place()] = std::move(block);
             pieces.squares[{x, z}] = std::move(read);
         }

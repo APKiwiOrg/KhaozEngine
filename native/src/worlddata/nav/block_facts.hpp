@@ -116,10 +116,15 @@ struct body_identity {
     std::array<uint8_t, 32> source; ///< The caller's digest of everything that shaped the body's facts.
 };
 
+/// Where a path world ends. No footprint may pass it.
+struct world_edge {
+    float min_x, min_z, max_x, max_z;
+};
+
 /// Where the columns of a path world lie.
 struct column_frame {
     float cell_size, origin_x, origin_z;
-    friend bool operator==(column_frame, column_frame) = default;
+    world_edge edge;
 };
 
 struct relied_block {
@@ -137,6 +142,7 @@ struct square_facts {
     /// Blocks of other squares, by Z and X. A block without anything has a zero digest.
     std::vector<relied_block> relied;
     std::vector<block_facts> blocks;
+    digest256 hash{}; ///< Of the file that the facts were read from.
 
     [[nodiscard]] block_place place(std::size_t block) const noexcept {
         const auto i = static_cast<int32_t>(block);

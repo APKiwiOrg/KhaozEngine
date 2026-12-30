@@ -2,16 +2,17 @@
 #include "block_digest.hpp"
 #include "block_walk.hpp"
 #include "exclusions.hpp"
-#include "footprint.hpp"
 #include "piece_refusal.hpp"
+#include "relied_blocks.hpp"
 #include "search_bound.hpp"
+#include "square_file.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
-#include <set>
+#include <utility>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -19,12 +20,62 @@ namespace {
 constexpr uint32_t map_section = KHAOZ_NAV_PIECE_MAP;
 constexpr int near_side = block_side + 2;
 
-// The columns beside its own that the footprint of a step or landing can touch.
-int footprint_reach(double radius, float cell_size) noexcept {
-    return static_cast<int>(std::min(std::ceil(radius / cell_size) + 2.0, static_cast<double>(farthest_landing)));
+struct map_axis {
+    float map_low, map_high, world_low, world_high;
+    int32_t first, count;
+};
+
+// A column that the maps end in is only held where the world ends there too.
+held_columns held_along(const map_axis& axis, float cell_size) noexcept {
+    const auto columns = [&](float to) {
+        constexpr double far_away = 1e12;
+        return std::clamp((static_cast<double>(to) - axis.map_low) / cell_size, -far_away, far_away);
+    };
+    const auto whole = std::min(static_cast<int64_t>(std::floor(columns(axis.map_high))), int64_t{axis.count});
+    return {axis.first,
+            axis.first + whole - 1,
+            axis.first + static_cast<int64_t>(std::round(columns(axis.world_low))),
+            axis.first + static_cast<int64_t>(std::ceil(columns(axis.world_high))) - 1,
+            same_bits(axis.map_low, axis.world_low),
+            same_bits(axis.map_high, axis.world_high)};
 }
 
+// Adds up the surfaces of a square as its blocks are read, so that a map beyond the limits is refused where it is.
+class surface_limits {
+  public:
+    explicit surface_limits(std::size_t bodies) : own_(bodies) {}
+    void add(const block_facts& facts, block_place place) {
+        const auto count = [&](std::size_t& total, const column_facts& columns, uint32_t body) {
+            total += columns.surfaces.size();
+            if (total > square_surfaces_limit)
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT,
+                             {map_section, body, place.x * block_side, place.z * block_side});
+        };
+        count(ground_, facts.ground, 0);
+        for (uint32_t body = 0; body < own_.size(); ++body)
+            count(own_[body], facts.bodies[body].columns, body);
+    }
+
+  private:
+    std::size_t ground_{};
+    std::vector<std::size_t> own_;
+};
+
 } // namespace
+
+bool held_columns::in_world(column_range needed) const noexcept {
+    return needed.high >= world_first && needed.low <= world_last;
+}
+
+std::optional<int64_t> held_columns::missing(column_range needed) const noexcept {
+    if (needed.low < first && !to_low_edge)
+        return first_needed(needed);
+    if (needed.high > last && !to_high_edge)
+        return std::min(last + 1, world_last);
+    return std::nullopt;
+}
+
+int64_t held_columns::first_needed(column_range needed) const noexcept { return std::max(needed.low, world_first); }
 
 std::span<const khaoz_nav_surface> ground_columns::column(int64_t x, int64_t z) const noexcept {
     if (x < 0 || z < 0 || x >= rows.width || z >= rows.height)
@@ -90,17 +141,16 @@ class map_cut::around {
 };
 
 map_cut::map_cut(const ground_columns& ground, std::span<const khaoz_nav_water> water, std::vector<cut_body> bodies,
-                 direction first)
-    : ground_(ground), water_(water), bodies_(std::move(bodies)), first_(first) {
+                 direction first, const world_edge& edge)
+    : ground_(ground), water_(water), bodies_(std::move(bodies)), first_(first), edge_(edge) {
+    const auto& rows = ground_.rows;
     for (uint32_t i = 0; i < bodies_.size(); ++i) {
         const auto& owner = *bodies_[i].owner;
-        const auto& rows = ground_.rows;
         const auto& own = owner.columns;
         const auto fits = [&](const layer& grid) {
             const auto& frame = grid.grid;
             return frame.width == rows.width && frame.height == rows.height && same_bits(frame.origin_x, rows.min_x) &&
-                   same_bits(frame.origin_z, rows.min_z) && same_bits(frame.cell_size, rows.cell_size) &&
-                   frame.yaw_radians == 0.0F && frame.cell_yaw_cosine == 1.0F && frame.cell_yaw_sine == 0.0F;
+                   same_bits(frame.origin_z, rows.min_z) && same_bits(frame.cell_size, rows.cell_size);
         };
         if (owner.kind != map_kind::baked || own.width != rows.width || own.height != rows.height ||
             !same_bits(own.min_x, rows.min_x) || !same_bits(own.min_z, rows.min_z) ||
@@ -108,6 +158,10 @@ map_cut::map_cut(const ground_columns& ground, std::span<const khaoz_nav_water> 
             !same_bits(own.cell_size, rows.cell_size) || !std::ranges::all_of(owner.layers, fits))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_FRAME, {map_section, i});
     }
+    if (rows.min_x < edge.min_x || rows.min_z < edge.min_z || rows.max_x > edge.max_x || rows.max_z > edge.max_z)
+        refuse_piece(KHAOZ_NAV_PIECE_REASON_FRAME, {map_section, 0, first.x, first.z});
+    along_x_ = held_along({rows.min_x, rows.max_x, edge.min_x, edge.max_x, first.x, rows.width}, rows.cell_size);
+    along_z_ = held_along({rows.min_z, rows.max_z, edge.min_z, edge.max_z, first.z, rows.height}, rows.cell_size);
 }
 
 direction map_cut::in_map(block_place place, int x, int z) const noexcept {
@@ -233,6 +287,8 @@ void map_cut::read_links(uint32_t body, node cell, body_facts& facts) const {
         if (reach == 0 || reach > (link.kind == KHAOZ_NAV_LINK_STAIR ? 1 : farthest_landing))
             refuse_piece(KHAOZ_NAV_PIECE_REASON_REACH, at);
         const auto state = owner.cell(target);
+        if (!std::isfinite(state.resting))
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_CELL, at);
         unsigned rank = 0;
         for (const auto& grid : owner.layers) {
             const auto other = grid.cell(target.x, target.z);
@@ -366,40 +422,56 @@ square_facts map_cut::square(direction place, uint32_t rules) const {
     const auto& rows = ground_.rows;
     // Adding zero gives an origin on a cell border one form.
     facts.frame = {rows.cell_size, rows.min_x - static_cast<float>(first_.x) * rows.cell_size + 0.0F,
-                   rows.min_z - static_cast<float>(first_.z) * rows.cell_size + 0.0F};
+                   rows.min_z - static_cast<float>(first_.z) * rows.cell_size + 0.0F, edge_};
     check_frame(place, facts.frame);
     for (const auto& body : bodies_)
         facts.bodies.push_back({body.owner->body, body.source});
-    int reach = 1;
-    for (const auto& body : bodies_)
-        reach = std::max(reach, footprint_reach(body.owner->body.radius, rows.cell_size));
-    std::set<block_place> relied;
-    const auto rely = [&](block_place from, cell_box columns) {
-        const auto low = block_at(from, columns.x0 - reach, columns.z0 - reach);
-        const auto high = block_at(from, columns.x1 + reach, columns.z1 + reach);
-        for (int z = low.z; z <= high.z; ++z)
-            for (int x = low.x; x <= high.x; ++x)
-                relied.insert({x, z});
-    };
-    constexpr int last = square_side - 1;
-    rely(facts.place(0), {0, last, 0, last});
+    const auto reach = footprint_reach(facts.bodies, rows.cell_size);
+    if (!reach)
+        refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {map_section});
+    surface_limits limits(bodies_.size());
     for (std::size_t i = 0; i < square_blocks; ++i) {
         const auto at = facts.place(i);
         const auto& here = facts.blocks.emplace_back(block(at, true));
+        limits.add(here, at);
         facts.digests[i] = block_digest(here, at);
-        for (std::size_t body = 0; body < here.bodies.size(); ++body)
-            for_links(here.columns(body), here.bodies[body], [&](const stand_at& from, const link_facts& link) {
-                // The refusals of a link were read from every column on its way.
-                const int x = from.x + link.dx;
-                const int z = from.z + link.dz;
-                if (!same_square(at, block_at(at, x, z)))
-                    rely(at, {std::min(from.x, x), std::max(from.x, x), std::min(from.z, z), std::max(from.z, z)});
-            });
     }
-    for (const auto at : relied)
-        if (!same_square(at, facts.place(0)))
-            facts.relied.push_back({at, block_digest(block(at, false), at)});
+    for (const auto at : relied_places(facts, *reach))
+        facts.relied.push_back({at, {}});
+    check_held(facts, *reach);
+    for (auto& relied : facts.relied)
+        relied.digest = block_digest(block(relied.place, false), relied.place);
     return facts;
+}
+
+// The bake looked as far around each stand as a footprint reaches, so a block needs those columns for its own facts.
+void map_cut::check_held(const square_facts& facts, int reach) const {
+    std::optional<std::pair<int64_t, int64_t>> first;
+    const auto check = [&](block_place place) {
+        const auto around = [&](int32_t block) {
+            const int64_t low = int64_t{block} * block_side;
+            return column_range{low - reach, low + block_side - 1 + reach};
+        };
+        const auto x = around(place.x);
+        const auto z = around(place.z);
+        if (!along_x_.in_world(x) || !along_z_.in_world(z))
+            return;
+        const auto lacks = [&](std::pair<int64_t, int64_t> column) {
+            if (!first || column < *first)
+                first = column;
+        };
+        if (const auto column = along_z_.missing(z))
+            lacks({*column, along_x_.first_needed(x)});
+        if (const auto column = along_x_.missing(x))
+            lacks({along_z_.first_needed(z), *column});
+    };
+    for (std::size_t i = 0; i < square_blocks; ++i)
+        check(facts.place(i));
+    for (const auto& relied : facts.relied)
+        check(relied.place);
+    if (first)
+        refuse_piece(KHAOZ_NAV_PIECE_REASON_FRAME,
+                     {map_section, 0, static_cast<int32_t>(first->second), static_cast<int32_t>(first->first)});
 }
 
 } // namespace khaoz::worlddata::nav

@@ -44,7 +44,7 @@ struct corpus_map {
         const auto input = corpus.descriptor();
         REQUIRE(khaoz_nav_map_create(&input, &token.value) == KHAOZ_OK);
     }
-    [[nodiscard]] nav_test::whole_map at(int x, int z) const { return {{token.hold()}, {}, {}, {x, z}}; }
+    [[nodiscard]] nav_test::whole_map at(int x, int z) const { return {{token.hold()}, {}, {}, {x, z}, {}}; }
 };
 
 nav_test::difference judge(const corpus_map& map, int x, int z) {

@@ -18,7 +18,7 @@ struct held_map {
 
     explicit held_map(const level_map& map, direction first = {0, 0}, std::vector<std::size_t> order = {}) {
         token.value = map.create(std::move(order));
-        whole = {{token.hold()}, {}, {}, first};
+        whole = {{token.hold()}, {}, {}, first, {}};
     }
 };
 
@@ -193,7 +193,7 @@ TEST_SUITE("nav_pieces") {
         const held_map swims(swimmer, {0, 253});
         const auto ground = walker.capture(false);
         nav_test::whole_map both{
-            {walks.whole.bodies[0], swims.whole.bodies[0]}, ground.columns, water, walks.whole.first};
+            {walks.whole.bodies[0], swims.whole.bodies[0]}, ground.columns, water, walks.whole.first, {}};
         const auto pieces = round_trip(both);
         const auto& wet = *pieces.blocks.at({0, 3});
         CHECK(wet.bodies()[0].own() == nav::own_columns::none);
@@ -221,6 +221,71 @@ TEST_SUITE("nav_pieces") {
             CHECK(cells[label] == 1);
         CHECK(cells[nav::block_body::crowded] == 1024 - nav::block_body::crowded);
         CHECK(cells[255] == 0);
+        CHECK(body.component_size(0) == 1);
+        CHECK(body.component_size(nav::block_body::crowded) == cells[nav::block_body::crowded]);
+    }
+
+    TEST_CASE("a block of one open area keeps nine bytes for a surface and no label") {
+        level_map map(192, 192);
+        map.fill(0, 0.0F);
+        const auto pieces = round_trip(held_map(map).whole);
+        const auto& block = *pieces.blocks.at({1, 1});
+        CHECK(block.bodies()[0].component_count() == 1);
+        CHECK(block.bodies()[0].component_size(0) == nav::block_columns);
+        // The height, the height at rest and the steps, and besides the stands around the block that it leads to.
+        CHECK(block.storage_bytes() < nav::block_columns * 9 + 3072);
+    }
+
+    TEST_CASE("a window with every column that a square relied on writes the file of the whole world") {
+        for (const bool turned : {false, true}) {
+            CAPTURE(turned);
+            const auto along = [turned](int far, int near) {
+                return turned ? direction{near, far} : direction{far, near};
+            };
+            const auto size = along(760, 8);
+            level_map world(size.x, size.z);
+            world.fill(0, 0.0F);
+            const auto at = [&](int far, int near) {
+                const auto place = along(far, near);
+                return nav_test::level_place{0, place.x, place.z};
+            };
+            world.at(at(500, 3)) = 3.0F;
+            world.areas[{at(300, 4).x, at(300, 4).z}] = 4;
+            // The drop leads out of the square, over the block beside it and into the next one.
+            world.link(KHAOZ_NAV_LINK_DROP, at(500, 3), at(590, 3));
+            const held_map whole(world);
+            const auto square = along(1, 0);
+            const auto file = nav::write_square(whole.whole.cut().square(square, 7));
+            const nav::world_edge edge{0.0F, 0.0F, static_cast<float>(size.x) * world.cell,
+                                       static_cast<float>(size.z) * world.cell};
+            // The refusal that the window from one column to another gives, or none and then the same file.
+            const auto refusal = [&](int from, int to, const nav::world_edge& end) {
+                const held_map part(world.window(along(from, 0), along(to - from + 1, 8)), along(from, 0));
+                auto window = part.whole;
+                window.edge = end;
+                try {
+                    const auto same = nav::write_square(window.cut().square(square, 7)) == file;
+                    CHECK(same);
+                } catch (const nav::piece_refused& refused) {
+                    CHECK(refused.detail.reason == KHAOZ_NAV_PIECE_REASON_FRAME);
+                    CHECK((turned ? refused.detail.x : refused.detail.z) == 0);
+                    return turned ? refused.detail.z : refused.detail.x;
+                }
+                return -1;
+            };
+            // Three columns are the reach of the body, beside the block before the square and the one with the landing.
+            const int first = 192 - 3;
+            const int last = 639 + 3;
+            CHECK(refusal(first, last, edge) == -1);
+            CHECK(refusal(first + 1, last, edge) == first);
+            CHECK(refusal(first, last - 1, edge) == last);
+            // A square that no column of the world reaches needs none of them.
+            held_map part(world.window(along(first, 0), along(9, 8)), along(first, 0));
+            part.whole.edge = edge;
+            const auto beyond = along(-2, 0);
+            CHECK(part.whole.cut().square(beyond, 7).relied.size() ==
+                  whole.whole.cut().square(beyond, 7).relied.size());
+        }
     }
 
     TEST_CASE("a map gives the same bytes whatever the order of its layers and links") {
@@ -273,6 +338,41 @@ TEST_SUITE("nav_pieces") {
             CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_CELL);
             CHECK(refused.x == 2);
         }
+        SUBCASE("a capture that ends before or after the path world") {
+            auto whole = held_map(map, first);
+            const auto rows = whole.whole.capture().rows;
+            whole.whole.edge = {rows.min_x, rows.min_z, rows.max_x + 0.125F, rows.max_z};
+            auto refused = refusal(whole.whole);
+            CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_FRAME);
+            CHECK(refused.x == first.x + 8);
+            CHECK(refused.z == first.z);
+            whole.whole.edge = {rows.min_x, rows.min_z, rows.max_x - 0.125F, rows.max_z};
+            CHECK(refusal(whole.whole).reason == KHAOZ_NAV_PIECE_REASON_FRAME);
+        }
+        SUBCASE("a body whose footprint reaches farther than a link") {
+            map.radius = 300.0;
+            CHECK(refusal(held_map(map, first).whole).reason == KHAOZ_NAV_PIECE_REASON_BODY);
+        }
+        SUBCASE("more surfaces than a square may have") {
+            level_map flat(256, 256);
+            flat.fill(0, 0.0F);
+            const held_map walks(flat);
+            auto rows = flat.capture(false);
+            rows.surfaces.clear();
+            for (std::size_t column = 0; column < flat.cells(); ++column) {
+                for (int level = 0; level < 9; ++level)
+                    rows.surfaces.push_back({static_cast<float>(level), 1.0F, 0});
+                rows.starts[column + 1] = static_cast<uint32_t>(rows.surfaces.size());
+            }
+            rows.columns.surfaces = rows.surfaces.data();
+            const nav_test::whole_map whole{walks.whole.bodies, rows.columns, {}, {}, {}};
+            const auto refused = refusal(whole);
+            CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_COUNT);
+            CHECK(refused.section == KHAOZ_NAV_PIECE_MAP);
+            // Fourteen blocks have 516,096 of them, and the limit is 524,288.
+            CHECK(refused.x == 128);
+            CHECK(refused.z == 192);
+        }
         SUBCASE("cells that round to another place than in the path world") {
             map.cell = 0.1F;
             const auto refused = refusal(held_map(map, first).whole);
@@ -281,7 +381,7 @@ TEST_SUITE("nav_pieces") {
         SUBCASE("bodies over maps of different size") {
             const held_map wide(level_map(9, 4), first);
             const held_map narrow(map, first);
-            const nav_test::whole_map both{{narrow.whole.bodies[0], wide.whole.bodies[0]}, {}, {}, first};
+            const nav_test::whole_map both{{narrow.whole.bodies[0], wide.whole.bodies[0]}, {}, {}, first, {}};
             const auto refused = refusal(both);
             CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_FRAME);
             CHECK(refused.body == 1);

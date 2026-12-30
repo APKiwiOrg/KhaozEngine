@@ -91,6 +91,9 @@ connected_areas connect_stands(const block_body& body) {
                                     ? static_cast<uint8_t>(std::min<uint32_t>(areas.count++, block_body::crowded))
                                     : areas.labels[root];
     }
+    areas.sizes.resize(std::min<std::size_t>(areas.count, std::size_t{block_body::crowded} + 1));
+    for (const auto surface : stands)
+        ++areas.sizes[areas.labels[surface]];
     for (auto& way : out)
         way.to.component = areas.labels[way.surface];
     const auto order = [](const way_out& way) { return std::tuple(way.to.z, way.to.x, way.to.rank, way.to.component); };

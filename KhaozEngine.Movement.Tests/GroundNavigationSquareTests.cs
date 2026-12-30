@@ -42,7 +42,7 @@ public sealed unsafe class GroundNavigationSquareTests
                 byte[] unpacked = new byte[file.Length];
                 Assert.True(BrotliDecoder.TryDecompress(packed.AsSpan(0, size), unpacked, out int length));
                 Assert.Equal(file.Length, length);
-                ulong blocks = Read(unpacked, body, x, z, ground.Options.CellSize, Rules, out khaoz_nav_refusal refusal);
+                ulong blocks = Read(unpacked, body, x, z, ground.Options, Rules, out khaoz_nav_refusal refusal);
                 Assert.Equal(0u, refusal.present);
                 try
                 {
@@ -84,12 +84,15 @@ public sealed unsafe class GroundNavigationSquareTests
         var body = new khaoz_nav_square_body { numbers = GroundNativeMapBuilder.Body(flat) };
         byte[] file = Write(flat, ground, body, 0, 0, 0, 0);
 
-        ulong blocks = Read(file, body, 0, 0, ground.Options.CellSize, Rules + 1, out khaoz_nav_refusal refusal);
+        ulong blocks = Read(file, body, 0, 0, ground.Options, Rules + 1, out khaoz_nav_refusal refusal);
 
         Assert.Equal(0ul, blocks);
         Assert.Equal(1u, refusal.present);
         Assert.Equal((uint)khaoz_nav_piece_reason.KHAOZ_NAV_PIECE_REASON_RULES, refusal.reason);
     }
+
+    private static khaoz_nav_world_edge Edge(PhysicsNavBakeOptions options) =>
+        new() { min_x = options.MinX, min_z = options.MinZ, max_x = options.MaxX, max_z = options.MaxZ };
 
     private static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
@@ -131,6 +134,7 @@ public sealed unsafe class GroundNavigationSquareTests
                 square_z = z,
                 first_x = firstX,
                 first_z = firstZ,
+                edge = Edge(options),
                 rules = Rules,
             };
             Assert.Equal(0, khaoz_nav_square_write(&desc, bytes, (ulong)file.Length, &needed, &refusal));
@@ -140,8 +144,8 @@ public sealed unsafe class GroundNavigationSquareTests
         return file[..(int)needed];
     }
 
-    private static ulong Read(byte[] file, khaoz_nav_square_body body, int x, int z, float cellSize, uint rules,
-        out khaoz_nav_refusal refusal)
+    private static ulong Read(byte[] file, khaoz_nav_square_body body, int x, int z, PhysicsNavBakeOptions options,
+        uint rules, out khaoz_nav_refusal refusal)
     {
         var expected = new khaoz_nav_square_expected
         {
@@ -152,7 +156,8 @@ public sealed unsafe class GroundNavigationSquareTests
             square_x = x,
             square_z = z,
             rules = rules,
-            cell_size = cellSize,
+            cell_size = options.CellSize,
+            edge = Edge(options),
         };
         ulong blocks = 0;
         fixed (byte* bytes = file)

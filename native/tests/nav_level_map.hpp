@@ -21,8 +21,10 @@ struct level_place {
 struct level_map {
     float cell{0.25F};
     static constexpr float step = 0.4F;
+    double radius{0.2};
 
     int width, height;
+    nav::direction first{}; ///< Its first column in the world that it is a window of.
     std::vector<std::vector<float>> levels;
     std::map<std::pair<int, int>, uint32_t> areas; ///< Of every surface in a column.
     std::vector<khaoz_nav_link> links;
@@ -62,6 +64,30 @@ struct level_map {
                          kind,
                          0,
                          {}});
+    }
+    /// The same world with only these columns captured, and the links that stay among them.
+    [[nodiscard]] level_map window(nav::direction from, nav::direction size) const {
+        level_map part(size.x, size.z, levels.size());
+        part.cell = cell;
+        part.radius = radius;
+        part.first = {first.x + from.x, first.z + from.z};
+        const auto inside = [&](int x, int z) { return x >= 0 && x < size.x && z >= 0 && z < size.z; };
+        for (std::size_t level = 0; level < levels.size(); ++level)
+            for (int z = 0; z < size.z; ++z)
+                for (int x = 0; x < size.x; ++x)
+                    part.at({level, x, z}) = at({level, x + from.x, z + from.z});
+        for (const auto& [column, area] : areas)
+            if (inside(column.first - from.x, column.second - from.z))
+                part.areas[{column.first - from.x, column.second - from.z}] = area;
+        for (auto row : links) {
+            row.from_x -= from.x;
+            row.to_x -= from.x;
+            row.from_z -= from.z;
+            row.to_z -= from.z;
+            if (inside(row.from_x, row.from_z) && inside(row.to_x, row.to_z))
+                part.links.push_back(row);
+        }
+        return part;
     }
     /// Stairs in both directions.
     void stair(const level_place& a, const level_place& b) {
@@ -103,10 +129,10 @@ struct level_map {
                         rows.surfaces.data(),
                         width,
                         height,
-                        0.0F,
-                        0.0F,
-                        static_cast<float>(width) * cell,
-                        static_cast<float>(height) * cell,
+                        static_cast<float>(first.x) * cell,
+                        static_cast<float>(first.z) * cell,
+                        static_cast<float>(first.x + width) * cell,
+                        static_cast<float>(first.z + height) * cell,
                         cell,
                         0};
         return rows;
@@ -151,7 +177,8 @@ struct level_map {
         }
         layers.reserve(order.size());
         for (std::size_t i = 0; i < order.size(); ++i)
-            layers.push_back({width, height, cell, 0.0F, 0.0F, 0.0F, -100.0F, 100.0F, 1.0F, 0.0F, 1.0, 0.0,
+            layers.push_back({width, height, cell, static_cast<float>(first.x) * cell,
+                              static_cast<float>(first.z) * cell, 0.0F, -100.0F, 100.0F, 1.0F, 0.0F, 1.0, 0.0,
                               clearance[i].data(), levels[order[i]].data(), nullptr, accepted[i].data(),
                               exits[i].data()});
         auto renamed = links;
@@ -171,7 +198,7 @@ struct level_map {
         input.layers = layers.data();
         input.links = renamed.data();
         input.columns = rows.columns;
-        input.body = {0.2, 1.8, 0.5, 0.4, 0, 0, 0, {}};
+        input.body = {radius, 1.8, 0.5, 0.4, 0, 0, 0, {}};
         input.layer_count = static_cast<uint32_t>(layers.size());
         input.link_count = static_cast<uint32_t>(renamed.size());
         khaoz_worldstore_token map = 0;

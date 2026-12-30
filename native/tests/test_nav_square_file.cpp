@@ -1,4 +1,5 @@
 #include "nav_level_map.hpp"
+#include "worlddata/nav/block_digest.hpp"
 #include "worlddata/nav/block_walk.hpp"
 #include "worlddata/nav/piece_refusal.hpp"
 
@@ -13,6 +14,7 @@ namespace {
 
 namespace nav = nav_test::nav;
 using file_bytes = std::vector<std::byte>;
+constexpr std::size_t length_offset = nav::hash_offset - 4;
 
 void seal(file_bytes& file) {
     if (file.size() >= nav::lengths_offset)
@@ -61,7 +63,7 @@ struct sample_file {
         swims.value = map.create();
         const std::vector<khaoz_nav_water> water{{1, 0.5F, 1}, {41, 0.5F, 1}, {81, 0.5F, 1}};
         // The square ends between the columns 23 and 24 of the map, under the last drop.
-        const nav_test::whole_map whole{{walks.hold(), swims.hold()}, ground.columns, water, {-280, 100}};
+        const nav_test::whole_map whole{{walks.hold(), swims.hold()}, ground.columns, water, {-280, 100}, {}};
         facts = whole.cut().square({-2, 0}, 7);
         file = nav::write_square(facts);
     }
@@ -94,6 +96,54 @@ struct sample_file {
     }
 };
 
+struct new_note {
+    std::size_t to;
+    uint8_t rank;
+};
+
+/// Gives a stand of the first body a note for a direction that has none.
+void add_note(nav::block_facts& block, nav::stand_place at, new_note note) {
+    auto& own = block.bodies[0];
+    nav::stand_at stand{};
+    std::size_t found = 0;
+    nav::for_stands(block.ground, own, [&](const nav::stand_at& row) {
+        if (row.x == at.x && row.z == at.z && row.rank == at.rank) {
+            stand = row;
+            ++found;
+        }
+    });
+    REQUIRE(found == 1);
+    auto& noted = own.noted[stand.stand];
+    REQUIRE((unsigned{noted} >> note.to & 1U) == 0);
+    const auto before = std::popcount(unsigned{noted} & ((1U << note.to) - 1U));
+    own.notes.insert(own.notes.begin() + stand.first_note + before, note.rank);
+    noted = static_cast<uint8_t>(noted | 1U << note.to);
+}
+
+struct pile {
+    std::size_t columns;
+    uint8_t count;
+};
+
+/// Surfaces of both bodies in the last columns of the square, which are empty and far from everything else.
+void pile_up(nav::square_facts& facts, pile added) {
+    auto& block = facts.blocks.back();
+    for (std::size_t column = nav::block_columns - added.columns; column < nav::block_columns; ++column) {
+        block.ground.counts[column] = added.count;
+        for (unsigned i = 0; i < added.count; ++i) {
+            const auto height = static_cast<float>(i);
+            block.ground.surfaces.push_back({height, 1.0F, 0});
+            for (auto& body : block.bodies) {
+                body.stands.push_back(1);
+                body.steps.push_back(0);
+                body.noted.push_back(0);
+                body.resting.push_back(height);
+            }
+        }
+    }
+    facts.digests.back() = nav::block_digest(block, facts.place(nav::square_blocks - 1));
+}
+
 const sample_file& sample() {
     static const sample_file file;
     return file;
@@ -118,9 +168,13 @@ TEST_SUITE("nav_square_file") {
         CHECK(changed(12, 1) == KHAOZ_NAV_PIECE_REASON_SQUARE);
         CHECK(changed(16, std::bit_cast<uint32_t>(0.5F)) == KHAOZ_NAV_PIECE_REASON_FRAME);
         CHECK(changed(20, std::bit_cast<uint32_t>(1.0F)) == KHAOZ_NAV_PIECE_REASON_FRAME);
-        CHECK(changed(28, 8) == KHAOZ_NAV_PIECE_REASON_RULES);
-        CHECK(changed(32, 1) == KHAOZ_NAV_PIECE_REASON_BODY);
-        CHECK(changed(36, static_cast<uint32_t>(good.file.size() - 1)) == KHAOZ_NAV_PIECE_REASON_SIZE);
+        for (std::size_t side = 28; side < 44; side += 4) {
+            CAPTURE(side);
+            CHECK(changed(side, number<uint32_t>(good.file, side) ^ 1U) == KHAOZ_NAV_PIECE_REASON_FRAME);
+        }
+        CHECK(changed(44, 8) == KHAOZ_NAV_PIECE_REASON_RULES);
+        CHECK(changed(48, 1) == KHAOZ_NAV_PIECE_REASON_BODY);
+        CHECK(changed(length_offset, static_cast<uint32_t>(good.file.size() - 1)) == KHAOZ_NAV_PIECE_REASON_SIZE);
         auto other = good.file;
         set(other, good.section(3), 0.25);
         CHECK(good.reason(other) == KHAOZ_NAV_PIECE_REASON_BODY);
@@ -150,7 +204,7 @@ TEST_SUITE("nav_square_file") {
                 CAPTURE(i);
                 CAPTURE(before);
                 CHECK(good.reason(file) == KHAOZ_NAV_PIECE_REASON_SIZE);
-                set(file, 36, static_cast<uint32_t>(file.size()));
+                set(file, length_offset, static_cast<uint32_t>(file.size()));
                 CHECK(good.reason(file) == KHAOZ_NAV_PIECE_REASON_LENGTH);
             }
         for (std::size_t size = 0; size < nav::lengths_offset; size += 7)
@@ -159,7 +213,7 @@ TEST_SUITE("nav_square_file") {
         CHECK(good.reason(file_bytes(nav::square_bytes_limit + 1), false) == KHAOZ_NAV_PIECE_REASON_SIZE);
         auto longer = good.file;
         longer.push_back({});
-        set(longer, 36, static_cast<uint32_t>(longer.size()));
+        set(longer, length_offset, static_cast<uint32_t>(longer.size()));
         CHECK(good.reason(longer) == KHAOZ_NAV_PIECE_REASON_LENGTH);
 
         for (std::size_t i = 0; i < sections; ++i) {
@@ -235,11 +289,23 @@ TEST_SUITE("nav_square_file") {
                 first += *count;
             std::swap(columns.surfaces[first].height, columns.surfaces[first + 1].height);
         });
-        refuses(KHAOZ_NAV_PIECE_REASON_ORDER, "relied blocks out of order",
+        refuses(KHAOZ_NAV_PIECE_REASON_DIGEST, "a digest that is not the one of its block",
+                [&](auto& facts) { facts.digests[3][0] ^= std::byte{1}; });
+        refuses(KHAOZ_NAV_PIECE_REASON_DIGEST, "a height that is not the one of its digest",
+                [&](auto& facts) { ground(facts).surfaces.back().height += 0.01F; });
+        refuses(KHAOZ_NAV_PIECE_REASON_RELIED, "no relied block at all", [](auto& facts) { facts.relied.clear(); });
+        refuses(KHAOZ_NAV_PIECE_REASON_RELIED, "a relied block left out",
+                [](auto& facts) { facts.relied.erase(facts.relied.begin() + 7); });
+        refuses(KHAOZ_NAV_PIECE_REASON_RELIED, "a relied block that nothing was read from", [](auto& facts) {
+            auto far = facts.relied.back();
+            far.place.x += 9;
+            facts.relied.push_back(far);
+        });
+        refuses(KHAOZ_NAV_PIECE_REASON_RELIED, "relied blocks out of order",
                 [](auto& facts) { std::swap(facts.relied[0], facts.relied[1]); });
-        refuses(KHAOZ_NAV_PIECE_REASON_ORDER, "a relied block named twice",
+        refuses(KHAOZ_NAV_PIECE_REASON_RELIED, "a relied block named twice",
                 [](auto& facts) { facts.relied[1] = facts.relied[0]; });
-        refuses(KHAOZ_NAV_PIECE_REASON_REACH, "a relied block of the square itself",
+        refuses(KHAOZ_NAV_PIECE_REASON_RELIED, "a relied block of the square itself",
                 [](auto& facts) { facts.relied.front().place = facts.place(0); });
         refuses(KHAOZ_NAV_PIECE_REASON_VALUE, "a height at rest that is not finite",
                 [&](auto& facts) { body(facts).resting[0] = std::numeric_limits<float>::quiet_NaN(); });
@@ -260,17 +326,58 @@ TEST_SUITE("nav_square_file") {
                 [&](auto& facts) { *std::ranges::find(body(facts).notes, uint8_t{1}) = 9; });
         refuses(KHAOZ_NAV_PIECE_REASON_LAYER, "a note that its neighbour does not share", [&](auto& facts) {
             // The ground beside the bridge claims the layer of the bridge.
-            auto& own = body(facts);
-            std::optional<nav::stand_at> beside;
-            nav::for_stands(ground(facts), own, [&](const nav::stand_at& at) {
-                if (at.x == 50 && at.z == 40)
-                    beside = at;
-            });
-            REQUIRE(beside);
-            REQUIRE(own.noted[beside->stand] == 0);
-            own.noted[beside->stand] = 1U << 2U;
-            own.notes.insert(own.notes.begin() + beside->first_note, 1);
+            add_note(facts.blocks[busy], {50, 40, 0}, {2, 1});
         });
+        refuses(KHAOZ_NAV_PIECE_REASON_LAYER, "a note between two columns with nothing around them", [](auto& facts) {
+            pile_up(facts, {2, 2});
+            add_note(facts.blocks.back(), {62, 63, 0}, {0, 1});
+        });
+        refuses(KHAOZ_NAV_PIECE_REASON_LAYER, "notes that agree in pairs and not around a corner", [&](auto& facts) {
+            // Two columns of the bridge swap their layers, and the ground beside them goes on from both.
+            for (const auto rank : {uint8_t{0}, uint8_t{1}}) {
+                const auto other = static_cast<uint8_t>(1 - rank);
+                add_note(facts.blocks[busy], {50, 41, rank}, {0, other});
+                add_note(facts.blocks[busy], {51, 41, rank}, {1, other});
+            }
+        });
+        CHECK(good.reason_of([](auto& facts) { pile_up(facts, {1, 254}); }) == KHAOZ_NAV_PIECE_REASON_NONE);
+        refuses(KHAOZ_NAV_PIECE_REASON_COUNT, "a stand without a rank left for it",
+                [](auto& facts) { pile_up(facts, {1, 255}); });
+        // The columns that the second body has instead of the captured ones, now said to carry ranks alone.
+        const auto ranks_only = [&](nav::square_facts& facts, const khaoz_nav_surface& surface, bool closed) {
+            for (std::size_t i = 0; i < facts.blocks.size(); ++i) {
+                auto& block = facts.blocks[i];
+                auto& own = block.bodies[1];
+                if (own.own == nav::own_columns::none)
+                    continue;
+                own.own = nav::own_columns::stands;
+                const auto changed = std::ranges::find(own.columns.surfaces, 0.25F, &khaoz_nav_surface::height);
+                REQUIRE(changed != own.columns.surfaces.end());
+                for (auto at = changed; at != own.columns.surfaces.end(); ++at)
+                    if (at->height == 0.25F)
+                        *at = surface;
+                if (closed) {
+                    // One more surface above the first of them, which nobody stands on.
+                    const auto at = changed - own.columns.surfaces.begin();
+                    std::size_t column = 0;
+                    for (std::ptrdiff_t left = at; left >= own.columns.counts[column]; ++column)
+                        left -= own.columns.counts[column];
+                    ++own.columns.counts[column];
+                    own.columns.surfaces.insert(own.columns.surfaces.begin() + at + 1, {9.0F, surface.headroom, 0});
+                    own.stands.insert(own.stands.begin() + at + 1, 0);
+                }
+                facts.digests[i] = nav::block_digest(block, facts.place(i));
+            }
+        };
+        constexpr float open = std::numeric_limits<float>::infinity();
+        CHECK(good.reason_of([&](auto& facts) { ranks_only(facts, {0.25F, open, 0}, false); }) ==
+              KHAOZ_NAV_PIECE_REASON_NONE);
+        refuses(KHAOZ_NAV_PIECE_REASON_VALUE, "a rank under a ceiling",
+                [&](auto& facts) { ranks_only(facts, {0.25F, 3.0F, 0}, false); });
+        refuses(KHAOZ_NAV_PIECE_REASON_VALUE, "a rank in an area",
+                [&](auto& facts) { ranks_only(facts, {0.25F, open, 1}, false); });
+        refuses(KHAOZ_NAV_PIECE_REASON_VALUE, "a rank that nobody stands on",
+                [&](auto& facts) { ranks_only(facts, {0.25F, open, 0}, true); });
         refuses(KHAOZ_NAV_PIECE_REASON_REACH, "a stair beyond the next column",
                 [&](auto& facts) { link(facts, KHAOZ_NAV_LINK_STAIR).dx *= 2; });
         refuses(KHAOZ_NAV_PIECE_REASON_REACH, "a drop beyond the reach of the format",
@@ -310,6 +417,19 @@ TEST_SUITE("nav_square_file") {
                     own.columns = block.ground;
         });
     }
+    TEST_CASE("a file beyond its limit is refused as it is written") {
+        auto facts = sample().facts;
+        facts.blocks[0].water.resize(nav::square_bytes_limit / 8);
+        uint32_t reason = KHAOZ_NAV_PIECE_REASON_NONE;
+        try {
+            static_cast<void>(nav::write_square(facts));
+        } catch (const nav::piece_refused& refused) {
+            reason = refused.detail.reason;
+            CHECK(refused.detail.x == -512);
+        }
+        CHECK(reason == KHAOZ_NAV_PIECE_REASON_COUNT);
+    }
+
     TEST_CASE("the calls tell a wrong call from a refused map or file and give a block's facts back") {
         const auto& good = sample();
         nav_test::level_map map(6, 4);
@@ -326,6 +446,7 @@ TEST_SUITE("nav_square_file") {
         desc.bodies = &body;
         desc.body_count = 1;
         desc.first_x = 62;
+        desc.edge = {0.0F, 0.0F, 6.0F * map.cell, 4.0F * map.cell};
         khaoz_nav_refusal refusal{};
         uint64_t needed = 0;
         REQUIRE(khaoz_nav_square_write(&desc, nullptr, 0, &needed, &refusal) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
@@ -339,6 +460,50 @@ TEST_SUITE("nav_square_file") {
         CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_BODY);
         CHECK(needed == 0);
         body.numbers.radius -= 0.125;
+        desc.edge.max_z += map.cell;
+        CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_FRAME);
+        desc.edge.max_z = desc.edge.min_z;
+        CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        desc.edge.max_z = 4.0F * map.cell;
+
+        // An output over what the call reads is refused before anything is written there.
+        const auto held = token.value;
+        const auto refused_apart = [&](uint64_t* count, khaoz_nav_refusal* where) {
+            CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), count, where) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+        };
+        refused_apart(&token.value, &refusal);
+        CHECK(token.value == held);
+        const auto rows_of = map.capture(true);
+        union shared_rows {
+            khaoz_nav_refusal refusal;
+            khaoz_nav_water water;
+            khaoz_nav_square_body body;
+            khaoz_nav_surface surfaces[24];
+            shared_rows() : surfaces{} {}
+        } shared;
+        std::ranges::copy(rows_of.surfaces, shared.surfaces);
+        desc.ground = rows_of.columns;
+        desc.ground.surfaces = shared.surfaces;
+        refused_apart(&needed, &shared.refusal);
+        CHECK(shared.surfaces[0].height == 1.0F);
+        desc.ground.min_x = std::numeric_limits<float>::quiet_NaN();
+        CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_FRAME);
+        desc.ground = {};
+        shared.water = {0, 2.0F, 0};
+        desc.water = &shared.water;
+        desc.water_count = 1;
+        refused_apart(&needed, &shared.refusal);
+        CHECK(shared.water.height == 2.0F);
+        desc.water_count = 0;
+        shared.body = body;
+        desc.bodies = &shared.body;
+        refused_apart(&needed, &shared.refusal);
+        CHECK(shared.body.numbers.radius == body.numbers.radius);
+        desc.bodies = &body;
         desc.square_x = nav::farthest_square;
         CHECK(khaoz_nav_square_write(&desc, file.data(), file.size(), &needed, &refusal) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -350,11 +515,17 @@ TEST_SUITE("nav_square_file") {
         expected.body_count = 1;
         expected.cell_size = map.cell;
         expected.origin_x = -62.0F * map.cell;
+        expected.edge = desc.edge;
         khaoz_worldstore_token blocks = 1;
         CHECK(khaoz_nav_square_read(file.data(), file.size(), &expected, 0, &blocks, &refusal) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
+        expected.bodies = &shared.body;
+        CHECK(khaoz_nav_square_read(file.data(), file.size(), &expected, 2, &blocks, &shared.refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(shared.body.numbers.radius == body.numbers.radius);
+        expected.bodies = &body;
         std::vector<uint8_t> other(good.file.size());
-        std::ranges::transform(good.file, other.begin(), std::to_integer<uint8_t>);
+        std::ranges::transform(good.file, other.begin(), [](std::byte byte) { return std::to_integer<uint8_t>(byte); });
         CHECK(khaoz_nav_square_read(other.data(), other.size(), &expected, 3, &blocks, &refusal) == KHAOZ_OK);
         CHECK(refusal.reason == KHAOZ_NAV_PIECE_REASON_SQUARE);
         CHECK(blocks == 0);

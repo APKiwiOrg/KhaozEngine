@@ -3121,7 +3121,8 @@ body that has moved.
 
 ### Squares and blocks of a path map
 
-`khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes.
+`khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes. The maps are
+those of the whole path world or of a window of it.
 `khaoz_nav_square_read` checks such a file and makes the chosen ones of its 16 blocks of 64 by 64 columns, the
 unit in memory. `khaoz_nav_blocks_facts` reads a block back. No search uses blocks yet.
 
@@ -3140,7 +3141,7 @@ A block never names a layer, because layer numbers belong to a whole map:
 
 | Section | Content |
 | --- | --- |
-| Head | `KENP`, version, columns for each side, square, cell size and origin, rules version, number of bodies, length, SHA-256 over all other bytes, then the length of each section |
+| Head | `KENP`, version, columns for each side, square, cell size, origin and exact edge of the path world, rules version, number of bodies, length, SHA-256 over all other bytes, then the length of each section |
 | Blocks | A digest for each block, and the blocks of other squares that this one relied on with the digest that it saw |
 | Inputs | Empty, for what the bake read |
 | Ground | The captured columns with height, headroom and areas of each surface, and the water |
@@ -3156,7 +3157,15 @@ The caller packs the file.
 that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
 relied blocks are those around the square and every one on the way of a link that leaves it, because the
 refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
-run on through the world.
+run on through the world. The reader works out both, the digests and which blocks the list has to name. Whether a
+rank in another square is there, and whether a relied digest still holds, only the other file can tell.
+
+**Windows and the edge.** A footprint may not pass the edge of the path world, and the stored refusals say so. The
+edge is a bound of its own, because the last column can be cut. A window ends where the bake cannot look further, so
+its last columns are refused without a reason in the world. The writer takes a window only when it holds the
+square, its relied blocks and the reach of the widest body around each of them, up to the edge, where both have to
+end on the same bits. It cannot see a link that the bake left out because its landing was outside. So a window
+also has to hold what the longest drop from those blocks can reach.
 
 **Refusals of areas.** There is a plane for each area that refuses something in the square, and one for every
 view with exclusions, which also refuses where the footprint finds an empty column. An area's plane leaves out
@@ -3167,16 +3176,18 @@ stand on heights that no captured surface has. Then its own columns only carry t
 keeps to the captured ones.
 
 **Connected areas** of a block are worked out when it is made, from its own steps and links alone. They have
-one label for each surface and a list of the stands in other blocks that each area leads to. From the 255th
-area on they share a label, which then says nothing about what is connected.
+one label for each surface, the number of stands with each label, and a list of the stands in other blocks that each
+area leads to. From the 255th area on they share a label, which then says nothing about what is connected.
 
 **What is refused.** A call that refuses its file or its maps returns `KHAOZ_OK` with a reason, the section, the
 body and the column. The reader checks size and hash first and takes memory only for what the file is long
-enough to hold. It holds at most 32 MiB, 8 bodies and 524,288 surfaces for the ground and for the own columns
+enough to hold. It holds at most 8 MiB, 8 bodies and 524,288 surfaces for the ground and for the own columns
 of each body. A stair leads to a neighbour column, and a hop or drop at most 1,024 columns far. No link costs
-less than its distance, so the search over blocks can keep a price bound of one. The writer also refuses maps
-of different frames, an open cell that is not accepted, two stands of one height in a column, and an origin
-from which a cell centre rounds to another place than in the path world.
+less than its distance, so the search over blocks can keep a price bound of one.
+
+The writer refuses what would pass these limits. It also refuses maps of different frames, a window that is too
+small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
+centre rounds to another place than in the path world.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 

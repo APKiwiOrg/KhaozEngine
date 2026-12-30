@@ -281,9 +281,16 @@ typedef struct khaoz_nav_square_body {
     uint8_t source[32];
 } khaoz_nav_square_body;
 
+/* The exact edge of the path world, which no footprint may pass. */
+typedef struct khaoz_nav_world_edge {
+    float min_x, min_z, max_x, max_z;
+} khaoz_nav_world_edge;
+
 /* A square to write from baked maps of one frame. First is the column of the path world under column zero of the */
 /* maps. The ground is the capture that all bodies share, and starts of null take the columns of the first map. A */
 /* body whose map has other columns, as one that swims has, gets own ones. A body repeats the numbers of its map. */
+/* The maps may be a window of the path world. It has to hold each column that a body touches from the square or a */
+/* block that the square relies on, up to the edge, and each link that starts there. */
 typedef struct khaoz_nav_square_desc {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -295,7 +302,8 @@ typedef struct khaoz_nav_square_desc {
     uint32_t water_count;
     int32_t square_x, square_z;
     int32_t first_x, first_z;
-    uint32_t rules; /* the caller's version of the rules that made the maps */
+    khaoz_nav_world_edge edge; /* for whole maps the bounds of their capture */
+    uint32_t rules;            /* the caller's version of the rules that made the maps */
     uint32_t reserved;
 } khaoz_nav_square_desc;
 
@@ -308,6 +316,7 @@ typedef struct khaoz_nav_square_expected {
     int32_t square_x, square_z;
     uint32_t rules;
     float cell_size, origin_x, origin_z;
+    khaoz_nav_world_edge edge;
     uint32_t reserved;
 } khaoz_nav_square_expected;
 
@@ -318,7 +327,7 @@ enum khaoz_nav_piece_reason {
     KHAOZ_NAV_PIECE_REASON_VERSION = 3, /* another version of the file */
     KHAOZ_NAV_PIECE_REASON_DAMAGED = 4, /* the bytes do not have their hash */
     KHAOZ_NAV_PIECE_REASON_SQUARE = 5,  /* another square */
-    KHAOZ_NAV_PIECE_REASON_FRAME = 6,   /* other cells or another origin, or maps that do not fit each other */
+    KHAOZ_NAV_PIECE_REASON_FRAME = 6,   /* other cells, origin or edge, or maps that do not fit or are too small */
     KHAOZ_NAV_PIECE_REASON_RULES = 7,   /* made by other rules */
     KHAOZ_NAV_PIECE_REASON_BODY = 8,    /* other bodies */
     KHAOZ_NAV_PIECE_REASON_LENGTH = 9,  /* a section that is not as long as its counts say */
@@ -328,7 +337,9 @@ enum khaoz_nav_piece_reason {
     KHAOZ_NAV_PIECE_REASON_REACH = 13,  /* a step, note or link that leads too far or where nobody stands */
     KHAOZ_NAV_PIECE_REASON_LAYER = 14,  /* two stands that do not agree on the layer */
     KHAOZ_NAV_PIECE_REASON_PRICE = 15,  /* a link below its distance, or a drop that does not descend */
-    KHAOZ_NAV_PIECE_REASON_CELL = 16    /* a map with a cell that no surface stands for */
+    KHAOZ_NAV_PIECE_REASON_CELL = 16,   /* a map with a cell that no surface stands for */
+    KHAOZ_NAV_PIECE_REASON_DIGEST = 17, /* a block that does not have the digest that the file names */
+    KHAOZ_NAV_PIECE_REASON_RELIED = 18  /* a block relied on that the file leaves out, or one that it need not name */
 };
 
 enum khaoz_nav_piece_section {

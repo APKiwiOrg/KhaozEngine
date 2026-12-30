@@ -450,6 +450,17 @@ internal partial struct khaoz_nav_square_body
     }
 }
 
+internal partial struct khaoz_nav_world_edge
+{
+    public float min_x;
+
+    public float min_z;
+
+    public float max_x;
+
+    public float max_z;
+}
+
 internal unsafe partial struct khaoz_nav_square_desc
 {
     [NativeTypeName("uint32_t")]
@@ -487,6 +498,8 @@ internal unsafe partial struct khaoz_nav_square_desc
     [NativeTypeName("int32_t")]
     public int first_z;
 
+    public khaoz_nav_world_edge edge;
+
     [NativeTypeName("uint32_t")]
     public uint rules;
 
@@ -523,6 +536,8 @@ internal unsafe partial struct khaoz_nav_square_expected
 
     public float origin_z;
 
+    public khaoz_nav_world_edge edge;
+
     [NativeTypeName("uint32_t")]
     public uint reserved;
 }
@@ -546,6 +561,8 @@ internal enum khaoz_nav_piece_reason
     KHAOZ_NAV_PIECE_REASON_LAYER = 14,
     KHAOZ_NAV_PIECE_REASON_PRICE = 15,
     KHAOZ_NAV_PIECE_REASON_CELL = 16,
+    KHAOZ_NAV_PIECE_REASON_DIGEST = 17,
+    KHAOZ_NAV_PIECE_REASON_RELIED = 18,
 }
 
 internal enum khaoz_nav_piece_section

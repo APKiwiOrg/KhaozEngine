@@ -7,6 +7,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -21,6 +22,8 @@ struct whole_map {
     khaoz_nav_columns ground{};
     std::span<const khaoz_nav_water> water{};
     nav::direction first{};
+    /// The end of the path world, or of the capture when the maps are whole.
+    std::optional<nav::world_edge> edge{};
 
     [[nodiscard]] nav::map_cut cut() const;
     [[nodiscard]] nav::ground_columns capture() const;

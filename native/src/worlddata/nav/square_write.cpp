@@ -1,5 +1,6 @@
 #include "block_walk.hpp"
 #include "height_forecast.hpp"
+#include "piece_refusal.hpp"
 #include "square_file.hpp"
 
 #include <algorithm>
@@ -248,6 +249,9 @@ std::vector<std::byte> write_square(const square_facts& facts) {
     std::size_t length = lengths_offset + sections.size() * sizeof(uint32_t);
     for (const auto& section : sections)
         length += section.data().size();
+    if (length > square_bytes_limit)
+        refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT,
+                     {KHAOZ_NAV_PIECE_MAP, 0, facts.x * square_side, facts.z * square_side});
 
     byte_sink head;
     head.value(square_magic);

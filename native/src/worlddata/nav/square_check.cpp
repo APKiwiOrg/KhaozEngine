@@ -1,5 +1,7 @@
+#include "block_digest.hpp"
 #include "block_walk.hpp"
 #include "piece_refusal.hpp"
+#include "relied_blocks.hpp"
 #include "search_bound.hpp"
 #include "square_file.hpp"
 
@@ -113,6 +115,33 @@ struct stand_check {
         if (stand_check{stands, *target.body, target.at, nx, nz, place}.answer(opposite[to]) != at.rank)
             refuse(KHAOZ_NAV_PIECE_REASON_LAYER);
     }
+
+    /// A layer that goes on from this stand to a second and from there to a third goes on to the third at once. Three
+    /// stands without a note always agree, so only noted ones ask.
+    void check_corner(direction corner) const {
+        if (!square_stands::inside(x + corner.x, z + corner.z))
+            return;
+        const std::array<direction, 3> others{{{corner.x, 0}, {0, corner.z}, corner}};
+        for (const auto via : others) {
+            const auto there = answer(direction_to(via));
+            if (there == no_rank)
+                continue;
+            const auto target = stands.find(x + via.x, z + via.z, there);
+            const stand_check next{stands, *target.body, target.at, x + via.x, z + via.z, place};
+            for (const auto to : others)
+                if ((to.x != via.x || to.z != via.z) &&
+                    next.answer(direction_to({to.x - via.x, to.z - via.z})) != answer(direction_to(to)))
+                    refuse(KHAOZ_NAV_PIECE_REASON_LAYER);
+        }
+    }
+
+  private:
+    static std::size_t direction_to(direction step) noexcept {
+        std::size_t to = 0;
+        while (directions[to].x != step.x || directions[to].z != step.z)
+            ++to;
+        return to;
+    }
 };
 
 void settle_link(const stand_check& from, link_facts& link, const link_facts* before, walking_price price) {
@@ -175,6 +204,8 @@ void settle_body(square_facts& facts, uint32_t body, walking_price price) {
                 {KHAOZ_NAV_PIECE_BODY, body, place.x * block_side + at.x, place.z * block_side + at.z}};
             for (std::size_t to = 0; to < directions.size(); ++to)
                 from.check_direction(to);
+            for (std::size_t corner = 4; corner < directions.size() && own.noted[at.stand] != 0; ++corner)
+                from.check_corner(directions[corner]);
             const auto first = next;
             for (; next < own.links.size() && own.links[next].stand == at.stand; ++next)
                 settle_link(from, own.links[next], next == first ? nullptr : &own.links[next - 1], price);
@@ -191,12 +222,42 @@ void settle_body(square_facts& facts, uint32_t body, walking_price price) {
     }
 }
 
+int32_t first_column(int32_t block) noexcept {
+    return static_cast<int32_t>(static_cast<uint32_t>(block) * uint32_t{block_side});
+}
+
+// The list has one form, so a place too many is refused as one too few is.
+void check_relied(const square_facts& facts) {
+    const auto reach = footprint_reach(facts.bodies, facts.frame.cell_size);
+    if (!reach)
+        refuse_piece(KHAOZ_NAV_PIECE_REASON_BODY, {KHAOZ_NAV_PIECE_BODY});
+    const auto needed = relied_places(facts, *reach);
+    const auto [named, wanted] = std::ranges::mismatch(facts.relied, needed, {}, &relied_block::place);
+    if (named == facts.relied.end() && wanted == needed.end())
+        return;
+    const bool left_out = named == facts.relied.end() || (wanted != needed.end() && *wanted < named->place);
+    const auto place = left_out ? *wanted : named->place;
+    refuse_piece(KHAOZ_NAV_PIECE_REASON_RELIED,
+                 {KHAOZ_NAV_PIECE_BLOCKS, 0, first_column(place.x), first_column(place.z)});
+}
+
+void check_digests(const square_facts& facts) {
+    for (std::size_t i = 0; i < facts.blocks.size(); ++i) {
+        const auto place = facts.place(i);
+        if (block_digest(facts.blocks[i], place) != facts.digests[i])
+            refuse_piece(KHAOZ_NAV_PIECE_REASON_DIGEST,
+                         {KHAOZ_NAV_PIECE_BLOCKS, 0, first_column(place.x), first_column(place.z)});
+    }
+}
+
 } // namespace
 
 void settle_square(square_facts& facts) {
     const auto price = walking_prices(facts.frame.cell_size);
     for (uint32_t body = 0; body < facts.bodies.size(); ++body)
         settle_body(facts, body, price);
+    check_relied(facts);
+    check_digests(facts);
 }
 
 } // namespace khaoz::worlddata::nav

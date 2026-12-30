@@ -119,25 +119,13 @@ class surface_rows {
     height_forecast forecast_;
 };
 
-void read_blocks(byte_source input, square_facts& facts, piece_position at) {
+void read_blocks(byte_source input, square_facts& facts) {
     for (auto& digest : facts.digests)
         digest = input.value<digest256>();
     const auto count = input.value<uint32_t>();
     const auto places = input.rows<block_place>(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto place = places[i];
-        at.x = static_cast<int32_t>(static_cast<uint32_t>(place.x) * block_side);
-        at.z = static_cast<int32_t>(static_cast<uint32_t>(place.z) * block_side);
-        if (i != 0 && !(places[i - 1] < place))
-            refuse_piece(KHAOZ_NAV_PIECE_REASON_ORDER, at);
-        const auto first = facts.place(0);
-        // A footprint and a link both reach as far as a landing may lie.
-        constexpr int64_t farthest = int64_t{2} * (farthest_landing / block_side + square_side_blocks + 1);
-        const auto away = [](int32_t a, int32_t b) { return std::abs(int64_t{a} - b); };
-        if (same_square(place, first) || away(place.x, first.x) > farthest || away(place.z, first.z) > farthest)
-            refuse_piece(KHAOZ_NAV_PIECE_REASON_REACH, at);
+    for (const auto place : places)
         facts.relied.push_back({place, {}});
-    }
     for (auto& block : facts.relied)
         block.digest = input.value<digest256>();
     input.end();
@@ -167,13 +155,14 @@ void read_ground(byte_source input, square_facts& facts, const piece_position& a
     }
 }
 
-void read_own(byte_source input, square_facts& facts, std::size_t body, const piece_position& at) {
+/// Returns whether each column of the square is the body's own one.
+std::vector<uint8_t> read_own(byte_source input, square_facts& facts, std::size_t body, const piece_position& at) {
     const auto owns = [&](const block_facts& block) { return block.bodies[body].own != own_columns::none; };
     if (std::ranges::none_of(facts.blocks, owns)) {
         input.end();
-        return;
+        return std::vector<uint8_t>(square_blocks * block_columns);
     }
-    const auto changed = input.bits(square_blocks * block_columns);
+    auto changed = input.bits(square_blocks * block_columns);
     surface_rows rows(input, static_cast<std::size_t>(std::ranges::count(changed, uint8_t{1})));
     input.end();
     std::size_t total = 0;
@@ -205,6 +194,33 @@ void read_own(byte_source input, square_facts& facts, std::size_t body, const pi
     }
     if (total > square_surfaces_limit)
         input.refuse(KHAOZ_NAV_PIECE_REASON_COUNT);
+    return changed;
+}
+
+/// Each stand of a column needs a rank. An own column that only carries ranks has nothing but them.
+void check_stands(const square_facts& facts, std::size_t body, const std::vector<uint8_t>& changed,
+                  const piece_position& at) {
+    for (std::size_t i = 0; i < facts.blocks.size(); ++i) {
+        const auto& own = facts.blocks[i].bodies[body];
+        const auto& columns = facts.blocks[i].columns(body);
+        std::size_t first = 0;
+        for (std::size_t column = 0; column < block_columns; ++column) {
+            const std::size_t count = columns.counts[column];
+            const auto stands = std::span(own.stands).subspan(first, count);
+            const auto surfaces = std::span(columns.surfaces).subspan(first, count);
+            first += count;
+            const bool full = count >= no_rank && std::ranges::find(stands, uint8_t{0}) == stands.end();
+            if (full)
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_COUNT, column_at(facts, i * block_columns + column, at));
+            if (own.own != own_columns::stands || changed[i * block_columns + column] == 0)
+                continue;
+            const auto bare = [](const khaoz_nav_surface& surface) {
+                return surface.areas == 0 && surface.headroom == std::numeric_limits<float>::infinity();
+            };
+            if (std::ranges::find(stands, uint8_t{0}) != stands.end() || !std::ranges::all_of(surfaces, bare))
+                refuse_piece(KHAOZ_NAV_PIECE_REASON_VALUE, column_at(facts, i * block_columns + column, at));
+        }
+    }
 }
 
 /// Cuts a list over all stands or links of the square into those of its blocks.
@@ -326,7 +342,7 @@ void read_body(body_sources sources, square_facts& facts, const body_identity& e
         block.bodies.emplace_back().own = static_cast<own_columns>(own);
     }
     at.section = KHAOZ_NAV_PIECE_OWN_COLUMNS;
-    read_own(sources.own_columns, facts, body, at);
+    const auto changed = read_own(sources.own_columns, facts, body, at);
 
     std::size_t surfaces = 0;
     for (const auto& block : facts.blocks)
@@ -340,6 +356,7 @@ void read_body(body_sources sources, square_facts& facts, const body_identity& e
         own.steps.resize(count);
         total += count;
     }
+    check_stands(facts, body, changed, at);
     block_cutter steps(input.bytes(total));
     block_cutter noted(input.bytes(total));
     std::vector<std::size_t> notes;
@@ -386,13 +403,13 @@ square_facts read_head(byte_source& head, std::span<const std::byte> bytes, cons
     const auto bodies = head.value<uint32_t>();
     if (head.value<uint32_t>() != bytes.size())
         head.refuse(KHAOZ_NAV_PIECE_REASON_SIZE);
-    if (head.value<digest256>() != square_hash(bytes))
+    facts.hash = head.value<digest256>();
+    if (facts.hash != square_hash(bytes))
         head.refuse(KHAOZ_NAV_PIECE_REASON_DAMAGED);
     if (facts.x != expected.x || facts.z != expected.z)
         head.refuse(KHAOZ_NAV_PIECE_REASON_SQUARE);
-    if (!same_bits(facts.frame.cell_size, expected.frame.cell_size) ||
-        !same_bits(facts.frame.origin_x, expected.frame.origin_x) ||
-        !same_bits(facts.frame.origin_z, expected.frame.origin_z))
+    using frame_bits = std::array<uint32_t, sizeof(column_frame) / sizeof(uint32_t)>;
+    if (std::bit_cast<frame_bits>(facts.frame) != std::bit_cast<frame_bits>(expected.frame))
         head.refuse(KHAOZ_NAV_PIECE_REASON_FRAME);
     if (facts.rules != expected.rules)
         head.refuse(KHAOZ_NAV_PIECE_REASON_RULES);
@@ -426,13 +443,13 @@ square_facts read_square(std::span<const std::byte> bytes, const square_expected
 
     at.x = facts.x * square_side;
     at.z = facts.z * square_side;
-    const auto section = [&](khaoz_nav_piece_section name) {
+    const auto section = [&](uint32_t name) {
         at.section = name;
-        const auto shared = static_cast<std::size_t>(name - KHAOZ_NAV_PIECE_BLOCKS);
+        const std::size_t shared = name - uint32_t{KHAOZ_NAV_PIECE_BLOCKS};
         const auto of_body = shared + at.body * body_sections;
         return byte_source(contents[shared < shared_sections ? shared : of_body], at);
     };
-    read_blocks(section(KHAOZ_NAV_PIECE_BLOCKS), facts, at);
+    read_blocks(section(KHAOZ_NAV_PIECE_BLOCKS), facts);
     section(KHAOZ_NAV_PIECE_INPUTS).end();
     read_ground(section(KHAOZ_NAV_PIECE_GROUND), facts, at);
     for (const auto& body : expected.bodies) {

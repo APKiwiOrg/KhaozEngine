@@ -10,6 +10,7 @@
 #include "worldstore_tokens.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -31,7 +32,7 @@ template <class Work> khaoz_status refusing(khaoz_nav_refusal& refusal, Work&& w
 bool valid_bodies(const khaoz_nav_square_body* bodies, uint32_t count) noexcept {
     return count > 0 && count <= square_bodies_limit && valid_span(bodies, count) &&
            std::ranges::all_of(std::span(bodies, count), [](const auto& body) {
-               return body.numbers.checks_headroom <= 1 &&
+               return std::isfinite(body.numbers.radius) && body.numbers.checks_headroom <= 1 &&
                       std::ranges::all_of(body.numbers.reserved, [](auto byte) { return byte == 0; });
            });
 }
@@ -39,6 +40,28 @@ bool valid_bodies(const khaoz_nav_square_body* bodies, uint32_t count) noexcept 
 bool valid_square(int32_t x, int32_t z) noexcept {
     const auto valid = [](int32_t at) { return at >= -farthest_square && at < farthest_square; };
     return valid(x) && valid(z);
+}
+
+bool valid_edge(const khaoz_nav_world_edge& edge) noexcept {
+    return std::isfinite(edge.min_x) && std::isfinite(edge.min_z) && std::isfinite(edge.max_x) &&
+           std::isfinite(edge.max_z) && edge.min_x < edge.max_x && edge.min_z < edge.max_z;
+}
+
+world_edge edge_of(const khaoz_nav_world_edge& edge) noexcept {
+    return {edge.min_x, edge.min_z, edge.max_x, edge.max_z};
+}
+
+template <class T> bool apart(const T* rows, uint32_t count, std::span<const output_range> outputs) noexcept {
+    const output_range input(rows, count);
+    return input.valid &&
+           std::ranges::none_of(outputs, [&](const output_range& output) { return output.intersects(input); });
+}
+
+// What a call reads must not lie where it writes, and is not touched before that is known.
+bool readable(const khaoz_nav_square_desc& desc, std::span<const output_range> outputs) noexcept {
+    return apart(desc.maps, desc.body_count, outputs) && apart(desc.bodies, desc.body_count, outputs) &&
+           apart(desc.water, desc.water_count, outputs) &&
+           std::ranges::all_of(outputs, [&](const auto& output) { return valid_columns(desc.ground, output); });
 }
 
 std::array<uint8_t, 32> source_of(const khaoz_nav_square_body& body) noexcept {
@@ -71,7 +94,7 @@ khaoz_status cut_of(const khaoz_nav_square_desc& desc, std::optional<map_cut>& c
             water.end() ||
         (!water.empty() && water.back().column >= cells))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    cut.emplace(ground, water, std::move(bodies), direction{desc.first_x, desc.first_z});
+    cut.emplace(ground, water, std::move(bodies), direction{desc.first_x, desc.first_z}, edge_of(desc.edge));
     return KHAOZ_OK;
 }
 
@@ -146,19 +169,21 @@ khaoz_status KHAOZ_CALL khaoz_nav_square_write(const khaoz_nav_square_desc* desc
                                                uint64_t* needed, khaoz_nav_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        const output_range count(needed), refused(refusal), input(desc);
-        const output_range output(bytes, static_cast<std::size_t>(capacity));
+        const std::array outputs{output_range(needed), output_range(refusal),
+                                 output_range(bytes, static_cast<std::size_t>(capacity))};
+        const auto& [count, refused, output] = outputs;
         if (!needed || !refusal || !count.valid || !refused.valid || !output.valid || count.intersects(refused) ||
-            count.intersects(input) || refused.intersects(input) || output.intersects(count) ||
-            output.intersects(refused) || output.intersects(input))
+            output.intersects(count) || output.intersects(refused) || !apart(desc, 1, outputs))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto known = khaoz::worlddata::tiles::check_descriptor(desc);
+        if (known == KHAOZ_OK && !readable(*desc, outputs))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         *needed = 0;
         *refusal = {};
-        if (const auto status = khaoz::worlddata::tiles::check_descriptor(desc); status != KHAOZ_OK)
-            return status;
-        if (desc->reserved != 0 || !valid_bodies(desc->bodies, desc->body_count) ||
-            !valid_span(desc->maps, desc->body_count) || !valid_span(desc->water, desc->water_count) ||
-            !valid_square(desc->square_x, desc->square_z) || !valid_columns(desc->ground, output))
+        if (known != KHAOZ_OK)
+            return known;
+        if (desc->reserved != 0 || !valid_bodies(desc->bodies, desc->body_count) || !valid_edge(desc->edge) ||
+            !valid_square(desc->square_x, desc->square_z))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         std::vector<std::byte> file;
         const auto status = refusing(*refusal, [&] {
@@ -183,32 +208,36 @@ khaoz_status KHAOZ_CALL khaoz_nav_square_read(const uint8_t* bytes, uint64_t cou
                                               khaoz_worldstore_token* blocks, khaoz_nav_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        const output_range token(blocks), refused(refusal), input(expected);
+        const std::array outputs{output_range(blocks), output_range(refusal)};
+        const auto& [token, refused] = outputs;
         const output_range content(bytes, static_cast<std::size_t>(count));
         if (!blocks || !refusal || !token.valid || !refused.valid || !content.valid || token.intersects(refused) ||
-            token.intersects(input) || refused.intersects(input) || content.intersects(token) ||
-            content.intersects(refused))
+            content.intersects(token) || content.intersects(refused) || !apart(expected, 1, outputs))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto known = khaoz::worlddata::tiles::check_descriptor(expected);
+        if (known == KHAOZ_OK && !apart(expected->bodies, expected->body_count, outputs))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         *blocks = 0;
         *refusal = {};
-        if (const auto status = khaoz::worlddata::tiles::check_descriptor(expected); status != KHAOZ_OK)
-            return status;
+        if (known != KHAOZ_OK)
+            return known;
         if (expected->reserved != 0 || !valid_bodies(expected->bodies, expected->body_count) || chosen == 0 ||
             chosen >> square_blocks != 0 || !valid_square(expected->square_x, expected->square_z) ||
-            !(expected->cell_size > 0.0F))
+            !valid_edge(expected->edge) || !(expected->cell_size > 0.0F))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         std::vector<body_identity> bodies;
         for (const auto& body : std::span(expected->bodies, expected->body_count))
             bodies.push_back({body.numbers, source_of(body)});
-        const square_expected wanted{expected->square_x,
-                                     expected->square_z,
-                                     {expected->cell_size, expected->origin_x, expected->origin_z},
-                                     expected->rules,
-                                     bodies};
+        const square_expected wanted{
+            expected->square_x,
+            expected->square_z,
+            {expected->cell_size, expected->origin_x, expected->origin_z, edge_of(expected->edge)},
+            expected->rules,
+            bodies};
         const auto file = std::as_bytes(std::span(bytes, static_cast<std::size_t>(count)));
         return refusing(*refusal, [&] {
             const auto facts = read_square(file, wanted);
-            auto made = std::make_shared<const held_blocks>(make_blocks(facts, square_hash(file), chosen));
+            auto made = std::make_shared<const held_blocks>(make_blocks(facts, chosen));
             return tokens.insert(std::move(made), *blocks);
         });
     });

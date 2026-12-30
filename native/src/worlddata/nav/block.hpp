@@ -68,6 +68,7 @@ struct outer_stand {
 /// The areas that the steps and links inside one block join, without a look at any other block.
 struct connected_areas {
     std::vector<uint8_t> labels; ///< For each surface.
+    std::vector<uint32_t> sizes; ///< The stands of each label.
     std::vector<outer_stand> outer;
     uint32_t count{};
 };
@@ -88,7 +89,7 @@ class block_body {
     [[nodiscard]] own_columns own() const noexcept { return own_; }
     [[nodiscard]] bool stands(uint32_t surface) const noexcept { return !closed_.at(surface); }
     [[nodiscard]] unsigned stand_count(int x, int z) const noexcept;
-    /// The surface of a rank, which must be there.
+    /// The surface of a rank, which must be there. Only the block that a note or link leads to can tell whether it is.
     [[nodiscard]] uint32_t surface_of(stand_place at) const noexcept;
     [[nodiscard]] uint8_t steps(uint32_t surface) const noexcept { return steps_[surface]; }
     [[nodiscard]] float resting(uint32_t surface) const noexcept { return resting_[surface]; }
@@ -104,6 +105,8 @@ class block_body {
     [[nodiscard]] uint8_t component(uint32_t surface) const noexcept {
         return areas_.labels.empty() ? uint8_t{0} : areas_.labels[surface];
     }
+    /// How many stands have this label. The crowded one counts those of all the areas that share it.
+    [[nodiscard]] uint32_t component_size(uint8_t label) const noexcept { return areas_.sizes[label]; }
     [[nodiscard]] std::span<const outer_stand> outer_stands() const noexcept { return areas_.outer; }
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
@@ -165,7 +168,6 @@ class block {
 };
 
 /// The chosen blocks of a square, one bit for each. The square's facts may go afterwards.
-[[nodiscard]] std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, const digest256& hash,
-                                                                    uint32_t chosen);
+[[nodiscard]] std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, uint32_t chosen);
 
 } // namespace khaoz::worlddata::nav

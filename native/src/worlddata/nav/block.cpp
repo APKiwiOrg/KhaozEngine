@@ -90,10 +90,10 @@ block_body::block_body(const body_facts& facts, const std::shared_ptr<const surf
         stands.push_back(surface);
         steps_[surface] = facts.steps[stand];
         resting_[surface] = facts.resting[stand];
-        if (const auto directions = facts.noted[stand]; directions != 0) {
+        if (const auto ways = facts.noted[stand]; ways != 0) {
             noted[surface] = 1;
-            notes_.push_back(first << 8u | directions);
-            first += static_cast<uint32_t>(std::popcount(directions));
+            notes_.push_back(first << 8u | ways);
+            first += static_cast<uint32_t>(std::popcount(ways));
         }
     }
     notes_.shrink_to_fit();
@@ -104,7 +104,7 @@ block_body::block_body(const body_facts& facts, const std::shared_ptr<const surf
     add_refusals(facts, stands);
     areas_ = connect_stands(*this);
     if (areas_.count <= 1)
-        areas_.labels = {};
+        areas_.labels = std::vector<uint8_t>{};
 }
 
 void block_body::add_links(const body_facts& facts) {
@@ -144,7 +144,7 @@ void block_body::add_refusals(const body_facts& facts, std::span<const uint32_t>
             stepped |= plane.steps[stand] != 0;
         }
         if (!stepped)
-            steps = {};
+            steps = std::vector<uint8_t>{};
         refusals_.push_back({uint64_t{1} << plane.view, packed(cells), packed(plane.links), std::move(steps)});
     }
 }
@@ -214,7 +214,7 @@ std::size_t block_body::storage_bytes() const noexcept {
     std::size_t bytes = sizeof(*this) + closed_.storage_bytes() + noted_.storage_bytes() + linked_.storage_bytes() +
                         bytes_of(steps_) + bytes_of(resting_) + bytes_of(notes_) + bytes_of(note_ranks_) +
                         bytes_of(first_links_) + bytes_of(links_) + bytes_of(refusals_) + bytes_of(areas_.labels) +
-                        bytes_of(areas_.outer);
+                        bytes_of(areas_.sizes) + bytes_of(areas_.outer);
     for (const auto& plane : refusals_)
         bytes += bytes_of(plane.cells) + bytes_of(plane.links) + bytes_of(plane.steps);
     return own_ == own_columns::none ? bytes : bytes + columns_->storage_bytes();
@@ -236,10 +236,9 @@ std::size_t block::storage_bytes() const noexcept {
     return bytes;
 }
 
-std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, const digest256& hash,
-                                                      uint32_t chosen) {
-    const auto source =
-        std::make_shared<const block_source>(block_source{hash, facts.frame, facts.rules, facts.bodies, facts.relied});
+std::vector<std::shared_ptr<const block>> make_blocks(const square_facts& facts, uint32_t chosen) {
+    const auto source = std::make_shared<const block_source>(
+        block_source{facts.hash, facts.frame, facts.rules, facts.bodies, facts.relied});
     std::vector<std::shared_ptr<const block>> blocks;
     for (std::size_t i = 0; i < facts.blocks.size(); ++i)
         if ((chosen >> i & 1u) != 0)

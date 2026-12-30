@@ -45,6 +45,7 @@ sh scripts/tests/tag-collision-guard.test.sh
 sh scripts/tests/version-push-guard.test.sh
 python3 -B scripts/tests/resolve-native-host.test.py
 python3 -B scripts/tests/native-object-cache.test.py
+python3 -B scripts/tests/native-object-compare.test.py
 python3 -B scripts/tests/native-object-workflow.test.py
 python3 -B scripts/tests/native-gate.test.py
 python3 -B scripts/tests/native-gate-verdicts.test.py

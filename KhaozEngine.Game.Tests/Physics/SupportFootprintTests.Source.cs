@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -158,69 +157,6 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Zero, polygon.SourcePredicates.EdgeOtherRoot(polygon, 2, axis, false, high: true));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WarmRotatedSourceFallbackAllocatesNothing(bool general)
-    {
-        using var scene = new SupportFootprintScene();
-        Vector3 Local(float x, float z) => new(x, general ? 0.25f * x + 0.125f * z : 0, z);
-        Quaternion rotation = general ? Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, 0.65f) :
-            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
-        scene.Install(new TriangleMeshShape([Local(-2, -2), Local(2, -2), Local(2, 2), Local(-2, 2)],
-            [0, 1, 2, 0, 2, 3]), new(new(0, 0.125f, 0), rotation));
-        using var lease = scene.AcquireQueryReadLease();
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        var request = Request();
-        var capability = Capability(scene.Physics);
-        SupportQueryDiagnostics.Enable(true);
-        try
-        {
-            using var region = SupportAllocationRegion.Start();
-            long coldBefore = GC.GetAllocatedBytesForCurrentThread();
-            var cold = capability.QuerySupportFootprint(lease, request, members, joins);
-            long coldBytes = GC.GetAllocatedBytesForCurrentThread() - coldBefore;
-            Assert.Equal(CapsuleFeatureStatus.Complete, cold.Status);
-            SupportQueryDiagnostics.Reset();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            var result = capability.QuerySupportFootprint(lease, request, members, joins);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            region.Dispose();
-            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-            Assert.Equal(0, bytes);
-            Assert.True(SupportQueryDiagnostics.Snapshot().ExactFallbacks > 0);
-            _output.WriteLine($"Rotated source fallback general={general} coldBytes={coldBytes} warmBytes={bytes} exactFallbacks={SupportQueryDiagnostics.Snapshot().ExactFallbacks}");
-        }
-        finally { SupportQueryDiagnostics.Enable(false); }
-    }
-
-    [Fact]
-    public void WarmSourceStrataAllocateNothing()
-    {
-        using var diagnostics = new SourceDiagnosticScope();
-        float s = 262145f / 1048576f;
-        Vector3 Local(float x, float z) => new(3 * x + 4 * z, z, x);
-        Vector3[] vertices = [Local(-s, 7 * s), Local(7 * s, s), Local(-8 * s, -8 * s)];
-        var pose = new Pose(Vector3.Zero, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f));
-        var request = Request(radius: 5 * s, upper: 7);
-        var polygon = SourceTriangle(default, vertices, pose);
-        Assert.Equal(GeometrySign.Positive, SupportFootprintPolygon.Measure(polygon, request, out _));
-        Assert.Equal(GeometrySign.Positive, SupportFootprintProposalGeometry.Lowest(polygon, request.FootProposal, out _));
-        SupportQueryDiagnostics.Reset();
-        GeometrySign footprint = default, contact = default;
-        long bytes = AllocationMeasurement.Measure(nameof(WarmSourceStrataAllocateNothing), () =>
-        {
-            footprint = SupportFootprintPolygon.Measure(polygon, request, out _);
-            contact = SupportFootprintProposalGeometry.Lowest(polygon, request.FootProposal, out _);
-        });
-        Assert.Equal(GeometrySign.Positive, footprint);
-        Assert.Equal(GeometrySign.Positive, contact);
-        Assert.Equal(0, bytes);
-        _output.WriteLine($"Point-map source strata warmBytes={bytes}");
-        AssertSourceFallbacks();
-    }
-
     static SupportPolygon CheckLatticeTriangle(SupportFootprintScene scene, Vector3[] triangle, int[] winding,
         Pose pose, SupportFootprintRequest request, int fractionBits)
     {
@@ -258,7 +194,7 @@ public partial class SupportFootprintTests
         return SourceTriangle(owner, local, pose);
     }
 
-    static SupportPolygon SourceTriangle(StaticHandle owner, Vector3[] local, Pose pose)
+    internal static SupportPolygon SourceTriangle(StaticHandle owner, Vector3[] local, Pose pose)
     {
         var map = SupportFootprintSourceFixture.Map(pose);
         var polygon = new SupportPolygon();

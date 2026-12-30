@@ -120,7 +120,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | `khaoz_gltf.h` via `KhaozEngine.Native` | Engine native glTF reader |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
 | Font rasterization | `KhaozEngine.Render2D` `SpriteFont` (glyphs baked to an engine texture atlas) | (containment, in `SpriteFont`) | StbTrueTypeSharp |
-| Content validation | `KhaozEngine.Content` `JsonSchemaValidator` (`Validate` -> engine `ValidationReport`) | (containment, in validator) | JsonSchema.Net |
+| Content validation | `KhaozEngine.Content` `JsonSchemaValidator` and `PreparedJsonSchema` (`Validate` -> engine `ValidationReport`) | (containment, in validator) | JsonSchema.Net |
 | MCP server protocol | The two dev tools, not engine packages: `KhaozEngine.MapEdit.Tool` (`Program.cs`, `ke-mapedit`) and `KhaozEngine.TileEdit.Tool` (`Program.cs`, `ke-tileedit`). No engine package references the SDK | (containment, not a swap) | ModelContextProtocol SDK |
 | Per-frame input composition | `KhaozEngine.Windowing` `AppWindow.InputFilter`, a `Func<InputState, InputState>?` applied to the snapshot `BuildInput()` just built and before the frame latches it (`AppWindow.InputFilter.cs`, called from `AppWindow.Frames.cs`). Null is the raw snapshot with no allocation | `KhaozEngine.Automation`'s `AutomationInputInjector` is the only in-tree filter. It is a COMPOSITION seam and not an input source: it never reaches `InputAccumulator` and never touches a Silk or GLFW static, so the row above (`AppWindow` is the sole toucher) is unchanged | (no extra dep) |
 | Playtest automation state and verbs | `KhaozEngine.Automation` (`AutomationHost.StateProvider`, a `Func<JsonNode?>`, and `Register(string, Func<JsonElement, JsonNode?>)`), both invoked on the WINDOW thread at the frame boundary | **game-side**, and deliberately no engine implementation. Projecting a tile to a screen pixel needs the live camera and only the game has it, so the engine defines the seam and knows nothing about tiles, inventories or panels | (no extra dep, `System.Text.Json` from the BCL) |
@@ -1221,7 +1221,12 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) and
 [`map`](../native/include/khaoz/khaoz_map.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
-ground cover instance.
+ground cover instance. `KhaozEngine.Terrain.Render3D`, `KhaozEngine.TileWorld.Render3D`, `KhaozEngine.Dungeon` and
+`KhaozEngine.MapEditor` reach that turn, the internal `PortableTurn`, through the references they already have. A
+drawn prop, its merged mesh and its static physics collider all take it. The colliders and walkable tops of
+`KhaozEngine.Collision` and the picking of `RayMath` turn with .NET's sine and cosine, whose last bits can differ from
+it and between systems. `KhaozEngine.Terrain.Render3D` also merges its prop clusters through the `producers` area,
+which belongs to the `render` domain and reads no world data.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
 World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the SHA-256
 instructions of the processor where it has them, and else the scalar HACL* implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
@@ -1238,6 +1243,13 @@ friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and 
 routines through their existing MapDoc friend access. MapDoc's internal `MapReader` calls the
 [`map`](../native/include/khaoz/khaoz_map.h) exports over the same reference. Only comparison tests reach it, and no
 load of a map goes through it.
+Native also grants friend access to `KhaozEngine.Terrain.Render3D` and `KhaozEngine.TileWorld.Render3D` for the
+[`producers`](../native/README.md#producers-area) doors, which make drawable data from a leased version. Both reach
+Native through their Terrain and TileWorld edges, so no package edge is new. `KhaozEngine.Render3D` uses the foliage
+layout door of the same area through its existing Native reference. TileWorld.Render3D's ground cover takes the cover
+door through that same edge. `KhaozEngine.Primitives` grants friend access to `KhaozEngine.TileWorld.Render3D`, which
+builds an `InteriorHeightField` around the texels of the interior producer and reports a refused sample pitch in the
+words of the managed sampler.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
 strokes, and Terrain for public sampling parity.
@@ -2413,7 +2425,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | glTF load | `../KhaozEngine.Render3D/Models/GltfLoader.cs` | `../native/include/khaoz/khaoz_gltf.h` |
 | Visual image decode | `../KhaozEngine.Render2D/ImageRgba.cs`, `RuntimeImageCodec.cs` | StbImageSharp in the selector and native stb_image in `../native/src/image/` through `NativeVisualImageCodec.cs` |
 | Font rasterization | `../KhaozEngine.Render2D/SpriteFont.cs` (contains StbTrueTypeSharp) | (containment) |
-| Content validation | `../KhaozEngine.Content/JsonSchemaValidator.cs` (contains JsonSchema.Net) | (containment) |
+| Content validation | `../KhaozEngine.Content/PreparedJsonSchema.cs` (contains JsonSchema.Net) | (containment) |
 | MCP server protocol | `../KhaozEngine.MapEdit.Tool/Program.cs`, `../KhaozEngine.TileEdit.Tool/Program.cs` (dev tools, the only referencers) | (containment) |
 
 ### Transport HUD and positional audio seams

@@ -174,6 +174,9 @@ public interface ITileWorldScene
     /// model path.</summary>
     MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material) => LoadMesh(mesh);
 
+    /// <summary>Uploads a ground that a build finished, by default through the mesh upload above.</summary>
+    MeshHandle LoadGround(PreparedTileGround ground, TileGroundMaterialHandle material) => LoadMesh(ground.Mesh, material);
+
     /// <summary>Uploads one archetype's mesh parts and returns the per-part handles, one textured sub-mesh per
     /// source material.</summary>
     IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts);
@@ -215,6 +218,14 @@ public interface ITileWorldScene
     int DrawGroundCover(IReadOnlyList<GroundCoverInstance> cover,
                         IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts,
                         Vector3 focus, GroundCoverRenderOptions options) => 0;
+
+    // What a build needs to finish a cover batch off the scene thread, or null when this scene draws cover without one.
+    internal GroundCoverFoliageCapture? CaptureGroundCover(IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts,
+        GroundCoverRenderOptions options, IEnumerable<string> modelIds) => null;
+
+    // Keeps a finished batch as the cover's next draw, or drops one whose capture no longer holds.
+    internal void AdoptGroundCover(GroundCoverFoliage foliage,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts, GroundCoverRenderOptions options) { }
 
     /// <summary>Releases retained draw resources for one ground-cover batch. Defaults to a no-op for
     /// scenes that use immediate draws or implement the older scene seam.</summary>
@@ -446,6 +457,13 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
     public MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material) => _scene.LoadMesh(mesh, material);
 
     /// <inheritdoc />
+    public MeshHandle LoadGround(PreparedTileGround ground, TileGroundMaterialHandle material)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        return _scene.LoadPreparedGround(ground.Mesh, ground.Upload, material);
+    }
+
+    /// <inheritdoc />
     public IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts) => _scene.LoadPropMeshes(parts);
 
     /// <inheritdoc />
@@ -483,6 +501,14 @@ public sealed class Scene3DTileWorldScene : ITileWorldScene, IAttachmentCoverage
 
     /// <inheritdoc />
     public void ReleaseGroundCover(IReadOnlyList<GroundCoverInstance> cover) => _scene.ReleaseGroundCover(cover);
+
+    GroundCoverFoliageCapture? ITileWorldScene.CaptureGroundCover(
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts, GroundCoverRenderOptions options,
+        IEnumerable<string> modelIds) => _scene.CaptureGroundCover(parts, options, modelIds);
+
+    void ITileWorldScene.AdoptGroundCover(GroundCoverFoliage foliage,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> parts, GroundCoverRenderOptions options) =>
+        _scene.AdoptGroundCover(foliage, parts, options);
 
     /// <inheritdoc />
     public void DrawWater(in WaterPlane plane) => _scene.DrawWater(plane);

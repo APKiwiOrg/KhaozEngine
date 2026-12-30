@@ -3,6 +3,7 @@
 #include "tiles_channel_rows.hpp"
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
+#include "tiles_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
 #include "worlddata/tiles/clearance_plan.hpp"

@@ -62,7 +62,7 @@ name. CPU builds contain no GPU handle.
 The component owns:
 
 - per-cluster and per-layer LOD0, LOD1, and HLOD draw decisions
-- `PropHlod.BuildMergedMesh` calls
+- the merge and thinning of each cluster, one native call with the rules of `PropHlod`
 - retained HLOD GPU handles and replacement generations
 - frame-thread upload and unload
 - cache reuse across focus movement and pure ground re-LOD

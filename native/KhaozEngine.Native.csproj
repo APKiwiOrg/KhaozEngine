@@ -37,6 +37,10 @@
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
+    <InternalsVisibleTo Include="KhaozEngine.Terrain.Render3D" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Render3D" />
+    <InternalsVisibleTo Include="KhaozEngine.Dungeon" />
+    <InternalsVisibleTo Include="KhaozEngine.MapEditor" />
     <None Include="README.md" Pack="true" PackagePath="" />
     <None Include="buildTransitive/KhaozEngine.Native.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>

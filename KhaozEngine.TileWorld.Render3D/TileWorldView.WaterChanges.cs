@@ -182,7 +182,7 @@ public sealed partial class TileWorldView
             }
         _publication.Upload(change, _look.Drawn);
         if (!Decides(change)) return false;
-        if (change.Ground?.Mesh is { } mesh) change.Mesh = _scene.LoadMesh(mesh, _material);
+        if (change.Ground?.Prepared is { } prepared) change.Mesh = _scene.LoadGround(prepared, _material);
         return true;
     }
 

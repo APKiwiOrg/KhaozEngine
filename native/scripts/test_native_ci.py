@@ -33,6 +33,7 @@ LOADER_NAMES = [
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
         "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+        "ProducersBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -513,7 +514,9 @@ class NativeCiTests(unittest.TestCase):
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent
-        registration = (native / "src/render/CMakeLists.txt").read_text(encoding="utf-8")
+        render = native / "src/render"
+        registration = "".join(path.read_text(encoding="utf-8")
+                               for path in (render / "CMakeLists.txt", *sorted(render.rglob("*.cmake"))))
         registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
@@ -762,16 +765,16 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
                            "SettingsDrawNativelyWithinThePairedPixelBar(row: 32)")
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
-        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
-                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
-                                      ("windows-vulkan-native-renderer", 1175)):
+        tile_edit = ("KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests."
+                     "AnEditOfALoadedWorldReachesTheNativeImage(width: 80, height: 56)")
+        for suite, expected_count in (("metal-native-renderer", 1177), ("vulkan-native-renderer", 1177),
+                                      ("windows-vulkan-native-renderer", 1177)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
-                for contract in (settings_parity, temporal_settings_parity, tile_tracking):
+                for contract in (settings_parity, temporal_settings_parity, tile_edit):
                     self.assertTrue(contract in cases, contract)
                     with self.subTest(contract=contract), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)

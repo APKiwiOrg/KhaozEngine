@@ -1,7 +1,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -14,22 +13,8 @@ using Xunit;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-public sealed partial class BundleBuildTests : IDisposable
+public sealed partial class BundleBuildTests : BundleBuildCase
 {
-    internal static readonly Lazy<string> PinnedSlangc = new(() => SlangcResolver.Resolve(
-        SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")),
-        Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable),
-        SlangcResolver.DefaultCacheRoot()));
-
-    private readonly string _folder =
-        Path.Combine(Path.GetTempPath(), "khaozengine-bundle-build-tests", Guid.NewGuid().ToString("N"));
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_folder))
-            Directory.Delete(_folder, recursive: true);
-    }
-
     [Fact]
     public void Builds_the_sprite_fixture_into_a_bundle_the_runtime_reader_accepts()
     {
@@ -238,80 +223,6 @@ public sealed partial class BundleBuildTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData("preserver", new[] { 4, 4, 1, 1 })]
-    [InlineData("opaque", new[] { 4, 4, 1, 2, 1, 4 })]
-    public void Literal_model_outputs_keep_locations_and_float_widths_on_every_target(string variant, int[] components)
-    {
-        var (exit, error, bytes) = Build(Path.Combine(AppContext.BaseDirectory, "Fixtures", "modelOutputs"));
-        Assert.True(exit == 0, error);
-        Assert.Equal(string.Empty, error);
-        using var stream = new MemoryStream(bytes);
-        var program = GpuShaderBundle.Load(stream, "model-outputs-test").Get("model-outputs", variant);
-        var expected = components.Select((width, location) => (location, width)).ToArray();
-        Assert.Equal(expected, ReadTextOutputs(program.Fragment.Hlsl,
-            @"\b(?<type>\w+)\s+\w+\s*:\s*SV_Target(?<location>\d+)\b"));
-        Assert.Equal(expected, ReadTextOutputs(program.Fragment.Msl,
-            @"\b(?<type>\w+)\s+\w+\s*\[\[color\((?<location>\d+)\)\]\]"));
-        Assert.Equal(expected, ReadSpirvOutputs(program.Fragment.Spirv.Span));
-    }
-
-    private static (int Location, int Components)[] ReadTextOutputs(string source, string pattern) =>
-        Regex.Matches(source, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-            .Select(match => (Location: int.Parse(match.Groups["location"].Value, CultureInfo.InvariantCulture),
-                Components: match.Groups["type"].Value switch
-                {
-                    "float" => 1,
-                    "float2" => 2,
-                    "float3" => 3,
-                    "float4" => 4,
-                    _ => throw new InvalidOperationException($"Unexpected fragment output type '{match.Groups["type"].Value}'."),
-                }))
-            .OrderBy(output => output.Location).ToArray();
-
-    private static (int Location, int Components)[] ReadSpirvOutputs(ReadOnlySpan<byte> bytes)
-    {
-        const uint typeFloat = 22, typeVector = 23, typePointer = 32, variable = 59, decorate = 71;
-        const uint locationDecoration = 30, outputStorage = 3;
-        var floats = new Dictionary<uint, uint>();
-        var vectors = new Dictionary<uint, (uint Scalar, uint Components)>();
-        var pointers = new Dictionary<uint, uint>();
-        var outputs = new Dictionary<uint, uint>();
-        var locations = new Dictionary<uint, int>();
-        Assert.Equal(0x07230203u, ReadWord(bytes, 0));
-        for (var offset = 20; offset < bytes.Length;)
-        {
-            var instruction = ReadWord(bytes, offset);
-            var wordCount = (int)(instruction >> 16);
-            Assert.InRange(wordCount, 1, (bytes.Length - offset) / 4);
-            var operands = bytes.Slice(offset + 4, (wordCount - 1) * 4);
-            switch (instruction & 0xffff)
-            {
-                case typeFloat: floats.Add(ReadWord(operands, 0), ReadWord(operands, 4)); break;
-                case typeVector: vectors.Add(ReadWord(operands, 0), (ReadWord(operands, 4), ReadWord(operands, 8))); break;
-                case typePointer: pointers.Add(ReadWord(operands, 0), ReadWord(operands, 8)); break;
-                case variable when ReadWord(operands, 8) == outputStorage:
-                    outputs.Add(ReadWord(operands, 4), ReadWord(operands, 0));
-                    break;
-                case decorate when ReadWord(operands, 4) == locationDecoration:
-                    locations.Add(ReadWord(operands, 0), (int)ReadWord(operands, 8));
-                    break;
-            }
-            offset += wordCount * 4;
-        }
-
-        return outputs.Select(output =>
-        {
-            uint type = pointers[output.Value];
-            var (scalar, components) = vectors.TryGetValue(type, out var vector) ? vector : (type, 1u);
-            Assert.Equal(32u, floats[scalar]);
-            return (Location: locations[output.Key], Components: (int)components);
-        }).OrderBy(output => output.Location).ToArray();
-    }
-
-    private static uint ReadWord(ReadOnlySpan<byte> bytes, int offset) =>
-        BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
-
     [Fact]
     public void Imported_resource_parameters_keep_the_entry_layout_and_stage_linkage()
     {
@@ -362,34 +273,6 @@ public sealed partial class BundleBuildTests : IDisposable
         AssertEmittedResourceSlots(program.Fragment.Msl, program.Fragment.Hlsl, expected);
     }
 
-    private static void AssertEmittedResourceSlots(string msl, string hlsl, GpuShaderBinding[] expected)
-    {
-        var slots = expected.Select(binding =>
-        {
-            var (metalFile, hlslFile) = binding.Kind switch
-            {
-                GpuResourceKind.UniformBuffer => ("buffer", "b"),
-                GpuResourceKind.TextureReadOnly => ("texture", "t"),
-                GpuResourceKind.Sampler => ("sampler", "s"),
-                _ => throw new InvalidOperationException($"No register file for {binding.Kind}."),
-            };
-            return (Metal: (binding.Name, metalFile, binding.MetalIndex),
-                Hlsl: (binding.Name, hlslFile, binding.HlslRegister));
-        }).OrderBy(slot => slot.Metal.Name, StringComparer.Ordinal).ToArray();
-
-        Assert.Equal(slots.Select(slot => slot.Metal), ReadEmittedResourceSlots(msl,
-            @"\b(?<name>\w+?)(?:_\d+)?\s*\[\[(?<file>buffer|texture|sampler)\((?<index>\d+)\)\]\]"));
-        Assert.Equal(slots.Select(slot => slot.Hlsl), ReadEmittedResourceSlots(hlsl,
-            @"\b(?<name>\w+?)(?:_\d+)?\s*:\s*register\((?<file>[a-z])(?<index>\d+)\)"));
-    }
-
-    private static (string Name, string File, int Index)[] ReadEmittedResourceSlots(string source, string pattern) =>
-        Regex.Matches(source, pattern)
-            .Select(match => (Name: match.Groups["name"].Value, File: match.Groups["file"].Value,
-                Index: int.Parse(match.Groups["index"].Value, CultureInfo.InvariantCulture)))
-            .OrderBy(slot => slot.Name, StringComparer.Ordinal)
-            .ToArray();
-
     [Fact]
     public void Parallel_builds_match_serial_bytes_for_importing_programs()
     {
@@ -434,10 +317,6 @@ public sealed partial class BundleBuildTests : IDisposable
         Assert.Equal(ShaderBuildFailure.InvalidParallelism, refusal.Failure);
         Assert.Equal("KHAOZ_SHADER_BUILD_JOBS", refusal.OverrideVariable);
     }
-
-    private static byte[] BuildWithParallelism(string manifest, string degree) =>
-        ShaderBundleBuilder.Build(manifest, PinnedSlangc.Value, "2026.23",
-            name => name == "KHAOZ_SHADER_BUILD_JOBS" ? degree : Environment.GetEnvironmentVariable(name), TextWriter.Null);
 
     [Fact]
     public void A_crlf_checkout_builds_the_same_bundle_bytes()
@@ -531,44 +410,5 @@ public sealed partial class BundleBuildTests : IDisposable
             if (staged is not null && Directory.Exists(staged))
                 Directory.Delete(staged, recursive: true);
         }
-    }
-
-    private string CopyFixture(string name, bool crlf)
-    {
-        var folder = Path.Combine(_folder, name);
-        return CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures"), folder, crlf, "sprite.slang", "line-endings.slang", "programs.json");
-    }
-
-    internal static string CopyFamilyFixture(string folder, bool crlf = false) =>
-        CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families"), folder, crlf,
-            "programs.json", "a/programs.json", "a/one.slang", "a/resourceBase1.slang", "a/resourceBase7.slang",
-            "khaoz/shared.slang", "khaoz/resourceProbe.slang");
-
-    private static string CopyFixtures(string fixture, string folder, bool crlf, params string[] files)
-    {
-        foreach (var file in files)
-        {
-            var text = File.ReadAllText(Path.Combine(fixture, file)).Replace("\r\n", "\n");
-            var destination = Path.Combine(folder, file);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.WriteAllText(destination, crlf ? text.Replace("\n", "\r\n") : text);
-        }
-        return folder;
-    }
-
-    private (int Exit, string Error, byte[] Bundle) Build(string manifestFolder)
-    {
-        var output = Path.Combine(_folder, "out", Path.GetFileName(manifestFolder), "bundle.json");
-        var error = new StringWriter();
-        var exit = Program.Run(
-            [
-                "--manifest", Path.Combine(manifestFolder, "programs.json"),
-                "--out", output,
-                "--pins", Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"),
-                "--slangc", PinnedSlangc.Value,
-            ],
-            TextWriter.Null,
-            error);
-        return (exit, error.ToString(), File.Exists(output) ? File.ReadAllBytes(output) : []);
     }
 }

@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.MapDoc;
 /// <summary>A JSON Schema evaluator pass over the marker payload cases that
 /// <c>MapMarkerFormatTests.MarkerPayloadClosedSchema_Refuses</c> refuses at runtime. The schema refuses each case except
 /// the recorded gaps, which the runtime refuses, so drift in either direction fails here.</summary>
-public sealed class MarkerPayloadSchemaTests
+public sealed class MarkerPayloadSchemaTests(PreparedMapSchema schema) : IClassFixture<PreparedMapSchema>
 {
     /// <summary>Cases the schema admits and the runtime refuses. JSON Schema numbers cannot tell -0 from +0, and minLength
     /// admits a whitespace-only ID. A repeated member is invisible to the parsed JSON value the evaluator checks. A JSON
@@ -63,13 +63,12 @@ public sealed class MarkerPayloadSchemaTests
     {
         var (form, mutate, duplicate) = Case(variant);
         var root = JsonNode.Parse(MapDocumentFile.SaveText(MarkerFixtures.Create("payload-two").Document))!.AsObject();
-        string schema = MapDocumentSchema.GetJson();
-        ValidationReport control = JsonSchemaValidator.Validate(root.ToJsonString(), schema);
+        ValidationReport control = schema.Document.Validate(root.ToJsonString());
         Assert.True(control.IsValid, string.Join("\n", control.Errors));
 
         mutate(root["buildingIntent"]!["markers"]!.AsArray().Single(m => m!["id"]!.GetValue<string>() == "w-" + form)!.AsObject());
         string json = Duplicated(root.ToJsonString(), duplicate);
-        ValidationReport report = JsonSchemaValidator.Validate(json, schema);
+        ValidationReport report = schema.Document.Validate(json);
         Assert.Throws<MapDocumentException>(() => MapDocumentFile.LoadText(json));
         if (SchemaGaps.Contains(variant)) Assert.True(report.IsValid, variant + " is a recorded schema gap: " + string.Join("\n", report.Errors));
         else Assert.False(report.IsValid, variant + " must be refused by the schema");

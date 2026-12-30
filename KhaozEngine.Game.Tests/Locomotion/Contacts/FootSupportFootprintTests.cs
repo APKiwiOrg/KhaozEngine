@@ -10,7 +10,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-[Collection("AllocSensitive")]
 public class FootSupportFootprintTests
 {
     static FootSupportQuery Query => new(Vector2.Zero, 0, 0.2f, 0.125f, 0.4f, MathF.Cos(MathF.PI / 4));

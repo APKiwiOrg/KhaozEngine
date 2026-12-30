@@ -30,27 +30,29 @@ internal static class MapEditSchemaValidation
         root.TerrainOverrides = doc.TerrainOverrides;
         var options = MapDocumentFile.CreateOptions(registry, write: true);
         var errors = new List<string>(JsonSchemaValidator.Validate(JsonSerializer.Serialize(root, options), schema).Errors);
-        var definitions = JsonNode.Parse(schema)!;
-        string patchSchema = new JsonObject
-        {
-            ["$schema"] = "https://json-schema.org/draft/2020-12/schema",
-            ["$ref"] = "#/$defs/surfacePatch",
-            ["$defs"] = definitions["$defs"]!.DeepClone(),
-        }.ToJsonString();
+        PreparedJsonSchema? patchSchema = null;
         foreach (var patch in doc.Surfaces.Patches.Values)
         {
+            patchSchema ??= PreparePatchSchema(schema);
             string json = System.Text.Encoding.UTF8.GetString(MapSurfacePatchCodec.Encode(patch));
-            foreach (string error in JsonSchemaValidator.Validate(json, patchSchema).Errors)
+            foreach (string error in patchSchema.Validate(json).Errors)
                 errors.Add($"patch '{patch.Key}': {error}");
         }
         return new ValidationReport(errors.Count == 0, errors);
     }
 
+    static PreparedJsonSchema PreparePatchSchema(string documentSchema) => JsonSchemaValidator.Prepare(new JsonObject
+    {
+        ["$schema"] = "https://json-schema.org/draft/2020-12/schema",
+        ["$ref"] = "#/$defs/surfacePatch",
+        ["$defs"] = JsonNode.Parse(documentSchema)!["$defs"]!.DeepClone(),
+    }.ToJsonString());
+
     internal static ValidationReport ValidateLoadedTiles(MapDocument doc, MapDocRegistry registry)
     {
         MapSpatialIndex spatial = MapSpatialIndex.Build(doc);
         JsonSerializerOptions options = MapDocumentFile.CreateOptions(registry, write: true);
-        string schema = MapDocumentSchema.GetTileJson();
+        PreparedJsonSchema? schema = null;
         var errors = new List<string>();
 
         foreach (MapTileCoord coord in spatial.OccupiedTiles)
@@ -73,7 +75,8 @@ internal static class MapEditSchemaValidation
                 continue;
             }
 
-            ValidationReport report = JsonSchemaValidator.Validate(json, schema);
+            schema ??= JsonSchemaValidator.Prepare(MapDocumentSchema.GetTileJson());
+            ValidationReport report = schema.Validate(json);
             foreach (string error in report.Errors)
                 errors.Add($"tile ({coord.X}, {coord.Z}): {error}");
         }

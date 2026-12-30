@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Terrain;
@@ -106,7 +107,8 @@ public class TileWorldBuildQueueTests
 
         queue.Pump(new RegionCoord(10, 0));
 
-        Assert.Equal(new[] { 9, 8, 7, 6, 3 }, applied.ConvertAll(result => result.Key.Region.Rx));
+        // Cover goes behind the ground of any distance.
+        Assert.Equal(new[] { 9, 8, 7, 3, 6 }, applied.ConvertAll(result => result.Key.Region.Rx));
         TileWorldBuildResult<int> cover = Assert.Single(applied.FindAll(result => result.Key.Kind == TileWorldBuildKind.Cover));
         Assert.Equal(new RegionCoord(6, 0), cover.Key.Region);
         Assert.Equal(4, Math.Abs(cover.Key.Region.Rx - 10));
@@ -116,6 +118,74 @@ public class TileWorldBuildQueueTests
         Assert.Equal(5, queue.ReadyCount);
         Assert.Equal(5, queue.TrackedCount);
         Assert.Equal(0, queue.InFlightCount);
+    }
+
+    [Theory]
+    // Three equal results against a limit that holds two.
+    [InlineData(10, 4, 4, 4, 2)]
+    // The second does not fit, so the smaller one behind it waits with it.
+    [InlineData(10, 6, 6, 1, 1)]
+    // One that is larger than the limit still goes.
+    [InlineData(10, 30, 1, 1, 1)]
+    public void Pump_uploads_up_to_the_byte_limit_and_at_least_one(int limit, int first, int second, int third,
+        int applies)
+    {
+        var dispatcher = new ManualTileBuildDispatcher();
+        var applied = new List<TileWorldBuildResult<int>>();
+        using var queue = new TileWorldBuildQueue<int, int>(
+            request => request.Input, applied.Add,
+            new TileWorldBuildQueueOptions { MaxConcurrentBuilds = 4, MaxFullGroundAppliesPerPump = 4 }, dispatcher);
+        queue.UploadBytes = bytes => bytes;
+        queue.UploadByteLimit = limit;
+        int[] bytes = [first, second, third];
+        for (int x = 0; x < bytes.Length; x++)
+            queue.Request(new TileWorldBuildRequest<int>(
+                new TileWorldBuildKey(new RegionCoord(x, 0), 0, TileWorldBuildKind.FullGround), 1, bytes[x]));
+        dispatcher.RunAll();
+
+        queue.Pump(default);
+
+        Assert.Equal(bytes[..applies], applied.ConvertAll(result => result.Payload));
+        Assert.Equal(bytes.Length - applies, queue.ReadyCount);
+    }
+
+    [Fact]
+    public void The_planes_of_a_region_upload_as_one_piece()
+    {
+        var dispatcher = new ManualTileBuildDispatcher();
+        var applied = new List<TileWorldBuildResult<int>>();
+        using var queue = new TileWorldBuildQueue<int, int>(
+            request => request.Input, applied.Add,
+            new TileWorldBuildQueueOptions { MaxConcurrentBuilds = 4, MaxFullGroundAppliesPerPump = 4 }, dispatcher);
+        queue.UploadBytes = bytes => bytes;
+        queue.UploadByteLimit = 1;
+        for (int plane = 0; plane < 2; plane++)
+            for (int x = 0; x < 2; x++)
+                queue.Request(new TileWorldBuildRequest<int>(
+                    new TileWorldBuildKey(new RegionCoord(x, 0), plane, TileWorldBuildKind.FullGround), 1, 5));
+        dispatcher.RunAll();
+
+        queue.Pump(default);
+
+        Assert.Equal(2, applied.Count);
+        Assert.All(applied, result => Assert.Equal(new RegionCoord(0, 0), result.Key.Region));
+    }
+
+    [Fact]
+    public void A_prime_is_not_held_to_the_byte_limit()
+    {
+        var applied = new List<TileWorldBuildResult<int>>();
+        using var queue = new TileWorldBuildQueue<int, int>(
+            request => request.Input, applied.Add, new TileWorldBuildQueueOptions(), new ManualTileBuildDispatcher());
+        queue.UploadBytes = bytes => bytes;
+        queue.UploadByteLimit = 1;
+        // Each uploads as many bytes as its column, so both count against the limit.
+        queue.Request(Request(1, TileWorldBuildKind.FullGround, 1));
+        queue.Request(Request(2, TileWorldBuildKind.Cover, 1));
+
+        queue.PrimeForCapture(default);
+
+        Assert.Equal(2, applied.Count);
     }
 
     [Fact]
@@ -371,6 +441,35 @@ public class TileWorldBuildQueueTests
         Assert.Throws<ObjectDisposedException>(() => queue.Request(Request(3, TileWorldBuildKind.FullGround, 1)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_requested_input_is_released_whether_it_ran_failed_or_was_dropped(bool drainFails)
+    {
+        var dispatcher = new DroppingDispatcher { DrainFails = drainFails };
+        var released = new HashSet<int>();
+        var queue = new TileWorldBuildQueue<int, int>(
+            request => request.Input == 3 ? throw new PlannedCleanupException() : request.Input, _ => { },
+            new TileWorldBuildQueueOptions { MaxConcurrentBuilds = 1 }, dispatcher, input => released.Add(input));
+
+        // 1 runs, 2 waits and is replaced by 3 which fails, 4 waits and is cancelled.
+        queue.Request(Request(1, TileWorldBuildKind.FullGround, 1));
+        queue.Request(Request(2, TileWorldBuildKind.FullGround, 1));
+        queue.Request(new(Request(2, TileWorldBuildKind.FullGround, 1).Key, 2, 3));
+        queue.Request(Request(4, TileWorldBuildKind.FullGround, 1));
+        queue.Cancel(Request(4, TileWorldBuildKind.FullGround, 1).Key);
+        Assert.Equal(new[] { 2, 4 }, released.Order());
+        dispatcher.RunNext();
+        Assert.Throws<InvalidOperationException>(() => { queue.Pump(default); dispatcher.RunNext(); queue.Pump(default); });
+        Assert.Equal(new[] { 1, 2, 3, 4 }, released.Order());
+
+        // 5 is scheduled and never run, 6 waits.
+        queue.Request(Request(5, TileWorldBuildKind.FullGround, 1));
+        queue.Request(Request(6, TileWorldBuildKind.FullGround, 1));
+        Assert.Equal(drainFails, Record.Exception(queue.Dispose) is PlannedCleanupException);
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, released.Order());
+    }
+
     [Fact]
     public void Interior_cut_has_an_independent_apply_budget_and_is_never_gameplay_primed_inline()
     {
@@ -447,6 +546,27 @@ public class TileWorldBuildQueueTests
                 _tasks.Clear();
             }
             if (tasks.Length > 0) Task.WaitAll(tasks);
+        }
+    }
+
+    // Forgets what it has not run when it is drained.
+    sealed class DroppingDispatcher : IChunkBuildDispatcher
+    {
+        readonly Queue<Action> _scheduled = new();
+
+        public bool DrainFails { get; init; }
+
+        public void Schedule(Action build) => _scheduled.Enqueue(build);
+
+        public void RunNext()
+        {
+            if (_scheduled.TryDequeue(out Action? build)) build();
+        }
+
+        public void Drain()
+        {
+            _scheduled.Clear();
+            if (DrainFails) throw new PlannedCleanupException();
         }
     }
 

@@ -30,6 +30,7 @@
     <!-- Water geometry and terrain descent share exact fractions, which the isolated FP tests verify. -->
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.Movement" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.FloatingPoint.Tests" />
   </ItemGroup>
 </Project>

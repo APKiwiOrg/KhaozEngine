@@ -28,6 +28,28 @@ public class JsonSchemaFindingTests
     }
 
     [Fact]
+    public void Prepared_schemas_with_one_id_keep_their_own_references_over_repeated_instances()
+    {
+        static string Schema(string type) => $$"""
+            { "$id": "https://example.test/value.schema.json", "type": "object",
+              "properties": { "value": { "$ref": "#/$defs/value" } }, "$defs": { "value": { "type": "{{type}}" } } }
+            """;
+        PreparedJsonSchema integers = JsonSchemaValidator.Prepare(Schema("integer"));
+        PreparedJsonSchema strings = JsonSchemaValidator.Prepare(Schema("string"));
+        const string integer = "{ \"value\": 1 }", text = "{ \"value\": \"x\" } // JSONC";
+        for (int round = 0; round < 2; round++)
+        {
+            Assert.True(integers.Validate(integer).IsValid);
+            Assert.True(strings.Validate(text).IsValid);
+            foreach (ValidationReport report in new[] { integers.Validate(text), strings.Validate(integer) })
+            {
+                Assert.False(report.IsValid);
+                Assert.Contains(new JsonSchemaFinding("/value", "type", "value"), report.Findings);
+            }
+        }
+    }
+
+    [Fact]
     public void Findings_are_an_owned_read_only_snapshot_and_legacy_reports_default_to_empty()
     {
         var finding = new JsonSchemaFinding("/count", "type", "count");

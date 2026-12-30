@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using KhaozEngine.TileWorld;
@@ -60,7 +61,7 @@ public sealed class TileWorldViewAnimatedFoliageTests
             Assert.Equal(0f, instance.ThinningRank);
         });
         Assert.Equal(new Vector3(2.5f, 0f, -2.5f), foliage.Instances[0].Position);
-        Matrix4x4 expected = Matrix4x4.CreateRotationY(-MathF.PI / 2f) *
+        Matrix4x4 expected = PortableTurn.Matrix(-MathF.PI / 2f) *
                              Matrix4x4.CreateTranslation(2.5f, 0f, -2.5f);
         Assert.Equal(expected, foliage.Instances[0].Transform);
         Assert.True(foliage.Options.UseGpuBatches);

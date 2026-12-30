@@ -832,6 +832,130 @@ internal partial struct khaoz_producers_foliage_refusal
     public uint instance;
 }
 
+internal partial struct khaoz_producers_prop_placement
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float scale;
+
+    public float yaw;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal unsafe partial struct khaoz_producers_prop_mesh
+{
+    [NativeTypeName("const khaoz_producers_model_vertex *")]
+    public khaoz_producers_model_vertex* vertices;
+
+    [NativeTypeName("const uint32_t *")]
+    public uint* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+}
+
+internal unsafe partial struct khaoz_producers_prop_cluster_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("const khaoz_producers_prop_placement *")]
+    public khaoz_producers_prop_placement* placements;
+
+    [NativeTypeName("const khaoz_producers_prop_mesh *")]
+    public khaoz_producers_prop_mesh* meshes;
+
+    [NativeTypeName("uint32_t")]
+    public uint placement_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint placement_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_stride;
+
+    public float cell;
+}
+
+internal unsafe partial struct khaoz_producers_prop_cluster_buffers
+{
+    public khaoz_producers_model_vertex* vertices;
+
+    public float* outline_normals;
+
+    [NativeTypeName("uint32_t *")]
+    public uint* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal partial struct khaoz_producers_prop_cluster_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint64_t")]
+    public ulong dropped_corners;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_min_e__FixedBuffer bounds_min;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_max_e__FixedBuffer bounds_max;
+
+    [InlineArray(3)]
+    public partial struct _bounds_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _bounds_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -861,6 +985,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_producers_foliage_patches([NativeTypeName("const khaoz_producers_foliage_desc *")] khaoz_producers_foliage_desc* desc, [NativeTypeName("const khaoz_producers_foliage_buffers *")] khaoz_producers_foliage_buffers* buffers, khaoz_producers_foliage_result* result, khaoz_producers_foliage_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_prop_cluster([NativeTypeName("const khaoz_producers_prop_cluster_desc *")] khaoz_producers_prop_cluster_desc* desc, [NativeTypeName("const khaoz_producers_prop_cluster_buffers *")] khaoz_producers_prop_cluster_buffers* buffers, khaoz_producers_prop_cluster_result* result);
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_SPLAT_CHANNELS 5u")]
     public const uint KHAOZ_PRODUCERS_SPLAT_CHANNELS = 5U;
@@ -939,4 +1067,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY 2u")]
     public const uint KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY = 2U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_PROP_CLUSTER_FINITE 1u")]
+    public const uint KHAOZ_PRODUCERS_PROP_CLUSTER_FINITE = 1U;
 }

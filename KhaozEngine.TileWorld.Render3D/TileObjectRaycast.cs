@@ -26,8 +26,8 @@ public readonly record struct TileObjectCut(InteriorHeightField? Field, IReadOnl
 /// </summary>
 /// <remarks>
 /// The placement is derived exactly the way a prop draw derives it (<see cref="TileObjectProps.AnchorPosition"/>
-/// and <see cref="TileObjectProps.YawRadians"/>, scale 1), so a hit tests the same transform the object was
-/// drawn at rather than a second copy of the placement rule. The box is the model's own, from the
+/// and <see cref="TileObjectProps.YawRadians"/>, scale 1), so there is no second copy of the placement rule. The
+/// ray turns with .NET's sine and cosine, whose last bits can differ from those of the drawn turn. The box is the model's own, from the
 /// <see cref="BoundsSource"/>, carried into the object's local frame (untranslate, unrotate) and slab-tested
 /// with <see cref="RayMath.IntersectAabb"/>, the same shape the actor clickbox uses downstream.
 /// <para>What this deliberately does NOT decide: whether a hit is clickable. A hidden roof, an out-of-radius

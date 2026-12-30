@@ -17,8 +17,17 @@ internal sealed unsafe class NavNativeLayers : IDisposable
     internal NavNativeLayers(IReadOnlyList<NavGrid> grids, IReadOnlyList<NavTraversalLayer>? decisions)
     {
         Count = grids.Count;
-        First = Allocate<khaoz_nav_layer>(Count);
-        for (int i = 0; i < Count; i++) First[i] = Layer(grids[i], decisions?[i]);
+        try
+        {
+            First = Allocate<khaoz_nav_layer>(Count);
+            for (int i = 0; i < Count; i++) First[i] = Layer(grids[i], decisions?[i]);
+        }
+        catch
+        {
+            // Nobody else can free the first copies when a later one finds no memory.
+            Dispose();
+            throw;
+        }
     }
 
     internal khaoz_nav_layer* First { get; }
@@ -69,6 +78,7 @@ internal sealed unsafe class NavNativeLayers : IDisposable
 
     private T* Allocate<T>(int count) where T : unmanaged
     {
+        _blocks.EnsureCapacity(_blocks.Count + 1);
         var block = (T*)NativeMemory.AllocZeroed((nuint)count, (nuint)sizeof(T));
         _blocks.Add((nint)block);
         return block;

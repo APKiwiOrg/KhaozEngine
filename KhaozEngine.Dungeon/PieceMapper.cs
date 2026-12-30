@@ -178,10 +178,9 @@ internal static class PieceMapper
     }
 
     /// <summary>The plot-local yaw (radians, plot yaw NOT composed) that rotates local +Z onto the unit
-    /// direction (<paramref name="dx"/>, <paramref name="dz"/>), matching the engine-wide
-    /// <c>Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw)</c> convention consumers apply (e.g.
-    /// <c>ChunkStatics</c>, <c>DungeonStamp</c>): local +Z maps to (sin yaw, cos yaw), so +Z rotates towards
-    /// +X as yaw increases. Zero direction (symmetric pieces) yields zero.
+    /// direction (<paramref name="dx"/>, <paramref name="dz"/>), matching the engine-wide turn about +Y that
+    /// consumers apply (e.g. <c>ChunkStatics</c>, <c>DungeonStamp</c>): local +Z maps to (sin yaw, cos yaw), so
+    /// +Z rotates towards +X as yaw increases. Zero direction (symmetric pieces) yields zero.
     ///
     /// Plot-yaw composition rule: <see cref="DungeonPlotTransform.TileCenter"/> rotates POSITIONS with
     /// x' = x cos - z sin, z' = x sin + z cos, which maps a local direction at quaternion-yaw theta to the

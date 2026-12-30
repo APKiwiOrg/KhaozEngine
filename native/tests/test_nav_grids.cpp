@@ -129,6 +129,17 @@ TEST_SUITE("nav_grids") {
         CHECK(cells(beside, infinity) == 9);
     }
 
+    TEST_CASE("a snap down a long narrow grid passes the rows that no side of a ring touches") {
+        // Half a million million such rows lie between the ends. Looking at each would never end.
+        constexpr int rows = 1'000'000;
+        grid_map map;
+        map.add(1, rows);
+        for (int z = 0; z < rows - 1; ++z)
+            map.close(0, z);
+        const auto start = grid_world(map).start({0.5F, 0.0F, 0.5F}, std::numeric_limits<float>::infinity());
+        CHECK(start.cell.z == rows - 1);
+    }
+
     TEST_CASE("a goal in sight is one waypoint without a search and keeps its place only in its own cell") {
         grid_map map;
         map.add(8, 5);

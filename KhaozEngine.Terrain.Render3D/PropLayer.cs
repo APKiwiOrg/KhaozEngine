@@ -95,20 +95,15 @@ namespace KhaozEngine.Terrain
         /// <summary>Optional stable producer-assigned identity retained with this draw batch.</summary>
         public string? Identity { get; }
 
-        /// <summary>Per-kit FLAT source meshes for the layer's HLOD merge (the <c>PropLoader.LoadProp</c> vertex-colour
-        /// form, or an authored low-poly proxy). Null when the layer has no HLOD (the default). When set with a positive
-        /// <see cref="HlodDistance"/>, <see cref="Scene3DChunkSink"/> bakes ONE coarse merged mesh per chunk cluster
-        /// from this layer's placements (<see cref="PropHlod.BuildMergedMesh"/>, welded at <see cref="HlodWeldCell"/>)
-        /// and renders it as a single instance beyond <see cref="HlodDistance"/> in place of the individual props. A
-        /// per-kit opt-in like the LOD set: a placement whose id is absent contributes nothing to the merge.</summary>
+        /// <summary>Flat source meshes by kit id, which <see cref="PropClusterRenderer"/> merges into the one mesh a chunk
+        /// cluster draws beyond <see cref="HlodDistance"/>. Null means no HLOD, and an id that is absent is left out.</summary>
         public IReadOnlyDictionary<string, GltfMesh>? HlodSourceMeshes { get; }
         /// <summary>Horizontal distance (chunk-centre to focus) at which this layer's chunk cluster swaps its
         /// individual props for the merged HLOD mesh. Default 0 = no HLOD (every chunk always draws its props,
         /// byte-identical to before). Only meaningful with <see cref="HlodSourceMeshes"/> set.</summary>
         public float HlodDistance { get; }
-        /// <summary>Vertex-cluster weld cell size (metres) for the HLOD merge: source vertices in the same cubic cell
-        /// collapse to one, cutting the triangle count (see <see cref="PropHlod.Weld"/>). A non-positive cell keeps the
-        /// full-detail merge (no decimation). Only meaningful with <see cref="HlodSourceMeshes"/> set.</summary>
+        /// <summary>Cell size in metres in which <see cref="PropClusterRenderer"/> averages the vertices of the merged mesh
+        /// into one. A size that is not positive keeps them all.</summary>
         public float HlodWeldCell { get; }
         /// <summary>Width (metres) of the crossfade band centred on <see cref="HlodDistance"/>: across it the props
         /// dissolve out and the merged HLOD mesh dissolves in (both via the 14.5.0 rigid-dissolve primitive,

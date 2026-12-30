@@ -119,6 +119,14 @@ A generic construction after switch, two-byte opcodes and mixed operands remains
 another constructor overload and an uncalled constructor stay clear. Existing Metal architecture and tooling fences retain their own
 controls and use `IlCallGraph`.
 
+## Portable math guard
+
+`PortableMathGuard.cs` reads the member references of an assembly and fails on platform math whose bits
+differ between systems, such as `MathF.Sin` or `Matrix4x4.CreateRotationY`. An allowance names one member
+of one assembly, and an allowance that nothing uses fails too. Calls into other assemblies are not followed, so
+platform math behind a method of an assembly that is not listed passes. MapDoc.Physics.Tests runs it over the map
+and terrain assemblies, Render.Tests over the assemblies that place props, Game.Tests over the dungeon assembly.
+
 ## Items benchmark fixtures
 
 `ItemsBenchmarkFields.cs` owns the positive-measurement field inventory shared by the Server.Tests

@@ -19,6 +19,11 @@ from packed_gpu_gate_workflows import Document
 ScopedRun = runpy.run_path(str(Path(__file__).with_name("ci-product-build.test.py")))["ScopedRun"]
 PRODUCT = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text(encoding="utf-8")).read()
 JOBS = PRODUCT["jobs"]
+BUILDS = tuple(f"native-build-{rid}" for rid in (*policy.LINUX_RIDS, *policy.TAKEOVER_RIDS))
+COMPARES = tuple(f"native-object-bytes-{rid}" for rid in policy.LINUX_RIDS)
+LIBRARY_ROSTER = {"test-secrets", "scope", *BUILDS, "native-worlddata", "native-pack", "native-smoke", "native-smoke-unsupported",
+                  *COMPARES, "ci-passed"}
+EVENTS = ("pull_request", "merge_group", "push", "schedule", "workflow_dispatch")
 
 
 def step(job, key, value):
@@ -27,12 +32,27 @@ def step(job, key, value):
     return found[0]
 
 
+def dispatched(library, **values):
+    """A run with the Scope outputs of a dispatch, which routes no pull request lane."""
+    scope = {"full": "true", "reuse": "false", "group-reuse": "false", "native": "true", "candidate": "true",
+             "build": "true", "water": "true", "physics": "true", "segments": "[]", "test-parts": "[1,2,3]",
+             "pr-tooling-suites": "[]"}
+    return ScopedRun({"github.event_name": "workflow_dispatch", "inputs.native-library": library,
+                      "needs.scope.result": "success", "github.ref": "refs/heads/main",
+                      **{f"needs.scope.outputs.{name}": value for name, value in scope.items()}, **values})
+
+
+def steps_that_run(job, run):
+    return [item for item in JOBS[job]["steps"] if run.holds(run.condition(item.get("if", True)))]
+
+
 class ReuseTests(unittest.TestCase):
     ROWS = (("native-build-linux-x64", "build"), ("native-build-linux-arm64", "build"), ("native-worlddata", "worlddata"))
 
     def test_only_a_platform_that_scope_allows_restores_and_nothing_else_writes(self):
         for job, kind in self.ROWS:
-            restore = step(job, "id", "objects")
+            restore = step(job, "uses", "actions/cache/restore") if job == "native-worlddata" and False else \
+                step(job, "id", "objects")
             self.assertIs(True, restore["continue-on-error"])
             self.assertEqual("${{ runner.temp }}/native-objects", restore["with"]["path"])
             self.assertTrue(restore["with"]["key"].startswith(f"native-objects-v1-{kind}-${{{{ matrix.rid }}}}-"))
@@ -42,15 +62,48 @@ class ReuseTests(unittest.TestCase):
                         run = ScopedRun({"matrix.rid": rid, "needs.scope.outputs.reuse-objects": json.dumps(allowed)})
                         self.assertEqual(rid in allowed, run.holds(run.condition(restore["if"])))
 
-    def test_a_restored_cache_is_used_and_a_failed_restore_compiles_without_it(self):
+    def test_a_library_run_fills_a_restore_reuses_and_a_failed_restore_compiles_without_the_cache(self):
         for job, _ in self.ROWS:
             build = step(job, "run", "khaoz-native-manylinux bash")
-            for outcome, mode, options in (("success", "reuse", ["--objects", "/objects", "--ccache", "/tools/ccache"]),
-                                           ("failure", "", []), ("skipped", "", [])):
-                with self.subTest(job=job, outcome=outcome):
-                    run = ScopedRun({"steps.objects.outcome": outcome})
+            for library, outcome, mode, options in (
+                (True, "skipped", "fill", ["--objects", "/objects", "--ccache", "/tools/ccache", "--compile-all"]),
+                (False, "success", "reuse", ["--objects", "/objects", "--ccache", "/tools/ccache"]),
+                (False, "failure", "", []),
+                (False, "skipped", "", []),
+            ):
+                with self.subTest(job=job, library=library, outcome=outcome):
+                    run = ScopedRun({"inputs.native-library": library, "steps.objects.outcome": outcome})
                     self.assertEqual(mode, run.text(build["env"]["OBJECTS"]))
                     self.assertEqual(options, object_options(build["run"], mode))
+
+    def test_no_run_but_a_library_run_on_main_saves_an_object_cache(self):
+        saves = [(name, item) for name, job in JOBS.items() for item in job.get("steps", [])
+                 if "actions/cache" in item.get("uses", "") and "cache/restore" not in item["uses"]
+                 and "native-objects" in item["with"]["key"]]
+        self.assertEqual(set(COMPARES), {name for name, _ in saves})
+        for name, save in saves:
+            self.assertEqual("${{ runner.temp }}/native-objects", save["with"]["path"])
+            for event in EVENTS:
+                for library in (True, False):
+                    for ref in ("refs/heads/main", "refs/heads/feature/x"):
+                        for status in ("equal", "no-partner", "different", None):
+                            run = dispatched(library, **{
+                                "github.event_name": event, "github.ref": ref, "steps.compare.outputs.status": status,
+                                **{f"needs.{need}.result": "success" for need in JOBS[name]["needs"]}})
+                            saved = run.runs(JOBS[name]) and run.holds(run.condition(save.get("if", True)))
+                            expected = library and ref == "refs/heads/main" and status in ("equal", "no-partner")
+                            self.assertEqual(expected, saved, (name, event, library, ref, status))
+
+    def test_the_cache_keys_of_the_save_match_those_of_the_restores(self):
+        for job, rid in zip(COMPARES, policy.LINUX_RIDS):
+            keys = [item["with"]["key"].replace("${{ env.RID }}", rid) for item in JOBS[job]["steps"]
+                    if "cache/save" in item.get("uses", "")]
+            self.assertEqual([f"{policy.cache_prefix(kind, rid)}${{{{ needs.scope.outputs.objects-hash }}}}-"
+                              "${{ github.run_id }}" for kind in policy.CACHE_JOBS], keys)
+        for job, kind in self.ROWS:
+            restore = step(job, "id", "objects")["with"]
+            prefix = f"native-objects-v1-{kind}-${{{{ matrix.rid }}}}-${{{{ needs.scope.outputs.objects-hash }}}}-"
+            self.assertEqual((prefix + "${{ github.run_id }}", prefix), (restore["key"], restore["restore-keys"]))
 
 
 def object_options(script, mode):
@@ -68,6 +121,127 @@ def object_options(script, mode):
                                          text=True).splitlines()
     first = next((index for index, argument in enumerate(passed) if argument == "--objects"), len(passed))
     return passed[first:]
+
+
+class LibraryRunTests(unittest.TestCase):
+    def test_it_runs_its_roster_and_ci_passed_excuses_exactly_the_rest(self):
+        run = dispatched(True)
+        outcomes = run.with_results(JOBS, {})
+        self.assertEqual(LIBRARY_ROSTER, {name for name, result in outcomes.items() if result == "success"})
+        finish = step("ci-passed", "uses", "/ci-finish@")["with"]
+        listing = step("ci-passed", "id", "library-skips")
+        self.assertTrue(run.holds(run.condition(listing["if"])))
+        env = {"NEEDS": json.dumps({name: {} for name in JOBS["ci-passed"]["needs"]}),
+               "REQUIRED": run.text(listing["env"]["REQUIRED"])}
+        with tempfile.TemporaryDirectory() as directory:
+            written = Path(directory) / "output"
+            subprocess.run(["bash", "-eo", "pipefail", "-c", listing["run"]], check=True,
+                           env={**os.environ, **env, "GITHUB_OUTPUT": str(written)})
+            run.values["steps.library-skips.outputs.jobs"] = written.read_text().strip().partition("=")[2]
+        self.assertEqual(set(JOBS) - LIBRARY_ROSTER, set(run.value(finish["allow-skipped"]).split()))
+        # A full pass would mark the tree as tested, and this run tests only the library.
+        self.assertEqual("false", run.value(finish["full"]))
+
+    def test_every_other_run_skips_the_byte_check_and_ci_passed_allows_it(self):
+        finish = step("ci-passed", "uses", "/ci-finish@")["with"]
+        routes = runpy.run_path(str(SCRIPTS / "ci_product_pr_routes.py"))
+        for event in EVENTS:
+            for pr_full in ("true", "false"):
+                run = dispatched(False, **{
+                    "github.event_name": event, "needs.scope.outputs.pr-full": pr_full,
+                    "needs.scope.outputs.pr-full-skips": json.dumps(routes["full_non_test_skips"](event)),
+                    **{f"needs.{name}.result": "success" for name in BUILDS},
+                    "needs.native-worlddata.result": "success"})
+                for name in COMPARES:
+                    with self.subTest(event=event, pr_full=pr_full, job=name):
+                        self.assertFalse(run.runs(JOBS[name]))
+                        excused = json.loads(run.value(finish["allow-skipped-always"]) or "[]")
+                        if run.value(finish["full"]) != "true":
+                            excused += run.value(finish["allow-skipped"]).split()
+                        self.assertIn(name, excused)
+
+    def test_the_package_smoke_of_a_library_run_takes_no_scarce_machine(self):
+        for library, expected in ((True, set(policy.LINUX_RIDS)),
+                                  (False, {*policy.LINUX_RIDS, *policy.TAKEOVER_RIDS})):
+            run = dispatched(library)
+            rows = run.value(JOBS["native-smoke"]["strategy"]["matrix"])["include"]
+            self.assertEqual(expected, {row["rid"] for row in rows})
+            if library:
+                self.assertTrue(all(row["runner"].startswith("ubuntu") for row in rows))
+
+    def test_the_step_that_marks_a_good_comparison_runs_for_equal_bytes_only(self):
+        for job, rid in zip(COMPARES, policy.LINUX_RIDS):
+            self.assertEqual(f"{policy.COMPARE_JOB}{rid}", JOBS[job]["name"])
+            mark = step(job, "name", policy.EQUAL_STEP)
+            for status in ("equal", "no-partner", "different"):
+                run = ScopedRun({"steps.compare.outputs.status": status})
+                self.assertEqual(status == "equal", run.holds(run.condition(mark["if"])), status)
+
+    def test_it_waits_its_turn_and_never_cancels_a_running_one(self):
+        group = PRODUCT["concurrency"]["group"]
+        for library, run_id in ((True, "1"), (True, "2")):
+            values = ScopedRun({"inputs.native-library": library, "github.event_name": "workflow_dispatch",
+                                "github.run_id": run_id, "github.run_attempt": 1})
+            self.assertEqual("product-ci-native-library", values.text(group))
+            self.assertFalse(values.value(PRODUCT["concurrency"]["cancel-in-progress"]))
+        ordinary = ScopedRun({"github.event_name": "workflow_dispatch", "github.run_id": "1", "github.run_attempt": 1})
+        self.assertNotEqual("product-ci-native-library", ordinary.text(group))
+
+    def test_no_job_of_product_ci_asks_for_more_than_read(self):
+        asked = {value for body in (PRODUCT, *JOBS.values()) for value in body.get("permissions", {}).values()}
+        self.assertEqual({"read"}, asked)
+
+
+class TakeOverTests(unittest.TestCase):
+    def row(self, job, rid, taken):
+        run = dispatched(True, **{"matrix.rid": rid, "matrix.takeover": True if taken else None,
+                                  "needs.scope.outputs.native-domains": "platform;physics;worlddata"})
+        run.values.update({"env.DOMAINS": "platform;physics;worlddata", "runner.os": "Linux" if taken else
+                           {"osx-arm64": "macOS", "win-x64": "Windows"}[rid]})
+        return steps_that_run(job, run)
+
+    def test_a_taken_over_build_only_downloads_verifies_and_uploads_the_stage(self):
+        for rid in policy.TAKEOVER_RIDS:
+            with self.subTest(rid):
+                ran = self.row(f"native-build-{rid}", rid, True)
+                shown = [(item.get("uses", "").split("@")[0], item.get("with", {}).get("name", "")) for item in ran]
+                self.assertEqual([("actions/checkout", ""),
+                                  ("actions/download-artifact", "native-takeover-stage-${{ matrix.rid }}"), ("", ""),
+                                  ("actions/upload-artifact", "khaoz-native-stage-${{ matrix.rid }}")], shown)
+                self.assertIn("verify-takeover", ran[2]["run"])
+
+    def test_the_world_data_row_of_a_taken_over_windows_stage_only_checks_the_original_result(self):
+        ran = self.row("native-worlddata", "win-x64", True)
+        self.assertEqual(["actions/checkout", ""], [item.get("uses", "").split("@")[0] for item in ran])
+        self.assertIn("world-data", ran[1]["run"])
+        self.assertIn("Take over", ran[1]["name"])
+        self.assertEqual("read", JOBS["native-worlddata"]["permissions"]["actions"])
+
+    def test_the_recipe_moves_only_a_taken_over_platform_to_linux(self):
+        recipe = step("scope", "id", "native-recipe")
+        for taken in ([], ["osx-arm64"], list(policy.TAKEOVER_RIDS)):
+            with self.subTest(taken=taken), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "output"
+                env = {key: "" for key in recipe["env"]} | {"TAKEN_OVER": json.dumps(taken) if taken else ""}
+                subprocess.run(["bash", "-eo", "pipefail", "-c", recipe["run"]], cwd=ROOT, check=True,
+                               env={**os.environ, **env, "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"})
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                for rid in policy.TAKEOVER_RIDS:
+                    row, = json.loads(values[f"{rid}-matrix"])["include"]
+                    self.assertEqual(rid in taken, row.get("takeover", False))
+                    self.assertEqual(rid in taken, row["runner"].startswith("ubuntu"))
+                physics = {row["rid"]: row for row in json.loads(values["physics-matrix"])["include"]}
+                self.assertNotIn("osx-arm64", physics)
+                self.assertEqual("win-x64" in taken, physics["win-x64"].get("takeover", False))
+
+
+class ResolverContractTests(unittest.TestCase):
+    def test_no_upload_that_the_resolver_reads_past_carries_a_name(self):
+        # The resolver pairs logged upload groups with upload steps by their default names.
+        for job in ("scope", "native-pack", *BUILDS):
+            named = [item["name"] for item in JOBS[job]["steps"] if "actions/upload-artifact@" in item.get("uses", "")
+                     and not item.get("name", "Keep test results: ").startswith("Keep test results: ")]
+            self.assertEqual([], named, job)
 
 
 if __name__ == "__main__":

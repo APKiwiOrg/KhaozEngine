@@ -12,7 +12,7 @@ import re
 import subprocess
 import tempfile
 
-WORKFLOW_KEYS = {"name", "on", "permissions", "concurrency", "env", "jobs"}
+WORKFLOW_KEYS = {"name", "run-name", "on", "permissions", "concurrency", "env", "jobs"}
 CALL_KEYS = {"name", "needs", "if", "uses", "with", "permissions", "strategy"}
 JOB_KEYS = {"name", "needs", "if", "runs-on", "steps", "outputs", "env", "strategy", "permissions", "timeout-minutes"}
 STEP_KEYS = {"name", "id", "if", "uses", "with", "run", "shell", "env", "timeout-minutes", "continue-on-error"}

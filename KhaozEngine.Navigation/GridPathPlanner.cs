@@ -39,9 +39,6 @@ namespace KhaozEngine.Navigation;
 /// </summary>
 public sealed partial class GridPathPlanner : IIncrementalRegionPathPlanner
 {
-    /// <summary>Diagonal step-cost multiplier over the orthogonal step (in cell units).</summary>
-    static readonly float Sqrt2 = MathF.Sqrt(2f);
-
     /// <summary>Neighbor X offsets, fixed order: the four orthogonals first, then the four diagonals.
     /// Iterating this in order (paired with <see cref="NeighborDz"/>) keeps expansion deterministic.</summary>
     static readonly int[] NeighborDx = { 1, -1, 0, 0, 1, 1, -1, -1 };

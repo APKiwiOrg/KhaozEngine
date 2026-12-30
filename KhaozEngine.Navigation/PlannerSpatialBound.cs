@@ -15,11 +15,8 @@ internal sealed class PlannerSpatialBound
     internal PlannerSpatialBound(NavSpace space, NavTraversalGraph? traversal, Func<NavLink, double, float> linkCost)
     {
         _layers = space.Layers;
-        _sharedFrame = true;
+        _sharedFrame = SharedFrame(_layers);
         NavGrid first = _layers[0];
-        foreach (NavGrid grid in _layers)
-            _sharedFrame &= grid.OriginX == first.OriginX && grid.OriginZ == first.OriginZ &&
-                grid.CellSize == first.CellSize && grid.YawRadians == first.YawRadians;
 
         double scale = 1d;
         // In a shared frame the walking span is exactly its existing orthogonal/diagonal cost.
@@ -45,15 +42,37 @@ internal sealed class PlannerSpatialBound
     {
         if (_sharedFrame)
         {
-            int dx = Math.Abs(x - gx), dz = Math.Abs(z - gz);
-            // Sum the actual edge prices in double, just as the search does.
-            float cell = _layers[layer].CellSize;
-            int diagonals = Math.Min(dx, dz);
-            double span = Math.Abs(dx - dz) * (double)PlannerWalkingPrices.Cost(cell, false);
-            if (diagonals != 0) span += diagonals * (double)PlannerWalkingPrices.Cost(cell, true);
-            return span;
+            return SharedSpan(_layers[layer].CellSize, x, z, gx, gz);
         }
         return WorldDistance(_layers[layer].CellCenter(x, z), _layers[goalLayer].CellCenter(gx, gz));
+    }
+
+    /// <summary>Whether every layer places its cells on one grid.</summary>
+    internal static bool SharedFrame(IReadOnlyList<NavGrid> layers)
+    {
+        NavGrid first = layers[0];
+        bool shared = true;
+        foreach (NavGrid grid in layers)
+            shared &= grid.OriginX == first.OriginX && grid.OriginZ == first.OriginZ &&
+                grid.CellSize == first.CellSize && grid.YawRadians == first.YawRadians;
+        return shared;
+    }
+
+    /// <summary>The metric between two cells of one frame, without building a whole bound.</summary>
+    internal static double Span(IReadOnlyList<NavGrid> layers, bool sharedFrame, NavLink link)
+        => sharedFrame
+            ? SharedSpan(layers[link.FromLayer].CellSize, link.FromX, link.FromZ, link.ToX, link.ToZ)
+            : WorldDistance(layers[link.FromLayer].CellCenter(link.FromX, link.FromZ),
+                layers[link.ToLayer].CellCenter(link.ToX, link.ToZ));
+
+    // Sum the actual edge prices in double, just as the search does.
+    static double SharedSpan(float cell, int x, int z, int gx, int gz)
+    {
+        int dx = Math.Abs(x - gx), dz = Math.Abs(z - gz);
+        int diagonals = Math.Min(dx, dz);
+        double span = Math.Abs(dx - dz) * (double)PlannerWalkingPrices.Cost(cell, false);
+        if (diagonals != 0) span += diagonals * (double)PlannerWalkingPrices.Cost(cell, true);
+        return span;
     }
 
     internal double Region(int layer, int x, int z, PlannerRegionBounds members, Vector2 anchor, float extent)

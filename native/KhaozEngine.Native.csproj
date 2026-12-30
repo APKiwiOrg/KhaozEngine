@@ -23,6 +23,8 @@
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Terrain" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Tests" />

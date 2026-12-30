@@ -25,6 +25,7 @@ public sealed partial class GroundNavigation
         _swim = new SwimFractions(tuning.SwimEnterDepthFraction, tuning.SwimExitDepthFraction,
             tuning.SwimSurfaceSubmersionFraction);
         _footprint = footprint;
+        _nativeGate = new();
         Aquatic = aquatic;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;
@@ -63,6 +64,8 @@ public sealed partial class GroundNavigation
 
     internal NavTraversalGraph Graph { get; }
 
+    internal double StepHeight => _tuning.Step;
+
     internal NavProfileIdentity Identity { get; }
 
     /// <summary>The area footprint over the captured columns, which a bake writes and shares across profiles.</summary>
@@ -72,31 +75,7 @@ public sealed partial class GroundNavigation
     /// Unknown, padded, off-grid and incompatible-height endpoints fail. Cross-layer segments must
     /// be one accepted Stair link. This pure guard does not replace live collision resolution. Direct callers first
     /// call <see cref="Validate(EffectiveMovementBinding)"/> with their runtime binding.</summary>
-    public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet)
-    {
-        if (!Resolve(fromFeet, out Node from) || !Resolve(toFeet, out Node to) ||
-            !_footprint.AcceptsSegment(fromFeet, toFeet)) return false;
-        if (ChangesLayer(from.Layer, to.Layer))
-            return Graph.CanWalk(from.Layer, from.X, from.Z, to.Layer, to.X, to.Z);
-        NavGrid grid = Space.Layers[from.Layer];
-        int x = from.X, z = from.Z;
-        double dx = CrossingDelta(fromFeet.X, toFeet.X), dz = CrossingDelta(fromFeet.Z, toFeet.Z);
-        int sx = Math.Sign(dx), sz = Math.Sign(dz);
-        double nextX = FirstCrossing(x, to.X, fromFeet.X, dx, grid, sx, alongZ: false);
-        double nextZ = FirstCrossing(z, to.Z, fromFeet.Z, dz, grid, sz, alongZ: true);
-        double strideX = CrossingStride(grid, dx, sx);
-        double strideZ = CrossingStride(grid, dz, sz);
-        while (x != to.X || z != to.Z)
-        {
-            NextCrossing(x, z, sx, sz, nextX, nextZ, out int nx, out int nz);
-            if (!Graph.CanWalk(from.Layer, x, z, from.Layer, nx, nz)) return false;
-            if (!SameCell(nx, x)) nextX = AfterCrossing(nx, to.X, nextX, strideX);
-            if (!SameCell(nz, z)) nextZ = AfterCrossing(nz, to.Z, nextZ, strideZ);
-            x = nx;
-            z = nz;
-        }
-        return true;
-    }
+    public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet) => CheckWalkSegment(fromFeet, toFeet);
 
     private bool Resolve(Vector3 feet, out Node node)
     {

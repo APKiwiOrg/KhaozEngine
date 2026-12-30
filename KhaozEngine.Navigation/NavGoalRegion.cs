@@ -40,6 +40,9 @@ public sealed class NavGoalRegion
         _predicate = predicate;
     }
 
+    /// <summary>The engine-owned predicate, null when the caller gave a function.</summary>
+    internal NavGoalPredicate? Predicate => _predicate as NavGoalPredicate;
+
     /// <summary>Tests membership using the caller's exact candidate feet position.</summary>
     public bool Contains(Vector3 feetPosition) => _predicate is Func<Vector3, bool> contains
         ? contains(feetPosition)

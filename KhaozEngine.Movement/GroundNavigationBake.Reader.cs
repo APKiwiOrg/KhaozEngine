@@ -95,6 +95,8 @@ public sealed partial class GroundNavigationBake
                 ? DecodeTerrain(payload, plan, identity, versionedEvidence, out origin, out columns, out profiles, out terrain)
                 : Decode(payload, plan, version, out origin, out columns, out profiles);
             if (problem is not null) return Refuse(NavBakeLoadStatus.Corrupt, problem);
+            // A tick never pays for a profile's native map.
+            foreach (GroundNavigation profile in profiles!) _ = profile.NativeView;
             var names = Array.ConvertAll(plan.Profiles, static p => p.Name);
             return new NavBakeLoadResult(NavBakeLoadStatus.Loaded, "", new GroundNavigationBake(identity, origin, columns!, names, profiles!, version, terrain));
         }

@@ -63,4 +63,5 @@ render.Cpu.GltfSkinRepositoryModels
 render.Cpu.GltfSkinned
 render.Cpu.ProducersInteriors
 render.Cpu.ProducersTerrain
+render.Cpu.ProducersTileGround
 render.Cpu.ProducersUnsupported

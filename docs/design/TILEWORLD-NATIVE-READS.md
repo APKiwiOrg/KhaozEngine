@@ -128,7 +128,8 @@ A renderer asks for the tables of one region and plane by a bit mask.
   for the region. Materials and Archetypes belong to all regions, so it keeps those bits until the world goes. The world
   description and the interiors have no bit.
 - **A region that lacks a plane of the world refuses the whole read.** Only code that raises `PlaneCount` after the
-  regions exist can make one. The refusal names the region, and C# may still answer there.
+  regions exist can make one. The refusal names the region. C# may still answer there, except for the ground of a view,
+  which has no managed mesher and passes the refusal on.
 
 What the tables cost, in one region and plane. Materials, Archetypes, the description and the interiors belong to the
 whole world. "Built" is the builder alone. The first read of a version also proves it once, and it stores the table.

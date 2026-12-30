@@ -174,9 +174,7 @@ public interface ITileWorldScene
     /// model path.</summary>
     MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material) => LoadMesh(mesh);
 
-    /// <summary>Uploads a ground that a build of the view finished and returns its handle. Defaults to the mesh upload
-    /// above, so a scene of a host's own keeps working. <see cref="Scene3DTileWorldScene"/> takes the finished
-    /// streams and does no work on the mesh here.</summary>
+    /// <summary>Uploads a ground that a build finished, by default through the mesh upload above.</summary>
     MeshHandle LoadGround(PreparedTileGround ground, TileGroundMaterialHandle material) => LoadMesh(ground.Mesh, material);
 
     /// <summary>Uploads one archetype's mesh parts and returns the per-part handles, one textured sub-mesh per

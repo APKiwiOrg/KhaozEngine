@@ -2,17 +2,14 @@ using System;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>What one ground build of a worker takes from the scene thread: its own share of the published world and
-/// the material ids the build can ask for. Dispose ends the share, on any thread, and a second one does nothing.
-/// </summary>
+/// <summary>One ground build's own share of the published world and the material ids it can ask for.</summary>
 internal sealed class TileGroundCapture : IDisposable
 {
-    readonly TileRendererLease? _lease;
     readonly ushort[] _materials;
 
     TileGroundCapture(TileRendererLease? lease, ushort[] materials)
     {
-        _lease = lease;
+        Lease = lease;
         _materials = materials;
     }
 
@@ -27,22 +24,16 @@ internal sealed class TileGroundCapture : IDisposable
         return new TileGroundCapture(TileGroundLease.Take(live, catalogs), materials);
     }
 
-    internal bool IsReleased { get; private set; }
-
-    /// <summary>The version this capture reads, or 0 for a region that is not there.</summary>
-    internal ulong Generation => _lease?.Generation ?? 0;
+    /// <summary>The share this capture reads, or null for a region that is not there.</summary>
+    internal TileRendererLease? Lease { get; }
 
     internal TileGroundNativeMesh Mesh(RegionCoord region, int plane, TileGroundLod lod,
         TileGroundMesherOptions options)
     {
-        if (_lease is null) return TileGroundNativeMesh.Nothing(lod);
-        return TileGroundNative.Build(_lease, region, plane, lod, options,
+        if (Lease is null) return TileGroundNativeMesh.Nothing(lod);
+        return TileGroundNative.Build(Lease, region, plane, lod, options,
             TileGroundSlotTable.Map(_materials, options.Slots));
     }
 
-    public void Dispose()
-    {
-        _lease?.Dispose();
-        IsReleased = true;
-    }
+    public void Dispose() => Lease?.Dispose();
 }

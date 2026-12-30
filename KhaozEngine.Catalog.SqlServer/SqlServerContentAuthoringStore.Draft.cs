@@ -320,11 +320,11 @@ public sealed partial class SqlServerContentAuthoringStore
             "DELETE FROM dbo.catalog_draft_text_language;"])
         {
             await using SqlCommand edits = Command(scope, statement);
-            await edits.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, edits, cancellationToken).ConfigureAwait(false);
         }
 
         await using SqlCommand draft = Command(scope, "DELETE FROM dbo.catalog_draft;");
-        await draft.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, draft, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

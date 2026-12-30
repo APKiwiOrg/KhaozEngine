@@ -193,6 +193,66 @@ struct demand_list {
 
 } // namespace
 
+std::variant<plant_bounds, plant_failure>
+prepare_plant_bounds(const fp::FpScope& scope, const membership_cold_view& input, plant_exact_rect bounds,
+                     std::size_t faces, std::size_t* compiled_faces, membership_context_progress progress) {
+    const auto& effective = input.source();
+    std::set<std::string_view> bounding;
+    for (const auto* row : input.footprints()) {
+        const auto& footprint = std::get<space_footprint>(row->value);
+        if (footprint.lower.surface_id)
+            bounding.insert(*footprint.lower.surface_id);
+        if (footprint.upper.surface_id)
+            bounding.insert(*footprint.upper.surface_id);
+    }
+    demand_list demands{scope, input.indexed(), bounds.minimum, bounds.maximum, {}, {}};
+    for (const auto& surface : effective.surfaces) {
+        const bool floor = surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor);
+        if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
+            demands.surface(surface);
+    }
+    const auto records = stable_row_order(effective.records, [](const auto& a, const auto& b) {
+        return ordinal_compare(a.reference.id, b.reference.id);
+    });
+    for (const auto* row : records) {
+        if (demands.stopped)
+            break;
+        const auto found = input.indexed().record(row->reference);
+        if (found.record != nullptr)
+            if (const auto* opening = std::get_if<horizontal_opening>(&found.record->value))
+                demands.opening(row->reference, *opening);
+    }
+    for (const auto* row : input.portals()) {
+        const auto& portal = std::get<cave_portal>(row->value);
+        if (!demands.stopped)
+            demands.band(portal.band_bottom);
+        if (!demands.stopped && portal.band_top)
+            demands.band(*portal.band_top);
+    }
+
+    const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
+    auto prepared = membership_bound_context::prepare(
+        effective, demands.rows, {patches, faces, compiled_faces, demands.stopped.has_value(), {}, progress});
+    if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
+        const auto refused = preparation_failure(*failure);
+        if (refused.refusal || refused.status != plant_status::capacity_exceeded)
+            return refused;
+        // The released stream goes on after a full budget, so a fault of a later patch or demand still wins.
+        membership_patch_validation validated;
+        validated.reset(effective.reads.size());
+        for (const auto& demand : demands.rows) {
+            const auto later = validate_membership_patch(input.indexed(), effective.reads[demand.cell.read].key,
+                                                         validated, patches, "PrepareBounds");
+            if (const auto* fault = std::get_if<membership_cold_failure>(&later))
+                return preparation_failure(*fault);
+        }
+        return demands.stopped.value_or(refused.status);
+    }
+    if (demands.stopped)
+        return *demands.stopped;
+    return plant_bounds{std::move(std::get<membership_bound_context>(prepared)), demands.resolved_bands};
+}
+
 struct plant_space::state {
     explicit state(const map_effective_view& effective) : view(effective) {}
 
@@ -210,8 +270,8 @@ struct plant_space::state {
 };
 
 std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                              exact_xz minimum, exact_xz maximum,
-                                                              std::size_t faces) try {
+                                                              exact_xz minimum, exact_xz maximum, std::size_t faces,
+                                                              membership_context_progress progress) try {
     const auto& effective = *chunk.effective;
     const auto& support = chunk.layer->support;
     auto made = std::make_shared<state>(effective);
@@ -250,56 +310,12 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
     if (bound_space && (input.spaces().find(support.id) == no_space || anchor == records.end()))
         return plant_status::unavailable;
 
-    std::set<std::string_view> bounding;
-    for (const auto* row : input.footprints()) {
-        const auto& footprint = std::get<space_footprint>(row->value);
-        if (footprint.lower.surface_id)
-            bounding.insert(*footprint.lower.surface_id);
-        if (footprint.upper.surface_id)
-            bounding.insert(*footprint.upper.surface_id);
-    }
-    demand_list demands{scope, input.indexed(), minimum, maximum, {}, {}};
-    for (const auto& surface : effective.surfaces) {
-        const bool floor = surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor);
-        if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
-            demands.surface(surface);
-    }
-    for (const auto* row : records) {
-        const auto reference = row->reference;
-        const auto found = input.indexed().record(reference);
-        const auto* opening = found.record == nullptr ? nullptr : std::get_if<horizontal_opening>(&found.record->value);
-        if (!demands.stopped && opening != nullptr)
-            demands.opening(reference, *opening);
-    }
-    for (const auto* row : input.portals()) {
-        const auto& portal = std::get<cave_portal>(row->value);
-        if (!demands.stopped)
-            demands.band(portal.band_bottom);
-        if (!demands.stopped && portal.band_top)
-            demands.band(*portal.band_top);
-    }
-
-    const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
-    auto prepared = membership_bound_context::prepare(effective, demands.rows, {patches, faces});
-    if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
-        const auto refused = preparation_failure(*failure);
-        if (refused.refusal || refused.status != plant_status::capacity_exceeded)
-            return refused;
-        // The released stream goes on after a full budget, so a fault of a later patch or demand still wins.
-        membership_patch_validation validated;
-        validated.reset(effective.reads.size());
-        for (const auto& demand : demands.rows) {
-            const auto later = validate_membership_patch(input.indexed(), effective.reads[demand.cell.read].key,
-                                                         validated, patches, "PrepareBounds");
-            if (const auto* fault = std::get_if<membership_cold_failure>(&later))
-                return preparation_failure(*fault);
-        }
-        return demands.stopped.value_or(refused.status);
-    }
-    if (demands.stopped)
-        return *demands.stopped;
-    made->resolved_bands = demands.resolved_bands;
-    made->context = std::move(*std::get_if<membership_bound_context>(&prepared));
+    auto bounds = prepare_plant_bounds(scope, input, {minimum, maximum}, faces, nullptr, progress);
+    if (const auto* failure = std::get_if<plant_failure>(&bounds))
+        return *failure;
+    auto& ready = std::get<plant_bounds>(bounds);
+    made->resolved_bands = ready.resolved_bands;
+    made->context = std::move(ready.context);
     if (bound_space)
         made->owner = support_owner(input, (*anchor)->reference);
     return plant_space(std::move(made));
@@ -461,6 +477,8 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
         return {plant_status::complete, surface->ground.id};
     return {};
 }
+
+std::size_t plant_space::face_count() const noexcept { return state_->context.face_count(); }
 
 std::size_t plant_space::resolved_bands() const noexcept { return state_->resolved_bands; }
 

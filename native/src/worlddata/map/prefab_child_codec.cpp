@@ -125,6 +125,8 @@ std::string_view child_kind(const json_value& value, std::string_view path) {
     return exact_enum(value, kinds, "MapPrefabChildKind", path);
 }
 
+bool is_prefab_child_kind(std::string_view kind) noexcept { return std::ranges::find(kinds, kind) != kinds.end(); }
+
 bool needs_native_roundtrip(const prefab_child& child) {
     if (child.payload_kind != child.key.kind)
         return true;

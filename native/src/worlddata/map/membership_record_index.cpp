@@ -9,6 +9,36 @@ namespace khaoz::worlddata::map {
 
 static_assert(sizeof(space_indexed_record) <= membership_byte_sizes::indexed_record);
 
+namespace {
+
+std::optional<std::size_t> reserve_record_index(const map_effective_view& view, std::size_t& bytes,
+                                                membership_byte_refusal* refusal) noexcept {
+    constexpr auto witness_bytes = membership_byte_sizes::rank + membership_byte_sizes::rank;
+    if (!reserve_membership_bytes(view.records.size(), witness_bytes, bytes, refusal))
+        return std::nullopt;
+    std::size_t patch_records = 0;
+    for (const auto& read : view.reads) {
+        if (read.status != surface_patch_status::present || read.payload == nullptr)
+            continue;
+        const auto size = read.payload->data().records.size();
+        if (!reserve_membership_bytes(size, membership_byte_sizes::indexed_record, bytes, refusal))
+            return std::nullopt;
+        patch_records += size;
+    }
+    return patch_records;
+}
+
+} // namespace
+
+std::optional<std::size_t> membership_record_index::measure_bytes(const map_effective_view& view,
+                                                                  std::size_t byte_limit) noexcept {
+    auto remaining = byte_limit;
+    if (!reserve_record_index(view, remaining, nullptr) ||
+        !reserve_membership_bytes(view.surfaces.size(), membership_byte_sizes::rank, remaining))
+        return std::nullopt;
+    return byte_limit - remaining;
+}
+
 std::variant<membership_record_index, membership_prepare_failure>
 membership_record_index::build(const map_effective_view& view, std::size_t byte_limit) {
     auto index = build_records(view, byte_limit);
@@ -30,20 +60,11 @@ std::variant<membership_record_index, membership_prepare_failure>
 membership_record_index::build_records(const map_effective_view& view, std::size_t& bytes,
                                        membership_byte_refusal* refusal) {
     membership_prepare_failure capacity{membership_prepare_status::capacity_exceeded, {}};
-    constexpr auto witness_bytes = membership_byte_sizes::rank + membership_byte_sizes::rank;
-    if (!reserve_membership_bytes(view.records.size(), witness_bytes, bytes, refusal))
+    const auto patch_records = reserve_record_index(view, bytes, refusal);
+    if (!patch_records)
         return capacity;
-    std::size_t patch_records = 0;
-    for (const auto& read : view.reads) {
-        if (read.status != surface_patch_status::present || read.payload == nullptr)
-            continue;
-        const auto size = read.payload->data().records.size();
-        if (!reserve_membership_bytes(size, membership_byte_sizes::indexed_record, bytes, refusal))
-            return capacity;
-        patch_records += size;
-    }
     membership_record_index index;
-    index.by_reference_.reserve(patch_records);
+    index.by_reference_.reserve(*patch_records);
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;

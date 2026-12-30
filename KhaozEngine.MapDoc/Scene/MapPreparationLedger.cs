@@ -67,6 +67,8 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     void MakeRoom(decimal bytes, Window? start, Window? stop = null, bool chargeRoot = true)
     {
         if (bytes <= 0 || _optional is not { Bytes: > 0 } store || FitsWithoutEviction(bytes, start, stop, chargeRoot)) return;
+        store.DropPaint();
+        if (FitsWithoutEviction(bytes, start, stop, chargeRoot)) return;
         store.DropCells();
         if (!FitsWithoutEviction(bytes, start, stop, chargeRoot)) store.Dispose();
     }
@@ -81,6 +83,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
 
     internal sealed class OptionalWorkspace(MapPreparationLedger ledger, Window? window, Action discardMembership) : IDisposable
     {
+        PaintWorkspace? _paint;
         long _cellBytes;
         Action? _discardCells;
         bool _cellsReserved;
@@ -91,6 +94,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         {
             if (ledger._workspaceObservers != 0) ledger._optionalRequests++;
             if (!CanReserve(bytes)) return false;
+            if (bytes > ledger.Remaining - Bytes) DropPaint();
             if (bytes > ledger.Remaining - Bytes) DropCells();
             if (bytes > ledger.Remaining - Bytes || !ledger.FundOptional(bytes)) return false;
             Reserve(bytes);
@@ -105,6 +109,41 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
             _discardCells = discardCells;
             Reserve(bytes);
             return _discardCells is not null;
+        }
+
+        internal PaintWorkspace? BeginPaint(Action discard, bool ownsStore) =>
+            _paint is null && CanReserve(0) ? _paint = new(this, discard, ownsStore) : null;
+
+        internal bool ReservePaint(PaintWorkspace paint, long bytes)
+        {
+            if (ledger._workspaceObservers != 0) ledger._optionalRequests++;
+            if (!ReferenceEquals(_paint, paint) || !CanReserve(bytes) ||
+                bytes > ledger.Remaining - Bytes || !ledger.FundOptional(bytes)) return false;
+            paint.Bytes += bytes;
+            Reserve(bytes);
+            return true;
+        }
+
+        internal bool CanReplayPaint(PaintWorkspace paint, long bytes) =>
+            ReferenceEquals(_paint, paint) && CanReserve(bytes) && ledger.CanObservePaintReplay &&
+                ledger.FitsWithoutEviction(bytes, window);
+
+        internal void ReleasePaint(PaintWorkspace paint)
+        {
+            if (ReferenceEquals(_paint, paint)) DropPaint();
+        }
+
+        internal void DropPaint(bool releaseStore = true)
+        {
+            if (_paint is not { } paint) return;
+            _paint = null;
+            paint.Discard();
+            if (paint.Bytes != 0)
+            {
+                ledger.OptionalEvictions++;
+                Release(paint.Bytes);
+            }
+            if (releaseStore && paint.OwnsStore && Bytes == 0 && Active) ledger._optional = null;
         }
 
         bool CanReserve(long bytes) => bytes >= 0 && Active && ReferenceEquals(ledger._window, window);
@@ -148,6 +187,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         public void Dispose()
         {
             if (!Active) return;
+            DropPaint(releaseStore: false);
             DropCells();
             ledger.OptionalEvictions++;
             discardMembership();

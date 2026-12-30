@@ -93,7 +93,7 @@ public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSou
         }
     }
     MapPatchFindResult Find(MapSurfaceStorageIndex index, MapSurfaceScope scope, MapPageBudget budget) => MapSurfaceQuery.Find(this, index, scope,
-        (dir, _) => index.DirectoryPages.ContainsKey(dir.Sha256) ? MapPatchStatus.Present : MapPatchStatus.Unloaded,
-        (_, page, _) => index.IndexPages.ContainsKey(page.Sha256) ? MapPatchStatus.Present : MapPatchStatus.Unloaded,
+        (dir, _) => index.DirectoryCacheStatus(dir) == MapPatchStatus.Present ? MapPatchStatus.Present : MapPatchStatus.Unloaded,
+        (dir, page, _) => index.IndexCacheStatus(dir.SurfaceId, page) == MapPatchStatus.Present ? MapPatchStatus.Present : MapPatchStatus.Unloaded,
         entry => ReadPatch(entry.Key), budget);
 }

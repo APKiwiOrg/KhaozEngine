@@ -10,9 +10,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
+- **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)
+  and 1,048,576 owner planning steps per window (`MaxFoliageOwnerWork`).
 
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+- Fixed stale foliage chunk keys when swapping placement tags reassigns clearance rules.
+- **Breaking.** Foliage generation allows 1,048,576 clearance work units per call under `MaxFoliageClearanceWork`, with 32 units per target lookup.
+- `MapFoliageSampleBatch`, no longer sealed, `MapFoliageQueryResult`, `MapFoliageSurfacePoint` and `MapFoliageDifferentialResult` name the exceeded clearance limit in a new `Capacity`.
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
   refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
@@ -497,6 +502,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
   bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
   reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
+- Splitting a layered navigation bake into layers no longer hashes the columns of the largest region again for
+  each small region. Layers and their order are unchanged.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
@@ -763,7 +770,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 57 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 58 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1125,6 +1132,36 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   when the database is far from the host. A measured upgrade that carries 41 unchanged chunks forward went from 452
   round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
   are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
+- A catalog upgrade run that has fallen behind no longer takes the draft away from a run that is already publishing a
+  later version. Both used to end with `KECU0009` or `KECU0007`. Two runs at the same time now normally publish every
+  pending upgrade once and both succeed. The work of a run whose process died is finished by the next one without a
+  person. A few narrow cases in which a run still stops are in
+  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476). The catalog schema stays at version 4.
+  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
+  longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
+  its content ever being published.
+- **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
+  expected one, without a gap, has exactly one applied ledger row with an id this build ships. A run with upgrades left
+  to publish reports each of them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
+  `KECU0007`, and the message names the first one no shipped upgrade published. This relies on a shipped definition
+  never changing its content, so a correction is a new id.
+- **Breaking.** `IContentAuthoringStore.FreezeDraftAsync` refuses a base version that is not the active one with
+  `base-version-moved` and leaves the marker alone. It used to replace any marker. `ContentPublisher.PrepareAsync` on
+  its own therefore needs the store's active version as its baseline.
+- **Breaking.** `IContentAuthoringStore.CommitPublishAsync` refuses when the open draft is no longer the one its publish
+  froze, with `ContentAuthoringRefusal.FrozenDraftChanged` or `FrozenDraftLost` and the new reason
+  `frozen-draft-changed`. It used to publish the older value and drop the newer edit. Only a store or wrapper without
+  the text companion publishes on this route. [#1311](https://github.com/APKiwiOrg/KhaozEngine/issues/1311)
+- An ordinary publish that fails or is cancelled while a bundle import runs no longer opens the import's draft for
+  edits. A failed publish onto an empty catalog now releases only a freeze it knows it set itself, so after a first
+  publish that died, hand edits stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The
+  refusal names both. A store without the text companion can still misjudge a freeze that changes in the same moment.
+  [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813)
+- A publish no longer deletes pack files that another publish wrote and has not committed yet. `catalog-sweep` had the
+  same gap in a shorter window. The new `ContentPackSweep.RunForStoreAsync` lists the files, then reads the draft and
+  the versions, and both sweeps use it. While a draft is frozen the publish step deletes nothing and reports
+  `publish-in-progress`. `ContentPackSweep.RunValidatedAsync` is unchanged and cannot see a running publish.
 - A direct catalog import that preserves a definition ID advances the owning family block past that ID
   before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
 - SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even
@@ -1204,6 +1241,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - New renderer performance units require the bundled recipe shader hashes and compiled control work identities
   in their authorizations. The recipe identity includes the embedded Render2D, Render3D and renderer tooling
   bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
+- Tiled maps that reuse a surface directory or index page at the wrong location are now refused as damaged.
+- Water preparation counts the same bytes wherever the map folder lies. Before, the length of the folder path was part of the count.
+- Prefab validation applies `MaxChildren` to implicit attachments per prefab and across live instances before expanding those children.
 - Fixed an index buffer that stayed alive when the device refused its upload in `Scene3D.LoadMesh`,
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take

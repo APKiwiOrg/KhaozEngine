@@ -112,7 +112,7 @@ internal static class TextAuthoringFixtures
         ContentTextPublishSnapshot snapshot = await text.FreezeChangesAsync(
             await store.GetActiveVersionAsync());
 
-        var twin = new InMemoryContentAuthoringStore(TextRegistry());
+        InMemoryContentAuthoringStore twin = await TwinAtAsync(snapshot.BaseVersion);
         await twin.ApplyEditsAsync(snapshot.Draft.Changes.Edits, Actor, Operator, "twin");
         var publisher = new ContentPublisher(twin, (IContentIdPersistence)store, TextRegistry());
         ContentPublishBaseline held = snapshot.Baseline;
@@ -126,6 +126,22 @@ internal static class TextAuthoringFixtures
         }
 
         return (snapshot, plan);
+    }
+
+    /// <summary>A row-only store standing on a version, reached with one scratch row each. The plan's baseline is the real store's, so none reaches it.</summary>
+    static async Task<InMemoryContentAuthoringStore> TwinAtAsync(int versionNumber)
+    {
+        var twin = new InMemoryContentAuthoringStore(TextRegistry());
+        var publisher = new ContentPublisher(twin, twin, TextRegistry());
+        for (int version = 1; version <= versionNumber; version++)
+        {
+            await twin.ApplyEditsAsync(new[] { Add("twin_seed_" + version) }, Actor, Operator, "twin seed");
+            ContentPublishBaseline baseline = await twin.ReadPublishBaselineAsync();
+            ContentPublishPlan plan = await publisher.PrepareAsync(Request(baseline.VersionNumber), baseline);
+            await twin.CommitPublishAsync(plan, Request(baseline.VersionNumber), null);
+        }
+
+        return twin;
     }
 
     /// <summary>

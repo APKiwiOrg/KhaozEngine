@@ -34,6 +34,7 @@ class NativeFpScopeTests(unittest.TestCase):
         shutil.copyfile(GUARD, self.guard)
         shutil.copy(GUARD.with_name("compile_commands.py"), self.guard.parent)
         shutil.copy(GUARD.with_name("native_fp_exceptions.py"), self.guard.parent)
+        shutil.copy(GUARD.with_name("native_separate_tests.py"), self.guard.parent)
         self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\ntiles worlddata\n")
 
         self.write_source("src/common/fp_scope.hpp", 'asm volatile("msr fpcr, %0" : : "r"(value));\n')
@@ -87,7 +88,7 @@ class NativeFpScopeTests(unittest.TestCase):
 
     def test_split_tiles_sources_use_worlddata_flags_only_in_selected_domain(self):
         physics = self.entries.copy()
-        for source in ("src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp", "tests/test_map_root.cpp"):
+        for source in ("src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp"):
             with self.subTest(source=source):
                 self.write_source(source, '#include "common/fp_scope.hpp"\n')
                 command = f"clang++ -I src -c {source}"
@@ -103,6 +104,22 @@ class NativeFpScopeTests(unittest.TestCase):
                 self.entries = physics
                 self.assert_passed(self.run_guard("--domains=physics", "--tests"))
                 self.write_source(source, "\n")
+
+    def test_only_the_tests_of_a_domain_that_another_job_builds_may_be_missing(self):
+        source, test = "src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp"
+        for path in (source, test):
+            self.write_source(path, '#include "common/fp_scope.hpp"\n')
+        self.entries[source] = {"directory": str(self.native), "file": source,
+                                "command": f"clang++ -I src -frounding-math -c {source}"}
+        selection = ("--domains=physics;worlddata", "--tests")
+        self.assert_rejected(self.run_guard(*selection), test)
+        self.assert_passed(self.run_guard(*selection, "--without-tests", "worlddata"))
+        self.assertEqual(self.run_guard(*selection, "--without-tests", "physics").returncode, 2)
+        for missing in (source, "tests/test_physics_world.cpp"):
+            with self.subTest(missing=missing):
+                entry = self.entries.pop(missing)
+                self.assert_rejected(self.run_guard(*selection, "--without-tests", "worlddata"), missing)
+                self.entries[missing] = entry
 
     def test_worlddata_msvc_precise_requires_the_shared_forced_header_at_the_boundary(self):
         source = "src/worlddata/json/json_reader.cpp"

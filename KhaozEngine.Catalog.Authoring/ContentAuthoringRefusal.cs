@@ -498,4 +498,7 @@ public enum ContentAuthoringRefusal
     /// <summary>Refuses a carried family id when its persistence cannot advance the block cursor.
     /// Carries <c>Type</c>, <c>Id</c> and <c>FamilyId</c>.</summary>
     FamilyCarriedCursorUnsupported,
+
+    /// <summary>Refuses a row-only commit whose draft is no longer the one its publish froze. Carries ExpectedBaseVersion.</summary>
+    FrozenDraftChanged,
 }

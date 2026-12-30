@@ -93,6 +93,7 @@ public sealed class MapFoliageRenderCache
                 }
                 _generationCalls++;
                 var batch = MapFoliageDistribution.GenerateInstances(_context, layer, chunk, bounded);
+                if (batch.Capacity is { } clearanceCapacity) throw MapRenderDecodeCapacity.Refuse(clearanceCapacity);
                 if (batch.Status != MapFoliageStatus.Complete)
                     throw new MapRenderAssetRefusal(batch.Status == MapFoliageStatus.CapacityExceeded ? MapRenderAssetStatus.CapacityExceeded :
                         batch.Status == MapFoliageStatus.NotRepresentable ? MapRenderAssetStatus.NotRepresentable : MapRenderAssetStatus.Invalid,

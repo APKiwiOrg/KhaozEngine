@@ -63,7 +63,7 @@ public sealed partial class MapDocumentSurfaceSource
 
         MapPatchFindResult Find(MapSurfaceStorageIndex index) => MapSurfaceQuery.FindAcquisition(source, index, state.Scope,
             (dir, budget) => Directory(index, dir, budget),
-            (_, page, budget) => Page(index, page, budget),
+            (dir, page, budget) => Page(index, dir, page, budget),
             entry => Payload(entry), state.Budget, state.Reserve);
 
         MapPatchFindResult Capacity(int before) => MapSurfaceQuery.Capacity(source, state.Scope, state.Budget) with
@@ -86,18 +86,18 @@ public sealed partial class MapDocumentSurfaceSource
 
         MapPatchRead Read(MapSurfaceStorageIndex index, MapPatchKey key) => MapSurfaceAcquisitionRead.Read(index, key, state.Budget,
             (dir, budget) => Directory(index, dir, budget),
-            (_, page, budget) => Page(index, page, budget), Payload);
+            (dir, page, budget) => Page(index, dir, page, budget), Payload);
 
         static MapPatchStatus Directory(MapSurfaceStorageIndex index, MapDirectoryPageRef dir, MapPageBudget budget)
         {
             if (budget.Work is { } work) work.DirectoryCallbacks++;
-            return index.DirectoryPages.ContainsKey(dir.Sha256) ? MapPatchStatus.Present : MapPatchStatus.Unloaded;
+            return index.DirectoryCacheStatus(dir) == MapPatchStatus.Present ? MapPatchStatus.Present : MapPatchStatus.Unloaded;
         }
 
-        static MapPatchStatus Page(MapSurfaceStorageIndex index, MapIndexPageRef page, MapPageBudget budget)
+        static MapPatchStatus Page(MapSurfaceStorageIndex index, MapDirectoryPageRef dir, MapIndexPageRef page, MapPageBudget budget)
         {
             if (budget.Work is { } work) work.IndexCallbacks++;
-            return index.IndexPages.ContainsKey(page.Sha256) ? MapPatchStatus.Present : MapPatchStatus.Unloaded;
+            return index.IndexCacheStatus(dir.SurfaceId, page) == MapPatchStatus.Present ? MapPatchStatus.Present : MapPatchStatus.Unloaded;
         }
 
         MapPatchRead Payload(MapSurfaceIndexEntry entry)

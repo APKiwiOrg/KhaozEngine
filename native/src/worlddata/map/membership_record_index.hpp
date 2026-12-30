@@ -2,13 +2,19 @@
 
 #include "membership_demands.hpp"
 
+#include <cstddef>
+#include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
 
 class membership_record_index {
   public:
+    [[nodiscard]] static std::optional<std::size_t> measure_bytes(const map_effective_view& view,
+                                                                  std::size_t byte_limit) noexcept;
+
     [[nodiscard]] static std::variant<membership_record_index, membership_prepare_failure>
     build(const map_effective_view& view, std::size_t byte_limit);
     /// The records alone, because a view above its room limit never asks for a surface.

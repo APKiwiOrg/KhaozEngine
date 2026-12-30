@@ -30,7 +30,11 @@ public enum MapFoliageReason
 /// world facts after the support's effective transform. Density is the clamped raster density of an accepted point and
 /// zero otherwise.</summary>
 public sealed record MapFoliageSurfacePoint(MapFoliageStatus Status, MapFoliageReason Reason, string? SupportOwnerId,
-    string? OccupiedSpaceId, MapFaceKey? Face, float Height, Vector3 Normal, float Density, ushort VisibleMaterial);
+    string? OccupiedSpaceId, MapFaceKey? Face, float Height, Vector3 Normal, float Density, ushort VisibleMaterial)
+{
+    /// <summary>The clearance budget and first refused unit when clearance work exceeds its allowance.</summary>
+    public Scene.MapSceneCapacity? Capacity { get; internal init; }
+}
 
 /// <summary>A typed foliage refusal that unwinds a whole preparation or batch atomically. Carries the work charged before
 /// the refusal.</summary>

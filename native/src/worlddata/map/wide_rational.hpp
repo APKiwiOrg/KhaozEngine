@@ -48,6 +48,7 @@ class wide_rational {
     exact_status divide_by(const wide_rational& other, wide_rational_storage storage,
                            wide_rational& out) const noexcept;
 
+    [[nodiscard]] exact_status copy_to(wide_detail::mutable_words storage, wide_rational& out) const noexcept;
     wide_rational negate() const noexcept;
     wide_rational absolute() const noexcept;
     exact_status compare(const wide_rational& other, wide_detail::mutable_words scratch, int& order) const noexcept;

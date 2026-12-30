@@ -58,14 +58,14 @@ public sealed class SurfaceStorageIndexRefusalTests
         var page = new MapIndexPageRef(new(0, 0, 2, 1), Digest, 1);
         var otherPage = page with { Sha256 = OtherDigest };
         var index = new MapSurfaceStorageIndex([], set.Refs);
-        index.AddIndex(page, [first]);
-        var error = Assert.Throws<MapDocumentException>(() => index.AddIndex(otherPage, [first]));
+        index.AddIndex(first.Key.SurfaceId, page, [first]);
+        var error = Assert.Throws<MapDocumentException>(() => index.AddIndex(first.Key.SurfaceId, otherPage, [first]));
         Assert.Equal(MapDocumentRefusal.IdentityDuplicate, error.Reason);
         Assert.Equal(first.Key, error.Patch);
         Assert.Equal(OtherDigest, error.ExpectedHash);
         var control = new MapSurfaceStorageIndex([], set.Refs);
-        control.AddIndex(page, [first]);
-        control.AddIndex(otherPage, [second]);
+        control.AddIndex(first.Key.SurfaceId, page, [first]);
+        control.AddIndex(second.Key.SurfaceId, otherPage, [second]);
         Assert.Equal(new[] { first.Key, second.Key }, control.Entries.Select(e => e.Key));
     }
 }

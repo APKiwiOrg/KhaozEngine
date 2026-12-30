@@ -25,7 +25,7 @@ public static class MapAuthoredIdentityV2
         ArgumentNullException.ThrowIfNull(options);
         Validate(document.ResolverIdentity, document.SupportRecipe, options);
         MapFoliageStorage.RequireComplete(document.Foliage);
-        MapBoundDocumentValidation.Validate(document, assets);
+        MapBoundDocumentValidation.ValidateUnder(document, assets, registry: null, options.ExpansionLimits);
         return MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document),
             MapAuthoredContentDigest.Compute(document),
             document.Surfaces.Patches.Select(p => new KeyValuePair<MapPatchKey, string>(p.Key, MapSurfaceSemantics.PatchDigest(p.Value))),
@@ -42,7 +42,7 @@ public static class MapAuthoredIdentityV2
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(options);
         Validate(source.ResolverIdentity, source.SupportRecipe, options);
-        source.RequireIdentityManifest(assets);
+        source.RequireIdentityManifest(assets, options.ExpansionLimits.MaxChildren);
         var patches = new SortedDictionary<MapPatchKey, string>();
         foreach (MapSurfaceIndexEntry entry in source.EnumeratePinnedEntries(work))
             patches.Add(entry.Key, source.IdentityPatchDigest(entry, work));

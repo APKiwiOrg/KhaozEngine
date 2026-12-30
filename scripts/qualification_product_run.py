@@ -44,6 +44,7 @@ def pinned_jobs(resolver, run, attempt):
                 *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
                 "Test: native-smoke-unsupported",
                 *(f"Test: native-managed-{rid}" for rid in resolver["LIBRARIES"]),
+                *resolver["WORLD_DATA_JOBS"],
                 *(f"Test: native-smoke-{rid}" for rid in resolver["LIBRARIES"])}
     if missing := sorted(build_jobs - names):
         raise FeedRefusal("PARTIAL_STAGE", run=run_id, attempt=attempt, missing=missing)

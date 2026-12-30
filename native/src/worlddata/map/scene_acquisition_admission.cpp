@@ -1,0 +1,284 @@
+#include "scene_acquisition_admission.hpp"
+
+#include "int128.hpp"
+#include "map_text.hpp"
+#include "paint_work.hpp"
+#include "refusal_error.hpp"
+#include "scene_generation.hpp"
+#include "scene_metadata_bytes.hpp"
+#include "scoped_scene.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <limits>
+#include <map>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+struct resource_less {
+    using is_transparent = void;
+
+    template <typename First, typename Second> bool operator()(const First& a, const Second& b) const noexcept {
+        const auto kinds = ordinal_compare(a.first, b.first);
+        return kinds == 0 ? ordinal_compare(a.second, b.second) < 0 : kinds < 0;
+    }
+};
+
+[[noreturn]] void exhausted(std::string_view budget, uint128 amount, std::int64_t allowance) {
+    auto error = refusal(refusal_reason::work_capacity_exceeded).budget(budget).limit(allowance);
+    constexpr auto max_count = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    if (amount <= uint128::from(max_count))
+        error.actual_count(static_cast<std::int64_t>(amount.low));
+    reject(error);
+}
+
+} // namespace
+
+struct scene_acquisition_admission::state {
+    explicit state(const scene_acquisition_limits& requested) : limits(requested) {}
+
+    scene_acquisition_limits limits;
+    // Revoking the optional cache can release payload owners settled by this ledger.
+    mutable std::recursive_mutex mutex;
+    std::set<std::pair<std::string, std::string>, resource_less> resources;
+    std::map<const surface_patch*, std::weak_ptr<const retention>> patches;
+    std::int32_t scopes = 0;
+    std::uint64_t faces = 0;
+    std::uint64_t transient = 0;
+    std::uint64_t retained = 0;
+    std::uint64_t peak = 0;
+    std::uint64_t peak_transient = 0;
+    std::uint64_t optional_bytes = 0;
+    optional_workspace* optional = nullptr;
+};
+
+scene_acquisition_admission::scene_acquisition_admission(const scene_acquisition_limits& limits)
+    : control_(std::make_shared<state>(limits)) {
+    if (limits.patch_scopes < 0 || limits.prepared_faces < 0 || limits.demand.selected_resources < 0 ||
+        limits.demand.prepared_bytes < 0)
+        throw std::invalid_argument("negative scene allowance");
+}
+
+void scene_acquisition_admission::before_scope() {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    if (ledger.scopes >= ledger.limits.patch_scopes)
+        exhausted("MaxPatchScopes", uint128::from(static_cast<std::uint64_t>(ledger.scopes) + 1),
+                  ledger.limits.patch_scopes);
+    ++ledger.scopes;
+}
+
+void scene_acquisition_admission::before_resource(std::string_view kind, std::string_view id) {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    if (ledger.resources.contains(std::pair(kind, id)))
+        return;
+    const auto limit = ledger.limits.demand.selected_resources;
+    if (ledger.resources.size() >= static_cast<std::size_t>(limit))
+        exhausted("MaxSelectedResources", uint128::from(ledger.resources.size() + 1), limit);
+    ledger.resources.emplace(kind, id);
+}
+
+void scene_acquisition_admission::before_patch(patch_key_view key) { before_resource("Patch", scene_patch_id(key)); }
+
+scene_acquisition_admission::patch_hold scene_acquisition_admission::retain_patch(const map_root& root,
+                                                                                  const surface_patch& patch) {
+    if (scene_patch_is_embedded(root, patch))
+        return {};
+
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto previous = ledger.patches.find(&patch);
+    if (previous != ledger.patches.end())
+        if (auto ownership = previous->second.lock())
+            return {std::move(ownership), 0};
+
+    const auto bytes = static_cast<std::uint64_t>(paint::take(scene_patch_clone_bytes(patch.data())));
+    if (bytes == 0)
+        return {};
+    const auto limit = ledger.limits.demand.prepared_bytes;
+    const auto demand = [&] { return uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes); };
+    if (ledger.optional &&
+        demand() + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(limit)))
+        ledger.optional->revoke();
+    const auto requested = demand();
+    if (requested > uint128::from(static_cast<std::uint64_t>(limit)))
+        exhausted("MaxPreparedBytes", requested, limit);
+
+    auto ownership = std::shared_ptr<retention>(new retention(control_));
+    ledger.patches.insert_or_assign(&patch, ownership);
+    ledger.retained += bytes;
+    ledger.peak = std::max(ledger.peak, requested.low + ledger.optional_bytes);
+    ownership->bytes_ = bytes;
+    ownership->patch_ = &patch;
+    return {std::move(ownership), bytes};
+}
+
+scene_acquisition_admission::workspace scene_acquisition_admission::begin() const { return workspace(control_); }
+
+const scene_acquisition_limits& scene_acquisition_admission::limits() const noexcept { return control_->limits; }
+
+scene_admission_counts scene_acquisition_admission::counts() const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    return {ledger.scopes, ledger.faces, ledger.resources.size(), ledger.transient, ledger.retained, ledger.peak};
+}
+
+std::uint64_t scene_acquisition_admission::peak_transient_bytes() const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    return ledger.peak_transient;
+}
+
+bool scene_acquisition_admission::can_reserve(std::uint64_t bytes) const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto limit = static_cast<std::uint64_t>(ledger.limits.demand.prepared_bytes);
+    return bytes <= limit - ledger.retained - ledger.transient;
+}
+
+scene_acquisition_admission::optional_workspace::optional_workspace(scene_acquisition_admission& admission, void* owner,
+                                                                    void (*discard)(void*) noexcept)
+    : control_(admission.control_), owner_(owner), discard_(discard) {
+    std::scoped_lock lock(control_->mutex);
+    if (!control_->optional)
+        control_->optional = this;
+}
+
+scene_acquisition_admission::optional_workspace::~optional_workspace() {
+    std::scoped_lock lock(control_->mutex);
+    if (control_->optional == this) {
+        control_->optional = nullptr;
+        control_->optional_bytes = 0;
+    }
+}
+
+bool scene_acquisition_admission::optional_workspace::try_reserve(std::uint64_t bytes) {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto live = ledger.retained + ledger.transient + ledger.optional_bytes;
+    if (ledger.optional != this || bytes > static_cast<std::uint64_t>(ledger.limits.demand.prepared_bytes) - live)
+        return false;
+    ledger.optional_bytes += bytes;
+    ledger.peak = std::max(ledger.peak, live + bytes);
+    ledger.peak_transient = std::max(ledger.peak_transient, ledger.transient + ledger.optional_bytes);
+    return true;
+}
+
+std::uint64_t scene_acquisition_admission::optional_workspace::bytes() const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    return ledger.optional == this ? ledger.optional_bytes : 0;
+}
+
+void scene_acquisition_admission::optional_workspace::release(std::uint64_t bytes) noexcept {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    if (ledger.optional == this) {
+        assert(bytes <= ledger.optional_bytes);
+        ledger.optional_bytes -= bytes;
+    }
+}
+
+void scene_acquisition_admission::optional_workspace::revoke() noexcept {
+    assert(control_->optional == this);
+    control_->optional = nullptr;
+    control_->optional_bytes = 0;
+    discard_(owner_);
+}
+
+scene_acquisition_admission::workspace::workspace(workspace&& other) noexcept
+    : control_(std::move(other.control_)), held_(std::exchange(other.held_, 0)) {}
+
+scene_acquisition_admission::workspace::~workspace() {
+    if (held_ != 0)
+        release(held_);
+}
+
+void scene_acquisition_admission::workspace::charge(std::uint64_t bytes, std::uint64_t faces) {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    const auto byte_limit = ledger.limits.demand.prepared_bytes;
+    const auto demand = [&] { return uint128::from(ledger.retained + ledger.transient) + uint128::from(bytes); };
+    if (ledger.optional &&
+        demand() + uint128::from(ledger.optional_bytes) > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+        ledger.optional->revoke();
+    const auto requested = demand();
+    if (requested > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+        exhausted("MaxPreparedBytes", requested, byte_limit);
+    const auto face_demand = uint128::from(ledger.faces) + uint128::from(faces);
+    if (face_demand > uint128::from(static_cast<std::uint64_t>(ledger.limits.prepared_faces))) {
+        constexpr std::uint64_t reference_bytes_per_face = 1280;
+        const auto reference_demand =
+            uint128::from(ledger.retained + ledger.transient) + product(faces, reference_bytes_per_face);
+        if (reference_demand > uint128::from(static_cast<std::uint64_t>(byte_limit)))
+            exhausted("MaxPreparedBytes", reference_demand, byte_limit);
+        exhausted("MaxPreparedFaces", face_demand, ledger.limits.prepared_faces);
+    }
+    ledger.transient += bytes;
+    ledger.faces += faces;
+    held_ += bytes;
+    ledger.peak = std::max(ledger.peak, requested.low + ledger.optional_bytes);
+    ledger.peak_transient = std::max(ledger.peak_transient, ledger.transient + ledger.optional_bytes);
+}
+
+void scene_acquisition_admission::workspace::reserve(std::uint64_t bytes) { charge(bytes, 0); }
+
+void scene_acquisition_admission::workspace::reserve_compilation(std::uint64_t faces, std::uint64_t bytes) {
+    charge(bytes, faces);
+}
+
+void scene_acquisition_admission::workspace::release(std::uint64_t bytes) noexcept {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    ledger.transient -= bytes;
+    held_ -= bytes;
+}
+
+void scene_acquisition_admission::workspace::keep(std::uint64_t bytes) {
+    if (bytes > held_)
+        reserve(bytes - held_);
+    else
+        release(held_ - bytes);
+}
+
+void scene_acquisition_admission::workspace::transfer_to(workspace& destination, std::uint64_t bytes) noexcept {
+    assert(control_ == destination.control_ && bytes <= held_);
+    held_ -= bytes;
+    destination.held_ += bytes;
+}
+
+std::shared_ptr<const scene_acquisition_admission::retention>
+scene_acquisition_admission::workspace::publish(std::uint64_t bytes) {
+    keep(bytes);
+    auto lease = std::shared_ptr<retention>(new retention(control_));
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    ledger.transient -= held_;
+    ledger.retained += bytes;
+    held_ = 0;
+    lease->bytes_ = bytes;
+    return lease;
+}
+
+scene_acquisition_admission::retention::~retention() {
+    if (bytes_ != 0) {
+        auto& ledger = *control_;
+        std::scoped_lock lock(ledger.mutex);
+        ledger.retained -= bytes_;
+        if (patch_ != nullptr) {
+            const auto at = ledger.patches.find(patch_);
+            if (at != ledger.patches.end() && at->second.expired())
+                ledger.patches.erase(at);
+        }
+    }
+}
+
+} // namespace khaoz::worlddata::map

@@ -204,7 +204,7 @@ internal sealed class CatalogBundleImportGate(
         }
     }
 
-    static Exception? Attempt(Func<Task> call)
+    internal static Exception? Attempt(Func<Task> call)
         => Task.Run(async () =>
         {
             try

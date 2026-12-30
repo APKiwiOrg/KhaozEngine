@@ -69,6 +69,34 @@ public abstract partial class ContentAuthoringTextStoreConformance
         Assert.DoesNotContain((await store.ReadTextSnapshotAsync(1)).Revisions, revision => revision.Value == "Rivale");
     }
 
+    /// <summary>On the text route too, an ordinary publish that fails during an import leaves its draft closed.</summary>
+    [Fact]
+    public virtual async Task AFailedOrdinaryPublishLeavesARunningTextImportsDraftClosed()
+    {
+        IContentTextAuthoringStore store = await OpenAsync();
+        Exception? publish = null;
+        Exception? edit = null;
+        bool ran = false;
+        CatalogFixtures.SetPublishStepHook(store, _ => { }, beforeFreeze: () =>
+        {
+            if (!ran)
+            {
+                ran = true;
+                publish = CatalogBundleImportGate.Attempt(
+                    () => store.PublishAsync(Request(0) with { PublishPolicy = new RejectEveryRow(Item) }));
+                edit = CatalogBundleImportGate.Attempt(
+                    () => ApplyAsync(store, [Add("rival")], Set("rival", NameField, "de", "Rivale")));
+            }
+        });
+
+        await store.ImportTextBundleAsync(CompleteBundle(), Actor, Operator, "seed");
+
+        Assert.Equal(ContentAuthoringRefusal.CandidateRejected, Assert.IsType<ContentAuthoringException>(publish).Refusal);
+        AssertTextImportHeldDraft(edit, nameof(IContentTextAuthoringStore.ApplyChangesAsync));
+        Assert.Equal(new[] { 3, 4 }, (await store.ListRowsAsync(Item, 1, null, true, 0, 10)).Rows.Select(row => row.Id));
+        Assert.Null(await store.GetOpenDraftAsync());
+    }
+
     static void AssertTextImportHeldDraft(Exception? exception, string member)
     {
         ContentAuthoringException refused = Assert.IsType<ContentAuthoringException>(exception);

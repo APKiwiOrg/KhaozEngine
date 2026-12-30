@@ -170,7 +170,13 @@ public sealed class MapFoliageOwnCellTests
             using var observer = CapacityDemandDiagnostics.Observe(demands.Add);
             for (int i = 0; i < candidates; i++)
                 Assert.Equal(initial, prepared.Evaluate(point, x, z));
-            return demands.Select(d => d with { OperationId = 0, ParentOperationId = 0, RootOperationId = 0 }).ToArray();
+            Assert.Equal(candidates, demands.Where(d => d.LimitName == MapFoliageClearanceWork.Name)
+                .Select(d => (d.AdmissionId, d.AllowanceId)).Distinct().Count());
+            return demands.Select(d =>
+            {
+                var row = d with { OperationId = 0, ParentOperationId = 0, RootOperationId = 0 };
+                return d.LimitName == MapFoliageClearanceWork.Name ? row with { AdmissionId = 0, AllowanceId = 0 } : row;
+            }).ToArray();
         }
     }
 

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "building_records.hpp"
 #include "exact_value.hpp"
 #include "membership_byte_request.hpp"
+#include "roof_row_view.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -24,12 +25,6 @@ struct roof_intent_row {
     bool cast_shadows = true;
     bool camera_boom_blocks = true;
     bool sky_picking_blocks = true;
-};
-
-struct roof_intent_view {
-    std::span<const prefab_reference> roofs;
-    std::span<const prefab_roof_group> groups;
-    std::span<const prefab_roof_link> links;
 };
 
 void require_roof_mode(roof_mode mode);

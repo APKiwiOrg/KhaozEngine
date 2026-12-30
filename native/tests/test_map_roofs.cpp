@@ -5,6 +5,19 @@
 #include "map_trace_environment.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_byte_sizes.hpp"
+#include "worlddata/map/membership_coordinates.hpp"
+#include "worlddata/map/prism_coverage.hpp"
+#include "worlddata/map/prism_coverage_domain.hpp"
+#include "worlddata/map/prism_coverage_fragments.hpp"
+#include "worlddata/map/prism_coverage_partition.hpp"
+#include "worlddata/map/prism_coverage_refinement.hpp"
+#include "worlddata/map/prism_footprint_cells.hpp"
+#include "worlddata/map/prism_peer_ancestors.hpp"
+#include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_acquisition_admission.hpp"
+#include "worlddata/map/water_occupied_geometry.hpp"
+#include "worlddata/map/water_work.hpp"
 
 #include <doctest/doctest.h>
 
@@ -13,10 +26,14 @@
 #include <barrier>
 #include <bit>
 #include <charconv>
+#include <chrono>
+#include <cinttypes>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <sstream>
@@ -55,8 +72,6 @@ std::string_view name(map::roof_prepare_status status) {
         return "CapacityExceeded";
     case not_representable:
         return "NotRepresentable";
-    case not_built:
-        return "NotBuilt";
     }
     throw std::invalid_argument("unknown roof status");
 }
@@ -69,6 +84,56 @@ void scope_from(map::map_effective_view& view, const std::array<std::string, 18>
     view.scope.minimum = {bits(10), bits(11)};
     view.scope.maximum = {bits(12), bits(13)};
     view.witness = {fields[14], fields[15], view.scope.frame, number<std::int32_t>(fields[16]), fields[17] == "1"};
+}
+
+void strict_limits(map::space_query_limits& limits, std::string_view fault) {
+    if (fault == "complete-policy-depth")
+        limits.record_depth = 0;
+    else if (fault == "complete-policy-refinement-faces")
+        limits.refinement = map::space_refinement_limits{.faces = 2};
+    else if (fault == "complete-policy-context-faces")
+        limits.refinement = map::space_refinement_limits{.context_faces = 1};
+    else if (fault == "complete-policy-source-faces")
+        limits.refinement = map::space_refinement_limits{.source_faces_per_bound = 0};
+    else if (fault == "complete-policy-pairs-1")
+        limits.refinement = map::space_refinement_limits{.pair_checks = 1};
+    else if (fault == "complete-policy-pairs-2")
+        limits.refinement = map::space_refinement_limits{.pair_checks = 2};
+    else if (fault == "complete-policy-parent-order")
+        limits.refinement = map::space_refinement_limits{.faces = 3};
+}
+
+std::string finding_row(int index, const map::space_refusal& reason) {
+    const auto& detail = reason.detail;
+    const auto field = [&](map::refusal_field name, const map::refusal_text& text, std::string_view absent = "-") {
+        return detail.has(name) ? text.view() : absent;
+    };
+    std::ostringstream row;
+    row << index << "\tfinding\t" << static_cast<int>(detail.reason) << ','
+        << field(map::refusal_field::budget, detail.budget()) << ',';
+    if (detail.has(map::refusal_field::actual_count))
+        row << detail.actual_count();
+    row << ',';
+    if (detail.has(map::refusal_field::limit))
+        row << detail.limit();
+    row << ',';
+    if (reason.refinement_status)
+        row << static_cast<int>(*reason.refinement_status);
+    row << ',' << field(map::refusal_field::record_id, detail.record_id()) << ',' << reason.space_id.value_or("-")
+        << ',' << field(map::refusal_field::surface_id, detail.surface_id()) << ',';
+    if (detail.has(map::refusal_field::patch)) {
+        const auto& patch = detail.patch();
+        row << patch.surface_id.view() << '/' << patch.slot_x << '/' << patch.slot_z;
+    } else {
+        row << '-';
+    }
+    row << ',' << reason.related_record_id.value_or("-") << ','
+        << field(map::refusal_field::field_path, detail.field_path()) << ',';
+    if (reason.patch_status)
+        row << static_cast<int>(*reason.patch_status);
+    row << ',' << field(map::refusal_field::record_type, detail.record_type()) << ','
+        << reason.expected_record_type.value_or("-");
+    return row.str();
 }
 
 std::string counts_row(const map::roof_preparation_counts& counts) {
@@ -157,6 +222,98 @@ std::vector<std::string> read_rows(const char* file) {
     return rows;
 }
 
+template <std::size_t N = 6> std::array<std::string, N> work_receipt(std::string_view row) {
+    std::array<std::string, N> columns;
+    std::istringstream input{std::string(row)};
+    for (auto& column : columns)
+        REQUIRE(static_cast<bool>(std::getline(input, column, '\t')));
+    return columns;
+}
+
+void check_work_receipt(std::span<const std::string> columns, std::size_t steps,
+                        const std::optional<map::refusal>& refused) {
+    CHECK(steps == number<std::size_t>(columns[1]));
+    REQUIRE(refused.has_value() == (columns[2] == "WorkCapacityExceeded"));
+    if (refused) {
+        CHECK(refused->reason == map::refusal_reason::work_capacity_exceeded);
+        CHECK(refused->budget().view() == columns[3]);
+        CHECK(refused->actual_count() == number<std::int64_t>(columns[4]));
+        CHECK(refused->limit() == number<std::int64_t>(columns[5]));
+    }
+}
+
+void check_fragment_work(std::string_view row) {
+    const auto columns = work_receipt<7>(row);
+    namespace coverage = map::prism_coverage;
+    const auto point = [](std::int64_t x, std::int64_t z) {
+        return map::wide_xz{map::wide_rational::from(x), map::wide_rational::from(z)};
+    };
+    const std::array source{point(0, 0), point(2, 0), point(2, 2), point(0, 2)};
+    const std::array outside{point(4, 4), point(5, 4), point(5, 5)};
+    const std::array cutter{point(0, 0), point(1, 0), point(1, 1)};
+    map::membership_byte_refusal bytes;
+    coverage::workspace admission(number<std::size_t>(columns[6]), bytes);
+    auto steps = number<std::size_t>(columns[0]);
+    std::size_t peak = 0;
+    coverage::uncovered fragments(source, {source.front(), source[2]}, admission, {steps, peak});
+    std::optional<map::refusal> refused;
+    try {
+        fragments.subtract(outside, {outside.front(), outside.back()});
+        fragments.subtract(cutter, {cutter.front(), cutter.back()});
+    } catch (const map::refusal_error& failure) {
+        refused = failure.detail;
+    }
+
+    check_work_receipt(columns, steps, refused);
+    CHECK(fragments.any());
+    CHECK_FALSE(static_cast<bool>(bytes));
+}
+
+void check_clip_work(std::string_view row, bool difference) {
+    const auto columns = work_receipt(row);
+    namespace coverage = map::prism_coverage;
+    const auto point = [](std::int64_t x, std::int64_t z) {
+        return map::wide_xz{map::wide_rational::from(x), map::wide_rational::from(z)};
+    };
+    constexpr std::int64_t side = 48;
+    std::vector<map::wide_xz> outline;
+    outline.reserve(4 * side);
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(i, 0));
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(side, i));
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(side - i, side));
+    for (std::int64_t i = 0; i < side; ++i)
+        outline.push_back(point(0, side - i));
+    const std::array triangle{point(1, 1), point(2, 1), point(1, 2)};
+    const std::array enclosing{point(-1, -1), point(side + 1, -1), point(side + 1, side + 1), point(-1, side + 1)};
+    auto steps = number<std::size_t>(columns[0]);
+    coverage::occupied_clip_work work(steps);
+    std::optional<map::refusal> refused;
+    try {
+        std::pmr::monotonic_buffer_resource memory;
+        if (difference) {
+            map::water_exact_storage storage(memory);
+            const map::space_refinement_limits limits;
+            map::water_occupied_collector target(storage, limits, nullptr, &work);
+            const map::water_part_boundary lower{{}, map::exact_value{}};
+            const map::water_occupied_part parent{"parent", lower, {}, {outline.begin(), outline.end()}, {}, {}};
+            const map::water_occupied_part child{"child", lower, {}, {enclosing.begin(), enclosing.end()}, {}, {}};
+            map::water_pair_budget pairs(limits.pair_checks, map::water_budget_mode::validation);
+            map::carve_water_part(target, parent, child, pairs);
+            CHECK(target.parts().empty());
+        } else {
+            coverage::arithmetic math(memory);
+            const auto intersection = coverage::intersect(math, {triangle, outline}, memory, &work);
+            CHECK(std::ranges::equal(intersection, triangle));
+        }
+    } catch (const map::refusal_error& failure) {
+        refused = failure.detail;
+    }
+    check_work_receipt(columns, steps, refused);
+}
+
 struct transformed_budget {
     std::uint64_t used;
     std::uint64_t requested;
@@ -191,7 +348,83 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
 
 } // namespace
 
+TEST_CASE("measure uncovered prism fragments" * doctest::test_suite("map_prism_coverage_probe")) {
+    const map_space_tests::prepared_roof_fixture fixture(6, "concave-room");
+    const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = map::roof_evaluation_buffer::prepare(scene, true);
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    REQUIRE(result.counts);
+    const auto& counts = map::filled(result.counts);
+    std::printf("fragment_steps=%zu peak_fragments=%zu candidate_peak=%zu elapsed_us=%" PRId64 "\n",
+                counts.validation_fragment_steps, counts.peak_validation_uncovered, counts.peak_validation_candidates,
+                static_cast<std::int64_t>(elapsed));
+}
+
 TEST_SUITE("map_roofs") {
+    TEST_CASE("strict uncovered fragments follow the C# work receipt") {
+        for (const auto& row : read_rows("fixtures/map/prism-fragment-work.tsv")) {
+            CAPTURE(row);
+            check_fragment_work(row);
+        }
+    }
+
+    TEST_CASE("strict and occupied water cuts follow the C# clipping work receipts") {
+        for (const auto& row : read_rows("fixtures/map/prism-intersection-work.tsv"))
+            check_clip_work(row, false);
+        for (const auto& row : read_rows("fixtures/map/prism-difference-work.tsv"))
+            check_clip_work(row, true);
+    }
+
+    TEST_CASE("strict peer candidates follow the C# receipt before skipping equal owners") {
+        const map::map_effective_view view{};
+        const map::membership_space_index spaces(view, {});
+        map::membership_byte_refusal capacity;
+        map::prism_coverage::workspace memory(std::size_t{1} << 20U, capacity);
+        map::prism_coverage::peer_ancestors ancestry(view, spaces, memory);
+        for (const auto& row : read_rows("fixtures/map/prism-peer-work.tsv")) {
+            const auto columns = work_receipt(row);
+            auto steps = number<std::size_t>(columns[0]);
+            std::optional<map::refusal> refused;
+            try {
+                const bool compared = ancestry.compare_candidate(0, 0, steps);
+                CHECK_FALSE(compared);
+            } catch (const map::refusal_error& failure) {
+                refused = failure.detail;
+            }
+            check_work_receipt(columns, steps, refused);
+        }
+    }
+
+    TEST_CASE("strict peer ancestry resolves the second owner before the first") {
+        const map_space_tests::prepared_roof_fixture fixture(6);
+        const auto& view = fixture.spaces.view;
+        auto& cave = map_space_tests::edit_record<map::space_record>(view, "a-cave");
+        auto& room = map_space_tests::edit_record<map::space_record>(view, "d-room");
+        const auto anchor = map::filled(room.parent).anchor;
+        cave.parent = map::record_ref{"missing-first", anchor};
+        room.parent = map::record_ref{"missing-second", anchor};
+        std::vector<const map::topology_record*> records;
+        for (const auto& row : view.records)
+            if (const auto found = view.record(row.reference); found.record)
+                records.push_back(found.record);
+        const map::membership_space_index spaces(view, records);
+        map::membership_byte_refusal capacity;
+        map::prism_coverage::workspace memory(std::size_t{1} << 20U, capacity);
+        map::prism_coverage::peer_ancestors ancestry(view, spaces, memory);
+        std::optional<map::space_refusal> refused;
+        try {
+            static_cast<void>(ancestry.related(spaces.find("a-cave"), spaces.find("d-room")));
+        } catch (const map::membership_cold_failure& failure) {
+            refused = failure.reason();
+        }
+        REQUIRE(refused);
+        const auto& finding = map::filled(refused);
+        CHECK(finding.detail.reason == map::refusal_reason::patch_unavailable);
+        CHECK(finding.detail.record_id().view() == "missing-second");
+        CHECK(finding.expected_record_type == "MapSpaceDoc");
+    }
 
     TEST_CASE("scene roofs compare managed admission and all four channels" * doctest::test_suite("map_roof_seeds")) {
         constexpr int seeds = 24;
@@ -213,6 +446,7 @@ TEST_SUITE("map_roofs") {
             map_space_tests::prepared_roof_fixture fixture(number<int>(fields[1]), fields[2], fault);
             auto& view = fixture.spaces.view;
             scope_from(view, fields);
+            strict_limits(view.scope.limits, fault);
             map::roof_scene scene{view,
                                   fixture.intent(),
                                   {number<std::uint64_t>(fields[4]), number<std::uint64_t>(fields[5])},
@@ -230,6 +464,17 @@ TEST_SUITE("map_roofs") {
             const auto bytes = transform_limit ? bytes_before_transform(scene) : transformed_budget{};
             if (transform_limit)
                 scene.limits.prepared_bytes = bytes.requested - 1;
+            std::optional<map::scene_acquisition_admission> shared;
+            if (fault.starts_with("complete-policy-shared-")) {
+                map::scene_acquisition_limits limits;
+                limits.prepared_faces = static_cast<std::int32_t>(scene.limits.prepared_faces);
+                shared.emplace(limits);
+                if (fault == "complete-policy-shared-prior") {
+                    auto prior = shared->begin();
+                    prior.reserve_compilation(7, 0);
+                }
+                scene.shared = &*shared;
+            }
             const auto result = map::roof_evaluation_buffer::prepare(scene, fault.starts_with("complete-policy"));
             if (transform_limit) {
                 CHECK(result.status() == map::roof_prepare_status::capacity_exceeded);
@@ -241,7 +486,40 @@ TEST_SUITE("map_roofs") {
             }
             add(preparation_row(index, result, transform_limit));
             if (fault == "complete-policy")
-                CHECK(result.unbuilt == map::roof_unbuilt_stage::complete_prism_coverage);
+                CHECK(result.status() == map::roof_prepare_status::complete_for_scope);
+            if (fault.starts_with("complete-policy") && result.counts) {
+                const auto& validation = map::filled(result.counts);
+                std::ostringstream row;
+                row << index << "\tvalidation\t" << validation.validation_raw_pieces << ','
+                    << validation.validation_vertices << ',' << validation.peak_validation_candidates << ','
+                    << validation.peak_validation_uncovered;
+                add(row.str());
+            }
+            if (shared || (fault.starts_with("complete-policy-faces-") && result.capacity)) {
+                const auto used = shared ? shared->counts().prepared_faces : map::filled(result.capacity).used;
+                if (shared && result.capacity)
+                    CHECK(map::filled(result.capacity).used == used);
+                add(std::to_string(index) + "\tadmitted-faces\t" + std::to_string(used));
+            }
+            if (fault == "complete-policy-refinement-faces" || fault == "complete-policy-context-faces" ||
+                fault == "complete-policy-source-faces" || fault == "complete-policy-depth" ||
+                fault == "complete-policy-cycle" || fault == "complete-policy-opening" ||
+                fault == "complete-policy-pairs-1" || fault == "complete-policy-parent-order") {
+                CHECK(result.status() == map::roof_prepare_status::invalid);
+                if (result.reason())
+                    add(finding_row(index, map::filled(result.reason())));
+            }
+            if (fault == "complete-policy-peers" || fault == "complete-policy-outside" ||
+                fault == "complete-policy-separation") {
+                REQUIRE(result.reason());
+                const auto& reason = map::filled(result.reason());
+                std::ostringstream row;
+                const auto& detail = reason.detail;
+                row << index << "\trefusal\t" << static_cast<int>(detail.reason) << ','
+                    << (detail.has(map::refusal_field::record_id) ? detail.record_id().view() : "-") << ','
+                    << reason.space_id.value_or("-") << ',' << reason.related_record_id.value_or("-");
+                add(row.str());
+            }
             if (fault == "faces-at" || fault == "compile-below") {
                 REQUIRE(result.counts);
                 REQUIRE(result.capacity);
@@ -299,6 +577,209 @@ TEST_SUITE("map_roofs") {
         const auto digests = read_rows("fixtures/map/roof-groups.tsv");
         REQUIRE(digests.size() == 2);
         CHECK(groups.row("roof", static_cast<long long>(inputs.size() - 1)) == digests[1]);
+    }
+
+    TEST_CASE("prism boundaries retain exact peer, shared height and partial upper checks") {
+        namespace prism = map::prism_coverage;
+        const auto number = [](std::int64_t n) {
+            map::exact_value value;
+            REQUIRE(map::exact_value::make(n, 1, value) == map::exact_status::ok);
+            return value;
+        };
+        const auto point = [&](std::int64_t x, std::int64_t y, std::int64_t z) -> map::exact_point {
+            return {number(x), number(y), number(z)};
+        };
+        std::pmr::monotonic_buffer_resource memory;
+        prism::arithmetic math(memory);
+        const map::cell_polygon cell{
+            {{number(0), number(0)}, {number(2), number(0)}, {number(2), number(2)}, {number(0), number(2)}}};
+        prism::polygon box(&memory);
+        for (const auto corner : cell)
+            box.push_back(map::wide_xz::from(corner));
+        const auto extent = map::paint::polygon_bounds(math, box);
+        const prism::occupied_piece above{0, box, extent, {number(0), prism::height(number(2))}};
+        const prism::occupied_piece below{1, box, extent, {number(-1), prism::height(number(0))}};
+        CHECK_FALSE(prism::overlaps_height(above, below));
+        CHECK_FALSE(prism::overlaps_height(below, above));
+
+        const std::array lower{map::surface_triangle{point(0, 0, 0), point(2, 0, 0), point(2, 0, 2)},
+                               map::surface_triangle{point(0, 0, 0), point(2, 0, 2), point(0, 0, 2)}};
+        const std::array<map::surface_triangle, 1> upper{
+            map::surface_triangle{point(0, 2, 0), point(2, 2, 0), point(2, 2, 2)}};
+        const auto refined = prism::refine(math, {cell, lower, upper}, {}, memory);
+        CHECK(refined.complete_lower);
+        CHECK_FALSE(refined.complete_upper);
+
+        const map_space_tests::prepared_roof_fixture nested(6, "nested-room"), equal(6, "nested-equal-room");
+        const auto shape = [](const auto& fixture) {
+            const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+            return map::roof_evaluation_buffer::prepare(scene, true);
+        };
+        const auto clipped = shape(nested);
+        const auto coincident = shape(equal);
+        REQUIRE(clipped.counts);
+        REQUIRE(coincident.counts);
+        CHECK(clipped.status() == map::roof_prepare_status::complete_for_scope);
+        CHECK(coincident.status() == map::roof_prepare_status::complete_for_scope);
+        CHECK(map::filled(clipped.counts).validation_raw_pieces ==
+              map::filled(coincident.counts).validation_raw_pieces);
+
+        const auto& view = nested.spaces.view;
+        std::vector<const map::topology_record*> records;
+        for (const auto& witnessed : view.records) {
+            const auto found = view.record(witnessed.reference);
+            REQUIRE(found.record != nullptr);
+            records.push_back(found.record);
+        }
+        const map::membership_space_index spaces(view, records);
+        const auto parent = spaces.find("d-room"), child = spaces.find("e-room");
+        REQUIRE(parent < spaces.spaces().size());
+        REQUIRE(child < spaces.spaces().size());
+        map::membership_byte_refusal cap;
+        prism::workspace workspace(std::size_t{1} << 20U, cap);
+        prism::peer_ancestors ancestry(view, spaces, workspace);
+        CHECK(ancestry.related(parent, child));
+        CHECK(ancestry.related(child, parent));
+    }
+
+    TEST_CASE("covered flat room floors retain occupied pieces by sharing the parent polygon") {
+        const map_space_tests::prepared_roof_fixture fixture(6, "equal-floor");
+        auto& footprint = map_space_tests::edit_record<map::space_footprint>(fixture.spaces.view, "footprint");
+        footprint.upper = {map::bound_kind::open_top, {}, {}};
+        const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+        const auto result = map::roof_evaluation_buffer::prepare(scene, true);
+        REQUIRE(result.status() == map::roof_prepare_status::complete_for_scope);
+        REQUIRE(result.counts);
+        const auto& counts = map::filled(result.counts);
+        CHECK(counts.validation_shared_floors == 2);
+        CHECK(counts.validation_raw_pieces == 4);
+    }
+
+    TEST_CASE("a room above a flat parent with a ceiling has no vertical overlap") {
+        const map_space_tests::prepared_roof_fixture fixture(6, "equal-floor");
+        auto& room = map_space_tests::edit_record<map::prism_domain>(fixture.spaces.view, "room-prism");
+        room.lower_y = 4.F;
+        room.upper_y = 5.F;
+        const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+        const auto result = map::roof_evaluation_buffer::prepare(scene, true);
+        CHECK(result.status() == map::roof_prepare_status::invalid);
+        REQUIRE(result.reason());
+        const auto& finding = map::filled(result.reason());
+        CHECK(finding.detail.reason == map::refusal_reason::space_prism_parent_separation_invalid);
+        CHECK(finding.detail.record_id().view() == "room-prism");
+    }
+
+    TEST_CASE("the footprint cell cache releases optional rows before a required byte reservation") {
+        namespace prism = map::prism_coverage;
+        const map_space_tests::prepared_roof_fixture fixture(6);
+        const auto& footprint = map_space_tests::edit_record<map::space_footprint>(fixture.spaces.view, "footprint");
+        map::membership_byte_refusal refusal;
+        constexpr std::size_t limit = 1024;
+        prism::workspace memory(limit, refusal);
+        prism::footprint_cells cells(memory);
+        cells.remember(footprint, footprint.slot_cells.front(), {0, 2, 10, 2});
+        const auto shared = cells.find(footprint, footprint.slot_cells.front());
+        REQUIRE(shared);
+        CHECK(map::filled(shared).last == 2);
+        auto other = footprint;
+        other.upper = {map::bound_kind::open_top, {}, {}};
+        CHECK_FALSE(cells.find(other, footprint.slot_cells.front()));
+        prism::workspace::charge required(memory);
+        required.reserve(limit);
+        CHECK_FALSE(cells.find(footprint, footprint.slot_cells.front()));
+        CHECK_FALSE(static_cast<bool>(refusal));
+        CHECK(memory.peak() == limit);
+    }
+
+    TEST_CASE("a reused footprint overlaps its kernel reservation with retained pieces") {
+        namespace prism = map::prism_coverage;
+        const khaoz::fp::FpScope scope;
+        const map_space_tests::prepared_roof_fixture fixture(6, "equal-floor");
+        auto view = fixture.spaces.view;
+        view.scope.minimum = {-1e6F, -1e6F};
+        view.scope.maximum = {1e6F, 1e6F};
+        const auto* witness = view.record_witness("footprint");
+        REQUIRE(witness != nullptr);
+        const auto* row = view.record(witness->reference).record;
+        REQUIRE(row != nullptr);
+        const map::topology_record second{"second-footprint", row->value};
+        const map::topology_record third{"third-footprint", row->value};
+        const std::array footprints{row, &second, &third};
+        std::vector<const map::topology_record*> records;
+        for (const auto& read : view.records)
+            if (const auto found = view.record(read.reference); found.record)
+                records.push_back(found.record);
+        const map::membership_space_index spaces(view, records);
+        map::membership_rect extent{};
+        REQUIRE(map::scope_rectangle(view.scope, extent) == map::exact_status::ok);
+        const auto measure = [&](std::span<const map::topology_record* const> cells) {
+            map::membership_byte_refusal bytes;
+            prism::workspace memory(std::size_t{1} << 20U, bytes);
+            map::roof_preparation_counts counts{};
+            map::membership_face_allowance faces(262'144);
+            std::size_t work = 0;
+            prism::occupied_clip_work clips(work);
+            prism::partition partition(scope, view, spaces, memory, counts, faces, clips);
+            partition.build({cells, {}, extent});
+            return std::pair{partition.pieces().size(), memory.peak()};
+        };
+        const auto [two_pieces, two_peak] = measure(std::span(footprints).first(2));
+        const auto [three_pieces, three_peak] = measure(footprints);
+        REQUIRE(two_pieces != 0);
+        CHECK(three_pieces * 2 == two_pieces * 3);
+        CHECK(three_peak > two_peak);
+    }
+
+    TEST_CASE("prism ring refusals keep the verified phase and authored piece") {
+        namespace prism = map::prism_coverage;
+        constexpr std::array rects{map::water_rect{0, 0, 2, 2}};
+        constexpr std::array addresses{map::lattice_address{0, 0, 1}, map::lattice_address{3, 2, 1},
+                                       map::lattice_address{0, 2, 1}, map::lattice_address{2, 0, 1}};
+        const std::array rings{map::water_ring(addresses)};
+        const map::lattice_frame frame{{1, 1}, {1, 100}, map::row_direction::positive_z};
+        const map::topology_record record{"prism", map::prism_domain{{}, {}, {}, {}, {frame, rects, rings}, 0, 1}};
+        const std::array witnessed{
+            map::space_record_read{{"prism", {"floor", 0, 0}}, map::space_pose{0, 0, 0, 0, 1e-9}}};
+        map::map_effective_view view{};
+        view.records = witnessed;
+        std::pmr::monotonic_buffer_resource memory;
+        prism::arithmetic math(memory);
+        const khaoz::fp::FpScope scope;
+        prism::room_domain room{&record, &std::get<map::prism_domain>(record.value), 0, 0, 0, {}, {}};
+        try {
+            prism::compile_domain(scope, view, room, math, memory);
+            FAIL("the authored ring crosses itself");
+        } catch (const map::refusal_error& failure) {
+            CHECK(failure.detail.reason == map::refusal_reason::water_domain_self_intersects);
+            CHECK(failure.detail.field_path().view() == "Rings[0]");
+            CHECK(failure.detail.subject_kind().view() == "ring");
+            CHECK(failure.detail.has(map::refusal_field::index));
+            CHECK(failure.detail.index() == 0);
+        }
+
+        const auto exact = [](std::int64_t n) {
+            map::exact_value value;
+            REQUIRE(map::exact_value::make(n, 1, value) == map::exact_status::ok);
+            return value;
+        };
+        prism::polygon clockwise(&memory);
+        for (const auto point : {map::exact_xz{exact(0), exact(0)}, map::exact_xz{exact(0), exact(1)},
+                                 map::exact_xz{exact(1), exact(1)}, map::exact_xz{exact(1), exact(0)}})
+            clockwise.push_back(map::wide_xz::from(point));
+        map::membership_byte_refusal refusal;
+        prism::workspace space(32'768, refusal);
+        prism::workspace::charge charge(space);
+        prism::pair_budget work(32);
+        try {
+            (void)prism::convex_parts(math, clockwise, work, charge, room, 1);
+            FAIL("the triangulator cannot emit a counter-clockwise ear");
+        } catch (const map::refusal_error& failure) {
+            CHECK(failure.detail.reason == map::refusal_reason::water_domain_triangulation_failed);
+            CHECK(failure.detail.field_path().view() == "Rings[0]");
+            CHECK(failure.detail.subject_kind().view() == "ring");
+            CHECK(failure.detail.has(map::refusal_field::index));
+            CHECK(failure.detail.index() == 0);
+        }
     }
 
     TEST_CASE("a prepared roof buffer keeps two workers' rows independent") {

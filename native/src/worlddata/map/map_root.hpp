@@ -124,6 +124,7 @@ class map_root {
     [[nodiscard]] const resource_transforms_block* resource_transforms() const noexcept;
     [[nodiscard]] const building_intent_block* building_intent() const noexcept;
     [[nodiscard]] const prefab_set_block* prefabs() const noexcept;
+    [[nodiscard]] const root_block* converter_block(std::string_view name) const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.
@@ -163,5 +164,7 @@ inline constexpr std::size_t max_map_root_containers = 4'194'304;
 
 /// Reads map.json as C# does, or returns C#'s first refusal. No exception leaves it.
 [[nodiscard]] map_root_result read_map_root(std::string_view file, const root_options& options = {}) noexcept;
+[[nodiscard]] map_root_result read_map_root(std::string_view file, const root_options& options,
+                                            std::string_view source_path) noexcept;
 
 } // namespace khaoz::worlddata::map

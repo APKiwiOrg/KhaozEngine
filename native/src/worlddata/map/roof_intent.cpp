@@ -149,9 +149,10 @@ std::vector<roof_intent_row> evaluate_cold_roof_intent(roof_intent_view source,
     const auto room = automatic_room(observation, mode);
     std::vector<std::uint8_t> group_matches(source.groups.size());
     if (room)
-        for (std::size_t i = 0; i < source.groups.size(); ++i)
-            group_matches[i] =
-                std::ranges::find(source.groups[i].rooms, *room, &prefab_reference::id) != source.groups[i].rooms.end();
+        for (std::size_t i = 0; i < source.groups.size(); ++i) {
+            const auto rooms = source.groups[i].rooms;
+            group_matches[i] = std::ranges::find(rooms, *room, &prefab_reference::id) != rooms.end();
+        }
     for (const auto authored : order) {
         const auto& link = source.links[authored];
         const auto roof = index.roof(link.roof.id);

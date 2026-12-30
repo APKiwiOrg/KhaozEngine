@@ -425,6 +425,98 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
         => base.TheUpgradeRunnerNeverPublishesAnOperatorEditThatLandsInItsPublishWindow();
 
     /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [MemberData(nameof(RunnerFaults), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task ARunnerThatFailsBeforeItsCommitCostsItsRivalNothing(bool firstFails, bool faultPasses)
+        => base.ARunnerThatFailsBeforeItsCommitCostsItsRivalNothing(firstFails, faultPasses);
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [MemberData(nameof(RunnerDeaths), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task ADeadRunnersWorkIsFinishedByTheNextOne(UpgradeRunnerStep step)
+        => base.ADeadRunnersWorkIsFinishedByTheNextOne(step);
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunnerThatFellBehindLeavesALaterPublishAlone()
+        => base.ARunnerThatFellBehindLeavesALaterPublishAlone();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunnerThatFellBehindAcceptsItsRivalsVersionsAsItsBaseline()
+        => base.ARunnerThatFellBehindAcceptsItsRivalsVersionsAsItsBaseline();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunnerThatStartsWhileAnotherIsHalfwayFinishesTheSet()
+        => base.ARunnerThatStartsWhileAnotherIsHalfwayFinishesTheSet();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnExpectedVersionAcceptsVersionsThatOnlyShippedUpgradesPublished()
+        => base.AnExpectedVersionAcceptsVersionsThatOnlyShippedUpgradesPublished();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnExpectedVersionRefusesAHandPublishedVersionBetweenShippedUpgrades()
+        => base.AnExpectedVersionRefusesAHandPublishedVersionBetweenShippedUpgrades();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnExpectedVersionIsNotExplainedByAnAdoptedUpgrade()
+        => base.AnExpectedVersionIsNotExplainedByAnAdoptedUpgrade();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunnerWhoseVersionIsOlderThanItsLedgerReadsTheCatalogAgain()
+        => base.ARunnerWhoseVersionIsOlderThanItsLedgerReadsTheCatalogAgain();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne()
+        => base.ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
+        => base.ARivalsNextUpgradeThatJoinsALateDraftStopsNobody();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft()
+        => base.ARunnerGivesUpOnlyAfterItsWholePatienceAndLeavesNoDraft();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AFreezeForAnEarlierVersionIsRefusedAndLeavesTheMarkerStanding()
+        => base.AFreezeForAnEarlierVersionIsRefusedAndLeavesTheMarkerStanding();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARowOnlyCommitRefusesADraftThatWasEditedUnderIt()
+        => base.ARowOnlyCommitRefusesADraftThatWasEditedUnderIt();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARowOnlyCommitRefusesADraftWhoseFreezeWasReleased()
+        => base.ARowOnlyCommitRefusesADraftWhoseFreezeWasReleased();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARowOnlyCommitRefusesADraftThatIsGone()
+        => base.ARowOnlyCommitRefusesADraftThatIsGone();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AFailedOrdinaryPublishLeavesARunningImportsDraftClosed()
+        => base.AFailedOrdinaryPublishLeavesARunningImportsDraftClosed();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AFirstPublishThatDiedKeepsHandEditsOutUntilTheNextPublishSucceeds()
+        => base.AFirstPublishThatDiedKeepsHandEditsOutUntilTheNextPublishSucceeds();
+
+    /// <inheritdoc />
     [CatalogSqlServerFact]
     public override Task ACarriedAddIntoAPopulatedCatalogPublishesUnderExactlyThatId()
         => base.ACarriedAddIntoAPopulatedCatalogPublishesUnderExactlyThatId();

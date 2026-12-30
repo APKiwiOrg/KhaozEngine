@@ -1,0 +1,10 @@
+khaoz_map_open
+khaoz_map_close
+khaoz_map_lease_current
+khaoz_map_reload
+khaoz_map_release_lease
+khaoz_map_read_facts
+khaoz_map_read_digest
+khaoz_map_read_tiles
+khaoz_map_read_refusal
+khaoz_map_release_refusal

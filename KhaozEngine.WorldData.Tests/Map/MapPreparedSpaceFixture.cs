@@ -33,6 +33,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         var floorKey = new MapPatchKey("floor", x, z);
         var ceilingKey = new MapPatchKey("ceiling", x, z);
         var floor = Patch(floorKey, column, row, 30 + drift, legacy, false, fault == "indoor-inside" ? 1 : 2);
+        if (fault is "coverage-half-room" or "coverage-parent-order")
+            floor.Cells[0] = floor.Cells[0] with { Topology = MapCellTopology.ForceSwNe };
         if (wide) Array.Fill(floor.Heights, 30);
         if (fault == "floor-hole") floor.Presence = [62];
         if (fault is "equal-floor" or "borders") Array.Fill(floor.Heights, 100);
@@ -74,16 +76,21 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : fault == "alias-chain" ? fartherAlias : legacy ? cave : alias, floorKey, [slot, slot + 1],
                 new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor,
                     fault == "known-empty-lower" ? "other-floor" : "floor", null),
-                legacy ? new(MapBoundKind.OpenTop, null, null) :
-                fault == "opening-wrong-kind" ? new(MapBoundKind.HorizontalOpening, "ceiling", cave) :
-                fault == "opening-missing" ? new(MapBoundKind.HorizontalOpening, "ceiling", CeilingRef("missing")) :
-                fault == "opening-unreferenced" ? new(MapBoundKind.HorizontalOpening, "ceiling", null) :
+                legacy || fault == "coverage-half-room" ? new(MapBoundKind.OpenTop, null, null) :
+                fault is "opening-wrong-kind" or "coverage-opening-wrong-kind" ? new(MapBoundKind.HorizontalOpening, "ceiling", cave) :
+                fault is "opening-missing" or "coverage-opening-missing" ? new(MapBoundKind.HorizontalOpening, "ceiling", CeilingRef("missing")) :
+                fault is "opening-unreferenced" or "coverage-opening-unreferenced" ? new(MapBoundKind.HorizontalOpening, "ceiling", null) :
                 fault == "ceiling-named-opening" ? new(MapBoundKind.Ceiling, "ceiling", CeilingRef("opening")) :
                 fault == "ceiling-unknown-surface" ? new(MapBoundKind.Ceiling, "unknown", CeilingRef("opening")) :
                 fault.StartsWith("ceiling-other-", StringComparison.Ordinal) ? new(MapBoundKind.Ceiling, "other-ceiling", CeilingRef("opening")) :
                 fault == "ceiling-unnamed-opening" ? new(MapBoundKind.Ceiling, null, CeilingRef("opening")) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
+        if (fault.StartsWith("coverage-opening-", StringComparison.Ordinal))
+        {
+            var footprint = (MapSpaceFootprint)floor.Records[^1];
+            floor.Records[^1] = footprint with { Lower = footprint.Upper, Upper = new(MapBoundKind.OpenTop, null, null) };
+        }
         if (fault == "ceiling-other-context-limit")
         {
             surfaces.Refs.Add(new("other-ceiling", frame with { CellUnitMetres = new(1, 64) }, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
@@ -185,11 +192,13 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             {
                 "pair-capacity" => [new(Enumerable.Repeat(MapLatticeAddress.Corner(lx, lz), 4097).ToArray())],
                 "concave-room" or "pose-prism-later-record" => [Ring((0, 0), (4, 0), (4, 4), (2, 2), (0, 4))],
+                "coverage-half-room" => [Ring((0, 0), (4, 0), (4, 4))],
                 "room-hole" => [Strip(0, 0, 4, 1), Strip(0, 3, 4, 4), Strip(0, 1, 1, 3), Strip(3, 1, 4, 3)],
-                "self-cross-room" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
+                "self-cross-room" or "coverage-invalid-payload" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
                 _ => [],
             };
-            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
+            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room" or "coverage-half-room" or "coverage-invalid-payload"
+                ? [] : [new(lx, lz, lx + (fault == "coverage-outside" ? 3 : 1), lz + 1)];
             var domainFrame = frame;
             if (fault is "pose-prism-edge-order" or "pose-prism-world-order" or "pose-prism-local-order")
             {
@@ -205,12 +214,13 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             }
             var domain = new MapWaterDomainDoc(domainFrame, rects, rings);
             bool shortRoom = fault is "prism-height-local" or "pose-prism-height";
+            bool belowParent = fault == "coverage-separation";
             var back = FloorRef("g-alias");
             floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef,
                 fault == "wrong-parent" ? outside : fault == "prism-cycle" ? back : cave,
                 fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain,
-                shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
-                shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
+                belowParent ? -2.0f : shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
+                belowParent ? -1.0f : fault == "coverage-invalid-payload" ? 1 : shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
             if (overRoomLimit)
             {
                 var template = (MapPrismDomain)floor.Records[^1];
@@ -233,6 +243,17 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 floor.Records.Add(new MapSpaceDoc(second.Id, MapSpaceKind.Room, cave, roomRef, [], [], [], []));
                 floor.Records.Add(new MapPrismDomain("b-prism", 1, second, cave, "", "storey",
                     new(frame, [], [Strip(4, 1, 7, 3)]), 1.25f, 1.75f));
+            }
+            if (fault == "coverage-parent-order")
+            {
+                var peer = CeilingRef("e-room");
+                ceiling.Records.Add(new MapSpaceDoc(peer.Id, MapSpaceKind.Room, cave, roomRef, [], [], [], []));
+                ceiling.Records.Add(new MapPrismDomain("z-prism", 1, peer, cave, "", "storey",
+                    new(frame, [], [Strip(2, 0, 4, 1)]), 1.25f, 1.75f));
+                var inner = FloorRef("h-room");
+                floor.Records.Add(new MapSpaceDoc(inner.Id, MapSpaceKind.Room, roomRef, null, [], [], [], []));
+                floor.Records.Add(new MapPrismDomain("a-inner-prism", 1, inner, roomRef, "", "storey",
+                    new(frame, [], [Strip(1, 1, 3, 3)]), 1.25f, 1.75f));
             }
             if (fault == "twin-rooms")
             {

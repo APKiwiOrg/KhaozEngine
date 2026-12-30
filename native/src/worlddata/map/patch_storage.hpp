@@ -2,6 +2,7 @@
 
 #include "surface_patch.hpp"
 
+#include <cstddef>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -34,15 +35,38 @@ class patch_storage_budget final : public std::pmr::memory_resource {
     std::size_t live_ = 0;
 };
 
+struct patch_storage_layout {
+    std::size_t encoded_bytes;
+    std::size_t first_block = 0;
+};
+
 class patch_storage {
     patch_storage_budget budget_;
+    std::pmr::vector<std::max_align_t> initial_;
+    std::size_t encoded_bytes_;
 
   public:
     patch_storage(std::pmr::memory_resource& upstream, std::size_t input_size)
-        : budget_(upstream, input_size), area(1024, &budget_), records(&area) {}
+        : budget_(upstream, input_size), initial_(&budget_), encoded_bytes_(0), area(1024, &budget_), records(&area) {}
+
+    patch_storage(std::pmr::memory_resource& upstream, patch_storage_layout layout)
+        : budget_(upstream, layout.encoded_bytes),
+          initial_((layout.first_block + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t), &budget_),
+          encoded_bytes_(layout.encoded_bytes),
+          area(initial_.data(), initial_.size() * sizeof(std::max_align_t), &budget_), records(&budget_) {}
+
+    [[nodiscard]] static std::size_t encoded_bytes(const surface_patch& patch) noexcept {
+        return patch.storage_->encoded_bytes_;
+    }
 
     [[nodiscard]] static surface_patch finish(std::unique_ptr<patch_storage> storage) noexcept {
         storage->view.records = storage->records;
+        return surface_patch(std::move(storage));
+    }
+
+    [[nodiscard]] static surface_patch retain_view(surface_patch_view view) {
+        auto storage = std::make_unique<patch_storage>(*std::pmr::get_default_resource(), 0);
+        storage->view = view;
         return surface_patch(std::move(storage));
     }
 

@@ -14,6 +14,7 @@ internal sealed class ObservedFileSystemPacks(FileSystemPackStore inner)
 {
     public Action? BeforeRead { get; set; }
     public Func<CancellationToken, Task>? BeforeEnumeration { get; set; }
+    public Func<CancellationToken, Task>? AfterEnumeration { get; set; }
     public Exception? WriteFailure { get; private set; }
     public OperationCanceledException? EnumerationCancellation { get; private set; }
     public int Enumerations { get; private set; }
@@ -92,6 +93,11 @@ internal sealed class ObservedFileSystemPacks(FileSystemPackStore inner)
 
             if (!moved)
             {
+                if (AfterEnumeration is not null)
+                {
+                    await AfterEnumeration(cancellationToken);
+                }
+
                 yield break;
             }
 

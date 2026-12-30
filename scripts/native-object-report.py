@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Maintain the native object caches after a library run, from main and with write rights.
-
-The findings come from another run, so they are read as data and checked field by field.
-"""
+"""Maintain the native object caches after a library run, taking the findings of that run as untrusted data."""
 
 import argparse
 import json

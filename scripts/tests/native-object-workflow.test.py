@@ -52,8 +52,7 @@ class ReuseTests(unittest.TestCase):
 
     def test_only_a_platform_that_scope_allows_restores_and_nothing_else_writes(self):
         for job, kind in self.ROWS:
-            restore = step(job, "uses", "actions/cache/restore") if job == "native-worlddata" and False else \
-                step(job, "id", "objects")
+            restore = step(job, "id", "objects")
             self.assertIs(True, restore["continue-on-error"])
             self.assertEqual("${{ runner.temp }}/native-objects", restore["with"]["path"])
             self.assertTrue(restore["with"]["key"].startswith(f"native-objects-v1-{kind}-${{{{ matrix.rid }}}}-"))

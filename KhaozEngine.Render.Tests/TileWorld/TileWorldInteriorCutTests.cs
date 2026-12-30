@@ -44,6 +44,11 @@ public sealed class TileWorldInteriorCutTests
         rig.Complete();
         Assert.Equal(++publications, rig.Scene.InteriorPublications.Count);
         Assert.Equal(-0.01f, rig.View.AppliedInteriorCut!.BaseY);
+        // A live catalog edit counts too: without its wall kind the excluded tile rejoins the room.
+        rig.Catalogs.Archetype("diag_wall")!.CollisionKind = TileCollisionKind.None;
+        rig.Dirty();
+        rig.Complete();
+        Assert.Equal(++publications, rig.Scene.InteriorPublications.Count);
     }
 
     [Fact]

@@ -17,6 +17,9 @@ namespace KhaozEngine.Terrain
         /// <c>Scene3D.LoadMesh(mesh, SplatMaterialHandle)</c>.</summary>
         public static GltfMesh PackedMesh(TerrainChunkMesh chunk)
         {
+            // Only the chunk sink asks a build for this, and its chunks never reach a host that could edit them.
+            if (chunk.SplatMesh is { } ready) return ready;
+
             var src = chunk.Mesh.Vertices;
             var splat = chunk.Splat;
             var verts = new ModelVertex[src.Length];

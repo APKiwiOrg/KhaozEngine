@@ -49,6 +49,27 @@ internal sealed class GroundCoverGpuBindings
         return changed;
     }
 
+    internal static GroundCoverModelBinding Read(string id,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> meshes, GroundCoverRenderOptions options)
+    {
+        MeshHandle[]? parts = null;
+        if (meshes.TryGetValue(id, out IReadOnlyList<MeshHandle>? live) && live.Count > 0)
+        {
+            parts = new MeshHandle[live.Count];
+            for (int part = 0; part < parts.Length; part++) parts[part] = live[part];
+        }
+        GroundCoverStableModelPolicy policy = GroundCoverModelPolicy.Resolve(options, id);
+        return new(parts, policy.Motion, policy.CastShadows);
+    }
+
+    /// <summary>Takes captured bindings, so that a later refresh reports whether they still hold.</summary>
+    internal void Load(IReadOnlyDictionary<string, GroundCoverModelBinding> models)
+    {
+        for (int model = 0; model < _parts.Length; model++)
+            if (models.TryGetValue(_cover.ModelId(model), out GroundCoverModelBinding binding))
+                (_parts[model], _motion[model], _casts[model]) = (binding.Parts, binding.Motion, binding.CastsShadows);
+    }
+
     public FoliageInstance[] Expand()
     {
         int count = 0;

@@ -237,11 +237,12 @@ document's `TileSize` exactly (OC3): 25 cm for a 1 m tile (`TileWorldDocument.De
 
 ### Threading
 
-- The view thread captures what the adapter reads into a detached copy, following
-  `TileWorldBuildSnapshot.CaptureGround` (`KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs`), because
-  the document is mutable under an editor.
-- A new `TileWorldBuildKind.InteriorCut` on the existing `TileWorldBuildQueue` runs collection and rasterization
-  off the render thread. At most one interior build is in flight, and a newer request supersedes a queued one.
+- The view thread takes a renderer lease of the published world, because the document is mutable under an editor. The
+  build queue ends the lease after the build, or when it drops the request.
+- `TileWorldBuildKind.InteriorCut` on the `TileWorldBuildQueue` runs the native
+  [producers](../../native/README.md#producers-area) off the render thread, which collect and rasterize in one call.
+  At most one interior build is in flight. A moved window or a capture supersedes it. An edit waits until it has
+  landed, because an edit in every frame would otherwise overtake every build and the cut would never show.
 - The finished field is applied on the view thread through `ITileWorldScene`. `Scene3D` uploads it once at the
   next frame with one `UpdateTexture` of the whole texture, and the view's picks switch to the same field at the
   same moment, so a click never disagrees with the picture.
@@ -380,10 +381,10 @@ to nothing is safe.
 
 ### Change detection
 
-A rebuild is due when the window re-centres or when any region-plane in the window changes what the adapter reads:
-an Indoors flag, a wall or roof object, or a corner height on an indoor or roof plane. The driver keeps a digest of
-those inputs per region-plane, compared on the view's existing region rebuild path, so an unrelated edit (a tree
-moved, a ground material) queues nothing.
+A rebuild is due when the window re-centres or when the generation number of the published world has moved. The
+number moves with every edit and every loaded region, so an unrelated edit (a tree moved, a ground material) starts a
+build too. The build compares its field with the applied one and publishes only a different one. Comparing one number
+costs the view thread about 0.02 ms, where digests of all inputs took 70 ms in a world of 30 regions.
 
 ## Render integration
 
@@ -784,7 +785,7 @@ an existing overload forwards to them.
   issue, so a regression fails loudly instead of cutting outside.
 - A diagonal boundary wall reports `interior.diagonal-wall`.
 - A roof with an unreadable mesh reports `interior.roof-mesh` once and keeps its `CeilingY` top.
-- Change detection: an Indoors flag edit queues a rebuild and a tree move does not.
+- Change detection: an Indoors flag edit publishes a field and a tree move does not.
 - A walk surface of an opted-in archetype whose hit point lies in the field is skipped, and a lower candidate wins.
 
 `KhaozEngine.Render.Tests`, GPU-free:

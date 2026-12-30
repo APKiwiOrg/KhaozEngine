@@ -16,11 +16,11 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeRendererTileTrackingTests
+public sealed class NativeRendererTileWorldEditTests
 {
     [NativeRendererCandidateTheory]
     [InlineData(80, 56)]
-    public void ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(int width, int height)
+    public void AnEditOfALoadedWorldReachesTheNativeImage(int width, int height)
     {
         using var folder = new TempDir();
         var authored = TileRenderTestData.RiverWorld();
@@ -58,7 +58,6 @@ public sealed class NativeRendererTileTrackingTests
         view.LoadRegion(TileRenderTestData.Region);
         view.Flush(int.MaxValue);
         byte[] before = Capture();
-        Assert.Null(world.Native);
 
         const int rim = TileRenderTestData.RiverMinX;
         world.SetCornerHeightCm(rim, 24, 0, 200);
@@ -74,7 +73,6 @@ public sealed class NativeRendererTileTrackingTests
         var features = MemoryMarshal.Read<khaoz_render_required_features>(packet.Slice((int)block.offset, (int)block.size)).bits;
         foreach (var feature in new[] { NativeRendererFeature.TileGround, NativeRendererFeature.Water, NativeRendererFeature.Foliage })
             Assert.True((features & (1ul << ((int)feature - 1))) != 0, feature.ToString());
-        Assert.Null(world.Native);
         CheckValidation(device);
 
         byte[] Capture()
@@ -82,7 +80,7 @@ public sealed class NativeRendererTileTrackingTests
             scene.Begin();
             view.Draw(focus);
             scene.PrepareFrame(width, height);
-            using (GpuRecording.Open(device, commands, nameof(ALoadedAndEditedWorldDrawsWithoutStartingTileTracking)))
+            using (GpuRecording.Open(device, commands, nameof(AnEditOfALoadedWorldReachesTheNativeImage)))
                 scene.RenderInternal(commands, width, height, target);
             device.Submit(commands);
             return GpuReadback.ToRgba(device, color, width, height);

@@ -116,6 +116,31 @@ public static partial class GroundCoverRenderer
             cache.Release(batch);
     }
 
+    /// <summary>What a worker needs to expand cover, or null when the options draw individual instances.</summary>
+    internal static GroundCoverFoliageCapture? CaptureGroundCover(this Scene3D scene,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> meshes, GroundCoverRenderOptions options,
+        IEnumerable<string> modelIds)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(meshes);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(modelIds);
+        return GroundCoverGpuCache.Retains(options)
+            ? GroundCoverFoliageCapture.Take(scene, meshes, options, modelIds)
+            : null;
+    }
+
+    /// <summary>The batch the cover's next draw submits, released like drawn cover, or null for a stale expansion.</summary>
+    internal static FoliageBatch? AdoptGroundCover(this Scene3D scene, GroundCoverFoliage prepared,
+        IReadOnlyDictionary<string, IReadOnlyList<MeshHandle>> meshes, GroundCoverRenderOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(prepared);
+        return GroundCoverGpuCache.Retains(options)
+            ? GpuCaches.GetValue(scene, static _ => new GroundCoverGpuCache()).Adopt(scene, prepared, meshes, options)
+            : null;
+    }
+
     static readonly Action<SceneInstances, MeshHandle, Matrix4x4, float, bool> QueuePart =
         static (instances, mesh, transform, dissolve, castsShadows) =>
             instances.Add(mesh, transform, Color.White, Material.None, dissolve, 0f, default, castsShadows);

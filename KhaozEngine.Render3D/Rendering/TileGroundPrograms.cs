@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace KhaozEngine.Render3D
 {
@@ -41,19 +42,32 @@ namespace KhaozEngine.Render3D
         /// fragment reads them, rounded and clamped to the set. A lane whose weight is zero still counts, which keeps
         /// the scan to the slots alone and can only choose a dearer program than needed, never a cheaper one.</summary>
         internal static TileGroundProgram ForMesh(ReadOnlySpan<ModelVertex> vertices, TileGroundProgram[] layers)
+            => ForSlots(SlotsUsed(vertices), layers);
+
+        /// <summary>One bit for every slot the vertices name, clamped to the largest set.</summary>
+        internal static ulong SlotsUsed(ReadOnlySpan<ModelVertex> vertices)
+        {
+            const int last = TileGroundMaterialConfig.MaxMaterials - 1;
+            ulong used = 0;
+            foreach (ref readonly ModelVertex v in vertices)
+            {
+                used |= 1UL << Corner(v.Uv.X, last);
+                used |= 1UL << Corner(v.Uv.Y, last);
+                used |= 1UL << Corner(v.Tangent.X, last);
+                used |= 1UL << Corner(v.Tangent.Y, last);
+                if (v.Tangent.W > 0.5f) used |= 1UL << Math.Clamp((int)(v.Tangent.W - 0.5f), 0, last);
+            }
+            return used;
+        }
+
+        /// <summary>The highest need of the used slots in a set of <paramref name="layers"/>.</summary>
+        internal static TileGroundProgram ForSlots(ulong used, TileGroundProgram[] layers)
         {
             TileGroundProgram need = TileGroundProgram.Plain;
             int last = Math.Min(TileGroundMaterialConfig.MaxMaterials, layers.Length) - 1;
             if (last < 0) return need;
-            foreach (ref readonly ModelVertex v in vertices)
-            {
-                need = Max(need, layers[Corner(v.Uv.X, last)]);
-                need = Max(need, layers[Corner(v.Uv.Y, last)]);
-                need = Max(need, layers[Corner(v.Tangent.X, last)]);
-                need = Max(need, layers[Corner(v.Tangent.Y, last)]);
-                if (v.Tangent.W > 0.5f) need = Max(need, layers[Math.Clamp((int)(v.Tangent.W - 0.5f), 0, last)]);
-                if (need == TileGroundProgram.ReliefHex) break;
-            }
+            for (; used != 0; used &= used - 1)
+                need = Max(need, layers[Math.Min(BitOperations.TrailingZeroCount(used), last)]);
             return need;
         }
 

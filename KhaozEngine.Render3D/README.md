@@ -2788,6 +2788,8 @@ refusals can be reached by finite non-unit rotations and scale, so they carry jo
 
 Create a `FoliageBatch` once from authored `FoliageInstance` mesh handles, transforms and stable thinning
 ranks in `[0, 1)`. `Scene3D.DrawFoliage` submits it each frame with a focus and `FoliageRenderSettings`.
+Creating a batch sorts and packs its instances in one call into the engine's native library, so it needs that
+library with either renderer.
 Transforms upload on first visibility and remain resident. CPU work selects spatial patch prefixes.
 The native renderer uploads them while it prepares the first view that submits the batch, seen or not, and
 `LastFoliageStats` still counts them in the first frame that shows a patch.

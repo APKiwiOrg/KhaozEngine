@@ -480,6 +480,7 @@ group included. A new check that reads a base belongs there.
 | `tests-without-a-run.py landing`, the results of the group and of the reused run | `CI passed` runs it in every group |
 | Scope: segments, routes, test parts, the native and scene paths, the Windows window tests | Chooses jobs and judges nothing. The rule on the changed files covers it |
 | Foliage conformance and Windows console | Their base chooses whether they run, and their runs cover every row |
+| `run-script-tests.py`, the script tests that name a changed file | Product CI calls it with `--all`, which reads no base |
 
 Nothing else in these workflows reads a base. The version, changelog, dash, prose, file size and test health guards compare
 files of one tree. The guards for a release and for the shared package feed read tags and `origin/main`, and no job here

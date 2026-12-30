@@ -5,6 +5,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
 from functools import cache
+from graphlib import TopologicalSorter
 from hashlib import sha256
 import importlib.util
 import json
@@ -20,9 +21,12 @@ import textwrap
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
-from packed_gpu_gate_workflows import Context, Document, status_checked
+from packed_gpu_gate_workflows import Context, Document, FUNCTIONS, execute, status_checked
 
 ROOT = Path(__file__).resolve().parents[2]
+RIDS = ('linux-x64', 'linux-arm64', 'osx-arm64', 'win-x64')
+NATIVE_BUILDS = {f'native-build-{rid}' for rid in RIDS}
+NATIVE_MANAGED = {f'native-managed-{rid}' for rid in RIDS}
 
 
 def load_module(name, path):
@@ -122,6 +126,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         'native/src/physics/shapes/shape_store.hpp',
         'native/src/abi/abi_version.cpp',
         'native/include/khaoz/khaoz_core.h',
+        'native/include/khaoz/khaoz_abi_version.h',
     ):
         full, segments, _ = matcher.select(rules, [path])
         assert not full
@@ -148,12 +153,21 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert world_data['physics_rids'] == []
         assert world_data['native_test_rids'] == ['linux-x64']
     assert plan(False, ['compile-map-doc-oracle-harness'], plan_work)['native_test_rids'] == ['linux-x64']
+    for part in ([], ['--test-part', '1/1']):
+        floating_point = planned(['false', '["floating-point"]', '--include-candidate-gate', *part])
+        assert floating_point['physics_rids'] == []
+        assert floating_point['world_data_tests'] == ['KhaozEngine.FloatingPoint.Tests/KhaozEngine.FloatingPoint.Tests.csproj']
+        assert floating_point['native_test_rids'] == ['linux-x64']
+    render_alone = plan(False, ['compile-coverage-verify-tests'], plan_work)
+    assert render_alone['physics_rids'] == render_alone['world_data_tests'] == []
+    assert render_alone['native_test_rids'] == ['linux-x64']
 
     fake = scratch / 'physics-resolver'
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid linux-x64 --world-data") ;;\n'
+        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid win-x64"'
+        '|"--host --rid linux-x64 --world-data") ;;\n'
         '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
@@ -198,6 +212,181 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert json.loads(result.stdout)['native'] == (retained == 'no')
         found = {path.parent.name for path in destination.glob('*/inventory.json')}
         assert found == ({'linux-x64', 'osx-arm64'} if retained == 'yes' else set())
+
+    module, _ = planner()
+    event = scratch / 'tooling-pr.json'
+    event.write_text('{"action":"synchronize","pull_request":{"labels":[]}}')
+    head = head_commit()
+    for suite, changed, expected in (
+        ('renderer', 'tools/Renderer.Perf.Tooling.Tests/Fixture.cs', {'linux-x64', 'osx-arm64', 'win-x64'}),
+        ('coverage', 'tools/Coverage.Verify.Tests/Fixture.cs', {'linux-x64'}),
+        ('items', 'tools/Items.Benchmark.Tests/Fixture.cs', {'linux-x64'}),
+    ):
+        with patch.object(module, 'changed_paths', return_value=[changed]):
+            tooling = planned(['false', '[]', '--native-base', head, '--pr-event-file', str(event)])
+        assert tooling['pr_tooling_suites'] == [suite] and not tooling['pr_physics_rids'], tooling
+        destination = scratch / f'tooling-{suite}'
+        result = subprocess.run(
+            ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
+            input=json.dumps(tooling), text=True, capture_output=True, cwd=ROOT,
+            env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
+                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': 'yes'},
+        )
+        assert result.returncode == 0, result.stderr
+        assert {path.parent.name for path in destination.glob('*/inventory.json')} == expected, suite
+        assert not (destination / 'qualification').exists(), suite
+        if suite == 'items':
+            event.write_text('{"action":"unlabeled","label":{"name":"ci/product-only"},"pull_request":{"labels":[]}}')
+            with patch.object(module, 'changed_paths', return_value=[changed]):
+                released = planned(['false', '[]', '--native-base', head, '--pr-event-file', str(event)])
+            assert released['pr_tooling_suites'] == ['items'] and released['pr_tooling_rids'] == ['linux-x64'], released
+        if suite == 'renderer':
+            reducer = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['group_reuse']
+            reduced = reducer(tooling, dict(routes=['tooling'], url='', attempt=1, tree=head))
+            assert reduced['pr_tooling_rids'] == ['osx-arm64'] and not reduced['pr_physics_rids'], reduced
+
+    check_tooling_stage_handoff(scratch)
+    check_vulkan_candidate_stage_handoff(scratch)
+
+
+def check_tooling_stage_handoff(scratch):
+    local_action = '.github/actions/physics-test-stage/action.yml'
+    native_loader = 'KhaozEngine.Render3D/Models/NativeGltfDocument.cs'
+    current = {file for file in (local_action, native_loader) if (ROOT / file).is_file()}
+    workflow_dir = ROOT / '.github/workflows'
+    workflows = {}
+    cases = (
+        ('tooling-validation', 'renderer', 'macOS', 'osx-arm64', ('Build',), 'render'),
+        ('tooling-validation', 'renderer', 'Windows', 'win-x64', ('Build',), 'render'),
+        ('tooling-validation', 'renderer', 'Linux', 'linux-x64', ('Build',), 'render'),
+        ('tooling-validation', 'coverage', 'Linux', 'linux-x64', ('Build',), 'render'),
+        ('tooling-validation', 'items', 'Linux', 'linux-x64', ('Build',), 'physics'),
+        ('foliage-conformance', 'conformance', 'Linux', '', ('Build',), 'host-build'),
+        ('windows-console', 'native-console', 'Windows', '', ('Build: managed tests',), 'host-build'),
+        ('gpu-hosted-bench', 'bench', 'Linux', '', ('Build (Linux)', 'Build (Windows)'), 'ordinary'),
+        ('gpu-hosted-bench', 'renderer-bench', 'Linux', '', ('Build isolated renderer performance project',), 'isolated'),
+    )
+    action_path = ROOT / local_action
+    action = Document(action_path.name, action_path.read_text()).read()
+    resolver = next(step for step in action['runs']['steps'] if step.get('id') == 'resolve')
+    (scratch / 'scripts').mkdir()
+    (scratch / 'scripts/resolve-native-stage.py').write_text(textwrap.dedent('''        import json, os, sys
+        from pathlib import Path
+        Path('resolver.json').write_text(json.dumps([sys.argv[1:], os.environ.get('KHAOZ_NATIVE_STAGE')]))
+        print(Path.cwd() / 'selected/lib')
+    '''))
+
+    for filename, job, runner_os, rid, builds, mode in cases:
+        if filename not in workflows:
+            path = workflow_dir / f'{filename}.yml'
+            workflows[filename] = Document(path.name, path.read_text()).read()['jobs']
+        steps = workflows[filename][job]['steps']
+        stage_index, = (index for index, step in enumerate(steps)
+                        if step.get('uses', '').endswith('/physics-test-stage'))
+        for build in builds:
+            build_index, = (index for index, step in enumerate(steps) if step.get('name') == build)
+            assert stage_index < build_index, (job, build)
+        stage = steps[stage_index]
+        sources = ('', 'hosted', 'current', 'retained', 'unavailable') if filename == 'tooling-validation' else ('',)
+        for source in sources:
+            run = ScopedRun({'inputs.pr-stage-source': source, 'runner.os': runner_os,
+                             'github.workspace': str(scratch)})
+            for files, enabled in ((current, True),
+                                   ({local_action}, mode not in ('render', 'isolated')),
+                                   (set(), mode not in ('render', 'isolated', 'physics'))):
+                with patch.dict(FUNCTIONS, hashFiles=lambda path: 'present' if path in files else ''):
+                    assert run.holds(run.condition(stage.get('if', True))) is enabled, (job, source, files)
+            inputs = {key: item.get('default', '') for key, item in action['inputs'].items()}
+            inputs.update(run.value(stage.get('with', {})))
+            temp = scratch / 'runner'
+            context = {f'inputs.{key}': value for key, value in inputs.items()}
+            context.update({'runner.temp': str(temp), 'github.token': ''})
+            arguments = ['--host']
+            if mode == 'isolated':
+                arguments.extend(['--checkout', str(scratch)])
+            if rid:
+                arguments.extend(['--rid', rid])
+            downloaded = str(temp / 'physics-test-stage')
+            if source == 'current':
+                arguments.extend(['--same-run-stage', downloaded])
+            arguments.append('--world-data')
+            if mode != 'physics':
+                arguments.append('--render')
+            if mode == 'host-build' or (not source and filename == 'tooling-validation'):
+                arguments.append('--allow-ci-build')
+            check_stage_resolver(scratch, resolver, context, source, arguments, downloaded)
+
+
+def check_stage_resolver(scratch, resolver, context, source, arguments, downloaded):
+    recording = scratch / 'resolver.json'
+    recording.unlink(missing_ok=True)
+    exports = scratch / 'stage-env'
+    exports.write_text('')
+    run = ScopedRun(context)
+    stage_env = {key: run.text(value) for key, value in resolver['env'].items()}
+    environment = {**os.environ, **stage_env,
+                   'RUNNER_OS': 'Linux', 'GITHUB_ENV': str(exports), 'GITHUB_OUTPUT': str(scratch / 'outputs'),
+                   'GITHUB_ACTION_PATH': str(scratch / '.github/actions/physics-test-stage')}
+    Path(environment['GITHUB_ACTION_PATH']).mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(['bash', '-c', resolver['run']], cwd=scratch, capture_output=True, text=True,
+                            env=environment)
+    assert result.returncode == (22 if source == 'unavailable' else 0), (arguments, result)
+    if source == 'unavailable':
+        assert not recording.exists() and not exports.read_text()
+    else:
+        expected_stage = {'retained': downloaded, 'current': None}.get(source, '')
+        assert json.loads(recording.read_text()) == [arguments, expected_stage], (arguments, result)
+        assert exports.read_text().splitlines() == [
+            f'KhaozNativeLibPath={scratch.resolve() / "selected/lib"}', 'KhaozNativeLibraryOnly=true'], (source, exports.read_text())
+
+
+def check_vulkan_candidate_stage_handoff(scratch):
+    workflow = ROOT / '.github/workflows/cross-platform-gpu.yml'
+    steps = Document(workflow.name, workflow.read_text()).read()['jobs']['gpu-golden']['steps']
+    download_index, = (i for i, step in enumerate(steps) if step.get('id') == 'vulkan-build-candidate')
+    select_index, = (i for i, step in enumerate(steps)
+                     if step.get('name') == 'Select the verified Vulkan candidate for the build')
+    build_index, = (i for i, step in enumerate(steps) if step.get('name') == 'Build the shard in Release')
+    probe_index, = (i for i, step in enumerate(steps) if step.get('uses') == './.github/actions/vulkan-suite-setup')
+    assert download_index < select_index < build_index < probe_index
+
+    download, select, probe = steps[download_index], steps[select_index], steps[probe_index]
+    action = ROOT / '.github/actions/vulkan-suite-setup/action.yml'
+    downloads = [step for step in Document(action.name, action.read_text()).read()['runs']['steps']
+                 if step.get('uses', '').startswith('actions/download-artifact@')]
+    existing, = downloads
+    assert download['with'] == existing['with']
+    for native, evidence, provider, runner, expected in (
+        (True, True, 'candidate', 'Linux', True),
+        (False, True, 'candidate', 'Linux', False),
+        (True, False, 'candidate', 'Linux', False),
+        (True, True, 'control', 'Linux', False),
+        (True, True, 'candidate', 'Windows', False),
+    ):
+        run = ScopedRun({'matrix.nativeRenderer': native, 'matrix.vulkanEvidence': evidence,
+                         'matrix.provider': provider, 'runner.os': runner,
+                         'steps.vulkan-build-candidate.outcome': 'success' if expected else 'skipped'})
+        assert run.holds(run.condition(download['if'])) is expected
+        assert run.holds(run.condition(select['if'])) is expected
+        downloaded = run.text(probe['with']['candidate-downloaded'])
+        composite = ScopedRun({'inputs.provider': provider, 'inputs.candidate-downloaded': downloaded})
+        assert composite.holds(composite.condition(existing['if'])) is (provider == 'candidate' and not expected)
+
+    library = scratch / 'vulkan-suite-native/libkhaoz_native.so'
+    library.parent.mkdir()
+    library.write_bytes(b'provider image')
+    digest = sha256(library.read_bytes()).hexdigest()
+    exports = scratch / 'vulkan-stage-env'
+    for given, expected in ((digest, True), ('0' * len(digest), False)):
+        exports.write_text('')
+        run = ScopedRun({'needs.vulkan-stage.outputs.digest': given})
+        selected = subprocess.run(
+            ['bash', '-c', select['run']], cwd=scratch, capture_output=True, text=True,
+            env={**os.environ, **run.value(select['env']), 'RUNNER_TEMP': str(scratch), 'GITHUB_ENV': str(exports)},
+        )
+        assert (selected.returncode == 0) is expected, selected
+        expected_env = [f'KhaozNativeLibPath={library.parent}', 'KhaozNativeLibraryOnly=true'] if expected else []
+        assert exports.read_text().splitlines() == expected_env
 
 
 def check_pr_physics_routes():
@@ -254,23 +443,9 @@ def check_pr_physics_routes():
                             '--pr-event-file', str(event)])
             assert plan['pr_full'] == expected and bool(plan['pr_full_skips']) == expected, (kind, labels, plan)
             if expected:
-                assert (routes['UNSHARDED_SUITE_SKIP'] in plan['pr_full_skips']) == (event_name == 'pull_request')
-
-    skips = set(routes['FULL_PR_NON_TEST_SKIPS'])
-    gpu = (ROOT / '.github/workflows/cross-platform-gpu.yml').read_text()
-    jobs = gpu[gpu.index('\njobs:\n'):]
-    blocks = re.split(r'^  ([A-Za-z0-9_-]+):\n', jobs, flags=re.M)
-    for job, body in zip(blocks[1::2], blocks[2::2]):
-        condition = re.search(r'^    if: (.*)$', body, re.M)
-        if condition and (condition.group(1).startswith("github.event_name == 'workflow_dispatch' &&")
-                          or 'metal_window_contracts' in condition.group(1)):
-            name = re.search(r'^    name: (.*)$', body, re.M)
-            label = name.group(1).strip("'\"") if name else job
-            display = f'GPU / {label}'
-            assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
-        elif condition and re.search(r"needs\.legs\.outputs\.\w+ != '\[\]'", condition.group(1)):
-            display = 'GPU / ' + re.search(r'^    name: (.*)$', body, re.M).group(1)
-            assert display in routes['full_non_test_skips']('pull_request'), f'GPU job {job} skips when its plan is empty'
+                skip = routes['UNSHARDED_SUITE_SKIP']
+                assert f'GPU / {skip}' in plan['pr_full_skips']
+                assert (f'GPU Metal / {skip}' in plan['pr_full_skips']) == (event_name == 'pull_request')
 
     for workflow in ('desktop-packed-qualification.yml', 'gpu-packed-cell.yml', 'showcase-packed-win-x64.yml',
                      'vulkan-headless-qualification.yml', 'windows-packed-vulkan-goldens.yml'):
@@ -614,8 +789,8 @@ def check_carried_skips(finish, needs, scratch):
         return output.read_text().strip().removeprefix('jobs=').split()
 
     jobs = {*needs, 'native-added-later'}
-    assert set(carried('scope test-secrets gpu-pr')) == jobs - {'scope', 'test-secrets', 'gpu-pr'}
-    assert set(carried('scope test-secrets gpu-pr tooling-pr')) == jobs - {'scope', 'test-secrets', 'gpu-pr', 'tooling-pr'}
+    assert set(carried('scope test-secrets gpu-pr-metal')) == jobs - {'scope', 'test-secrets', 'gpu-pr-metal'}
+    assert set(carried('scope test-secrets gpu-pr-metal tooling-pr-macos')) == jobs - {'scope', 'test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'}
     assert set(carried('scope test-secrets')) == jobs - {'scope', 'test-secrets'}
     assert set(carried('')) == jobs
 
@@ -647,6 +822,23 @@ class ScopedRun(Context):
 
     def lookup(self, *path):
         return self.values.get('.'.join(path))
+
+    def runs(self, job):
+        needed = job.get('needs', [])
+        if isinstance(needed, str):
+            needed = [needed]
+        condition = self.condition(job.get('if', True))
+        return self.holds(condition) and (status_checked(condition) or all(
+            self.lookup('needs', name, 'result') == 'success' for name in needed))
+
+    def with_results(self, jobs, results):
+        needs = {name: [job['needs']] if isinstance(job.get('needs'), str) else job.get('needs', [])
+                 for name, job in jobs.items()}
+        for name in TopologicalSorter(needs).static_order():
+            if name not in results:
+                results[name] = 'success' if self.runs(jobs[name]) else 'skipped'
+            self.values[f'needs.{name}.result'] = results[name]
+        return results
 
 
 def check_linux_branch_scope(matcher, checkout, scratch, base, head):
@@ -694,13 +886,17 @@ def check_linux_check_jobs():
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
     abi, = [step for step in jobs['native-lint']['steps'] if 'check-native-abi-bump.py' in step.get('run', '')]
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
+        f'native-{kind}-{rid}' for kind in ('build', 'managed') for rid in ('osx-arm64', 'win-x64')
+    } | {
         name for name, job in jobs.items() if job.get('uses') or job.get('runs-on', '').startswith(('macos', 'windows'))
     }
     assert {'water-arm64', 'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'} <= platform_jobs
 
     outputs = dict.fromkeys(('full', 'build', 'water', 'physics', 'native', 'candidate',
                              'pr-gpu', 'pr-terrain', 'pr-nav', 'pr-tooling'), 'true')
-    outputs.update(reuse='false', segments='[]', **{'group-reuse': 'false', 'test-parts': '[1,2,3]'})
+    outputs.update(reuse='false', segments='[]', **{'group-reuse': 'false', 'test-parts': '[1,2,3]',
+                   'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
+                   'pr-tooling-rids': '["linux-x64","osx-arm64","win-x64"]'})
     for linux_only in (True, None):
         run = ScopedRun({
             'inputs.linux-only': linux_only, 'github.event_name': 'workflow_dispatch',
@@ -713,10 +909,17 @@ def check_linux_check_jobs():
             subprocess.run(['bash', '-eo', 'pipefail', '-c', recipe['run']], cwd=ROOT, check=True,
                            env={**os.environ, **env, 'GITHUB_OUTPUT': str(output)})
             values = dict(line.split('=', 1) for line in output.read_text().splitlines())
-        for key in ('matrix', 'physics-matrix'):
+        for key in ('physics-matrix', *(f'{rid}-matrix' for rid in RIDS)):
             run.values[f'needs.scope.outputs.native-{key}'] = values[key]
-        skipped = {name for name, job in jobs.items() if not run.holds(run.condition(job.get('if', True)))}
-        assert skipped == (platform_jobs if linux_only else set()), (linux_only, skipped)
+        for rid in RIDS:
+            entries = json.loads(values[f'{rid}-matrix'])['include']
+            assert [row['rid'] for row in entries] == ([] if linux_only and not rid.startswith('linux') else [rid])
+        if linux_only:
+            for name in platform_jobs:
+                if name in NATIVE_BUILDS:
+                    run.values[f'needs.{name}.result'] = 'skipped'
+        skipped = {name for name, job in jobs.items() if not run.runs(job)}
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos'}) | {'metal-test-output'}, (linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -727,17 +930,14 @@ def check_linux_check_jobs():
                     assert runners and all(runner.startswith('ubuntu') for runner in runners), (name, runners)
                 else:
                     assert job['runs-on'].startswith('ubuntu'), name
-        else:
-            assert {row['rid'] for row in json.loads(values['matrix'])['include']} == {
-                'osx-arm64', 'win-x64', 'linux-x64', 'linux-arm64',
-            }
-
         assert run.holds(run.condition(abi['if'])) == bool(linux_only), 'A Linux check must find a missing ABI bump'
         assert run.value(finish['full']) == ('false' if linux_only else 'true')
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
-        assert set(json.loads(run.value(finish['allow-skipped-always']))) == calls | {jobs[name]['name'] for name in calls}
+        assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
+            calls | {jobs[name]['name'] for name in calls} | {'metal-test-output', jobs['metal-test-output']['name']}
+        )
 
 
 def check_native_gpu_verdict():
@@ -758,8 +958,9 @@ def check_native_gpu_verdict():
         ('no candidate with a rebuilt stage', {'native'}, 'success', set()),
     ):
         run = ScopedRun({
-            'github.event_name': 'push', 'needs.scope.result': 'success', 'needs.native-build.result': build,
-            'needs.scope.outputs.segments': '[]',
+            'github.event_name': 'push', 'needs.scope.result': 'success', 'needs.native-build-linux-x64.result': build,
+            'needs.scope.outputs.segments': '[]', 'needs.scope.outputs.pr-tooling-suites': '[]',
+            'needs.native-build-osx-arm64.result': build,
             **{f'needs.scope.outputs.{name}': str(name in scope).lower() for name in ('reuse', 'candidate', 'native')},
         })
         run.values[f'needs.{output}.result'] = 'success' if run.holds(run.condition(jobs[output]['if'])) else 'skipped'
@@ -778,11 +979,20 @@ def check_split_job_verdict():
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
     split = {'linux', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
-    native = {'native-managed', 'native-physics'}
-    assert jobs['native-managed']['runs-on'] == jobs['native-build']['runs-on']
-    assert jobs['native-managed']['strategy'] == jobs['native-build']['strategy']
-    assert 'native-build' in jobs['native-managed']['needs']
-    artifacts = {step['with']['name']: step['with']['retention-days'] for step in jobs['native-build']['steps']
+    native = NATIVE_MANAGED | {'native-physics', 'native-worlddata'}
+    unnamed = [name for name, job in jobs.items() if 'matrix' in job.get('strategy', {}) and '${{ matrix.' not in job['name']]
+    assert not unnamed, f'GitHub adds the matrix values to the names of {unnamed}'
+    for rid in RIDS:
+        managed, build = jobs[f'native-managed-{rid}'], jobs[f'native-build-{rid}']
+        shown = ScopedRun({'matrix.rid': rid})
+        assert shown.text(managed['name']) == f'Test: native-managed-{rid}'
+        assert shown.text(build['name']) == f'Build: native-{rid}'
+        assert managed['runs-on'] == build['runs-on']
+        assert managed['strategy'] == build['strategy']
+        assert set(managed['needs']) == {'scope', f'native-build-{rid}'}
+        assert managed['steps'] == jobs['native-managed-osx-arm64']['steps']
+        assert build['steps'] == jobs['native-build-osx-arm64']['steps']
+    artifacts = {step['with']['name']: step['with']['retention-days'] for step in build['steps']
                  if step.get('uses', '').startswith('actions/upload-artifact@')}
     assert artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7
     assert artifacts['metal-cocoa-test-fixture'] == 1
@@ -793,22 +1003,21 @@ def check_split_job_verdict():
         ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true', 'test-parts': '[1]'},
          'skipped', split - {'tooling'}),
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
-        ('other RID build failed', 'synchronize', {'native': 'true', 'test-parts': '[1]'}, 'failure', native),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
-        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', {'native-managed'}),
+        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
         ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
-                   'native': 'false', 'candidate': 'false', 'test-parts': '[]', **outputs}
+                   'native': 'false', 'candidate': 'false', 'test-parts': '[]', 'pr-tooling-suites': '[]', **outputs}
         run = ScopedRun({
             'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/gpu-by-dispatch',
-            'needs.scope.result': 'success', 'needs.native-build.result': build,
+            'needs.scope.result': 'success',
+            **{f'needs.native-build-{rid}.result': build for rid in RIDS},
             **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
         assert {job for job in split | native if run.holds(run.condition(jobs[job]['if']))} == required, case
-        verdict_requires = required | ({'linux', 'product-tests'} if build == 'failure' else set())
-        assert (split | native) - set(run.value(allow).split()) == verdict_requires, (case, run.value(allow))
+        assert (split | native) - set(run.value(allow).split()) == required, (case, run.value(allow))
 
-    physics, = (step for step in jobs['native-managed']['steps'] if step.get('name') == 'Test: native physics')
+    physics, = (step for step in jobs['native-managed-osx-arm64']['steps'] if step.get('name') == 'Test: native physics')
     for os, stage, runs in (
         ('macOS', 'success', True), ('macOS', 'failure', False),
         ('Linux', 'success', False), ('Windows', 'success', False),
@@ -817,6 +1026,132 @@ def check_split_job_verdict():
         condition = run.condition(physics['if'])
         assert status_checked(condition)
         assert run.holds(condition) == runs, (os, stage)
+
+
+def load_finish(matcher, jobs):
+    step, = (step for step in jobs['ci-passed']['steps'] if '/ci-finish@' in step.get('uses', ''))
+    checkout, = (step for step in jobs['tooling']['steps'] if 'ci-finish' in step.get('with', {}).get('sparse-checkout', ''))
+    assert step['uses'].endswith(f"@{checkout['with']['ref']}")
+    path = Path(matcher.__file__).resolve().parents[1] / 'ci-finish/finish.py'
+    return load_module('ci_finish', path), step['with']
+
+
+def full_scope_run(event, outputs=None):
+    scope = {'full': 'true', 'reuse': 'false', 'group-reuse': 'false', 'native': 'true', 'candidate': 'true',
+             'build': 'true', 'water': 'true', 'physics': 'true', 'segments': '[]', 'test-parts': '[1,2,3]',
+             'pr-gpu': 'true', 'pr-terrain': 'true', 'pr-nav': 'true', 'pr-tooling': 'true',
+             'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
+             'pr-tooling-rids': '["linux-x64","osx-arm64","win-x64"]',
+             'pr-full': 'true', 'pr-full-skips': '[]', **(outputs or {})}
+    return ScopedRun({'github.event_name': event, 'needs.scope.result': 'success',
+                      **{f'needs.scope.outputs.{key}': value for key, value in scope.items()}})
+
+
+def check_unbuilt_native_consumers(matcher, jobs):
+    finish, gate = load_finish(matcher, jobs)
+    dependents = {
+        'linux-x64': {'linux', 'product-tests', 'gpu-test-output', 'water-x64', 'native-managed-linux-x64',
+                      'native-physics', 'native-gpu-linux-x64', 'native-gpu-faults-linux-x64',
+                      'native-gpu-sanitized-linux-x64', 'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
+        'linux-arm64': {'native-managed-linux-arm64', 'native-physics'},
+        'osx-arm64': {'water-arm64', 'native-managed-osx-arm64', 'native-gpu-osx-arm64',
+                      'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
+        'win-x64': {'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
+    }
+    downstream = {'native-pack', 'native-smoke', 'native-smoke-unsupported'}
+    for rid, direct_and_indirect in dependents.items():
+        failed_build = f'native-build-{rid}'
+        for full in ('false', 'true'):
+            routes = {'pr-full': full, 'pr-gpu': 'false' if full == 'false' and rid == 'osx-arm64' else 'true'}
+            baseline = full_scope_run('merge_group', routes).with_results(jobs, {})
+            assert {name for name in NATIVE_BUILDS if baseline[name] == 'success'} == NATIVE_BUILDS
+            selected = {name for name in direct_and_indirect | downstream if baseline[name] == 'success'}
+            assert selected - downstream == direct_and_indirect - (
+                {'gpu-pr-metal'} if routes['pr-gpu'] == 'false' else {'terrain-pr-macos'})
+            for failure in ('failure', 'cancelled'):
+                run = full_scope_run('merge_group', routes)
+                needs = run.with_results(jobs, {failed_build: failure})
+                skipped = {name for name in jobs if baseline[name] == 'success' and needs[name] == 'skipped'}
+                assert skipped == selected, (rid, failure, full, skipped ^ selected)
+                allowed = finish.parse_allowed(run.text(gate['allow-skipped']))
+                always = finish.parse_allowed(run.text(gate['allow-skipped-always']), api_names=True)
+                assert not skipped & (allowed | always), (rid, failure, 'excused consumer', skipped & (allowed | always))
+                results = {name: {'result': needs[name]} for name in jobs['ci-passed']['needs']
+                           if name in skipped | {failed_build} or needs[name] != 'skipped'}
+                passed, problems = finish.verdict(results, allowed, always, run.value(gate['full']) == 'true')
+                assert not passed and len(problems) == len(skipped) + 1, (rid, failure, problems)
+                results[failed_build]['result'] = 'success'
+                assert not finish.verdict(results, allowed, always, run.value(gate['full']) == 'true')[0]
+
+
+def check_split_calls(matcher, jobs):
+    routes = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+    policy = runpy.run_path(str(ROOT / 'scripts/renderer-tooling-selection.py'))
+    finish, gate = load_finish(matcher, jobs)
+    for event in ('pull_request', 'merge_group', 'push'):
+        scope = full_scope_run(event, {'pr-full-skips': json.dumps(routes['full_non_test_skips'](event))})
+        outcomes = scope.with_results(jobs, {})
+        allowed = finish.parse_allowed(scope.text(gate['allow-skipped-always']), api_names=True)
+        direct = finish.parse_allowed(scope.text(gate['allow-skipped']))
+        needs = {job: {'result': outcomes[job]} for job in jobs['ci-passed']['needs']}
+        passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
+        assert passed, (event, problems)
+        skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
+        assert skipped_ids == {'terrain-pr-macos'} | (set() if event == 'merge_group' else {'metal-test-output'}), (event, skipped_ids)
+        skips = [jobs[name]['name'] for name in skipped_ids]
+        for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
+            path = ROOT / '.github/workflows' / filename
+            called = Document(filename, path.read_text()).read()
+            groups, rows = set(), []
+            for name, job in jobs.items():
+                if job.get('uses', '').rsplit('/', 1)[-1] != filename:
+                    continue
+                given = scope.value(job['with'])
+                inputs = {key: spec.get('default') for key, spec in called['on']['workflow_call']['inputs'].items()}
+                context = ScopedRun({'github.event_name': event, 'github.run_id': 1, 'github.run_attempt': 1,
+                                     **{f'inputs.{key}': value for key, value in (inputs | given).items()}})
+                groups.add(context.text(called['concurrency']['group']))
+                if outcomes[name] == 'skipped':
+                    continue
+                child_jobs = called['jobs']
+                if filename == 'cross-platform-gpu.yml':
+                    pick, = (step for step in child_jobs['legs']['steps'] if step.get('id') == 'pick')
+                    env = tuple((key, context.text(value)) for key, value in pick['env'].items())
+                    plan = execute(ROOT, pick['shell'], pick['run'], env)
+                    rows.extend({row['leg'] for row in json.loads(plan['matrix'])['include']})
+                    assert set(job['needs']) - {'metal-test-output'} == {'scope'} | {
+                        f'native-build-{rid}' for rid in json.loads(plan['physics-rids'])}, (event, name, plan)
+                    if given['legs'] == 'non-metal':
+                        reference = execute(ROOT, pick['shell'], pick['run'], tuple(
+                            (key, 'all' if key == 'WANT' else value) for key, value in env))
+                    context.values.update({f"needs.legs.outputs.{key}": plan[re.search(r'outputs\.([\w-]+) }}$', value)[1]]
+                                           for key, value in child_jobs['legs']['outputs'].items()
+                                           if value.startswith('${{ steps.pick.outputs.')})
+                elif filename == 'tooling-validation.yml':
+                    select, = (step for step in child_jobs['select']['steps'] if step.get('id') == 'select')
+                    sha = 'a' * 40
+                    context.values.update({'github.sha': sha, 'inputs.ref': sha, 'inputs.trusted-ref': sha})
+                    env = tuple((key, context.text(value)) for key, value in select['env'].items())
+                    plan = execute(ROOT, select['shell'], select['run'], env)
+                    rows.extend((suite, row['os']) for suite in policy['TOOLING_SUITES']
+                                for row in json.loads(plan['matrix' if suite == 'renderer' else f'{suite}-matrix'])['include'])
+                    context.values.update({f"needs.select.outputs.{key}": value for key, value in plan.items()})
+                context.with_results(child_jobs, {})
+                skips.extend(f"{job['name']} / {child.get('name', child_name)}"
+                             for child_name, child in child_jobs.items()
+                             if context.lookup('needs', child_name, 'result') == 'skipped')
+            assert len(groups) == 2, (filename, event, groups)
+            if filename == 'cross-platform-gpu.yml':
+                assert Counter(rows) == {row['leg']: 1 for row in json.loads(reference['matrix'])['include']}
+            if filename == 'tooling-validation.yml':
+                assert Counter(rows) == Counter(
+                    [('renderer', os) for os, _ in policy['PLATFORMS']] +
+                    [(suite, 'ubuntu-26.04') for suite in policy['TOOLING_SUITES'] if suite != 'renderer'])
+        assert set(skips) | skipped_ids == allowed, (event, skips, allowed)
+        api = [{'id': 1, 'name': jobs['ci-passed']['name'], 'status': 'in_progress'}]
+        api.extend({'id': index, 'name': name, 'status': 'completed', 'conclusion': 'skipped'}
+                   for index, name in enumerate(sorted(skips), 2))
+        assert finish.audit_jobs(api, 1, True, allowed) == ([], [], 1)
 
 
 def merge_group_scope(scratch):
@@ -869,7 +1204,7 @@ def check_merge_group_reuse(scratch):
     outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
         ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr', 'tooling-pr'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert json.loads(outputs['test-parts']) == [], outputs
@@ -894,7 +1229,7 @@ def check_partial_merge_group_reuse(scratch):
     scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal'], outputs
     outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
     assert outputs['group-reuse-required'].split() == ['test-secrets'], outputs
@@ -906,7 +1241,7 @@ def check_merge_group_jobs(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
-    assert {'scope', 'gpu-pr', 'tooling-pr', 'native-managed', 'native-physics'} <= needs
+    assert ({'scope', 'gpu-pr-metal', 'tooling-pr-macos', 'native-physics', 'native-worlddata'} | NATIVE_MANAGED) <= needs
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
     assert allow.strip().startswith("${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' "
                                     "&& steps.carried-skips.outputs.jobs ||"), allow
@@ -922,9 +1257,13 @@ def check_merge_group_jobs(scratch):
                       ('tooling', "group-reuse != 'true'"),
                       ('gpu-test-output', "group-reuse != 'true'"),
                       ('water-x64', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
-                      ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
-                      ('native-managed', "needs.native-build.result != 'skipped'"),
-                      ('native-physics', "needs.native-build.result != 'skipped'"),
+                      ('terrain-pr', "group-reuse != 'true'"),
+                      ('terrain-pr-macos', "group-reuse != 'true'"),
+                      ('gpu-pr', "group-reuse != 'true'"), ('tooling-pr', "group-reuse != 'true'"),
+                      *((name, "native == 'true'") for name in sorted(NATIVE_BUILDS)),
+                      *((name, f"needs.{name.replace('managed', 'build')}.result == 'success'")
+                        for name in sorted(NATIVE_MANAGED)),
+                      ('native-physics', "native == 'true'"), ('native-worlddata', "native == 'true'"),
                       ('native-lint', "native == 'true'"), ('native-tidy', "native == 'true'"),
                       ('native-sanitized', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),
@@ -934,13 +1273,25 @@ def check_merge_group_jobs(scratch):
                       ('native-gpu-sanitized-linux-x64', "needs.gpu-test-output.result == 'success'"),
                       ('native-gpu-osx-arm64', "needs.gpu-test-output.result == 'success'")):
         assert gate in workflow_job(workflow, job), job
-    gpu = workflow_job(workflow, 'gpu-pr')
-    assert "legs: ${{ needs.scope.outputs.group-reuse == 'true' && 'metal-native' || 'all' }}" in gpu
-    tooling = workflow_job(workflow, 'tooling-pr')
+    gpu = workflow_job(workflow, 'gpu-pr-metal')
+    assert 'legs: metal-native' in gpu
+    tooling = workflow_job(workflow, 'tooling-pr-macos')
     assert "group-reuse-tooling == 'true'" in tooling
-    assert "renderer-platforms: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"macos-26\"]' || '[]' }}" in tooling
-    assert ("product-pr-suites: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"renderer\"]' || "
-            "needs.scope.outputs.pr-tooling-suites }}") in tooling
+    assert """renderer-platforms: '["macos-26"]'""" in tooling
+    assert """product-pr-suites: '["renderer"]'""" in tooling
+
+    jobs = Document('product-ci.yml', workflow).read()['jobs']
+    for metal, renderer in ((True, True), (True, False), (False, True), (False, False)):
+        outputs = {'native': 'false', 'candidate': 'false', 'group-reuse': 'true',
+                   'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
+                   'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
+        results = full_scope_run('merge_group', outputs).with_results(jobs, {})
+        expected = {'scope', 'test-secrets', 'ci-passed'}
+        if metal:
+            expected.add('gpu-pr-metal')
+        if renderer:
+            expected.add('tooling-pr-macos')
+        assert {name for name, result in results.items() if result == 'success'} == expected
 
 
 def check_native_reference_growth(matcher, rules, manifest):
@@ -1149,16 +1500,14 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         'docs/examples/EquipmentCoverageConsumer.cs',
     ))
     selector, golden = workflow.split('\n  gpu-golden:\n', 1)
-    gate, matrix_steps = golden.split('    steps:\n', 1)
+    _, matrix_steps = golden.split('    steps:\n', 1)
     matrix_steps = matrix_steps.split('\n  gpu-full-suite:', 1)[0]
-    assert re.findall(r'^    if: (.+)$', gate, re.M) == [
-        "${{ !cancelled() && needs.legs.result == 'success' }}"]
     for name in ('cross-platform-gpu', 'terrain-format', 'tooling-validation'):
         triggers = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\non:\n', 1)[1]
         assert re.search(r'^  workflow_call:', triggers, re.M) and not re.search(r'^  push:', triggers, re.M), name
     assert 'matrix.skip' not in matrix_steps and 'Report the GPU skip' not in matrix_steps
 
-    legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
+    legs_job = selector.split('\n  metal-test-output:\n', 1)[0]
     pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
     for event, metal_shards in (
@@ -1186,6 +1535,90 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
             ['metal-native'] if event == 'merge_group' else []), event
         assert values['sync'] == '[]' and values['candidate'] == 'false'
         assert set(json.loads(values['physics-rids'])) == {'linux-x64', 'osx-arm64', 'win-x64'}, event
+
+
+def check_metal_test_output(matcher, scratch):
+    producer = "metal-test-output"
+    product = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text()).read()["jobs"]
+    workflow = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text()
+    gpu = Document("cross-platform-gpu.yml", workflow).read()["jobs"]
+    routes = runpy.run_path(str(ROOT / "scripts/ci_product_pr_routes.py"))
+    finish = runpy.run_path(str(Path(matcher.__file__).resolve().parent.parent / "ci-finish/finish.py"))
+    verdict = finish["verdict"]
+    finish_inputs, = [step["with"] for step in product["ci-passed"]["steps"] if "allow-skipped" in step.get("with", {})]
+    assert product[producer]["needs"] == "scope" and producer in product["ci-passed"]["needs"]
+    assert producer in product["gpu-pr-metal"]["needs"] and producer in gpu["gpu-golden"]["needs"]
+    assert not {producer} & {*product["gpu-pr"]["needs"], *product["gpu-pr"]["with"]}, "only Metal waits for its test output"
+    assert product[producer]["steps"][-1]["uses"] == gpu[producer]["steps"][-1]["uses"]
+    pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
+    selected = {"render-1": "render", "render-2": "render", "rest": "rest", "projects-1": "projects-1"}
+
+    def matrix(event, source, carried, use_output, plan_for, provider, renderer, expected):
+        output = scratch / "metal-gpu-plan"
+        output.write_text("")
+        subprocess.run(["bash", "-c", pick], cwd=ROOT, check=True, capture_output=True, env={
+            **os.environ, "EVENT": event, "WANT": "metal-native", "PLAN_FOR": plan_for, "RENDERER": renderer,
+            "METAL_IMPLEMENTATION": provider, "VULKAN_IMPLEMENTATION": "stock", "BAKE": "false",
+            "RENDER_FILTER": "", "GITHUB_OUTPUT": str(output),
+        })
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        context = ScopedRun({
+            "inputs.pr-stage-source": source, "inputs.metal-test-output": use_output, "needs.legs.result": "success",
+            "needs.legs.outputs.metal_test_output": values["metal_test_output"],
+        })
+        standalone = context.holds(context.condition(gpu[producer]["if"]))
+        assert standalone == (bool(expected) and not source), (event, carried, provider)
+        for result in ("success", "failure", "cancelled", "skipped") if standalone else ("skipped",):
+            context.values[f"needs.{producer}.result"] = result
+            assert context.holds(context.condition(gpu["gpu-golden"]["if"])) == (
+                not standalone or result == "success"
+            ), (event, result)
+        actual = {}
+        for row in json.loads(values["matrix"])["include"]:
+            context.values["matrix.metalOutput"] = row.get("metalOutput")
+            if archive := context.value(gpu["gpu-golden"]["env"]["METAL_TEST_OUTPUT"]):
+                assert row["provider"] == "stock" and not row.get("nativeRenderer") and not row["metalEvidence"], row
+                actual[row["shard"]] = archive
+        assert actual == expected, (event, carried, provider, renderer, actual)
+
+    for case in (
+        ("pull_request", "current", False, False, "", "stock", "ordinary", {}),
+        ("push", "retained", False, False, "", "stock", "ordinary", {}),
+        ("merge_group", "current", False, True, "", "stock", "ordinary", selected),
+        ("merge_group", "retained", True, False, "", "stock", "ordinary", {}),
+        ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", selected),
+        ("workflow_dispatch", "", False, False, "", "both", "ordinary", {}),
+        ("workflow_dispatch", "", False, False, "", "stock", "native", {}),
+        ("schedule", "", False, False, "", "stock", "both", selected),
+    ):
+        matrix(*case)
+
+    for event, carried, gpu_selected, full in (
+        ("merge_group", False, True, True), ("merge_group", True, True, False),
+        ("merge_group", False, False, False), ("pull_request", False, True, True),
+        ("pull_request", False, True, False), ("push", False, True, True),
+        ("workflow_dispatch", False, False, True), ("schedule", False, False, True),
+    ):
+        required = event == "merge_group" and gpu_selected and not carried
+        for result in ("success", "failure", "cancelled", "skipped") if required else ("skipped",):
+            run = ScopedRun({
+                "github.event_name": event,
+                "needs.scope.result": "success", "needs.scope.outputs.reuse": "false",
+                "needs.scope.outputs.group-reuse": str(carried).lower(), "needs.scope.outputs.native": "false",
+                "needs.scope.outputs.pr-gpu": str(gpu_selected).lower(),
+                "needs.scope.outputs.pr-full": str(full).lower(),
+                "needs.scope.outputs.pr-full-skips": json.dumps(routes["full_non_test_skips"](event)),
+                "needs.scope.outputs.segments": "[]", "needs.scope.outputs.pr-tooling-suites": "[]",
+                "steps.carried-skips.outputs.jobs": producer,
+                f"needs.{producer}.result": result,
+            })
+            assert run.holds(run.condition(product[producer]["if"])) == required
+            assert run.holds(run.condition(product["gpu-pr-metal"]["if"])) == (gpu_selected and (not required or result == "success"))
+            assert run.value(product["gpu-pr-metal"]["with"][producer]) == (result == "success")
+            allowed = run.text(finish_inputs["allow-skipped"]).split()
+            always = json.loads(run.text(finish_inputs["allow-skipped-always"]) or "[]")
+            passed, problems = verdict({producer: {"result": result}}, allowed, always, full)
+            assert passed == (not required or result == "success"), (event, result, problems)
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):
@@ -1229,9 +1662,19 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
         # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
         if name == 'terrain-format':
             product = (ROOT / '.github/workflows/product-ci.yml').read_text()
-            terrain = product.split('\n  terrain-pr:\n', 1)[1].split('\n  tooling-pr:', 1)[0]
-            assert "skip-macos: ${{ needs.scope.outputs.pr-gpu == 'true' }}" in terrain
-            assert re.search(r'^        exclude: .*inputs\.skip-macos .*"macos-26"', workflow, re.M)
+            terrain = Document('product-ci.yml', product).read()['jobs']
+            golden = Document('terrain-format.yml', workflow).read()['jobs']['golden']
+            matrix = golden['strategy']['matrix']['os']
+            for job, expected in (('terrain-pr', {'ubuntu-26.04', 'windows-2025'}),
+                                  ('terrain-pr-macos', {'macos-26'})):
+                run = ScopedRun({f'inputs.{key}': value for key, value in terrain[job]['with'].items()})
+                assert set(run.value(matrix)) == expected
+            for gpu in ('true', 'false'):
+                run = ScopedRun({'needs.scope.result': 'success', 'needs.scope.outputs.reuse': 'false',
+                                 'needs.scope.outputs.pr-terrain': 'true', 'needs.scope.outputs.native': 'false',
+                                 'needs.scope.outputs.pr-gpu': gpu})
+                assert run.runs(terrain['terrain-pr'])
+                assert run.runs(terrain['terrain-pr-macos']) == (gpu == 'false')
         if name == 'foliage-conformance':
             assert '      skip-macos:' in workflow
             skip = workflow.split('      skip-macos:', 1)[1].split('\n    steps:', 1)[0]
@@ -1409,6 +1852,9 @@ def main():
     check_secret_scan()
     check_native_gpu_verdict()
     check_split_job_verdict()
+    jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
+    check_unbuilt_native_consumers(matcher, jobs)
+    check_split_calls(matcher, jobs)
     check_linux_check_jobs()
     check_product_test_weights()
 
@@ -1432,6 +1878,7 @@ def main():
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),
+        lambda scratch: check_metal_test_output(matcher, scratch),
         lambda scratch: check_native_call_sites(matcher, rules, manifest, scratch),
         lambda scratch: check_registered_native_roots(scratch),
         lambda scratch: check_test_stage_routing(matcher, rules, scratch),

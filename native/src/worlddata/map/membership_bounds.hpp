@@ -13,10 +13,11 @@
 namespace khaoz::worlddata::map {
 
 struct membership_bound_plan {
-    membership_status status = membership_status::missing_geometry;
     std::size_t cell = no_membership_cell;
     std::size_t opening = no_membership_cell;
-    std::optional<space_legacy_tag> legacy;
+    membership_status status = membership_status::missing_geometry;
+    /// The cell leaves its height to the old recipe. Its tag follows from the cell.
+    bool legacy = false;
     bool validates_patch = false;
     /// The bound names an opening that is not its face, and the released count takes the cell's faces again.
     bool counts_again = false;
@@ -40,18 +41,12 @@ struct membership_footprint {
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
 };
 
-/// One stamp per acquired read, shared across the footprints of this preparation.
-struct membership_ceiling_marks {
-    std::vector<std::size_t> stamps;
-    std::size_t generation = 0;
-};
-
 using membership_footprint_result = std::variant<membership_footprint, membership_prepare_failure>;
 
 [[nodiscard]] membership_footprint_result
 prepare_footprint(const fp::FpScope& scope, const map_effective_view& view, const membership_bound_demand& demand,
                   const membership_cells& cells, std::span<const membership_opening> openings,
-                  membership_ceiling_marks& marks, std::size_t& bytes, membership_byte_refusal* byte_refusal = nullptr,
-                  membership_geometry_counts* counts = nullptr);
+                  const membership_inventory& inventory, std::size_t& bytes,
+                  membership_byte_refusal* byte_refusal = nullptr, membership_geometry_counts* counts = nullptr);
 
 } // namespace khaoz::worlddata::map

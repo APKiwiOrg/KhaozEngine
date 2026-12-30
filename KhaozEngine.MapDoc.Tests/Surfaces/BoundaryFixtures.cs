@@ -38,6 +38,13 @@ internal static class BoundaryFixtures
         return (CompleteView(set), seam);
     }
 
+    internal static (MapSurfaceSet Set, MapSurfacePatch Coarse) TwoSeamsOnSameSources()
+    {
+        var (set, coarse, _, seam) = CoarseFineSet(2, true, 0);
+        coarse.Records.Add(seam with { Id = "second-coarse-fine-seam" });
+        return (set, coarse);
+    }
+
     internal static (MapScopedSurfaces View, (MapSurfaceRef Surface, MapSurfacePatch Patch) Neg,
         (MapSurfaceRef Surface, MapSurfacePatch Patch) Pos) NegativeSlotPair()
     {

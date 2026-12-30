@@ -1,7 +1,7 @@
 #include "khaoz/khaoz_terrain.h"
 #include "tiles_handover_fixture.hpp"
 #include "tiles_product_reads.hpp"
-#include "worlddata/tiles/row_codec.hpp"
+#include "worlddata/tiles/manifest_write.hpp"
 #include "worldstore_checks.hpp"
 
 #include <array>
@@ -58,7 +58,7 @@ void check_older_writers(khaoz_worldstore_token token) {
     constexpr std::string_view region_json = R"({"rx":0,"rz":0,"planes":[null]})";
     constexpr std::string_view catalog_json = "{}";
     constexpr std::string_view manifest_path = "world.json", region_path = "r_0_0.json";
-    constexpr auto abi = KHAOZ_NATIVE_ABI_VERSION;
+    const auto abi = khaoz_native_abi_version();
     khaoz_tiles_publication_info info{};
     khaoz_tiles_refusal refusal{};
     const auto check = [&](std::string_view operation, auto call) {
@@ -103,10 +103,10 @@ void check_older_writers(khaoz_worldstore_token token) {
 void check_terrain_refused(khaoz_worldstore_token token) {
     khaoz_terrain_config_desc config{};
     config.byte_size = sizeof(config);
-    config.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    config.abi_version = khaoz_native_abi_version();
     khaoz_terrain_sculpt_patch_desc sculpt{};
     sculpt.byte_size = sizeof(sculpt);
-    sculpt.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    sculpt.abi_version = khaoz_native_abi_version();
     sculpt.cell_size = 1.0F;
     CHECK(khaoz_terrain_set_config(token, &config) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(khaoz_terrain_patch_sculpt(token, &sculpt) == KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -197,7 +197,7 @@ TEST_SUITE("tiles_publication") {
             return static_cast<const std::uint8_t*>(data);
         };
         const khaoz_tiles_manifest_desc header{sizeof(header),
-                                               KHAOZ_NATIVE_ABI_VERSION,
+                                               khaoz_native_abi_version(),
                                                bytes(path),
                                                bytes(raw),
                                                static_cast<std::uint32_t>(path.size()),
@@ -333,7 +333,7 @@ TEST_SUITE("tiles_publication") {
         CHECK(state_of(*kept.snapshot, north) == KHAOZ_TILES_UNLOADED);
 
         test::handover_rows cleared;
-        const khaoz_tiles_byte_view empty{sizeof(empty), KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
+        const khaoz_tiles_byte_view empty{sizeof(empty), khaoz_native_abi_version(), nullptr, 0, 0};
         cleared.desc.catalogs = &empty;
         const auto hidden = document.prepare(cleared, loaded);
         CHECK_FALSE(catalog(*hidden.snapshot));
@@ -433,18 +433,11 @@ TEST_SUITE("tiles_publication") {
         CHECK(refusal.reason == KHAOZ_TILES_REASON_MANIFEST_REGION_HASH_MISSING);
         CHECK(test::all_zero(digest));
 
-        row_codec::writer out;
-        out.number(9, std::uint32_t{0});
-        out.number(10, std::uint32_t{0});
-        const auto encoded = out.finish();
-        const khaoz_tiles_byte_view rows{sizeof(rows), KHAOZ_NATIVE_ABI_VERSION, wire_bytes(encoded.data()),
-                                         static_cast<std::uint32_t>(encoded.size()), 0};
-        khaoz_tiles_file_info info{};
-        CHECK(khaoz_tiles_write_manifest(hidden.lease.token, &rows, nullptr, 0, &info, &refusal) == KHAOZ_OK);
-        check_key();
-        CHECK(refusal.family == KHAOZ_TILES_FAMILY_WRITE);
-        CHECK(refusal.reason == KHAOZ_TILES_WRITE_REGION_HASH_MISSING);
-        CHECK(info.required == 0);
+        refusal_detail error;
+        REQUIRE_THROWS_AS(static_cast<void>(write_manifest_file(*hidden.snapshot, {}, error)), write_refused);
+        CHECK(error.write_reason == KHAOZ_TILES_WRITE_REGION_HASH_MISSING);
+        CHECK(error.rx == east.rx);
+        CHECK(error.rz == east.rz);
     }
 
     TEST_CASE("LeasingTheShownVersionAcrossPreparePublishAndAbandonIsAtomic") {

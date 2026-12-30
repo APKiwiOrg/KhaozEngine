@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Catalog.Authoring;
@@ -87,12 +86,7 @@ public sealed partial class SqlServerContentAuthoringStore
         await RequireNotFrozenAsync(scope, nameof(ApplyEditsAsync), cancellationToken).ConfigureAwait(false);
 
         await OpenDraftAsync(scope, actor, note, cancellationToken).ConfigureAwait(false);
-        for (int i = 0; i < edits.Count; i++)
-        {
-            ContentEdit edit = edits[i];
-            await ApplyOneAsync(scope, edit, actor, cancellationToken).ConfigureAwait(false);
-            await AppendEditAuditAsync(scope, edit, actor, operatorId, note, cancellationToken).ConfigureAwait(false);
-        }
+        await WriteDraftRowsAsync(scope, edits, actor, operatorId, note, cancellationToken).ConfigureAwait(false);
 
         return await RequireDraftAsync(scope, cancellationToken).ConfigureAwait(false);
     }
@@ -146,6 +140,23 @@ public sealed partial class SqlServerContentAuthoringStore
             cancellationToken);
     }
 
+    const string DraftHeaderSql = """
+        SELECT base_version, opened_by, opened_at_utc, note, frozen_for_base_version
+        FROM dbo.catalog_draft WHERE draft_key = 1;
+        IF @@ROWCOUNT = 0 RETURN;
+        """;
+
+    const string DraftRowEditsSql = """
+        SELECT edit_ordinal, field_name, field_kind, int_value, blob_value
+        FROM dbo.catalog_draft_edit_field
+        ORDER BY edit_ordinal, field_name;
+
+        SELECT edit_ordinal, type_id, definition_id, content_key, operation, retire_policy, replacement_id,
+               fork_key, fork_flag_field, family_id, imported_retired
+        FROM dbo.catalog_draft_edit
+        ORDER BY edit_ordinal;
+        """;
+
     /// <summary>
     /// The open draft with its row edits, text intents and introductions expanded, or null. It is always a
     /// COMPLETE draft, whose text state is the backend's own, empty when nothing is held. The caller owns the
@@ -155,56 +166,43 @@ public sealed partial class SqlServerContentAuthoringStore
         SqlServerCatalogScope scope,
         CancellationToken cancellationToken)
     {
-        int baseVersion;
-        string openedBy;
-        DateTimeOffset openedAt;
-        string note;
-        int? frozen;
-        await using (SqlCommand command = Command(
-            scope,
-            """
-            SELECT base_version, opened_by, opened_at_utc, note, frozen_for_base_version
-            FROM dbo.catalog_draft WHERE draft_key = 1;
-            """))
+        await using SqlCommand command = Command(scope, DraftHeaderSql + "\n" + DraftRowEditsSql + "\n" + DraftTextSql);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                return null;
-            }
-
-            baseVersion = reader.GetInt32(0);
-            openedBy = reader.GetString(1);
-            openedAt = reader.GetDateTimeOffset(2);
-            note = reader.GetString(3);
-            frozen = reader.IsDBNull(4) ? null : reader.GetInt32(4);
+            return null;
         }
 
-        IReadOnlyList<ContentEdit> edits = await ReadEditsAsync(scope, cancellationToken).ConfigureAwait(false);
-        ContentDraftTextState text = await ReadDraftTextAsync(scope, cancellationToken).ConfigureAwait(false);
+        int baseVersion = reader.GetInt32(0);
+        string openedBy = reader.GetString(1);
+        DateTimeOffset openedAt = reader.GetDateTimeOffset(2);
+        string note = reader.GetString(3);
+        int? frozen = reader.IsDBNull(4) ? null : reader.GetInt32(4);
+
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ContentEdit> edits = await ReadEditsAsync(reader, cancellationToken).ConfigureAwait(false);
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        ContentDraftTextState text = await ReadDraftTextAsync(reader, cancellationToken).ConfigureAwait(false);
         return new ContentDraft(text, baseVersion, openedBy, openedAt, note, new ContentChangeSet(edits), frozen);
     }
 
-    /// <summary>Every pending edit in EDIT ORDINAL order, which is the order ids are allocated in.</summary>
     static async Task<IReadOnlyList<ContentEdit>> ReadEditsAsync(
-        SqlServerCatalogScope scope,
-        CancellationToken cancellationToken)
+        SqlServerCatalogScope scope, CancellationToken cancellationToken)
     {
-        Dictionary<long, List<ContentFieldEdit>> fields = await ReadEditFieldsAsync(scope, cancellationToken)
-            .ConfigureAwait(false);
+        await using SqlCommand command = Command(scope, DraftRowEditsSql);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadEditsAsync(reader, cancellationToken).ConfigureAwait(false);
+    }
 
-        await using SqlCommand command = Command(
-            scope,
-            """
-            SELECT edit_ordinal, type_id, definition_id, content_key, operation, retire_policy, replacement_id,
-                   fork_key, fork_flag_field, family_id, imported_retired
-            FROM dbo.catalog_draft_edit
-            ORDER BY edit_ordinal;
-            """);
+    /// <summary>Every pending edit in ordinal order, after its separately ordered field results.</summary>
+    static async Task<IReadOnlyList<ContentEdit>> ReadEditsAsync(
+        SqlDataReader reader, CancellationToken cancellationToken)
+    {
+        Dictionary<long, List<ContentFieldEdit>> fields = await ReadEditFieldsAsync(reader, cancellationToken)
+            .ConfigureAwait(false);
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
 
         var edits = new List<ContentEdit>();
-        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             long ordinal = reader.GetInt64(0);
@@ -255,19 +253,9 @@ public sealed partial class SqlServerContentAuthoringStore
     }
 
     static async Task<Dictionary<long, List<ContentFieldEdit>>> ReadEditFieldsAsync(
-        SqlServerCatalogScope scope,
-        CancellationToken cancellationToken)
+        SqlDataReader reader, CancellationToken cancellationToken)
     {
-        await using SqlCommand command = Command(
-            scope,
-            """
-            SELECT edit_ordinal, field_name, field_kind, int_value, blob_value
-            FROM dbo.catalog_draft_edit_field
-            ORDER BY edit_ordinal, field_name;
-            """);
-
         var byEdit = new Dictionary<long, List<ContentFieldEdit>>();
-        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             long ordinal = reader.GetInt64(0);
@@ -320,151 +308,6 @@ public sealed partial class SqlServerContentAuthoringStore
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>One edit written into the draft, replacing the standing one for its target or refusing it.</summary>
-    async Task ApplyOneAsync(
-        SqlServerCatalogScope scope,
-        ContentEdit edit,
-        string actor,
-        CancellationToken cancellationToken)
-    {
-        (long Ordinal, ContentEditOperation Operation)? standing =
-            await ReadStandingAsync(scope, edit, cancellationToken).ConfigureAwait(false);
-
-        if (standing is { } held && held.Operation != edit.Operation)
-        {
-            throw new ContentAuthoringException(
-                ContentAuthoringRefusal.EditTargetOperationCollision,
-                FormattableString.Invariant(
-                    $"The open draft already holds a {held.Operation} edit for type {edit.Type.Value} row {edit.DefinitionId} ('{edit.Key}'), so a {edit.Operation} of the same row is refused. A draft holds one pending intent per row."),
-                edit.Type,
-                edit.DefinitionId,
-                ContentAuthoringException.EditTargetCollisionReason)
-            { RowKey = edit.Key.ToString(), StandingOperation = held.Operation, RequestedOperation = edit.Operation };
-        }
-
-        // One reading per edit, shared by the edit row and its field rows, which are written together.
-        DateTimeOffset at = _clock();
-        long ordinal;
-        if (standing is { } replace)
-        {
-            // Same target, same operation: the newer edit wins the slot the older one already holds, so the
-            // draft never carries two intents for one row and the edit keeps its place in the order. It keeps
-            // its creation time too, and edited_at_utc is its update time.
-            ordinal = replace.Ordinal;
-            await using (SqlCommand update = Command(
-                scope,
-                """
-                UPDATE dbo.catalog_draft_edit
-                SET retire_policy = @policy, replacement_id = @replacement, fork_key = @forkKey,
-                    fork_flag_field = @forkFlag, family_id = @family, imported_retired = @importedRetired,
-                    edited_by = @actor, edited_at_utc = @at
-                WHERE edit_ordinal = @ordinal;
-                """))
-            {
-                BindEdit(update, edit, actor, at);
-                BindBigInt(update, "@ordinal", ordinal);
-                await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            await using SqlCommand clear = Command(
-                scope, "DELETE FROM dbo.catalog_draft_edit_field WHERE edit_ordinal = @ordinal;");
-            BindBigInt(clear, "@ordinal", ordinal);
-            await clear.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await using SqlCommand insert = Command(
-                scope,
-                """
-                INSERT INTO dbo.catalog_draft_edit(
-                    type_id, definition_id, content_key, operation, retire_policy, replacement_id, fork_key,
-                    fork_flag_field, family_id, imported_retired, edited_by, edited_at_utc, created_at_utc)
-                VALUES (@type, @id, @key, @operation, @policy, @replacement, @forkKey, @forkFlag, @family,
-                        @importedRetired, @actor, @at, @at);
-                SET @identity = CAST(SCOPE_IDENTITY() AS bigint);
-                """);
-            BindEdit(insert, edit, actor, at);
-            BindInt(insert, "@type", (int)edit.Type.Value);
-            BindInt(insert, "@id", edit.DefinitionId);
-            BindText(insert, "@key", edit.Key.ToString());
-            BindInt(insert, "@operation", (int)edit.Operation);
-            // Trigger result sets must not supply the ordinal used by the field inserts.
-            SqlParameter output = insert.Parameters.Add("@identity", SqlDbType.BigInt);
-            output.Direction = ParameterDirection.Output;
-            await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            ordinal = output.Value is long identity
-                ? identity
-                : throw new ContentAuthoringException(
-                    ContentAuthoringRefusal.DraftEditIdentityMissing,
-                    "The draft edit insert returned no identity, so its field rows have nothing to hang off.",
-                    edit.Type,
-                    edit.DefinitionId,
-                    ContentAuthoringException.SchemaMismatchReason);
-        }
-
-        for (int i = 0; i < edit.Fields.Count; i++)
-        {
-            ContentFieldEdit field = edit.Fields[i];
-            await using SqlCommand command = Command(
-                scope,
-                """
-                INSERT INTO dbo.catalog_draft_edit_field(
-                    edit_ordinal, field_name, field_kind, int_value, text_value, blob_value, created_at_utc)
-                VALUES (@ordinal, @name, @kind, @int, NULL, @blob, @at);
-                """);
-            BindBigInt(command, "@ordinal", ordinal);
-            BindTime(command, "@at", at);
-            BindText(command, "@name", field.Name);
-            BindInt(command, "@kind", (int)field.Value.Kind);
-            BindBigInt(
-                command,
-                "@int",
-                ContentFieldValue.StoresNumber(field.Value.Kind) && !field.Value.IsAbsent
-                    ? field.Value.Number
-                    : null);
-            BindBlob(
-                command,
-                "@blob",
-                ContentFieldValue.StoresBytes(field.Value.Kind) && !field.Value.IsAbsent
-                    ? field.Value.Bytes.ToArray()
-                    : null);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    static async Task<(long Ordinal, ContentEditOperation Operation)?> ReadStandingAsync(
-        SqlServerCatalogScope scope,
-        ContentEdit edit,
-        CancellationToken cancellationToken)
-    {
-        await using SqlCommand command = Command(
-            scope,
-            """
-            SELECT edit_ordinal, operation FROM dbo.catalog_draft_edit
-            WHERE type_id = @type AND definition_id = @id AND content_key = @key;
-            """);
-        BindInt(command, "@type", (int)edit.Type.Value);
-        BindInt(command, "@id", edit.DefinitionId);
-        BindText(command, "@key", edit.Key.ToString());
-
-        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
-            ? (reader.GetInt64(0), (ContentEditOperation)reader.GetInt32(1))
-            : null;
-    }
-
-    static void BindEdit(SqlCommand command, ContentEdit edit, string actor, DateTimeOffset at)
-    {
-        BindInt(command, "@policy", (int)edit.RetirePolicy);
-        BindInt(command, "@replacement", edit.ReplacementId);
-        BindText(command, "@forkKey", edit.ForkKey.IsEmpty ? null : edit.ForkKey.ToString());
-        BindText(command, "@forkFlag", edit.ForkFlagField);
-        BindBigInt(command, "@family", edit.FamilyId);
-        BindInt(command, "@importedRetired", edit.ImportedAsRetired ? 1 : 0);
-        BindText(command, "@actor", actor);
-        BindTime(command, "@at", at);
-    }
-
     /// <summary>
     /// The draft, its edits, its text intents and its introductions, gone. The edit fields go with the edits
     /// through the cascade the schema declares. The caller owns the transaction.
@@ -477,11 +320,11 @@ public sealed partial class SqlServerContentAuthoringStore
             "DELETE FROM dbo.catalog_draft_text_language;"])
         {
             await using SqlCommand edits = Command(scope, statement);
-            await edits.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, edits, cancellationToken).ConfigureAwait(false);
         }
 
         await using SqlCommand draft = Command(scope, "DELETE FROM dbo.catalog_draft;");
-        await draft.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, draft, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

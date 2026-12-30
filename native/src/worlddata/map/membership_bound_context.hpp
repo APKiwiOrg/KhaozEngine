@@ -5,7 +5,9 @@
 #include "membership_cells.hpp"
 #include "space_lower_cell.hpp"
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <optional>
 #include <span>
@@ -33,9 +35,30 @@ struct membership_context_bound {
     std::optional<space_legacy_tag> legacy;
 };
 
+struct membership_compilation_cost {
+    std::size_t faces;
+    std::size_t bytes;
+};
+
+struct membership_context_preparation {
+    void* workspace = nullptr;
+    void (*compile)(void*, membership_compilation_cost) = nullptr;
+    explicit operator bool() const noexcept { return compile != nullptr; }
+};
+
+struct membership_context_progress {
+    void* state = nullptr;
+    void (*patch)(void*, const validated_ground&, const cell_mask&) = nullptr;
+    void (*opening)(void*, std::size_t) = nullptr;
+};
+
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
+    std::size_t* compiled_faces = nullptr;
+    bool admit_only = false;
+    membership_context_preparation preparation{};
+    membership_context_progress progress{};
 };
 
 /// The patches one plan has validated, with their number carried along.
@@ -74,14 +97,19 @@ class membership_patch_validation {
     std::size_t visits_ = 0;
 };
 
+enum class membership_opening_mode : std::uint8_t { point_kernel, exact_triangles };
+
 class membership_bound_context {
   public:
     [[nodiscard]] static std::variant<membership_bound_context, membership_cold_failure>
     prepare(const map_effective_view& view, std::span<const membership_bound_request> requests,
-            membership_context_limits limits, membership_patch_validation validated = {});
+            membership_context_limits limits, membership_patch_validation validated = {},
+            membership_opening_mode openings = membership_opening_mode::point_kernel);
     static void prepare(const map_effective_view&&, std::span<const membership_bound_request>,
-                        membership_context_limits, membership_patch_validation = {}) = delete;
+                        membership_context_limits, membership_patch_validation = {},
+                        membership_opening_mode = membership_opening_mode::point_kernel) = delete;
 
+    [[nodiscard]] std::size_t face_count() const noexcept { return face_count_; }
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const membership_patch_validation& validation() const noexcept { return validated_; }
@@ -91,6 +119,9 @@ class membership_bound_context {
     [[nodiscard]] const ground_shape_view* physical(membership_cell_demand cell) const noexcept;
     [[nodiscard]] const membership_prepared_triangles* opening(record_ref ref,
                                                                membership_cell_demand cell) const noexcept;
+
+    [[nodiscard]] std::span<const surface_triangle> opening_faces(record_ref ref,
+                                                                  membership_cell_demand cell) const noexcept;
 
   private:
     struct patch {
@@ -105,11 +136,20 @@ class membership_bound_context {
         membership_prepared_triangles triangles;
     };
 
+    struct exact_opening_plane {
+        record_ref ref;
+        membership_cell_demand cell;
+        std::array<surface_triangle, max_cell_triangles> triangles;
+        std::size_t count;
+    };
+
     const map_effective_view* view_ = nullptr;
+    std::size_t face_count_ = 0;
     std::vector<std::size_t> surfaces_by_id_;
     membership_patch_validation validated_;
     std::vector<patch> patches_;
     std::vector<opening_plane> openings_;
+    std::vector<exact_opening_plane> exact_openings_;
 };
 
 [[nodiscard]] std::variant<std::size_t, membership_cold_failure>
@@ -119,6 +159,18 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
 /// The cell of a slot that an opening may name, which is absent from its patch.
 [[nodiscard]] std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
                                                                                   std::int32_t slot) noexcept;
+
+struct opening_surface_faces {
+    std::array<surface_triangle, max_cell_triangles> triangles;
+    std::size_t count = 0;
+};
+
+[[nodiscard]] std::variant<std::size_t, membership_cold_failure>
+count_opening_surface_faces(const surface_patch_view& patch, std::int32_t slot) noexcept;
+
+[[nodiscard]] std::variant<opening_surface_faces, membership_cold_failure>
+opening_surface_geometry(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot,
+                         const resource_pose* pose);
 
 /// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
 struct membership_face_tally {

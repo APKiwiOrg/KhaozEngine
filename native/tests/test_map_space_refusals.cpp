@@ -1,9 +1,12 @@
 #include "common/fp_scope.hpp"
+#include "map_ground_trace.hpp"
 #include "map_prepared_space_fixture.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_prism.hpp"
+#include "worlddata/map/prism_coverage_domain.hpp"
+#include "worlddata/map/refusal_error.hpp"
 
 #include <doctest/doctest.h>
 
@@ -14,10 +17,14 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory_resource>
+#include <optional>
 #include <ostream>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -161,6 +168,36 @@ TEST_SUITE("map_spaces") {
             const auto& reason = answer.observation.reason();
             rows.emplace(name, reason ? map_space_tests::refusal_row(*reason) : "-");
         }
+
+        map_space_tests::prepared_fixture invalid_coverage(6, "self-cross-room");
+        auto& invalid_prism = map_space_tests::edit_record<map::prism_domain>(invalid_coverage.view, "room-prism");
+        invalid_prism.upper_y = invalid_prism.lower_y;
+        const auto* witness = invalid_coverage.view.record_witness("room-prism");
+        REQUIRE(witness != nullptr);
+        const auto* prism_record = invalid_coverage.view.record(witness->reference).record;
+        REQUIRE(prism_record != nullptr);
+        map::prism_coverage::room_domain strict{prism_record, &invalid_prism, 0, 0, 0, {}, {}};
+        std::pmr::monotonic_buffer_resource scratch;
+        map::prism_coverage::arithmetic math(scratch);
+        std::optional<map::refusal> coverage;
+        try {
+            map::prism_coverage::compile_domain(fp, invalid_coverage.view, strict, math, scratch);
+        } catch (const map::refusal_error& failure) {
+            coverage = failure.detail;
+        }
+        REQUIRE(coverage);
+        const auto fields = map_ground_tests::refused(map::filled(coverage));
+        std::vector<std::string_view> sorted_fields;
+        for (const auto field : std::string_view(fields) | std::views::split('|'))
+            sorted_fields.emplace_back(field.begin(), field.end());
+        std::ranges::sort(sorted_fields);
+        std::string strict_row;
+        for (const auto field : sorted_fields) {
+            if (!strict_row.empty())
+                strict_row.push_back('|');
+            strict_row.append(field);
+        }
+        rows.emplace("coverage-invalid-payload", std::move(strict_row));
 
         const auto read_of = [](const map::map_effective_view& view, std::string_view surface) {
             auto read = view.reads.size();

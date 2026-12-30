@@ -48,17 +48,35 @@ internal sealed class TileManifestCapture : IDisposable
 
     internal string ReadRevision() => Convert.ToHexStringLower(SHA256.HashData(Original));
 
-    internal TileLoadedManifest Open(TileWorldLoadOptions? options)
+    internal TileLoadedManifest Open(TileWorldLoadOptions? options, bool trackSaveState = false)
     {
         byte[]? migrated = options is not null && options.Migrations.Count != 0
             ? TileManifestMigration.Prepare(ReadOriginalText(), _sourceName, options)
             : null;
-        return _capture.Borrow(token => Open(token, migrated));
+        return _capture.Borrow(token => Open(token, migrated, trackSaveState));
     }
 
-    private unsafe TileLoadedManifest Open(ulong capture, byte[]? migrated)
+    private unsafe TileLoadedManifest Open(ulong capture, byte[]? migrated, bool trackSaveState)
     {
-        using var world = new TileFileHandle();
+        var world = new TileFileHandle();
+        bool retained = false;
+        try
+        {
+            var opened = Open(capture, migrated, world, out var info);
+            if (!trackSaveState) return opened;
+            var manifest = new TileSavedManifest(info.revision, opened.Rows, world);
+            retained = true;
+            return opened with { Folder = new(info.folder), SavedManifest = manifest };
+        }
+        finally
+        {
+            if (!retained) world.Dispose();
+        }
+    }
+
+    private unsafe TileLoadedManifest Open(ulong capture, byte[]? migrated, TileFileHandle world,
+        out khaoz_tiles_file_world_info openedInfo)
+    {
         khaoz_tiles_file_world_info info;
         fixed (byte* text = migrated)
         {
@@ -80,10 +98,12 @@ internal sealed class TileManifestCapture : IDisposable
         if (rows.Manifest.Regions.Count != info.region_count || rows.Manifest.PlaneCount != info.plane_count ||
             info.revision.state != (uint)khaoz_tiles_file_revision_state.KHAOZ_TILES_REVISION_PRESENT)
             throw new InvalidDataException("Native tiles returned inconsistent world data.");
+        openedInfo = info;
         return new(rows, Convert.ToHexStringLower(info.revision.digest.bytes));
     }
 
     public void Dispose() => _capture.Dispose();
 }
 
-internal readonly record struct TileLoadedManifest(TileManifestRows Rows, string Revision);
+internal readonly record struct TileLoadedManifest(TileManifestRows Rows, string Revision,
+    TileFolderId Folder = default, TileSavedManifest? SavedManifest = null);

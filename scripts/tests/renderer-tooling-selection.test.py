@@ -149,8 +149,7 @@ function dotnet {
 
     def test_non_ascii_nav_path_reaches_selection_and_verdict(self):
         product = (ROOT / '.github/workflows/product-ci.yml').read_text()
-        self.assertIn("product-pr-suites: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"renderer\"]' || "
-                      "needs.scope.outputs.pr-tooling-suites }}", product)
+        self.assertIn("product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}", product)
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         select = workflow.split('      - id: select\n', 1)[1].split('\n  renderer:', 1)[0]
         gate = workflow.split('      - name: Require completed tooling validation\n', 1)[1]
@@ -306,7 +305,8 @@ function dotnet {
                      'native/scripts/compile_commands.py', 'native/scripts/native_archive.py',
                      'native/scripts/native_isa.py', 'native/scripts/native_notices.py',
                      'native/scripts/native_pdb_lines.py', 'native/scripts/native_pose_object.py',
-                     'native/scripts/native_sub_builds.py', 'native/cmake/ClangClSubBuild.cmake',
+                     'native/scripts/native_sub_builds.py', 'native/scripts/native_separate_tests.py',
+                     'native/cmake/ClangClSubBuild.cmake',
                      'native/scripts/ninja_qualification.py'):
             for event in ('push', 'pull_request'):
                 for suite in ('items', 'nav'):

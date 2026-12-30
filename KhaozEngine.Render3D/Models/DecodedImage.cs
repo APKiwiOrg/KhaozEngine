@@ -28,7 +28,7 @@ namespace KhaozEngine.Render3D
         /// caller built. An external image is <c>file:</c> plus its absolute path, resolved against its glb's
         /// folder. An embedded image (a GLB buffer view or a data URI) is <c>sha256:</c> plus the lowercase hex
         /// SHA-256 of its encoded bytes. Two images with one identity are one texture in a scene.</summary>
-        public string? Identity => _source?.Identity ?? _identity;
+        public string? Identity => _identity ?? _source?.Identity;
 
         public DecodedImage(byte[] rgba, int width, int height)
         {
@@ -42,9 +42,9 @@ namespace KhaozEngine.Render3D
         }
 
         // A shared loader image. Width and height are the source's, known without its pixels.
-        internal DecodedImage(MaterialImageSource source)
+        internal DecodedImage(MaterialImageSource source, string? identity = null)
         {
-            _rgba = null; _source = source; _identity = null; Width = source.Width; Height = source.Height;
+            _rgba = null; _source = source; _identity = identity; Width = source.Width; Height = source.Height;
         }
 
         /// <summary>The shared source behind a loader image, or null. A scene tells it when its pixels have been

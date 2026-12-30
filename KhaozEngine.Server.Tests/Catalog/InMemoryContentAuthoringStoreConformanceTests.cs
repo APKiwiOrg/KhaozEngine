@@ -35,6 +35,18 @@ public sealed class InMemoryContentAuthoringStoreConformanceTests : ContentAutho
         => base.ACarriedFamilyIdAdvancesItsOwnBlockCursor(importFirst);
 
     /// <inheritdoc />
+    [Theory]
+    [MemberData(nameof(RunnerFaults), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task ARunnerThatFailsBeforeItsCommitCostsItsRivalNothing(bool firstFails, bool faultPasses)
+        => base.ARunnerThatFailsBeforeItsCommitCostsItsRivalNothing(firstFails, faultPasses);
+
+    /// <inheritdoc />
+    [Theory]
+    [MemberData(nameof(RunnerDeaths), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task ADeadRunnersWorkIsFinishedByTheNextOne(UpgradeRunnerStep step)
+        => base.ADeadRunnersWorkIsFinishedByTheNextOne(step);
+
+    /// <inheritdoc />
     protected override IContentAuthoringStore NewStore()
         => new InMemoryContentAuthoringStore(Registry, NewPack(), ReadTheClock);
 

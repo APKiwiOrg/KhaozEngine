@@ -57,7 +57,7 @@ struct route_map {
         }
         khaoz_nav_map_desc input{};
         input.byte_size = sizeof(input);
-        input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        input.abi_version = khaoz_native_abi_version();
         input.layers = layers.data();
         input.links = links.data();
         input.columns = {starts.data(),
@@ -113,7 +113,7 @@ inline khaoz_nav_batch batch_of(const khaoz_nav_question* questions, khaoz_nav_a
                                 khaoz_nav_waypoint* waypoints, uint32_t capacity) {
     khaoz_nav_batch batch{};
     batch.byte_size = sizeof(batch);
-    batch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    batch.abi_version = khaoz_native_abi_version();
     batch.questions = questions;
     batch.answers = answers;
     batch.question_count = count;

@@ -11,6 +11,8 @@ internal static class MapPlantCellTrace
 
     internal static bool Enabled => Environment.GetEnvironmentVariable("KE_MAP_PLANTS_NO_CELLS") != "1";
 
+    internal static bool EveryClearance => Environment.GetEnvironmentVariable("KE_MAP_PLANTS_EXACT_CLEARANCE") == "1";
+
     internal static string Row(string theme, MapFoliageEvaluationWork work)
     {
         var fields = new List<string> { theme };

@@ -117,7 +117,7 @@ class StageTests(unittest.TestCase):
         workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
         fallback = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  # FXC", 1)[0]
         product = (repo / ".github/workflows/product-ci.yml").read_text()
-        native = product.split("\n  native-build:\n", 1)[1].split("\n  native-managed:\n", 1)[0]
+        native = product.split("\n  native-build-linux-x64:\n", 1)[1].split("\n  native-build-linux-arm64:\n", 1)[0]
         calls = NativeLibraryTests()
         for trigger, inputs, builds in (
             ("workflow_call", {"pr-stage-source": "current", "legs": "metal-native"}, False),

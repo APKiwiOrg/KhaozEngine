@@ -58,8 +58,8 @@ refusal syntax_refusal(std::string_view before) noexcept {
 
 } // namespace
 
-json_spans check_map_json_syntax(std::string_view text) {
-    json::token_reader reader(text);
+json_spans check_map_json_syntax(std::string_view text, bool strict) {
+    json::token_reader reader(text, {.strict = strict});
     try {
         return json_spans(reader);
     } catch (const json::read_error&) {

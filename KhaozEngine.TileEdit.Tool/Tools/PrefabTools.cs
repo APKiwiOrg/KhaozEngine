@@ -31,7 +31,7 @@ public sealed class PrefabTools(QueryService query, MutationService mutate)
             savePath, includeObjects, includeMarkers));
 
     /// <summary>Stamps a prefab file into the world.</summary>
-    [McpServerTool(Name = "prefab_place"), Description("Stamps a prefab file into the open world with its south-west corner at the given tile, turned by the given quarter turns. Everything the prefab carries (layers, heights, objects, markers) lands as a SINGLE undo step. Caveat on redo: this stamp re-runs on redo rather than restoring what it made, so the objects come back with FRESH ids and the world hash after a place, undo and redo differs from the hash after the place alone. The world is the same world, the object ids are not. Returns the mutation fields.")]
+    [McpServerTool(Name = "prefab_place"), Description("Stamps a prefab file into the open world with its south-west corner at the given tile, turned by the given quarter turns. Layers, heights, objects and markers land as one undo step. Redo restores the recorded stamp and the original object ids. With the same surrounding world, the hash matches the first placement. Returns the mutation fields.")]
     public MutationResult PrefabPlace(
         [Description("Path to the prefab json. A relative path resolves against the OPEN WORLD's directory.")] string prefabPath,
         [Description("Tile x the prefab's west edge lands on.")] int x,

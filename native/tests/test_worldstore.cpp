@@ -827,12 +827,12 @@ TEST_SUITE("worldstore") {
 
     TEST_CASE("DocumentOwnerChecksPreserveAliasedStorage") {
         alignas(khaoz_worldstore_token)
-            khaoz_worldstore_document_desc desc{static_cast<uint32_t>(sizeof(desc)), KHAOZ_NATIVE_ABI_VERSION};
+            khaoz_worldstore_document_desc desc{static_cast<uint32_t>(sizeof(desc)), khaoz_native_abi_version()};
         void* input = &desc;
         CHECK(khaoz_worldstore_create_document(&desc, static_cast<khaoz_worldstore_token*>(input)) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(desc.byte_size == sizeof(desc));
-        CHECK(desc.abi_version == KHAOZ_NATIVE_ABI_VERSION);
+        CHECK(desc.abi_version == khaoz_native_abi_version());
         khaoz_worldstore_change row{};
         row.generation = 23;
         void* shared = &row.generation;
@@ -842,7 +842,7 @@ TEST_SUITE("worldstore") {
     }
 
     TEST_CASE("AbiChangesShortReadReportsRequiredCount") {
-        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
+        const khaoz_worldstore_document_desc desc{sizeof(desc), khaoz_native_abi_version()};
         khaoz_worldstore_token token{};
         REQUIRE(khaoz_worldstore_create_document(&desc, &token) == KHAOZ_OK);
         std::shared_ptr<document> doc;

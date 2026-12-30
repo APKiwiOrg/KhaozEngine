@@ -34,7 +34,7 @@ TEST_SUITE("nav_map") {
                                     resting.data(),
                                     accepted.data(),
                                     exits.data()};
-        const khaoz_nav_map_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, &layer, nullptr, {}, {}, 1, 0};
+        const khaoz_nav_map_desc desc{sizeof(desc), khaoz_native_abi_version(), &layer, nullptr, {}, {}, 1, 0};
         khaoz_worldstore_token token{};
         REQUIRE(khaoz_nav_map_create(&desc, &token) == KHAOZ_OK);
         std::shared_ptr<const view> held;

@@ -162,6 +162,7 @@ rid, preset, path, domains = sys.argv[1:5]
 import os
 expected_domains = os.environ.get('FIXTURE_DOMAINS', 'physics')
 assert preset == os.environ['FIXTURE_PRESET'] and domains == f'--domains={expected_domains}', (rid, preset, domains)
+assert '--library-only' in sys.argv, sys.argv
 options = json.loads((Path(__file__).parents[1] / 'CMakePresets.json').read_text())
 assert preset in {option['name'] for option in options['configurePresets']}
 if os.environ.get('FIXTURE_BUILD_REFUSED'):
@@ -462,6 +463,29 @@ sys.exit(main())
                 else:
                     self.assertFalse(receipt.exists())
 
+    def test_recorded_stage_reads_every_page_of_a_long_job_listing(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        listing = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        found = json.loads(listing.read_text())["jobs"]
+        others = [{**found[0], "id": 9000 + number, "name": f"Other {number}"} for number in range(150)]
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"ref": "refs/heads/main", "after": self.commit}))
+        second = self.hosted / (listing.name + "&page=2")
+        listing.write_text(json.dumps(dict(total_count=150 + len(found), jobs=others[:100])))
+        for case, rest, total, status in (
+                ("on the second page", others[100:] + found, 150 + len(found), 0),
+                ("repeated instead of listed", others[100:] + others[:len(found)], 150 + len(found), 21),
+                ("the count falls with a job", others[101:] + found, 149 + len(found), 21)):
+            with self.subTest(case=case):
+                second.write_text(json.dumps(dict(total_count=total, jobs=rest)))
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event), code=status)
+                self.assertEqual(status == 0, receipt.exists())
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
+
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
         job_id = self.publish()[f"Build: native-{RID}"]
         original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())
@@ -761,11 +785,19 @@ sys.exit(main())
             return dict(id=number, run_id=42, run_attempt=attempt, head_sha=self.commit, name=name,
                         status="completed", conclusion=conclusion, steps=[])
 
-        managed = f"Test: native-managed-{RID}"
-        original_jobs = [*producers, job("Scope", 105, 1, "success"), job(managed, 106, 1, "failure"),
-                         job("CI passed", 107, 1, "failure")]
+        managed, world_data = f"Test: native-managed-{RID}", f"Test: native-worlddata-{RID}"
+        omissions = [entry for entry in producers if entry["name"] != world_data]
+        for name, others in (("absent", []), ("skipped", [job(world_data, 133, 1, "skipped")])):
+            listing = [*omissions, *others]
+            first_jobs.write_text(json.dumps(dict(total_count=len(listing), jobs=listing)))
+            self.resolve_local_pack(code=22, XDG_CACHE_HOME=str(self.temp / name), FIXTURE_NAMED="true", **events)
+        original_jobs = [*omissions, job(world_data, 133, 1, "failure"), job("Scope", 125, 1, "success"),
+                         job(managed, 126, 1, "success"), job("CI passed", 127, 1, "failure")]
         first_jobs.write_text(json.dumps(dict(total_count=len(original_jobs), jobs=original_jobs)))
-        first.write_text(json.dumps(dict(identity, conclusion="failure")))
+        red = json.dumps(dict(identity, conclusion="failure"))
+        first.write_text(red)
+        run.write_text(red)
+        self.resolve_local_pack(code=22, XDG_CACHE_HOME=str(self.temp / "red"), FIXTURE_NAMED="true", **events)
         retry = json.dumps(dict(identity, run_attempt=2))
         run.write_text(retry)
         (self.hosted / "actions_runs_42_attempts_2").write_text(retry)
@@ -775,9 +807,11 @@ sys.exit(main())
         # GitHub lists the jobs that did not run again under new IDs, and their logs name the first uploads.
         carried = [dict(producer, id=producer["id"] + 1000, run_attempt=2) for producer in producers]
         for producer in producers:
+            if producer["name"].startswith("Test: "):
+                continue
             shutil.copy(self.hosted / f"actions_jobs_{producer['id']}_logs",
                         self.hosted / f"actions_jobs_{producer['id'] + 1000}_logs")
-        partial = [*carried, job("Scope", 1105, 2, "success"), job(managed, 109, 2, "success"), verdict]
+        partial = [*carried, job("Scope", 1125, 2, "success"), job(managed, 1126, 2, "success"), verdict]
         retry_jobs.write_text(json.dumps(dict(total_count=len(partial), jobs=partial)))
         self.resolve_local_pack(XDG_CACHE_HOME=str(self.temp / "partial"), **events)
 
@@ -807,6 +841,27 @@ sys.exit(main())
         self.assertNotEqual(physics, world_data)
         self.assertEqual(self.resolve("--allow-local-build", "--world-data", FIXTURE_BUILD_REFUSED="1"), world_data)
         self.assertEqual(self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1"), physics)
+
+    def test_render_fallback_cannot_reuse_a_world_data_stage(self):
+        self.toolchain()
+        self.resolve("--allow-local-build", "--world-data", FIXTURE_DOMAINS="physics;worlddata")
+        flags = ("--allow-local-build", "--world-data", "--render")
+        library = self.resolve(*flags, FIXTURE_DOMAINS="gpu;physics;render;worlddata")
+        self.assertEqual(library, self.temp / "cache/khaozengine/native-host" / self.source /
+                         f"{RID}-worlddata-render" / "lib" / RID)
+        self.assertEqual(self.resolve(*flags, FIXTURE_BUILD_REFUSED="1"), library)
+
+    def test_only_a_builder_that_knows_library_only_gets_it(self):
+        build_command = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))["host_build_command"]
+        build_command.__globals__["require_tools"] = lambda rid: None
+        recipe = {"shipping": {RID: {"preset": "fixture"}}}
+        builder = self.temp / "older/scripts/build-qualified.py"
+        builder.parent.mkdir(parents=True)
+        for text, expected in (("", False), ("--library-only", True)):
+            with self.subTest(text=text):
+                builder.write_text(text)
+                command = build_command(RID, recipe, builder.parents[1], self.temp, self.temp / "build", ["physics"], None)
+                self.assertEqual("--library-only" in command, expected)
 
     def test_ci_world_data_can_qualify_its_host_on_a_retained_stage_miss(self):
         native_host = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))

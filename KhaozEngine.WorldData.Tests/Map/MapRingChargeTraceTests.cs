@@ -32,16 +32,17 @@ public sealed class MapRingChargeTraceTests
             Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
     }
 
-    private static (string Fault, long Charged) Check(MapWideXz[] ring, long limit)
+    private static (string Fault, long Charged) Check(MapExactXz[] corners, long limit)
     {
         var budget = new MapWaterWorkBudget(limit);
+        var ring = corners.Select(MapWideXz.From).ToArray();
         if (MapWaterPolygons.IsCollinear(ring)) return ("flat", budget.Charged);
-        try { return (MapWaterPolygons.IsSimple(ring, budget) ? "simple" : "crosses", budget.Charged); }
+        try { return (MapWaterPolygons.IsSimple(corners, ring, budget, out _) ? "simple" : "crosses", budget.Charged); }
         catch (MapDocumentException error) when (error.Reason == MapDocumentRefusal.WorkCapacityExceeded)
         { return ("budget", budget.Charged); }
     }
 
-    private static MapWideXz[] Ring(int theme, int index)
+    private static MapExactXz[] Ring(int theme, int index)
     {
         var dice = new MapGroundRandom(0x72696e6773UL + (ulong)theme, index);
         var points = new List<(int X, int Z)>();
@@ -66,6 +67,6 @@ public sealed class MapRingChargeTraceTests
             }
             if (dice.Below(2) == 0) points = points.Select(p => (p.Z, p.X)).ToList();
         }
-        return points.Select(p => MapWideXz.From(new MapExactXz(new(p.X, 1), new(p.Z, 1)))).ToArray();
+        return points.Select(p => new MapExactXz(new(p.X, 1), new(p.Z, 1))).ToArray();
     }
 }

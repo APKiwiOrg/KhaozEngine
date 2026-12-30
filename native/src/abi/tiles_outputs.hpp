@@ -1,5 +1,6 @@
 #pragma once
 
+#include "abi/abi_version.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "worlddata/tiles/wire.hpp"
 
@@ -37,7 +38,7 @@ template <class T> [[nodiscard]] bool sized_descriptor(const T* value) noexcept 
 template <class T> [[nodiscard]] khaoz_status check_descriptor(const T* value) noexcept {
     if (!sized_descriptor(value))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    return value->abi_version == KHAOZ_NATIVE_ABI_VERSION ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
+    return value->abi_version == current_abi_version() ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
 }
 
 // A typed write into storage shared with another argument ends that object's lifetime, so overlap is settled first.

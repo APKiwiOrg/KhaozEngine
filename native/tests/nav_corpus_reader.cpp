@@ -243,7 +243,7 @@ khaoz_nav_map_desc corpus::descriptor() {
         row.exits = data.exits.data();
     }
     return {sizeof(khaoz_nav_map_desc),
-            KHAOZ_NATIVE_ABI_VERSION,
+            khaoz_native_abi_version(),
             layers.data(),
             links.data(),
             capture,

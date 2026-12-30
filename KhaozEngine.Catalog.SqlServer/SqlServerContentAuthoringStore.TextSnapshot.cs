@@ -31,26 +31,15 @@ public sealed partial class SqlServerContentAuthoringStore
         int versionNumber,
         CancellationToken cancellationToken)
     {
-        string epoch = await ReadEpochAsync(scope, cancellationToken).ConfigureAwait(false);
         if (versionNumber == NoActiveVersion)
         {
-            return ContentVersionTextSnapshot.EmptyBaseline(epoch);
+            string emptyEpoch = await ReadEpochAsync(scope, cancellationToken).ConfigureAwait(false);
+            return ContentVersionTextSnapshot.EmptyBaseline(emptyEpoch);
         }
 
-        bool complete;
-        await using (SqlCommand command = Command(
-            scope, "SELECT text_snapshot_complete FROM dbo.catalog_version WHERE version_number = @version;"))
-        {
-            BindInt(command, "@version", versionNumber);
-            object? raw = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)
-                ?? throw UnknownVersion(versionNumber);
-            complete = raw is int flag && flag == 1;
-        }
-
-        IReadOnlyList<ContentTextLanguage> languages = await ReadTextLanguagesAsync(
-            scope, versionNumber, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<ContentTextRevision> revisions = await ReadTextRevisionsAsync(
-            scope, versionNumber, cancellationToken).ConfigureAwait(false);
+        (string epoch, bool complete, IReadOnlyList<ContentTextLanguage> languages,
+            IReadOnlyList<ContentTextRevision> revisions) =
+            await ReadTextSnapshotRowsAsync(scope, versionNumber, cancellationToken).ConfigureAwait(false);
         if (complete)
         {
             return new ContentVersionTextSnapshot(epoch, versionNumber, revisions, languages);
@@ -65,6 +54,38 @@ public sealed partial class SqlServerContentAuthoringStore
         }
 
         return new ContentVersionTextSnapshot(epoch, versionNumber, [], []);
+    }
+
+    static async Task<(string Epoch, bool Complete, IReadOnlyList<ContentTextLanguage> Languages,
+        IReadOnlyList<ContentTextRevision> Revisions)> ReadTextSnapshotRowsAsync(
+        SqlServerCatalogScope scope, int versionNumber, CancellationToken cancellationToken)
+    {
+        const string header = """
+            SELECT store_epoch FROM dbo.catalog_metadata WHERE metadata_key = 1;
+            SELECT text_snapshot_complete FROM dbo.catalog_version WHERE version_number = @version;
+            IF @@ROWCOUNT = 0 RETURN;
+            """;
+        await using SqlCommand command = Command(scope, header + "\n" + TextLanguagesSql + "\n" + TextRevisionsSql);
+        BindInt(command, "@version", versionNumber);
+        BindInt(command, "@live", versionNumber);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        object? rawEpoch = await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? reader.GetValue(0) : null;
+        string epoch = RequireMetadataScalar<string>(rawEpoch);
+
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw UnknownVersion(versionNumber);
+        }
+
+        bool complete = reader.GetValue(0) is int flag && flag == 1;
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ContentTextLanguage> languages = await ReadTextLanguagesAsync(reader, cancellationToken)
+            .ConfigureAwait(false);
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ContentTextRevision> revisions = await ReadTextRevisionsAsync(reader, cancellationToken)
+            .ConfigureAwait(false);
+        return (epoch, complete, languages, revisions);
     }
 
     /// <summary>
@@ -101,26 +122,28 @@ public sealed partial class SqlServerContentAuthoringStore
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>One version's recorded languages in manifest order: ordinal wire tag.</summary>
+    const string TextLanguagesSql = """
+        SELECT language_tag, wire_tag, chunk_hash FROM dbo.catalog_text_chunk
+        WHERE version_number = @version;
+        """;
+
     static async Task<IReadOnlyList<ContentTextLanguage>> ReadTextLanguagesAsync(
-        SqlServerCatalogScope scope,
-        int versionNumber,
-        CancellationToken cancellationToken)
+        SqlServerCatalogScope scope, int versionNumber, CancellationToken cancellationToken)
     {
-        await using SqlCommand command = Command(
-            scope,
-            """
-            SELECT language_tag, wire_tag, chunk_hash FROM dbo.catalog_text_chunk
-            WHERE version_number = @version;
-            """);
+        await using SqlCommand command = Command(scope, TextLanguagesSql);
         BindInt(command, "@version", versionNumber);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadTextLanguagesAsync(reader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>One version's recorded languages in manifest order.</summary>
+    static async Task<IReadOnlyList<ContentTextLanguage>> ReadTextLanguagesAsync(
+        SqlDataReader reader, CancellationToken cancellationToken)
+    {
         var languages = new List<ContentTextLanguage>();
-        await using (SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                languages.Add(new ContentTextLanguage(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
-            }
+            languages.Add(new ContentTextLanguage(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
         }
 
         // Sorted here rather than by the collation, so the order is ordinal by construction whatever the column
@@ -146,25 +169,20 @@ public sealed partial class SqlServerContentAuthoringStore
         return entries;
     }
 
+    const string TextRevisionsSql = """
+        SELECT type_id, definition_id, field_name, language_tag, string_value, valid_from_version,
+               replaced_in_version
+        FROM dbo.catalog_text
+        WHERE valid_from_version <= @live
+          AND (replaced_in_version IS NULL OR replaced_in_version > @live)
+        ORDER BY type_id, definition_id, field_name, language_tag;
+        """;
+
     /// <summary>Every text revision live at one version, retired rows included.</summary>
     static async Task<IReadOnlyList<ContentTextRevision>> ReadTextRevisionsAsync(
-        SqlServerCatalogScope scope,
-        int versionNumber,
-        CancellationToken cancellationToken)
+        SqlDataReader reader, CancellationToken cancellationToken)
     {
-        await using SqlCommand command = Command(
-            scope,
-            """
-            SELECT type_id, definition_id, field_name, language_tag, string_value, valid_from_version,
-                   replaced_in_version
-            FROM dbo.catalog_text
-            WHERE valid_from_version <= @live
-              AND (replaced_in_version IS NULL OR replaced_in_version > @live)
-            ORDER BY type_id, definition_id, field_name, language_tag;
-            """);
-        BindInt(command, "@live", versionNumber);
         var revisions = new List<ContentTextRevision>();
-        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             revisions.Add(new ContentTextRevision(

@@ -31,6 +31,20 @@ public class TileWorldDocumentTests
     }
 
     [Fact]
+    public void RegionsTouching_keeps_the_same_row_order_when_fewer_regions_are_loaded()
+    {
+        var doc = new TileWorldDocument();
+        RegionCoord[] insertionOrder = [new(0, 0), new(1, -1), new(-1, -1), new(-2, 0), new(0, 1), new(2, 0)];
+        foreach (RegionCoord coord in insertionOrder) doc.GetOrCreateRegion(coord);
+        var rect = new TileRect(-64, -64, 192, 128);
+        RegionCoord[] expected = [new(-1, -1), new(1, -1), new(0, 0)];
+
+        Assert.Equal(expected, doc.RegionsTouching(rect).Select(r => r.Coord));
+        Assert.True(doc.RemoveRegion(new RegionCoord(2, 0)));
+        Assert.Equal(expected, doc.RegionsTouching(rect).Select(r => r.Coord));
+    }
+
+    [Fact]
     public void Layer_writes_allocate_lazily_and_reads_default_outside_regions()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };

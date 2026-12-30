@@ -1,11 +1,17 @@
 #include "plant_ground.hpp"
 
+#include "plant_dependencies.hpp"
+
 #include "ground_query.hpp"
 #include "map_text.hpp"
+#include "plant_grid_discovery.hpp"
 #include "plant_raster.hpp"
+#include "plant_world_paint.hpp"
+#include "refusal_error.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -29,20 +35,14 @@ bool present(const surface_patch_view& patch, std::int64_t x, std::int64_t z) no
     return (patch.presence[index / 64] >> (index % 64) & 1U) != 0;
 }
 
-struct found_cell {
-    std::int64_t slot_x;
-    std::int64_t slot_z;
-    std::int64_t x;
-    std::int64_t z;
-    const surface_patch* patch;
-};
-
 } // namespace
 
 struct plant_ground::builder {
     const fp::FpScope& scope;
     const plant_chunk_view& chunk;
-    std::int64_t faces = 0;
+    bool sparse_discovery;
+    std::int64_t& faces;
+    plant_world_paint world_paint;
     /// The faces of logical fallback cells, which no membership context holds.
     std::int64_t fallback_faces = 0;
 
@@ -61,7 +61,7 @@ struct plant_ground::builder {
         return sources;
     }
 
-    [[nodiscard]] plant_status paint(std::span<const effective_surface* const> sources, patch& into) const {
+    [[nodiscard]] plant_status paint(std::span<const effective_surface* const> sources, patch& into) {
         const auto& view = *chunk.effective;
         for (const auto* source : sources) {
             const auto reads = std::ranges::equal_range(view.reads, source->ground.id, ordinal_less{},
@@ -73,8 +73,7 @@ struct plant_ground::builder {
                     const auto own = into.shape.data().paint;
                     into.paint.assign(own.begin(), own.end());
                 }
-                const auto status =
-                    plant_apply_world_paint(scope, into.shape.data(), *source, *read.payload, into.paint);
+                const auto status = world_paint.apply(into.shape.data(), *source, *read.payload, into.paint);
                 if (status != plant_status::complete)
                     return status;
             }
@@ -84,7 +83,7 @@ struct plant_ground::builder {
 
     /// Present cells in patch order, then z and x within each patch.
     [[nodiscard]] plant_status find(const effective_surface& surface, const lattice_rect& range,
-                                    std::vector<found_cell>& out) const {
+                                    std::vector<plant_found_cell>& out) const {
         const auto& view = *chunk.effective;
         for (auto slot_z = floor_slot(range.min_z); slot_z <= floor_slot(range.max_z - 1); ++slot_z) {
             for (auto slot_x = floor_slot(range.min_x); slot_x <= floor_slot(range.max_x - 1); ++slot_x) {
@@ -106,9 +105,12 @@ struct plant_ground::builder {
                 const auto max_x = std::min<std::int64_t>(rect.min_x + rect.width, range.max_x - x);
                 const auto max_z = std::min<std::int64_t>(rect.min_z + rect.depth, range.max_z - z);
                 for (auto row = min_z; row < max_z; ++row)
-                    for (auto col = min_x; col < max_x; ++col)
+                    for (auto col = min_x; col < max_x; ++col) {
+                        if (chunk.grid_discovery_steps != nullptr)
+                            ++*chunk.grid_discovery_steps;
                         if (present(data, col - rect.min_x, row - rect.min_z))
                             out.push_back({slot_x, slot_z, x + col, z + row, found.payload});
+                    }
             }
         }
         return plant_status::complete;
@@ -116,7 +118,7 @@ struct plant_ground::builder {
 
     [[nodiscard]] plant_status fill(grid& into, plant_lattice& lattice,
                                     std::span<const effective_surface* const> paints,
-                                    std::span<const found_cell> cells) {
+                                    std::span<const plant_found_cell> cells) {
         const auto& surface = *into.surface;
         const auto validated = validate_ground(surface.ground, *cells.front().patch);
         if (const auto* error = std::get_if<refusal>(&validated))
@@ -224,9 +226,11 @@ struct plant_ground::builder {
         if (lattice.error() != plant_status::complete)
             return lattice.error();
 
-        std::vector<found_cell> found;
-        if (const auto status = find(surface, cells, found); status != plant_status::complete)
-            return status;
+        std::vector<plant_found_cell> found;
+        const auto discovery = sparse_discovery ? plant_grid_discovery::find(chunk, surface.ground.id, cells, found)
+                                                : find(surface, cells, found);
+        if (discovery != plant_status::complete)
+            return discovery;
         const auto paints = paint_of(surface.ground.id);
         for (std::size_t first = 0; first < found.size();) {
             auto last = first + 1;
@@ -238,6 +242,13 @@ struct plant_ground::builder {
                 return status;
             first = last;
         }
+        if (chunk.dependencies != nullptr)
+            for (const auto& [slot, payload] : lattice.slots()) {
+                const patch_key_view key{surface.ground.id, slot.first, slot.second};
+                const auto* read = chunk.effective->read(key);
+                chunk.dependencies->add("normal-slot", plant_patch_part(key),
+                                        payload != nullptr && read != nullptr ? read->digest : "absent");
+            }
         return plant_status::complete;
     }
 };
@@ -279,13 +290,17 @@ plant_surface_point plant_refused(plant_failure failure) noexcept {
 }
 
 std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                                bool cache_cells) noexcept {
+                                                                bool cache_cells, plant_work* work) noexcept {
+    plant_work unused;
+    auto& meter = work != nullptr ? *work : unused;
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
-    if (chunk.densities.size() != layer.chunks.size())
+    if (chunk.kernel == nullptr && chunk.densities.size() != layer.chunks.size())
         return plant_status::invalid;
     if (chunk.limits.prepare_scopes < 1)
         return plant_status::capacity_exceeded;
+    if (chunk.kernel == nullptr)
+        ++meter.prepare_scopes;
     switch (view.status) {
     case space_acquire_status::incomplete:
         return plant_status::unavailable;
@@ -330,23 +345,63 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
             if (wanted.minimum.x < acquired->minimum.x || wanted.minimum.z < acquired->minimum.z ||
                 wanted.maximum.x > acquired->maximum.x || wanted.maximum.z > acquired->maximum.z)
                 return plant_status::unavailable;
+            if (chunk.dependencies != nullptr)
+                chunk.dependencies->add("context-reach", std::bit_cast<std::int64_t>(reach));
         }
 
         std::vector<grid> grids;
-        builder build{scope, chunk};
-        grids.reserve(floors.size());
-        for (const auto* floor : floors) {
-            auto& into = grids.emplace_back();
-            const auto status = build.build(*floor, wanted.minimum, wanted.maximum, into);
-            if (status != plant_status::complete)
-                return status;
+        std::int64_t fallback_faces;
+        {
+            builder build{scope, chunk, cache_cells, meter.faces, {chunk.admission, true, nullptr}};
+            grids.reserve(floors.size());
+            for (const auto* floor : floors) {
+                auto& into = grids.emplace_back();
+                const auto status = build.build(*floor, wanted.minimum, wanted.maximum, into);
+                if (status != plant_status::complete)
+                    return status;
+            }
+            fallback_faces = build.fallback_faces;
         }
+        struct face_progress {
+            const std::vector<grid>& grids;
+            std::int64_t& faces;
+        } progress_work{grids, meter.faces};
+        const membership_context_progress progress{
+            &progress_work,
+            [](void* state, const validated_ground& ground, const cell_mask& requested) {
+                auto& counted = *static_cast<face_progress*>(state);
+                const auto key = ground.patch().key;
+                const auto floor = std::ranges::lower_bound(counted.grids, key.surface_id, ordinal_less{},
+                                                            [](const grid& row) { return row.surface->ground.id; });
+                auto extra = requested;
+                if (floor != counted.grids.end() && floor->surface->ground.id == key.surface_id) {
+                    const auto compiled = std::ranges::lower_bound(
+                        floor->patches, key, [](const auto& a, const auto& b) { return key_compare(a, b) < 0; },
+                        [](const patch& row) { return row.shape.data().key; });
+                    if (compiled != floor->patches.end() && compiled->shape.data().key == key) {
+                        for (std::size_t row = 0; row < extra.rows.size(); ++row) {
+                            auto slots = extra.rows[row];
+                            while (slots != 0) {
+                                const auto column = static_cast<std::size_t>(std::countr_zero(slots));
+                                slots &= slots - 1;
+                                if (compiled->cells.find(row * slot_cells_per_side + column))
+                                    extra.rows[row] &= ~(std::uint64_t{1} << column);
+                            }
+                        }
+                    }
+                }
+                counted.faces += count_faces(ground, extra);
+            },
+            [](void* state, std::size_t faces) {
+                static_cast<face_progress*>(state)->faces += static_cast<std::int64_t>(faces);
+            }};
         // Only fallback faces can pass the allowance here, and the grids never pass it themselves.
         auto space = plant_space::prepare(scope, chunk, wanted.minimum, wanted.maximum,
-                                          static_cast<std::size_t>(chunk.limits.faces - build.fallback_faces));
+                                          static_cast<std::size_t>(chunk.limits.faces - fallback_faces), progress);
         if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));
+        meter.faces = fallback_faces + static_cast<std::int64_t>(ready.face_count());
         plant_materials materials(chunk);
         if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
             auto& only = grids.front();
@@ -364,6 +419,8 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         return plant_allocation_failure();
     } catch (const std::length_error&) {
         return plant_status::capacity_exceeded;
+    } catch (const refusal_error& error) {
+        return plant_failure{plant_status::capacity_exceeded, error.detail.reason};
     }
 }
 

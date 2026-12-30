@@ -1,4 +1,5 @@
 #include "abi_guard.hpp"
+#include "abi_version.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
 #include "worlddata/tiles/format_copy.hpp"
@@ -50,6 +51,22 @@ template <class Range, class Encode> std::string schema_rows(const Range& entrie
     }
     return bytes;
 }
+
+std::string coordinate_rows(std::span<const khaoz_tiles_region_coord> entries) {
+    static_assert(std::endian::native == std::endian::little);
+    std::string bytes;
+    const auto word = [&](auto value) {
+        const auto data = std::bit_cast<std::array<char, sizeof(value)>>(value);
+        bytes.append(data.data(), data.size());
+    };
+    word(row_codec::narrow(entries.size()));
+    for (const auto& entry : entries) {
+        word(std::uint32_t{8});
+        word(entry.rx);
+        word(entry.rz);
+    }
+    return bytes;
+}
 } // namespace
 
 khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const refusal_detail& error,
@@ -95,6 +112,19 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
                      units.size() * sizeof(char16_t));
     }
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_HASH, error.actual_hash);
+    detail.add(KHAOZ_TILES_FIELD_DISK_REGION_COMPARABLE, error.disk_region_comparable);
+    detail.add(KHAOZ_TILES_FIELD_DISK_OTHER_MANIFEST, error.disk_other_manifest);
+    std::array<std::string, 3> disk_rows;
+    if (error.disk_region_comparable.value_or(false)) {
+        disk_rows = {coordinate_rows(error.disk_added_regions), coordinate_rows(error.disk_removed_regions),
+                     coordinate_rows(error.disk_changed_regions)};
+        detail.bytes(KHAOZ_TILES_FIELD_DISK_ADDED_REGIONS, KHAOZ_TILES_WIRE_ROWS, disk_rows[0].data(),
+                     disk_rows[0].size());
+        detail.bytes(KHAOZ_TILES_FIELD_DISK_REMOVED_REGIONS, KHAOZ_TILES_WIRE_ROWS, disk_rows[1].data(),
+                     disk_rows[1].size());
+        detail.bytes(KHAOZ_TILES_FIELD_DISK_CHANGED_REGIONS, KHAOZ_TILES_WIRE_ROWS, disk_rows[2].data(),
+                     disk_rows[2].size());
+    }
     detail.add(KHAOZ_TILES_FIELD_FORMAT_VERSION, error.format_version);
     detail.add(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION, error.supported_format_version);
     detail.add(KHAOZ_TILES_FIELD_MIGRATION_FROM, error.migration_from);
@@ -197,7 +227,7 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
                        khaoz_tiles_refusal* refusal, Read read) {
     if (!clear_source_outputs(input, info, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (input->abi_version != khaoz::current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     if (!input->path_bytes || !valid_span(input->path, input->path_bytes) || !valid_span(input->bytes, input->count))
         return KHAOZ_ERROR_INVALID_ARGUMENT;

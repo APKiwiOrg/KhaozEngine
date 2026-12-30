@@ -106,6 +106,7 @@ internal sealed class MapFoliageSupportGrid(MapSurfaceRef surface, MapResourceTr
 internal sealed class MapFoliageSupportCell
 {
     internal MapFoliageCardinalSlots Cardinal;
+    internal MapFoliageOwnCellAnswer OwnAnswer;
     internal required MapPatchKey Key { get; init; }
     internal required int SlotCell { get => Cardinal.SlotCell; init => Cardinal = new(value); }
     internal required MapSurfaceCell Cell { get; init; }

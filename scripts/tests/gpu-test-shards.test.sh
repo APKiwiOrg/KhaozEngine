@@ -146,7 +146,7 @@ workflow, legs, event, renderer, bake, root, picked = sys.argv[1:]
 text = open(workflow).read()
 call = text.split("  workflow_call:\n", 1)[1].split("\n  schedule:", 1)[0]
 assert "      legs:\n" in call and "        default: all\n" in call, "the call input defaults to every leg"
-step = text.split("      - id: pick\n", 1)[1].split("\n  vulkan-stage:", 1)[0]
+step = text.split("      - id: pick\n", 1)[1].split("\n  metal-test-output:", 1)[0]
 assert "          WANT: ${{ inputs.legs || 'all' }}\n" in step, "the picker reads the call input"
 script = textwrap.dedent(step.split("        run: |\n", 1)[1])
 open(picked, "w").close()
@@ -188,7 +188,7 @@ managed_row() { # Runs the workflow's own picker for the schedule. Echoes what e
 import json, os, subprocess, sys, tempfile, textwrap
 workflow, root = sys.argv[1:]
 text = open(workflow).read()
-step = text.split("      - id: pick\n", 1)[1].split("\n  vulkan-stage:", 1)[0]
+step = text.split("      - id: pick\n", 1)[1].split("\n  metal-test-output:", 1)[0]
 script = textwrap.dedent(step.split("        run: |\n", 1)[1])
 with tempfile.NamedTemporaryFile("r") as output:
     subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -647,6 +647,73 @@ assert paths("vulkan-native", "projects-1") == named
 PYBUILD
 check "build roots preserve coverage and instrumentation" 0 "$_rc"
 check "an unknown build shard fails" 1 "$(run build-solution metal-native render-3 "$S/Fixture.slnx" "$S/output/no.slnx")"
+
+
+_rc=0
+python3 -B - "$S" "$here/../metal-test-output.py" > "$OUTFILE" 2>&1 <<'PYMETAL' || _rc=$?
+import os, pathlib, runpy, subprocess, sys, tarfile, xml.etree.ElementTree as ET
+from unittest.mock import patch
+
+base, script = map(lambda item: pathlib.Path(item).resolve(), sys.argv[1:])
+os.chdir(base)
+solution = ET.parse("Fixture.slnx")
+canary = pathlib.Path("KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj")
+canary.parent.mkdir()
+canary.write_text('<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>')
+ET.SubElement(solution.getroot(), "Project", Path=str(canary))
+solution.write("KhaozEngine.slnx")
+output = runpy.run_path(str(script))
+manifest = output["shard_projects"]
+assembled = set()
+run = subprocess.run
+
+def assembly_name(project):
+    return "Fixture.Editor.Tests" if project.parent.name == "KhaozEngine.MapEditor.Tests" else project.stem
+
+def build_stub(command, **kwargs):
+    if command[:2] != ["sh", "scripts/build-release-tests.sh"]:
+        return run(command, **kwargs)
+    target = command[2]
+    assert target.name == "gpu-build.slnx", "Render.Tests must keep its derived-solution behavior"
+    for project in manifest(target):
+        assembled.add(project.relative_to(base))
+        folder = project.parent / "bin/Release/net10.0"
+        for rid in ("osx-arm64", "linux-x64", "win-x64", "unix"):
+            native = folder / "runtimes" / rid
+            native.mkdir(parents=True, exist_ok=True)
+            (native / "asset").write_text(rid)
+        (folder / f"{assembly_name(project)}.dll").touch()
+
+# Simulate the compile at the runner path and build and read the real archives.
+with (patch.dict(output["build"].__globals__, MAC_WORKSPACE=base),
+      patch.dict(os.environ, COPYFILE_DISABLE="1"), patch.object(subprocess, "run", build_stub)):
+    output["build"](base / "archives")
+shards = {"render-1": "render", "render-2": "render", "rest": "rest", "projects-1": "projects-1"}
+union = set()
+for shard, artifact in shards.items():
+    target = base / "output" / f"metal-original-{shard}.slnx"
+    run([sys.executable, str(script.with_name("gpu-test-shards.py")), "build-solution",
+         "metal-native", shard, "KhaozEngine.slnx", target], check=True)
+    projects = {project.relative_to(base) for project in manifest(target)}
+    union |= projects
+    expected = projects | ({canary} if artifact == "render" else set())
+    archive = base / "archives" / f"{artifact}.tar.zst"
+    with subprocess.Popen(["zstd", "--long=27", "-dc", archive], stdout=subprocess.PIPE) as stream:
+        with tarfile.open(fileobj=stream.stdout, mode="r|") as contents:
+            names = {pathlib.Path(member.name) for member in contents if member.isfile()}
+        assert stream.wait() == 0
+    test_dlls = {project.parent / "bin/Release/net10.0" / f"{assembly_name(project)}.dll" for project in expected}
+    expected_files = test_dlls | {
+        path.parent / "runtimes" / rid / "asset" for path in test_dlls for rid in ("osx-arm64", "unix")
+    }
+    assert names == expected_files, (shard, sorted(expected_files - names), sorted(names - expected_files))
+assert assembled == union, (union - assembled, assembled - union)
+
+wrong = run([sys.executable, str(script), "check-workspace"], capture_output=True, text=True)
+canonical = subprocess.check_output([sys.executable, str(script), "workspace"], text=True).strip()
+assert wrong.returncode == 1 and canonical in wrong.stderr and str(base) in wrong.stderr
+PYMETAL
+check "Metal archives cover the four build plans and reject a mismatched workspace" 0 "$_rc"
 
 project_reports() { # mutation, backend. Applied to an otherwise complete software backend
   rm -rf "$TMPROOT/reports"; mkdir -p "$TMPROOT/reports"

@@ -141,6 +141,7 @@ if(NOT DEFINED HAVE_X)
     endif()
 endif()
 file(WRITE "${CMAKE_BINARY_DIR}/header" "${HAVE_X}")
+file(WRITE "${CMAKE_BINARY_DIR}/variant" "${read_by_sdl}")
 """, encoding="utf-8")
         env = {name: value for name, value in os.environ.items() if not OVERRIDES.fullmatch(name)}
         env.update(self.probes.environment())
@@ -171,6 +172,13 @@ endif()
         self.assertFalse((unchanged / "probe-ran").exists())
         changed = self.configure("override", listing.format(source="new.cpp", test="overrides_probe"), source_file="new.cpp")
         self.assertEqual((changed / "header").read_text(), "OFF")
+
+    def test_a_variable_of_our_listings_counts_only_when_sdl_or_cmake_can_read_it(self):
+        self.configure("producer", observer='set(own_sources "a.cpp")')
+        for case, listing, runs in (("changed", 'set(own_sources "a.cpp;b.cpp")', False), ("added", "set(own_options -x)", False),
+                                    ("sdl", "set(read_by_sdl 1)", True), ("cmake", "set(CMAKE_C_STANDARD 11)", True)):
+            with self.subTest(case):
+                self.assertEqual(runs, (self.configure(case, observer=listing) / "probe-ran").exists())
 
     def test_an_environment_override_set_by_a_listing_skips_load_and_save(self):
         listing = 'set(ENV{CPATH} "${CMAKE_CURRENT_SOURCE_DIR}")'

@@ -10,44 +10,59 @@ internal sealed class MapTerrainFeatherIndex
 {
     const int SmallOutline = 4;
     const double Reach = .25;
+    const int GridLevels = 4;
+    const int FinestCellsPerMetre = 1 << (GridLevels - 1);
+    const int MaxFineEntriesPerEdge = 32;
     const double CoordinateLimit = 1L << 40;
     const int EntryBytes = 24;
     readonly CellEntry[] _entries;
+    readonly int _cellsPerMetre;
+    internal int EntryCount => _entries.Length;
 
-    MapTerrainFeatherIndex(CellEntry[] entries) => _entries = entries;
+    MapTerrainFeatherIndex(CellEntry[] entries, int cellsPerMetre)
+    {
+        _entries = entries;
+        _cellsPerMetre = cellsPerMetre;
+    }
 
     internal bool TryCandidates(MapWideXz point, out ReadOnlySpan<CellEntry> candidates)
     {
         candidates = default;
         if (!TryCell(point, out long x, out long z)) return false;
         int first = ~Array.BinarySearch(_entries, (x, z, -1));
-        int end = first;
-        while (end < _entries.Length && _entries[end].X == x && _entries[end].Z == z) end++;
+        int end = ~Array.BinarySearch(_entries, (x, z, int.MaxValue));
         candidates = _entries.AsSpan(first, end - first);
         return true;
     }
 
-    static bool TryCell(MapWideXz point, out long x, out long z)
+    bool TryCell(MapWideXz point, out long x, out long z)
     {
         double px = point.X.ToDouble(), pz = point.Z.ToDouble();
         x = z = 0;
         if (!Indexable(px) || !Indexable(pz)) return false;
-        x = (long)Math.Floor(px);
-        z = (long)Math.Floor(pz);
+        x = Cell(px, _cellsPerMetre);
+        z = Cell(pz, _cellsPerMetre);
         return true;
     }
 
+    static long Cell(double coordinate, int cellsPerMetre) => (long)Math.Floor(coordinate * cellsPerMetre);
+
     static bool Indexable(double coordinate) => Math.Abs(coordinate) <= CoordinateLimit;
 
-    static bool TryBounds(MapTerrainPaint.Edge edge, out (long MinX, long MaxX, long MinZ, long MaxZ) bounds)
+    readonly record struct EdgeBounds(double MinX, double MaxX, double MinZ, double MaxZ)
+    {
+        internal (long MinX, long MaxX, long MinZ, long MaxZ) Cells(int scale) =>
+            (Cell(MinX, scale), Cell(MaxX, scale), Cell(MinZ, scale), Cell(MaxZ, scale));
+    }
+
+    static bool TryBounds(MapTerrainPaint.Edge edge, out EdgeBounds bounds)
     {
         double ax = edge.A.X.ToDouble(), az = edge.A.Z.ToDouble();
         double bx = edge.B.X.ToDouble(), bz = edge.B.Z.ToDouble();
         bounds = default;
         if (!Indexable(ax) || !Indexable(az) || !Indexable(bx) || !Indexable(bz)) return false;
         // Below 2^40 m, 64 * 2^-52 * 2^40 = 1/64 m bounds coordinate, residual and cell bound rounding together.
-        bounds = ((long)Math.Floor(Math.Min(ax, bx) - Reach), (long)Math.Floor(Math.Max(ax, bx) + Reach),
-            (long)Math.Floor(Math.Min(az, bz) - Reach), (long)Math.Floor(Math.Max(az, bz) + Reach));
+        bounds = new(Math.Min(ax, bx) - Reach, Math.Max(ax, bx) + Reach, Math.Min(az, bz) - Reach, Math.Max(az, bz) + Reach);
         return true;
     }
 
@@ -56,30 +71,56 @@ internal sealed class MapTerrainFeatherIndex
         const int ArrayAndIndexBytes = 128;
         long available = Math.Min(Array.MaxLength, (bytes - ArrayAndIndexBytes) / EntryBytes);
         if (available < edges.Count) return null;
+
+        Span<int> counts = stackalloc int[GridLevels];
+        counts.Clear();
+        if (!CountEntries(edges, available, counts)) return null;
+        for (int level = 0; level < counts.Length; level++)
+        {
+            int count = counts[level];
+            if (count >= 0 && count <= available && workspace.TryReserve(ArrayAndIndexBytes + EntryBytes * (long)count))
+                return Build(edges, FinestCellsPerMetre >> level, count);
+        }
+        return null;
+    }
+
+    static bool CountEntries(Outline edges, long available, Span<int> counts)
+    {
         var work = Work.Current;
-        int count = 0;
+        long outlineLimit = Math.Min(Array.MaxLength, (long)MaxFineEntriesPerEdge * edges.Count);
         foreach (var edge in edges)
         {
             if (work is not null) work.IndexEdges++;
-            if (!TryBounds(edge, out var bounds)) return null;
-            long width = bounds.MaxX - bounds.MinX + 1;
-            long height = bounds.MaxZ - bounds.MinZ + 1;
-            if (width > (available - count) / height) return null;
-            count += (int)(width * height);
+            if (!TryBounds(edge, out var bounds)) return false;
+            for (int level = 0; level < counts.Length; level++)
+            {
+                ref int count = ref counts[level];
+                if (count < 0) continue;
+                long limit = level == counts.Length - 1 ? available : outlineLimit;
+                var cells = bounds.Cells(FinestCellsPerMetre >> level);
+                long width = cells.MaxX - cells.MinX + 1;
+                long height = cells.MaxZ - cells.MinZ + 1;
+                count = width > (limit - count) / height ? -1 : count + (int)(width * height);
+            }
+            if (counts[^1] < 0) return false;
         }
+        return true;
+    }
 
-        if (!workspace.TryReserve(ArrayAndIndexBytes + EntryBytes * (long)count)) return null;
+    static MapTerrainFeatherIndex Build(Outline edges, int cellsPerMetre, int count)
+    {
         var entries = new CellEntry[count];
         int next = 0;
         for (int i = 0; i < edges.Count; i++)
         {
             TryBounds(edges[i], out var bounds);
-            for (long x = bounds.MinX; x <= bounds.MaxX; x++)
-                for (long z = bounds.MinZ; z <= bounds.MaxZ; z++)
+            var cells = bounds.Cells(cellsPerMetre);
+            for (long x = cells.MinX; x <= cells.MaxX; x++)
+                for (long z = cells.MinZ; z <= cells.MaxZ; z++)
                     entries[next++] = (x, z, i);
         }
         Array.Sort(entries);
-        return new(entries);
+        return new(entries, cellsPerMetre);
     }
 
     internal sealed class Outline : List<MapTerrainPaint.Edge>
@@ -91,13 +132,16 @@ internal sealed class MapTerrainFeatherIndex
     internal sealed class Cache : IDisposable
     {
         readonly MapSceneAdmission _admission;
+        internal MapTerrainFeatherWork EdgeWork { get; }
         readonly IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> _boundaries;
         MapPreparationLedger.OptionalWorkspace? _workspace;
         bool _opened;
 
         internal Cache(MapSceneAdmission admission,
-            IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> boundaries)
+            IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> boundaries,
+            long maxEdgeChecks = MapTerrainFeatherWork.Limit)
         {
+            EdgeWork = new(maxEdgeChecks);
             _admission = admission;
             _boundaries = boundaries;
         }

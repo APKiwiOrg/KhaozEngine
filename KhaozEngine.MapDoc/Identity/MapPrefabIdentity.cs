@@ -27,9 +27,9 @@ internal static class MapPrefabIdentity
 
     /// <summary>The ownership registry over a whole loaded document, after its prefab structure and closure checks,
     /// including global marker ID and name uniqueness.</summary>
-    internal static void RequireOwnership(MapDocument document, MapAssetClosure assets)
+    internal static void RequireOwnership(MapDocument document, MapAssetClosure assets, long? maximumPlacedImplicitChildren = null)
     {
-        MapPrefabValidation.RequireDocument(document, assets);
+        MapPrefabValidation.RequireDocument(document, assets, maximumPlacedImplicitChildren);
         var registry = new MapPrefabIdentityRegistry(document);
         registry.AddSurfaces(document.Surfaces.Refs.Select(s => s.Id));
         foreach (var (key, patch) in document.Surfaces.Patches) registry.AddRecords(key, patch.Records.Select(r => r.Id));

@@ -370,7 +370,7 @@ public sealed class CoverageTableBuilderTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task Executable_build_and_verify_publish_evidence_without_native_images(bool texturedHost, bool texturedSupport)
+    public async Task Executable_build_and_verify_publish_evidence(bool texturedHost, bool texturedSupport)
     {
         using var files = new CoverageBuildFiles(texturedHost: texturedHost, texturedSupport: texturedSupport);
         await Execute("build");
@@ -384,7 +384,7 @@ public sealed class CoverageTableBuilderTests
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), evidence.RootElement.GetProperty("tableSha256").GetString());
         async Task Execute(string command)
         {
-            var start = CoverageToolProcess.CreateSourceWithoutNativeImages(
+            var start = CoverageToolProcess.CreateSource(
                 [command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath], files.Folder);
             using var process = Process.Start(start)!;
             var stdout = process.StandardOutput.ReadToEndAsync();

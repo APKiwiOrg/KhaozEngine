@@ -1,3 +1,4 @@
+#include "khaoz/khaoz_abi_version.h"
 #include "khaoz/khaoz_tiles.h"
 
 #include <stddef.h>
@@ -129,9 +130,37 @@ CHECK_OFFSET(khaoz_tiles_manifest_buffers, loaded_capacity, 20);
 CHECK_LAYOUT(khaoz_tiles_manifest_counts, 24, 8);
 CHECK_LAYOUT(khaoz_tiles_file_path, 24, 8);
 CHECK_OFFSET(khaoz_tiles_file_path, path, 8);
+_Static_assert(_Generic(&khaoz_tiles_save_prefab,
+                   khaoz_status(KHAOZ_CALL*)(const khaoz_tiles_file_path*, const khaoz_tiles_byte_view*,
+                                             khaoz_tiles_save_reply*): 1,
+                   default: 0),
+               "prefab save signature");
+_Static_assert(_Generic(&khaoz_tiles_hash_region_blocks,
+                   khaoz_status(KHAOZ_CALL*)(const khaoz_tiles_region_blocks*, khaoz_tiles_digest256*,
+                                             khaoz_tiles_refusal*): 1,
+                   default: 0),
+               "region hash signature");
 CHECK_LAYOUT(khaoz_tiles_folder_id, 24, 8);
 CHECK_LAYOUT(khaoz_tiles_file_revision, 40, 4);
 CHECK_OFFSET(khaoz_tiles_file_revision, state, 32);
+CHECK_LAYOUT(khaoz_tiles_save_version_input, 136, 8);
+CHECK_OFFSET(khaoz_tiles_save_version_input, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_save_version_input, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_save_version_input, lease, 8);
+CHECK_OFFSET(khaoz_tiles_save_version_input, expected_lineage, 16);
+CHECK_OFFSET(khaoz_tiles_save_version_input, baseline, 24);
+CHECK_OFFSET(khaoz_tiles_save_version_input, uncertain, 64);
+CHECK_OFFSET(khaoz_tiles_save_version_input, baseline_world, 104);
+CHECK_OFFSET(khaoz_tiles_save_version_input, uncertain_world, 112);
+CHECK_OFFSET(khaoz_tiles_save_version_input, changed, 120);
+CHECK_OFFSET(khaoz_tiles_save_version_input, changed_count, 128);
+CHECK_OFFSET(khaoz_tiles_save_version_input, flags, 132);
+CHECK_LAYOUT(khaoz_tiles_save_prepared, 104, 8);
+CHECK_OFFSET(khaoz_tiles_save_prepared, plan, 0);
+CHECK_OFFSET(khaoz_tiles_save_prepared, next_world, 8);
+CHECK_OFFSET(khaoz_tiles_save_prepared, previous_world, 16);
+CHECK_OFFSET(khaoz_tiles_save_prepared, next_revision, 24);
+CHECK_OFFSET(khaoz_tiles_save_prepared, previous_revision, 64);
 CHECK_LAYOUT(khaoz_tiles_save_reply, 64, 8);
 CHECK_OFFSET(khaoz_tiles_save_reply, outcome, 0);
 CHECK_OFFSET(khaoz_tiles_save_reply, promoted, 4);
@@ -169,11 +198,6 @@ CHECK_OFFSET(khaoz_tiles_region_counts, hash_written, 32);
 CHECK_OFFSET(khaoz_tiles_region_counts, hash_required, 36);
 CHECK_OFFSET(khaoz_tiles_region_counts, canonical_valid, 40);
 CHECK_OFFSET(khaoz_tiles_region_counts, verified_original, 44);
-CHECK_LAYOUT(khaoz_tiles_file_info, 48, 8);
-CHECK_OFFSET(khaoz_tiles_file_info, lineage, 0);
-CHECK_OFFSET(khaoz_tiles_file_info, written, 8);
-CHECK_OFFSET(khaoz_tiles_file_info, required, 12);
-CHECK_OFFSET(khaoz_tiles_file_info, sha256, 16);
 
 _Static_assert(KHAOZ_TILES_ORIGINAL == 0 && KHAOZ_TILES_MIGRATED_ORIGINAL == 1, "manifest tags");
 _Static_assert(KHAOZ_TILES_DUPLICATE_ROOT == 1 && KHAOZ_TILES_UNICODE_DECODE == 3 && KHAOZ_TILES_ARGUMENT_NULL == 4 &&

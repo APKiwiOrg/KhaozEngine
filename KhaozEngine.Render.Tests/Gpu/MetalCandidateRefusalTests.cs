@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -44,24 +45,40 @@ public sealed partial class MetalCandidateRefusalTests
     }
 
     [Theory]
-    [InlineData(null, null, false)]
-    [InlineData("submission_admission", null, false)]
-    [InlineData("device_activity", null, false)]
-    [InlineData("device_activity", 7, true)]
-    [InlineData("MTLCommandBuffer.presentCompletion", null, false)]
-    [InlineData("CAMetalDrawable.retirement", null, true)]
-    [InlineData("setLayer:", null, true)]
-    [InlineData("setLayerContentsRedrawPolicy:", null, true)]
-    [InlineData("setWantsLayer:", null, true)]
-    [InlineData("detach_device", null, true)]
-    [InlineData("detach_device", 7, true)]
-    public void AClosingWindowMayHideOnceNoFrameIsAwaited(string? operation, int? deviceLoss, bool hides)
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY, null, 0, GpuCloseRefusal.DeviceBusy, false)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD, null, 0, GpuCloseRefusal.OwnerThreadRequired, false)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "submission_admission", 0, GpuCloseRefusal.DeviceBusy, false)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "device_activity", 0, GpuCloseRefusal.DeviceBusy, false)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "device_activity", 7, GpuCloseRefusal.DeviceBusy, true)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "MTLCommandBuffer.renderCompletion", 0, GpuCloseRefusal.WorkPending, false)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "MTLCommandBuffer.presentCompletion", 0, GpuCloseRefusal.WorkPending, false)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "CAMetalDrawable.retirement", 0, GpuCloseRefusal.WorkPending, true)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "setLayer:", 0, GpuCloseRefusal.WorkPending, true)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "setLayerContentsRedrawPolicy:", 0, GpuCloseRefusal.WorkPending, true)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "setWantsLayer:", 0, GpuCloseRefusal.WorkPending, true)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "detach_device", 0, GpuCloseRefusal.WorkPending, true)]
+    [InlineData((int)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE, "detach_device", 7, GpuCloseRefusal.WorkPending, true)]
+    [Trait("Issue", "2402")]
+    public unsafe void AClosingWindowMayHideOnceNoFrameIsAwaited(int nativeReason, string? operation,
+        int deviceLoss, GpuCloseRefusal reason, bool hides)
     {
-        var reason = operation is null ? MetalPresentationRefusal.QueueBusy : MetalPresentationRefusal.CloseInconclusive;
-        IGpuCloseOutcome refusal = new MetalPresentationException(reason, nameof(IDisposable.Dispose), "")
-        { NativeOperation = operation, DeviceLossCode = deviceLoss };
-        Assert.True(refusal.CloseInconclusive);
-        Assert.Equal(hides, refusal.MayHideWindow);
+        nint call = Marshal.StringToCoTaskMemUTF8(operation);
+        try
+        {
+            var native = new khaoz_gpu_refusal
+            {
+                reason = (uint)nativeReason,
+                actual_kind = (uint)khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_COCOA,
+                driver_call = (sbyte*)call,
+                driver_result = deviceLoss,
+            };
+            var refusal = Assert.IsAssignableFrom<IGpuCloseOutcome>(CppMetalCall.Refusal(
+                (int)khaoz_status_code.KHAOZ_ERROR_FAULTED, in native, nameof(IDisposable.Dispose), ""));
+            Assert.Equal(reason, refusal.CloseRefusal);
+            Assert.Equal(hides, refusal.MayHideWindow);
+            Assert.Equal(GpuWindowKind.Cocoa, refusal.WindowKind);
+        }
+        finally { Marshal.FreeCoTaskMem(call); }
     }
 
     [MetalCandidateFact]

@@ -44,7 +44,14 @@ have friend access to them, so no caller can attach
 provenance to an engine-held record or change another collector's stream. A gate passes the derived object as
 `allowanceSource`. An origin's `Scale` converts one derived unit into its own units, so a gate demand `d` is
 reported as `Consumed + Scale * d`. Provenance is recorded only while an observer is subscribed, so subscribe
-before the build you measure. The engine's derived allowances are:
+before the build you measure. The fixed `MaxFoliageClearanceWork` allowance is 1,048,576 cumulative units per foliage evaluation call.
+In a cold mask search or a door search with targeted doors, the query charges 1 plus the number of prepared
+rows divided by 64, rounded down. Each reached row whose bounds meet the tested point costs one unit.
+Each compatible target lookup costs 32 units, including a lookup answered by the previous result at that point.
+Rows after a blocking answer make no charge. Area queries share this allowance across chunks.
+A refusal reports the first unit beyond the allowance.
+
+The engine's derived allowances are:
 
 - A foliage input's query cap intersects the scope's `MapQueryLimits` and its refinement field by field.
   Both profiles report at every query and refinement gate unless they hold the same value.
@@ -73,6 +80,7 @@ before the build you measure. The engine's derived allowances are:
 - A selected asset set's later pieces report the admitted parts and bytes against `MaxParts` and
   `MaxDecodedBytes`. Refusals use the selected-set allowance identity.
 - A metadata token window clamped to one array reports `MaxMetadataBytes` and `Int32.MaxValue`.
+- The capture rule index and per-placement tag and match scratch are outside `MaxMetadataBytes`.
 - Instance and chunk retention minima report `MaxSamples` and `MaxQuerySamples` separately.
 
 The support grid's cell ceiling is `4 * MaxFaces + 64`, so a grid of `cells` needs
@@ -95,6 +103,34 @@ and throttles, so an exceeded gate can mean deferred work or eviction rather tha
 The same scalar can bound several different sets. These are separate sizing observations.
 Derived and context sites report original profile allowances and consumed baselines.
 The source contract below also lists helper expressions whose runtime limit names come from callers.
+
+`MaxTerrainFeatherEdgeChecks` charges each feather sample's complete candidate count before
+measuring distances. The candidate count is the size of its index cell or the full outline when
+no cell index is available. The counter spans all parts in the terrain preparation.
+
+Water footprint containment charges a visit before each indexed piece-bounds node. The remaining
+candidate sweep and exact intersections use the same cumulative `MaxPairChecks` allowance.
+
+`MaxPrismPeerChecks` charges each distinct overlapping peer pair before checking whether
+the owners are the same or one is an ancestor. A separate charge to `MaxPairChecks` applies
+only when the pair reaches an exact comparison. The peer pass admits the ancestry table
+as workspace and resolves each owner chain on first use. Native and managed
+coverage check the second owner's ancestry before the first owner's ancestry.
+
+`MaxPrismFragmentWork` counts one step for every fragment bounds comparison. Before clipping an
+overlapping fragment, it additionally counts the number of clip edges times the maximum vertex
+count during the cut. This is cumulative across a strict room coverage pass. Native strict roof
+preparation reports this same work refusal when its fragment pass reaches the ceiling. Equal canonical
+footprint cells can share refinement while each authored occurrence retains its original
+piece checks. An optional refinement cache lives only through the footprint pass.
+
+`MaxOccupiedClipWork` charges one evaluation per corner plus the initial closing corner before each
+half-plane pass of a polygon intersection or difference. The charge applies when the starting subject
+corner count times the cutter edge count exceeds 128. One pair check covers cuts at or below that
+product. Strict coverage shares this counter with its occupied partition. Occupied water has one counter
+for each occupied partition it builds. Uncovered-fragment subtraction has its own
+`MaxPrismFragmentWork` charge.
+Native strict roof and occupied water return typed clip-budget refusals.
 
 | Limit | Evaluated sites |
 | --- | --- |
@@ -124,6 +160,9 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxFaces` | `MapBoundFaceContext (foliage origin)`, `MapFoliageSupportBuilder` |
 | `MaxFacesPerPatch` | `MapBoundFaceContext`, `MapSpaceMembershipScratch`, `MapSurfaceCompiler` |
 | `MaxFootprintCells` | `MapWaterWorkBudget` |
+| `MaxFoliageClearanceWork` | `MapFoliageClearanceWork` |
+| `MaxFoliageOwnerWork` | `MapFoliageWindowMetadata` |
+| `MaxFoliageRuleChecks` | `MapFoliageCaptureRules` |
 | `MaxGeometryElements` | `MapPrefabPreflight` |
 | `MaxImageBufferPixels` | `GltfDecodeAdmission`, `ImageRgba`, `MapRenderMaterials` |
 | `MaxImagePixels` | `GltfDecodeAdmission`, `ImageRgba`, `MapRenderMaterials` |
@@ -159,6 +198,9 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxPreparedBytes` | `GltfDecodeAdmission (decode origin)`, `GltfDecodeBudget (decode origin)`, `ImageRgba (decode origin)`, `MapBoundFaceContext (native chunk origin)`, `MapFoliageColumnBudget (native chunk origin)`, `MapFoliageGenerationAdmission (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapPreparationLedger.Demand`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedFaces` | `MapBoundFaceContext (native chunk origin)`, `MapFoliageSupportBuilder (native chunk origin)`, `MapRoofEvaluationBuffer`, `MapSceneAdmission` |
 | `MaxPreparedSides` | `MapFoliageDependents` |
+| `MaxPrismFragmentWork` | `MapPrismFragmentWork` |
+| `MaxPrismPeerChecks` | `MapPrismPeerWork` |
+| `MaxOccupiedClipWork` | `MapOccupiedClipWork` |
 | `MaxProofBytes` | `MapRenderExtentValidator` |
 | `MaxQueryChunks` | `MapFoliageDistribution` |
 | `MaxQueryRetainedBytes` | `MapFoliageColumnBudget`, `MapFoliageGenerationAdmission`, `MapFoliageRenderCache`, `MapFoliageRetentionBudget` |
@@ -166,7 +208,7 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxQueuedBytes` | `GltfDecodeAdmission (build origin)`, `GltfDecodeBudget (build origin)`, `ImageRgba (build origin)`, `MapBoundFaceContext (build origin)`, `MapFoliageColumnBudget (build origin)`, `MapFoliageGenerationAdmission (build origin)`, `MapFoliageSupportBuilder (build origin)`, `MapPreparationLedger.Demand`, `MapRenderBuildQueue` |
 | `MaxQueuedPlans` | `MapRenderBuildQueue` |
 | `MaxRecordDepth` | `MapEffectiveAcquisition`, `MapMembershipPointKernel`, `MapOccupiedPartitions`, `MapScopedAcquisition` |
-| `MaxRecordReads` | `MapEffectiveAcquisition`, `MapEffectiveSurfaceSource`, `MapOccupiedPartitions`, `MapScopedAcquisition`, `MapSpaceMembership`, `MapSpaceMembershipScratch` |
+| `MaxRecordReads` | `MapEffectiveAcquisition`, `MapScopedAcquisition` |
 | `MaxRecords` | `MapPrefabPreflight` |
 | `MaxReferenceEdges` | `MapPrefabPreflight` |
 | `MaxRefinementFaces` | `MapEffectiveGeometry`, `MapOccupiedPartitions`, `MapPartialPaintCompiler` |
@@ -182,6 +224,7 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxSourceUtf8Bytes` | `MapFoliageContextPreflight`, `MapSceneAdmission` |
 | `MaxSupportIntersections` | `MapSupportSelection` |
 | `MaxSurfacePatches` | `MapFoliageContextPreflight`, `MapSceneAdmission` |
+| `MaxTerrainFeatherEdgeChecks` | `MapTerrainFeatherWork` |
 | `MaxTiles` | `MapSceneSource` |
 | `MaxTransfers` | `MapPrefabPreflight` |
 | `MaxTriangles` | `MapWaterWorkBudget` |
@@ -189,6 +232,10 @@ The source contract below also lists helper expressions whose runtime limit name
 | `MaxVertices` | `GltfDecodeAdmission` |
 | `MaxWorkers` | `MapRenderBuildQueue` |
 | `SupportCandidateBuffer` | `MapSupportQuery` |
+
+`MaxMembershipRooms` allows 256 prisms and `MaxWindowRecords` allows 1,536 topology records on served
+effective patches per window. These fixed limits have no profile origin and are absent from the scope digest.
+`MaxRecordReads` still bounds additional record-anchor patch reads.
 
 `MaxPageMetadataChecks` and `MaxPageRangeOperations` are representation ceilings scaled from
 `MaxPageReads` as `1 + 4 * 256 * MaxPageReads`, not profile fields. A page budget taken from a query profile, and the
@@ -268,6 +315,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Foliage/MapFoliageContextPreflight.cs | `"MapFoliageContextPreflight.SourceCharge"` | `nameof(MapFoliageContextLimits.MaxSourceUtf8Bytes)` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDependents.cs | `"MapFoliageDependents.MaxPreparedSides"` | `"MaxPreparedSides"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDependents.cs | `"MapFoliageDependents.MaxScannedBatches"` | `"MaxScannedBatches"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageClearanceWork.cs | `"MapFoliageClearanceWork.Take"` | `Name` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.1"` | `"MaxChangeRows"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.2"` | `"MaxChangeRows"` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageDifferential.cs | `"MapFoliageDifferential.MaxChangeRows.3"` | `"MaxChangeRows"` |
@@ -291,6 +339,8 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Foliage/MapFoliageSupportBuilder.cs | `"MapFoliageSupportBuilder.MaxFaces.1"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageSupportBuilder.cs | `"MapFoliageSupportBuilder.MaxFaces.2"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Foliage/MapFoliageWindowCapture.cs | `"MapFoliageWindowCapture.MaxChunkDescriptors.1"` | `"MaxChunkDescriptors"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageCaptureRules.cs | `"MapFoliageCaptureRules.MaxFoliageRuleChecks.1"` | `"MaxFoliageRuleChecks"` |
+| KhaozEngine.MapDoc/Foliage/MapFoliageWindowMetadata.Owners.cs | `"MapFoliageWindowMetadata.MaxFoliageOwnerWork.1"` | `"MaxFoliageOwnerWork"` |
 | KhaozEngine.MapDoc/Interiors/MapRoofEvaluationBuffer.cs | `"MapRoofEvaluationBuffer.Bytes"` | `"MaxPreparedBytes"` |
 | KhaozEngine.MapDoc/Interiors/MapRoofEvaluationBuffer.cs | `"MapRoofEvaluationBuffer.Faces"` | `"MaxPreparedFaces"` |
 | KhaozEngine.MapDoc/Prefabs/MapPrefabPreflight.cs | `"MapPrefabPreflight.MaxBindings.1"` | `"MaxBindings"` |
@@ -336,28 +386,32 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxContextFaces.1"` | `"MaxContextFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxContextFaces.1"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Spaces/MapBoundFaceContext.cs | `"MapBoundFaceContext.MaxFacesPerPatch"` | `"MaxFacesPerPatch"` |
+| KhaozEngine.MapDoc.Render3D/MapTerrainFeatherWork.cs | `"MapTerrainFeatherWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxContextPatches.1"` | `"MaxContextPatches"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.1"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.2"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapBoundPreparation.cs | `"MapBoundPreparation.MaxSourceFacesPerBound.3"` | `"MaxSourceFacesPerBound"` |
 | KhaozEngine.MapDoc/Spaces/MapCapacityDemandOrigin.cs | `site` | `LimitName` |
 | KhaozEngine.MapDoc/Spaces/MapMembershipPointKernel.cs | `"MapMembershipPointKernel.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedClipWork.cs | `"MapOccupiedClipWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordDepth.2"` | `"MaxRecordDepth"` |
-| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordReads.1"` | `"MaxRecordReads"` |
-| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRecordReads.2"` | `"MaxRecordReads"` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
+| KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxMembershipRooms.2"` | `MapMembershipWorkLimit.RoomsBudget` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementFaces.1"` | `"MaxRefinementFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.MaxRefinementVertices.1"` | `"MaxRefinementVertices"` |
 | KhaozEngine.MapDoc/Spaces/MapOccupiedPartitions.cs | `"MapOccupiedPartitions.PrismVertices.1"` | `"MaxRefinementVertices"` |
+| KhaozEngine.MapDoc/Spaces/MapPrismFragmentWork.cs | `"MapPrismFragmentWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapPrismGeometry.cs | `"MapPrismGeometry.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
+| KhaozEngine.MapDoc/Spaces/MapPrismPeerWork.cs | `"MapPrismPeerWork.Charge"` | `Budget` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |
-| KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxRecordReads.1"` | `"MaxRecordReads"` |
+| KhaozEngine.MapDoc/Spaces/MapSpaceMembership.cs | `"MapSpaceMembership.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxCandidatePatches.1"` | `"MaxCandidatePatches"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxFacesPerPatch"` | `"MaxFacesPerPatch"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxInspectedFaces.1"` | `"MaxInspectedFaces"` |
 | KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxInspectedFaces.2"` | `"MaxInspectedFaces"` |
-| KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxRecordReads.1"` | `"MaxRecordReads"` |
+| KhaozEngine.MapDoc/Spaces/MapSpaceMembershipScratch.cs | `"MapSpaceMembershipScratch.MaxMembershipRooms.1"` | `MapMembershipWorkLimit.RoomsBudget` |
 | KhaozEngine.MapDoc/Storage/MapBoundAcquisition.cs | `"MapBoundAcquisition.MaxCandidatePatches.1"` | `"MaxCandidatePatches"` |
 | KhaozEngine.MapDoc/Storage/MapComposedSurfaceSource.Admission.cs | `"MapComposedSurfaceSource.Admission.MaxPageMetadataChecks.1"` | `"MaxPageMetadataChecks"` |
 | KhaozEngine.MapDoc/Storage/MapComposedSurfaceSource.Admission.cs | `"MapComposedSurfaceSource.Admission.MaxPageMetadataChecks.2"` | `origin.LimitName` |
@@ -373,7 +427,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Storage/MapEffectiveAcquisition.cs | `"MapEffectiveAcquisition.MaxRecordDepth.1"` | `"MaxRecordDepth"` |
 | KhaozEngine.MapDoc/Storage/MapEffectiveAcquisition.cs | `"MapEffectiveAcquisition.MaxRecordReads.1"` | `"MaxRecordReads"` |
 | KhaozEngine.MapDoc/Storage/MapEffectiveSurfaceSource.cs | `"MapEffectiveSurfaceSource.MaxCandidatePatches.1"` | `"MaxCandidatePatches"` |
-| KhaozEngine.MapDoc/Storage/MapEffectiveSurfaceSource.cs | `"MapEffectiveSurfaceSource.MaxRecordReads.1"` | `"MaxRecordReads"` |
+| KhaozEngine.MapDoc/Storage/MapEffectiveSurfaceSource.cs | `"MapEffectiveSurfaceSource.MaxWindowRecords.1"` | `WindowRecordsBudget` |
 | KhaozEngine.MapDoc/Storage/MapPageBudget.cs | `"MapPageBudget.MaxPageMetadataChecks.1"` | `"MaxPageMetadataChecks"` |
 | KhaozEngine.MapDoc/Storage/MapPageBudget.cs | `"MapPageBudget.MaxPageMetadataChecks.2"` | `origin.LimitName` |
 | KhaozEngine.MapDoc/Storage/MapPageBudget.cs | `"MapPageBudget.MaxPageRangeOperations.1"` | `"MaxPageRangeOperations"` |
@@ -453,9 +507,8 @@ hard cap. Fixed call stack and system allocator metadata are outside these heap 
   `encoded.ToArray()` as well as simultaneous unmanaged and managed RGBA at final copy.
   Strict glTF and map material reservations pass the evaluated decoder demand into decode
   so the managed count runs once per logical image in a strict glTF load. Admission and decode
-  use the same GLB document and look up each texture's demand by its image index. The caller keeps
-  the input unchanged throughout the call. The model loader borrows the caller's array segment or
-  copies non-array-backed input once for its stream. SharpGLTF reads the chunks into its own arrays.
+  use the native reader's image rows and look up each texture's demand by its image index. The
+  native reader borrows the pinned model snapshot and shares image ranges with the managed decoder.
   Managed PNG evaluation uses the fixed decode ceiling. Reservation checks the live balance. Composed loaders account
   for their own model or defensive resource copy and retained RGBA separately.
 

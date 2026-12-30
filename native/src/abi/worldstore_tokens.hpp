@@ -12,6 +12,7 @@
 namespace khaoz::worlddata {
 
 enum class token_kind : uint64_t {
+    tile_save_plan = 0x5700006000000000ULL,
     tile_save_lock = 0x5700007000000000ULL,
     document = 0x5700008000000000ULL,
     lease = 0x5700009000000000ULL,
@@ -20,6 +21,9 @@ enum class token_kind : uint64_t {
     clearance_plan = 0x570000c000000000ULL,
     clearance_result = 0x570000d000000000ULL,
     layer = 0x570000e000000000ULL,
+    map_document = 0x4d00008000000000ULL,
+    map_lease = 0x4d00009000000000ULL,
+    map_refusal = 0x4d0000a000000000ULL,
     tile_file = 0x570000f000000000ULL,
     nav_map = 0x5710008000000000ULL,
     nav_search = 0x5710009000000000ULL,
@@ -61,6 +65,19 @@ template <class T, token_kind Kind, class Emplace = token_emplace> class token_t
             acquired = found->second;
         }
         value = std::move(acquired);
+        return KHAOZ_OK;
+    }
+
+    khaoz_status fill_reserved(khaoz_worldstore_token token, std::shared_ptr<T> value) {
+        if (const auto status = check(token); status != KHAOZ_OK)
+            return status;
+        std::scoped_lock lock(mutex_);
+        const auto found = live_.find(token & max_identity);
+        if (found == live_.end())
+            return KHAOZ_ERROR_STALE_HANDLE;
+        if (found->second)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        found->second = std::move(value);
         return KHAOZ_OK;
     }
 

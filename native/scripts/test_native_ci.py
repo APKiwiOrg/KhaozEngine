@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import shutil
 import struct
 import subprocess
@@ -60,9 +61,6 @@ TILEWORLD_TRIG_NAMES = (
 )
 TILEWORLD_JUDGE_NAMES = tuple(
     f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
-    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
-TILEWORLD_WRITER_NAMES = tuple(
-    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
     for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
 RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
@@ -522,6 +520,63 @@ class NativeCiTests(unittest.TestCase):
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
 
+    def test_hosted_save_stop_suite_requires_an_explicit_opt_out(self):
+        name = "worlddata.TilesSaveKills"
+        verifier = REQUIRED_TEST_GATE["ctest_passed"]
+        for message, output, required, expected in (
+            ("SKIP_RETURN_CODE=77", "Hosted save process stops are disabled\n", False, True),
+            ("SKIP_RETURN_CODE=77", "Hosted save process stops are disabled\n", True, False),
+            ("SKIP_RETURN_CODE=77", "", False, False),
+            ("Unable to find executable", "Hosted save process stops are disabled\n", False, False),
+        ):
+            with self.subTest(message=message, output=output, required=required):
+                case = results("ctest", [name], name, message)[0]
+                ET.SubElement(case, "system-out").text = output
+                self.assertEqual(verifier(case, required), expected)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_native_build_refuses_a_skipped_save_stop_suite_on_every_platform(self, _output):
+        name = "worlddata.TilesSaveKills"
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        builds = [job for job in self.workflow_jobs(workflow) if job.startswith("native-build-")]
+        self.assertEqual(sorted(builds), sorted(f"native-build-{platform}" for platform in (
+            "linux-x64", "linux-arm64", "osx-arm64", "win-x64")))
+        first = self.workflow_job(workflow, builds[0])
+        self.assertRegex(first, r"(?m)^    env: &native_build_env\n(?:      .+\n)*      KE_SAVE_KILLS: '1'$")
+        self.assertRegex(first, r"(?m)^    steps: &native_build_steps$")
+        for job in builds[1:]:
+            with self.subTest(job=job):
+                body = self.workflow_job(workflow, job)
+                self.assertRegex(body, r"(?m)^    env: \*native_build_env$")
+                self.assertRegex(body, r"(?m)^    steps: \*native_build_steps$")
+        required = r"check-required-tests\.py (\S+) (--suite ctest .+)"
+        apart = self.workflow_job(workflow, "native-worlddata")
+        self.assertRegex(apart, r"(?m)^      KE_SAVE_KILLS: '1'$")
+        self.assertIn("matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}", apart)
+        in_build, checks = re.findall(required, first), re.findall(required, apart)
+        self.assertEqual(["--without-tests worlddata" in options for _, options in in_build], [True, False, True])
+        self.assertEqual((len(checks), "--require-cocoa" in in_build[1][1]), (2, True))
+        checks.append(in_build[1])
+        self.assertFalse([options for _, options in checks if "--without-tests" in options])
+        cases = trace_cases("native")
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "ctest.xml"
+            for ran in (True, False):
+                root = trace_report("native", cases)
+                if not ran:
+                    case = next(case for case in root if case.get("name") == name)
+                    case.set("status", "notrun")
+                    ET.SubElement(case, "skipped", message="SKIP_RETURN_CODE=77")
+                    ET.SubElement(case, "system-out").text = "Hosted save process stops are disabled\n"
+                ET.ElementTree(root).write(report)
+                for _, options in checks:
+                    arguments = [re.sub(r"\$(env:)?DOMAINS", "worlddata", option).replace("$RID", "linux-x64")
+                                 for option in shlex.split(options)]
+                    with self.subTest(ran=ran, options=options):
+                        run = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check-required-tests.py"), str(report),
+                                              *arguments], capture_output=True, text=True)
+                        self.assertEqual(run.returncode == 0, ran, run.stderr)
+
     @staticmethod
     def registered_gpu_cases(text):
         def expanded(loop):
@@ -625,6 +680,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
             with self.subTest(suite=suite), self.assertRaises(ValueError):
                 CHECK_RESULTS(results(suite, names, skipped=names[0]), suite)
+
+    def test_the_cases_of_a_domain_run_in_one_job_only(self):
+        world, others = (sorted(REQUIRED_TEST_GATE["domain_ctest_names"](domain, SCRIPTS.parent)) for domain in ("worlddata", "physics"))
+        base = [*CTEST_NAMES, *others]
+        check = dict(domains="physics;worlddata", without_tests=("worlddata",))
+        self.assertEqual(CHECK_RESULTS(results("ctest", base), "ctest", **check), len(base))
+        for names in (base[:-1], [*base, world[0]]):
+            with self.subTest(last=names[-1]), self.assertRaises(ValueError):
+                CHECK_RESULTS(results("ctest", names), "ctest", **check)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results("ctest", base), "ctest", check["domains"])
 
     def test_registered_managed_project_must_execute_a_native_case(self):
         suite = "managed"
@@ -1442,7 +1508,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_named_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         cases_by_project = {
-            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES + TILEWORLD_JUDGE_NAMES + TILEWORLD_WRITER_NAMES,
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES + TILEWORLD_JUDGE_NAMES,
             "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
         }
 
@@ -1557,7 +1623,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.assertRaises(ValueError):
                 managed(root)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job, expected in (("native-build", []), ("native-managed", ["build", "physics"]),
+        for job, expected in (("native-build-linux-x64", []), ("native-worlddata", []),
+                              ("native-managed-linux-x64", ["build", "physics"]),
                               ("native-physics", ["physics"])):
             commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
             self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
@@ -1849,7 +1916,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        build = self.workflow_job(workflow, "native-build")
+        build = self.workflow_job(workflow, "native-build-linux-x64")
         metal = self.workflow_job(workflow, "native-gpu-osx-arm64")
         check = "--suite managed-gpu-render-programs"
         self.assertNotIn(check, build)
@@ -2035,6 +2102,8 @@ class NativeHandoffTests(unittest.TestCase):
                 job["run_attempt"] = 1
             jobs["jobs"].append(job)
             producers.append((artifact, part, job))
+        jobs["jobs"].extend({**package_job, "id": 130 + index, "name": f"Test: native-worlddata-{rid}", "steps": []}
+                            for index, rid in enumerate(("linux-x64", "linux-arm64", "win-x64")))
         jobs["total_count"] = len(jobs["jobs"])
 
         archive_bytes = {}

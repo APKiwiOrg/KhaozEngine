@@ -52,6 +52,8 @@ internal static class MapWaterOccupiedPieces
             { AcquireStatus = status, FieldPath = "Scope" };
         using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
         var result = MapOccupiedPartitions.BuildWide(view, min, max, limits, carve: true, meter);
+        if (result.Finding is { Budget: MapOccupiedClipWork.Budget, ActualCount: { } actual, Limit: { } limit } finding)
+            throw new MapWaterCapacityException(finding.Message, new(finding.Budget!, actual, limit), finding);
         if (result.Status != MapRefinementStatus.Complete) throw MapOccupiedPartitions.Refusal(result.Status, result.Detail, result.Finding!);
         preparation?.Complete(new MapWaterInventory().Pieces(result.Pieces));
         return result.Pieces;

@@ -19,7 +19,6 @@ internal static class GltfByteImagePolicy
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object) return;
 
-        // SharpGLTF appends repeated image arrays to one logical list and resolves even unused images.
         int index = 0;
         foreach (JsonProperty property in root.EnumerateObject())
         {
@@ -41,9 +40,7 @@ internal static class GltfByteImagePolicy
         }
     }
 
-    // Bytes that are not a recognisable GLB 2 container go to the model reader, which diagnoses them. Inside a
-    // recognised container every chunk framing fault refuses here, because the reader accepts some of them, such as a
-    // partial chunk header at the end of the declared length, and the image policy would then be skipped.
+    // Container framing must pass before looking for image URIs.
     static ReadOnlyMemory<byte> FindJsonChunk(ReadOnlyMemory<byte> glb)
     {
         const int fileHeaderSize = 12;

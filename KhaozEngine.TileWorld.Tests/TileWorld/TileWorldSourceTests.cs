@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -33,6 +34,29 @@ public class TileWorldSourceTests
         Assert.Single(r.Objects);
         Assert.NotNull(s.Document.FindObject(1));
         Assert.Same(r, s.EnsureLoaded(new RegionCoord(1, 0)));
+    }
+
+    [Fact]
+    public void Known_region_key_view_is_a_read_only_collection_over_the_installed_index()
+    {
+        using var tmp = new TempDir();
+        var before = new RegionCoord(0, 0);
+        var after = new RegionCoord(1, 0);
+        var source = TileWorldSource.FromRows(tmp.Path, TileManifestRows.Stage(
+            new() { Regions = [new() { Rx = before.Rx, Rz = before.Rz, Hash = "before" }] }, ""), []);
+        var keys = Assert.IsAssignableFrom<ICollection<RegionCoord>>(source.KnownRegions);
+        Assert.True(keys.IsReadOnly);
+        Assert.True(keys.Contains(before));
+        Assert.False(keys.Contains(after));
+
+        source.Install(source.PrepareIndex(source.Directory, source.Directory,
+            new() { Regions = [new() { Rx = after.Rx, Rz = after.Rz, Hash = "after" }] }));
+
+        Assert.False(keys.Contains(before));
+        Assert.True(keys.Contains(after));
+        var copied = new RegionCoord[keys.Count];
+        keys.CopyTo(copied, 0);
+        Assert.Equal(after, Assert.Single(copied));
     }
 
     [Fact]
@@ -137,6 +161,43 @@ public class TileWorldSourceTests
         Assert.True(s.Unload(new RegionCoord(0, 0)));
         Assert.NotNull(s.EnsureLoaded(new RegionCoord(0, 0)));
         Assert.Equal(2, s.Document.GetUnderlay(1, 1, 0));
+    }
+
+    [Fact]
+    public void Versioned_save_carries_the_raw_hash_through_unload_and_reloads_the_next_edit()
+    {
+        using var tmp = new TempDir();
+        string path = SavedWorld(tmp);
+        var coord = new RegionCoord(0, 0);
+        string file = TileWorldFile.RegionPath(path, coord);
+        File.AppendAllText(file, "\n");
+        byte[] raw = File.ReadAllBytes(file);
+        string digest = Convert.ToHexStringLower(SHA256.HashData(raw));
+        string manifestPath = TileWorldFile.ManifestPath(path);
+        var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!;
+        foreach (var entry in manifest["regions"]!.AsArray())
+            if (entry!["rx"]!.GetValue<int>() == coord.Rx && entry["rz"]!.GetValue<int>() == coord.Rz)
+                entry["hash"] = digest;
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var source = TileWorldSource.Open(path);
+        var region = source.EnsureLoaded(coord)!;
+        Assert.NotEqual(digest, TileWorldHash.OfRegion(region));
+        Assert.True(source.Unload(coord));
+        TileWorldFile.Save(source.Document, path);
+        Assert.Equal(digest, source.Document.UnloadedRegionHashes[coord]);
+        Assert.Equal(raw, TileWorldFiles.Open(path).ReadRegionFile(coord));
+
+        var reloaded = source.EnsureLoaded(coord)!;
+        var heldDefault = new TileLayer<ushort>(TileRegion.TileCount);
+        reloaded.Plane(0).Overlay = heldDefault;
+        source.Document.SetUnderlay(1, 1, 0, 2);
+        TileWorldFile.Save(source.Document, path);
+        Assert.True(source.Unload(coord));
+        Assert.Same(heldDefault, reloaded.Plane(0).Overlay);
+        Assert.NotEqual(digest, source.Document.UnloadedRegionHashes[coord]);
+        source.EnsureLoaded(coord);
+        Assert.Equal(2, source.Document.GetUnderlay(1, 1, 0));
     }
 
     [Fact]

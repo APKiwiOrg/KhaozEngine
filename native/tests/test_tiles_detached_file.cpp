@@ -20,7 +20,7 @@ struct file_path {
         const auto text = path.u16string();
         units.assign(text.begin(), text.end());
         wire = {static_cast<uint32_t>(sizeof(wire)),
-                KHAOZ_NATIVE_ABI_VERSION,
+                khaoz_native_abi_version(),
                 {units.data(), static_cast<uint32_t>(units.size()), 1, {}}};
     }
 

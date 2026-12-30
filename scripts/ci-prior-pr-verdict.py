@@ -23,8 +23,8 @@ SELECTION_STEPS = {PRODUCT: 'Resolve build and test roots'}
 NATIVE_SCOPE_STEP = 'Run ./.github/actions/native-ci-scope'
 # A label removal reruns only the lanes it releases, so its verdict carries the rest from another tree.
 GROUP_REQUIRED_JOBS = {PRODUCT: ('Linux x64 product',)}
-ROUTE_WRAPPERS = {'gpu': 'GPU', 'terrain': 'Terrain format', 'tooling': 'Tooling validation',
-                  'nav': 'Tooling validation'}
+ROUTE_WRAPPERS = {'gpu': ('GPU', 'GPU Metal'), 'terrain': ('Terrain format',),
+                  'tooling': ('Tooling validation',), 'nav': ('Tooling validation',)}
 QUEUE_REF = re.compile(r'refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40})')
 SHA = re.compile('[0-9a-f]{40}')
 # A full group scope from these content rules matches its PR run. Any other full scope is ci-scope's fallback.
@@ -146,8 +146,7 @@ def group_run_problem(run, repo, number, head, group):
     return None
 
 
-def route_problem(jobs, run_id, route):
-    wrapper = ROUTE_WRAPPERS[route]
+def route_problem(jobs, run_id, route, wrapper):
     calls = [job for job in jobs if job['name'] == wrapper or job['name'].startswith(f'{wrapper} / ')]
     if any(job['run_id'] != run_id for job in calls):
         raise ValueError('Route job belongs to another run')
@@ -173,7 +172,14 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
         if (len(matching) != 1 or (matching[0]['run_id'], matching[0]['run_attempt']) != (run_id, attempt)
                 or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
             return f'The prior attempt did not run {name}.'
-    return next(filter(None, (route_problem(jobs, run_id, route) for route in group['routes'])), None)
+    for route in group['routes']:
+        wrappers = ROUTE_WRAPPERS[route]
+        if route == 'terrain' and 'gpu' not in group['routes']:
+            wrappers += ('Terrain format macOS',)
+        for wrapper in wrappers:
+            if problem := route_problem(jobs, run_id, route, wrapper):
+                return problem
+    return None
 
 
 def prior_verdict(repo, number, head, current_run, workflow, base, checkout, group=None):

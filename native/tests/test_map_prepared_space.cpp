@@ -4,12 +4,14 @@
 #include "worlddata/map/filled.hpp"
 
 #include "map_ground_trace.hpp"
+#include "map_grown_scene.hpp"
 #include "worlddata/map/ground_query.hpp"
 #include "worlddata/map/membership_byte_sizes.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_observer.hpp"
 #include "worlddata/map/membership_prism.hpp"
+#include "worlddata/map/roof_evaluation.hpp"
 
 #include <doctest/doctest.h>
 
@@ -63,8 +65,8 @@ std::optional<map::exact_value> height(const khaoz::fp::FpScope& scope, const ma
         return answer;
     }
     map::face_height answer;
-    const auto& patch = scene.cells().patch(cell.demand.read);
-    const auto found = map::ground_cell_heights(patch.world(), cell.demand.slot, point, {&answer, 1});
+    const auto& patch = scene.cells().patch(cell.patch);
+    const auto found = map::ground_run_heights(patch.world(), cell.physical, point, {&answer, 1});
     return found.count == 0 ? std::nullopt : std::optional{answer.height};
 }
 
@@ -108,7 +110,7 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
         REQUIRE(map::membership_height(scope, cell.spans[1].faces, point, high) == map::exact_status::ok);
         emit("cell:" + std::to_string(rank) + ":" + std::string(key.surface_id) + ":" + std::to_string(key.slot_x) +
              ":" + std::to_string(key.slot_z) + ":" + std::to_string(cell.demand.slot) + ":" +
-             std::to_string(cell.physical_faces) + ":" + format(point.x) + ":" + format(point.z) + ":" + format(low) +
+             std::to_string(cell.physical.count) + ":" + format(point.x) + ":" + format(point.z) + ":" + format(low) +
              ":" + format(high));
         for (const auto& footprint : scene.footprints())
             for (const auto& table : footprint.bounds) {
@@ -119,7 +121,7 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
                      std::to_string(static_cast<int>(bound.status)) + ":" +
                      (bound.cell == map::no_membership_cell ? "-1" : std::to_string(bound.cell)) + ":" +
                      bit(bound.validates_patch) + ":" + std::string(opening) + ":" +
-                     std::string(bound.legacy ? bound.legacy->policy : "-") + ":" +
+                     std::string(bound.legacy ? map::legacy_exterior_policy : "-") + ":" +
                      format(height(scope, indexed, scene, bound, point)));
             }
     }
@@ -127,9 +129,9 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
         for (const auto id : {"ceiling", "floor"}) {
             const auto rows = scene.cells().rows();
             const auto chosen = std::ranges::find_if(
-                rows, [&](const auto& row) { return row.surface->ground.id == id && row.physical_faces == 2; });
+                rows, [&](const auto& row) { return row.surface->ground.id == id && row.physical.count == 2; });
             REQUIRE(chosen != rows.end());
-            const auto& patch = scene.cells().patch(chosen->demand.read);
+            const auto& patch = scene.cells().patch(chosen->patch);
             const auto& world = patch.world();
             const auto first =
                 std::ranges::lower_bound(world.faces, chosen->demand.slot, {}, &map::ground_face::slot_cell);
@@ -168,7 +170,7 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
                 if (found == nullptr)
                     return std::string("-");
                 std::optional<map::exact_value> value;
-                REQUIRE(map::membership_height(scope, found->height.faces, point, value) == map::exact_status::ok);
+                REQUIRE(map::membership_height(scope, {&found->height, 1}, point, value) == map::exact_status::ok);
                 auto result = format(value) + ",";
                 for (std::size_t i = 0; i < found->cell_count; ++i) {
                     if (i != 0)
@@ -230,7 +232,89 @@ BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(),
 
 TEST_SUITE("map_spaces") {
 
-    TEST_CASE("an opening on an unselected patch fits the temporary opening mask allowance") {
+    TEST_CASE("the room record limit is answered after a window has prepared") {
+        const khaoz::fp::FpScope fp;
+        constexpr std::array cases{std::pair{256U, 4096}, std::pair{257U, 4096}, std::pair{257U, 3}, std::pair{1U, 3}};
+        for (const auto& [rooms, corner_limit] : cases) {
+            CAPTURE(rooms);
+            CAPTURE(corner_limit);
+            map_space_tests::grown_scene scene(6, [rooms](auto& records, auto& grown) {
+                const auto first = std::get<map::prism_domain>(grown.find(records, "room-prism").value);
+                const auto room = std::get<map::space_record>(grown.find(records, first.space.id).value);
+                for (std::size_t i = 1; i < rooms; ++i) {
+                    const auto space = grown.name(map_space_tests::numbered("other-room-", i));
+                    auto prism = first;
+                    prism.space = grown.at(space);
+                    records.push_back({space, room});
+                    records.push_back({grown.name(map_space_tests::numbered("other-prism-", i)), prism});
+                }
+            });
+            scene.view.scope.limits.inspected_faces = corner_limit;
+            scene.view.scope.limits.record_reads = 0;
+            const auto built = map::membership_prepared_view::build(scene.view);
+            REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
+            const auto& view = std::get<map::membership_prepared_view>(built);
+            map::membership_observer observer(view);
+            const auto answer =
+                observer.query(scene.view, map::cold_presentation(fp, scene.view.scope, scene.centre()));
+            if (rooms == 256U) {
+                CHECK(view.prisms().size() == rooms);
+                CHECK(answer.status != map::membership_status::capacity_exceeded);
+            } else {
+                CHECK(view.prisms().empty());
+                CHECK(view.cells().rows().empty());
+                CHECK(answer.status == map::membership_status::capacity_exceeded);
+                REQUIRE(answer.work_refusal.has_value());
+                const bool vertices = rooms == 1;
+                const std::string_view budget = vertices ? "MaxInspectedFaces" : "MaxMembershipRooms";
+                const auto actual = vertices ? 4 : static_cast<std::int64_t>(rooms);
+                const auto limit = vertices ? corner_limit : 256;
+                const auto& refusal = map::filled(answer.work_refusal);
+                CHECK(refusal.budget == budget);
+                CHECK(refusal.actual == actual);
+                CHECK(refusal.limit == limit);
+                const auto strict = map::roof_evaluation_buffer::prepare({scene.view, {}, {}, true, false}, true);
+                CHECK(strict.status() == map::roof_prepare_status::capacity_exceeded);
+                CHECK_FALSE(strict.buffer);
+                REQUIRE(strict.reason());
+                const auto& detail = map::filled(strict.reason()).detail;
+                CHECK(detail.budget().view() == budget);
+                CHECK(detail.actual_count() == actual);
+                CHECK(detail.limit() == limit);
+            }
+        }
+    }
+
+    TEST_CASE("room preparation admits sparse geometry within the face allowance") {
+        const map_space_tests::prepared_fixture fixture(4, "pose-legacy");
+        constexpr std::size_t face_limit = 15;
+        std::size_t window_faces = 0;
+        for (const auto& read : fixture.view.reads) {
+            if (read.status != map::surface_patch_status::present)
+                continue;
+            const auto* surface = fixture.view.surface(read.key.surface_id);
+            REQUIRE(surface != nullptr);
+            REQUIRE(read.payload != nullptr);
+            std::int64_t faces = 0;
+            const auto validated = map::validated_ground::for_membership(surface->ground, *read.payload, faces);
+            REQUIRE(std::holds_alternative<map::validated_ground>(validated));
+            window_faces += static_cast<std::size_t>(faces);
+        }
+        REQUIRE(window_faces > face_limit);
+        const auto bytes = map::membership_prepare_limits{}.bytes;
+        const auto prepared = map::membership_prepared_view::build(fixture.view, {face_limit, bytes});
+        CHECK(std::holds_alternative<map::membership_prepared_view>(prepared));
+
+        const auto scene = map::roof_evaluation_buffer::prepare({fixture.view, {}, {bytes, face_limit}, true, false});
+        CHECK(scene.status() == map::roof_prepare_status::complete_for_scope);
+        REQUIRE(scene.buffer);
+        REQUIRE(scene.counts);
+        const auto& plan = map::filled(scene.counts).plan;
+        CHECK(plan.physical_faces > 0);
+        CHECK(plan.physical_faces + plan.span_faces + plan.chart_faces < face_limit);
+    }
+
+    TEST_CASE("an opening on an unselected patch takes one short row for a while") {
         const map_space_tests::prepared_fixture fixture(3);
         const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);
         const auto& records = std::get<map::membership_record_index>(index);
@@ -242,15 +326,13 @@ TEST_SUITE("map_spaces") {
         const std::array selected{*opening};
         const khaoz::fp::FpScope scope;
         map::membership_demands demands;
-        demands.patches.resize(view.reads.size());
-        map::membership_inventory inventory;
-        inventory.patches.resize(view.reads.size());
+        const map::membership_inventory inventory;
         const auto cells = map::membership_cells::build(scope, view, inventory, demands, {});
         const auto& prepared = std::get<map::membership_cells>(cells);
-        constexpr auto mask_bytes = sizeof(map::cell_mask) + sizeof(std::size_t) + sizeof(const map::topology_record*);
-        map::membership_prepare_limits limits{0, mask_bytes};
+        map::membership_prepare_limits limits{0, map::membership_byte_sizes::opening_plane};
         const auto openings = map::prepare_openings(scope, view, selected, inventory, demands, prepared, limits);
         CHECK(std::get<std::vector<map::membership_opening>>(openings).empty());
+        CHECK(limits.bytes == map::membership_byte_sizes::opening_plane);
     }
 
     TEST_CASE("the part limit does not hide the first missing prism owner") {
@@ -260,11 +342,11 @@ TEST_SUITE("map_spaces") {
         map::prism_domain domain{};
         domain.upper_y = 1;
         const map::topology_record prism{"prism", domain};
-        constexpr std::size_t side = 46341;
-        std::vector<const map::topology_record*> records(side, &footprint);
-        records.resize(2 * side - 1, &prism);
+        std::vector<const map::topology_record*> records(map::max_membership_parts, &footprint);
+        records.push_back(&prism);
         const map::membership_space_index spaces(view, records);
-        const auto result = map::measure_membership(view, records, spaces, {});
+        const auto result = map::measure_membership(view, records, spaces, map::count_membership(view, records));
+        REQUIRE(std::holds_alternative<map::membership_prepare_failure>(result));
         CHECK(std::get<map::membership_prepare_failure>(result).status() == map::membership_prepare_status::invalid);
     }
 
@@ -418,29 +500,31 @@ TEST_SUITE("map_spaces") {
         CHECK(faces->faces.size() == 2);
     }
 
-    TEST_CASE("an admitted posed ring reserves its sweep scratch after its polygon fits") {
+    TEST_CASE("an admitted posed ring takes no memory beside its corners") {
+        namespace charge = map::membership_byte_sizes;
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(6, "concave-room");
         const map::membership_cold_view view(fixture.view);
         const auto& prism = std::get<map::prism_domain>(view.prisms().front()->value);
         const map::resource_pose pose({0.25, 0, 0.5, 0, 1});
         REQUIRE_FALSE(map::check_prism_domain(scope, prism.footprint, &pose));
-        const auto retained =
-            sizeof(map::membership_ring_storage) +
-            prism.footprint.rings.front().size() * (sizeof(map::exact_xz) + sizeof(map::membership_polygon_edge));
+        const auto corners = prism.footprint.rings.front().size() * (charge::exact_xz + charge::polygon_edge);
+        const auto retained = charge::polygon + corners;
         map::membership_byte_refusal bytes;
-        const auto failed = map::prepare_prism_rings(scope, prism.footprint, retained, false, &pose, &bytes);
+        const auto made = map::prepare_prism_rings(scope, prism.footprint, retained, false, &pose, &bytes);
+        REQUIRE(std::holds_alternative<map::membership_prism_rings>(made));
+        CHECK_FALSE(bytes);
+        CHECK(std::get<map::membership_prism_rings>(made).bytes() == retained);
+        const auto failed = map::prepare_prism_rings(scope, prism.footprint, retained - 1, false, &pose, &bytes);
         REQUIRE(std::holds_alternative<map::membership_prepare_failure>(failed));
         CHECK(std::get<map::membership_prepare_failure>(failed).status() ==
               map::membership_prepare_status::capacity_exceeded);
         REQUIRE(bytes);
-        CHECK(map::filled(bytes).remaining == 0);
-        CHECK(map::filled(bytes).asked > 0);
-        const auto cold = map::prepare_prism_rings(scope, prism.footprint, retained, true, &pose);
-        CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
+        CHECK(map::filled(bytes).asked == corners);
+        CHECK(map::filled(bytes).remaining == corners - 1);
     }
 
-    TEST_CASE("the ceiling scratch charges one stamp per acquired read before allocation") {
+    TEST_CASE("the ceiling check takes a row for each patch it meets") {
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
         const auto built = map::membership_prepared_view::build(fixture.view);
@@ -454,28 +538,34 @@ TEST_SUITE("map_spaces") {
         const auto& bounds = std::get<map::membership_demands>(planned).bounds;
         REQUIRE(bounds.size() == 1);
         const auto& cells = bounds.front().cells;
-        const auto reads = view.reads.size();
-        REQUIRE(reads > 1);
         namespace charge = map::membership_byte_sizes;
         const auto& footprint = std::get<map::space_footprint>(bounds.front().footprint->value);
         const auto held =
             footprint.slot_cells.size() * charge::cell_polygon + (cells[0].size() + cells[1].size()) * charge::bound;
-        const auto scratch = reads * charge::rank;
-        const auto prepare = [&](std::size_t bytes, map::membership_byte_refusal& refused) {
-            map::membership_ceiling_marks marks;
-            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), marks, bytes,
-                                          &refused);
-        };
         map::membership_byte_refusal refused;
-        CHECK(std::holds_alternative<map::membership_footprint>(prepare(held + scratch, refused)));
+        const auto prepare = [&](std::size_t& bytes, map::membership_geometry_counts* counts) {
+            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), {}, bytes,
+                                          &refused, counts);
+        };
+        map::membership_geometry_counts counts;
+        auto bytes = map::membership_prepare_limits{}.bytes;
+        REQUIRE(std::holds_alternative<map::membership_footprint>(prepare(bytes, &counts)));
+        CHECK(bytes == map::membership_prepare_limits{}.bytes - held);
+        REQUIRE(counts.ceiling_read_writes > 0);
+        constexpr auto row = charge::rank + charge::tree_links;
+        const auto enough = held + (counts.ceiling_read_writes + 1) * row;
+        bytes = enough;
+        CHECK(std::holds_alternative<map::membership_footprint>(prepare(bytes, nullptr)));
         CHECK_FALSE(refused);
-        const auto limited = prepare(held + scratch - 1, refused);
+        CHECK(bytes == enough - held);
+        bytes = enough - 1;
+        const auto limited = prepare(bytes, nullptr);
         const auto* failure = std::get_if<map::membership_prepare_failure>(&limited);
         REQUIRE(failure != nullptr);
         CHECK(failure->status() == map::membership_prepare_status::capacity_exceeded);
         REQUIRE(refused);
-        CHECK(map::filled(refused).asked == scratch);
-        CHECK(map::filled(refused).remaining == scratch - 1);
+        CHECK(map::filled(refused).asked == row);
+        CHECK(map::filled(refused).remaining == row - 1);
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
@@ -517,6 +607,8 @@ TEST_SUITE("map_spaces") {
         std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {
             map_space_tests::prepared_fixture fixture(seed, fault);
+            if (fault == "pair-capacity")
+                fixture.view.scope.limits.inspected_faces = 4096;
             fixture.view.scope.minimum = {-1e6F, -1e6F};
             fixture.view.scope.maximum = {1e6F, 1e6F};
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
@@ -537,6 +629,20 @@ TEST_SUITE("map_spaces") {
                         continue;
                     }
                 }
+            }
+            if (fault == "pair-capacity") {
+                REQUIRE(refusal == nullptr);
+                const auto& prepared = std::get<map::membership_prepared_view>(built);
+                map::membership_observer observer(prepared);
+                const auto centre = fixture.centres[0];
+                const auto seen = observer.query(fixture.view, {{}, centre.x.to_single(), 1.5F, centre.z.to_single()});
+                CHECK(seen.status == map::membership_status::capacity_exceeded);
+                REQUIRE(seen.work_refusal);
+                const auto& finding = map::filled(seen.work_refusal);
+                rows.push_back("pair-capacity\t12\tCompleteForScope\tCompleteForScope\tobserved|CapacityExceeded|" +
+                               std::string(finding.budget) + "|" + std::to_string(finding.actual) + "|" +
+                               std::to_string(finding.limit));
+                continue;
             }
             if (fault == "ceiling-other-surface" || fault == "ceiling-other-empty") {
                 REQUIRE(refusal == nullptr);

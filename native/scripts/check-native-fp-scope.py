@@ -11,6 +11,7 @@ from pathlib import Path
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
 from native_fp_exceptions import (NATIVE, SHARED_RENDER_WORLDDATA_BOUNDARIES,
                                   SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options)
+from native_separate_tests import SEPARATE_TESTS
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
@@ -22,6 +23,7 @@ GLTF_FP_HELPERS = {
     for name in ("accessor_scans", "accessor_values", "json_values", "matrix_checks", "node_checks", "primitive_checks")
 }
 FP_DOMAINS = {"physics", "worlddata"}
+SOURCE_FOLDERS = ("include", "src", "tests")
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
 COMMENT = r"/\*.*?\*/|//[^\n]*"
 STRING = r'"(?:\\.|[^"\\])*"'
@@ -58,13 +60,7 @@ FP_ENVIRONMENT_WRITE = re.compile(
 )
 
 
-def effective_fp_access(entry, header_enables_access, problems):
-    compiler, *options = compile_arguments(entry)
-    msvc = is_msvc_driver(compiler)
-    enabled_by = None
-    forced_environment = False
-    directory = Path(entry["directory"])
-    include_directories = []
+def include_directories(options, directory):
     index = 0
     while index < len(options):
         option = options[index]
@@ -81,8 +77,28 @@ def effective_fp_access(entry, header_enables_access, problems):
             continue
         index += 1
         path = Path(include.replace("\\", "/"))
-        include_directories.append(path if path.is_absolute() else directory / path)
+        yield path if path.is_absolute() else directory / path
 
+
+def first_party_include_roots(entries):
+    """The fixed roots, then every directory below the audited folders that a compile command searches."""
+    roots = dict.fromkeys(FIRST_PARTY_INCLUDE_ROOTS)
+    searched = dict.fromkeys(path for entry in entries
+                             for path in include_directories(compile_arguments(entry)[1:], Path(entry["directory"])))
+    for path in searched:
+        resolved = path.resolve()
+        if any(resolved.is_relative_to(NATIVE / folder) for folder in SOURCE_FOLDERS):
+            roots[resolved] = None
+    return tuple(roots)
+
+
+def effective_fp_access(entry, header_enables_access, problems):
+    compiler, *options = compile_arguments(entry)
+    msvc = is_msvc_driver(compiler)
+    enabled_by = None
+    forced_environment = False
+    directory = Path(entry["directory"])
+    searched = list(include_directories(options, directory))
     options = iter(options)
     for option in options:
         if option == "--":
@@ -103,7 +119,7 @@ def effective_fp_access(entry, header_enables_access, problems):
                 if operand.is_absolute():
                     resolved = operand.resolve()
                 else:
-                    candidates = (directory / operand, *(path / operand for path in include_directories))
+                    candidates = (directory / operand, *(path / operand for path in searched))
                     resolved = next((path.resolve() for path in candidates if path.is_file()), None)
                 matches_environment = (
                     resolved is not None
@@ -173,17 +189,13 @@ def scan_source(contents):
     return "".join(masked), assembly, includes
 
 
-def quoted_headers(source, operands):
+def quoted_headers(source, operands, include_roots):
     for operand in operands:
-        for parent in (source.parent, *FIRST_PARTY_INCLUDE_ROOTS):
+        for parent in (source.parent, *include_roots):
             resolved = (parent / operand).resolve()
             if resolved.is_file():
                 yield resolved
                 break
-
-
-def includes_scope(source, operands):
-    return SCOPE_HEADER in quoted_headers(source, operands)
 
 
 def numeric_dependencies(includers, direct):
@@ -214,25 +226,25 @@ def source_domain(source, areas):
     return areas.get(owner, owner if owner in areas.values() else "core")
 
 
-def audit_sources(problems, areas):
+def audit_sources(problems, areas, include_roots):
     header_enables_access = False
     boundaries = set()
     includers = defaultdict(list)
     numeric_headers = []
-    for folder in ("include", "src", "tests"):
+    for folder in SOURCE_FOLDERS:
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
                 continue
             contents = SplicedSource(source.read_text(encoding="utf-8-sig"))
             text, assembly, includes = scan_source(contents)
             pragmas = list(FP_PRAGMA.finditer(text))
-            headers = set(quoted_headers(source, includes))
+            headers = set(quoted_headers(source, includes, include_roots))
             for header in headers:
                 includers[header].append(source)
             if NUMERIC_INCLUDE.search(text):
                 numeric_headers.append(source)
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
-                direct_scope_include = includes_scope(source, includes)
+                direct_scope_include = SCOPE_HEADER in headers
                 if source in FP_TESTS or source in GLTF_FP_HELPERS or direct_scope_include:
                     boundaries.add(source)
                 if not direct_scope_include and (scope := FP_SCOPE_OBJECT.search(text)):
@@ -256,11 +268,11 @@ def audit_sources(problems, areas):
     return header_enables_access, boundaries, numeric_dependencies(includers, numeric_headers)
 
 
-def configured_boundaries(boundaries, domains, tests, areas):
+def configured_boundaries(boundaries, domains, tests, areas, without_tests=()):
     for source in boundaries:
-        if not tests and source.is_relative_to(NATIVE / "tests"):
-            continue
         domain = source_domain(source, areas)
+        if source.is_relative_to(NATIVE / "tests") and (not tests or domain in without_tests):
+            continue
         enabled = SHARED_RENDER_WORLDDATA_DOMAINS if source in SHARED_RENDER_WORLDDATA_BOUNDARIES else {domain}
         if "core" in enabled or domains is None or enabled.intersection(domains):
             yield source
@@ -272,12 +284,15 @@ def main():
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     parser.add_argument("--tests", action=argparse.BooleanOptionalAction, default=True,
                         help="whether the build includes native tests")
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+                        help="domain whose tests another job builds")
     args = parser.parse_args()
     entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))
     areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
     seen = set()
     problems = []
-    header_enables_access, boundaries, numeric_users = audit_sources(problems, areas)
+    header_enables_access, boundaries, numeric_users = audit_sources(
+        problems, areas, first_party_include_roots(entries))
     for entry in entries:
         source = compile_source(entry)
         enabled_by, msvc = effective_fp_access(entry, header_enables_access, problems)
@@ -293,7 +308,7 @@ def main():
             problems.append(f"{source}: unexpected FP environment access via {enabled_by}")
 
     domains = None if args.domains is None else set(args.domains.split(";"))
-    missing = configured_boundaries(boundaries - seen, domains, args.tests, areas)
+    missing = configured_boundaries(boundaries - seen, domains, args.tests, areas, args.without_tests)
     problems.extend(f"{source}: missing FP boundary from compilation database" for source in sorted(missing))
     if problems:
         parser.exit(1, "\n".join(problems) + "\n")

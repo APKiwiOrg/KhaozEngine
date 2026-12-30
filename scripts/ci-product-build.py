@@ -24,6 +24,7 @@ PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.
 PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
+    'native/include/khaoz/khaoz_abi_version.h',
     *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_ABI_SCOPE_AREAS),
     *(f'native/exports/{area}.txt' for area in PHYSICS_ABI_SCOPE_AREAS),
     *(f'native/managed/KhaozNative.{area.title()}.g.cs' for area in PHYSICS_ABI_SCOPE_AREAS),
@@ -36,7 +37,7 @@ class Repository(NamedTuple):
     canonical: set
     outside: set
     native_projects: set
-    world_data_tests: Callable
+    test_projects: Callable
 
 
 def uses_physics(graph, roots):
@@ -250,7 +251,7 @@ def partition_tests(tests, manifest):
 
 def plan(args, repository):
     """Select the roots, stages and routes of one run, and write its solutions when asked to."""
-    manifest, graph, canonical, outside, native_projects, world_data_test_projects = repository
+    manifest, graph, canonical, outside, native_projects, test_projects = repository
     full = args.full == 'true'
     segments = json.loads(args.segments)
     if not isinstance(segments, list) or not all(isinstance(name, str) for name in segments):
@@ -291,21 +292,24 @@ def plan(args, repository):
             raise ValueError(f'Expected {len(parts)} test parts, got {total}')
         tests = build = sorted(parts[index - 1])
         physics_rids = ['linux-x64'] if uses_physics(graph, tests) else []
-    world_data_tests = [project.relative_to(ROOT).as_posix()
-                        for project in world_data_test_projects(ROOT / root for root in build)]
-    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
+    build_paths = [ROOT / root for root in build]
+    world_data_tests = [project.relative_to(ROOT).as_posix() for project in test_projects(build_paths)]
+    needs_linux_stage = world_data_tests or test_projects(build_paths, render=True)
+    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if needs_linux_stage else set()))
     if args.solutions:
         args.solutions.mkdir(parents=True, exist_ok=True)
         write_solution(args.solutions / 'product.slnx', build)
         write_solution(args.solutions / 'tests.slnx', tests)
         write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
     routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
+    tooling_rids = []
     if not reuse and (args.pr_event_file or args.scope_event == 'push'):
         route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
         path_base = push_base if args.scope_event == 'push' else args.native_base
         routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
             full, selected, args.pr_event_file, changed_paths(path_base),
         )
+        tooling_rids = route_planner['tooling_stage_rids'](pr_suites)
         if pr_full:
             pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
     return {'build_roots': build, 'test_roots': tests, 'test_parts': list(range(1, len(parts) + 1)),
@@ -314,7 +318,7 @@ def plan(args, repository):
             'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
             'native_test_rids': native_test_rids if ordinary else [],
             'world_data_tests': world_data_tests if ordinary else [],
-            'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids,
+            'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids, 'pr_tooling_rids': tooling_rids,
             'pr_full': pr_full, 'pr_full_skips': pr_full_skips, 'pr_tooling_suites': pr_suites}
 
 

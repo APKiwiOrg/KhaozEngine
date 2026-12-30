@@ -1,5 +1,6 @@
 #include "folder_write_posix.hpp"
 #include "file_posix.hpp"
+#include "folder_identity_posix.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -170,15 +171,15 @@ result<opened_file> open_flushable(const opened_file& parent, const std::filesys
 }
 
 result<folder_identity> child_identity(const opened_file& parent, const std::filesystem::path& name) {
-    struct stat facts{};
-    if (retry_interrupted([&] { return fstatat(descriptor_of(parent), name.c_str(), &facts, AT_SYMLINK_NOFOLLOW); }) ==
-        -1)
-        return last_failure(operation::open_file);
-    if (S_ISLNK(facts.st_mode))
+    const auto identity = read_posix_identity(descriptor_of(parent), name.c_str(), operation::open_file);
+    if (const auto* failure = std::get_if<error>(&identity))
+        return *failure;
+    const auto& facts = std::get<posix_node_identity>(identity);
+    if (S_ISLNK(facts.mode))
         return path_error(operation::open_file);
-    if (!S_ISREG(facts.st_mode))
+    if (!S_ISREG(facts.mode))
         return path_error(operation::open_file, io_reason::not_regular);
-    return folder_identity{static_cast<std::uint64_t>(facts.st_dev), static_cast<std::uint64_t>(facts.st_ino), 0};
+    return facts.id;
 }
 
 outcome write_payload(const opened_file& file, std::span<const std::byte> bytes) noexcept {

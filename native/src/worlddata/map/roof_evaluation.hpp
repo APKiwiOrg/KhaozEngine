@@ -24,6 +24,7 @@ struct roof_scene {
     roof_scene_limits limits;
     bool complete_for_scope;
     bool whole_world_complete;
+    scene_acquisition_admission* shared = nullptr;
 };
 
 struct roof_scene_header {
@@ -39,6 +40,14 @@ struct roof_scene_header {
 struct roof_preparation_counts : membership_geometry_counts {
     roof_scene_header header;
     membership_demand_counts plan;
+    std::size_t validation_peak_bytes = 0;
+    std::size_t validation_raw_pieces = 0;
+    std::size_t validation_shared_floors = 0;
+    std::size_t validation_vertices = 0;
+    std::size_t peak_validation_candidates = 0;
+    std::size_t peak_validation_uncovered = 0;
+    std::size_t validation_fragment_steps = 0;
+    std::size_t retained_bytes = 0;
 };
 
 enum class roof_prepare_status : std::uint8_t {
@@ -47,11 +56,9 @@ enum class roof_prepare_status : std::uint8_t {
     invalid,
     capacity_exceeded,
     not_representable,
-    not_built,
 };
 
 enum class roof_capacity_limit : std::uint8_t { prepared_bytes, prepared_faces };
-enum class roof_unbuilt_stage : std::uint8_t { complete_prism_coverage };
 
 struct roof_capacity {
     roof_capacity_limit limit;
@@ -69,13 +76,17 @@ struct roof_observation {
     std::optional<std::string_view> space;
     space_read_witness witness;
     std::span<const roof_intent_row> rows;
+    std::optional<membership_count_refusal> work_refusal = {};
+    bool out_of_memory = false;
 };
 
 /// Shared immutable geometry and links. The captured acquisition and authored ids outlive the buffer.
 class roof_evaluation_buffer {
   public:
-    [[nodiscard]] static roof_prepare_result prepare(const roof_scene& scene, bool require_complete_policy = false);
+    [[nodiscard]] static roof_prepare_result prepare(const roof_scene& scene, bool require_complete_policy = false,
+                                                     scene_acquisition_admission::workspace* memory = nullptr);
 
+    /// A question without memory answers capacity_exceeded and says so.
     [[nodiscard]] roof_observation evaluate(membership_frame_point point, roof_mode mode,
                                             roof_evaluation_scratch& scratch) const;
 
@@ -104,7 +115,6 @@ struct roof_prepare_result : refused_status<roof_prepare_status> {
     std::optional<roof_evaluation_buffer> buffer;
     std::optional<roof_preparation_counts> counts;
     std::optional<roof_capacity> capacity;
-    std::optional<roof_unbuilt_stage> unbuilt;
 };
 
 struct roof_resources {

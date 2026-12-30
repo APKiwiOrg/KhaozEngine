@@ -165,6 +165,7 @@ public enum CoverageBuildInputRefusal
     PackedPathEscape, PackedPathLink, PackedChunkMissing, PackedChunkLengthMismatch, PackedChunkHashMismatch,
     PackedHeaderInvalid, PackedCountMismatch, PackedReferenceInvalid, PackedWordNonFinite, PackedInputChanged,
     ArtifactPartMissing, ArtifactPartLengthMismatch, ArtifactPartHashMismatch, ArtifactSetInvalid,
+    NativeLibraryUnavailable,
 }
 
 /// <summary>Malformed input with rooted JSON Path and optional source, sample, domain, item and capacity context.

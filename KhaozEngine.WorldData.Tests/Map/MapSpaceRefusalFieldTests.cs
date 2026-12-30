@@ -48,6 +48,11 @@ public sealed class MapSpaceRefusalFieldTests
             rows.Add(name + "\t" + Row(Assert.Throws<MapDocumentException>(() =>
                 MapPrismGeometry.Compile(room, prism with { LowerY = lower, UpperY = upper }))));
 
+        var invalidCoverage = MapPreparedSpaceFixture.Make(6, "coverage-invalid-payload").View;
+        var coverageFinding = Assert.Single(MapPrismCoverage.ValidateFindings(invalidCoverage, new()));
+        Assert.Equal(MapDocumentRefusal.SpacePrismSeparationInvalid, coverageFinding.Reason);
+        rows.Add("coverage-invalid-payload\t" + string.Join('|', Row(coverageFinding).Split('|').Order(StringComparer.Ordinal)));
+
         var view = MapPreparedSpaceFixture.Make(1).View;
         MapPatchKey ceiling = Key(view, "ceiling"), floor = Key(view, "floor");
         var opening = new MapRecordRef("opening", ceiling);

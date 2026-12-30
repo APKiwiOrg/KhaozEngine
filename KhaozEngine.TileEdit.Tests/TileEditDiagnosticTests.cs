@@ -38,11 +38,7 @@ public sealed class TileEditDiagnosticTests
             Assert.False(session.Summary().Dirty);
 
             new MutationService(session).MarkerSet("published", 1, 1, 0);
-            SaveResult saved = session.Save((doc, directory) =>
-            {
-                TileWorldFile.Save(doc, directory);
-                return false;
-            });
+            SaveResult saved = session.Save();
             Assert.Equal(world, saved.Path);
             Assert.False(session.Summary().Dirty);
             Assert.Equal("published", Assert.Single(TileWorldFile.Load(world).AllMarkers()).Name);

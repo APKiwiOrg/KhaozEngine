@@ -46,6 +46,8 @@ internal sealed partial class MapPreparationLedger
         if (_optional is { Bytes: > 0 } store)
         {
             if (FundOptional(bytes)) return;
+            store.DropPaint();
+            if (FundOptional(bytes)) return;
             store.DropCells();
             if (FundOptional(bytes)) return;
             store.Dispose();

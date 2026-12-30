@@ -13,6 +13,7 @@ from native_build_tools import install_worldmath_llvm
 from native_isa import audit_target_flags
 from native_pdb_lines import check_pose_lines
 from native_pose_object import check_pose_object
+from native_separate_tests import SEPARATE_TESTS
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
 from native_stage import LIBRARIES, domain_set, sha256
 from native_sub_builds import POSE_PASSES, WORLDMATH
@@ -21,7 +22,8 @@ from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shi
 PRECOMPILED_HEADERS = re.compile(r"^KHAOZ_NATIVE_PRECOMPILED_HEADERS:\w+=(?!(?:0|OFF|NO|FALSE|N)?$)", re.M | re.I)
 
 
-def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None):
+def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None,
+                    library_only=False, without_tests=()):
     source = source_identity(native)
     if rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
         raise ValueError("MSVC environment options are absent from the Ninja compile commands")
@@ -32,6 +34,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     verify_contents(snapshot.parent, tracked)
     configure = [cmake, "--preset", preset, "-B", str(build), f"-DKHAOZ_NATIVE_DOMAINS={';'.join(domains)}",
                  "-DCMAKE_SUPPRESS_REGENERATION=ON"]
+    configure += [f"-DKHAOZ_NATIVE_{domain.upper()}_TESTS=OFF" for domain in without_tests]
     if ninja is not None:
         configure.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja.as_posix()}")
     pinned_llvm = needs_pinned_llvm(rid, domains)
@@ -53,7 +56,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         if not translation_unit.is_relative_to(build):
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
     flags = audit_target_flags(rid, commands, clang_cl=clang_cl)
-    subprocess.run([cmake, "--build", str(build)], cwd=snapshot, check=True)
+    target_only = ["--target", "khaoz_native"] if library_only else []
+    subprocess.run([cmake, "--build", str(build), *target_only], cwd=snapshot, check=True)
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build, sub_builds=sub_builds) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
@@ -90,10 +94,14 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", type=Path)
     parser.add_argument("--archive-cache", type=Path)
+    parser.add_argument("--library-only", action="store_true", help="Leave the native test programs unbuilt")
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+                        help="Leave out the native tests of this domain, because another job runs them")
     args = parser.parse_args()
     try:
         build_qualified(args.rid, args.preset, args.build, domain_set(args.domains),
-                        cmake=args.cmake, ninja=args.ninja, archive_cache=args.archive_cache)
+                        cmake=args.cmake, ninja=args.ninja, archive_cache=args.archive_cache,
+                        library_only=args.library_only, without_tests=args.without_tests)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Native build refused: {error}\n")
 

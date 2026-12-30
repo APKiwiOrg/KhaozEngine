@@ -18,11 +18,26 @@ internal static class CoverageToolProcess
 
     internal static ProcessStartInfo Create(string[] args) => Create(args, Installed());
 
-    internal static ProcessStartInfo CreateSourceWithoutNativeImages(string[] args, string workingDirectory)
+    /// <summary>The source-built tool with no library path from outside, so only the libraries in its own folder count.</summary>
+    internal static ProcessStartInfo CreateSource(string[] args, string workingDirectory) =>
+        CreateSource(args, workingDirectory, typeof(Program).Assembly.Location);
+
+    /// <summary>A copy of the source-built tool that lacks khaoz_native.</summary>
+    internal static ProcessStartInfo CreateSourceWithoutNativeLibrary(string[] args, string workingDirectory)
     {
-        string assembly = typeof(Program).Assembly.Location;
-        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*khaoz_native*", SearchOption.AllDirectories));
-        var start = Create(args, installed: null);
+        string assembly = typeof(Program).Assembly.Location, source = Path.GetDirectoryName(assembly)!;
+        string copy = Path.Combine(workingDirectory, "tool-without-native-library");
+        Directory.CreateDirectory(copy);
+        foreach (string file in Directory.EnumerateFiles(source))
+            if (!Path.GetFileName(file).Contains("khaoz_native", StringComparison.OrdinalIgnoreCase))
+                File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+        Assert.Empty(Directory.EnumerateFiles(copy, "*khaoz_native*", SearchOption.AllDirectories));
+        return CreateSource(args, workingDirectory, Path.Combine(copy, Path.GetFileName(assembly)));
+    }
+
+    static ProcessStartInfo CreateSource(string[] args, string workingDirectory, string assembly)
+    {
+        var start = Create(args, installed: null, assembly);
         start.WorkingDirectory = workingDirectory;
         start.Environment.Remove("KE_RUNTIME_IMAGE_CODEC");
         start.Environment.Remove("LD_LIBRARY_PATH");
@@ -31,11 +46,11 @@ internal static class CoverageToolProcess
         return start;
     }
 
-    static ProcessStartInfo Create(string[] args, string? installed)
+    static ProcessStartInfo Create(string[] args, string? installed, string? source = null)
     {
         var start = new ProcessStartInfo(installed ?? Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        if (installed == null) start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        if (installed == null) start.ArgumentList.Add(source ?? typeof(Program).Assembly.Location);
         foreach (string arg in args) start.ArgumentList.Add(arg);
         start.Environment["KE_GPU_TESTS"] = "0";
         return start;

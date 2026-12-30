@@ -1,5 +1,7 @@
 #include "map_tile_read.hpp"
 
+#include "../json/json_reader.hpp"
+
 #include "member_name.hpp"
 #include "root_table.hpp"
 
@@ -29,7 +31,11 @@ void map_tile_reader::rows(const json_value& value, map_tile_rows<Row>& result, 
         refuse_value(reading_.path);
     // A row takes many times the bytes of an empty object, so the list is made once and never grows.
     std::size_t count = 0;
-    value.for_each_element([&](std::size_t, const json_value&) { ++count; });
+    value.for_each_element([&](std::size_t, const json_value& item) {
+        if (root_checked_ && item.kind() == json_kind::null)
+            refuse_value(reading_.path);
+        ++count;
+    });
     auto& list = result.emplace();
     list.reserve(count);
     value.for_each_element([&](std::size_t index, const json_value& item) {
@@ -217,13 +223,21 @@ void map_tile_reader::sculpt(const json_value& value, bool exact_names) {
             else if (names_match(name, "deltas") && field.kind() != json_kind::null) {
                 if (field.kind() != json_kind::array)
                     refuse_value(reading_.path);
-                field.for_each_element([&](std::size_t delta, const json_value& entry) {
-                    if (entry.kind() != json_kind::number) {
+                auto tokens = field.tokens();
+                tokens.read();
+                const auto start = tokens.position() - 1;
+                std::size_t delta = 0;
+                for (auto token = tokens.read(); token != json::token::end_array; token = tokens.read()) {
+                    if (token != json::token::number) {
                         const path_step entry_path(reading_, delta);
                         refuse_value(reading_.path);
                     }
-                    lists.deltas.push_back(binary32_of(reading_, entry));
-                });
+                    float sample{};
+                    (void)json::parse_number(reading_.document_fp, tokens.text(), sample);
+                    lists.deltas.push_back(sample);
+                    ++delta;
+                }
+                row.delta_wire_bytes = tokens.position() - start;
             }
         });
         if (!invalid_sculpt_ && !unreadable_sculpt_ && lists.deltas.size() - row.delta_start != sculpt_tile_cells)

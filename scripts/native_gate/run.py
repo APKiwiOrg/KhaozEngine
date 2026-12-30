@@ -49,8 +49,11 @@ class Summary:
 
     def notes(self):
         notes = self.plan.notes
+        skipped = sorted({name for row in self.rows for name in (row.get("data") or {}).get("skipped classes", ())})
         return {"known failures that did not fail": [test for row in self.rows for test in (row.get("data") or {}).get("fixed", ())],
-                "left out of this run": notes.partial, "left to --final": notes.later, "left to Product CI": notes.hosted,
+                "selected script test classes": notes.script_classes,
+                "left out of this run": notes.partial, "left to --final": notes.later,
+                "left to Product CI": [*notes.hosted, *(f"{name}: all its tests were skipped here" for name in skipped)],
                 "read by the dev presets alone, so neither this run nor Product CI builds them": notes.dev_only,
                 "to start by hand, one after the other because a new run on a branch cancels the last": notes.by_hand}
 
@@ -71,6 +74,9 @@ class Summary:
             verdict += ", but the change still needs a full hosted GPU run"
         print(f"\nnative-gate: {verdict}. {kind.capitalize()} run of {len(self.rows)} steps at {self.head[:12]} against "
               f"{gate.fork[:12]} on preset {gate.preset} in {elapsed:.0f}s")
+        if gate.options.final and self.plan.notes.by_hand:
+            print("A hosted GPU run started by hand needs the entire Product CI run for the same commit to pass because the managed "
+                  "jobs have no build of their own and the native jobs otherwise build with the runner's GCC 13.")
         if not gate.options.final:
             print("A working run chooses its steps by folders and names, so it can miss a test. --final decides")
 

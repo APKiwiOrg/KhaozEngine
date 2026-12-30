@@ -69,12 +69,13 @@ internal sealed class MapFoliageMaterials
 
     /// <summary>Applies every acquired world paint patch to the local target faces, through the released whole-face
     /// adapter, in precedence order.</summary>
-    internal static MapCompiledPatch ApplyWorldPaint(MapScopedSurfaces view, MapCompiledPatch target, IReadOnlyList<MapSurfaceRef> sources)
+    internal static MapCompiledPatch ApplyWorldPaint(MapScopedSurfaces view, MapCompiledPatch target,
+        IReadOnlyList<MapSurfaceRef> sources, MapPaintSourceCache? cache = null)
     {
         foreach (MapSurfaceRef source in sources)
             foreach (MapPatchKey key in view.Witness.Present.Select(p => p.Key).Where(k => k.SurfaceId == source.Id).Order())
                 if (view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out _) && patch is not null)
-                    target = MapSurfaceCompiler.ApplyPaintOverride(target, source, patch);
+                    target = MapSurfacePaintOverride.Apply(target, source, patch, cache);
         return target;
     }
 

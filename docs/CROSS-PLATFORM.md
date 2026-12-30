@@ -703,10 +703,15 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
 independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
 builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
-its Jolt canary, including the producer attempt and upload digest. Every standalone job on the Vulkan or Metal
-backend reuses a retained stage of a Product CI run for the same `native/` tree, kept for seven days, and fails
-without one. The same rule holds for the sync workflow and the Vulkan legs of the hosted bench.
-Provider comparisons record their own receipts.
+its Jolt canary, including the producer attempt and upload digest. Standalone GPU matrix jobs, Vulkan sync and
+the hosted renderer benchmarks require a verified Product CI stage for the same `native/` tree, kept for seven
+days. Provider comparisons record their own receipts.
+
+Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
+Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group only runs the
+macOS renderer tooling row. Standalone runs can qualify a library on the test runner when no retained stage is
+available. Items requires `physics` and `worlddata`. Renderer and coverage tooling, foliage conformance and
+Windows console regression also need `render` and `gpu` for CPU mesh preparation.
 
 The Sunday 18:00 UTC schedule still runs all legs in full, including both Vulkan validation
 tiers and the managed renderer row. The standalone workflow calls the Vulkan sync validation workflow when that tier is
@@ -2175,6 +2180,12 @@ names it, and the launchers, evidence file names and checks of the gate all foll
 it together with the default in `AppWindow`. A test in `KhaozEngine.Windowing.Tests` fails when the
 two differ.
 
+Product CI uses separate jobs for the four native shipping builds. In a PR or landing, `GPU Metal`
+waits for the macOS ARM64 build, and `GPU` runs the rest of the selected legs after the Linux x64 and
+Windows x64 builds. The two calls share a run ID, so the reusable workflow includes the leg selection
+in its concurrency group to keep both calls active. The distinct call names let `CI passed` audit
+exactly one skipped job for each full-run exception.
+
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with
 the native stages and smoke results. Once it passes,
@@ -2494,8 +2505,18 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   with every remaining shard name preserved. Each shard uploads its TRX files as
   `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.
 
-Each shard restores and builds a solution containing only its assigned test projects and their project
-references ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
+Each shard restores a solution containing only its assigned test projects and their project references.
+Stock Metal shards in a full merge group or standalone full GPU run share one Linux Release build.
+It compiles the union of the shard build solutions under the hosted macOS checkout path, so tests that
+locate source fixtures with `CallerFilePath` find them on the Mac. The build archives the managed output in
+three parts. Both Render shards share one archive with the Jolt canary, while `rest` and `projects-1` each
+take their own. Each Mac restores its shard to recover the test-project metadata, then stages the verified
+`osx-arm64` library and runs the canary and suite from that output. The Linux build leaves host-native
+libraries for the Mac to select.
+
+PR jobs, reused merge groups, provider comparisons and the native renderer job compile on their own runners.
+For jobs that compile locally, the shard solution keeps the build scoped
+([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
 test projects. The `rest` shard of `vulkan-native` also builds `Render.Tests` for its shader-cache check.
 Unsharded paths still restore and build `KhaozEngine.slnx`. Build selection leaves test selection and both

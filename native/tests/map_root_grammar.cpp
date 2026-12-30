@@ -10,7 +10,7 @@ constexpr std::string_view alphabet = "{}[],:\"0-e.xnt \\/*";
 constexpr std::uint32_t node_ops = 6;
 constexpr std::uint32_t byte_ops = 7;
 
-std::pair<std::size_t, std::size_t> quoted(std::string_view text) noexcept {
+std::pair<std::size_t, std::size_t> first_quoted(std::string_view text) noexcept {
     const auto start = text.find('"');
     const auto end = start == std::string_view::npos ? start : text.find('"', start + 1);
     if (end == std::string_view::npos)
@@ -20,7 +20,7 @@ std::pair<std::size_t, std::size_t> quoted(std::string_view text) noexcept {
 
 // A piece with an escape stays, since no JSON writes its letter large.
 std::string recased(std::string text) {
-    const auto [start, end] = quoted(text);
+    const auto [start, end] = first_quoted(text);
     if (std::string_view(text).substr(start, end - start).find('\\') != std::string_view::npos)
         return text;
     for (auto at = start; at < end; ++at)
@@ -30,7 +30,7 @@ std::string recased(std::string text) {
 }
 
 std::string escaped(std::string text) {
-    const auto [start, end] = quoted(text);
+    const auto [start, end] = first_quoted(text);
     if (start >= end)
         return text;
     const auto letter = static_cast<unsigned char>(text[start]);

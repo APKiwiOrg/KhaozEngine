@@ -307,15 +307,14 @@ public sealed class MapPrefabExpansionTests
     }
 
     [Fact]
-    public void ScopedAcquisition_ChargesResidentRecordsBeforeCopyAndReturnsNoPartialOwner()
+    public void ScopedAcquisition_CarriedRecordsDoNotSpendAnchorReads()
     {
         var r = PrefabFixtures.Effective(PrefabFixtures.Create());
         var scope = r.CompleteView().Scope with { Limits = new(MaxRecordReads: 0) };
-        var refused = r.Acquire(scope);
-        Assert.Equal(MapAcquireStatus.CapacityExceeded, refused.Status);
-        Assert.Empty(refused.Witness.Present);
-        Assert.Empty(refused.Witness.Records);
-        Assert.False(refused.ReadWitness.Complete);
+        var acquired = r.Acquire(scope);
+        Assert.Equal(MapAcquireStatus.Complete, acquired.Status);
+        Assert.NotEmpty(acquired.Witness.Records);
+        Assert.Equal(0, acquired.RecordReads);
     }
 
     [Fact]

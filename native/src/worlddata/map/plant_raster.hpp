@@ -15,6 +15,15 @@ struct plant_rect {
     float max_z;
 };
 
+struct plant_density_rect {
+    foliage::coord minimum;
+    foliage::coord maximum;
+};
+
+/// The density chunks touched by samples of the owned binary32 rectangle.
+[[nodiscard]] std::optional<plant_density_rect>
+plant_density_dependencies(const fp::FpScope& scope, const foliage::layer& layer, foliage::coord chunk) noexcept;
+
 /// MapFoliageDistribution.Rectangle. Nothing when an edge leaves binary32.
 [[nodiscard]] std::optional<plant_rect> plant_chunk_rectangle(const fp::FpScope& scope,
                                                               const plant_chunk_view& chunk) noexcept;

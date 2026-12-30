@@ -11,37 +11,42 @@ using KhaozEngine.MapDoc.Surfaces;
 namespace KhaozEngine.MapDoc.Spaces;
 
 internal readonly record struct MapMembershipObservation(MapMembershipStatus Status, string? SpaceId,
-    MapExactPoint ExactPoint, MapReadWitness Witness);
+    MapExactPoint ExactPoint, MapReadWitness Witness, MapDocumentFinding? Finding = null);
 
 /// <summary>Scoped prepared inputs and bounded mutable work for the shared ordered point kernel.</summary>
 internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
 {
     readonly record struct Active(MapMembershipPreparedFootprint Footprint, MapMembershipBoundPlan Lower, MapMembershipBoundPlan Upper);
     readonly record struct Demand(MapMembershipPreparedGeometry.Cell Cell, int Opening);
-    internal long InventoryBytes => checked(256L + _prepared.InventoryBytes + MapMembershipExact.StorageBytes +
+    internal long InventoryBytes => checked(256L + (_prepared?.InventoryBytes ?? 0) + MapMembershipExact.StorageBytes +
         (long)Unsafe.SizeOf<Active>() * _active.Length + (long)Unsafe.SizeOf<Demand>() * _demands.Length +
-        8L * (_validated.Length + _physical.Length + _opening.Length) + 8L * _patchFaces.Length +
+        8L * (_validated.Length + _physical.Length + _opening.Length) + 8L * _patchFaces.Length + _spanParentBytes +
         MapMembershipPointScratch.Bytes(_scratch.Raw.Length, _scratch.Prisms.Length));
-    internal long SharedBytes => _prepared.SharedBytes;
-    readonly MapMembershipPreparedView _prepared;
-    internal object BoundRowsIdentityForTests => MapTestObservationIdentity.For(_prepared.Geometry.Bounds);
-    MapScopedSurfaces _view => _prepared.View;
-    MapMembershipPreparedGeometry _geometry => _prepared.Geometry;
-    MapMembershipPreparedFootprint[] _footprints => _prepared.Footprints;
-    MapMembershipPreparedPortal[] _portals => _prepared.Portals;
-    Dictionary<string, MapSpaceDoc> _spaces => _prepared.Spaces;
-    Dictionary<string, string> _owners => _prepared.Owners;
-    Dictionary<string, MapSpaceDoc[]> _ancestors => _prepared.Ancestors;
-    MapMembershipPreparedView.Prism[] _prisms => _prepared.Pieces;
+    internal long SharedBytes => _prepared?.SharedBytes ?? 0;
+    readonly MapMembershipPreparedView? _prepared;
+    readonly MapScopedSurfaces _view;
+    readonly MapDocumentFinding? _queryRefusal;
+    internal int ProducedPartsForTests => _scratch.RawCount;
+    internal object BoundRowsIdentityForTests => MapTestObservationIdentity.For(_geometry.Bounds);
+    MapMembershipPreparedGeometry _geometry => _prepared!.Geometry;
+    MapMembershipPreparedFootprint[] _footprints => _prepared!.Footprints;
+    MapMembershipPreparedPortal[] _portals => _prepared!.Portals;
+    Dictionary<string, MapSpaceDoc> _spaces => _prepared!.Spaces;
+    Dictionary<string, string> _owners => _prepared!.Owners;
+    Dictionary<string, MapSpaceDoc[]> _ancestors => _prepared!.Ancestors;
+    MapMembershipPreparedView.Prism[] _prisms => _prepared!.Pieces;
     readonly Active[] _active;
     readonly Demand[] _demands;
     readonly long[] _validated, _physical, _opening;
     long _generation;
     readonly long[] _patchFaces;
+    readonly string[] _spanParents = [];
+    readonly long _spanParentBytes;
     readonly MapMembershipPointScratch _scratch;
     readonly MapMembershipExact _exact = new();
-    long _prismVertices => _prepared.PrismVertices;
-    string? _roomFailure => _prepared.RoomFailure;
+    readonly long _prismVertices;
+    readonly int _prismCount;
+    readonly string? _roomFailure;
     MapExactXz _point;
     MapExactValue _y;
     int _activeCount, _demandCount, _validatedCount;
@@ -51,7 +56,30 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
 
     internal MapSpaceMembershipScratch(MapScopedSurfaces view, MapMembershipPreparation demand, MapMembershipDemandPlan? plan = null)
     {
-        _prepared = new(view, plan);
+        _view = view;
+        _queryRefusal = demand.QueryRefusal;
+        if (_queryRefusal is not null)
+        {
+            var records = new MapMembershipPointRecords(MapSpaceGeometry.Records(view).ToArray(), demand.PrismVertices);
+            _roomFailure = records.Refusal;
+            _prismVertices = demand.PrismVertices!.Value;
+            _prismCount = demand.Prisms;
+            _active = []; _demands = []; _validated = []; _physical = []; _opening = []; _patchFaces = [];
+            _scratch = new(0, 0);
+            return;
+        }
+
+        _prepared = new(view, plan, demand.PrismVertices);
+        _roomFailure = _prepared.RoomFailure;
+        _prismVertices = _prepared.PrismVertices;
+        _prismCount = Prisms.Length;
+        if (view.Surfaces.Any(surface => surface.IndoorSpan is not null))
+        {
+            int ancestors = _ancestors.Values.Select(chain => chain.Length).DefaultIfEmpty().Max();
+            _spanParentBytes = 24L + 8L * ancestors;
+            MapMembershipBuild.Inventory(_spanParentBytes);
+            _spanParents = new string[ancestors];
+        }
         _active = new Active[_footprints.Length];
         _demands = new Demand[checked(2 * _footprints.Length + 16 * _portals.Length + view.Surfaces.Count)];
         // Selected cell and face-set counts are known only after preparation, not in the input header.
@@ -59,8 +87,10 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
         _validated = new long[_geometry.PatchCount]; _physical = new long[_geometry.Cells.Length];
         _opening = new long[_geometry.FaceSets.Count]; _patchFaces = new long[_geometry.PatchCount];
         _scratch = new(demand.Parts, Prisms.Length);
+        if (demand.Parts > MapMembershipPointCuts.DirectParts)
+            _scratch.PrepareIndex(Prisms.Length != 0 || PruneAncestors ? SpaceTree() : null, _spaces.Count, Prisms.Length != 0);
     }
-    public MapPrismDomain[] Prisms => _prepared.Prisms;
+    public MapPrismDomain[] Prisms => _prepared!.Prisms;
     public int CandidateCount => _activeCount;
     public int PortalCount => _portals.Length;
     public int MaxDepth => _view.Scope.Limits.MaxRecordDepth;
@@ -90,8 +120,8 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
             if (_view.Status == MapAcquireStatus.NotRepresentable) return Result(MapMembershipStatus.NotRepresentable);
             if (_view.EffectiveContext is not null && _view.Status == MapAcquireStatus.Incomplete) return Result(MapMembershipStatus.MissingGeometry);
             if (_roomFailure is not null) return Result(MapMembershipStatus.MissingGeometry);
-            if (DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxRecordReads.1", "MaxRecordReads", 0, Prisms.Length, scope.Limits.MaxRecordReads, Prisms.Length > scope.Limits.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: scope.Limits) || DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxInspectedFaces.1", "MaxInspectedFaces", 0, _prismVertices, scope.Limits.MaxInspectedFaces, _prismVertices > scope.Limits.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: scope.Limits))
-                return Result(MapMembershipStatus.CapacityExceeded);
+            if (DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxMembershipRooms.1", MapMembershipWorkLimit.RoomsBudget, 0, _prismCount, MapMembershipWorkLimit.Rooms, _prismCount > MapMembershipWorkLimit.Rooms, CapacityDemandLifetime.Cumulative) || DemandDiagnostics.Check(this, "MapSpaceMembershipScratch.MaxInspectedFaces.1", "MaxInspectedFaces", 0, _prismVertices, scope.Limits.MaxInspectedFaces, _prismVertices > scope.Limits.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: scope.Limits))
+                return Result(MapMembershipStatus.CapacityExceeded, _queryRefusal ?? MapMembershipWorkLimit.PrismRefusal(_prismCount, _prismVertices, scope.Limits));
             if (Prisms.Length != 0 && _view.Status == MapAcquireStatus.Incomplete) return Result(MapMembershipStatus.MissingGeometry);
             if (++_generation == long.MaxValue)
             {
@@ -153,20 +183,8 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
                     ? MapMembershipStatus.MissingGeometry : _scratch.Status);
             var picked = _scratch.Selected!.Value;
             var selected = Target(picked.Space);
-            var ancestry = _ancestors[selected.Id];
-            for (int i = 0; i < _view.Surfaces.Count; i++)
-            {
-                var surface = _view.Surfaces[i];
-                if (surface.IndoorSpan is not { } span) continue;
-                bool parent = false;
-                for (int j = 0; j < ancestry.Length; j++) parent |= ancestry[j].Id == span.ParentSpace.Id;
-                if (!parent) continue;
-                var cell = _geometry.Surfaces[surface.Id].Find(_point, _exact);
-                if (cell is not { } found || !found.Indoor) continue;
-                var lower = MapMembershipPreparedGeometry.Height(found.SpanLower, _point, _exact);
-                var upper = MapMembershipPreparedGeometry.Height(found.SpanUpper, _point, _exact);
-                if (lower is null || upper is null) return Result(_exact.NotRepresentable ? MapMembershipStatus.NotRepresentable : MapMembershipStatus.MissingGeometry);
-            }
+            if (_spanParents.Length != 0 && !CheckSpans(selected))
+                return Result(_exact.NotRepresentable ? MapMembershipStatus.NotRepresentable : MapMembershipStatus.MissingGeometry);
             _space = selected.Id;
             return Result(MapMembershipStatus.Resolved);
         }
@@ -178,13 +196,32 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
                 MapGeometryRefusals.Representability(error) ? MapMembershipStatus.NotRepresentable :
                 MapGeometryRefusals.Invalid(error) || error is
                 { Reason: MapDocumentRefusal.SurfaceLegacyRecipeRequired, FieldPath: not "Frame" }
-                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry);
+                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry,
+                error.Budget == MapMembershipWorkLimit.PartsBudget ? MapDocumentFinding.FromException(error) : null);
         }
     }
-    MapMembershipObservation Result(MapMembershipStatus status)
+    bool CheckSpans(MapSpaceDoc selected)
+    {
+        var ancestry = _ancestors[selected.Id];
+        for (int i = 0; i < ancestry.Length; i++) _spanParents[i] = ancestry[i].Id;
+        Array.Sort(_spanParents, 0, ancestry.Length, StringComparer.Ordinal);
+        for (int i = 0; i < _view.Surfaces.Count; i++)
+        {
+            var surface = _view.Surfaces[i];
+            if (surface.IndoorSpan is not { } span ||
+                Array.BinarySearch(_spanParents, 0, ancestry.Length, span.ParentSpace.Id, StringComparer.Ordinal) < 0) continue;
+            var cell = _geometry.Surfaces[surface.Id].Find(_point, _exact);
+            if (cell is not { } found || !found.Indoor) continue;
+            var lower = MapMembershipPreparedGeometry.Height(found.SpanLower, _point, _exact);
+            var upper = MapMembershipPreparedGeometry.Height(found.SpanUpper, _point, _exact);
+            if (lower is null || upper is null) return false;
+        }
+        return true;
+    }
+    MapMembershipObservation Result(MapMembershipStatus status, MapDocumentFinding? finding = null)
     {
         _status = status;
-        return new(status, status == MapMembershipStatus.Resolved ? _space : null, _world, _view.ReadWitness);
+        return new(status, status == MapMembershipStatus.Resolved ? _space : null, _world, _view.ReadWitness, finding);
     }
     bool ValidatePatch(int index)
     {
@@ -222,6 +259,7 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
     MapSpaceDoc Target(MapSpaceDoc space) => space.AliasOf is { } alias ? _spaces[alias.Id] : space;
     public string Owner(MapSpaceDoc space) => _owners[space.Id];
     public IReadOnlyList<MapSpaceDoc> Ancestors(MapSpaceDoc space) => _ancestors[space.Id];
+    public MapMembershipSpaceTree SpaceTree() => new(_spaces.Values.ToArray());
     public bool Ancestor(string ancestor, string child)
     {
         var ancestry = _ancestors[child];

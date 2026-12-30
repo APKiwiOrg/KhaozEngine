@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Attachments.Render3D;
 
@@ -165,8 +166,9 @@ public sealed partial class AttachmentSetCache : IDisposable
                 ? new PendingMesh(identity, bytes, null, GltfLoader.LoadSkinnedPartsWithMaterials(bytes, context))
                 : new PendingMesh(identity, bytes, GltfLoader.LoadPartsWithMaterials(bytes, context), null);
         }
-        catch (Exception error) when (error is MalformedDataException or InvalidDataException or IOException or InvalidOperationException
-            or ArgumentException or FormatException or NotSupportedException)
+        catch (Exception error) when (error is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable } &&
+            error is MalformedDataException or InvalidDataException or IOException or InvalidOperationException
+                or ArgumentException or FormatException or NotSupportedException)
         {
             string kind = identity.Skinned ? "skinned" : "rigid";
             throw new InvalidDataException($"{context}: {kind} geometry cannot be decoded.", error);

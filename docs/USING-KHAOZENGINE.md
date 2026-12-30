@@ -4644,15 +4644,15 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   `GltfMaterialMaps`), whose mesh owns its map references and releases them when it unloads. Path overloads read
   embedded GLB images and external image files. A material with no textures, or an image that is absent or holds
   corrupt or unsupported data, yields an absent map and falls back to the renderer defaults (`maps.IsEmpty` when
-  every map is absent). An unavailable or incompatible native image library is not image data. The loader then
-  throws `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record, see
-  [visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding). The default
+  every map is absent). An unavailable or incompatible native model reader or image codec raises
+  `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record.
+  The default
   explicit-`SurfaceMaps` path is unchanged, so this is purely a convenience on top.
   For a GLB snapshot, use `LoadSkinnedWithMaterial(glb, identity)` and
   [read the clips from the same bytes](#under-the-hood-the-pieces-characteravatar-composes).
 - Shared material textures: every image the glTF loader reads carries `DecodedImage.Identity`, `file:` plus the
   absolute path for an external image URI (resolved against its glb's folder) or `sha256:` plus the hex SHA-256 of
-  the encoded bytes for an embedded one. The loader decodes each identity once while any loaded part list still
+  the encoded bytes for an embedded one. An ordinary load decodes each identity once while any loaded part list still
   references it, even when several worker threads load glbs naming it at once, and a scene uploads it once:
   `LoadSurfaceMaps` takes a reference to the resident texture instead of uploading again, so a kit that stores its
   tileable sets as shared files, or embeds the same PNG in every glb, holds one texture per image. References
@@ -4675,9 +4675,10 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   image's identity: an image that owns its pixel array is copied and keeps its identity, a shared loader image is
   kept as it is, and a caller-built image is copied without one. Read the residency with
   `scene.ResidentMaterialTextureCount` and `scene.ResidentMaterialTextureBytes` (RGBA8 bytes of every mip level),
-  for example in a headless test that loads a kit and asserts one texture per distinct image. Decoded pixels are
-  transient: they are held from decode until a scene has uploaded them, then only the image's encoded bytes are
-  kept, one copy per identity, and reading `DecodedImage.Rgba` decodes again when needed. Treat a shared image's
+  for example in a headless test that loads a kit and asserts one texture per distinct image. Decoded pixels of
+  an ordinary load are transient: they are held from decode until a scene has uploaded them, then only the image's
+  encoded bytes are kept, one copy per identity, and reading `DecodedImage.Rgba` decodes again when needed. A strict
+  load decodes for itself, shares pixels only between its own parts and keeps them. Treat a shared image's
   pixels as read-only, and copy them into a new `DecodedImage` to edit them.
 - Alpha cutout (foliage / leaf cards): `GltfMaterialMaps.AlphaCutoff` (and `SurfaceMaps.AlphaCutoff`) carries the
   glTF material's `alphaMode`: `0` for OPAQUE (the default when absent - no clip, byte-identical render), else the
@@ -7051,7 +7052,8 @@ pieces on their own):
 ```csharp
 var controller = new CharacterController3D { CapsuleHalfHeight = 0.9f, CapsuleRadius = 0.4f };
 controller.SetXZ(spawnX, spawnZ);
-// TryLoadGltf does the rig load (skinned-ingest, map clip names to states, scale to the capsule); null on failure.
+// TryLoadGltf does the rig load (skinned-ingest, map clip names to states, scale to the capsule).
+// A rig it cannot use gives null.
 CharacterAvatar? avatar = CharacterAvatar.TryLoadGltf(scene, "player.glb", controller,
     onFailure: reason => Console.WriteLine($"rig load failed ({reason}); using a greybox"));
 
@@ -7063,8 +7065,9 @@ avatar?.Draw(scene);   // draws the skinned mesh at the capsule's feet with the 
 It faces the player's INTENDED move direction (`CharacterFacing`, input steered by camera yaw), never the
 collision-slid velocity, so a wall/prop the capsule scrapes cannot spin the model; it feeds the animator the REAL
 collision-clamped horizontal speed plus the controller's grounded / vertical-velocity / swim state; and
-`TryLoadGltf` returns `null` (never throws) on a missing/unreadable/skeleton-less/clip-less asset so you can keep a
-greybox capsule fallback, and it leaves no GPU resource behind when it does: the skinned mesh is uploaded partway
+`TryLoadGltf` returns `null` on a missing/unreadable/skeleton-less/clip-less asset so you can keep a greybox capsule
+fallback. A missing or incompatible native library is not content, so it throws `ImageDecodeException` with status
+`BackendUnavailable`. A null answer leaves no GPU resource behind: the skinned mesh is uploaded partway
 through the load, so a failure after that point releases the upload before returning null. Only a returned avatar
 owns a handle, and you free that one through `avatar.Mesh`. Tune facing turn speed with `avatar.MaxTurnRate`. The composed pieces stay usable alone -
 `CharacterController3D` for a movement-only game, `ReplicatedCharacterAnimators` (below) for remote players, the
@@ -8223,7 +8226,6 @@ Besides the set type renames in the design record table:
   `Reason` is `GltfImportRefusal.MalformedModel`, `Identity` is the supplied raw identity and the importer's
   diagnostic is `InnerException`. This type derives from `MalformedDataException` in Primitives because
   `InvalidDataException` is sealed. Update existing malformed-data catches to include `MalformedDataException`.
-  Callers never need a SharpGLTF exception type.
   Truncated GLB headers or chunks, invalid JSON and wrong JSON value types carry the same refusal and original reader exception.
   Each overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
   throws `ArgumentException`.
@@ -8266,7 +8268,9 @@ dotnet tool install --tool-path .tools KhaozEngine.Coverage.Tool --version "$KHA
 .tools/ke-coverage verify --manifest poses.json --table coverage.kert --evidence verified.json
 ```
 
-Set `KHAOZENGINE_VERSION` to that engine release. Existing outputs survive a refused run. Give each
+Set `KHAOZENGINE_VERSION` to that engine release. The tool runs on `win-x64`, `linux-x64`, `linux-arm64` and
+`osx-arm64`, because it reads models through the engine's native library. Without that library all three commands
+refuse with `NativeLibraryUnavailable`. Existing outputs survive a refused run. Give each
 command its own evidence path. Resume compares every logical record, and build evidence holds candidate
 inventories that `verify-samples` never constructs, so reusing one path refuses with `ArtifactContentMismatch`
 and keeps both outputs. Manifest format 2 may reference exact binary32 poses in hashed KEPP chunks instead of
@@ -12828,7 +12832,7 @@ out-of-range source corner contained during HLOD building, including repeated pl
 identifies malformed source content even when containment keeps the live client running. At authoring ingress,
 `GltfLoader` rejects invalid indices with `MeshIndexStateException`,
 `MeshIndexRefusal.SourceIndexOutsideVertexCount` and raw `Identity`, `Index` and `VertexCount` members.
-`PropLoader` asset loads wrap the original refusal in `PropLoadStateException` with
+`PropLoader` asset loads wrap content refusals in `PropLoadStateException` with
 `PropLoadRefusal.AssetLoadFailed`, `EntryId` and `Path`. The inner mesh refusal also preserves `EntryId`.
 Direct `Normalize` and `NormalizeParts` throw the mesh refusal directly with `Identity = "prop"` and null
 `EntryId`, and `NormalizeParts` includes the zero-based `PartIndex`. Rebase failures use
@@ -12837,18 +12841,23 @@ Direct `Normalize` and `NormalizeParts` throw the mesh refusal directly with `Id
 Other model refusals use `GltfImportStateException` and `GltfImportRefusal` for strict validation, no triangles,
 no usable skin, too many skin joints or an influence outside the skin joint count. Each carries raw `Identity`,
 and joint refusals also carry the counts or the vertex's `BoneIndices`, `VertexIndex` and `PartIndex`.
-Every `GltfLoader` byte overload, `LoadFlattenedAlbedo(ReadOnlyMemory<byte>, string)` included, reports a malformed
-glTF as `GltfImportDataException` with `GltfImportRefusal.MalformedModel`, the supplied raw `Identity` and the
-importer's diagnostic as `InnerException`, so callers never catch a SharpGLTF exception type.
-This includes truncated GLB headers or chunks, invalid JSON and wrong JSON value types. Standard reader I/O,
-format, argument and JSON value-reading failures are translated only while reading the supplied bytes. Engine mesh-building defects keep their
-original exceptions, and strict validation keeps `GltfImportStateException` with `ValidationFailed`.
+Consumers that used SharpGLTF types through Render3D must add their own `SharpGLTF.Core` package reference.
+Path loads report malformed models through the same engine exceptions as byte loads. Model and external file opens
+preserve `FileNotFoundException`, `DirectoryNotFoundException`, `IOException` and `UnauthorizedAccessException`.
+Null raises `ArgumentNullException` and empty or whitespace raises `ArgumentException`, both with parameter name `path`.
+The reader refuses nonfinite accessor values and results of geometry or transform arithmetic that are nonfinite.
+Malformed models carry `GltfImportRefusal.MalformedModel`, the raw `Identity` and a reader diagnostic as
+`InnerException`. Reader limits use `GltfImportRefusal.LimitExceeded` with `Found` and `Bound`.
 Every byte overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
 throws `ArgumentException`. The strict overload's metadata admission can refuse earlier with `GltfDecodeRefusal`
-and `GltfDecodeStatus.Invalid`. Its image decode refuses with `GltfDecodeStatus.BackendUnavailable` and the
-codec's `BackendFailure` record when the native image library is unavailable or incompatible. The ordinary
-material-reading overloads keep corrupt or unsupported image data as an absent map, and throw
-`ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and the same record for that library failure.
+and `GltfDecodeStatus.Invalid`. The ordinary material-reading overloads keep corrupt or unsupported image
+data as an absent map.
+
+Loading a model requires the native library with the `render` domain. The library ships for `win-x64`, `linux-x64`,
+`linux-arm64` and `osx-arm64`. An unavailable or incompatible library makes ordinary loads, including geometry-only
+loads, throw `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and a `NativeImageBackendFailure`
+record. Strict loads throw `GltfDecodeRefusal` with `GltfDecodeStatus.BackendUnavailable` and the same record.
+
 `PropLoader` normalization uses `PropLoadRefusal.DeclaredHeightOutsideRange`, `NoMeasurableHeight` or
 `ScaleOutsideRange` with the declared or measured values and validation bounds. Empty material parts use
 `PropLoadArgumentException`, `PropLoadRefusal.MaterialPartsEmpty`, `PartCount` and `ParamName`.
@@ -13431,6 +13440,15 @@ Capture a complete immutable context once and reuse it across chunk calls. Compl
 `SnapshotId`, `ClosureHash` and an explicit dependency `Witness`. Its `Generate` and `Query` overloads preserve complete
 generation's exact keys, matrices, ranks, dependencies and atomic refusals within the captured generation window.
 The window includes adjacent generation chunks whose conservative model reach enters the requested bounds.
+| Foliage allowance | Scope | Inclusive limit |
+| --- | --- | ---: |
+| `MaxFoliageRuleChecks` | Applicable clearance rules checked across placements during scene capture | 2,097,152 |
+| `MaxFoliageOwnerWork` | Bucket probes and owner-row visits in a foliage window | 1,048,576 |
+| `MaxFoliageClearanceWork` | Clearance work across an entire generation, area query or comparison call | 1,048,576 |
+
+The clearance allowance charges searches, rows reached before a blocking answer, and 32 units per target
+lookup, including a reused answer. A refused generation or query returns `CapacityExceeded` with its
+`Capacity` naming the budget, first refused count and allowance. An area refusal publishes no batches.
 
 ```csharp
 using KhaozEngine.MapDoc.Foliage;
@@ -13779,7 +13797,49 @@ Bound geometry reads outside their prepared demand set throw `MapBoundContextExc
 Preparation keeps `MapDocumentException` and distinguishes missing references, unavailable patches,
 opening patch ownership and opening cell ownership. Occupied-bound refusals retain `SpaceId`, boundary
 `OwnerId` and `FieldPath` `Lower` or `Upper`. The prism record budget reports `WorkCapacityExceeded`
-with `Budget` `MaxRecordReads`, `ActualCount` and inclusive `Limit`.
+with `Budget` `MaxMembershipRooms`, `ActualCount` and inclusive `Limit`.
+Window acquisition and room queries use the following inclusive work budgets. Preparation work
+limits also apply to whole-document validation, including editor checks.
+
+| Budget | Limit | Work counted |
+| --- | ---: | --- |
+| `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
+| `MaxMembershipRooms` | 256 | Acquired prisms per window |
+| `MaxWindowRecords` | 1,536 | Topology records on served effective patches per window. Hand-placed-only windows contribute zero. |
+| `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
+| `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
+| `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+| `MaxPrismFragmentWork` | 1,048,576 | Uncovered-fragment bounds tests and clipping work during strict room coverage |
+| `MaxOccupiedClipWork` | 1,048,576 | Corner checks in long polygon intersections and differences during strict room coverage or occupied water preparation |
+| `MaxPrismPeerChecks` | 262,144 | Distinct overlapping peer candidates during strict room coverage |
+| `MaxPairChecks` | 65,536 by default | Strict refinement pair checks, including peers that reach exact comparison |
+| `MaxTerrainFeatherEdgeChecks` | 2,097,152 | Candidate edges tested across all samples and mesh parts in one terrain preparation |
+
+A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
+the scope digest. Callers that raised `MaxRecordReads` and previously exceeded these ceilings must
+use smaller windows. In mixed windows, `MaxWindowRecords` counts the records on every served effective
+patch, including patches reached by reference. Records carried only by the hand-placed source do
+not count toward this ceiling.
+
+The fixed `MaxOccupiedClipWork` budget applies when the starting subject corner count times
+the cutter edge count exceeds 128. One pair check covers cuts at or below that product. The long-cut
+budget counts the current polygon's corners plus the initial closing corner for each clipping half-plane.
+Strict coverage and occupied water report `CapacityExceeded` on an overrun.
+
+Strict room coverage reports `CapacityExceeded` when it exceeds the fixed `MaxPrismPeerChecks`
+budget. It charges candidates before filtering by owner and ancestry. The scope can still set
+`MaxPairChecks` for exact comparisons.
+
+Water containment shares one piece index across the footprint rectangles of each body. Index-node
+visits and overlap checks use the existing water pair allowance. Preparation counts the index and
+sweep workspace.
+
+Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
+cell test budget applies during preparation. Simplify room outlines or reduce overlapping floors
+when a whole-document check reaches a room preparation limit. For a scoped preparation, a smaller
+window can also reduce the work.
+A placement cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
+
 Prism ancestry distinguishes non-Room references, mismatched parents, parent cycles and missing
 parent footprints, retaining the prism `RecordId`, `SpaceId` and `RelatedRecordId`.
 Depth, face and vertex work refusals identify their own budget and measured count. Existing query
@@ -15024,6 +15084,11 @@ string identity = TileWorldHash.OfWorld(reloaded);       // the world alone
 string gate = TileWorldHash.OfWorldAndCatalogs(reloaded, catalogs);
 ```
 
+A save prepares a complete revision, stages the changed regions by hash and publishes the manifest before
+promoting the staged files. A load resolves the bytes selected by its manifest. Call
+`TileWorldFiles.FinishSave(directory)` before copying or committing a folder with staged data. See the
+[save and migration rules](#migrate-tile-world-files).
+
 **Authored ground cover is optional cosmetic document data.** A `TileFoliageLayer` stores a world-metre
 density raster separately from `TileObject`, so it creates no gameplay object, collision, pick target or
 replication state. X advances within each density row. Row 0 starts at `OriginZ` and later rows advance along
@@ -15148,9 +15213,15 @@ and `Reason` is null only for such an externally constructed instance.
 
 World-file I/O and manifest admission also retain `TileWorldException`. `ManifestReadFailed` and
 `RegionReadFailed` carry the refused file path in `SourceName` and a projected file-read cause in `InnerException`.
-`RegionReadFailed` also carries `Region`. A save that cannot delete a stale region uses
-`WorldStaleRegionDeleteFailed` with `SourceName`, `Region` and the original cause. It still leaves dirty
-regions dirty until the new manifest lands.
+`RegionReadFailed` also carries `Region`. When a committed save cannot delete a departed region's file, it
+reports `WorldSaveIoFailed` with `SaveOutcome = SavedWithLeftovers`, `Region` and `SourceName`. A home save
+clears the covered dirty marks, and the new manifest loads without the deleted region. The unlisted normal file
+stays until the region is added again or somebody deletes it. The error names only the first file that failed,
+which can be a staged `.new` file. Never delete a `.new` file, because it can be the only copy of a saved region.
+After `SavedWithLeftovers`, delete a normal region file by hand only when `world.json` no longer lists its region.
+After an uncertain save, retry instead. `TileWorldFiles.FinishSave` moves staged region files into place. It
+counts scratch files and does not remove them.
+`WorldStaleRegionDeleteFailed` is no longer raised.
 
 Manifest parsing uses `ManifestNotObject` for a non-object JSON root and `ManifestJsonMalformed` for parse
 or deserialization errors, with `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
@@ -15217,7 +15288,7 @@ snapshot retains every finding. `Validate` still returns findings without throwi
 needs before it has streamed anything: `TileWorldDocument.FindMarker` walks LOADED regions only, so asking it
 first means materialising regions one at a time until one carries the marker and unloading the ones that did not.
 The index is derived from the regions, like the collision map, and a save rebuilds it for the regions it holds
-while carrying the rest forward from the previous manifest, so a partial save never drops the markers of regions
+while carrying the rest forward from the document's source, so a partial save keeps the markers of regions
 it never read. It hands back a COPY, and `source.Markers` is every indexed name. A world saved by an older engine
 carries no index and answers null, so fall back to the document lookup once regions are in.
 
@@ -15296,16 +15367,17 @@ values happen to match the derived surface. The default includes derived heights
 over 16,777,216 samples per plane returns `PrefabFootprintTooLarge` with its dimensions, count and limit.
 
 Prefab admission retains `TileWorldException` and uses `PrefabSizeNonPositive`, `PrefabPlaneCountMismatch`,
-`PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for the same shape rules in a file or a
-hand-built stamp. `PrefabName` is the authored name, which can be empty. File admission also supplies
+`PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for shape rules in a file, stamp or
+nonzero turn. `PrefabName` is the authored name, which can be empty. File admission also supplies
 `SourceName`, while hand-built admission leaves it null. Size refusals carry `Width` and `Height`, plane-list
 refusals carry `ActualPlaneCount` and `ExpectedPlaneCount`, and object/marker plane refusals carry
 `ArchetypeId` or `MarkerName`, `Plane`, `PlaneCount` and the full prefab-relative `Tile`.
 
-`Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`, and `PrefabObjectOutsideBounds`
-or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative `Tile`, `Width` and `Height`.
-Turning a prefab uses `PrefabObjectOutsideBounds` without `SourceName` when the turn would put an anchor
-outside the coordinate range, with the `Tile` as it was before the turn.
+`Load` additionally uses `PrefabPlaneCountNonPositive` with `PlaneCount`. File admission reports
+`PrefabObjectOutsideBounds` or `PrefabMarkerOutsideBounds` for an anchor outside the footprint, with
+`SourceName`. A turn or stamp reports the same reasons for anchors outside the signed coordinate range.
+Both carry the object or marker identity and the relative `Tile`, `Width` and `Height` from before the
+failing turn, or from the rotated prefab before stamp translation.
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`
@@ -15516,7 +15588,14 @@ before load with the same values, and code that opens its own worlds with its ow
 | An absolute catalog path or one with backslashes in `world.json` | Write a path relative to the world folder, with forward slashes |
 | Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
 | Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
-| Two programs that save one world | The second gets `WorldSaveLockBusy` and can try again. If it had not loaded a region that the first one changed, it gets `RegionHashMismatch`. Open the world again and repeat the edit |
+| Overlapping saves | A participating writer that cannot take the lock gets `WorldSaveLockBusy` and can try again. Close older writers before saving because they do not take the lock |
+| The tracked destination changed | Save refuses with `WorldChangedOnDisk`. Reopen, save a copy, or load every region and pass `replace: true` to overwrite the destination |
+| Saving a copy or replacing a world | Load every region for a new copy or a replacement. An existing copy can carry through a region whose matching file is already there |
+| Saving to another folder | The copy keeps existing `Dirty` marks and the source still reads from home. Save at home before unloading an edited region |
+| Unloading an unmarked edit | `Unload` reports `RegionDirty` even when `Dirty` is clear. Save at home first, or reopen the world to discard the edit |
+| Catching `IOException` or `UnauthorizedAccessException` around a save | Catch `TileWorldException`, read `SaveOutcome` and inspect `InnerException` for the I/O cause |
+| Direct edits and live layers | Changes count even when `Dirty` is clear. Saving and unloading keep layers on a held region. Call `TileRegion.Trim()` to drop default layers in memory. The hash APIs also trim their inputs |
+| A save throws | Inspect `SaveOutcome`. `Refused` and `Uncertain` keep pending edits dirty. Retry an uncertain save to the same destination. `SavedWithLeftovers` acknowledges the committed revision. Use `TileWorldFiles.FinishSave` to move staged region files into place. Never delete a `.new` file. After `SavedWithLeftovers`, delete a normal region file by hand only when `world.json` no longer lists its region |
 | `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
 | A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |
 | Migration callbacks | A load that meets a save in progress starts again once and can run them twice. Keep them free of side effects |
@@ -15860,7 +15939,8 @@ LOD never changes the full authored footprint, collision, pathing, object identi
 base in metres, which [tile world physics](#physics-for-a-tile-world-khaozenginetileworldphysics) adds to the
 model's standing height for the top of a wall or footprint object box. An archetype that lists `collisionBoxes` uses
 each box's own top instead. The renderer never reads either.
-`ke-tileedit`'s `archetype_measure_heights` takes it from the glb as the highest vertex Y, so a kit piece authored
+`ke-tileedit`'s `archetype_measure_heights` requires the native `render` domain. It measures the highest vertex Y,
+so a kit piece authored
 to the contract below, its origin on its own floor, measures true. The field rules are in the
 `KhaozEngine.TileWorld` README.
 
@@ -16264,27 +16344,14 @@ editing.AcknowledgeRebuilds();
 if (editing.IsDirty) { TileWorldFile.Save(doc, dir); editing.MarkSaved(); }
 ```
 
-**`TileEditingDocument` is the one mutation path, and that is what makes undo total.** It owns the document,
-the `TileEditHistory`, the saved marker and the derived `TileCollisionMap`. `Execute`, `Undo` and `Redo` each
-rebake collision over the command's dirty rects before returning, so a query right after an edit sees
-consistent collision without a full world rebake, and each raises `CommandApplied` / `CommandUndone` /
-`CommandRedone` once the map is up to date. A command reporting a rect on a plane the map does not have is
-rejected in one pass BEFORE anything applies. `IsDirty` is tracked by history POSITION against `MarkSaved`, so
-undoing back to the saved point clears it.
+`TileEditingDocument` commits the world, its history, collision and pending renderer work together.
+`CommandApplied`, `CommandUndone` and `CommandRedone` fire after commit. `IsDirty` checks the saved
+history position from `MarkSaved` and the authored content. A command supplies dirty areas for its effects.
+Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
+each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
 
-**Dirty rects are the contract.** A command reports every tile whose layers, corners or collision moved,
-including the FULL footprint of anything it removed (measured before the removal, because a rebake cannot
-measure what is gone) and, for a corner height, the tiles on both sides of that corner.
-`TileEditingDocument.PendingRebuilds` accumulates them in edit order for a renderer to consume through
-`AcknowledgeRebuilds`, unmerged: a rebuild is idempotent, while folding rects from unrelated edits into one
-bounding rect would cover the whole world after two edits at opposite corners. `TileWorldView.MarkDirty`
-already adds its own two-tile seam margin, so pass the rect as reported.
-
-**Gesture coalescing is for drags, and a frontend opts in by not sealing.** `TryMerge` lets a command absorb a
-newer one of the same gesture so a hundred mouse-move samples land as one undo step, and the surviving command
-takes over the absorbed one's rects (it is the only one left to revert). Any undo or redo raises a merge
-barrier, and `SealGesture()` raises the same barrier on a drag release, focus loss or save. The MCP tool seals
-after every command, so one verb is one undo step there.
+Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
+or save. Undo and redo also seal it. The MCP tool seals after every command.
 
 **The commands.** `SetTilesCommand` (a rect fill of any subset of the authored layers, a null layer untouched),
 `SetCornerHeightsCommand` (a rect of CORNERS, skipping corners no region holds and reporting `WrittenCount`
@@ -16293,9 +16360,8 @@ against `CornerCount`), `PlaceObjectCommand` / `MoveObjectCommand` / `RotateObje
 `SetFoliageLayerCommand` / `RemoveFoliageLayerCommand` (replace or remove one cosmetic foliage layer, reporting
 its raster extent), `SetClearanceCommand` (one replace or remove of the whole clearance settings, no dirty
 rects), `CreateRegionCommand` / `DeleteRegionCommand`, `CompositeCommand` (a list of commands as one undo step, rolled
-back whole when a child throws) and `SnapshotRectCommand` (an arbitrary mutation made undoable by capturing the
-rect's pre-image first). An object placed and then undone comes back with the id it HAD on redo, so anything
-referring to it by id keeps resolving.
+back whole when a child throws) and `SnapshotRectCommand` (records the outcome of an arbitrary action
+throughout the world). A redone placement restores the id from its original step.
 
 Required object commands use `TileWorldException` with `TileWorldRefusal.ObjectMissing` and `ObjectId`.
 `RemoveMarkerCommand` uses `MarkerMissing` and `MarkerName`. `RemoveFoliageLayerCommand` uses
@@ -16335,12 +16401,27 @@ CRCs, palette indices and allocation sizes. `CompressedStreamCorrupt` preserves 
 in `InnerException`. `DecodedLengthMismatch` separately records the bytes read and trailing-data probe.
 Messages are developer prose, so callers branch on `Reason`.
 
-Two limits are worth knowing before leaning on the general case. A `SnapshotRectCommand` owns what was inside
-its rect when it looked and nothing else, so an object anchored outside but overhanging in is not restored, and
-a region the mutation created inside the rect is not removed by the revert. And its REDO re-runs the mutation
-rather than replaying writes, so a prefab stamp redone lands the same content wearing FRESH object ids and a
-different world hash. Full API summary and the rest of the limits: the `KhaozEngine.TileWorld.Editing` package
-README.
+### Migrate tile world editing
+
+| Change | What to do |
+|---|---|
+| A thrown command restores the world and both history stacks. | Retry the command from its start. |
+| Save, save-copy, publication, editor-state or history changes, and writes to the editor's collision map refuse with `StepRunning` inside a command. | Make those calls after the step. |
+| Undo or redo of a drag hands out its first command, whose `DirtyRects` name only its own move. | Redraw from `PendingRebuilds`, which covers the whole drag. |
+| Undo or redo can report `EditConflict` over a value changed directly. Rows recorded as a group under one writer key are checked together. | Resolve the conflict and retry, or call `History.Clear()` and continue editing the current world. |
+| A height undo or redo can report `RegionNotLoaded`. | Load the region named on the exception and retry. |
+| Undo preserves paint beside a stroke and restores following upper floors. Foliage value edits replay at the layer's current position, while order edits check the recorded relative order. | Use the existing undo and redo calls. |
+| Deleting or replacing a region in a recorded edit requires its original content. | Load an unloaded original region before the edit. |
+| History redo replays a snapshot's recorded edits, including effects outside its declared rect, with the original object ids. A merged game command reruns its snapshots. | Use a game command for side effects that must run again. Create an object inside the snapshot or through `PlaceObjectCommand` if a nested snapshot later edits it. |
+| Each new `Execute` of the same placement gives a fresh id. | Read `ObjectId` after the execution. |
+| A surviving object or marker keeps its instance through replay. A removed row that comes back has a new instance. | Look up a restored object by id or a restored marker by name. |
+| A snapshot that adds duplicate ids or names by hand can conflict on redo. | Assign distinct keys to new objects and markers. |
+| The earlier game command's `TryMerge` can absorb a later apply. `TryMerge` must leave the world untouched. | Keep world writes in `Apply` and `Revert`. Revert the absorbed engine commands before the original ones, in reverse apply order. |
+| An engine-only composite has one record, so an individual child's `Revert` throws `InvalidOperationException`. | Revert the whole composite or undo it through history. |
+| Each placement in a loop opens its own step. | Batch many placements in an engine-only composite or use document placement methods inside one snapshot. |
+| Event listeners run after the edit commits. | Handle a listener exception with the world and history already updated. |
+
+See the [editing package README](../KhaozEngine.TileWorld.Editing/README.md) for the command contract.
 
 ---
 
@@ -16369,7 +16450,8 @@ A source run needs a native library, and renders need its gpu domain. The comman
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
 `TileEditingDocument`, the directory it came from, and the catalog paths it resolved. `world_open` replaces
-the open world and `world_summary` reports the dirty flag. Each edit call seals its undo step. Collision is
+the open world and `world_summary` reports the same dirty flag as undo, redo and mutation results. Each edit
+call seals its undo step. Collision is
 rebaked over each edit's dirty rects before the next query reads it.
 
 **Content paths.** Catalogs and clearance meshes must resolve within the selected content root. Use
@@ -22063,6 +22145,14 @@ promise that it does, and a device built around the outside of that gate races e
 The resulting `Selection.Source` is `UserPreference`, the same provenance the windowed named-backend overload
 reports, since neither the environment nor the probe chose it.
 
+### Closing a GPU context over your own window
+
+`GpuDeviceContext.Dispose()` throws `GpuCloseException` exactly when the device or its hold on the window remains.
+Keep the window alive and hide it only if `MayHideWindow` is true. Process events and retry after `WorkPending`,
+wait for the active call to return after `DeviceBusy`, and retry on the window owner thread after
+`OwnerThreadRequired`. For `Unrecoverable`, keep the window until the process ends. A successful return or
+a plain `GpuDiagnosticFailureException` allows the host to destroy the window.
+
 ### Applying the change
 
 The backend is chosen once, at device creation, so applying a new one means restarting. Use
@@ -22424,18 +22514,20 @@ live too: `GpuDeviceContext.CreateForWindow` builds a real one over a Cocoa `NSW
 refusing member left either.
 
 **The swapchain was built to behave like the deleted Veldrid Metal backend's in configuration and unlike it in
-four places, all of them visible from your frame loop.** A frame whose drawable came back nil (a minimised or zero-sized window is
-the ordinary cause) renders into a device-owned ORPHAN TARGET at the current size and is submitted and completed
-like any other frame with only its PRESENT skipped, so it counts into `GpuDeviceCounters.FramesBegun` and the
-first skip WARNs once per device. The incumbent instead reports its framebuffer unrenderable and silently
-discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
+four places, all of them visible from your frame loop.** A frame with no drawable renders into a device-owned
+ORPHAN TARGET at the current size and is submitted and completed like any other frame with only its PRESENT skipped,
+so it counts into `GpuDeviceCounters.FramesBegun`. The managed device WARNs about the first skip, and the C++ device
+logs no line. The incumbent instead reports its framebuffer unrenderable and silently discards every draw in that frame. `SyncToVerticalBlank` always applies, where the incumbent writes
 `displaySyncEnabled` only inside three values of an enum deprecated since macOS 10.15 and so does nothing at all
 on a machine outside that set. `ResizeSwapchain` and a `SyncToVerticalBlank` write both QUEUE and apply at the
 next `Present` after a drain, so they take no lock, make no native call and are safe from any thread, and a
 burst of thirty size events between two presents costs one apply. And the drawable acquire is counted and timed
 into `AcquireWaitCount` and `AcquireWaitMs`, one entry per acquired frame, because `-nextDrawable` BLOCKS and
-Metal offers no zero-timeout probe. Acquisition happens at the first swapchain framebuffer bind, including a
-cached wrapper, after `FramePhases` preparation. The default host initialization binds before `onFrame`.
+Metal offers no zero-timeout probe. The C++ Metal backend skips acquisition on windows with no drawable,
+including while macOS takes a window into full screen. It refreshes the window metrics when the entry ends or,
+if the completion notification is missing, two seconds after the latest entry notification. `AppWindow` keeps the
+loop paced while rendering into the private target. Acquisition happens at the first swapchain framebuffer bind,
+including a cached wrapper, after `FramePhases` preparation. The default host initialization binds before `onFrame`.
 With `RendererInitializesSwapchain` enabled, offscreen rendering can precede acquisition at final composition.
 Repeated binds reuse the resolved frame, including nil.
 Construction publishes metadata only, and `Present` leaves the next frame unresolved. A present-only call
@@ -22699,8 +22791,9 @@ work or an earlier deferred write touches the same bytes, and that can be the cu
 write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
 drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
 acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
-minimised window asks for no drawable, so `AcquireWaitCount` stands still where the managed device counts one
-attempt per frame. Each return from minimised presents once more and raises `FramesBegun` by one.
+minimised window or one entering full screen asks for no drawable, so `AcquireWaitCount` stands still
+where the managed device counts one attempt per frame. Each return from minimised presents once more and raises
+`FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -24972,22 +25065,24 @@ to. Before every publish it freezes the draft, re-reads it and requires exactly 
 base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
 draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
 did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
-ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once.
+ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a
+host that died is finished by the next one without a person.
 
-What it cannot guarantee through this seam, stated plainly. Discarding a draft, applying into an empty one and
-the freeze itself are narrowed and not closed. The store offers no compare and act, so an operator edit landing
-in the one re-read between the proof and the discard, or on the same target in the window where the runner saw
-no draft, can be lost. And `FreezeDraftAsync` overwrites any standing marker and carries no identity, so a
-console publish that froze the same draft in the gap between the runner's read and the runner's own freeze
-loses its marker to the runner's and gets it released when the re-proof fails. An operator edit made under that
-released marker, on a target inside the console publish's frozen edit set, is deleted unpublished by that
-publish's own commit. A rival upgrade RUNNER is not exposed to it, because its own re-proof refuses the same
-contaminated draft. Run a hosted upgrade in a maintenance window with editing AND console publishing stopped,
-and give the runner a DEDICATED actor string that no console user authenticates as. A local automatic boot has
-no operator.
+What it cannot guarantee through this seam, stated plainly. Discarding a draft and applying into an empty one are
+narrowed and not closed. The store offers no compare and act, so an operator edit landing in the one re-read
+between the proof and the discard, or on the same target in the window where the runner saw no draft, can be
+lost. A console publish of the same draft can be refused because the runner released the marker both share. It
+writes nothing then and can be repeated. Run a hosted upgrade in a maintenance window with editing AND console
+publishing stopped, and give the runner a DEDICATED actor string that no console user authenticates as. A local
+automatic boot has no operator.
+
+A shipped definition never changes its content. A correction is a new id, because the ledger knows an upgrade only
+by its id.
 
 The hosted arm never upgrades implicitly. A deploy step runs the game's command in `Preview`, then `Apply`
-with `ExpectedVersion` set to the version the preview printed, before the server starts. `Preview` writes
+with `ExpectedVersion` set to the version the preview printed, before the server starts. An apply accepts a newer
+version when the ledger shows that upgrades of this build published every version since, and refuses any other with
+`KECU0007`. `Preview` writes
 nothing, and since 19.12.0 it says what the apply would RECORD for the first pending definition: would publish
 a new version with these changes, or is already present and would only be recorded with no version published.
 A catalog seeded or repaired before the ledger existed reads as the second for every definition, so an
@@ -31622,8 +31717,9 @@ custody failures. When the C++ backend cannot load a matching native library, he
 throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
 `ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The C++ backend opens borrowed Cocoa windows through
-`GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
-Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window once the GPU has finished its
+`GpuDeviceContext.CreateForWindow`. For a host that owns the window, see
+[closing a GPU context over your own window](#closing-a-gpu-context-over-your-own-window).
+`AppWindow` hides the window once the GPU has finished its
 last frame or is lost, processes events and repeats the close for up to two seconds, and keeps the context if it
 still remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).

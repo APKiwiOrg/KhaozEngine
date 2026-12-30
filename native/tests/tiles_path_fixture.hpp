@@ -48,7 +48,7 @@ struct wire_search {
         for (const auto& goal : search.goals)
             goals.push_back(tile(goal));
         request.byte_size = static_cast<std::uint32_t>(sizeof(request));
-        request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        request.abi_version = khaoz_native_abi_version();
         request.goals = goals.empty() ? nullptr : goals.data();
         request.goal_count = static_cast<std::uint32_t>(goals.size());
         request.plane = search.plane;
@@ -85,7 +85,7 @@ struct lent_scratch {
 
     lent_scratch() {
         workspace.byte_size = static_cast<std::uint32_t>(sizeof(workspace));
-        workspace.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        workspace.abi_version = khaoz_native_abi_version();
     }
     lent_scratch(const lent_scratch&) = delete;
     lent_scratch& operator=(const lent_scratch&) = delete;

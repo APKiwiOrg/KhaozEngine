@@ -58,7 +58,7 @@ public static class ContentUpgradeCodes
     /// <summary>The pin is on the active version. It was not moved, and the line names the version to repin to.</summary>
     public const string PinHeld = "KECU0006";
 
-    /// <summary>The supplied expected version is not the active version.</summary>
+    /// <summary>The catalog moved past the supplied expected version by something other than this build's upgrades.</summary>
     public const string BaselineMoved = "KECU0007";
 
     /// <summary>A planner refused this catalog.</summary>
@@ -70,7 +70,7 @@ public static class ContentUpgradeCodes
     /// <summary>An interrupted run's own draft was found and discarded before planning.</summary>
     public const string DraftRecovered = "KECU0010";
 
-    /// <summary>A publish failed and the ledger shows another runner applied the same upgrade. The run continued.</summary>
+    /// <summary>The ledger shows that another runner applied an upgrade of this build. The run took that result and continued.</summary>
     public const string AppliedConcurrently = "KECU0011";
 
     /// <summary>Every shipped definition is already in the ledger and nothing was written.</summary>

@@ -21,6 +21,8 @@ class membership_triangle {
         return height_.value_double(scope, point);
     }
     [[nodiscard]] int direction() const noexcept { return height_.direction(); }
+    /// How much of the storage given to prepare the coefficients took, from its front.
+    [[nodiscard]] std::size_t stored_bytes() const noexcept;
 
   private:
     std::array<exact_affine, 3> edges_;

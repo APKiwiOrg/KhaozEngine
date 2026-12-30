@@ -10,6 +10,36 @@ namespace KhaozEngine.Tests.MapDoc.Physics;
 public sealed class MapPhysicsPreparationTests
 {
     [Theory]
+    [Trait("Issue", "2439")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PhysicsWallChainsKeepTheirReleasedByteAdmission(bool fits)
+    {
+        const long releasedPeak = 209626;
+        long limit = fits ? releasedPeak : releasedPeak - 1;
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: limit));
+        var view = WallAdmissionFixture.Acquire(admission);
+        using var acquired = view.PreparationOwnership;
+        Assert.True(view.Witness.Complete);
+        if (fits)
+        {
+            using var terrain = MapTerrainPhysics.Compile(view, new());
+            Assert.Equal(releasedPeak, admission.PeakBytes);
+            Assert.Equal(54120, admission.RetainedBytes);
+            Assert.Equal(10, admission.PreparedFaces);
+        }
+        else
+        {
+            var refused = Assert.Throws<MapSceneCapacityException>(() => MapTerrainPhysics.Compile(view, new()));
+            Assert.Equal(new MapSceneCapacity("MaxPreparedBytes", releasedPeak, limit), refused.Capacity);
+            Assert.Equal(209034, admission.PeakBytes);
+            Assert.Equal(52200, admission.RetainedBytes);
+            Assert.Equal(6, admission.PreparedFaces);
+        }
+        Assert.Equal(0, admission.WorkspaceBytes);
+    }
+
+    [Theory]
     [InlineData("empty")]
     [InlineData("terrain-wall")]
     [InlineData("terrain-posed")]

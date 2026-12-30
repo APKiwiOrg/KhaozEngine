@@ -14,6 +14,33 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
     private TileRegion?[] _table = new TileRegion?[8];
     private TileRegion?[] _order = [];
     private int _used, _version;
+    private bool _shared;
+
+    internal readonly record struct Mark(TileRegion?[] Table, TileRegion?[] Order, int Used, int Version, int Count);
+
+    internal Mark Capture()
+    {
+        _shared = true;
+        return new(_table, _order, _used, _version, Count);
+    }
+
+    internal void PutBack(Mark mark)
+    {
+        if (ReferenceEquals(mark.Order, _order)) return;
+        (_table, _order, _used, _version, Count) = (mark.Table, mark.Order, mark.Used, mark.Version, mark.Count);
+        _shared = true;
+        for (int i = 0; i < _used; i++)
+            if (_order[i] is { } region) region.Slot = i;
+    }
+
+    private void MakeWritable()
+    {
+        if (!_shared) return;
+        var table = (TileRegion?[])_table.Clone();
+        _order = (TileRegion?[])_order.Clone();
+        _table = table;
+        _shared = false;
+    }
 
     internal TileRegionTable() => Values = InOrder;
 
@@ -35,6 +62,7 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
             _failNextReserve = false;
             throw new OutOfMemoryException();
         }
+        MakeWritable();
         if (Count == _table.Length / 2)
         {
             var expanded = new TileRegion?[checked(_table.Length * 2)];
@@ -52,6 +80,11 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
     {
         if (ContainsKey(region.Coord)) throw new ArgumentException("A region already occupies that coordinate.", nameof(region));
         Reserve();
+        AddReserved(region);
+    }
+
+    internal void AddReserved(TileRegion region)
+    {
         if (Count < _used) CompactOrder();
         _table[FindSlot(_table, region.Coord)] = region;
         region.Slot = _used;
@@ -65,6 +98,7 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
         int hole = FindSlot(_table, key);
         region = _table[hole];
         if (region is null) return false;
+        MakeWritable();
 
         _order[region.Slot] = null;
         region.Slot = -1;

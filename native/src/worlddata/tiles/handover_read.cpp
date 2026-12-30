@@ -1,6 +1,7 @@
 #include "handover.hpp"
 
 #include "../json/utf16_text.hpp"
+#include "abi/abi_version.hpp"
 #include "catalog_rows.hpp"
 #include "layer_list.hpp"
 #include "manifest_rows.hpp"
@@ -228,11 +229,19 @@ khaoz_status check_world(const version& base, const khaoz_tiles_handover& input,
 
 } // namespace
 
+khaoz_status share_loaded_region(const khaoz_tiles_region_blocks& row, region_block& body) {
+    if (row.state != KHAOZ_TILES_REGION_LOADED || !valid_region(row) || row.plane_count == 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (const auto status = share_body(row, body); status != KHAOZ_OK)
+        return status;
+    return has_whole_layers(body) ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
 khaoz_status read_handover(const version& base, const khaoz_tiles_handover& input, world_changes& changes,
                            refusal_detail& refusal) {
     if (input.byte_size != sizeof(input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (input.abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (input.abi_version != current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     if (!valid_header(input.header) || (!input.header && !tile_part<manifest>(base, geometry_kind)) ||
         !valid_span(input.regions, input.region_count))

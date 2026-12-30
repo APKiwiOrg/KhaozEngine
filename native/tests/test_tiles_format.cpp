@@ -46,7 +46,7 @@ struct format_fixture {
 
     void start(std::string_view json) {
         khaoz_tiles_manifest_desc input{static_cast<uint32_t>(sizeof(input)),
-                                        KHAOZ_NATIVE_ABI_VERSION,
+                                        khaoz_native_abi_version(),
                                         format_bytes("world.json"),
                                         format_bytes(json),
                                         10,
@@ -64,7 +64,7 @@ struct format_fixture {
 
     void load(std::string_view bytes, int32_t rx) {
         khaoz_tiles_region_input input{static_cast<uint32_t>(sizeof(input)),
-                                       KHAOZ_NATIVE_ABI_VERSION,
+                                       khaoz_native_abi_version(),
                                        format_bytes("body"),
                                        format_bytes(bytes),
                                        4,
@@ -111,7 +111,7 @@ TEST_CASE("AReaderLineageCannotWriteFileData" * doctest::test_suite("tiles_forma
     const auto json =
         R"({"formatVersion":1,"id":"w","planeCount":1,"regions":[{"rx":0,"rz":0,"hash":")" + hash + R"("}]})";
     const khaoz_tiles_manifest_desc manifest{static_cast<uint32_t>(sizeof(manifest)),
-                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             khaoz_native_abi_version(),
                                              format_bytes("world"),
                                              format_bytes(json),
                                              5,
@@ -119,14 +119,14 @@ TEST_CASE("AReaderLineageCannotWriteFileData" * doctest::test_suite("tiles_forma
                                              KHAOZ_TILES_ORIGINAL,
                                              0};
     const khaoz_tiles_region_input region{static_cast<uint32_t>(sizeof(region)),
-                                          KHAOZ_NATIVE_ABI_VERSION,
+                                          khaoz_native_abi_version(),
                                           format_bytes("body"),
                                           format_bytes(body),
                                           4,
                                           static_cast<uint32_t>(body.size()),
                                           {0, 0}};
     const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
-                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            khaoz_native_abi_version(),
                                             format_bytes("source"),
                                             format_bytes("{}"),
                                             6,
@@ -179,7 +179,7 @@ TEST_CASE("AReaderLineageCannotWriteFileData" * doctest::test_suite("tiles_forma
     SUBCASE("patch_collision_map") {
         khaoz_tiles_map_patch patch{};
         patch.byte_size = static_cast<uint32_t>(sizeof(patch));
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.abi_version = khaoz_native_abi_version();
         patch.plane_count = 1;
         probe([&](auto writer) { return khaoz_tiles_patch_collision_map(writer, &patch, &info, &error); });
     }
@@ -257,7 +257,7 @@ TEST_CASE("FileWritersRequireDisjointPublicationOutputs" * doctest::test_suite("
         REQUIRE(khaoz_tiles_begin_catalog(file.owner.token, 1, &file.info, &file.error) == KHAOZ_OK);
         REQUIRE_FALSE(file.error.present);
         const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
-                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                khaoz_native_abi_version(),
                                                 format_bytes("a"),
                                                 format_bytes("{}"),
                                                 1,
@@ -316,12 +316,12 @@ TEST_CASE("FileWritersRequireDisjointPublicationOutputs" * doctest::test_suite("
         };
         khaoz_tiles_manifest_desc manifest_input{};
         manifest_input.byte_size = static_cast<uint32_t>(sizeof(manifest_input));
-        manifest_input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        manifest_input.abi_version = khaoz_native_abi_version();
         check(manifest_input,
               [](auto input, auto info, auto refusal) { return khaoz_tiles_read_manifest(0, input, info, refusal); });
         khaoz_tiles_region_input region_input{};
         region_input.byte_size = static_cast<uint32_t>(sizeof(region_input));
-        region_input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        region_input.abi_version = khaoz_native_abi_version();
         check(region_input, [](auto input, auto info, auto refusal) {
             return khaoz_tiles_read_original_region(0, input, info, refusal);
         });
@@ -329,7 +329,7 @@ TEST_CASE("FileWritersRequireDisjointPublicationOutputs" * doctest::test_suite("
     SUBCASE("manifest") {
         constexpr std::string_view json = R"({"formatVersion":1,"id":"world"})";
         const khaoz_tiles_manifest_desc desc{static_cast<uint32_t>(sizeof(desc)),
-                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             khaoz_native_abi_version(),
                                              format_bytes("world.json"),
                                              format_bytes(json),
                                              10,
@@ -445,7 +445,7 @@ TEST_CASE("StagedManifestOwnsHashAndMembershipBeforeParsing" * doctest::test_sui
         const uint8_t* hash;
         uint32_t count;
     } desc{{static_cast<uint32_t>(sizeof(extended)),
-            KHAOZ_NATIVE_ABI_VERSION,
+            khaoz_native_abi_version(),
             format_bytes("path"),
             format_bytes("{"),
             4,
@@ -532,7 +532,7 @@ struct catalog_fixture : format_fixture {
 
     void append(uint32_t ordinal, std::string_view json = "{}", bool file = true) {
         const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
-                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                khaoz_native_abi_version(),
                                                 format_bytes("source"),
                                                 format_bytes(json),
                                                 6,
@@ -565,7 +565,7 @@ struct catalog_fixture : format_fixture {
     }
 
     khaoz_tiles_read_context context() const {
-        return {static_cast<uint32_t>(sizeof(khaoz_tiles_read_context)), KHAOZ_NATIVE_ABI_VERSION, read_id,
+        return {static_cast<uint32_t>(sizeof(khaoz_tiles_read_context)), khaoz_native_abi_version(), read_id,
                 info.binding};
     }
 };
@@ -604,7 +604,7 @@ TEST_CASE("CatalogAttemptsRequireExactOrderAndExplicitFinish" * doctest::test_su
     const auto completed = f.context();
     khaoz_tiles_requirement identity{};
     identity.byte_size = static_cast<uint32_t>(sizeof(identity));
-    identity.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    identity.abi_version = khaoz_native_abi_version();
     identity.operation = KHAOZ_TILES_CATALOG_IDENTITY;
     identity.context = completed;
     khaoz_tiles_admission_result result{};
@@ -651,7 +651,7 @@ TEST_CASE("CatalogLeasesKeepPrefixAndCompleteSelectionsThroughFailureAndRestart"
         for (auto operation : {KHAOZ_TILES_CATALOG, KHAOZ_TILES_CATALOG_IDENTITY}) {
             khaoz_tiles_requirement request{};
             request.byte_size = static_cast<uint32_t>(sizeof(request));
-            request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            request.abi_version = khaoz_native_abi_version();
             request.context = context;
             request.operation = static_cast<uint8_t>(operation);
             khaoz_tiles_admission_result result{};

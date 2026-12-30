@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.TileEdit;
@@ -20,6 +22,21 @@ internal static class TileEditContentPaths
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe) { throw WithOption(ex); }
     }
 
+    internal static Func<GltfExternalFileRequest, string?> ModelFileRule(string contentRoot) =>
+        request => ResolveModelFile(contentRoot, request.Model, request.Path);
+
+    internal static string? ResolveModelFile(string contentRoot, string model, string path)
+    {
+        string directory = Path.GetDirectoryName(model)!;
+        string reference = Path.GetRelativePath(directory, path).Replace(Path.DirectorySeparatorChar, '/');
+        try { return TileContentPath.Resolve(contentRoot, directory, reference); }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe) { return null; }
+        catch (TileWorldException ex) when (ex.InnerException is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new FileNotFoundException($"External glTF file '{path}' was not found.", path, ex.InnerException);
+        }
+    }
+
     internal static string MeshReadError(string reference, TileWorldException refusal) =>
         refusal.InnerException is FileNotFoundException or DirectoryNotFoundException
             ? $"mesh '{TileRefusalDetails.Preview(reference)}' was not found."
@@ -34,7 +51,7 @@ internal static class TileEditContentPaths
 
 internal sealed class TileEditClearanceMesh(string contentRoot, string meshRoot) : ITileMeshGeometry
 {
-    private readonly GltfTileMeshGeometry _meshes = new(meshRoot);
+    private readonly GltfTileMeshGeometry _meshes = new(meshRoot, TileEditContentPaths.ModelFileRule(contentRoot));
 
     public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh, [NotNullWhen(false)] out string? error)
     {

@@ -49,7 +49,7 @@ using given_mesh = std::variant<mesh_input, acquisition_fault>;
 khaoz_tiles_clearance_math math_record(runtime_math math) {
     khaoz_tiles_clearance_math record{};
     record.byte_size = static_cast<std::uint32_t>(sizeof(record));
-    record.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    record.abi_version = khaoz_native_abi_version();
     record.fused_steps = static_cast<std::uint8_t>(math.fused_steps ? 1 : 0);
     record.sse_inverse = static_cast<std::uint8_t>(math.sse_inverse ? 1 : 0);
     return record;
@@ -62,7 +62,7 @@ class mesh_records {
         for (const auto& given : meshes) {
             auto& record = rows.emplace_back();
             record.byte_size = static_cast<std::uint32_t>(sizeof(record));
-            record.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            record.abi_version = khaoz_native_abi_version();
             record.ordinal = static_cast<std::uint32_t>(rows.size() - 1);
             if (const auto* mesh = std::get_if<mesh_input>(&given))
                 lend(record, *mesh);

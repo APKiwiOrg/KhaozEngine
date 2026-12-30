@@ -1,0 +1,2 @@
+# Windows answers for the corresponding frozen-world save cases.
+prefabs/stopped/a folder where the file has to go/@system	UnauthorizedAccessException	no answer	Windows reports access denied for the deliberately blocked legacy save.

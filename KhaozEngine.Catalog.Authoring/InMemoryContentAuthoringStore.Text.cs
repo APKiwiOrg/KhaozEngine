@@ -144,7 +144,10 @@ public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthorin
 
             ContentVersionTextSnapshot baselineText = TextSnapshotAt(_activeVersion);
             ContentDraft frozen = Reframe(open, open.BaseVersion, open.Changes, _activeVersion);
-            var snapshot = new ContentTextPublishSnapshot(_storeEpoch, ReadBaseline(), baselineText, frozen);
+            var snapshot = new ContentTextPublishSnapshot(_storeEpoch, ReadBaseline(), baselineText, frozen)
+            {
+                FoundFrozen = open.IsFrozen,
+            };
             _draft = frozen;
             return Task.FromResult(snapshot);
         }

@@ -111,7 +111,7 @@ TEST_SUITE("nav_route") {
                                         nullptr};
             khaoz_nav_map_desc input{};
             input.byte_size = sizeof(input);
-            input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            input.abi_version = khaoz_native_abi_version();
             input.layers = &layer;
             input.layer_count = 1;
             input.body = {nav_test::body_radius, 1.8, 0.5, 0.4, 0, 0, 0, {}};

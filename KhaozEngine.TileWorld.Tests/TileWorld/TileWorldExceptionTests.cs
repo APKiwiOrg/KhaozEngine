@@ -192,6 +192,8 @@ public class TileWorldExceptionTests
         if (type == typeof(RegionCoord)) return new RegionCoord(index, -index);
         if (type == typeof(TileCoord)) return new TileCoord(index, -index, index % 4);
         if (type == typeof(TileCollisionKind)) return TileCollisionKind.Diagonal;
+        if (type == typeof(TileWorldSaveOutcome)) return TileWorldSaveOutcome.SavedWithLeftovers;
+        if (type == typeof(TileWorldDiskChange)) return new TileWorldDiskChange([new(1, 2)], [], [], true, true);
         if (type == typeof(IReadOnlyList<string>)) return new[] { property.Name };
         if (type == typeof(IReadOnlyList<byte>)) return new[] { (byte)index };
         if (type == typeof(IReadOnlyList<TileWorldIssue>)) return new[] { new TileWorldIssue(property.Name, "issue", null, null) };

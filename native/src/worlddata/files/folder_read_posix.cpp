@@ -1,9 +1,14 @@
 #include "file_posix.hpp"
+#include "folder_identity_posix.hpp"
 #include "folder_os.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#ifdef __linux__
+#include <sys/sysmacros.h>
+#endif
 
 namespace khaoz::worlddata::files {
 namespace {
@@ -87,11 +92,38 @@ bool same_directory_entry(const opened_file& parent, const std::filesystem::path
            trusted_facts.st_dev == candidate_facts.st_dev && trusted_facts.st_ino == candidate_facts.st_ino;
 }
 
-result<folder_identity> identify_directory(const opened_file& directory) noexcept {
+result<posix_node_identity> read_posix_identity(int parent, const char* name, operation step) noexcept {
+#ifdef __linux__
+    struct statx extended{};
+    constexpr auto flags = AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT;
+    constexpr unsigned basic = STATX_TYPE | STATX_INO;
+    if (retry_interrupted([&] { return statx(parent, name ? name : "", flags, basic | STATX_BTIME, &extended); }) ==
+            0 &&
+        (extended.stx_mask & basic) == basic) {
+        const auto birth = (extended.stx_mask & STATX_BTIME) != 0
+                               ? timespec{static_cast<time_t>(extended.stx_btime.tv_sec),
+                                          static_cast<long>(extended.stx_btime.tv_nsec)}
+                               : timespec{};
+        const auto device = makedev(extended.stx_dev_major, extended.stx_dev_minor);
+        return posix_node_identity{posix_identity(device, extended.stx_ino, birth), extended.stx_mode};
+    }
+#endif
     struct stat facts{};
-    if (retry_interrupted([&] { return fstat(descriptor_of(directory), &facts); }) == -1)
-        return system_failure(operation::open_folder, static_cast<std::uint32_t>(errno));
-    return folder_identity{static_cast<std::uint64_t>(facts.st_dev), static_cast<std::uint64_t>(facts.st_ino), 0};
+    if (retry_interrupted(
+            [&] { return name ? fstatat(parent, name, &facts, AT_SYMLINK_NOFOLLOW) : fstat(parent, &facts); }) == -1)
+        return system_failure(step, static_cast<std::uint32_t>(errno));
+#ifdef __APPLE__
+    return posix_node_identity{posix_identity(facts.st_dev, facts.st_ino, facts.st_birthtimespec), facts.st_mode};
+#else
+    return posix_node_identity{posix_identity(facts.st_dev, facts.st_ino), facts.st_mode};
+#endif
+}
+
+result<folder_identity> identify_directory(const opened_file& directory) noexcept {
+    const auto identity = read_posix_identity(descriptor_of(directory), nullptr, operation::open_folder);
+    if (const auto* failure = std::get_if<error>(&identity))
+        return *failure;
+    return std::get_if<posix_node_identity>(&identity)->id;
 }
 
 result<std::filesystem::path> real_directory(const opened_file&, const std::filesystem::path& spelling) {

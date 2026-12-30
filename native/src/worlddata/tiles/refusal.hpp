@@ -26,4 +26,19 @@ using detail_allocator = refusal_owner (*)(refusal_bytes&& bytes);
 [[nodiscard]] khaoz_status read_detail(khaoz_worldstore_token token, std::span<uint8_t> dst, uint32_t& required);
 [[nodiscard]] khaoz_status release_detail(khaoz_worldstore_token token);
 
+class reserved_refusal_detail {
+  public:
+    reserved_refusal_detail() = default;
+    reserved_refusal_detail(const reserved_refusal_detail&) = delete;
+    reserved_refusal_detail& operator=(const reserved_refusal_detail&) = delete;
+    ~reserved_refusal_detail();
+
+    [[nodiscard]] khaoz_status reserve(std::size_t capacity);
+    void publish(khaoz_tiles_refusal& reply, std::span<const refusal_field> fields);
+
+  private:
+    std::shared_ptr<refusal_bytes> bytes_;
+    khaoz_worldstore_token token_ = 0;
+};
+
 } // namespace khaoz::worlddata::tiles

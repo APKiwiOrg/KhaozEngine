@@ -9,6 +9,7 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.MapDoc;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Native.Interop.khaoz_assets_stream;
@@ -92,7 +93,7 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
     static void CompareStreams(Scene3D native, MeshHandle mesh, GltfMesh source, byte[] domain)
     {
         Compare(KHAOZ_ASSETS_STREAM_VERTICES, MemoryMarshal.AsBytes(source.Vertices.AsSpan()));
-        Compare(KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, MemoryMarshal.AsBytes(OutlineNormalBuilder.Build(source.Vertices, source.Indices32).AsSpan()));
+        Compare(KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, MemoryMarshal.AsBytes(OutlineNormalReference.Build(source.Vertices, source.Indices32).AsSpan()));
         Compare(KHAOZ_ASSETS_STREAM_INDICES, MemoryMarshal.AsBytes(source.Indices.AsSpan()));
         if (domain.Length > 0) Compare(KHAOZ_ASSETS_STREAM_WATER_DOMAIN, domain);
 

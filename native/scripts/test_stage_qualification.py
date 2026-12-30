@@ -167,6 +167,23 @@ class StageQualificationTests(unittest.TestCase):
             self.assertTrue(all((build.resolve() / "source/native") in Path(command["file"]).parents
                                 for command in commands))
 
+    def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            with (native / "CMakeLists.txt").open("a") as project:
+                project.write("add_executable(fixture_tests check.c)\n")
+            (native / "check.c").write_text("int main(void) { return 0; }\n")
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "test program")
+            BUILD(rid, "fixture", root / "all", [], native)
+            BUILD(rid, "fixture", root / "library", [], native, library_only=True)
+            self.assertTrue((root / "all/fixture_tests").is_file())
+            self.assertFalse((root / "library/fixture_tests").exists())
+            libraries = [(root / name / LIBRARIES[rid]).read_bytes() for name in ("all", "library")]
+            self.assertEqual(*libraries)
+            verify_build(root / "library", rid, [], pack_source_identity(native))
+
     def test_refuses_a_linked_vendor_hidden_from_the_cmake_database(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -184,7 +201,7 @@ class StageQualificationTests(unittest.TestCase):
             source = build / "source/native"
             protocols = source / "third_party/sdl3/wayland-protocols"
             protocols.mkdir(parents=True)
-            (protocols / "demo.xml").touch()
+            (protocols / "demo.xml").write_text('<entry name="old" value="9" deprecated-since="2"\n  frozen="true"/>\n')
             (source / "unreviewed.xml").touch()
             (source / "core.c").write_text("int core(void) { return 5; }\n")
             cmake = """cmake_minimum_required(VERSION 3.28)
@@ -194,22 +211,33 @@ set(build_dir "${CMAKE_BINARY_DIR}/src/platform/sdl")
 set(protocol_dir "${build_dir}/wayland-generated-protocols")
 set(header "${protocol_dir}/demo-client-protocol.h")
 set(code "${protocol_dir}/demo-protocol.c")
-set(xml "${CMAKE_CURRENT_SOURCE_DIR}/XML_INPUT")
+include("ADAPTATION")
+khaoz_sdl_copy_protocol("${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdl3/wayland-protocols/demo.xml"
+    "${build_dir}/wayland-protocols/demo.xml")
+file(APPEND "${build_dir}/wayland-protocols/demo.xml" "EDIT")
+set(xml "XML_INPUT")
 add_custom_command(OUTPUT "${header}"
     WORKING_DIRECTORY "${build_dir}"
-    COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${header}" VERBATIM)
+    COMMAND "${WAYLAND_SCANNER}" STRICT client-header "${xml}" "${header}" VERBATIM)
 add_custom_command(OUTPUT "${code}" DEPENDS "${header}"
     WORKING_DIRECTORY "${build_dir}"
-    COMMAND "${WAYLAND_SCANNER}" CODE_MODE "${xml}" "${code}" EXTRA_COMMAND VERBATIM)
+    COMMAND "${WAYLAND_SCANNER}" STRICT CODE_MODE "${xml}" "${code}" EXTRA_COMMAND VERBATIM)
 add_library(khaoz_native SHARED core.c "${code}")
 """
-            for xml, extra, accepted in [
-                ("third_party/sdl3/wayland-protocols/demo.xml", "", True),
-                ("unreviewed.xml", "", False),
-                ("third_party/sdl3/wayland-protocols/demo.xml", "COMMAND echo extra", False),
+            cmake = cmake.replace("ADAPTATION", (NATIVE / "src/platform/linux-sdl-configure.cmake").as_posix())
+            copies = "${build_dir}/wayland-protocols"
+            vendored = "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdl3/wayland-protocols"
+            for xml, strict, edit, extra, accepted in [
+                (f"{copies}/demo.xml", "--strict", "", "", True),
+                (f"{copies}/demo.xml", "", "", "", False),
+                (f"{copies}/demo.xml", "--strict", "<!-- edited -->", "", False),
+                (f"{vendored}/demo.xml", "--strict", "", "", False),
+                ("${CMAKE_CURRENT_SOURCE_DIR}/unreviewed.xml", "--strict", "", "", False),
+                (f"{copies}/demo.xml", "--strict", "", "COMMAND echo extra", False),
             ]:
-                with self.subTest(xml=xml, extra=extra):
-                    config = cmake.replace("XML_INPUT", xml).replace("CODE_MODE", "private-code")
+                with self.subTest(xml=xml, strict=strict, edit=edit, extra=extra):
+                    config = (cmake.replace("XML_INPUT", xml).replace("STRICT", strict).replace("EDIT", edit)
+                              .replace("CODE_MODE", "private-code"))
                     (source / "CMakeLists.txt").write_text(config.replace("EXTRA_COMMAND", extra))
                     subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja"],
                                    capture_output=True, check=True)
@@ -408,9 +436,9 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
-            header = native / "include/khaoz/khaoz_core.h"
+            header = native / "include/khaoz/khaoz_abi_version.h"
             header.parent.mkdir(parents=True)
-            shutil.copyfile(NATIVE / "include/khaoz/khaoz_core.h", header)
+            shutil.copyfile(NATIVE / "include/khaoz/khaoz_abi_version.h", header)
             (native / "ci").mkdir()
             shutil.copyfile(NATIVE / "ci/build-recipe.json", native / "ci/build-recipe.json")
             (native / "areas.txt").write_text("core core\nfixture fixture\n")

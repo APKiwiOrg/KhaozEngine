@@ -117,7 +117,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Windowing / input | `AppWindow` in `KhaozEngine.Windowing` reads raw input. Consumers read immutable `InputState` through `InputManager` and `Pointer`, and request rumble through `AppWindow.Rumble`. Neither window host drives a rumble motor | SDL3 on the four RIDs that ship `KhaozEngine.Native`. Silk.NET and GLFW with `KE_WINDOW_PROVIDER=silk` and on every other platform, where the default graphics backend refuses | Windowing uses the internal interop assembly in `KhaozEngine.Native` for SDL |
 | Native frame packet | `KhaozEngine.Render3D` writes the view, settings, features and draw streams into a reusable pinned arena | The renderer validates the packet and packs shader upload images at prepare | Render3D uses the generated layouts from `KhaozEngine.Native` for the [render ABI](../native/README.md#render-domain) |
 | Skeletal animation | `KhaozEngine.Render3D` `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` | `khaoz_native` evaluates when the library is loaded, the C# loops otherwise | Render3D uses the generated imports from `KhaozEngine.Native` for the [animation ABI](../native/README.md#animation-area) |
-| glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | (containment, in loader) | SharpGLTF |
+| glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | `khaoz_gltf.h` via `KhaozEngine.Native` | Engine native glTF reader |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
 | Font rasterization | `KhaozEngine.Render2D` `SpriteFont` (glyphs baked to an engine texture atlas) | (containment, in `SpriteFont`) | StbTrueTypeSharp |
 | Content validation | `KhaozEngine.Content` `JsonSchemaValidator` (`Validate` -> engine `ValidationReport`) | (containment, in validator) | JsonSchema.Net |
@@ -1217,8 +1217,9 @@ The renderer reads terrain chunk samples through this C++ interface. Tile region
 so far. Neither of them is part of the C ABI.
 The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`worldmath`](../native/include/khaoz/khaoz_worldmath.h),
-[`terrain`](../native/include/khaoz/khaoz_terrain.h) and
-[`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
+[`terrain`](../native/include/khaoz/khaoz_terrain.h),
+[`tiles`](../native/include/khaoz/khaoz_tiles.h) and
+[`map`](../native/include/khaoz/khaoz_map.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
 ground cover instance.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
@@ -1234,7 +1235,9 @@ and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 MapDoc reaches the native worldmath routines through Terrain's existing Native reference. Native grants MapDoc
 friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and MapDoc.Physics use the shared yaw
-routines through their existing MapDoc friend access.
+routines through their existing MapDoc friend access. MapDoc's internal `MapReader` calls the
+[`map`](../native/include/khaoz/khaoz_map.h) exports over the same reference. Only comparison tests reach it, and no
+load of a map goes through it.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
 strokes, and Terrain for public sampling parity.
@@ -2407,7 +2410,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Player identity | `../KhaozEngine.Identity/IIdentityProvider.cs`, `IIdentityValidator.cs`, `IdentityValidation.cs`, `ITokenCache.cs`, `IBrowserLauncher.cs`, `ILoopbackListener.cs`, `SystemBrowserLauncher.cs`, `HttpLoopbackListener.cs`, `IdentitySession.cs`, `SessionToken.cs`, `FileTokenCache.cs`, `SignInException.cs`, `SignInRefusal.cs`, `SignInEndpointRole.cs`, `AuthExchangeProtocol.cs` | `../KhaozEngine.Identity.Oidc/OidcClientProvider.cs`, `OidcTokenValidator.cs`, `SystemBrowserLauncher.cs`, `HttpLoopbackListener.cs`, and `../KhaozEngine.Identity.Discord/DiscordClientProvider.cs`, `DiscordTokenValidator.cs` |
 | Sign-in exchange | `../KhaozEngine.Identity.Exchange/IAuthExchangePolicy.cs`, `AuthExchangeOptions.cs`, `AuthExchangeOutcome.cs`, `AuthExchangeResult.cs` | `../KhaozEngine.Identity.Exchange/AuthExchange.cs`, `AuthAdmission.cs`, and the HTTP handler `../KhaozEngine.Identity.Exchange.AspNetCore/AuthExchangeEndpoints.cs`, `AuthExchangeHandler.cs`, `AuthExchangeHosting.cs`, `TrustedProxyNetworks.cs`, `AuthExchangeClientKey.cs` (ASP.NET Core) |
 | Windowing/input | `../KhaozEngine.Windowing/AppWindow.cs` reads platform input and `InputAccumulator.cs` publishes snapshots | SDL3 through the native platform ABI, or Silk.NET/GLFW |
-| glTF load | `../KhaozEngine.Render3D/Models/GltfLoader.cs` (contains SharpGLTF) | (containment) |
+| glTF load | `../KhaozEngine.Render3D/Models/GltfLoader.cs` | `../native/include/khaoz/khaoz_gltf.h` |
 | Visual image decode | `../KhaozEngine.Render2D/ImageRgba.cs`, `RuntimeImageCodec.cs` | StbImageSharp in the selector and native stb_image in `../native/src/image/` through `NativeVisualImageCodec.cs` |
 | Font rasterization | `../KhaozEngine.Render2D/SpriteFont.cs` (contains StbTrueTypeSharp) | (containment) |
 | Content validation | `../KhaozEngine.Content/JsonSchemaValidator.cs` (contains JsonSchema.Net) | (containment) |

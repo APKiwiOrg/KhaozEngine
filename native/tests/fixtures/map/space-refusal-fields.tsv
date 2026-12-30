@@ -13,6 +13,7 @@ many-pairs	refused|103|budget=5761746572446f6d61696e50616972436865636b73|actual_
 prism-lower	refused|38|field_path=4c6f77657259|record_id=726f6f6d2d707269736d|resolution_status=2|actual_number=-4503599627370496|space_id=642d726f6f6d
 prism-upper	refused|38|field_path=557070657259|record_id=726f6f6d2d707269736d|resolution_status=2|actual_number=9218868437227405312|space_id=642d726f6f6d
 prism-flat	refused|222|field_path=557070657259|record_id=726f6f6d2d707269736d|resolution_status=2|actual_number=4611686018427387904|minimum_number=4611686018427387904|maximum_number=4611686018427387904|space_id=642d726f6f6d
+coverage-invalid-payload	222|actual_number=4607182418800017408|field_path=557070657259|maximum_number=4607182418800017408|minimum_number=4607182418800017408|record_id=726f6f6d2d707269736d|refused|resolution_status=2|space_id=642d726f6f6d
 later-other-patch	refused|44|patch=666c6f6f72,26,56|record_id=6f70656e696e67|operation=50726570617265426f756e6473|slot_cell=788|actual_anchor=6365696c696e67,26,56
 first-other-patch	refused|44|patch=666c6f6f72,26,56|record_id=6f70656e696e67|operation=50726570617265426f756e6473|slot_cell=788|actual_anchor=6365696c696e67,26,56
 later-other-cell	refused|166|patch=6365696c696e67,26,56|record_id=6f70656e696e67|operation=50726570617265426f756e6473|slot_cell=787

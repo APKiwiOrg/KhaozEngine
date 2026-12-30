@@ -28,25 +28,31 @@ public sealed record MapChainResolution(MapResolveStatus Status, IReadOnlyList<M
 /// <summary>Resolves authored and source-edge chains without substituting missing geometry.</summary>
 public static class MapBoundaryGeometry
 {
+    [ThreadStatic] static long t_chainResolutions;
+
+    internal static long ThreadChainResolutions => t_chainResolutions;
+
     public static MapChainResolution ResolveChain(MapBoundaryChain chain, MapScopedSurfaces view)
         => ResolveChain(chain, view, null);
 
     internal static MapChainResolution ResolveChain(MapBoundaryChain chain, MapScopedSurfaces view,
         Func<MapPatchKey, MapBoundarySurface?>? preparedSource,
-        Func<string, MapExactPoint, MapExactPoint>? worldPoint = null)
+        Func<string, MapExactPoint, MapExactPoint>? worldPoint = null, MapBoundarySources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(chain);
         ArgumentNullException.ThrowIfNull(view);
+        t_chainResolutions++;
         try
         {
             if (!Enum.IsDefined(chain.Kind) || chain.Vertices.Count is < 2 or > 4097 ||
                 (chain.Kind == MapChainKind.SurfaceEdge) != chain.SourcePatch.HasValue)
                 return Failure(MapResolveStatus.Invalid, "invalid chain kind, source patch or vertex sequence", MapResolveStatus.Invalid);
-            MapBoundarySurface? source = null;
+            IMapBoundarySource? source = null;
             if (chain.SourcePatch is { } key)
             {
                 string? detail = null;
-                source = preparedSource is null ? Read(key, view, out detail) : preparedSource(key);
+                if (preparedSource is not null) source = preparedSource(key);
+                else source = sources is null ? Read(key, view, out detail) : sources.Read(key, out detail);
                 if (source is null) return Failure(MapResolveStatus.MissingGeometry, detail ?? $"unresolved surface patch '{key}'");
             }
             var points = new List<MapExactPoint>(chain.Vertices.Count);
@@ -57,7 +63,7 @@ public static class MapBoundaryGeometry
                 if (source is not null)
                 {
                     if (vertex.Vertex.SurfaceId != source.Surface.Id ||
-                        !source.Vertices.TryGetValue(vertex.Vertex.Address, out MapExactPoint point))
+                        !source.TryGetVertex(vertex.Vertex.Address, out MapExactPoint point))
                         return Failure(MapResolveStatus.Invalid, "chain source vertex is not a surface edge vertex");
                     points.Add(WorldPoint(vertex.Vertex.SurfaceId, point));
                 }
@@ -95,9 +101,13 @@ public static class MapBoundaryGeometry
     internal static MapSurfaceRef? Surface(MapScopedSurfaces view, string id) =>
         view.Surfaces.FirstOrDefault(surface => surface.Id == id);
 
-    internal static MapBoundarySurface? Read(MapPatchKey key, MapScopedSurfaces view, out string? detail)
+    internal static MapBoundarySurface? Read(MapPatchKey key, MapScopedSurfaces view, out string? detail) =>
+        ReadPatch(key, view, out var surface, out detail) is { } patch ? new(surface!, patch) : null;
+
+    internal static MapSurfacePatch? ReadPatch(MapPatchKey key, MapScopedSurfaces view, out MapSurfaceRef? surface,
+        out string? detail)
     {
-        MapSurfaceRef? surface = Surface(view, key.SurfaceId);
+        surface = Surface(view, key.SurfaceId);
         if (!view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out MapPatchStatus status) ||
             status != MapPatchStatus.Present || patch is null || surface is null)
         {
@@ -105,56 +115,44 @@ public static class MapBoundaryGeometry
             return null;
         }
         detail = null;
-        return new(surface, patch);
+        return patch;
     }
 }
 
 /// <summary>Source vertices use the compiler's corner, legacy midpoint and subdivision operations.</summary>
-internal sealed class MapBoundarySurface
+internal sealed class MapBoundarySurface : IMapBoundarySource
 {
-    readonly MapPatchKey _patch;
-    internal MapSurfaceRef Surface { get; }
+    [ThreadStatic] static long t_patchWalks;
+
+    internal static long ThreadPatchWalks => t_patchWalks;
+    public MapSurfaceRef Surface { get; }
     internal Dictionary<MapLatticeAddress, MapExactPoint> Vertices { get; } = new();
 
     internal MapBoundarySurface(MapSurfaceRef surface, MapSurfacePatch patch)
         : this(new MapValidatedSurfacePatch(surface, patch)) { }
 
     internal MapBoundarySurface(MapValidatedSurfacePatch validated, MapSlotCellMask? mask = null)
+        : this(new MapBoundaryPatchGeometry(validated), mask) { }
+
+    internal MapBoundarySurface(MapBoundaryPatchGeometry geometry, MapSlotCellMask? mask = null)
     {
-        MapSurfaceRef surface = validated.Surface;
-        MapSurfacePatch patch = validated.Patch;
-        Surface = surface;
-        _patch = patch.Key;
-        var builder = new MapSurfaceVertexBuilder(surface, patch, MapSurfaceCompiler.Anchor(surface, patch));
-        var subdivisions = new int[patch.Cells.Length * 4];
-        foreach (MapEdgeSubdivision edge in patch.EdgeSubdivisions)
-            subdivisions[4 * (edge.CellZ * patch.Width + edge.CellX) + (int)edge.Edge] = edge.Segments;
-        Span<MapLatticeTriangle> parents = stackalloc MapLatticeTriangle[4];
-        Span<MapSurfaceVertex> boundary = stackalloc MapSurfaceVertex[MapSurfaceCompiler.MaxChildrenPerParent];
+        Surface = geometry.Surface;
+        MapSurfacePatch patch = geometry.Patch;
+        Action<MapSurfaceVertex> add = Add;
+        t_patchWalks++;
         for (int z = 0; z < patch.Depth; z++)
             for (int x = 0; x < patch.Width; x++)
-            {
-                if (mask is not null && !mask.Contains((z + patch.CellMinZ) * 64 + x + patch.CellMinX)) continue;
-                // Stored corners remain addressable even beside an authored hole.
-                Add(builder.Point(x, z, MapLatticePoint.Sw));
-                Add(builder.Point(x, z, MapLatticePoint.Se));
-                Add(builder.Point(x, z, MapLatticePoint.Nw));
-                Add(builder.Point(x, z, MapLatticePoint.Ne));
-                if (!patch.IsPresent(x, z)) continue;
-                int count = MapSurfaceCompiler.Describe(patch, x, z, parents);
-                ReadOnlySpan<int> segments = subdivisions.AsSpan(4 * (z * patch.Width + x), 4);
-                for (int p = 0; p < count; p++)
-                {
-                    int vertices = MapSubdividedTriangle.Boundary(builder, x, z, parents[p], segments, boundary);
-                    for (int i = 0; i < vertices; i++) Add(boundary[i]);
-                }
-            }
+                if (mask is null || mask.Contains((z + patch.CellMinZ) * 64 + x + patch.CellMinX))
+                    geometry.VisitCell(x, z, add);
+
+        void Add(MapSurfaceVertex vertex)
+        {
+            if (Vertices.TryGetValue(vertex.Address, out MapExactPoint point))
+                MapSurfaceGeometryAdmission.RequireSharedVertexHeight(point, vertex, patch.Key);
+            Vertices[vertex.Address] = vertex.Exact;
+        }
     }
 
-    void Add(MapSurfaceVertex vertex)
-    {
-        if (Vertices.TryGetValue(vertex.Address, out MapExactPoint point))
-            MapSurfaceGeometryAdmission.RequireSharedVertexHeight(point, vertex, _patch);
-        Vertices[vertex.Address] = vertex.Exact;
-    }
+    public bool TryGetVertex(MapLatticeAddress address, out MapExactPoint point) =>
+        Vertices.TryGetValue(address, out point);
 }

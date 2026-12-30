@@ -29,7 +29,8 @@ public sealed class TileWorldStreamingTests
             using var lease = TileSaveLock.Acquire("world", create: false);
             Environment.CurrentDirectory = elsewhere.Directory;
 
-            TileWorldFile.SaveLocked(document, lease, force: true);
+            using var pending = TilePendingSave.Prepare(document, lease, TileNativeVersionSave.Instance, force: true, replace: false);
+            pending.ThrowIfFailed(pending.Commit());
         }
         finally { Environment.CurrentDirectory = original; }
 

@@ -39,6 +39,8 @@ public sealed class MapMembershipResult
     public IReadOnlyList<string> DomainKeys { get; }
     public MapLegacyCellTag? LowerCompatibility { get; }
     public string? Detail { get; }
+    /// <summary>The counted work refusal when the query exceeds a room budget.</summary>
+    public MapDocumentFinding? Finding { get; internal init; }
     public MapReadWitness Witness { get; }
 
     internal MapMembershipResult(MapMembershipStatus status, MapFramePoint point, string? spaceId,
@@ -198,18 +200,21 @@ public sealed class MapSpaceMembership
             var invariant = supplied is null ? null : _store is not null
                 ? _store.Get(_view, _preparedRecords!.Invoke())
                 : MapSceneAdmission.Current is null ? _pointMembership?.Value : null;
-            var records = invariant?.Records ?? new(_preparedRecords?.Invoke() ?? MapSpaceGeometry.Records(_view).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());
+            MapTopologyRecord[]? coldRecords = null;
+            var records = invariant?.Records ?? new(_preparedRecords?.Invoke() ??
+                (coldRecords = MapSpaceGeometry.Records(_view).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray()));
             if (records.Refusal is { } refusal) return Failure(MapMembershipStatus.MissingGeometry, refusal);
             var prisms = records.Prisms;
             long prismVertices = records.PrismVertices;
-            if (DemandDiagnostics.Check(this, "MapSpaceMembership.MaxRecordReads.1", "MaxRecordReads", 0, prisms.Length, budgets.MaxRecordReads, prisms.Length > budgets.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: budgets) || DemandDiagnostics.Check(this, "MapSpaceMembership.MaxInspectedFaces.1", "MaxInspectedFaces", 0, prismVertices, budgets.MaxInspectedFaces, prismVertices > budgets.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: budgets))
-                return Failure(MapMembershipStatus.CapacityExceeded, "prism records or vertices");
+            if (DemandDiagnostics.Check(this, "MapSpaceMembership.MaxMembershipRooms.1", MapMembershipWorkLimit.RoomsBudget, 0, prisms.Length, MapMembershipWorkLimit.Rooms, prisms.Length > MapMembershipWorkLimit.Rooms, CapacityDemandLifetime.Cumulative) || DemandDiagnostics.Check(this, "MapSpaceMembership.MaxInspectedFaces.1", "MaxInspectedFaces", 0, prismVertices, budgets.MaxInspectedFaces, prismVertices > budgets.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: budgets))
+                return Failure(MapMembershipStatus.CapacityExceeded, "prism records or vertices",
+                    MapMembershipWorkLimit.PrismRefusal(prisms.Length, prismVertices, budgets));
             int remainingFaces = budgets.MaxInspectedFaces - (int)prismVertices;
             bool nested = prisms.Length != 0;
             if (nested && _view.Status == MapAcquireStatus.Incomplete) return Failure(MapMembershipStatus.MissingGeometry, Unavailable());
             var candidates = new List<Candidate>();
             var demands = new List<MapBoundFaceDemand>();
-            var portalChains = new Dictionary<MapRecordRef, (MapBoundaryChain Chain, MapCellDemand[] Cells)>();
+            var portalChains = new Dictionary<MapRecordRef, (MapBoundaryChain Chain, MapCellDemand[] Cells, MapExactValue? Height)>();
             foreach (MapSpaceFootprint footprint in records.Footprints)
             {
                 if (MapSpaceGeometry.FootprintCell(_view, footprint, xz) is null) continue;
@@ -250,13 +255,15 @@ public sealed class MapSpaceMembership
                 faceOrigin: new("MaxInspectedFaces", prismVertices, budgets.MaxInspectedFaces, budgets));
             prepared = context;
             if (context is null) return Failure(MapMembershipStatus.CapacityExceeded, bounds.Preparation.Refusal ?? "context faces");
+            var queryRecords = coldRecords is { Length: >= 64 } && nested && (candidates.Count > 4 || prisms.Length > 4)
+                ? new MapMembershipQueryRecords(_view, coldRecords) : null;
             if (!column)
             {
                 MapMembershipStatus pointFailure = MapMembershipStatus.Resolved;
                 string? pointDetail = null;
                 var input = new MapMembershipColdInput(_view, xz, prisms, candidates.Count, incident.Length,
-                    PointCandidate, PointPortal, () => pointFailure, invariant);
-                var scratch = new MapMembershipPointScratch(Math.Max(1, candidates.Count + prisms.Length), prisms.Length, canGrow: true);
+                    PointCandidate, PointPortal, () => pointFailure, invariant, queryRecords);
+                var scratch = new MapMembershipPointScratch(Math.Clamp(candidates.Count + prisms.Length, 1, MapMembershipWorkLimit.Parts), prisms.Length, canGrow: true);
                 MapMembershipPointKernel.Query(input, y, scratch);
                 if (pointFailure != MapMembershipStatus.Resolved) return Failure(pointFailure, pointDetail);
                 if (scratch.Status is not (MapMembershipStatus.Resolved or MapMembershipStatus.Outside or MapMembershipStatus.Ambiguous))
@@ -293,11 +300,11 @@ public sealed class MapSpaceMembership
                     }
                     if (nested ? upper is { } end && lower.Value.CompareTo(end) >= 0
                         : y.CompareTo(lower.Value) < 0 || upper is { } high && y.CompareTo(high) >= 0) return null;
-                    var space = MapSpaceGeometry.Record<MapSpaceDoc>(_view, candidate.Footprint.Space);
+                    var space = SpaceRecord(candidate.Footprint.Space);
                     var part = new MapSpaceBoundsPart(Target(Target(space)).Id, MapSpaceGeometry.Owner(_view, space), lower.Value, upper,
                         BoundaryId(candidate.Footprint.Lower), BoundaryId(candidate.Footprint.Upper), false)
                     { LowerFaces = Faces(candidate.Lower), UpperFaces = Faces(candidate.Upper) };
-                    if (nested) part = MapOccupiedPartitions.Identify(_view, part, invariant);
+                    if (nested) part = MapOccupiedPartitions.Identify(_view, part, invariant, query: queryRecords);
                     return new(Target(space), part.Owner, lower.Value, upper, part, Compatibility: nested ? null : candidate.Lower.Compatibility);
                 }
             }
@@ -322,19 +329,23 @@ public sealed class MapSpaceMembership
                     return Failure(MapMembershipStatus.MissingGeometry, $"missing bound: footprint '{candidate.Footprint.Id}'");
                 // An empty candidate holds no height, so point membership can never select it.
                 if (upper is { } end && lower.Value.CompareTo(end) >= 0) continue;
-                MapSpaceDoc space = MapSpaceGeometry.Record<MapSpaceDoc>(_view, candidate.Footprint.Space);
+                MapSpaceDoc space = SpaceRecord(candidate.Footprint.Space);
                 // Resolve maps the selected target's alias once more, so the part names the space it reports.
                 var part = new MapSpaceBoundsPart(Target(Target(space)).Id, MapSpaceGeometry.Owner(_view, space), lower.Value, upper,
                     BoundaryId(candidate.Footprint.Lower), BoundaryId(candidate.Footprint.Upper), false)
                 { LowerFaces = Faces(candidate.Lower), UpperFaces = Faces(candidate.Upper) };
-                if (nested) canonical.Add(part);
+                if (nested)
+                {
+                    MapMembershipWorkLimit.CheckPart(canonical.Count);
+                    canonical.Add(part);
+                }
                 else Collect(Target(space), part);
             }
             if (nested)
             {
-                foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms, invariant))
+                foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms, invariant, parts!.Count, queryRecords))
                 {
-                    var space = records.Spaces.First(s => s.Id == occupied.SpaceId);
+                    var space = queryRecords?.Child(occupied.SpaceId) ?? records.Spaces.First(s => s.Id == occupied.SpaceId);
                     Collect(space, occupied);
                 }
             }
@@ -349,12 +360,14 @@ public sealed class MapSpaceMembership
             return parts!.Count == 0 ? Failure(MapMembershipStatus.Outside, null)
                 : new(MapMembershipStatus.Resolved, point, null, Array.Empty<string>(), null, null, _view.ReadWitness);
 
-            MapSpaceDoc Target(MapSpaceDoc space) => space.AliasOf is { } alias ? MapSpaceGeometry.Record<MapSpaceDoc>(_view, alias) : space;
+            MapSpaceDoc SpaceRecord(MapRecordRef reference) => queryRecords?.Space(reference) ?? MapSpaceGeometry.Record<MapSpaceDoc>(_view, reference);
+            MapSpaceDoc Target(MapSpaceDoc space) => space.AliasOf is { } alias ? SpaceRecord(alias) : space;
             // Records the space exactly as point membership would pass it to Resolve, so the column meets its failures.
             void Collect(MapSpaceDoc resolved, MapSpaceBoundsPart part)
             {
+                MapMembershipWorkLimit.CheckPart(parts!.Count);
                 targets.TryAdd(resolved.Id, resolved);
-                parts!.Add(part);
+                parts.Add(part);
             }
 
             IReadOnlyList<MapBoundFace> Faces(MapSpacePointBounds.Bound bound) => bound.Cell is not { } cell || bound.Compatibility is not null
@@ -368,12 +381,13 @@ public sealed class MapSpaceMembership
                 if (portalChains.ContainsKey(reference)) return;
                 MapBoundaryChain chain = PointChain(MapSpaceGeometry.Record<MapBoundaryChain>(_view, reference), xz);
                 MapCellDemand[] cells = bounds.SourceCells(chain).ToArray();
-                portalChains.Add(reference, (chain, cells));
+                portalChains.Add(reference, (chain, cells, null));
                 demands.AddRange(cells.Select(cell => new MapBoundFaceDemand(cell, null)));
             }
             MapExactValue PortalHeight(MapRecordRef reference)
             {
-                var (source, cells) = portalChains[reference];
+                var (source, cells, cached) = portalChains[reference];
+                if (cached is { } height) return height;
                 // A supplied context must also have prepared every source cell for this selected segment.
                 foreach (MapCellDemand cell in cells) _ = context.Faces(cell);
                 MapChainResolution chain = MapBoundaryGeometry.ResolveChain(source, _view,
@@ -382,15 +396,17 @@ public sealed class MapSpaceMembership
                     { Reason: MapDocumentRefusal.ValueNonfinite or MapDocumentRefusal.ValueOutsideRange, Operation: nameof(MapResourceTransform.Freeze) })
                     throw new MapExactOverflowException();
                 if (chain.Status != MapResolveStatus.Resolved) throw chain.Refuse(chain.Detail ?? "missing geometry: portal band", reference);
-                return MapSpaceGeometry.ChainHeight(chain.Points, xz) ?? throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid,
+                var sampled = MapSpaceGeometry.ChainHeight(chain.Points, xz) ?? throw new MapDocumentException(MapDocumentRefusal.GeometryVertexSequenceInvalid,
                     "invalid portal vertex sequence")
                 { RecordId = reference.Id, Patch = reference.Anchor, FieldPath = "Vertices" };
+                portalChains[reference] = (source, cells, sampled);
+                return sampled;
             }
             MapMembershipResult Resolve(MapSpaceDoc space, MapLegacyCellTag? compatibility, MapBoundFaceContext prepared,
                 MapSpaceBoundsPart? selected)
             {
-                if (space.AliasOf is { } alias) space = MapSpaceGeometry.Record<MapSpaceDoc>(_view, alias);
-                IReadOnlyList<MapSpaceDoc> ancestry = MapSpaceGeometry.Ancestors(_view, space);
+                if (space.AliasOf is { } alias) space = SpaceRecord(alias);
+                IReadOnlyList<MapSpaceDoc> ancestry = MapSpaceGeometry.Ancestors(_view, space, queryRecords);
                 var keys = ancestry.Select(s => s.Id).Concat(ancestry.SelectMany(s => s.DomainTags)).ToList();
                 foreach (MapSurfaceRef surface in _view.Surfaces.OrderBy(s => s.Id, StringComparer.Ordinal))
                 {
@@ -423,14 +439,16 @@ public sealed class MapSpaceMembership
                 MapGeometryRefusals.Representability(error) ? MapMembershipStatus.NotRepresentable :
                 MapGeometryRefusals.Invalid(error) || error is
                 { Reason: MapDocumentRefusal.SurfaceLegacyRecipeRequired, FieldPath: not "Frame" }
-                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry, error.Message);
+                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry, error.Message,
+                error.Budget == MapMembershipWorkLimit.PartsBudget ? MapDocumentFinding.FromException(error) : null);
         }
 
         string Unavailable() => "missing geometry: " + string.Join(", ", _view.Witness.Unavailable.Select(u => $"{u.What} {u.Key} ({u.Status})"));
-        MapMembershipResult Failure(MapMembershipStatus status, string? detail)
+        MapMembershipResult Failure(MapMembershipStatus status, string? detail, MapDocumentFinding? finding = null)
         {
             parts?.Clear();
-            return new(status, point, null, Array.Empty<string>(), null, detail, _view.ReadWitness, exactWorld);
+            return new(status, point, null, Array.Empty<string>(), null, detail, _view.ReadWitness, exactWorld)
+            { Finding = finding };
         }
     }
 

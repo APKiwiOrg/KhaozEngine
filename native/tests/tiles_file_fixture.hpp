@@ -38,7 +38,7 @@ struct file_fixture {
         const auto text = folder.path.u16string();
         units.assign(text.begin(), text.end());
         path = {static_cast<uint32_t>(sizeof(path)),
-                KHAOZ_NATIVE_ABI_VERSION,
+                khaoz_native_abi_version(),
                 {units.data(), static_cast<uint32_t>(units.size()), 1, {}}};
     }
     file_fixture(const file_fixture&) = delete;
@@ -105,7 +105,7 @@ template <typename Number> Number file_refusal_number(const khaoz_tiles_refusal&
     const auto field = file_refusal_field(refusal, tag);
     std::array<uint8_t, sizeof(Number)> bytes{};
     REQUIRE(field.size() == bytes.size());
-    std::ranges::copy(field, bytes.begin());
+    std::copy_n(field.begin(), bytes.size(), bytes.begin());
     return std::bit_cast<Number>(bytes);
 }
 

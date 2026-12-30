@@ -12,6 +12,8 @@
 // Two small models that between them use every part of the reader, for the runs that damage them and starve them.
 namespace khaoz::test::gltf {
 
+template <class Rows> uint32_t count_of(const Rows& rows) { return static_cast<uint32_t>(rows.size()); }
+
 // The values packed after what the bytes already hold, padded to four.
 template <class Value> void append(std::vector<std::byte>& bytes, std::initializer_list<Value> values) {
     for (const Value value : values) {

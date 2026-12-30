@@ -10,6 +10,8 @@ public sealed class MapSurfaceStorageIndex
 {
     internal readonly Dictionary<string, IReadOnlyList<MapIndexPageRef>> DirectoryPages = new(StringComparer.Ordinal);
     internal readonly Dictionary<string, IReadOnlyList<MapSurfaceIndexEntry>> IndexPages = new(StringComparer.Ordinal);
+    readonly Dictionary<string, MapDirectoryPageRef> _directoryLocations = new(StringComparer.Ordinal);
+    readonly Dictionary<string, (string Surface, MapIndexPageRef Page)> _indexLocations = new(StringComparer.Ordinal);
     internal readonly SortedDictionary<MapPatchKey, MapSurfaceIndexEntry> ByKey = new();
     internal readonly Dictionary<MapPatchKey, MapSurfacePatch> Baselines = new();
     internal readonly List<MapSurfaceRef> OriginalRefs;
@@ -41,10 +43,16 @@ public sealed class MapSurfaceStorageIndex
     public IReadOnlyList<MapDirectoryPageRef> Directory { get; }
     internal IEnumerable<MapDirectoryPageRef> Covering(string surface, MapSlotRect slots, MapPageBudget? budget = null) =>
         _lookup.Covering(surface, slots, budget);
-    public IReadOnlyList<MapDirectoryPageRef> ReadDirectoryPages => Array.AsReadOnly(Directory.Where(d => DirectoryPages.ContainsKey(d.Sha256)).ToArray());
-    public IReadOnlyList<MapIndexPageRef> ReadIndexPages => Array.AsReadOnly(DirectoryPages.Values.SelectMany(p => p)
-        .Where(p => IndexPages.ContainsKey(p.Sha256)).ToArray());
-    public int UnreadIndexPages => DirectoryPages.Values.SelectMany(p => p).Count(p => !IndexPages.ContainsKey(p.Sha256));
+    public IReadOnlyList<MapDirectoryPageRef> ReadDirectoryPages => Array.AsReadOnly(Directory
+        .Where(d => DirectoryCacheStatus(d) == MapPatchStatus.Present).ToArray());
+    IEnumerable<(string Surface, MapIndexPageRef Page)> IndexReferences =>
+        _directoryLocations.Values.SelectMany(dir => DirectoryPages[dir.Sha256].Select(page => (dir.SurfaceId, page)));
+
+    public IReadOnlyList<MapIndexPageRef> ReadIndexPages => Array.AsReadOnly(IndexReferences
+        .Where(reference => IndexCacheStatus(reference.Surface, reference.Page) == MapPatchStatus.Present)
+        .Select(reference => reference.Page).ToArray());
+    public int UnreadIndexPages => IndexReferences.Count(reference =>
+        IndexCacheStatus(reference.Surface, reference.Page) != MapPatchStatus.Present);
     public IReadOnlyList<MapSurfaceIndexEntry> Entries => Array.AsReadOnly(ByKey.Values.ToArray());
     public bool IsPartial => ReadDirectoryPages.Count != Directory.Count || UnreadIndexPages != 0 || ByKey.Values.Any(e => !e.Loaded);
 
@@ -54,16 +62,43 @@ public sealed class MapSurfaceStorageIndex
         foreach (MapDirectoryPageRef directory in Directory)
         {
             if (directory.SurfaceId != key.SurfaceId || !directory.Covers.Contains(key.SlotX, key.SlotZ)) continue;
-            if (!DirectoryPages.TryGetValue(directory.Sha256, out var pages)) return MapPatchStatus.Unloaded;
-            foreach (MapIndexPageRef page in pages)
-                if (page.Covers.Contains(key.SlotX, key.SlotZ) && !IndexPages.ContainsKey(page.Sha256)) return MapPatchStatus.Unloaded;
+            if (DirectoryCacheStatus(directory) != MapPatchStatus.Present) return MapPatchStatus.Unloaded;
+            foreach (MapIndexPageRef page in DirectoryPages[directory.Sha256])
+                if (page.Covers.Contains(key.SlotX, key.SlotZ) &&
+                    IndexCacheStatus(directory.SurfaceId, page) != MapPatchStatus.Present) return MapPatchStatus.Unloaded;
         }
         return MapPatchStatus.KnownEmpty;
     }
-    internal void AddDirectory(MapDirectoryPageRef page, IReadOnlyList<MapIndexPageRef> refs) => DirectoryPages.Add(page.Sha256, refs);
-    internal void AddIndex(MapIndexPageRef page, IReadOnlyList<MapSurfaceIndexEntry> entries)
+    internal MapPatchStatus DirectoryCacheStatus(MapDirectoryPageRef page) =>
+        _directoryLocations.TryGetValue(page.Sha256, out var verified)
+            ? verified == page ? MapPatchStatus.Present : MapPatchStatus.Corrupt
+            : MapPatchStatus.Unloaded;
+
+    internal MapPatchStatus IndexCacheStatus(string surface, MapIndexPageRef page) =>
+        _indexLocations.TryGetValue(page.Sha256, out var verified)
+            ? verified == (surface, page) ? MapPatchStatus.Present : MapPatchStatus.Corrupt
+            : MapPatchStatus.Unloaded;
+
+    internal void AddDirectory(MapDirectoryPageRef page, IReadOnlyList<MapIndexPageRef> refs)
     {
-        IndexPages.Add(page.Sha256, entries);
+        _directoryLocations.Add(page.Sha256, page);
+        try { DirectoryPages.Add(page.Sha256, refs); }
+        catch
+        {
+            _directoryLocations.Remove(page.Sha256);
+            throw;
+        }
+    }
+
+    internal void AddIndex(string surface, MapIndexPageRef page, IReadOnlyList<MapSurfaceIndexEntry> entries)
+    {
+        _indexLocations.Add(page.Sha256, (surface, page));
+        try { IndexPages.Add(page.Sha256, entries); }
+        catch
+        {
+            _indexLocations.Remove(page.Sha256);
+            throw;
+        }
         foreach (MapSurfaceIndexEntry entry in entries)
             if (!ByKey.TryAdd(entry.Key, entry)) throw new MapDocumentException(MapDocumentRefusal.IdentityDuplicate, "duplicate surface index key")
             { Patch = entry.Key, SubjectKind = "surface index key", ExpectedHash = page.Sha256 };
@@ -78,6 +113,8 @@ public sealed class MapSurfaceStorageIndex
         var copy = new MapSurfaceStorageIndex(Directory, OriginalRefs);
         foreach (var page in DirectoryPages) copy.DirectoryPages.Add(page.Key, page.Value);
         foreach (var page in IndexPages) copy.IndexPages.Add(page.Key, page.Value);
+        foreach (var page in _directoryLocations) copy._directoryLocations.Add(page.Key, page.Value);
+        foreach (var page in _indexLocations) copy._indexLocations.Add(page.Key, page.Value);
         foreach (var entry in ByKey) copy.ByKey.Add(entry.Key, entry.Value);
         foreach (var patch in Baselines) copy.Baselines.Add(patch.Key, patch.Value.Clone());
         return copy;

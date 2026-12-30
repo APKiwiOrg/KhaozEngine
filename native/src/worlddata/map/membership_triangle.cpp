@@ -14,9 +14,9 @@ exact_status membership_triangle::prepare(const fp::FpScope& scope, const std::a
         return exact_status::zero_denominator;
     const auto with_storage = [&coefficients](auto build, exact_affine& affine) {
         auto status = build(std::span<std::byte>{}, affine);
-        if (status == exact_status::capacity && coefficients.size() >= exact_affine::storage_bytes) {
-            status = build(coefficients.first(exact_affine::storage_bytes), affine);
-            coefficients = coefficients.subspan(exact_affine::storage_bytes);
+        if (status == exact_status::capacity && !coefficients.empty()) {
+            status = build(coefficients, affine);
+            coefficients = coefficients.subspan(affine.stored_bytes());
         }
         return status;
     };
@@ -36,6 +36,13 @@ exact_status membership_triangle::prepare(const fp::FpScope& scope, const std::a
     if (status == exact_status::ok)
         out = triangle;
     return status;
+}
+
+std::size_t membership_triangle::stored_bytes() const noexcept {
+    auto bytes = height_.stored_bytes();
+    for (const auto& edge : edges_)
+        bytes += edge.stored_bytes();
+    return bytes;
 }
 
 bool membership_triangle::contains(const fp::FpScope& scope, exact_xz point, bool half_open) const noexcept {

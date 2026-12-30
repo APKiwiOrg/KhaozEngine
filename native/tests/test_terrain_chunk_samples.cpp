@@ -105,7 +105,7 @@ struct chunk_document : khaoz::test::OwnedWorldDocument {
                 std::span<const khaoz_terrain_tile_coord> removals = {}) const {
         khaoz_terrain_sculpt_patch_desc patch{};
         patch.byte_size = sizeof(patch);
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.abi_version = khaoz_native_abi_version();
         patch.cell_size = cell_size;
         patch.upserts = tiles.data();
         patch.upsert_count = static_cast<uint32_t>(tiles.size());
@@ -120,7 +120,7 @@ struct chunk_document : khaoz::test::OwnedWorldDocument {
     static khaoz_terrain_config_desc config_with(std::span<const khaoz_terrain_biome_band> bands) {
         khaoz_terrain_config_desc config{};
         config.byte_size = sizeof(config);
-        config.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        config.abi_version = khaoz_native_abi_version();
         config.bands = bands.data();
         config.band_count = static_cast<uint32_t>(bands.size());
         return config;

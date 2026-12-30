@@ -16,7 +16,11 @@ public sealed record MapFoliageChange(MapFoliageComparisonAddress Address, MapFo
 
 /// <summary>Only Complete issues a digest binding the before identity and proposal. Observations remain provisional.</summary>
 public sealed record MapFoliageDifferentialResult(MapFoliageStatus Status, long Added, long Removed, long Changed,
-    string Digest, string BeforeIdentity, string ProposalDigest, MapFoliageWork Work);
+    string Digest, string BeforeIdentity, string ProposalDigest, MapFoliageWork Work)
+{
+    /// <summary>The clearance budget and first refused unit when clearance work exceeds its allowance.</summary>
+    public Scene.MapSceneCapacity? Capacity { get; internal init; }
+}
 
 /// <summary>The inclusive released lattice range. Wide counts admit work before an iterator or area allocation.</summary>
 internal readonly record struct MapFoliageLatticeRange(int MinX, int MinZ, int MaxX, int MaxZ)

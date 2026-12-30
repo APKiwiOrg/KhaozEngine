@@ -39,7 +39,8 @@ public static class NativeMapTerrain
         try
         {
             admission.ReserveBytes(512);
-            var canonical = Capture(scene, admission);
+            var sources = new MapBoundarySources(scene.SurfaceView);
+            var canonical = Capture(scene, admission, sources);
             var regionLookup = scene.PaintRegions.Values.SelectMany(p => p.Regions).ToLookup(r => r.Face);
             using var partitionScratch = admission.Workspace();
             var partitions = canonical.SelectMany(f => MapTerrainPaint.Partition(f, regionLookup[f.Face.Key], admission, partitionScratch)).ToArray();
@@ -59,7 +60,8 @@ public static class NativeMapTerrain
             var materials = palettes.Sets.Select(ids => new MapTerrainMaterialSet(ids.Order().Select(id => layers[id]))).ToArray();
             var byKey = canonical.ToDictionary(f => f.Face.Key);
             MapTerrainMesh.Admit(partitions, byKey, admission);
-            var boundaries = MapTerrainPaint.Boundaries(partitions, scene.SurfaceView, admission);
+            var boundaries = MapTerrainPaint.Boundaries(partitions, scene.SurfaceView, admission, sources);
+            sources.Clear();
             var parts = new List<MapTerrainPart>();
             using (var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries))
             foreach (var group in partitions.Where(p => palettes.ByFace.ContainsKey(p.Face)).GroupBy(p =>
@@ -90,7 +92,10 @@ public static class NativeMapTerrain
         { throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "Terrain geometry is not exactly representable."); }
     }
 
-    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission)
+    internal static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission) =>
+        Capture(scene, admission, new MapBoundarySources(scene.SurfaceView));
+
+    static List<MapTerrainCanonicalFace> Capture(MapScopedScene scene, MapSceneAdmission admission, MapBoundarySources sources)
     {
         using var preparation = admission.BeginPreparation();
         var result = new List<MapTerrainCanonicalFace>();
@@ -120,6 +125,8 @@ public static class NativeMapTerrain
                 patchPreparation.Complete(checked(CanonicalRowBytes * (result.Count - start)));
             }
         }
+        sources.Plan<MapWallStrip>();
+        sources.Plan<MapSurfaceSeam>();
         foreach (var strip in surfaces.AllRecords().OfType<MapWallStrip>().OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             if (!surfaces.TryGetRecord(strip.LowerChain, out var lower) || lower is not MapBoundaryChain low ||
@@ -127,7 +134,8 @@ public static class NativeMapTerrain
                 throw new MapRenderAssetRefusal(MapRenderAssetStatus.Missing, "Terrain wall requires both acquired boundary chains.");
             using var stripPreparation = admission.BeginPreparation();
             int start = result.Count;
-            var compiled = MapWallStripCompiler.Compile(strip, MapBoundaryGeometry.ResolveChain(low, view), MapBoundaryGeometry.ResolveChain(high, view));
+            var compiled = MapWallStripCompiler.Compile(strip,
+                sources.Resolve(strip.LowerChain, low), sources.Resolve(strip.UpperChain, high));
             foreach (var face in compiled.Faces)
             {
                 admission.ReserveBytes(CanonicalRowBytes);
@@ -135,6 +143,7 @@ public static class NativeMapTerrain
                     new(face.Key, strip.MaterialId, 0, false, false), compiled.Anchor));
             }
             stripPreparation.Complete(checked(CanonicalRowBytes * (result.Count - start)));
+            sources.Finish(strip);
         }
         admission.ReserveBytes(checked(8L * result.Count));
         var ordered = result.OrderBy(f => f.Face.Key).ToList();

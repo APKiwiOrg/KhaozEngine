@@ -42,7 +42,7 @@ public static class MapPrefabResolver
         t_expansions++;
         _ = MapPrefabPreflight.Count(document, assets, limits);
         observer?.EnterStage("Copies");
-        MapPrefabIdentity.RequireOwnership(document, assets);
+        MapPrefabIdentity.RequireOwnership(document, assets, limits.MaxChildren);
         if (document.Tiles is { IsPartial: true }) throw new MapDocumentException(MapDocumentRefusal.CompleteDocumentRequired, "Effective expansion requires a complete document.")
         { DocumentId = document.Id, Operation = "Expand" };
         var numericErrors = new List<string>();

@@ -34,7 +34,8 @@ public sealed class MapPlantInstanceTraceTests
         var cellRows = new List<string> { MapPlantCellTrace.Header };
         for (int theme = 0; theme < Themes.Length; theme++)
         {
-            var cellWork = new MapFoliageEvaluationWork { EveryCellForTests = !MapPlantCellTrace.Enabled };
+            var cellWork = new MapFoliageEvaluationWork
+            { EveryCellForTests = !MapPlantCellTrace.Enabled, EveryNeighbourForTests = MapPlantCellTrace.EveryClearance };
             using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long decisions = 0;
@@ -91,7 +92,7 @@ public sealed class MapPlantInstanceTraceTests
         WriteDecompositionCases(rows);
         MapPlantGroundTraceTests.Fixture("plant-instance-cases.tsv", rows);
         MapPlantGroundTraceTests.Fixture("plant-instance-groups.tsv", groups);
-        if (MapPlantCellTrace.Enabled)
+        if (MapPlantCellTrace.Enabled && !MapPlantCellTrace.EveryClearance)
             MapPlantGroundTraceTests.Fixture("plant-cell-instance.tsv", cellRows);
     }
 

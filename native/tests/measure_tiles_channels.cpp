@@ -125,7 +125,7 @@ khaoz::test::product_input authored_world(const exported_world& world) {
 class measured_document {
   public:
     measured_document() {
-        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
+        const khaoz_worldstore_document_desc desc{sizeof(desc), khaoz_native_abi_version()};
         require(khaoz_worldstore_create_document(&desc, &document_) == KHAOZ_OK, "No document");
     }
     ~measured_document() { khaoz_worldstore_destroy_document(document_); }

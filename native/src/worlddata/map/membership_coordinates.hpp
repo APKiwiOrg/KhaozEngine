@@ -25,6 +25,8 @@ struct membership_scope {
 
 [[nodiscard]] bool finite(membership_frame_point point) noexcept;
 [[nodiscard]] exact_status observer_world(membership_frame_point point, exact_point& world) noexcept;
+/// MapSurfaceScope.WorldRectangle.
+[[nodiscard]] exact_status scope_rectangle(const space_scope& scope, membership_rect& result) noexcept;
 [[nodiscard]] exact_status exact_scope(const space_scope& scope, membership_scope& result) noexcept;
 
 using scope_admission = std::variant<bool, exact_status>;

@@ -9,6 +9,10 @@
   <ItemGroup>
     <None Include="../native/tests/fixtures/json/*" Link="Fixtures/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/session-document.json" Link="Fixtures/map/session-document.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/water-scoped-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/prefab-inventory-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/prefab-instance-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/root-grammar.txt" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/src/worlddata/map/root_*.inc" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/terrain/*" Link="Fixtures/terrain/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -25,6 +29,8 @@
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterContainmentFixtures.cs" Link="Map/Shared/WaterContainmentFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterFixtures.cs" Link="Map/Shared/WaterFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterQueryFixtures.cs" Link="Map/Shared/WaterQueryFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Prefabs/Prefab*Fixtures.cs" Link="Map/Shared/%(Filename)%(Extension)" />
+    <Compile Include="../KhaozEngine.TileWorld.Tests/TileWorld/TileRegionFileOracle.cs" Link="Tiles/TileRegionFileOracle.cs" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

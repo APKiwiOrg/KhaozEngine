@@ -90,7 +90,7 @@ class filed_world {
         const void* bytes = text.data();
         khaoz_tiles_catalog_source source{};
         source.byte_size = static_cast<std::uint32_t>(sizeof(source));
-        source.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        source.abi_version = khaoz_native_abi_version();
         source.bytes = static_cast<const std::uint8_t*>(bytes);
         source.count = static_cast<std::uint32_t>(text.size());
         const fp::FpScope scope;
@@ -98,7 +98,7 @@ class filed_world {
     }
 
     [[nodiscard]] khaoz_tiles_read_context context() const {
-        return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_read_context)), KHAOZ_NATIVE_ABI_VERSION, lineage,
+        return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_read_context)), khaoz_native_abi_version(), lineage,
                 info.binding};
     }
 

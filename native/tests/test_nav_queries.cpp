@@ -36,7 +36,7 @@ struct fixture {
                          accepted.data(),
                          exits.data()};
     khaoz_nav_map_desc input{sizeof(input),
-                             KHAOZ_NATIVE_ABI_VERSION,
+                             khaoz_native_abi_version(),
                              &grid,
                              nullptr,
                              {starts.data(), columns.data(), 4, 2, 0, 0, 4, 2, 1, 0},

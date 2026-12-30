@@ -18,7 +18,7 @@ public sealed class MapRoofCoverageTests
     public void SmallFootprint_PreparationDoesNotGrowWithAcquiredSurface()
     {
         var small = Prepare(16);
-        var large = Prepare(64);
+        var large = Prepare(64, faceLimit: 64);
         Assert.Equal(small.Demand.Cells, large.Demand.Cells);
         Assert.Equal(small.Demand.Faces, large.Demand.Faces);
         Assert.Equal(small.Buffer.RetainedBytes, large.Buffer.RetainedBytes);
@@ -51,7 +51,7 @@ public sealed class MapRoofCoverageTests
         Assert.Empty(MapPrismCoverage.Validate(view, new(MaxContextFaces: 128)));
     }
 
-    static (MapMembershipPreparation Demand, MapRoofEvaluationBuffer Buffer, long Peak) Prepare(int size)
+    static (MapMembershipPreparation Demand, MapRoofEvaluationBuffer Buffer, long Peak) Prepare(int size, int? faceLimit = null)
     {
         var fixture = PrefabFixtures.Create();
         fixture.Document.Prefabs = null;
@@ -72,7 +72,9 @@ public sealed class MapRoofCoverageTests
         var scene = NativeSceneFixtures.Open(native, false).Acquire(scope).Scene!;
         Assert.NotNull(scene);
         Assert.Equal(MapSceneStatus.CompleteForScope, MapMembershipPreparation.Measure(scene, out var demand, out _));
-        var admission = new MapSceneAdmission(new());
+        if (faceLimit is { } limit)
+            Assert.True(MapSurfaceCompiler.CountFaces(surface, patch, MapSlotCellMask.All) > limit);
+        var admission = new MapSceneAdmission(faceLimit is { } faces ? new(MaxPreparedFaces: faces) : new());
         var result = MapRoofEvaluationBuffer.Prepare(scene, admission);
         Assert.True(result.Buffer is not null, result.Detail);
         return (demand, result.Buffer!, admission.PeakBytes);

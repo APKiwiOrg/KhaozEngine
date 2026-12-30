@@ -113,7 +113,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         // A textured, rigged triangle (so LoadSkinnedWithMaterial has a skin + a baseColor texture).
-        static string WriteTexturedRiggedGlb()
+        internal static string WriteTexturedRiggedGlb()
         {
             byte[] albedoPng = OnePixelPng(10, 220, 30);  // green albedo
             var mat = new MaterialBuilder("skintex").WithBaseColor(new SharpGLTF.Memory.MemoryImage(albedoPng));

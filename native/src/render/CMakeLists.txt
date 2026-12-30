@@ -43,6 +43,11 @@ add_library(khaoz_render_objects OBJECT
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp
+    gltf/gltf_abi.cpp
+    gltf/gltf_abi_layout.cpp
+    gltf/gltf_read.cpp
+    gltf/gltf_result.cpp
+    gltf/gltf_surfaces.cpp
     gltf/accessor_layout.cpp
     gltf/accessor_scans.cpp
     gltf/accessor_values.cpp
@@ -207,6 +212,14 @@ set_source_files_properties(gltf/accessor_scans.cpp gltf/accessor_values.cpp glt
     gltf/primitive_checks.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp
     point_shadow_signatures.cpp
     PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+
+target_sources(khaoz_render_objects PRIVATE mesh_outline_normals.cpp)
+set_source_files_properties(mesh_outline_normals.cpp PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_mesh_outline_normals.cpp")
+    khaoz_add_doctest(render.Cpu.MeshOutlineNormals 2 --test-suite=RenderMeshOutlineNormals)
+endif()
+
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -232,6 +245,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_foliage_shadows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_accessors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_animations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_container.cpp"
@@ -322,6 +336,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.PointShadows 6 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
+    khaoz_add_doctest(render.Cpu.GltfAbi 15 --test-suite=RenderGltfAbi)
     khaoz_add_doctest(render.Cpu.GltfAccessors 8 --test-suite=RenderGltfAccessors)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
     khaoz_add_doctest(render.Cpu.GltfContent 16 --test-suite=RenderGltfContent)
@@ -348,7 +363,7 @@ if(BUILD_TESTING)
     target_include_directories(khaoz_render_gltf_memory_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_render_gltf_memory_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
-    khaoz_add_doctest(render.Cpu.GltfMemory 1 TARGET khaoz_render_gltf_memory_tests --test-suite=RenderGltfMemory)
+    khaoz_add_doctest(render.Cpu.GltfMemory 3 TARGET khaoz_render_gltf_memory_tests --test-suite=RenderGltfMemory)
 
     foreach(fixture built.txt repository-models.txt arm-fused.txt sse-fused.txt sse-plain.txt
                     textures/white-pixel.png models/cubic.glb

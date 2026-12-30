@@ -12184,12 +12184,13 @@ only loading goes headless.
 The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint between steps and restore it
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
 origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
-state. Restore requires the exact same native build and schema because it includes solver-specific state.
+state. Restore requires the same native build identity and schema because it includes solver-specific state.
+Rebuilding with the same checkpoint source inputs, compiler, target, flags and configuration preserves the identity.
 For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
 
-Restore only trusted snapshots emitted by the same engine build. Build and schema checks establish
+Restore only trusted snapshots from a build with that identity. Build and schema checks establish
 compatibility, and unkeyed integrity checks detect corruption. The host establishes provenance and
 keeps untrusted network, content and save inputs out of restore.
 
@@ -15444,12 +15445,17 @@ largest cell at or below 25 cm dividing `TileSize`. `CellsFor` caps the side at 
 from all source interiors and stays fixed across re-centres. Membership is floor-inclusive, top-exclusive in
 the shader's float32 code space, shared with CPU queries.
 
-The view captures detached inputs, collects and rasterizes on one background worker, and applies only the
-newest generation at `Draw(focus)`. `AppliedInteriorCut` and the scene field publish together. Before the
-first result both picture and picks are uncut. While re-centring they keep the previous field until its
-replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
-`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh` and
-`interior.step`. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
+After an edit, a load, an unload or a window move, the view takes a lease of the published world, and one background
+worker makes the field from it in the native library. `Draw(focus)` applies a field only when it differs from the
+applied one. A moved window supersedes a build under way. An edit waits until that build has landed, so a world that
+is edited in every frame shows its cut in steps, and a capture shows the newest world. `AppliedInteriorCut` and the
+scene field publish together. Before the first result both picture and picks are uncut. While re-centring they keep
+the previous field until its replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
+A world that only the managed collector can read has no cut: a tile size outside 0.001 to 1,000 m, a region that
+lacks a plane or has a short layer, or a roof on a plane that the world lacks.
+`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh`,
+`interior.step`, `interior.room` for a room that is left out because its ceiling lies below its floor or two of its
+sides are equal, and `interior.managed-only` for a world without a cut. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
 An unsafe wall leaves affected tiles uncut. An unreadable roof keeps its ceiling fallback.
 
 `CutArchetypeIds` is the view's internal union of opted-in layer archetypes, refreshed when `PropLayers`
@@ -16057,8 +16063,8 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
-then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first
+and cover behind all ready ground, then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
 proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
@@ -16260,6 +16266,12 @@ an object's yaw is NEGATIVE per quarter turn, which is what makes `Matrix4x4.Cre
 from above with north up. Both are the price of one thing worth having: (east, north, up) = (+x, -z, +y) is a
 right-handed triple, so a single top-down view has north UP and east RIGHT instead of trading one for the other.
 
+**Ground comes finished from the build.** The view calls `ITileWorldScene.LoadGround(prepared, material)`, and the
+shipped scene only copies the streams it gets. The default of the interface uploads `prepared.Mesh` through
+`LoadMesh(mesh, material)`, which computes the outline normals and merges the vertices on the scene thread again. A
+scene that wraps `Scene3DTileWorldScene` therefore forwards `LoadGround` too. `TileGroundMesher.Build` hands the
+document to its native side, so call it on the thread that owns the document.
+
 **The view coalesces, the residency streams.** `MarkDirty` grows a tile rect by a 2-tile margin before turning it
 into region marks, because corner heights, central-difference normals and the four-tile corner blend all read ACROSS
 region borders, so an edit one tile inside a border changes the neighbour's mesh. `Flush` then rebuilds oldest first
@@ -16275,6 +16287,11 @@ every loaded ground mesh or cover cache affected by its border data, solid footp
 A dirty region is never streamed out (unloading unsaved edits would throw, so it stays resident and logs once), and
 a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
 carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
+
+**Profile ground and cover arrive over several frames.** One `Draw` applies at most about 8 MiB of upload for a
+region kept by a residency profile, ground before cover and always at least one region's worth of either, so dense
+cover can appear some frames after its ground. `SettleForCapture` applies everything at once. `PrimeAround` applies the
+ground of its arrivals at once, and their cover stays limited.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range
@@ -25056,25 +25073,25 @@ Planner rules, which the runner cannot enforce for you:
   publish refused after allocation burns ids and a predicted id would then be wrong.
 
 What the runner guarantees. A run with nothing pending writes nothing at all. Each definition publishes as
-its own version. A draft is PUBLISHED as it stands only when the actor, the note and the exact edits all
-match one definition's fresh plan. A draft is DISCARDED only when the runner can prove every edit in it is its
-own work: the actor matches and each edit equals an edit of a plan this run computed. Anything else is
-`OperatorDraftOpen`, untouched. The pin is
+its own version. A run opens its draft in one transaction that refuses while any other draft is open, so the edits
+of an upgrade and of a person never mix. It finishes another run's draft only when the actor, the note and the exact
+edits all match one definition's fresh plan. It discards only its own draft, compared by opener, time, base version,
+note and edits. Any other draft is `OperatorDraftOpen`, untouched, and the message names it. The pin is
 never moved. A pin on the active version does not block the publish and the report names the version to repin
-to. Before every publish it freezes the draft, re-reads it and requires exactly its own plan on the expected
-base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
-draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
-did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
-ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a
-host that died is finished by the next one without a person.
+to. The store compares the run's draft in the step that reads what it publishes, so an operator edit that lands in the
+draft is never published inside an upgrade. A failed publish releases its freeze, also after a deadlock. A draft that
+stays frozen all the same is taken over by the next run, or opened with `ClearDraftFreezeAsync`, and the message says
+so. A ledger id this build does not ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once
+and both succeed. The work of a host that died is finished by the next one without a person.
 
-What it cannot guarantee through this seam, stated plainly. Discarding a draft and applying into an empty one are
-narrowed and not closed. The store offers no compare and act, so an operator edit landing in the one re-read
-between the proof and the discard, or on the same target in the window where the runner saw no draft, can be
-lost. A console publish of the same draft can be refused because the runner released the marker both share. It
-writes nothing then and can be repeated. Run a hosted upgrade in a maintenance window with editing AND console
-publishing stopped, and give the runner a DEDICATED actor string that no console user authenticates as. A local
-automatic boot has no operator.
+What it cannot guarantee. A store wrapper without the text companion has no discard that compares, so an operator edit
+that lands between the run's comparison and its discard is lost there. A console publish of the same draft can be
+refused because the run's failed publish released the marker both share. It writes nothing then and can be repeated.
+Run a hosted upgrade in a maintenance window with editing AND console publishing stopped, and give the runner a
+DEDICATED actor string that no console user authenticates as. A local automatic boot has no operator.
+
+A wrapper around a store that keeps the upgrade ledger forwards `IContentUpgradeLedger.OpenUpgradeDraftAsync` as well.
+A run calls it instead of `ApplyEditsAsync`, so a wrapper that watches a run's writes watches this call.
 
 A shipped definition never changes its content. A correction is a new id, because the ledger knows an upgrade only
 by its id.

@@ -28,7 +28,7 @@ namespace KhaozEngine.Catalog.SqlServer;
 /// strict UTF-8 bound is the domain's to enforce before any statement, never the column's.
 /// </para>
 /// </summary>
-public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthoringStore
+public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthoringStore, IContentExpectedDraftFreeze
 {
     /// <inheritdoc />
     public Task<ContentDraft> ApplyChangesAsync(
@@ -95,9 +95,17 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
     }
 
     /// <inheritdoc />
-    public async Task<ContentTextPublishSnapshot> FreezeChangesAsync(
+    public Task<ContentTextPublishSnapshot> FreezeChangesAsync(
         int expectedBaseVersion,
         CancellationToken cancellationToken = default)
+        => FreezeCompleteAsync(expectedBaseVersion, null, cancellationToken);
+
+    Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
+        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expected, cancellationToken);
+
+    async Task<ContentTextPublishSnapshot> FreezeCompleteAsync(
+        int expectedBaseVersion, ContentDraft? expected, CancellationToken cancellationToken)
     {
         await ClearStaleFreezeAsync(cancellationToken).ConfigureAwait(false);
         return await WriteAsync(
@@ -120,6 +128,8 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
                         0,
                         ContentAuthoringException.NoOpenDraftReason);
                 }
+
+                ContentDraftFreezeRefusals.RequireExpected(expected, open, expectedBaseVersion);
 
                 // Read BEFORE the marker, so a base whose text is unknown refuses with nothing written.
                 ContentVersionTextSnapshot baselineText = await ReadTextSnapshotAtAsync(scope, active, token)

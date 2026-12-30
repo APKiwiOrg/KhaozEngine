@@ -248,7 +248,7 @@ value-repair operation exists, with no repair hidden inside a read or migration.
 
 Upgrade baseline bundles include text. Add a complete-changes plan overload while retaining old constructors and
 row-only plan signatures. Text-only work is real authored work, not #1065's generic empty republish. Preview,
-exact plan matching, known-work proof and disposal include payloads and introduction state. Another operator's
+exact plan matching and the discard of a run's own draft include payloads and introduction state. Another operator's
 translation is neither adopted nor discarded. The upgrade ledger commits with the published text version.
 
 ## 9. Admin and final outcome

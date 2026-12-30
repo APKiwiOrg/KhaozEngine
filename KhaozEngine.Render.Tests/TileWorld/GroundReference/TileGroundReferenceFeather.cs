@@ -1,22 +1,22 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Render3D;
+using KhaozEngine.TileWorld;
 
-namespace KhaozEngine.TileWorld;
+namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>Samples an inward feather on the original surface triangles. No displacement or new draw pass.</summary>
-internal static class TileOverlayFeatherMesh
+internal static class TileGroundReferenceFeather
 {
-    internal static void Add(TileGroundMesher.MeshAccumulator mesh, in TileGroundMesher.TileMeshContext context,
-        TileOverlayBoundary boundary, int overlaySlot, float width, in TileGroundMesher.LatticePoint a,
-        in TileGroundMesher.LatticePoint b, in TileGroundMesher.LatticePoint c)
+    internal static void Add(TileGroundReference.MeshAccumulator mesh, in TileGroundReference.TileMeshContext context,
+        TileGroundReferenceBoundary boundary, int overlaySlot, float width, in TileGroundReference.LatticePoint a,
+        in TileGroundReference.LatticePoint b, in TileGroundReference.LatticePoint c)
     {
         Vector3 center = (a.Position + b.Position + c.Position) / 3;
         float radius = MathF.Max(Vector3.Distance(center, a.Position),
             MathF.Max(Vector3.Distance(center, b.Position), Vector3.Distance(center, c.Position)));
         if (Distance(boundary, context, center) > width + radius)
         {
-            TileGroundMesher.AddTriangle(mesh, context, a.ToVertex(overlaySlot), b.ToVertex(overlaySlot), c.ToVertex(overlaySlot));
+            TileGroundReference.AddTriangle(mesh, context, a.ToVertex(overlaySlot), b.ToVertex(overlaySlot), c.ToVertex(overlaySlot));
             return;
         }
         int divisions = 1;
@@ -39,12 +39,12 @@ internal static class TileOverlayFeatherMesh
             for (int x = 0; x < divisions - y; x++)
             {
                 int i = y * (divisions + 1) + x, next = i + divisions + 1;
-                TileGroundMesher.AddTriangle(mesh, context, vertices[i], vertices[i + 1], vertices[next]);
+                TileGroundReference.AddTriangle(mesh, context, vertices[i], vertices[i + 1], vertices[next]);
                 if (x + y < divisions - 1)
-                    TileGroundMesher.AddTriangle(mesh, context, vertices[i + 1], vertices[next + 1], vertices[next]);
+                    TileGroundReference.AddTriangle(mesh, context, vertices[i + 1], vertices[next + 1], vertices[next]);
             }
     }
 
-    static float Distance(TileOverlayBoundary boundary, in TileGroundMesher.TileMeshContext c, Vector3 point) =>
+    static float Distance(TileGroundReferenceBoundary boundary, in TileGroundReference.TileMeshContext c, Vector3 point) =>
         boundary.Distance(new Vector2(point.X / c.TileSize, -point.Z / c.TileSize), c.OriginX, c.OriginZ) * c.TileSize;
 }

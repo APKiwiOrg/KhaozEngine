@@ -18,6 +18,8 @@ internal static class TileWorldBuildOrder<TOutput>
     {
         int provenFirst = (b.Key.Kind == TileWorldBuildKind.WaterCertification).CompareTo(a.Key.Kind == TileWorldBuildKind.WaterCertification);
         if (provenFirst != 0) return provenFirst;
+        int coverLast = (a.Key.Kind == TileWorldBuildKind.Cover).CompareTo(b.Key.Kind == TileWorldBuildKind.Cover);
+        if (coverLast != 0) return coverLast;
         int ad = Distance(a.Key.Region, focus);
         int bd = Distance(b.Key.Region, focus);
         if (ad != bd) return ad.CompareTo(bd);

@@ -239,7 +239,7 @@ printf 'native shard still refuses Debug outputs\n'
 unset KhaozNativeLibPath
 cat > scripts/resolve-native-stage.py <<'PYTHON'
 import os, sys
-expected = os.environ.get('FIXTURE_STAGE_FLAGS', '--host --world-data --allow-ci-build')
+expected = os.environ.get('FIXTURE_STAGE_FLAGS', '--host --allow-reused-objects --world-data --allow-ci-build')
 assert sys.argv[1:] == expected.split(), sys.argv
 if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
     print(os.environ['FIXTURE_STAGE'])
@@ -270,7 +270,7 @@ KhaozNativeStageLater=true sh scripts/build-release-tests.sh "$project" --no-res
 printf 'native staging is deferred only for an opted-in build\n'
 physics=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 status=0
-export FIXTURE_STAGE_FLAGS=--host
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects'
 run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
 unset FIXTURE_STAGE_FLAGS
 [ "$status" -eq 22 ]
@@ -333,12 +333,12 @@ done
 printf 'deferred build still refuses absent and invalid libraries before a no-build test starts\n'
 render=tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj
 python3 -B scripts/world_data_projects.py --render "$render" | grep -qxF "$render"
-export FIXTURE_STAGE_FLAGS='--host --render --allow-ci-build'
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects --render --allow-ci-build'
 run_build "$render"
 grep -qxF "dotnet build $render -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
 printf 'a transitive Render3D build requests the render stage\n'
 
-export FIXTURE_STAGE_FLAGS='--host --world-data --render --allow-ci-build'
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects --world-data --render --allow-ci-build'
 : > .testhealth-baseline
 : > "$PREREQUISITE_COMMANDS"
 export PREREQUISITE_FIRST_COMMAND=91

@@ -36,8 +36,14 @@ public sealed partial class SqliteContentAuthoringStore
     public async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
     {
         using SqliteStoreLease lease = await _connection.EnterAsync(cancellationToken).ConfigureAwait(false);
-        return await ReadDraftAsync(null, cancellationToken).ConfigureAwait(false);
+
+        // Another connection can remove the draft between two of the reads, and half a draft looks like a changed one.
+        using SqliteTransaction transaction = _connection.Connection.BeginTransaction(deferred: true);
+        return await ReadDraftAsync(transaction, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Runs between the read of the draft's row and the read of its edits.</summary>
+    internal Action? AfterDraftRowReadForTests { get; set; }
 
     /// <inheritdoc />
     public async Task<ContentDraft> ApplyEditsAsync(
@@ -148,7 +154,7 @@ public sealed partial class SqliteContentAuthoringStore
     /// COMPLETE draft, whose text state is the backend's own, empty when nothing is held. The caller already
     /// holds the lease.
     /// </summary>
-    async Task<ContentDraft?> ReadDraftAsync(SqliteTransaction? transaction, CancellationToken cancellationToken)
+    async Task<ContentDraft?> ReadDraftAsync(SqliteTransaction transaction, CancellationToken cancellationToken)
     {
         int baseVersion;
         string openedBy;
@@ -175,6 +181,7 @@ public sealed partial class SqliteContentAuthoringStore
             frozen = reader.IsDBNull(4) ? null : (int)reader.GetInt64(4);
         }
 
+        AfterDraftRowReadForTests?.Invoke();
         IReadOnlyList<ContentEdit> edits = await ReadEditsAsync(transaction, cancellationToken)
             .ConfigureAwait(false);
         ContentDraftTextState text = await ReadDraftTextAsync(transaction, cancellationToken).ConfigureAwait(false);

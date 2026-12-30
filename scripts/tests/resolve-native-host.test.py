@@ -239,6 +239,117 @@ sys.exit(main())
         shutil.copytree(self.stage, cache)
         self.assertEqual(self.resolve(KHAOZ_NATIVE_STAGE=str(self.part)), self.part / "lib" / RID)
 
+    def test_stage_reuse_requires_an_explicit_opt_in(self):
+        for reuse in ({}, {"reused_objects": 3}):
+            with self.subTest(reuse=reuse):
+                inventory = read_inventory(self.part)
+                inventory[RID].pop("reused_objects", None)
+                inventory[RID].update(reuse)
+                write_inventory(self.part, inventory)
+                environment = {"KHAOZ_NATIVE_STAGE": str(self.part)}
+                self.resolve(code=21, **environment)
+                self.assertEqual(self.resolve("--allow-reused-objects", **environment), self.part / "lib" / RID)
+
+    def test_hosted_release_skips_stages_without_a_fresh_compile(self):
+        for reuse in ({}, {"reused_objects": 3}):
+            with self.subTest(reuse=reuse):
+                entries = read_inventory(self.stage)
+                entries[RID].pop("reused_objects", None)
+                entries[RID].update(reuse)
+                write_inventory(self.stage, entries)
+                self.publish()
+                self.resolve(hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                qualification = self.temp / "gpu-qualification.json"
+                suite = ("--single-rid", "--gpu-suite-rid", RID, "--gpu-suite-qualification", str(qualification))
+                self.resolve(*suite, hosted_only=True, code=22, FIXTURE_HOSTED="true")
+                self.resolve(*suite, "--allow-reused-objects", hosted_only=True, FIXTURE_HOSTED="true")
+                self.assertEqual(json.loads(qualification.read_text())["reused_objects"], reuse.get("reused_objects"))
+
+    def test_only_a_single_rid_gpu_stage_passes_beside_reused_objects_of_another_platform(self):
+        entries = read_inventory(self.stage)
+        entries[RID]["reused_objects"] = 5
+        write_inventory(self.stage, entries)
+        self.publish()
+        suite = ("--gpu-suite-rid", "osx-arm64", "--gpu-suite-qualification", str(self.temp / "qualification.json"),
+                 "--allow-reused-objects")
+        # A four-platform stage can be packed, so it takes no reused object from any of them.
+        self.resolve(*suite, hosted_only=True, code=22, FIXTURE_HOSTED="true")
+        self.resolve("--single-rid", *suite, hosted_only=True, FIXTURE_HOSTED="true")
+
+    def test_the_metal_candidate_stage_resolves_beside_reused_linux_objects(self):
+        entries = read_inventory(self.stage)
+        entries[RID]["reused_objects"] = 5
+        write_inventory(self.stage, entries)
+        self.publish()
+        workflow = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text()
+        job = workflow.split("\n  metal-stage:\n", 1)[1]
+        step = job.split("      - name: Resolve the matching Product CI stage\n", 1)[1].split("\n      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        runner = self.temp / "metal-runner"
+        runner.mkdir()
+        result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                                env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((runner / "metal-suite-native/libkhaoz_native.dylib").is_file())
+
+    def test_packed_gpu_options_refuse_reused_objects(self):
+        qualification = self.temp / "qualification.json"
+        suite = ("--single-rid", "--gpu-suite-rid", "osx-arm64", "--gpu-suite-qualification", str(qualification))
+        for packed in (("--gpu-suite-package", str(self.temp / "native.nupkg")),
+                       ("--gpu-suite-product-run", "42", "main")):
+            with self.subTest(packed=packed[0]):
+                self.resolve(*suite, *packed, "--allow-reused-objects", hosted_only=True, code=2)
+                self.assertFalse(qualification.exists())
+
+        commit = self.commit_native("scripts/check-native-package.py",
+                                    (ROOT / "native/scripts/check-native-package.py").read_text())
+        package = self.temp / "KhaozEngine.Native.1.0.0.nupkg"
+        for reused in ("osx-arm64", RID, None):
+            with self.subTest(reused=reused):
+                stage = self.temp / f"packed {reused}"
+                fixtures["write_stage"](self.repo, stage)
+                entries = read_inventory(stage)
+                if reused:
+                    entries[reused]["reused_objects"] = 5
+                write_inventory(stage, entries)
+                self.add_package(self.publish(stage=stage, commit=commit)["Package: native"], stage, package.name)
+                self.resolve(*suite, "--gpu-suite-package", str(package), hosted_only=True, code=22 if reused else 0,
+                             FIXTURE_HOSTED="true", FIXTURE_COMMIT=commit)
+                self.assertEqual([not reused] * 2, [qualification.exists(), package.exists()])
+
+    def add_package(self, job, stage, name):
+        """Put a package of this stage with its receipt into the uploaded artifact, and log the new digest."""
+        archive = self.hosted / f"actions_artifacts_{job + 100}_zip"
+        log = self.hosted / f"actions_jobs_{job}_logs"
+        package = self.temp / "packing.nupkg"
+        with ZipFile(package, "w") as content:
+            for rid, library in LIBRARIES.items():
+                content.write(stage / library_path(rid), f"runtimes/{rid}/native/{library}")
+        before = sha256(archive)
+        with ZipFile(archive, "a") as artifact:
+            artifact.write(package, f"feed/{name}")
+            artifact.writestr("receipt.json", json.dumps(dict(
+                archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
+        log.write_text(log.read_text().replace(before, sha256(archive)))
+
+    def test_a_miss_names_a_ref_that_can_be_dispatched(self):
+        self.git("switch", "-qc", "feature/local")
+        for case, expected, environment in (
+            ("a checkout", "feature/local", {}),
+            ("a run on a branch", "feature/run", {"GITHUB_REF_NAME": "feature/run"}),
+            ("a release", "v1.2.3", {"GITHUB_REF_NAME": "v1.2.3"}),
+            ("a pull request", "feature/head", {"GITHUB_REF_NAME": "12/merge", "GITHUB_HEAD_REF": "feature/head"}),
+            ("a name the shell would run", "a$(id)", {"GITHUB_REF_NAME": "a$(id)"}),
+        ):
+            with self.subTest(case):
+                if environment:
+                    environment["GITHUB_ACTIONS"] = "true"
+                hint = self.resolve(hosted_only=True, code=22, **{"GITHUB_HEAD_REF": "", **environment})
+                commands = [line[line.index("gh workflow run"):] for line in hint.splitlines() if "gh workflow run" in line]
+                called = subprocess.check_output(["bash", "-c", "\n".join(
+                    ['gh() { while [ "$1" != --ref ]; do shift; done; printf "%s\\n" "$2"; }', *commands])], text=True)
+                self.assertEqual({expected}, set(called.splitlines()))
+
     def test_existing_full_stage_cache_supplies_host_rid(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
         shutil.copytree(self.stage, cache)
@@ -578,7 +689,8 @@ sys.exit(main())
                         self.assertEqual(proof["recovered_from"], source)
                     else:
                         self.assertIn("No successful Product CI run has an available stage", result)
-                        self.assertIn("Dispatch Product CI (product-ci.yml)", result)
+                        # Without the opt-in only a library from nothing serves, so the hint names the run that makes one.
+                        self.assertIn("-f native-library=true", result)
                         self.assertFalse(receipt.exists())
 
     def test_hosted_lookup_stops_after_persistent_transient_error(self):
@@ -723,6 +835,9 @@ sys.exit(main())
                     self.assertEqual(json.loads(qualification.read_text())["producer"]["run"], run_id)
 
     def test_window_system_workflow_resolves_the_verified_rid_part(self):
+        inventory = read_inventory(self.stage)
+        inventory[RID]["reused_objects"] = 3
+        write_inventory(self.stage, inventory)
         self.publish(event="workflow_dispatch")
         output, runner = self.window_probe_stage()
         self.assertTrue(output.exists(), (runner / "profile-stage.txt").read_text())
@@ -735,6 +850,7 @@ sys.exit(main())
         self.assertEqual(asset["sha256"], sha256(archive))
         self.assertEqual(list(read_inventory(library.parents[2])), [RID])
         self.assertEqual(qualification["sha256"], sha256(library))
+        self.assertEqual(qualification["reused_objects"], inventory[RID]["reused_objects"])
         self.assertEqual(qualification["consumer_source"]["commit"], self.commit)
         self.assertEqual(qualification["consumer_source"]["native_inputs"], self.source)
 

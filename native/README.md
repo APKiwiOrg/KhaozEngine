@@ -2679,6 +2679,65 @@ for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are 
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.
 
+### Producers area
+
+A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of
+several per vertex or instance. The sources are in [`src/render/producers`](src/render/producers) and belong to the
+`render` domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A
+producer that reads the world does so through the C++ headers in `khaoz/worlddata` and compiles only when
+`worlddata` is selected too. A render library without it still exports every door, and each of those answers
+`KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
+that reads no world data works in every render library.
+
+Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
+exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
+the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
+the leased version, so the caller may release the lease once the call returns.
+
+`khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
+and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
+`TerrainChunkBuilder`. The ramp colours and the biome tilts come from the descriptor, so their one source stays in C#.
+A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
+mesh that was made from it.
+
+`khaoz_producers_foliage_patches` reads no world data. It sorts foliage instances into square cells and into one patch
+per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
+instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
+refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
+order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
+patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
+add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
+around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
+
+`khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
+`height` and `materials` channels, with the same bits as the managed rules that the test reference of
+`TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the
+region on the other side for the material and jitter of its far corners, and the channel reads nothing there. The host keeps the material slot map and passes it as a table sorted by material, so a
+material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
+mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
+replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
+then in a tree, so no set of positions makes it quadratic.
+
+The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
+as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
+`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
+geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
+needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
+call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
+triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+[package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
+`render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
+
+`khaoz_producers_ground_cover` expands the cover of one tile region, every foliage layer in document order, from the
+`cover` or `cover_flat` channel: each plant's transform, position, thinning rank and model, and the model names as
+UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
+last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
+outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -2930,8 +2989,10 @@ ideal box face planes for every authored quarter turn.
 
 ### Checkpoint area
 
-The checkpoint area captures a world between steps for restore by the exact same native build and
-schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
+The checkpoint area captures a world between steps for restore by the same native build identity and
+schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
+configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
 shape and stages its original pose. It checks the saved frame, represented centre and installation audit.
@@ -7203,8 +7264,8 @@ The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets
 triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
 not zero and its flag is set. Otherwise it paints ground from the underlay. There the managed
 mesher blends the materials of the tile's four corners, so the cell's own underlay is not its full
-look. See the [overlay](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Overlays.cs) and
-[corner material](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Materials.cs) sources.
+look. See the [mesher](src/render/producers/tile_ground_mesher.cpp) and
+[corner material](src/render/producers/tile_ground_source.cpp) sources.
 
 #### Walk rows and frames
 
@@ -7489,11 +7550,9 @@ pays for it. A version that fails is looked at again by every read.
 
 ##### From the rows to an interior cut
 
-These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. Line
-numbers are those of [TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is
-named. Today's view first [rebuilds the catalog from JSON](../KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs),
-which finds an archetype by the id in its record and refuses an invalid footprint. The two differ only after a live edit
-of such a record.
+These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
+view's [producer](#producers-area) follows them. Line numbers are those of
+[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
 
 1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
@@ -7524,9 +7583,8 @@ of such a record.
    distant roof hides a near one.
 
 `Collect` runs again when the window moves or the generation changes. The generation follows every region block, so
-any edit and any region that loads changes it. Today's view compares a digest of the interior inputs first ([lines 111
-and 128 to 144](../KhaozEngine.TileWorld.Render3D/TileWorldView.InteriorCut.cs)). Here a reader compares the tables,
-the cell size and the text of the new product with those it holds and keeps its field when they are equal.
+any edit and any region that loads changes it. A reader therefore compares what it makes with what it holds, and
+keeps its field when they are equal.
 
 #### Indoor fill
 
@@ -7732,6 +7790,105 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
+The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
+from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
+identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
+installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
+to compile every object and populate the cache. The build runs with direct mode off and checks the
+compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
+header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
+The compiler audits remove only the configured ccache launcher.
+
+The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+A build without an object cache reports zero. Unavailable statistics prevent qualification.
+Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
+an older stage without a count. GPU qualification records carry the count from the selected stage.
+The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
+Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
+
+### Object cache of Product CI
+
+The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<arch>` of a pull request
+or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
+The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
+covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
+restore compiles everything without the cache. Every other event compiles everything, and no pull request
+or merge group saves. Windows and macOS have no object cache.
+
+A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
+`Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
+and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `Test: native-object-bytes-linux-<arch>`
+then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
+hold reused objects. The landing is the newest first-parent commit that changed `native/`, and its runs are the
+pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
+library is compared, and one that differs makes the result `different`. When they are equal, or no run has such a
+library, the job saves the objects of that platform, on `main` only. When one differs the job is red, saves
+nothing and names the files in its `native-object-compare-<rid>` artifact.
+
+Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
+stands in only where no run of the landing holds a library, because it built none or its artifact expired after
+seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
+A run of the landing that was rerun after it had passed can have held that library. While it runs or after it
+failed the result is `unreadable`, unless another run differs.
+
+`no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
+from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
+format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
+differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
+to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+
+```sh
+gh workflow run product-ci.yml --ref main -f native-library=true
+```
+
+Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
+source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
+event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
+native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
+six minutes ends with no stage. The build job checks the tree again, names this commit in the
+inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt and commit, and uploads the stage
+under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
+that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.
+
+The library runs of one ref share the concurrency group `product-ci-native-library-<ref>`. A running one is
+never cancelled, and a newer one replaces a waiting one, since it contains the older sources. A rerun joins the
+group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
+
+[`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
+run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
+two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
+platform and opens the switch issue, or comments on the open one, with the differing files and every landing
+since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
+landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
+for any other reason reports no difference.
+
+Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
+
+- The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
+  skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
+  and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
+  A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
+  which has no job. Without any library run there is no cache, so reuse stays allowed.
+- An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
+  A title that names none turns off both. Only people with write access can set the label.
+- An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
+  `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
+  runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or
+  GitHub evicts it.
+
+A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
+its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
+the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
+green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
+honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
+compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
+issue still holds reuse off until someone closes it.
+
+The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
+Only the trimming and that message depend on `native-library.yml`.
+
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`
 beside each C# project in the committed `native/` tree. Pack uses that tree as its reuse key, so

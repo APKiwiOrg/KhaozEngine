@@ -137,16 +137,35 @@ public sealed class CertifiedSweepPolynomialTests
     }
 
     [Fact]
-    public void AReusedSlotHoldsOnlyItsNewValueAndADroppedOperandRefuses()
+    public void AReusedSlotHoldsOnlyItsNewValue()
     {
         var exact = new SweepExactWorkspace();
         int one = exact.Constant(1), minusOne = exact.Constant(-1), checkpoint = exact.Checkpoint;
-        int dropped = exact.Constant(3);
+        exact.Constant(3);
         exact.Restore(checkpoint);
         // The sum is built in the slot that held 3.
         Assert.Equal(GeometrySign.Zero, exact.Sign(exact.Add(one, minusOne)));
+    }
+
+    [Theory]
+    [InlineData("square")]
+    [InlineData("subtract from")]
+    [InlineData("subtract")]
+    [InlineData("subtract from itself")]
+    public void ADroppedOperandRefuses(string operation)
+    {
+        var exact = new SweepExactWorkspace();
+        int one = exact.Constant(1), checkpoint = exact.Checkpoint;
+        int dropped = exact.Constant(3);
         exact.Restore(checkpoint);
-        exact.Square(dropped);
+        Assert.True(exact.IsResolved);
+        _ = operation switch
+        {
+            "square" => exact.Square(dropped),
+            "subtract from" => exact.Subtract(dropped, one),
+            "subtract" => exact.Subtract(one, dropped),
+            _ => exact.Subtract(dropped, dropped),
+        };
         Assert.False(exact.IsResolved);
     }
 

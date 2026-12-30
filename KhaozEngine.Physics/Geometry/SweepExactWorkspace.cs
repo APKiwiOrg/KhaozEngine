@@ -80,7 +80,12 @@ internal sealed class SweepExactWorkspace
         integer.Sign = -integer.Sign;
         return Publish(GeometryInterval.Enclose(-number.Bounds.Upper, -number.Bounds.Lower), number.Exact);
     }
-    internal int Subtract(int a, int b) => a == b ? Constant(0) : Add(a, Negate(b));
+    internal int Subtract(int a, int b)
+    {
+        // Negate would build in the slot of a dropped a and make it live again.
+        if (!IsResolved || !IsLive(a) || !IsLive(b)) return 0;
+        return a == b ? Constant(0) : Add(a, Negate(b));
+    }
     internal int Add(int a, int b) => Binary(a, b, false);
     internal int Multiply(int a, int b) => Binary(a, b, true);
     internal int Square(int value) => Multiply(value, value);

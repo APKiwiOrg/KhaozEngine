@@ -23,7 +23,11 @@ struct overlay_triangles {
     std::array<tiles::lattice_triangle, 4> all{};
     std::uint32_t count = 0;
 
-    [[nodiscard]] std::span<const tiles::lattice_triangle> used() const noexcept { return std::span(all).first(count); }
+    [[nodiscard]] std::span<const tiles::lattice_triangle> used() const& noexcept {
+        return std::span(all).first(count);
+    }
+    // A loop over the span of a temporary would read it after its end.
+    void used() const&& = delete;
 };
 
 /// Heights pick a full tile's inner diagonal, which cannot change what its overlay covers.
@@ -52,7 +56,8 @@ overlay_boundary::overlay_boundary(const tile_ground_source& source, std::int32_
             if (!cell.drawable || cell.overlay != material_)
                 continue;
             const xy origin{static_cast<float>(near_x - x), static_cast<float>(near_z - z)};
-            for (const auto& triangle : triangles_of(cell).used()) {
+            const auto triangles = triangles_of(cell);
+            for (const auto& triangle : triangles.used()) {
                 if (!triangle.overlay)
                     continue;
                 const auto a = origin + plan_of(triangle.a), b = origin + plan_of(triangle.b),
@@ -94,7 +99,8 @@ bool overlay_boundary::covered(xy point) const noexcept {
     if (cell.overlay != material_)
         return false;
     const auto local = point - xy{static_cast<float>(dx), static_cast<float>(dz)};
-    for (const auto& triangle : triangles_of(cell).used())
+    const auto triangles = triangles_of(cell);
+    for (const auto& triangle : triangles.used())
         if (triangle.overlay && contains(local, plan_of(triangle.a), plan_of(triangle.b), plan_of(triangle.c)))
             return true;
     return false;

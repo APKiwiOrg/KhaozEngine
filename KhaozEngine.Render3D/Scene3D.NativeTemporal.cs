@@ -39,14 +39,14 @@ public sealed partial class Scene3D
         _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();
-        var items = _instances.Items;
         // Begin swaps all eligible submissions, even when the host skipped a prepared view or its record failed.
-        if (_motionAtBegin && _rigidMotionRows.HasActive && items.Count != _deliveredDrawCount)
+        if (_motionAtBegin && _rigidMotionRows.HasActive && _instances.Items.Count != _deliveredDrawCount)
         {
             var inactive = _rigidMotionRows.Inactive;
-            for (int i = _rigidMotionRows.FirstActive; i < items.Count; i++)
+            using var queue = _instances.Read();
+            for (int i = _rigidMotionRows.FirstActive; i < queue.Rows.Length; i++)
             {
-                var item = items[i];
+                ref readonly var item = ref queue.Rows[i];
                 if (item.Motion.IsNone || item.ShadowOnly || inactive.Contains(i)) continue;
                 var draw = new RigidInstanceDraw(item.Mesh, item.Anchored?.Local ?? item.World) { Motion = item.Motion };
                 (_unpreparedRigid ??= new()).Add(new(0, draw, item.Anchored?.Anchor));

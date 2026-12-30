@@ -145,14 +145,16 @@ public class NavAreaFootprintRowsTests
     internal static PhysicsNavBakeOptions Options(float x = 0f, float z = 0f, float size = 1f)
         => new(x, z, x + Size * size, z + Size * size, size, 8f, 9f, 0.8f, Size * Size, 2 * Size * Size);
 
-    internal static PhysicsNavColumns Columns(PhysicsNavBakeOptions options, (int X, int Z)? excludesLower = null)
+    internal static PhysicsNavColumns Columns(PhysicsNavBakeOptions options, (int X, int Z)? excludesLower = null,
+        (int X, int Z)? lowHeadroom = null)
     {
         var starts = new int[Size * Size + 1];
         var surfaces = new PhysicsNavSurface[2 * Size * Size];
         for (int i = 0; i < Size * Size; i++)
         {
             starts[i] = 2 * i;
-            surfaces[2 * i] = new(0f, 4f, excludesLower == (i % Size, i / Size) ? UpperArea : LowerArea);
+            var cell = (i % Size, i / Size);
+            surfaces[2 * i] = new(0f, lowHeadroom == cell ? 0.25f : 4f, excludesLower == cell ? UpperArea : LowerArea);
             surfaces[2 * i + 1] = new(4f, float.PositiveInfinity, UpperArea);
         }
         starts[^1] = surfaces.Length;

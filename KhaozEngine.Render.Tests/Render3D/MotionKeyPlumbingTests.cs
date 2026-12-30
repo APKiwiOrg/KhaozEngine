@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
@@ -27,7 +28,7 @@ public sealed class MotionKeyPlumbingTests
         var data = new List<ModelRenderer.InstanceData>();
         var runs = new List<Scene3D.MeshRun>();
         var keys = new List<MotionKey>();
-        Scene3D.GroupInstances(scene.QueuedInstancesForTests, data, runs, motionKeys: keys);
+        Scene3D.GroupInstances(scene.QueuedInstancesForTests.ToArray(), data, runs, motionKeys: keys);
 
         // Mesh a's run holds the sword then the unkeyed box, mesh b's run the shield.
         Assert.Equal(new[] { sword, MotionKey.None, shield }, keys);
@@ -64,7 +65,7 @@ public sealed class MotionKeyPlumbingTests
         Assert.DoesNotContain(MotionKey.From(1), keys);   // instance 0 was culled
         Assert.DoesNotContain(MotionKey.From(4), keys);   // instance 3 was culled
 
-        Scene3D.GroupInstances(System.Array.Empty<SceneInstances.Instance>(), data, runs, motionKeys: keys);
+        Scene3D.GroupInstances([], data, runs, motionKeys: keys);
         Assert.Empty(keys);   // an empty frame leaves no stale keys behind
     }
 

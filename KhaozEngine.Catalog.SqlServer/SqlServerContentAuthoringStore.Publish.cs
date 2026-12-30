@@ -74,7 +74,7 @@ public sealed partial class SqlServerContentAuthoringStore
                 plan.Validation.Findings);
         }
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 IReadOnlyList<RemapRule> held = await ConfirmNumberAsync(scope, plan, token).ConfigureAwait(false);
@@ -212,10 +212,9 @@ public sealed partial class SqlServerContentAuthoringStore
 
         await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
 
-        // 9. The pack's version pointer, after every statement above and before the commit. The update just
-        // above holds the metadata row exclusively, so a rival publishing the same number is blocked or chosen
-        // as the deadlock victim before it gets here, and only the winner writes the pointer. A failure here
-        // rolls the whole version back.
+        // 9. The pack's version pointer, after every statement above and before the commit. A rival publishing the
+        // same number still waits for its turn, so only the winner writes the pointer. A failure here rolls the
+        // whole version back.
         if (pointers is not null)
         {
             await pointers.PutVersionPointerAsync(
@@ -318,7 +317,7 @@ public sealed partial class SqlServerContentAuthoringStore
             CheckAgainstSchema(plan.Edits[i], i);
         }
 
-        return await WriteAsync(
+        return await WriteInTurnAsync(
             async (scope, token) =>
             {
                 int active = await ReadActiveVersionAsync(scope, token).ConfigureAwait(false);

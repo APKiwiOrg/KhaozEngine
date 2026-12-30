@@ -163,10 +163,9 @@ provider `BakeOverworldSteps` does.
 
 ### Changed internals (`GridPathPlanner`)
 
-- The link adjacency (`_linkEdges`) carries, per link, the precomputed traversal cost in meters
-  (the greater of spatial metric span and `grid.CellSize` for `Stair`, `hopCostCells * grid.CellSize` for `Hop`) and its kind. Search scratch retains
-  the selected incoming kind rather than looking up an endpoint-pair set. Drop adds distance plus descent cost.
-- A* link expansion charges the per-link cost instead of the hardcoded `grid.CellSize`.
+- Each link has a price in meters, computed once for the native map: the greater of spatial metric span and
+  `grid.CellSize` for `Stair`, `hopCostCells * grid.CellSize` for `Hop`, distance plus descent for `Drop`.
+- The search charges that price and keeps the kind of the link that it came by.
 - Reconstruction, at a run boundary that is a hop edge, stamps `NavWaypointKind.Hop` on the emitted landing
   waypoint. Stair crossings emit a `Walk` landing exactly as today.
 
@@ -176,7 +175,7 @@ provider `BakeOverworldSteps` does.
 storage and equality are preserved. `NavGrid` is unchanged. A baked `NavSpace` for a hop-enabled zone is
 one layer plus a flat list of `Hop` links along every hoppable cliff edge (bidirectional across the jump
 band), typically O(cliff perimeter) links. For the reference consumer's 520x520 zone with a handful of rocks and ledges
-this is a few hundred links, an adjacency dictionary the planner builds once at construction.
+this is a few hundred links, which the native map holds sorted by their source cell.
 
 ## Generation algorithm (`NavHopLinks.Generate`)
 

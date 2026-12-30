@@ -35,9 +35,9 @@ namespace KhaozEngine.Tests
         const int UniqueMeshes = 900;   // chunk + HLOD meshes are one mesh each, which is what makes the run list long
         const int Warmup = 15, Rounds = 60;
 
-        static List<SceneInstances.Instance> Build(int count)
+        static SceneInstances.Instance[] Build(int count)
         {
-            var items = new List<SceneInstances.Instance>(count);
+            var items = new SceneInstances.Instance[count];
             uint seed = 0xC0FF_EE01;
             float Next() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / (float)(1 << 24); }
             for (int i = 0; i < count; i++)
@@ -45,10 +45,10 @@ namespace KhaozEngine.Tests
                 // The first UniqueMeshes instances each get their own handle (the per-chunk meshes), the rest share a
                 // small prop set. That is the real mix: a long run list AND a few big runs.
                 int meshIndex = i < UniqueMeshes ? i : UniqueMeshes + (i & 3);
-                items.Add(new SceneInstances.Instance(
+                items[i] = new SceneInstances.Instance(
                     new MeshHandle(meshIndex, 1),
                     Matrix4x4.CreateTranslation(Next() * 500f, 0f, Next() * 500f),
-                    Color.White));
+                    Color.White);
             }
             return items;
         }
@@ -66,7 +66,7 @@ namespace KhaozEngine.Tests
             double worst = 0;
             foreach (int count in Counts)
             {
-                List<SceneInstances.Instance> items = Build(count);
+                SceneInstances.Instance[] items = Build(count);
                 var data = new List<ModelRenderer.InstanceData>();
                 var runs = new List<Scene3D.MeshRun>();
                 var kinds = new List<ShadowCastKind>();

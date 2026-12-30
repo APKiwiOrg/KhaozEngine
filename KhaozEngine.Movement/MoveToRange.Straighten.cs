@@ -2,7 +2,7 @@ namespace KhaozEngine.Movement;
 
 public sealed partial class MoveToRange
 {
-    internal RouteStraightener? Straightener => _straightener;
+    internal IStraighteningPlanner? Straightener => _straightener;
 
     // A step the guard refuses on a straightened segment replans once on the raw cell route, whose centre to centre
     // edges the bake proved, and the plan after it straightens again. A refused step on a raw route holds as before.

@@ -63,4 +63,8 @@
           Command="$(_TestStageCheck) --domains=&quot;$(_KhaozRequiredTestDomains)&quot; --binary &quot;$(_KhaozNativeRid)&quot; &quot;$(_TestStageRidLibrary)&quot;"
           StandardOutputImportance="Low" />
   </Target>
+
+  <!-- Gives an output compiled with KhaozNativeStageLater the library that its own build would have staged. -->
+  <Target Name="StageNativeTestOutput"
+          DependsOnTargets="RequireNativeTestStage;StageNativeAssetsOnBuild;RequireBuiltNativeTestStage" />
 </Project>

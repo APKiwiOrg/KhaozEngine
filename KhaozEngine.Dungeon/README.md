@@ -237,7 +237,7 @@ passable/blocked cell counts, then the whole space's connected-component count (
 `tools/KeDungeon/NavReport.cs`). `--agent-height` defaults to `DungeonNav.DefaultAgentHeight`.
 `--require-connected` turns a report of more than one component into exit code 1, so the verb doubles as a
 CI gate ("does this layout produce a fully navigable space"). Connectivity counts both same-layer 8-neighbor
-grid adjacency (corner-cut prevented, matching `GridPathPlanner`'s own A* neighbor expansion) and every
+grid adjacency (corner-cut prevented, matching the steps of `GridPathPlanner`) and every
 `NavSpace.Links` stair connection, so it agrees with what `GridPathPlanner` can actually traverse rather than
 just what looks adjacent on the grid. `nav --yaw` applies the same plot rotation as `bake --yaw`.
 Roofed layout JSON retains its ceiling height, so `--agent-height` affects file-backed nav baking when the

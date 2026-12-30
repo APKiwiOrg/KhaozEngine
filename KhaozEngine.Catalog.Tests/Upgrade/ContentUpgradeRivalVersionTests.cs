@@ -351,7 +351,7 @@ internal sealed class RivalAdvancesTheVersionStore(
             cancellationToken);
         await inner.PublishAsync(
             new ContentPublishRequest(
-                "a-rival-runner", "oid:rival", "the rival takes the version", baseVersion, 0, 0),
+                "a-rival-runner", "oid:rival", "the rival takes the version", baseVersion, 0, 0) { ExpectedDraftHash = null },
             cancellationToken);
 
         await inner.ApplyEditsAsync(
@@ -382,6 +382,7 @@ internal sealed class RivalAdvancesTheVersionStore(
                 0,
                 0)
             {
+                ExpectedDraftHash = null,
                 Upgrade = definition.Stamp,
             },
             cancellationToken);

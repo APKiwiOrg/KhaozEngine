@@ -116,6 +116,51 @@ public abstract partial class ContentAuthoringStoreConformance
                 RaceFirstId);
     }
 
+    /// <summary>A rival run that fails opens the draft both share, and a person's edit in that gap is not published.</summary>
+    [Fact]
+    public virtual async Task AnEditThatAFailedRivalRunLetInIsNotPublished()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        race.Second.Once(UpgradeRunnerStep.Commit, () => throw Deadlock(), RaceFirstId);
+        race.Second.Once(UpgradeRunnerStep.Discard, () => PersonEditsAsync(store));
+        race.First.Once(UpgradeRunnerStep.Publishing, race.SecondReportAsync);
+
+        await AssertPersonsEditStaysUnpublishedAsync(store, await race.FirstReportAsync());
+        Assert.Equal(ContentUpgradeOutcome.OperatorDraftOpen, (await race.SecondReportAsync()).Outcome);
+    }
+
+    /// <summary>The same gap, opened by a person's own publish that failed.</summary>
+    [Fact]
+    public virtual async Task AnEditThatAFailedOrdinaryPublishLetInIsNotPublished()
+    {
+        IContentAuthoringStore store = await RaceCatalogAsync();
+        await using var race = new RunnerRace(this, store, RaceSet(), null);
+        var console = new UpgradeRunnerRaceStore(store, Registry);
+        console.Once(UpgradeRunnerStep.Commit, () => throw new IOException("the disk is full."));
+        race.First.Once(UpgradeRunnerStep.Publishing, async () =>
+        {
+            await Assert.ThrowsAsync<IOException>(() => console.PublishAsync(Request(1)));
+            await PersonEditsAsync(store);
+        });
+
+        await AssertPersonsEditStaysUnpublishedAsync(store, await race.FirstReportAsync());
+    }
+
+    static Task PersonEditsAsync(IContentAuthoringStore store)
+        => store.ApplyEditsAsync(
+            [ContentEdit.Add(Thing, new ContentKey("person"), CatalogFixtures.Fields(9))], "person", "oid:person", string.Empty);
+
+    static async Task AssertPersonsEditStaysUnpublishedAsync(IContentAuthoringStore store, ContentUpgradeReport report)
+    {
+        Assert.Equal(["one"], Keys(await RowsAsync(store)));
+        Assert.Equal(ContentUpgradeOutcome.OperatorDraftOpen, report.Outcome);
+        ContentDraft draft = await DraftAsync(store);
+        Assert.Equal(["two", "person"], draft.Changes.Edits.Select(edit => edit.Key.ToString()));
+        Assert.False(draft.IsFrozen);
+        Assert.Empty(await Ledger(store).ListUpgradesAsync());
+    }
+
     /// <summary>A runner whose start falls between two of its rival's versions reads a live draft, not an operator's.</summary>
     [Fact]
     public virtual async Task ARunnerThatStartsWhileAnotherIsHalfwayFinishesTheSet()

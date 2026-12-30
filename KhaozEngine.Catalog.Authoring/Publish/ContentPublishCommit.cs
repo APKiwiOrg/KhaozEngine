@@ -201,9 +201,8 @@ public sealed class ContentPublishCommit
         ContentDraftFreezeRelease freeze,
         CancellationToken cancellationToken)
     {
-        ContentTextPublishSnapshot snapshot = await text
-            .FreezeChangesAsync(request.ExpectedBaseVersion, cancellationToken).ConfigureAwait(false);
-        freeze.Froze(snapshot.FoundFrozen);
+        ContentTextPublishSnapshot snapshot = await ContentPublishDraftFreeze
+            .FreezeCompleteAsync(text, request, freeze, cancellationToken).ConfigureAwait(false);
         ContentTextPublishPlan plan = await new ContentTextPublisher(_publisher)
             .PrepareAsync(request, snapshot, cancellationToken).ConfigureAwait(false);
 

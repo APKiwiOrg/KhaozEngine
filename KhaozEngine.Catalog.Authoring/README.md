@@ -286,7 +286,7 @@ A consumer reads the reason and identifiers, never message wording.
 | `BaseVersionMoved` | A row or text publish expecting another baseline version | `ExpectedBaseVersion`, `ActualBaseVersion` |
 | `NoPendingDraft` | A row publish with no open draft carrying pending edits | None |
 | `FrozenDraftLost` | A publish whose store no longer holds its draft frozen for this base | `ExpectedBaseVersion` |
-| `FrozenDraftChanged` | A row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
+| `FrozenDraftChanged` | An upgrade's publish whose draft is not the one the run compared, or a row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
 | `CandidateRejected` | A candidate rejected by validation | The complete owned read-only `Findings` snapshot |
 | `CandidateEditOperationUnsupported` | A candidate edit outside the four supported operations | `Type`, `Id`, `TypeKey`, `ActualOperation`, `EditOrdinal` |
 | `CandidateForkFlagInvalid` | A candidate fork flag absent from its schema or not Bool | `Type`, `Id`, `TypeKey`, `FieldName`, `EditOrdinal` |
@@ -1184,10 +1184,14 @@ either: both runners read it as the other's live work and stood off until their 
 
 Three windows sit between a run's reads and its writes. One is closed and two are not.
 
-1. **Publish. CLOSED, by a freeze and a re-proof.** Every publish the runner performs calls `FreezeDraftAsync`
-   with the version the plan was computed against, re-reads the open draft under that marker, and publishes
-   only when it is exactly this definition's plan on that base version. While the marker stands the store
-   refuses `ApplyEditsAsync` and `DiscardDraftAsync`, so what was proved is what is published. The rule for
+1. **Publish. CLOSED, by a freeze, a re-proof and a comparison inside the store.** Every publish the runner
+   performs calls `FreezeDraftAsync` with the version the plan was computed against, re-reads the open draft
+   under that marker, and goes on only when it is exactly this definition's plan on that base version. While the
+   marker stands the store refuses `ApplyEditsAsync` and `DiscardDraftAsync`, but another publisher of the same
+   version that fails takes the marker away. So the runner hands the proved draft over with its publish request,
+   and the store's own freeze compares the opener, time, note, rows and text in the lock or transaction in which
+   it reads what it publishes. Any difference refuses with `FrozenDraftChanged` and writes nothing, not even a
+   marker. A wrapper whose freeze cannot compare is held to the draft its freeze returned. The rule for
    the marker is the whole of it: the runner freezes only a draft it has just read as exactly its own plan,
    and it releases the marker on every attempt that froze and did not publish, including a cancelled token
    and a fault of a type this package does not report on, because a run that stops for an operator must not

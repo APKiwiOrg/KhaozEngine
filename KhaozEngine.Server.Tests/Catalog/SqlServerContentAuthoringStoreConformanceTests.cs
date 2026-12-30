@@ -448,6 +448,16 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
+    public override Task AnEditThatAFailedRivalRunLetInIsNotPublished()
+        => base.AnEditThatAFailedRivalRunLetInIsNotPublished();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnEditThatAFailedOrdinaryPublishLetInIsNotPublished()
+        => base.AnEditThatAFailedOrdinaryPublishLetInIsNotPublished();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
     public override Task ARunnerThatStartsWhileAnotherIsHalfwayFinishesTheSet()
         => base.ARunnerThatStartsWhileAnotherIsHalfwayFinishesTheSet();
 

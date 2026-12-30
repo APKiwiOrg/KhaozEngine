@@ -25062,7 +25062,8 @@ own work: the actor matches and each edit equals an edit of a plan this run comp
 `OperatorDraftOpen`, untouched. The pin is
 never moved. A pin on the active version does not block the publish and the report names the version to repin
 to. Before every publish it freezes the draft, re-reads it and requires exactly its own plan on the expected
-base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
+base. The store then compares that draft once more in the step that reads what it publishes, so an operator edit
+that lands in the draft is never published inside an upgrade. It freezes only a
 draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
 did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
 ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a

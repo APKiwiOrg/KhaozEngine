@@ -1139,6 +1139,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   person. A few narrow cases in which a run still stops are in
   [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476). The catalog schema stays at version 4.
   [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- A catalog upgrade no longer publishes an edit that another writer makes between the run's last check of its draft and
+  the store's freeze. That needed a second publisher of the same version to fail in between, because its cleanup opens
+  the shared draft. The store now compares the draft in the step that reads what it publishes and refuses any other
+  with `ContentAuthoringRefusal.FrozenDraftChanged`, before it writes anything.
+  [#2489](https://github.com/APKiwiOrg/KhaozEngine/issues/2489)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

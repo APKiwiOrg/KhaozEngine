@@ -25,6 +25,9 @@ public enum UpgradeRunnerStep
     /// <summary>The runner's freeze is in the store.</summary>
     Frozen,
 
+    /// <summary>The runner has compared its draft and hands it to the store's publish, which has not frozen it yet.</summary>
+    Publishing,
+
     /// <summary>The pack is written and the version is not committed.</summary>
     Commit,
 
@@ -57,7 +60,7 @@ internal sealed class RunnerDeath() : Exception("the runner's process ended here
 
 /// <summary>One runner's own view of a shared store, publishing over itself, with one-shot actions at named steps.</summary>
 internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
-    IContentTextAuthoringStore, IContentDraftFreezeStore, IContentUpgradeLedger
+    IContentTextAuthoringStore, IContentDraftFreezeStore, IContentExpectedDraftFreeze, IContentUpgradeLedger
 {
     readonly Lock _gate = new();
     readonly List<(UpgradeRunnerStep Step, string? UpgradeId, Func<Task> Action)> _actions = [];
@@ -153,9 +156,12 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         return ((IContentDraftFreezeStore)Inner).ClearDraftFreezeAsync(expectedBaseVersion, cancellationToken);
     }
 
-    public override Task<ContentPublishResult> PublishAsync(
+    public override async Task<ContentPublishResult> PublishAsync(
         ContentPublishRequest request, CancellationToken cancellationToken = default)
-        => _commit.PublishAsync(request, cancellationToken);
+    {
+        await AtAsync(UpgradeRunnerStep.Publishing);
+        return await _commit.PublishAsync(request, cancellationToken);
+    }
 
     public async Task<ContentVersionRecord> CommitTextPublishAsync(
         ContentTextPublishPlan plan,
@@ -191,6 +197,10 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
     public Task<ContentTextPublishSnapshot> FreezeChangesAsync(
         int expectedBaseVersion, CancellationToken cancellationToken = default)
         => Text.FreezeChangesAsync(expectedBaseVersion, cancellationToken);
+
+    public Task<ContentTextPublishSnapshot> FreezeExpectedChangesAsync(
+        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
+        => ((IContentExpectedDraftFreeze)Inner).FreezeExpectedChangesAsync(expectedBaseVersion, expected, cancellationToken);
 
     public Task<ContentVersionTextSnapshot> ReadTextSnapshotAsync(
         int versionNumber, CancellationToken cancellationToken = default)

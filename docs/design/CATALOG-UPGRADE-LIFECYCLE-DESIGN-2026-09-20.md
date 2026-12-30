@@ -210,12 +210,16 @@ as the other's live work and stood off until their patience ran out.
 
 Three windows sit between a run's reads and its writes. One is closed and two are only narrowed.
 
-1. **The publish window is CLOSED, by a freeze and a re-proof.** Every publish the runner performs calls
-   `FreezeDraftAsync` with the version the plan was computed against, re-reads the open draft under that
-   marker, and publishes only when it is exactly this definition's plan on that base version. While the
-   marker stands the store refuses `ApplyEditsAsync` and `DiscardDraftAsync`, so what was proved is what is
-   published. The marker rule is stated in full: the runner freezes only a draft it has just read as exactly
-   its own plan, and it releases the marker on every attempt that froze and did not publish, including a
+1. **The publish window is CLOSED, by a freeze, a re-proof and a comparison inside the store.** Every publish
+   the runner performs calls `FreezeDraftAsync` with the version the plan was computed against, re-reads the
+   open draft under that marker, and goes on only when it is exactly this definition's plan on that base
+   version. While the marker stands the store refuses `ApplyEditsAsync` and `DiscardDraftAsync`, but another
+   publisher of the same version that fails takes the marker away. So the proved draft goes with the publish
+   request, and the store's freeze compares it in the lock or transaction in which it reads what it publishes.
+   Reading and comparing once more in the runner would only move the gap. A difference refuses with
+   `FrozenDraftChanged` and writes nothing. The marker rule is stated in full: the runner freezes only a draft
+   it has just read as exactly its own plan, and it releases the marker on every attempt that froze and did not
+   publish, including a
    cancelled token and a fault of a type this package does not report on, because a run that stops for an
    operator must not hand back a draft they can neither edit nor discard. `FreezeDraftAsync` refuses a base
    version that is not active, so a runner that fell behind cannot take a later publisher's marker. Publishers

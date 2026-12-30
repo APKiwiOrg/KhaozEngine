@@ -159,6 +159,7 @@ sealed partial class ContentUpgradeRun
                         minimumClientBuild)
                     {
                         Upgrade = definition.Stamp,
+                        ExpectedDraft = frozen,
                     },
                     CancellationToken).ConfigureAwait(false);
 

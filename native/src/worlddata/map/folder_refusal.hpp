@@ -6,8 +6,7 @@
 #include "../json/token_reader.hpp"
 
 #include <exception>
-#include <new>
-#include <stdexcept>
+#include <system_error>
 
 namespace khaoz::worlddata::map {
 
@@ -17,23 +16,17 @@ struct folder_refused final : std::exception {
     folder_failure detail;
 };
 
+/// Whether a system has told that it found no memory, which it says in its own way in the place of std::bad_alloc.
+[[nodiscard]] bool ran_out_of_memory(const std::error_code& failure) noexcept;
+/// The answer about a file for the exception that is being handled.
+[[nodiscard]] folder_failure caught_failure(const folder_file& file) noexcept;
+
 /// Runs the work on one file and turns everything that it throws into an answer about that file.
 template <typename Work> auto folder_guarded(const folder_file& file, const Work& work) noexcept -> decltype(work()) {
     try {
         return work();
-    } catch (const folder_refused& refused) {
-        return refused.detail;
-    } catch (const json::read_error&) {
-        return folder_failure{folder_fault::malformed, file};
-    } catch (const budget_exceeded&) {
-        return folder_failure{folder_fault::over_budget, file};
-    } catch (const std::bad_alloc&) {
-        return folder_failure{folder_fault::out_of_memory, file};
-    } catch (const std::length_error&) {
-        return folder_failure{folder_fault::out_of_memory, file};
     } catch (...) {
-        // What a system says about a path that it cannot use has a type of its own on each of them.
-        return folder_failure{folder_fault::unreadable, file};
+        return caught_failure(file);
     }
 }
 

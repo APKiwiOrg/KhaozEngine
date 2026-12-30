@@ -2,9 +2,12 @@
 #include "map_folder_copy.hpp"
 #include "map_made_world.hpp"
 
+#include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_row_form.hpp"
 #include "worlddata/map/folder_squares.hpp"
 #include "worlddata/map/map_folder.hpp"
+#include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/root_digest.hpp"
 
 #include <doctest/doctest.h>
 
@@ -13,12 +16,15 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -54,6 +60,14 @@ template <typename Value> std::optional<folder_fault> fault_of(const folder_answ
 std::optional<folder_fault> fault_of(const loaded& answer) {
     return answer.failure ? std::optional(answer.failure->fault) : std::nullopt;
 }
+
+/// What an answer says, for a test that fails.
+template <typename Value> std::string words_of(const folder_answer<Value>& answer) {
+    const auto* failure = std::get_if<folder_failure>(&answer);
+    return failure == nullptr ? "with content" : describe(*failure);
+}
+
+std::string words_of(const loaded& answer) { return answer.failure ? describe(*answer.failure) : "with content"; }
 
 loaded load_window(const map_folder& map, const square_window& window, folder_budget& budget) {
     loaded all{std::make_unique<folder_squares>(map, budget), std::nullopt};
@@ -314,47 +328,113 @@ TEST_CASE("a world costs only the pages that are read, however many squares it h
     }
 }
 
-TEST_CASE("a map reports every failed allocation") {
-    const auto ran_out = [](const auto& answer) {
-        const auto fault = fault_of(answer);
-        REQUIRE((!fault || fault == folder_fault::out_of_memory));
-        return fault.has_value();
-    };
+/// Lets each allocation of a call fail in turn. The call gives the answer that it gives with enough memory, or it says
+/// that memory ran out.
+template <typename Call>
+void fail_each(std::string_view name, const Call& call, std::optional<folder_fault> expected = std::nullopt) {
     counted::fail_each_allocation([] {},
                                   [&] {
                                       folder_budget budget;
-                                      return ran_out(map_folder::open(yard, budget));
+                                      const auto answer = call(budget);
+                                      const auto fault = fault_of(answer);
+                                      if (fault != expected && fault != folder_fault::out_of_memory) {
+                                          counted::cancel_allocation_failure();
+                                          const auto found = std::string(name) + " answers " + words_of(answer);
+                                          FAIL(found);
+                                      }
+                                      return fault == folder_fault::out_of_memory;
                                   });
+}
+
+TEST_CASE("a map reports every failed allocation") {
+    const map_copy copy("yard");
+    // No library keeps a name of this length without memory of its own.
+    copy.edit("map.json", {"assets/manifest", "assets/a-manifest-with-a-long-name"});
+    const auto place = copy.place();
+    fail_each("open", [&](folder_budget& budget) { return map_folder::open(place, budget); });
     folder_budget first;
-    const auto opened = map_folder::open(yard, first);
+    const auto opened = map_folder::open(place, first);
     REQUIRE(std::holds_alternative<map_folder>(opened));
     const auto& map = std::get<map_folder>(opened);
-    counted::fail_each_allocation([] {},
-                                  [&] {
-                                      folder_budget budget;
-                                      return ran_out(map.region({0, -1}, budget));
-                                  });
-    counted::fail_each_allocation([] {},
-                                  [&] {
-                                      folder_budget budget;
-                                      return ran_out(map.reach({0, 0}, budget));
-                                  });
-    counted::fail_each_allocation([] {},
-                                  [&] {
-                                      folder_budget budget;
-                                      return ran_out(map.models(budget));
-                                  });
-    counted::fail_each_allocation([] {},
-                                  [&] {
-                                      folder_budget budget;
-                                      folder_squares squares(map, budget);
-                                      auto failure = squares.load(square_place{-1, -1});
-                                      if (!failure)
-                                          failure = squares.load(square_window{{0, -4}, {0, -4}});
-                                      if (!failure)
-                                          failure = squares.load_plants({{-1, -1}, {-1, -1}}, 0);
-                                      return ran_out(loaded{nullptr, failure});
-                                  });
+    fail_each("region", [&](folder_budget& budget) { return map.region({0, -1}, budget); });
+    fail_each("reach", [&](folder_budget& budget) { return map.reach({0, 0}, budget); });
+    fail_each("models", [&](folder_budget& budget) { return map.models(budget); });
+    fail_each("places", [&](folder_budget& budget) { return map.places({0, -1}, budget); });
+    fail_each("ids", [&](folder_budget& budget) { return map.ids(0, budget); });
+    fail_each("numbers", [&](folder_budget& budget) { return map.numbers_with(1, budget); });
+    fail_each("a name", [&](folder_budget& budget) { return map.find_name("canopy/roof", budget); });
+    const auto loading = [&](const auto& load) {
+        return [&map, load](folder_budget& budget) {
+            folder_squares squares(map, budget);
+            return loaded{nullptr, load(squares)};
+        };
+    };
+    fail_each("a square", loading([](folder_squares& squares) { return squares.load(square_place{-1, -1}); }));
+    fail_each("a window",
+              loading([](folder_squares& squares) { return squares.load(square_window{{0, -4}, {0, -4}}); }));
+    fail_each("plants", loading([](folder_squares& squares) { return squares.load_plants({{-1, -1}, {-1, -1}}, 0); }));
+}
+
+TEST_CASE("a lack of memory never makes a file look damaged or a map look lost") {
+    const map_copy copy("yard");
+    folder_budget first;
+    const auto opened = map_folder::open(copy.place(), first);
+    REQUIRE(std::holds_alternative<map_folder>(opened));
+    const auto read = [&](folder_budget& budget) { return std::get<map_folder>(opened).region({0, -1}, budget); };
+    constexpr std::string_view page = "pages/r_0_-1.region.jsonl";
+    const auto good = copy.read(page);
+    copy.write({page, changed(good, {"\"x\":", "\"z\":"})});
+    fail_each("a damaged page", read, folder_fault::wrong_hash);
+    copy.write({page, good});
+
+    copy.edit("pieces/s_0_-1.things.jsonl", {"\"tower\"", "\"spire\""});
+    fail_each("a page that a save has replaced", read, folder_fault::newer_revision);
+    // There is room for the page and none to look whether a save ran.
+    folder_budget little(copy.read("world.jsonl").size() - 1);
+    REQUIRE(copy.read(page).size() < little.left());
+    CHECK(fault_of(read(little)) == folder_fault::over_budget);
+
+    std::filesystem::remove(copy.path("world.jsonl"));
+    const auto place = copy.place();
+    fail_each(
+        "a folder without its start page", [&](folder_budget& budget) { return map_folder::open(place, budget); },
+        folder_fault::rebuild_needed);
+}
+
+TEST_CASE("a lack of memory has one answer, whoever tells it") {
+    const auto told_by = [](const std::function<void()>& work) {
+        const folder_file file{folder_kind::things, {3, -4}};
+        const auto answer = folder_guarded(file, [&]() -> folder_answer<bool> {
+            work();
+            return true;
+        });
+        const auto* failure = std::get_if<folder_failure>(&answer);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->file == file);
+        return failure->fault;
+    };
+    const auto system = [&](std::errc code) {
+        const auto thrown = [&] { throw std::system_error(std::make_error_code(code)); };
+        const auto about_path = [&] { throw std::filesystem::filesystem_error("", std::make_error_code(code)); };
+        const auto fault = told_by(thrown);
+        CHECK(told_by(about_path) == fault);
+        return fault;
+    };
+    const auto refused = [&](refusal_reason reason) {
+        const auto fault = told_by([&] { throw refusal_error(refusal(reason)); });
+        CHECK(told_by([&] { throw digest_refusal_error(refusal(reason)); }) == fault);
+        return fault;
+    };
+    CHECK(told_by([] { throw std::bad_alloc(); }) == folder_fault::out_of_memory);
+    CHECK(told_by([] { throw std::length_error(""); }) == folder_fault::out_of_memory);
+    CHECK(system(std::errc::not_enough_memory) == folder_fault::out_of_memory);
+    CHECK(refused(refusal_reason::out_of_memory) == folder_fault::out_of_memory);
+
+    CHECK(system(std::errc::permission_denied) == folder_fault::unreadable);
+    CHECK(refused(refusal_reason::document_read_failed) == folder_fault::malformed);
+    CHECK(told_by([] { throw khaoz::worlddata::json::read_error(); }) == folder_fault::malformed);
+    CHECK(told_by([] { throw budget_exceeded(); }) == folder_fault::over_budget);
+    CHECK(told_by([] { throw std::runtime_error(""); }) == folder_fault::unreadable);
 }
 
 TEST_SUITE_END();

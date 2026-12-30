@@ -327,11 +327,11 @@ For every file, in this order:
 
 **The spelling on the disk counts.** A file whose name differs from the built one only in capital letters is `missing`, also on a system that would open it. Otherwise a map could work on one system and be damaged on another.
 
-**Memory is counted before it is taken.** What goes over the bytes that the caller allows is `over_budget`, and nothing stays taken. Opening reads `world.jsonl` and `map.json` and no other file. So its memory grows with the number of regions and of name pages, and never with the content of a square.
+**Memory is counted before it is taken.** What goes over the bytes that the caller allows is `over_budget`, and nothing stays taken. When the system has no memory, the answer is `out_of_memory` at every step. Both say something about this moment and nothing about the file. Opening reads `world.jsonl` and `map.json` and no other file. So its memory grows with the number of regions and of name pages, and never with the content of a square.
 
 **Normal, staged, normal.** If the normal file is missing or wrong, try `<name>.<sha256>.new`, then the normal name once more. The second try catches a save that renamed the file in between.
 
-**If a file is still wrong,** read `world.jsonl` again. If its bytes changed, a save ran in between. The answer is then `newer_revision`, and the caller opens the map again. If not, the piece is damaged.
+**If a file is still wrong,** read `world.jsonl` again. If its bytes changed, a save ran in between. The answer is then `newer_revision`, and the caller opens the map again. If not, the piece is damaged. A reader without room or memory for this look answers `over_budget` or `out_of_memory` and calls nothing damaged.
 
 | Case | Answer |
 |---|---|

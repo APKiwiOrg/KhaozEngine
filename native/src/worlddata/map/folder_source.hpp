@@ -44,8 +44,8 @@ class folder_source {
     /// out before its hash is right. The budget keeps the charge for the bytes that are given.
     [[nodiscard]] folder_answer<folder_bytes> read(const folder_file& file, const file_ref& expected,
                                                    folder_budget& budget) const noexcept;
-    /// Whether another start page stands there now. False when the budget has no room to look.
-    [[nodiscard]] bool start_changed(const file_ref& opened, folder_budget& budget) const noexcept;
+    /// Whether another start page stands there now. A failure when there is no room or no memory to look.
+    [[nodiscard]] folder_answer<bool> start_changed(const file_ref& opened, folder_budget& budget) const noexcept;
 
     [[nodiscard]] folder_reads reads() const noexcept {
         return {counts_->files.load(std::memory_order_relaxed), counts_->bytes.load(std::memory_order_relaxed)};

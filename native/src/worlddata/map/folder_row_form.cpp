@@ -14,7 +14,7 @@
 #include "typed_value.hpp"
 #include "water_block.hpp"
 
-#include "../files/folder_read.hpp"
+#include "../files/folder_os.hpp"
 #include "../json/json_reader.hpp"
 #include "../json/token_reader.hpp"
 
@@ -141,7 +141,7 @@ bool safe_path(std::string_view quoted) {
     std::u16string_view rest(path);
     while (true) {
         const auto end = rest.find(u'/');
-        if (std::holds_alternative<files::error>(files::entry_name::parse(rest.substr(0, end))))
+        if (!files::valid_name(rest.substr(0, end)))
             return false;
         if (end == std::u16string_view::npos)
             return true;

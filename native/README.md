@@ -6957,6 +6957,11 @@ the budget as it was. A refusal is a `folder_failure` with the fault, the file, 
 hash, and the line. An empty answer always means that no page names such a file. `staged_files()` counts files that still
 have the name of a save that did not finish, `reads()` the files and bytes that were read.
 
+`over_budget` and `out_of_memory` say something about this moment and nothing about the file. `folder_refusal` turns
+every exception into an answer, so each way in which a library or a system reports a lack of memory ends there. A wrong
+file is called damaged only after a look whether a save ran. Without room or memory for that look the answer is one of
+these two.
+
 `folder_squares::load` reads a window: its squares, then the squares of everything that reaches into them, then the
 squares of the names that these use, as the reach pages say. `load_plants` reads the plants that can stand in it. The
 state of a square is `not_loaded`, `empty`, `loaded` or `damaged`. A damaged square keeps its failure, and its neighbours

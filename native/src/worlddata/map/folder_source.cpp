@@ -59,7 +59,7 @@ files::result<files::opened_file> open_plain(const files::opened_file& folder, c
 bool spelled_exactly(const std::filesystem::path& root, const std::filesystem::path& name) {
     std::error_code failure;
     const auto real = std::filesystem::canonical(root / name, failure);
-    if (failure == std::errc::not_enough_memory)
+    if (ran_out_of_memory(failure))
         throw std::bad_alloc();
     if (failure)
         return true;
@@ -96,6 +96,9 @@ folder_answer<folder_bytes> folder_source::read_path(const folder_file& file, st
     folder_failure answer{folder_fault::missing, file};
     if (const auto* failure = std::get_if<files::error>(&read)) {
         answer.fault = fault_of(failure->reason);
+        // No caller may take this for something about the file.
+        if (answer.fault == folder_fault::out_of_memory)
+            throw std::bad_alloc();
         answer.found_bytes = failure->actual;
         return answer;
     }
@@ -185,20 +188,18 @@ folder_answer<folder_bytes> folder_source::read(const folder_file& file, const f
     });
 }
 
-bool folder_source::start_changed(const file_ref& opened, folder_budget& budget) const noexcept {
+folder_answer<bool> folder_source::start_changed(const file_ref& opened, folder_budget& budget) const noexcept {
     const folder_file file{folder_kind::world};
-    const budget_scope charged(budget);
-    if (!budget.charge(opened.bytes))
-        return false;
-    const auto changed = folder_guarded(file, [&]() -> folder_answer<bool> {
+    return folder_guarded(file, [&]() -> folder_answer<bool> {
+        const budget_scope charged(budget);
+        if (!budget.charge(opened.bytes))
+            throw budget_exceeded{};
         const auto now = read_path(file, "world.jsonl", opened.bytes);
         if (const auto* failure = std::get_if<folder_failure>(&now))
             return failure->fault == folder_fault::over_limit || failure->fault == folder_fault::missing;
         const auto& bytes = std::get<folder_bytes>(now).bytes;
         return bytes.size() != opened.bytes || sha256(bytes) != opened.sha256;
     });
-    const auto* answer = std::get_if<bool>(&changed);
-    return answer != nullptr && *answer;
 }
 
 } // namespace khaoz::worlddata::map

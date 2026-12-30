@@ -58,8 +58,13 @@ folder_answer<folder_bytes> read_named(const folder_source& source, const file_r
     if (failure == nullptr)
         return found;
     const auto fault = failure->fault;
-    if ((fault == folder_fault::missing || fault == folder_fault::wrong_length || fault == folder_fault::wrong_hash) &&
-        source.start_changed(revision, budget))
+    if (fault != folder_fault::missing && fault != folder_fault::wrong_length && fault != folder_fault::wrong_hash)
+        return found;
+    const auto changed = source.start_changed(revision, budget);
+    // Nobody may call a file damaged before it is known that no save ran.
+    if (const auto* unknown = std::get_if<folder_failure>(&changed))
+        return *unknown;
+    if (const auto* newer = std::get_if<bool>(&changed); newer != nullptr && *newer)
         failure->fault = folder_fault::newer_revision;
     return found;
 }

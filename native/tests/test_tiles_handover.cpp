@@ -335,7 +335,7 @@ TEST_SUITE("tiles_handover") {
         for (const auto kind : {manifest_kind, foliage_kind, clearance_kind})
             CHECK(part(same, kind) == part(base, kind));
 
-        const khaoz_tiles_byte_view nothing{sizeof(nothing), KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
+        const khaoz_tiles_byte_view nothing{sizeof(nothing), khaoz_native_abi_version(), nullptr, 0, 0};
         test::handover_rows clear;
         clear.desc.foliage = clear.desc.clearance = clear.desc.index = &nothing;
         const auto bare = document.prepare(clear, 3);

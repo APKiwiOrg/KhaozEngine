@@ -1,5 +1,6 @@
 #include "plant_instances.hpp"
 
+#include "abi/abi_version.hpp"
 #include "plant_retention.hpp"
 #include "scene_plant_input.hpp"
 
@@ -143,7 +144,7 @@ plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
         total += model.weight;
     }
     const terrain::cover_desc description{sizeof(terrain::cover_desc),
-                                          KHAOZ_NATIVE_ABI_VERSION,
+                                          current_abi_version(),
                                           layer.scale_min,
                                           layer.scale_max,
                                           layer.root_offset,

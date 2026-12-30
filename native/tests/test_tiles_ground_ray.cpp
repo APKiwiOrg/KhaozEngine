@@ -67,7 +67,7 @@ test::region_draft soil_on(const std::vector<soil_tile>& soil) {
 
 khaoz_tiles_ray_request request_at(const vec3& origin, const vec3& direction, std::int32_t plane = 0) {
     return {static_cast<std::uint32_t>(sizeof(khaoz_tiles_ray_request)),
-            KHAOZ_NATIVE_ABI_VERSION,
+            khaoz_native_abi_version(),
             plane,
             {origin.x, origin.y, origin.z},
             {direction.x, direction.y, direction.z},

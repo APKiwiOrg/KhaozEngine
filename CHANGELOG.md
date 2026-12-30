@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
+  from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
+  identities are unchanged.
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
 - **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)
@@ -41,6 +44,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     to 0.59 ms
   - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
     the same, so a navigation bake stays valid
+- A character step against installed boxes and meshes is faster where it needs exact sweep arithmetic, and answers the
+  same bit for bit. The arithmetic now copies and clears only the words a number uses. Lowest average time per step
+  over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
+  - A held jump into a sheer face 2.35 to 0.40 ms on a box and 1.46 to 0.23 ms on a mesh
+  - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
 - `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
@@ -304,6 +312,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - On macOS, the native ABI reports the C++ standard-library exception message through
   `khaoz_last_error_message` when a call fails with an internal error.
+- Native ABI 59 defines `KHAOZ_NATIVE_ABI_VERSION` in `khaoz_abi_version.h`. It was in `khaoz_core.h` before.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -770,7 +779,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 58 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 59 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

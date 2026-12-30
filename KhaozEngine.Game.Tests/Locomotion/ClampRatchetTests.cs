@@ -152,9 +152,10 @@ public partial class ClampRatchetTests
             if (s.VerticalVelocity == t.JumpSpeed) jumps++;
             // NEVER INSIDE TERRAIN: the ground clamp still forbids penetration, which is the property the fix must
             // not trade away. Refusing the raise outright would buy the invariant with a tunnel.
-            Assert.True(feet >= f.Ground(s.Position.X, s.Position.Z) - 1e-3f,
-                $"tick {i} left the capsule under terrain, feet={feet:F5}, " +
-                $"ground={f.Ground(s.Position.X, s.Position.Z):F5}");
+            float ground = f.Ground(s.Position.X, s.Position.Z);
+            if (!(feet >= ground - 1e-3f))
+                Assert.Fail($"tick {i} left the capsule under terrain, feet={feet:F5}, ground={ground:F5} " +
+                    $"(heading {heading}, run {run}, jump {jump}, dt {dt:R})");
 
             // THE PER-TICK INVARIANT, checked on EVERY tick of EVERY case in this file rather than as a case of its
             // own. It is the aggregate assertions' missing half: every other measurement here is a total (a peak, a
@@ -176,9 +177,11 @@ public partial class ClampRatchetTests
             if (!startedGrounded)
             {
                 float allowed = MathF.Max(0f, MathF.Max(vStart, s.VerticalVelocity) * dt) + PerTickRiseEpsilon;
-                Assert.True(feet - feetStart <= allowed,
-                    $"tick {i} rose {feet - feetStart:F5} m with no footing, past the {allowed:F5} m its own " +
-                    $"vertical motion allows (vStart {vStart:F3}, vEnd {s.VerticalVelocity:F3}, dt {dt:F5})");
+                float rise = feet - feetStart;
+                if (!(rise <= allowed))
+                    Assert.Fail($"tick {i} rose {rise:F5} m with no footing, past the {allowed:F5} m its own " +
+                        $"vertical motion allows (heading {heading}, run {run}, jump {jump}, " +
+                        $"vStart {vStart:F3}, vEnd {s.VerticalVelocity:F3}, dt {dt:R})");
             }
         }
         return (peak, s.Position.Y - t.CapsuleHalfHeight - startFeet, grants, jumps);
@@ -212,10 +215,11 @@ public partial class ClampRatchetTests
         (float peak, float final, int grants, int jumps) = Ride(t, Cliff, Uphill(StartX, StartZ), run: false, jump: false,
             Dt, seconds: 80f);
 
-        string measured = $"peak {peak:F3} m above the start, final {final:F3} m, grants {grants}, jumps {jumps}";
         Assert.Equal(0, jumps);
-        Assert.True(peak <= SlideTransient, $"the walk climbed the face: {measured}");
-        Assert.True(final < 0f, $"the walk did not slide down the face: {measured}");
+        if (!(peak <= SlideTransient))
+            Assert.Fail($"the walk climbed the face: {DescribeRide(peak, final, grants, jumps)}");
+        if (!(final < 0f))
+            Assert.Fail($"the walk did not slide down the face: {DescribeRide(peak, final, grants, jumps)}");
     }
 
     // ---- (b) run plus held jump, diagonally ----
@@ -231,10 +235,14 @@ public partial class ClampRatchetTests
         (float peak, float final, int grants, int jumps) = Ride(t, Cliff, Rotate(Uphill(StartX, StartZ), 50f), run: true,
             jump: true, Dt, seconds: 80f);
 
-        string measured = $"peak {peak:F3} m above the start, final {final:F3} m, grants {grants}, jumps {jumps}";
-        Assert.True(peak <= SlideTransient, $"the running jump climbed the face: {measured}");
-        Assert.True(final < 0f, $"the run did not slide down the face: {measured}");
+        if (!(peak <= SlideTransient))
+            Assert.Fail($"the running jump climbed the face: {DescribeRide(peak, final, grants, jumps)}");
+        if (!(final < 0f))
+            Assert.Fail($"the run did not slide down the face: {DescribeRide(peak, final, grants, jumps)}");
     }
+
+    static string DescribeRide(float peak, float final, int grants, int jumps) =>
+        $"peak {peak:F3} m above the start, final {final:F3} m, grants {grants}, jumps {jumps}";
 
     // ---- (c) the tick rate must not be a climbing aid ----
 
@@ -254,8 +262,8 @@ public partial class ClampRatchetTests
         (float peak, float final, _, _) = Ride(t, Cliff, Rotate(Uphill(StartX, StartZ), 50f), run: true, jump: true, dt,
             seconds: 80f);
 
-        Assert.True(peak <= SlideTransient,
-            $"a {1f / dt:F0} Hz tick climbed the face: peak {peak:F3} m above the start, final {final:F3} m");
+        if (!(peak <= SlideTransient))
+            Assert.Fail($"a {1f / dt:F0} Hz tick climbed the face: peak {peak:F3} m above the start, final {final:F3} m");
     }
 
     // ---- (d) the open-face wedge census ----
@@ -302,7 +310,7 @@ public partial class ClampRatchetTests
             {
                 launches++;
                 // The launch tick: no footing to see in Grounded, the grant plainly visible beside it.
-                Assert.False(s.Grounded, $"tick {i} launched and still reported Grounded");
+                if (s.Grounded) Assert.Fail($"tick {i} launched and still reported Grounded");
                 if (s.SupportGranted) hiddenGrants++;
             }
             else if (!s.Grounded && s.SupportGranted)
@@ -316,7 +324,7 @@ public partial class ClampRatchetTests
             }
         }
 
-        Assert.True(launches > 10, $"the fixture never ran a hop cycle, launches={launches}");   // ~24 ticks per hop at 30 Hz, so 300 ticks is 14
+        if (!(launches > 10)) Assert.Fail($"the fixture never ran a hop cycle, launches={launches}");
         Assert.Equal(launches, hiddenGrants);
         Assert.Equal(0, airborneGrants);
     }

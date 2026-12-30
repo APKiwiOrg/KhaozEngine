@@ -70,7 +70,7 @@ struct world {
 
     khaoz_status read_manifest(std::string_view text) {
         const khaoz_tiles_manifest_desc desc{static_cast<std::uint32_t>(sizeof(desc)),
-                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             khaoz_native_abi_version(),
                                              bytes_of("world"),
                                              bytes_of(text),
                                              5,
@@ -82,7 +82,7 @@ struct world {
 
     khaoz_status read_region(std::string_view text) {
         const khaoz_tiles_region_input input{static_cast<std::uint32_t>(sizeof(input)),
-                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             khaoz_native_abi_version(),
                                              bytes_of("body"),
                                              bytes_of(text),
                                              4,
@@ -143,7 +143,7 @@ TEST_CASE("AFailedCatalogAppendLeavesTheWorld" * doctest::test_suite("json_alloc
     REQUIRE(store.read_manifest(manifest_text(region_text())) == KHAOZ_OK);
     constexpr std::string_view catalog = R"({"materials":[{"id":1,"name":"soil","color":"#123456"}]})";
     const khaoz_tiles_catalog_source source{static_cast<std::uint32_t>(sizeof(source)),
-                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            khaoz_native_abi_version(),
                                             bytes_of("soil"),
                                             bytes_of(catalog),
                                             4,

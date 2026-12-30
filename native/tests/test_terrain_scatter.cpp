@@ -19,7 +19,7 @@ struct scatter_terrain : khaoz::test::OwnedWorldDocument {
         const khaoz_terrain_biome_band band{-infinity, infinity, height, 0, 0, {}};
         khaoz_terrain_config_desc config{};
         config.byte_size = sizeof(config);
-        config.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        config.abi_version = khaoz_native_abi_version();
         config.bands = &band;
         config.band_count = 1;
         REQUIRE(khaoz_terrain_set_config(token, &config) == KHAOZ_OK);
@@ -87,7 +87,7 @@ TEST_SUITE("terrain_scatter") {
 
         khaoz_terrain_scatter_desc desc{};
         desc.byte_size = sizeof(desc);
-        desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        desc.abi_version = khaoz_native_abi_version();
         desc.seed = -31;
         desc.cell_size = 2;
         desc.jitter = 0.25f;
@@ -168,7 +168,7 @@ TEST_SUITE("terrain_scatter") {
         constexpr khaoz_terrain_biome_rule meadow_rule{0, {}, 1, 0, 1};
         khaoz_terrain_scatter_desc boundary{};
         boundary.byte_size = sizeof(boundary);
-        boundary.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        boundary.abi_version = khaoz_native_abi_version();
         boundary.seed = -31;
         boundary.scale_min = 0.75f;
         boundary.scale_max = 1.5f;
@@ -232,7 +232,7 @@ TEST_SUITE("terrain_scatter") {
         constexpr std::array<khaoz_terrain_prop_kind, 2> kinds{{{2, 1}, {0, 2}}};
         khaoz_terrain_companion_desc desc{};
         desc.byte_size = sizeof(desc);
-        desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        desc.abi_version = khaoz_native_abi_version();
         desc.seed = -57;
         desc.count_min = 2;
         desc.count_max = 3;
@@ -314,7 +314,7 @@ TEST_SUITE("terrain_scatter") {
 
         constexpr std::array weights{1.0f, 3.0f, 2.0f};
         const khaoz_terrain_cover_desc desc{sizeof(desc),
-                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            khaoz_native_abi_version(),
                                             0.75f,
                                             1.5f,
                                             0.375f,

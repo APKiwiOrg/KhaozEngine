@@ -7,7 +7,9 @@ import subprocess
 import sys
 
 
-CORE_HEADER = "native/include/khaoz/khaoz_core.h"
+VERSION_HEADER = "native/include/khaoz/khaoz_abi_version.h"
+# The number was here before it had a header of its own, and a base commit can be that old.
+OLD_VERSION_HEADER = "native/include/khaoz/khaoz_core.h"
 ABI_SURFACE = ("native/include", "native/exports", "native/areas.txt")
 VERSION_DEFINE = re.compile(r"^#define KHAOZ_NATIVE_ABI_VERSION ([0-9]+)u$", re.MULTILINE)
 
@@ -20,9 +22,10 @@ def git(*args):
 
 
 def abi_version(commit):
-    match = VERSION_DEFINE.search(git("show", f"{commit}:{CORE_HEADER}"))
+    header = VERSION_HEADER if git("ls-tree", "--name-only", "--full-tree", commit, "--", VERSION_HEADER) else OLD_VERSION_HEADER
+    match = VERSION_DEFINE.search(git("show", f"{commit}:{header}"))
     if match is None:
-        raise ValueError(f"{commit}:{CORE_HEADER} has no valid KHAOZ_NATIVE_ABI_VERSION define")
+        raise ValueError(f"{commit}:{header} has no valid KHAOZ_NATIVE_ABI_VERSION define")
     return int(match[1])
 
 

@@ -1,5 +1,6 @@
 #include "world.hpp"
 
+#include "abi/abi_version.hpp"
 #include "common/fp_scope.hpp"
 
 #include <cmath>
@@ -65,7 +66,7 @@ khaoz_status World::create(const khaoz_world_desc& desc, khaoz_token& token) {
 
 khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<World>& world,
                               uint32_t unavailable_identity) {
-    if (desc.abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (desc.abi_version != current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     const fp::FpScope fp;
     if (!finite(desc.gravity) || desc.body_capacity == 0 || desc.body_capacity > Token::slot_count ||

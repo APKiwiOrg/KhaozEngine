@@ -401,6 +401,21 @@ internal static class TileOracleAllowedCalls
         target == "System.Runtime:System.Array::Empty()->!!0[]<1>" &&
         arguments is [{ Name: "KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile" }];
 
+    private static bool AllowedReachCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0
+        ? ReachCalls.Contains(target) : EmptyTiles(target, arguments);
+
+    private static readonly HashSet<string> ReachCalls = new(StringComparer.Ordinal)
+    {
+        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile",
+        "System.Collections:System.Collections.Generic.HashSet`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.HashSet`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.PathOracle+Tile)->System.Boolean",
+        "System.Runtime:System.Math::Max(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
+    };
+
     private static bool AllowedPathWireCall(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0
         ? PathWireCalls.Contains(target) : AllowedMapCall(target, arguments) || EmptyTiles(target, arguments);
 
@@ -674,6 +689,7 @@ internal static class TileOracleAllowedCalls
         [typeof(RebakeOracle).FullName!] = AllowedMovementCall,
         [typeof(PathOracle).FullName!] = AllowedPathCall,
         [typeof(PathWireOracle).FullName!] = AllowedPathWireCall,
+        [typeof(ReachOracle).FullName!] = AllowedReachCall,
         [typeof(PlacementOracle).FullName!] = Plain(SharedDtoCalls),
         [typeof(WalkRowsOracle).FullName!] = Plain(WalkCalls, SharedDtoCalls),
         [typeof(WalkOracle).FullName!] = Plain(WalkQueryCalls, SharedDtoCalls),

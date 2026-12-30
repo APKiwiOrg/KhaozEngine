@@ -937,7 +937,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles calls, internal renderer lease)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, the worldstore and tiles calls of collision, bakes, searches, saves and native versions, internal renderer lease)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -947,7 +947,7 @@ share is the three foundation packages each already depends on (`Primitives`, `S
 `TileWorld` deliberately does NOT reference
 `Terrain` (which `MapDoc` does), because a tile lattice carries its own corner heights and has no analytic
 field to sample, and it does not reference `Navigation` either: per-edge walls cannot be expressed in a
-`NavGrid`'s per-cell blocking model, so `TilePathfinder` is its own BFS over `TileCollisionMap`. An
+`NavGrid`'s per-cell blocking model, so `TilePathfinder` is its own BFS over `TileCollisionMap`, run in C++. An
 `IPathPlanner` adapter over it (tile centres to `Vector3`) is a follow-up for when NPC AI wants `Navigation`'s
 utilities, and would live on the `TileWorld` side, so the non-edge holds either way.
 
@@ -1242,9 +1242,9 @@ uses the same alphabet, padding and whitespace rules as `Convert.FromBase64Strin
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the
 memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_block_create` and `khaoz_tiles_block_release`.
-The internal native versions of its documents and mirrors of its collision maps also call the `worldstore` and `tiles`
-exports, and so do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
-and no TileWorld read, bake, search or check routes through them yet.
+Its collision map, bakes, moves and path searches, its saves and the native versions of its documents call the
+`worldstore` and `tiles` exports. Only comparison tests reach the internal adapter for the clearance check and the flag map
+copies of `khaoz_tiles_patch_collision_map`.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 MapDoc reaches the native worldmath routines through Terrain's existing Native reference. Native grants MapDoc
 friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and MapDoc.Physics use the shared yaw

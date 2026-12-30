@@ -49,16 +49,36 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
         {
             TileNativeBlock block = _block;
             if ((uint)index >= (uint)block.Slots) ThrowIndex();
-            bool shared = block.Shared;
-            if (shared) block = block.Copy();
+            // A step, a hand-over and a dirty check share the block, so a write to one of its own has nothing new to note.
+            if (block.Shared || Plane?.Region is { IsNoted: false }) block = Own();
             ((T*)block.Data)[index] = value;
-            if (shared)
-            {
-                _block = block;
-                Plane?.Region?.Touch();
-            }
             GC.KeepAlive(block);
         }
+    }
+
+    /// <summary>Notes the write that comes next, and gives the layer a block that nobody shares.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private TileNativeBlock Own()
+    {
+        var region = Plane?.Region;
+        region?.BeforeWrite();
+        TileNativeBlock block = _block;
+        if (!block.Shared) return block;
+        _block = block = block.Copy();
+        region?.Touch();
+        return block;
+    }
+
+    /// <summary>Writes one value to each of these places.</summary>
+    internal void Write(ReadOnlySpan<ushort> places, ReadOnlySpan<ushort> values, Func<ushort, T> convert)
+    {
+        if (places.IsEmpty) return;
+        this[places[0]] = convert(values[0]);
+        // After the first write the block is this layer's own and the region is noted.
+        TileNativeBlock block = _block;
+        var slots = new Span<T>(block.Data, block.Slots);
+        for (int i = 1; i < places.Length; i++) slots[places[i]] = convert(values[i]);
+        GC.KeepAlive(block);
     }
 
     /// <summary>A free layer over the same memory until either layer is written. Call on the writing thread.</summary>

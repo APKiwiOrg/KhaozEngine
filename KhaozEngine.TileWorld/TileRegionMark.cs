@@ -30,6 +30,22 @@ internal readonly record struct TileRegionStart(TileRegion Region, TileRegionMar
 public sealed partial class TileRegion
 {
     private TileRegionMark? _stepMark;
+    private ulong _markedForStep;
+
+    /// <summary>Whether the running step has this region already, or none has to have it.</summary>
+    internal bool IsNoted => World is not { } world || _markedForStep == world.StepMarkVersion;
+
+    internal void BeforeWrite(bool content = true)
+    {
+        if (World is not { } world) return;
+        world.ReserveRegionWrite(this);
+        if (content) world.NoteSavedRegion(Coord);
+        if (_markedForStep == world.StepMarkVersion) return;
+        world.Step?.NoteWriting(this);
+        // A completed step still leaves its first subsequent write on a marked block.
+        Mark();
+        _markedForStep = world.StepMarkVersion;
+    }
 
     /// <summary>The mark of this state, made once. The first write after it drops it, in <see cref="TileRegion.Touch"/>.</summary>
     internal TileRegionMark Mark()
@@ -100,5 +116,6 @@ public sealed partial class TileRegion
         World = null;
         Dirty = start.Dirty;
         (World, JoinedAt, ChangedAt, EditedAt) = (world, start.JoinedAt, start.ChangedAt, start.EditedAt);
+        _markedForStep = world?.StepMarkVersion ?? 0;
     }
 }

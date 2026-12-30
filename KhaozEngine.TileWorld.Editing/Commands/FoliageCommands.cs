@@ -3,7 +3,7 @@ using System;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Adds or replaces one immutable cosmetic foliage layer as one reversible edit.</summary>
-public sealed class SetFoliageLayerCommand : TileCommandBase, ITileEngineCommand
+public sealed class SetFoliageLayerCommand : TileCommandBase, ITileFoliageCommand
 {
     readonly TileEditRunner _runner;
     readonly TileFoliageLayer _layer;
@@ -22,6 +22,8 @@ public sealed class SetFoliageLayerCommand : TileCommandBase, ITileEngineCommand
         SetExtents(doc);
     }
 
+    string ITileFoliageCommand.LayerId => _layer.Id;
+
     /// <inheritdoc/>
     public override void Apply(TileWorldDocument doc) => _runner.Apply(doc, Set);
 
@@ -37,42 +39,12 @@ public sealed class SetFoliageLayerCommand : TileCommandBase, ITileEngineCommand
     void SetExtents(TileWorldDocument doc)
     {
         Dirty.Clear();
-        TileDirtyRect current = Extent(_layer, doc.TileSize);
-        if (doc.GetFoliageLayer(_layer.Id) is not { } old)
-        {
-            Dirty.Add(current);
-        }
-        else
-        {
-            TileDirtyRect previous = Extent(old, doc.TileSize);
-            if (previous.Plane == current.Plane)
-                Dirty.Add(new TileDirtyRect(previous.Rect.Union(current.Rect), current.Plane));
-            else
-            {
-                Dirty.Add(previous);
-                Dirty.Add(current);
-            }
-        }
-    }
-
-    internal static TileDirtyRect Extent(TileFoliageLayer layer, float tileSize)
-    {
-        float x1 = layer.OriginX + ((layer.Width - 1) * layer.CellSize);
-        float z1 = layer.OriginZ + ((layer.Height - 1) * layer.CellSize);
-        int minX = (int)MathF.Floor(MathF.Min(TileWorldSpace.TileX(layer.OriginX, tileSize),
-            TileWorldSpace.TileX(x1, tileSize)));
-        int maxX = (int)MathF.Floor(MathF.Max(TileWorldSpace.TileX(layer.OriginX, tileSize),
-            TileWorldSpace.TileX(x1, tileSize)));
-        int minZ = (int)MathF.Floor(MathF.Min(TileWorldSpace.TileZ(layer.OriginZ, tileSize),
-            TileWorldSpace.TileZ(z1, tileSize)));
-        int maxZ = (int)MathF.Floor(MathF.Max(TileWorldSpace.TileZ(layer.OriginZ, tileSize),
-            TileWorldSpace.TileZ(z1, tileSize)));
-        return new TileDirtyRect(TileRect.FromCorners(minX, minZ, maxX, maxZ), layer.Plane);
+        Dirty.AddRange(TileFoliageAreas.Extents(doc.GetFoliageLayer(_layer.Id), _layer, doc.TileSize));
     }
 }
 
 /// <summary>Removes one cosmetic foliage layer as one reversible edit.</summary>
-public sealed class RemoveFoliageLayerCommand : TileCommandBase, ITileEngineCommand
+public sealed class RemoveFoliageLayerCommand : TileCommandBase, ITileFoliageCommand
 {
     readonly TileEditRunner _runner;
     readonly string _id;
@@ -85,8 +57,10 @@ public sealed class RemoveFoliageLayerCommand : TileCommandBase, ITileEngineComm
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         _runner = new(this);
         _id = id;
-        Dirty.Add(SetFoliageLayerCommand.Extent(RequireLayer(doc), doc.TileSize));
+        Dirty.AddRange(TileFoliageAreas.Extents(RequireLayer(doc), null, doc.TileSize));
     }
+
+    string ITileFoliageCommand.LayerId => _id;
 
     /// <inheritdoc/>
     public override void Apply(TileWorldDocument doc) => _runner.Apply(doc, Remove);
@@ -97,7 +71,7 @@ public sealed class RemoveFoliageLayerCommand : TileCommandBase, ITileEngineComm
     void Remove(TileWorldDocument doc)
     {
         Dirty.Clear();
-        Dirty.Add(SetFoliageLayerCommand.Extent(RequireLayer(doc), doc.TileSize));
+        Dirty.AddRange(TileFoliageAreas.Extents(RequireLayer(doc), null, doc.TileSize));
         doc.RemoveFoliageLayer(_id);
     }
 

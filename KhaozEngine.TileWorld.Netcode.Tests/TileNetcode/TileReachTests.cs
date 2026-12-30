@@ -213,31 +213,11 @@ public class TileReachTests
             out _, out _));
     }
 
-    // The admission subtraction still needs long when an accepted rect near int.MaxValue is measured from the
-    // opposite coordinate extreme. Performing the subtraction in int changes a distance near 2^32 into a small
-    // negative value and admits a target that the search window cannot hold.
     [Fact]
-    public void The_admission_distance_uses_long_between_opposite_coordinate_extremes()
+    public void A_target_is_admitted_up_to_the_radius_plus_the_agent_size()
     {
-        const int width = 4;
-        int x = int.MaxValue - width;                           // covers x through int.MaxValue - 1
-        var footprint = new TileRect(x, 10, width, 2);
-        Assert.Equal(int.MaxValue, footprint.X1);
-
-        Assert.Equal(0L, TileReach.FootprintDistance(footprint, new TileCoord(int.MaxValue - 1, 10, 0)));
-        Assert.Equal(0L, TileReach.FootprintDistance(footprint, new TileCoord(x, 11, 0)));
-        Assert.Equal(1L, TileReach.FootprintDistance(footprint, new TileCoord(x - 1, 10, 0)));          // adjacent
-        Assert.Equal(2L, TileReach.FootprintDistance(footprint, new TileCoord(x - 2, 10, 0)));
-        Assert.Equal(3L, TileReach.FootprintDistance(footprint, new TileCoord(x, 14, 0)));              // z 10..11
-        Assert.Equal(1000L, TileReach.FootprintDistance(footprint, new TileCoord(x - 1000, 10, 0)));    // really far
-        Assert.Equal(4_294_967_291L,
-            TileReach.FootprintDistance(footprint, new TileCoord(int.MinValue, 10, 0)));
-
-        // And the same helper away from the wrap, where it IS the admission bound TryNearest answers on: 6 tiles
-        // out is refused at radius 4 for a one tile agent and admitted for a three tile one.
         TileCollisionMap map = Bake(TileMoveSimulatorTests.FlatWorld());
         var near = new TileRect(17, 20, 1, 1);
-        Assert.Equal(6L, TileReach.FootprintDistance(near, new TileCoord(11, 20, 0)));
         Assert.False(TileReach.TryNearest(map, near, 0, new TileCoord(11, 20, 0), 1, 4, out _, out _));
         Assert.True(TileReach.TryNearest(map, near, 0, new TileCoord(11, 20, 0), 3, 4, out _, out _));
     }

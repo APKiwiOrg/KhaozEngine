@@ -17,6 +17,7 @@ void document::set_draft(block_key key, draft_owner value, change_cause cause) {
     auto& row = pending->second;
     row.cause = inserted ? cause : combined_cause(row.cause, cause);
     row.value = std::move(value);
+    row.candidates = std::numeric_limits<uint32_t>::max();
 }
 
 void document::remove(block_key key, change_cause cause) { set_draft(key, {}, cause); }
@@ -29,29 +30,14 @@ uint64_t document::next_generation() const {
 
 version_lease document::prepare() {
     const auto generation = next_generation();
-    const auto& previous = newest()->states_;
-    std::vector<version::block_state> states;
-    states.reserve(previous.size() + drafts_.size());
-
-    auto old = previous.begin();
-    auto pending = drafts_.begin();
-    while (old != previous.end() || pending != drafts_.end()) {
-        if (pending == drafts_.end() || (old != previous.end() && old->entry.key < pending->first)) {
-            states.push_back(*old++);
-            continue;
-        }
-
-        const auto& [key, draft] = *pending++;
-        const bool known = old != previous.end() && old->entry.key == key;
+    auto states = newest()->states_;
+    for (const auto& [key, draft] : drafts_) {
+        const auto* old = states.find(key);
         // Readers compare shown versions, so a change that only a prepared version has still counts.
-        const bool unseen = known && old->entry.generation > current_->generation();
+        const bool unseen = old && old->entry.generation > current_->generation();
         const auto cause = unseen ? combined_cause(old->cause, draft.cause) : draft.cause;
-        if (draft.value || (known && old->entry.value))
-            states.push_back({{key, draft.value.get(), generation}, cause});
-        else if (known)
-            states.push_back(*old);
-        if (known)
-            ++old;
+        if (draft.value || (old && old->entry.value))
+            states.set({{key, draft.value.get(), generation}, cause, draft.value ? draft.candidates : 0});
     }
 
     std::shared_ptr<const version> next(new version(current_->owner_, generation, std::move(states)));

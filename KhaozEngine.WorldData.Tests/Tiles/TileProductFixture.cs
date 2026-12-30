@@ -74,6 +74,9 @@ internal static class TileProductFixture
         Assert.NotNull(actual);
         Assert.Equal(expected.GetType(), actual.GetType());
         Assert.Equal((expected as ArgumentException)?.ParamName, (actual as ArgumentException)?.ParamName);
+        // An outcome carries the value of a refused growth only.
+        if (outcome.parameter == (byte)khaoz_tiles_outcome_parameter.KHAOZ_TILES_PARAMETER_N)
+            Assert.Equal(((ArgumentOutOfRangeException)expected).ActualValue, ((ArgumentOutOfRangeException)actual).ActualValue);
     }
 
     /// <summary>Runs one attempt on a borrow, which no lambda can capture, and returns its failure.</summary>
@@ -133,7 +136,6 @@ internal static class TileProductFixture
         TileWorldCatalogs controlCatalogs, TileWorldCatalogs subjectCatalogs)
     {
         var asked = Questions.Of(control);
-        var controlNative = control.Native;
         RegionState[] controlState = RegionState.Of(control), subjectState = RegionState.Of(subject);
 
         // A separate document publishes the input regions for the native comparison.
@@ -144,15 +146,13 @@ internal static class TileProductFixture
         using var lifetime = TileVersionReads.Open(published);
 
         AssertSame(Answer(published, control, controlCatalogs), Answer(subject, subject, subjectCatalogs));
-        Assert.Same(controlNative, control.Native);
         RegionState.AssertKept(controlState, control);
         RegionState.AssertKept(subjectState, subject);
 
         Product[] Answer(TileWorldDocument document, TileWorldDocument live, TileWorldCatalogs catalogs)
         {
             var map = TileCollisionBaker.Bake(live, catalogs);
-            using var mapMirror = map.StartNativeMirror();
-            using var flags = TileMapMirror.Read(map);
+            using var flags = TileMapReads.Read(map);
             using var read = Read(document, catalogs);
             return Products(read, flags, asked, catalogs, live, map);
         }
@@ -191,7 +191,11 @@ internal static class TileProductFixture
 
         using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(read, out var outcome));
         var full = baked.Copy();
-        if (live is not null) TileBakeParityTests.AssertLive(TileCollisionBaker.Bake(live, catalogs), full);
+        if (live is not null)
+        {
+            TileBakeParityTests.AssertLive(TileCollisionBaker.Bake(live, catalogs), full);
+            TileMapParityTests.AssertRows(TileFrozenCollision.Bake(live, catalogs), full.Map);
+        }
         answers.Add("bake", TileBakeParityTests.Rows(full), outcome);
 
         var stored = TileMapParityTests.Capture(flags.Copy());

@@ -344,7 +344,9 @@ public sealed class TileEditNestedReplayTests
             var fresh = TileCollisionBaker.Bake(doc, catalogs);
             RegionCoord coord = Assert.Single(fresh.Regions);
             Assert.Equal(coord, Assert.Single(editor.Collision.Regions));
-            Assert.Equal(fresh.Planes(coord)![0], editor.Collision.Planes(coord)![0]);
+            using var expected = new TileCollisionFlagsView(fresh.Block(coord));
+            using var actual = new TileCollisionFlagsView(editor.Collision.Block(coord));
+            Assert.Equal(expected.Plane(0).ToArray(), actual.Plane(0).ToArray());
         }
     }
 

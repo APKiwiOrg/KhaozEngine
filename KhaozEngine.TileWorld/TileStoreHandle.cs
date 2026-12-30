@@ -6,7 +6,7 @@ namespace KhaozEngine.TileWorld;
 
 internal sealed class TileStoreHandle : SafeHandle
 {
-    private enum Kind { Document, Lease, RefusalDetail, Collision, ClearancePlan, ClearanceResult }
+    private enum Kind { Document, Lease, RefusalDetail, ClearancePlan, ClearanceResult }
 
     private readonly Kind _kind;
 
@@ -23,7 +23,6 @@ internal sealed class TileStoreHandle : SafeHandle
     internal static TileStoreHandle ReserveLease() => new(0, Kind.Lease);
     internal void ReceiveLease(ulong token) => SetHandle(unchecked((nint)token));
     internal static TileStoreHandle AdoptRefusalDetail(ulong token) => Adopt(token, Kind.RefusalDetail);
-    internal static TileStoreHandle AdoptCollision(ulong token) => Adopt(token, Kind.Collision);
     internal static TileStoreHandle AdoptClearancePlan(ulong token) => Adopt(token, Kind.ClearancePlan);
     internal static TileStoreHandle AdoptClearanceResult(ulong token) => Adopt(token, Kind.ClearanceResult);
 
@@ -65,7 +64,6 @@ internal sealed class TileStoreHandle : SafeHandle
         Kind.Document => khaoz_worldstore_destroy_document(token),
         Kind.Lease => khaoz_worldstore_release_lease(token),
         Kind.RefusalDetail => khaoz_tiles_release_refusal(token),
-        Kind.Collision => khaoz_tiles_release_collision(token),
         Kind.ClearancePlan => khaoz_tiles_release_clearance_plan(token),
         Kind.ClearanceResult => khaoz_tiles_release_clearance_result(token),
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),

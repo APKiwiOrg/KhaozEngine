@@ -308,7 +308,8 @@ In this repository:
   - `--list` names the faults and their build types. `--jobs` controls compiler concurrency only.
   - A run is never evidence for a gate. The tests still have to pass in a shipping build, which Product CI makes.
   - Run `scripts/tests/native-break.test.py` for validation and cleanup, `scripts/tests/native-break-verdicts.test.py`
-    for C++ verdicts and `scripts/tests/native-break-workspace.test.py` for what one test leaves to the next. They need
+    for C++ verdicts, `scripts/tests/native-break-clean.test.py` for the clean side of a fault and
+    `scripts/tests/native-break-workspace.test.py` for what one fault leaves to the next. They need
     Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp*.test.py` need NuGet and the .NET 11 SDK
     beside .NET 10.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,

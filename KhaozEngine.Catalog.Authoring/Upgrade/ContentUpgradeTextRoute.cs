@@ -7,14 +7,14 @@ namespace KhaozEngine.Catalog.Authoring;
 
 /// <summary>
 /// The store calls an upgrade run makes that differ once text exists: the baseline export with its text
-/// provenance gate, the write, the freeze, and the atomic expected-draft discard.
+/// provenance gate, and the atomic expected-draft discard.
 /// <para>
 /// <b>A store with the text companion is held to its complete state.</b> The baseline's text is read from
 /// the exact version, so an unknown version refuses with
 /// <see cref="ContentAuthoringException.TextProvenanceUnknownReason"/> before anything is planned, and a
 /// baseline bundle that does not carry the text the version records, such as one a wrapper rebuilt through
-/// the old constructor, refuses rather than letting a planner plan over text it cannot see. A plan carrying
-/// text is written and frozen through the companion. A complete draft is discarded only through
+/// the old constructor, refuses rather than letting a planner plan over text it cannot see. A complete draft is
+/// discarded only through
 /// <see cref="IContentTextAuthoringStore.TryDiscardChangesAsync"/>, which compares and deletes in one step, so a
 /// rival translation landing after the proof is kept.
 /// </para>
@@ -76,49 +76,11 @@ sealed class ContentUpgradeTextRoute(IContentAuthoringStore store)
         return baseline;
     }
 
-    /// <summary>A plan's change set written into the draft, through the companion when it carries text.</summary>
-    /// <param name="plan">The bound plan.</param>
-    /// <param name="actor">The run's actor.</param>
-    /// <param name="operatorId">The run's operator.</param>
-    /// <param name="note">The definition's note.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
-    public Task<ContentDraft> WriteAsync(
-        ContentUpgradePlan plan,
-        string actor,
-        string operatorId,
-        string note,
-        CancellationToken cancellationToken)
-        => plan.CarriesText
-            ? Companion().ApplyChangesAsync(plan.ToChanges(), actor, operatorId, note, cancellationToken)
-            : store.ApplyEditsAsync(plan.Edits, actor, operatorId, note, cancellationToken);
-
-    /// <summary>
-    /// The draft frozen for the run's own publish and read back under that marker, through the companion's
-    /// complete freeze when the plan carries text, which the row-only freeze refuses.
-    /// </summary>
-    /// <param name="plan">The bound plan.</param>
-    /// <param name="active">The base version the plan stands on.</param>
-    /// <param name="cancellationToken">Cancels the calls.</param>
-    /// <returns>The frozen draft, or null when none is open after the freeze.</returns>
-    public async Task<ContentDraft?> FreezeAsync(ContentUpgradePlan plan, int active, CancellationToken cancellationToken)
-    {
-        if (plan.CarriesText)
-        {
-            ContentTextPublishSnapshot snapshot = await Companion()
-                .FreezeChangesAsync(active, cancellationToken)
-                .ConfigureAwait(false);
-            return snapshot.Draft;
-        }
-
-        await store.FreezeDraftAsync(active, cancellationToken).ConfigureAwait(false);
-        return await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Discards exactly <paramref name="expected"/> in one step when the store has the companion and the draft
     /// is complete, answering whether it went. Null means the row-only discard is the only route there is.
     /// </summary>
-    /// <param name="expected">The complete draft the run proved holds only its own work.</param>
+    /// <param name="expected">The run's own draft as the store returned it.</param>
     /// <param name="actor">The run's actor.</param>
     /// <param name="operatorId">The run's operator.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -133,14 +95,11 @@ sealed class ContentUpgradeTextRoute(IContentAuthoringStore store)
             return null;
         }
 
-        return await _text.TryDiscardChangesAsync(expected, actor, operatorId, cancellationToken).ConfigureAwait(false);
+        // A draft that was taken over frozen is kept with its old marker, and the store compares the marker too.
+        var unfrozen = new ContentDraft(
+            expected.TextState, expected.BaseVersion, expected.OpenedBy, expected.OpenedAtUtc, expected.Note, expected.Changes);
+        return await _text.TryDiscardChangesAsync(unfrozen, actor, operatorId, cancellationToken).ConfigureAwait(false);
     }
-
-    // Internal invariant: the runner refuses a text plan at planning when CanAuthorText is false.
-    // Its private bound plan is the only caller of these write and freeze routes.
-    IContentTextAuthoringStore Companion()
-        => _text ?? throw new InvalidOperationException(
-            "A plan carrying text is refused at planning for a store without the companion.");
 
     /// <summary>
     /// Whether the baseline bundle carries the languages and the value count the version records. The values

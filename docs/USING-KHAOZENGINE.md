@@ -25056,25 +25056,25 @@ Planner rules, which the runner cannot enforce for you:
   publish refused after allocation burns ids and a predicted id would then be wrong.
 
 What the runner guarantees. A run with nothing pending writes nothing at all. Each definition publishes as
-its own version. A draft is PUBLISHED as it stands only when the actor, the note and the exact edits all
-match one definition's fresh plan. A draft is DISCARDED only when the runner can prove every edit in it is its
-own work: the actor matches and each edit equals an edit of a plan this run computed. Anything else is
-`OperatorDraftOpen`, untouched. The pin is
+its own version. A run opens its draft in one transaction that refuses while any other draft is open, so the edits
+of an upgrade and of a person never mix. It finishes another run's draft only when the actor, the note and the exact
+edits all match one definition's fresh plan. It discards only its own draft, compared by opener, time, base version,
+note and edits. Any other draft is `OperatorDraftOpen`, untouched, and the message names it. The pin is
 never moved. A pin on the active version does not block the publish and the report names the version to repin
-to. Before every publish it freezes the draft, re-reads it and requires exactly its own plan on the expected
-base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
-draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
-did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
-ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a
-host that died is finished by the next one without a person.
+to. The store compares the run's draft in the step that reads what it publishes, so an operator edit that lands in the
+draft is never published inside an upgrade. A failed publish releases its freeze, also after a deadlock. A draft that
+stays frozen all the same is taken over by the next run, or opened with `ClearDraftFreezeAsync`, and the message says
+so. A ledger id this build does not ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once
+and both succeed. The work of a host that died is finished by the next one without a person.
 
-What it cannot guarantee through this seam, stated plainly. Discarding a draft and applying into an empty one are
-narrowed and not closed. The store offers no compare and act, so an operator edit landing in the one re-read
-between the proof and the discard, or on the same target in the window where the runner saw no draft, can be
-lost. A console publish of the same draft can be refused because the runner released the marker both share. It
-writes nothing then and can be repeated. Run a hosted upgrade in a maintenance window with editing AND console
-publishing stopped, and give the runner a DEDICATED actor string that no console user authenticates as. A local
-automatic boot has no operator.
+What it cannot guarantee. A store wrapper without the text companion has no discard that compares, so an operator edit
+that lands between the run's comparison and its discard is lost there. A console publish of the same draft can be
+refused because the run's failed publish released the marker both share. It writes nothing then and can be repeated.
+Run a hosted upgrade in a maintenance window with editing AND console publishing stopped, and give the runner a
+DEDICATED actor string that no console user authenticates as. A local automatic boot has no operator.
+
+A wrapper around a store that keeps the upgrade ledger forwards `IContentUpgradeLedger.OpenUpgradeDraftAsync` as well.
+A run calls it instead of `ApplyEditsAsync`, so a wrapper that watches a run's writes watches this call.
 
 A shipped definition never changes its content. A correction is a new id, because the ledger knows an upgrade only
 by its id.

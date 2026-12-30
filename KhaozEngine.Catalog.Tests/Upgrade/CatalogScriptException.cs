@@ -13,14 +13,6 @@ internal sealed class CatalogScriptException(CatalogScriptRefusal reason, string
 
     /// <summary>The script rule that refused the operation.</summary>
     public CatalogScriptRefusal Reason { get; } = reason;
-    /// <summary>The zero-based freeze slot requested, including the first missing slot.</summary>
-    public int? ActualIndex { get; init; }
-    /// <summary>The base version expected at the mismatching freeze slot.</summary>
-    public int? ExpectedBaseVersion { get; init; }
-    /// <summary>The base version passed to the mismatching freeze slot.</summary>
-    public int? ActualBaseVersion { get; init; }
-    /// <summary>The number of allowed freeze calls, when the script is exhausted.</summary>
-    public int? MaximumCount { get; init; }
     /// <summary>The number of allowed draft observations.</summary>
     public int? MaximumReads { get; init; }
     /// <summary>The draft observation that exceeded the bound.</summary>

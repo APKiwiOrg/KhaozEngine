@@ -21,13 +21,6 @@ namespace KhaozEngine.Catalog.Authoring;
 sealed partial class ContentUpgradeRun
 {
     /// <summary>
-    /// Whether the freeze standing over the draft is the one THIS attempt set for its own publish. It is
-    /// what lets a failure path tell a marker this run owes a release from one that arrived from somewhere
-    /// else, which the seam itself cannot, because the marker carries no identity.
-    /// </summary>
-    bool _frozenForPublish;
-
-    /// <summary>
     /// The publish of one definition's edits, stamped with its id so the ledger row lands inside the commit.
     /// It answers whether the definition is SETTLED, and a false answer asks for another attempt.
     /// </summary>
@@ -37,45 +30,6 @@ sealed partial class ContentUpgradeRun
         ContentUpgradeStandOff standOff)
     {
         string note = ContentUpgradeRunner.NoteFor(definition.Id);
-        Operation = "read the open draft";
-
-        // A draft standing here is either the one an interrupted run left holding exactly this plan ON this
-        // baseline, which this run publishes as it stands, or it is not this run's to publish at all.
-        // Applying into another runner's would put two publishes over one change set, and a second set of
-        // edits in one draft is not this plan any more.
-        ContentDraft? standing = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
-        bool standingIsOwn = standing is not null
-            && standing.BaseVersion == Active
-            && IsOwn(standing, note, plan);
-        if (standing is not null && !standingIsOwn)
-        {
-            // Resolution comes BEFORE any judgement about whose draft it is: a draft this run can itself
-            // prove holds only its own planned work is one it clears, and standing off against that is how
-            // two runners used to wedge each other.
-            return await ResolveObstructionAsync(
-                definition,
-                plan,
-                note,
-                standOff,
-                FormattableString.Invariant(
-                    $"another publisher holds the open draft of {standing.EditCount} edit(s) on version {standing.BaseVersion}."),
-                standing)
-                .ConfigureAwait(false);
-        }
-
-        if (!standingIsOwn)
-        {
-            // The window between here and the write is what the whole obstruction path exists for, so it is
-            // narrowed first: an id a rival recorded while this run was planning costs nothing to notice now
-            // and a stale write to undo later.
-            Operation = "read the upgrade ledger";
-            ContentUpgradeRecord? already = await FindRecordAsync(definition.Id).ConfigureAwait(false);
-            if (already is not null)
-            {
-                return await AdoptRecordedAsync(definition, plan, already).ConfigureAwait(false);
-            }
-        }
-
         Operation = "read the baseline version row";
         ContentVersionRecord? baseline = await Store
             .GetVersionAsync(Active, CancellationToken)
@@ -86,245 +40,95 @@ sealed partial class ContentUpgradeRun
         int minimumServerBuild = Math.Max(baseline?.MinimumServerBuild ?? 0, Options.ServerBuild);
         int minimumClientBuild = Math.Max(baseline?.MinimumClientBuild ?? 0, Options.ClientBuild);
 
+        ContentDraft? own = null;
         try
         {
-            if (!standingIsOwn)
+            own = await TryOpenDraftAsync(definition, plan, note).ConfigureAwait(false);
+            if (own is null)
             {
-                Operation = "write its edits into the draft";
-                ContentDraft written = await Route
-                    .WriteAsync(plan, Options.Actor, Options.Operator, note, CancellationToken)
-                    .ConfigureAwait(false);
-
-                // What came BACK decides, not what went in. The store appends into whatever draft is open,
-                // so a draft that opened inside the window between the read above and this write carries
-                // both change sets, and a draft that opened on a different baseline carries this plan
-                // against content it was not computed from. Neither is this plan and neither is published.
-                if (!ContentUpgradeTextMatch.IsPlan(written, plan) || written.BaseVersion != Active)
+                Operation = "read the open draft";
+                ContentDraft? standing = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
+                if (await SettleStandingDraftAsync(definition, plan, note, standOff, standing).ConfigureAwait(false) is bool settled)
                 {
-                    return await ResolveObstructionAsync(
-                        definition,
-                        plan,
-                        note,
-                        standOff,
-                        FormattableString.Invariant(
-                            $"the open draft this run wrote into holds {written.EditCount} edit(s) on version {written.BaseVersion}, which is not this upgrade's change set on version {Active}."),
-                        written)
-                        .ConfigureAwait(false);
-                }
-            }
-
-            // The publish window CLOSED. Everything above read the draft and then stopped looking, and the
-            // store's publish does not freeze until its own first step, so an operator's edit arriving in
-            // between was published without review. The freeze is taken here instead and the draft is proved
-            // again UNDER it, which is the only order in which what is proved is what is published.
-            //
-            // THE RULE for the frozen region below: the marker this attempt set is released on EVERY exit
-            // from it except the one that handed the draft to the store's own publish and got a version back.
-            // The finally is what makes that true of a cancelled token and of a fault this package does not
-            // answer with a report, neither of which reaches the handler underneath. A marker left standing
-            // names the ACTIVE version, so the stale-marker sweep a publish starts with will never clear it,
-            // and the draft it stands over can be neither edited nor discarded by anyone.
-            try
-            {
-                ContentDraft frozen = await FreezeForPublishAsync(plan).ConfigureAwait(false);
-                if (!ContentUpgradeTextMatch.IsPlan(frozen, plan) || frozen.BaseVersion != Active)
-                {
-                    // Released HERE rather than left to the finally, because the obstruction path DISCARDS
-                    // and the store refuses a discard while any marker stands. The release is idempotent, so
-                    // the finally then does nothing.
-                    //
-                    // A console publish of the same version shares the marker, so this can take it away. Its
-                    // commit then refuses with nothing written. Leaving the marker would wedge the draft for
-                    // certain, every time, which is worse.
-                    await ReleaseFreezeAsync().ConfigureAwait(false);
-                    return await ResolveObstructionAsync(
-                        definition,
-                        plan,
-                        note,
-                        standOff,
-                        FormattableString.Invariant(
-                            $"the frozen draft holds {frozen.EditCount} edit(s) on version {frozen.BaseVersion}, which is not this upgrade's change set on version {Active}."),
-                        frozen)
-                        .ConfigureAwait(false);
+                    return settled;
                 }
 
-                Operation = "publish its edits as a new version";
-                ContentPublishResult published = await Store.PublishAsync(
-                    new ContentPublishRequest(
-                        Options.Actor,
-                        Options.Operator,
-                        note,
-                        Active,
-                        minimumServerBuild,
-                        minimumClientBuild)
-                    {
-                        Upgrade = definition.Stamp,
-                    },
-                    CancellationToken).ConfigureAwait(false);
+                own = standing!;
+            }
 
-                // The commit consumed this attempt's draft, so it owes no release. Another runner may
-                // already have frozen a later draft while this publish finished its sweep.
-                _frozenForPublish = false;
-                RecordPublished(published.VersionNumber);
-                _steps.Add(
-                    ContentUpgradeStepResult.Applied(definition, published.VersionNumber, ContentUpgradeTextLines.For(plan)));
-                return true;
-            }
-            finally
-            {
-                // Every other exit, including a pipeline failure. Scope the release to the attempt's base,
-                // so a failure after commit cannot release a later draft's marker. Publishers on the same
-                // base still share the ownerless marker. The flag says whether this attempt set one.
-                await ReleaseFreezeAsync().ConfigureAwait(false);
-            }
+            // The store's freeze compares this draft in the step that reads what it publishes, so nothing is compared here first.
+            Operation = "publish its edits as a new version";
+            ContentPublishResult published = await Store.PublishAsync(
+                new ContentPublishRequest(
+                    Options.Actor,
+                    Options.Operator,
+                    note,
+                    Active,
+                    minimumServerBuild,
+                    minimumClientBuild)
+                {
+                    Upgrade = definition.Stamp,
+                    ExpectedDraft = own,
+                },
+                CancellationToken).ConfigureAwait(false);
+            RecordPublished(published.VersionNumber);
+            _steps.Add(
+                ContentUpgradeStepResult.Applied(definition, published.VersionNumber, ContentUpgradeTextLines.For(plan)));
+            return true;
         }
         catch (Exception failure) when (ContentUpgradeFault.IsHandled(failure))
         {
-            // The finally above already ran: an outer filter is evaluated before the inner finally, and the
-            // handler body after it, so everything here meets a draft with no marker of this run's on it.
-            return await ResolveFailureAsync(definition, plan, note, failure, standOff).ConfigureAwait(false);
+            return await ResolveFailureAsync(definition, plan, own, failure, standOff).ConfigureAwait(false);
         }
     }
 
-    /// <summary>
-    /// Steps (a) and (b) of the publish window: the draft FROZEN for the version this plan was computed
-    /// against, then read back under that marker. While the marker stands the store refuses
-    /// <see cref="IContentAuthoringStore.ApplyEditsAsync"/> and
-    /// <see cref="IContentAuthoringStore.DiscardDraftAsync"/>, so what comes back here is what the publish
-    /// will take. The store's own publish takes the marker over, so freezing first costs the publish nothing.
-    /// <para>
-    /// A draft gone after a freeze that succeeded is a rival that discarded it in the one moment it could,
-    /// which is contention. It is raised as such and resolved through the ledger like any other.
-    /// </para>
-    /// </summary>
-    async Task<ContentDraft> FreezeForPublishAsync(ContentUpgradePlan plan)
-    {
-        Operation = "freeze the draft for its own publish";
-
-        // Set BEFORE the call and not after. A freeze that commits its marker and then reports a failure, an
-        // acknowledgement lost on a dropped connection, leaves a DURABLE marker behind a call that said it
-        // failed, and a flag set afterwards would leave nobody owing it a release. Setting it early costs one
-        // release nothing needed on the freeze that really did fail, and that release is a no-op.
-        _frozenForPublish = true;
-
-        // A plan carrying text freezes through the companion, which reads the complete frozen draft back in
-        // the same step. The row-only freeze refuses a draft holding text, which is exactly this one.
-        return await Route.FreezeAsync(plan, Active, CancellationToken).ConfigureAwait(false)
-            ?? throw new ContentAuthoringException(
-                ContentAuthoringRefusal.FrozenDraftLost,
-                "the draft this run froze for its own publish is no longer open.",
-                default,
-                0,
-                ContentAuthoringException.NoOpenDraftReason)
-            { ExpectedBaseVersion = Active };
-    }
-
-    /// <summary>
-    /// The freeze THIS attempt set, released, and nothing otherwise: a marker no attempt of this run set
-    /// belongs to a publisher that may be live, and the whole obstruction path reads one standing over a
-    /// draft as exactly that. The flag is what says which, because the marker itself carries no identity.
-    /// <para>
-    /// <b>It is idempotent and it is reached from a finally</b>, so the cleanup is not a promise about where
-    /// the attempt threw. The release itself runs on <see cref="CancellationToken.None"/>: the token this run
-    /// was given is exactly what is likely to be cancelled on the path that needs the release most, and a
-    /// token that went away must not leave a marker standing over a draft nobody is publishing.
-    /// </para>
-    /// </summary>
-    async Task ReleaseFreezeAsync()
-    {
-        if (!_frozenForPublish)
-        {
-            return;
-        }
-
-        _frozenForPublish = false;
-        Operation = "release the freeze it set";
-        await ContentDraftFreezeRelease.ClearAsync(Store, Active, CancellationToken.None).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Step 9. The run's own draft is discarded first, so no failure path leaves one behind, and then the
-    /// ledger is READ rather than reasoned about. A row means the upgrade landed, here or in a concurrent
-    /// runner, and either way it is never published twice. An exception after the commit point and a refusal
-    /// before it look identical from here, and only the ledger tells them apart.
-    /// <para>
-    /// <b>A refusal over a draft that is not this plan says nothing about this plan.</b> A rival's write that
-    /// merged into the one draft inside the publish window is what makes a valid change set publish as an
-    /// invalid one, so the draft is resolved first and the upgrade is tried again rather than blamed.
-    /// </para>
-    /// </summary>
+    /// <summary>Discards the run's own draft, then lets the ledger say whether the upgrade landed, because an exception cannot.</summary>
     async Task<bool> ResolveFailureAsync(
         ContentUpgradeDefinition definition,
         ContentUpgradePlan plan,
-        string note,
+        ContentDraft? own,
         Exception failure,
         ContentUpgradeStandOff standOff)
     {
-        Operation = "read the open draft";
-        ContentDraft? over = await Store.GetOpenDraftAsync(CancellationToken).ConfigureAwait(false);
-        if (over is not null && !IsOwn(over, note, plan))
-        {
-            return await ResolveObstructionAsync(definition, plan, note, standOff, failure.Message, over)
-                .ConfigureAwait(false);
-        }
-
-        Operation = "discard its own draft";
-        bool rivalIsLive = over is not null
-            && await DiscardOwnDraftAsync(over, note, plan).ConfigureAwait(false);
+        ContentUpgradeOwnDraft fate = own is null
+            ? ContentUpgradeOwnDraft.Unconfirmed
+            : await DiscardOwnDraftAsync(definition, own, standOff).ConfigureAwait(false);
 
         Operation = "read the upgrade ledger";
         ContentUpgradeRecord? landed = await FindRecordAsync(definition.Id).ConfigureAwait(false);
         if (landed is not null)
         {
-            // An exception after the commit point and a refusal before it look identical from here, and only
-            // the ledger tells them apart.
             return await AdoptRecordedAsync(definition, plan, landed).ConfigureAwait(false);
         }
 
-        // A live rival on this run's own draft is contention whatever the exception said, because the draft
-        // it would have to republish into is not free yet.
-        return rivalIsLive || ContentUpgradeFault.IsContention(failure)
-            ? await StandOffAsync(definition, standOff, failure.Message).ConfigureAwait(false)
-            : Fail(definition, failure.Message);
-    }
-
-    /// <summary>
-    /// Waits out another publisher and asks for another attempt, or gives up when the patience is spent. The
-    /// patience is spent on a catalog that is NOT MOVING: every wait records the ledger, the active version
-    /// and the open draft, and an attempt budget that ran out while all three stood still is the only way to
-    /// give up. The wait itself grows with the attempt, because a publish holds the draft for its whole pack
-    /// write.
-    /// <para>
-    /// A run ALREADY stopped on <see cref="ContentUpgradeOutcome.BaselineMoved"/> waits for nothing and
-    /// reports nothing further, which is the one case where the answer is not about the rival at all.
-    /// </para>
-    /// </summary>
-    /// <param name="definition">The definition being applied.</param>
-    /// <param name="standOff">This definition's patience.</param>
-    /// <param name="what">What the rival did, which a refusal quotes.</param>
-    async Task<bool> StandOffAsync(
-        ContentUpgradeDefinition definition,
-        ContentUpgradeStandOff standOff,
-        string what)
-    {
-        if (_stopped == ContentUpgradeOutcome.BaselineMoved)
+        // Another publisher on this run's draft is contention whatever the exception said.
+        bool contended = fate == ContentUpgradeOwnDraft.HeldByAnother || ContentUpgradeFault.IsContention(failure);
+        if (!contended)
         {
-            // The expected version re-check can stop the run from INSIDE the draft classification, and the
-            // reading it hands back is a live publisher's, which is the one every caller here waits out. A
-            // run that is already stopped waits for nothing: the backoff would delay a run that is finished,
-            // and an attempt budget spent on the way out would report Failed over the one thing the expected
-            // version exists to say. The definition is left where it stands, as the retry path leaves it.
-            _steps.Add(ContentUpgradeStepResult.Pending(definition));
-            return true;
+            return Fail(definition, failure.Message, fate);
         }
 
+        return fate == ContentUpgradeOwnDraft.Changed
+            ? StopForNamedDraft(definition)
+            : await StandOffAsync(definition, standOff, () => Fail(definition, failure.Message, fate)).ConfigureAwait(false);
+    }
+
+    /// <summary>Waits for another run and asks for a new attempt, or gives up when nothing in the catalog moved for the whole patience.</summary>
+    async Task<bool> StandOffAsync(ContentUpgradeDefinition definition, ContentUpgradeStandOff standOff, Func<bool> giveUp)
+        => await WaitAsync(standOff).ConfigureAwait(false)
+            ? await RetryOrStopAsync(definition).ConfigureAwait(false)
+            : giveUp();
+
+    /// <summary>One wait, or false when the patience is spent.</summary>
+    async Task<bool> WaitAsync(ContentUpgradeStandOff standOff)
+    {
         if (!standOff.Observe(await ProgressAsync().ConfigureAwait(false)))
         {
-            return Fail(definition, what);
+            return false;
         }
 
         await Task.Delay(TimeSpan.FromMilliseconds(standOff.Delay), Options.Time, CancellationToken).ConfigureAwait(false);
-        return await RetryOrStopAsync(definition).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
@@ -358,13 +162,22 @@ sealed partial class ContentUpgradeRun
     }
 
     /// <summary>The refusal step and its diagnostic for a publish the ledger says did not land.</summary>
-    bool Fail(ContentUpgradeDefinition definition, string what)
+    bool Fail(ContentUpgradeDefinition definition, string what, ContentUpgradeOwnDraft fate)
     {
+        string draft = fate switch
+        {
+            ContentUpgradeOwnDraft.Discarded => "This run's draft was discarded.",
+            ContentUpgradeOwnDraft.Gone => "This run has no draft open.",
+            ContentUpgradeOwnDraft.HeldByAnother => "A publish holds this run's draft frozen. If none is running any more, the next run takes the draft over.",
+            ContentUpgradeOwnDraft.Changed => "Another writer changed this run's draft, so it stays open.",
+            ContentUpgradeOwnDraft.Undiscarded => "This run's draft is still open, because the catalog refused every discard. The next run finishes it.",
+            _ => "The catalog confirmed no draft for this run. If one is open, the next run finishes it.",
+        };
         _steps.Add(ContentUpgradeStepResult.Refused(definition, what));
         Add(
             ContentUpgradeCodes.PublishFailed,
             FormattableString.Invariant(
-                $"upgrade '{definition.Id}' failed to publish onto catalog version {Active} and the ledger shows it did not land: {what} The prior version remains in force and this run's draft was discarded."));
+                $"upgrade '{definition.Id}' failed to publish onto catalog version {Active} and the ledger shows it did not land: {what} The prior version remains in force. {draft}"));
         _stopped = ContentUpgradeOutcome.Failed;
         return true;
     }

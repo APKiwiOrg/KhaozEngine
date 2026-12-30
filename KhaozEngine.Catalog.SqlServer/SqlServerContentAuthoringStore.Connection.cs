@@ -96,6 +96,39 @@ public sealed partial class SqlServerContentAuthoringStore
             },
             cancellationToken).ConfigureAwait(false);
 
+    /// <summary>One write that locks the draft's row before it reads anything, so all such writes wait in one line.</summary>
+    Task<T> WriteInTurnAsync<T>(
+        Func<SqlServerCatalogScope, CancellationToken, Task<T>> body,
+        CancellationToken cancellationToken)
+        => WriteAsync(
+            async (scope, token) =>
+            {
+                await TakeTurnAsync(scope, token).ConfigureAwait(false);
+                return await body(scope, token).ConfigureAwait(false);
+            },
+            cancellationToken);
+
+    /// <summary>The same, for a write that answers nothing.</summary>
+    Task WriteInTurnAsync(
+        Func<SqlServerCatalogScope, CancellationToken, Task> body,
+        CancellationToken cancellationToken)
+        => WriteAsync(
+            async (scope, token) =>
+            {
+                await TakeTurnAsync(scope, token).ConfigureAwait(false);
+                await body(scope, token).ConfigureAwait(false);
+            },
+            cancellationToken);
+
+    static async Task TakeTurnAsync(SqlServerCatalogScope scope, CancellationToken cancellationToken)
+    {
+        // Two writers that both read under Serializable's shared locks each keep the other from writing, and SQL Server
+        // ends one of them. HOLDLOCK also holds the place of a draft that is not open yet.
+        await using SqlCommand command = Command(
+            scope, "SELECT 1 FROM dbo.catalog_draft WITH (UPDLOCK, HOLDLOCK) WHERE draft_key = 1;");
+        await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Whether the database refused this transaction because another one held what it needed. Both numbers
     /// mean the same thing to a caller, and neither is a defect in the plan.

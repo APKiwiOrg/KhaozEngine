@@ -41,7 +41,7 @@ public sealed partial class SqlServerContentAuthoringStore
     {
         ArgumentOutOfRangeException.ThrowIfNegative(baseVersion);
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 ContentDraftFreezeRefusals.RequireActiveBase(
@@ -119,7 +119,7 @@ public sealed partial class SqlServerContentAuthoringStore
     /// </summary>
     /// <param name="cancellationToken">Cancels the statement.</param>
     Task ClearStaleFreezeAsync(CancellationToken cancellationToken)
-        => WriteAsync(
+        => WriteInTurnAsync(
             async (scope, token) =>
             {
                 await using SqlCommand command = Command(

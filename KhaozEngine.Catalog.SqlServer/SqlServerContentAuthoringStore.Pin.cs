@@ -29,7 +29,7 @@ public sealed partial class SqlServerContentAuthoringStore : IContentVersionSele
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(operatorId);
 
-        return WriteAsync<bool>(
+        return WriteInTurnAsync<bool>(
             async (scope, token) =>
             {
                 if (expected is ContentVersionSelection selection)

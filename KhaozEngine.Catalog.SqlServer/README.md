@@ -322,6 +322,12 @@ behind one held connection, which is correct for the single-node case it exists 
 the shared case, where the second console is in another process, so the database does the serializing instead:
 every write runs in an `IsolationLevel.Serializable` transaction.
 
+Every transaction that writes the draft, and the one that sets the version hold, locks the draft's row first with
+`UPDLOCK, HOLDLOCK`, whether or not a draft is open. The second one waits there and then works on what the first one
+left. Without that order both read under shared locks and each keeps the other from writing, so SQL Server ends one of
+them as a deadlock victim, which can be the publish. The wait counts against the command timeout. An edit that arrives
+while step 10 is running waits for it and opens a new draft on the new version.
+
 A publish writes every pack file first, at content-addressed names nothing references yet, and then commits ONE
 transaction: the version row, every row close and insert, every appended rule, every chunk row, every audit
 row, the draft delete, and the active pointer LAST. The pack's version pointer is written after those

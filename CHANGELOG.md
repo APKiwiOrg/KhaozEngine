@@ -1167,6 +1167,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
   (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
   anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- Two writes to a catalog draft on SQL Server at the same moment no longer end in a deadlock. The second one waits for
+  the first. SQL Server used to end one of them with `ContentAuthoringRefusal.TransactionContended`, and that could be a
+  publish that was already writing its version, or a person's save while a second console saved or discarded. Setting
+  the version hold during a publish waits as well. An edit that arrives while a publish writes its version waits for it
+  and opens a new draft on the new version. It used to be refused with `publish-in-progress`.
+  [#2474](https://github.com/APKiwiOrg/KhaozEngine/issues/2474)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

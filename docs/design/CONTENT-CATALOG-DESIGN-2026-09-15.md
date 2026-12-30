@@ -1319,7 +1319,7 @@ validator compares names.
 The transaction also differs. SQLite serializes IN PROCESS behind the
 `SqliteStoreConnection` gate plus an explicit transaction (`SqliteWalletStore.cs:69-70`). SQL Server takes no
 in-process semaphore and uses `IsolationLevel.Serializable` (`SqlServerWalletStore.cs:11-13`), which is what
-makes two consoles publishing concurrently a deadlock-or-abort rather than a race (section 11, row 4). The
+makes the second of two consoles publishing concurrently wait rather than race (section 11, row 4). The
 conformance suite asserts the OBSERVABLE behaviour, never the mechanism, so one suite covers both.
 
 ### 4.6 The audit, field level, through the schema

@@ -48,7 +48,7 @@ public sealed class MapScenesRenderTests(ITestOutputHelper output)
     static IEnumerable<MapScenesPart> Measure(MapDocumentSource source, MapAssetClosure assets)
     {
         var captured = MapScenesWindow.Open(source, assets);
-        var full = MapScenesWindow.Full;
+        var full = MapScenesWindow.Whole(source.Manifest.Id);
         var scope = full with
         {
             Surfaces = full.Surfaces with { Limits = full.Surfaces.Limits with { MaxCandidatePatches = 4096 } },

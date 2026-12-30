@@ -93,7 +93,7 @@ public sealed class CatalogStringRequestTests : IDisposable
         return action switch
         {
             "catalog-edit" => """{ "edits": [ { "op": "add", "typeKey": "thing", "key": "new_sword", "fields": { "value": 4200, "stackable": false } } ] }""",
-            "catalog-publish" => FormattableString.Invariant($"{{ \"expectedBaseVersion\": {version} }}"),
+            "catalog-publish" => await _harness.PublishBodyAsync(version),
             "catalog-rollback" => FormattableString.Invariant($"{{ \"toVersion\": {version} }}"),
             "catalog-pin" => """{ "version": null }""",
             _ => "{}",

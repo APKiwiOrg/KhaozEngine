@@ -94,7 +94,7 @@ double model_digests::radius(const asset_descriptor& asset) const {
         const auto* resource = assets_.graph().find_resource(**id);
         if (resource == nullptr)
             reject(refusal(refusal_reason::reference_missing).resource_id(std::string_view(**id)));
-        const auto reach = read_scene_shape_reach(resource->bytes());
+        const auto reach = read_scene_shape_reach(resource->payload());
         if (const auto* error = std::get_if<refusal>(&reach))
             reject(*error);
         radius = std::max(radius, std::get<double>(reach));

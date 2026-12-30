@@ -46,6 +46,8 @@ Assert-NoVulkanDriver ([Microsoft.Win32.Registry]::LocalMachine) ([Microsoft.Win
 # An elevated Vulkan loader ignores VK_DRIVER_FILES, so the registry selects the driver.
 $drivers = New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
 New-ItemProperty -LiteralPath $drivers.PSPath -Name $manifest -Value 0 -PropertyType DWord | Out-Null
+"Vulkan processor $((Get-CimInstance Win32_Processor)[0].Name)"
+Disable-DriverAvx512
 if ($Validation) {
     # An elevated loader ignores VK_LAYER_PATH too.
     $layers = New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'

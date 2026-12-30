@@ -177,8 +177,8 @@ namespace KhaozEngine.Tests.Terrain
             var cpu = (Scene3DChunkSink.CpuBuild)sink.BuildCpu(new ChunkCoord(0, 0), lod: 0);
 
             Assert.NotNull(cpu.HlodMeshes![0]);
-            foreach (uint index in cpu.HlodMeshes[0]!.Indices32)
-                Assert.True(index < (uint)cpu.HlodMeshes[0]!.Vertices.Length);
+            foreach (uint index in cpu.HlodMeshes[0]!.Mesh.Indices32)
+                Assert.True(index < (uint)cpu.HlodMeshes[0]!.Mesh.Vertices.Length);
             Assert.Equal(2, sink.MergeStats.MalformedCornersDropped);
         }
 

@@ -527,6 +527,9 @@ public sealed class ContentDraft
     /// </summary>
     public int TotalWorkCount => EditCount + TextEditCount + LanguageIntroductionCount;
 
+    /// <summary>Names this draft: a SHA-256 in lower hex over its opening, note, rows, text and languages, whether or not it is frozen.</summary>
+    public string Hash => ContentDraftHash.Of(this);
+
     static ContentChangeSet OwnedCopy(ContentChangeSet changes)
     {
         ArgumentNullException.ThrowIfNull(changes);

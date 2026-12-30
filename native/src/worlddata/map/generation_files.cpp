@@ -181,6 +181,18 @@ generation_byte_count generation_files::tile_bytes(map_tile_coord coord) const n
     return surface_storage_failure{surface_patch_status::corrupt, *std::get_if<refusal>(&path)};
 }
 
+std::uint64_t generation_files::patch_file_bytes(std::string_view digest) const {
+    if (resident_)
+        return 0;
+    auto sized = page_bytes(surface_file_kind::patch, digest);
+    if (auto* failure = std::get_if<surface_storage_failure>(&sized)) {
+        static_cast<void>(unreadable(std::move(*failure)));
+        return 0;
+    }
+    const auto bytes = *std::get_if<std::uint64_t>(&sized);
+    return bytes <= max_surface_page_bytes ? bytes : 0;
+}
+
 generation_byte_count generation_files::page_bytes(surface_file_kind kind, std::string_view digest) const noexcept {
     try {
         if (auto invalid = validate_surface_digest(digest))

@@ -14,20 +14,21 @@ public sealed partial class Scene3D
         int shadowCascadeCount, bool hasPointShadowRequests)
     {
         ValidateCoverageSurfaces();
-        var skinnedItems = _skinnedInstances.Items;
+        using var queue = _skinnedInstances.Read();
+        var skinnedItems = queue.Rows;
         _cpuSkinnedVerts.Clear();
         _cpuSkinnedInstances.Clear();
         _cpuSkinnedDraws.Clear();
         _gpuSkinnedDraws.Clear();
         _drawnSkinnedInstances = 0;
         _culledSkinnedInstances = 0;
-        if (skinnedItems.Count > 0)
+        if (!skinnedItems.IsEmpty)
         {
             var boneSpan = CollectionsMarshal.AsSpan(_boneMatrices);
             const int cap = SkinningMath.MaxBonesPerDraw;
-            for (int i = 0; i < skinnedItems.Count; i++)
+            for (int i = 0; i < skinnedItems.Length; i++)
             {
-                var it = skinnedItems[i];
+                ref readonly var it = ref skinnedItems[i];
                 if (PublishedCoverage(it.Motion, it.Mesh) is not null) continue;
                 if (!_skinnedSlots.IsValid(it.Mesh.Index, it.Mesh.Generation)) continue;
                 var entry = _skinnedMeshes[it.Mesh.Index];

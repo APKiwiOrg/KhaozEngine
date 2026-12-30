@@ -68,13 +68,13 @@ dungeon floor, joined by directed `NavLink` pairs at every stair run.
 ## Fixed-quota region following
 
 Set `PathFollowConfig.Planning` to plan a region route across ticks. Use `GroundNavigation.Planner`
-from a Movement profile that reports `SupportsPlanningRequests`. Create one pool per profile and
+from a Movement profile that reports `SupportsPlanningRequests`. Create one pool per profile or view and
 allow one workspace per follower or mover sharing it. The pool must be live and prewarmed for at
 least the follower's expansion and snap limits. If you supply a navigation space, use the exact
 space of the profile's planner.
 
-Point queries, custom planners and profiles with query-time area exclusions use synchronous
-planning. Leave `Planning` unset for these callers. Supply at least
+Point queries and custom planners use synchronous planning. Leave `Planning` unset for these callers.
+Supply at least
 `PathPlanningConfig.MinimumQuotaUnits` per planning tick. For one follower:
 
 ```csharp
@@ -123,7 +123,7 @@ This lets a caller request a longer walking route when a cheaper Drop would othe
 non-Complete result if no walking route exists. Other `IRegionPathPlanner` implementations may ignore the option,
 so a caller requiring walking also checks every returned waypoint kind.
 
-`GroundNavigation.Planner` and Movement's `RouteStraightener` forward the budget unchanged. Movement's
+`GroundNavigation.Planner` forwards the budget unchanged to the native ground search. Movement's
 `GroundPursuit` sets WalkOnly at admission and on every replan, while retaining its own non-Walk refusal guard.
 The [forced movement rationale](../docs/design/FORCED-MOVEMENT.md#guarded-pursuit) explains why a cheaper
 non-walking route must not hide an available walking detour.
@@ -369,13 +369,16 @@ then z, then x, then direction scan order.
 ## Path planning (`IPathPlanner` / `GridPathPlanner` / `PathQueryBudget`)
 
 `IPathPlanner.FindPath(start, goal, agentRadius, budget)` is the seam: callers depend on the interface so
-a different planner can be swapped in without touching call sites. `GridPathPlanner` is the shipped grid
-A* implementation over a `NavSpace`.
+a different planner can be swapped in without touching call sites. `GridPathPlanner` is the shipped planner over
+a `NavSpace`. It asks the A* search of `KhaozEngine.Native`, which also answers Movement's ground profiles, so
+every process that plans needs the native library. The library reads grids and links only. It asks no physics.
 
 A query snaps both endpoints onto a passable cell (within `PathQueryBudget.SnapRadius`, else
 `NavPath.Unreachable`), tries a same-layer line-of-sight shortcut, then searches eight-connected grid exits and
-accepted links. A legacy snap returns `NavPath.Unreachable` before testing a ring's candidates if its cell
-coordinates cannot be represented as integers or its inclusive right or bottom bound is `int.MaxValue`. Diagonals
+accepted links. A snap looks only at the rings that touch the grid, so an endless radius costs no more than the
+grid. It finds nothing on a ring whose cell coordinates cannot be represented as integers or whose inclusive right or
+bottom bound is `int.MaxValue`. Far from the origin the centre of a snapped cell can round into another cell, and the
+search starts there. A start that rounds past the last cell of the space is unreachable. Diagonals
 require both companion cells. Stair costs the greater of its spatial metric span and one source cell, rounded
 upward when needed to cover that span. Hop costs `hopCostCells`
 source cells and Drop costs world XZ octile displacement plus positive physical descent in metres. Expansion is
@@ -392,53 +395,35 @@ Progress ties keep the start. This returns the same cached `NavPath.Unreachable`
 budget. A disconnected request that can still make physical progress runs the existing search and can
 return `Partial`. Equal labels do not establish directed reachability and always fall through.
 
-Connectivity is built eagerly at the first planner construction for each immutable `NavSpace` or
-`NavTraversalGraph`, then shared by planners over that same graph. Its undirected labels include every
-possible ordinary directed exit and accepted Stair, Hop and Drop link. Query radius, `WalkOnly` and
-captured traversal restrictions can only remove edges from this superset. Endpoint validation, existing
-snap rules and exact region-member admission still run first. A certificate examines at most 32,768
+Connectivity belongs to the native map. Its undirected labels include every possible ordinary directed exit and
+accepted Stair, Hop and Drop link. Query radius and `WalkOnly` can only remove edges from this superset. Endpoint
+validation, snap rules and exact region-member admission still run first. A certificate examines at most 32,768
 component nodes and 262,144 node/member distance comparisons. A larger component, comparison count or
-uncertain numeric result falls through to the unchanged search. These bounds are work caps, never
-spatial tolerances.
+uncertain numeric result falls through to the search. These bounds are work caps, never spatial tolerances.
 
-Construction takes `O((N + L) log N)` worst-case work with union by size and path compression, where `N`
-is the total layer cell count and `L` is the accepted link count. Persistent array payload is
-`4 * (N + P + C + 1)` bytes, where `P` is the number of raw-passable profile nodes and `C` their weak
-component count. Construction temporarily adds `4 * (N + layerCount)` bytes. No feet-position cache or serialized
-metadata is added. With sufficient synchronous scratch capacity, a certified query allocates no planner storage.
-The planner allocates result storage only for nonempty paths. Caller region predicates may allocate their own
-storage. Engine-version identity still requires normal consumer rebaking.
+The first planner over a space makes a native copy of its grids and links, with the connectivity and the price bound.
+Later planners over the same `NavSpace` or `NavTraversalGraph` with the same hop price share that copy, and it lives as
+long as the space or graph. A grid of 1000 by 1000 cells with every tenth cell closed takes 21 bytes a cell and about
+0.1 s, and a dungeon of three floors with 4,320 cells takes 59 bytes a cell and 0.1 ms. The managed grids stay beside
+the copy. (Measured on 30 December 2026 on an Apple M2 Max, the middle of ten rounds.)
 
-A planner allocates synchronous search scratch on its first query and reuses it for later ones. Scratch
-holds generation-stamped per-node g-scores, parents, incoming edge kinds and closed marks, plus region flags,
-the open set and reconstruction lists kept at the largest query seen. A search writes stamps only for
-visited nodes and clears them when the generation wraps. A region query scans each layer's cell box around
-the region's extent. Keep one planner per `NavSpace` and reuse it across queries. Overlapping synchronous
-queries use separate scratch.
+The constructor refuses what the copy cannot hold. A grid whose cell size or origin is not finite, a link of an unknown
+kind and a Stair or Drop without a price in `float` each throw `ArgumentException`. So does a graph of another space.
 
-Synchronous queries use direct loops for endpoint resolution, membership, the certificate, search and
-reconstruction. The region request stepper uses the same edge, scoring and waypoint rules with
-a leased, prewarmed workspace. Advances charge whole operations in order and publish the complete result
-with the final paid operation. A query that needs no paid operation publishes on its first advance with a
-lease. Stamp wrap clears fixed blocks and adds work according to the leased
-workspace's generation. The planner's buffers never grow during an advance. Publishing a nonempty result
-allocates its path storage, and caller predicates may allocate their own storage.
-The same work table defines the charges for Movement's segment admission cursor. Its
-endpoint layer, footprint row, footprint column and directed edge checks each spend a fixed
-number of work units. A column's surface count affects execution time without changing its charge.
-Movement can keep the same lease through start admission and straightening, including a charged
-allocation and copy of the changed route. A planner with a traversal constraint supports
-synchronous queries only. Area excluding views use that constraint, which can scan a whole footprint
-inside one search operation, so even direct workspace construction and begin require an unconstrained
-planner. The pool validates and freezes each query against its declared limits. A pending request must
-carry that exact admission to take or wait for a lease. Raw grid pools start raw search. Pools created for
-an adapter require requests from that adapter instance. The begin hook applies the adapter's begin
-effects after ownership checks and must leave the request pending and detached. The pool refuses a
-request that violates this contract before granting or queueing it. A request may use workspace scratch
-only while holding its lease and must drop every scratch reference when it completes, is cancelled or
-is disposed.
+A query borrows a search with working memory that follows the cells it opens, never the size of the map, and gives it
+back. Warmed queries allocate only a nonempty route. Threads may query one planner at the same time, and each gets a
+search of its own. A goal region that is a function of the caller is asked once for each cell of its square that the
+body fits, before the search starts. Movement's reach goals are judged natively, and they skip a cell whose height is
+not finite.
 
-These are the legacy point-query rules. The original `GridPathPlanner(NavSpace space, float hopCostCells =
+A region request spreads one query over calls with a search leased from a pool. Advances charge whole operations in
+order and publish the complete result with the final paid operation. A query that needs no paid operation publishes on
+its first advance with a lease. That first advance also asks a goal function for all its cells, outside the quota.
+A snap of an endpoint pays for the cells of the grid that it looks at, and nothing for its rings outside.
+The pool validates each query against its declared limits, keeps waiting requests in order and frees the slot when a
+request completes, is cancelled or is disposed. Movement's ground profiles have pools of their own under the same rules.
+
+These are the rules of a point query without a graph. The original `GridPathPlanner(NavSpace space, float hopCostCells =
 4f)` constructor keeps radius-aware clearance, endpoint ring snapping, line-of-sight shortcuts,
 string pulling, and its existing point arithmetic. The guarded constructor below is an explicit exception:
 it uses raw `NavGrid` passability at radius zero together with a baked `NavTraversalGraph`, does not erode
@@ -482,7 +467,7 @@ The region search records admitted members before expansion, then uses one share
 bound those members in local cell coordinates. Differing frames use their containing world XZ square.
 Both bounds are zero at every admitted member and use the same numeric model as edge costs. See
 [Search costs and spatial bounds](#search-costs-and-spatial-bounds) for the detailed contract. Separate
-finite-safe progress compares each expanded node with the actual admitted region members. Work is `O(N + E*M)` and storage is `O(N + M)`, where `N` is topology size, `E` is the
+finite-safe progress compares each expanded node with the actual admitted region members. Work is `O(S + E*M)` and storage is `O(E + M)`, where `S` is the cell count of the extent square, `E` is the
 expanded node count, and `M` is the member count. The conservative anchor and horizontal extent AABB
 reduces exact predicate calls, not `M` for a valid predicate. `MaxExpandedNodes` bounds search expansions,
 not topology discovery or all query work. Region paths retain every validated cell edge and link endpoint
@@ -497,7 +482,7 @@ shortcut.
 link, in multiples of the source layer's `NavGrid.CellSize`. It must be positive. The default 4 exceeds
 an ordinary two-cell diagonal hop's octile span of about 2.83 cells.
 
-The planner computes a spatial cost ratio once at construction, never by rescanning links during a query.
+The native map computes a spatial cost ratio once when it is made, never by rescanning links during a query.
 It takes the least cost divided by spatial span over walking edges and accepted links, capped at one.
 Walking and link prices are materialized as floats. Search widens each actual price exactly, then accumulates
 g-scores and queue priorities in double. The bound and its ratio also use double, not a rounded float octile
@@ -510,8 +495,7 @@ Walking costs are uniform, with no area or terrain cost multiplier. Traversal pr
 without changing their costs.
 
 Point priority uses that scaled metric to the goal cell on every layer. In a shared frame, region priority
-uses octile distance to the local cell-index box containing every admitted member. Membership records that
-box by value in reused scratch, alongside the existing feet list. Rounded world centres at large origins
+uses octile distance to the local cell-index box containing every admitted member. Rounded world centres at large origins
 cannot distort this local bound. Distance to the containing box changes no faster than the same octile
 metric used for edge spans, and it is zero at every member. With differing frames, region priority retains
 world XZ distance to the extent square, using the same rounded centres as its construction-time scale.
@@ -804,12 +788,14 @@ if (output.State == PathFollowState.Following)
 ## Determinism
 
 Baking is deterministic (fixed scan order, integer math in the clearance transform), and so is planning:
-`GridPathPlanner` iterates the eight neighbors in a fixed order (four orthogonals, then four diagonals),
-followed by the node's links in stored order. A monotone insertion counter breaks A* priority ties, so the
-same grid and query always produce the same waypoints.
+the search visits the eight neighbors in a fixed order (four orthogonals, then four diagonals), followed by the
+node's links in stored order. A monotone insertion counter breaks A* priority ties, so the same grid and query always
+produce the same waypoints. A second search in the engine's tests judges the native one on random maps and questions,
+down to the bits of each waypoint and price.
 
 Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision` (`WorldColliders` footprints in
-`NavGridBaker`), and `KhaozEngine.Terrain` (`TerrainCollision` slope in `NavGridBaker`). In the
+`NavGridBaker`), `KhaozEngine.Terrain` (`TerrainCollision` slope in `NavGridBaker`), and `KhaozEngine.Native`
+(the path search, internal to the engine). In the
 `Foundation` umbrella metapackage. Unchanged by the step-aware, hop, and layered bakes: `INavSurfaceProvider`
 and its phase-2 widening `INavColumnProvider` are the seams a game-implemented physics-probe surface source
 enters through (`BakeOverworldHops` and `BakeOverworldLayered` read heights through the same seams

@@ -173,19 +173,10 @@ struct effective_geometry_payloads {
     std::shared_ptr<const verified_assets> assets;
     std::shared_ptr<const void> authored_geometry;
     prefab_remap_storage memory;
-    std::vector<std::shared_ptr<const prefab_child_product>> supports;
-    std::vector<std::vector<prefab_child>> rows;
 };
 
 std::uint64_t retained_geometry_bytes(const effective_geometry_payloads& payloads) noexcept {
-    auto bytes = payloads.memory.retained_bytes() +
-                 sizeof(std::shared_ptr<const prefab_child_product>) * payloads.supports.capacity() +
-                 sizeof(std::vector<prefab_child>) * payloads.rows.capacity();
-    for (const auto& support : payloads.supports)
-        bytes += support->retained_bytes();
-    for (const auto& row : payloads.rows)
-        bytes += retained_children_bytes(row);
-    return bytes;
+    return payloads.memory.retained_bytes();
 }
 
 struct effective_enumeration_storage {
@@ -194,12 +185,23 @@ struct effective_enumeration_storage {
 
     std::shared_ptr<effective_geometry_payloads> geometry;
     prefab_remap_storage construction;
-    std::set<const prefab_child_product*> retained_supports;
     std::vector<std::unique_ptr<definition_layout>> layouts;
     std::vector<std::shared_ptr<const definition_layout>> shared_layouts;
     std::vector<prefab_child> standalone;
     std::vector<std::vector<prefab_child>> world;
 };
+
+std::uint64_t construction_bytes(const effective_enumeration_storage& storage) noexcept {
+    auto bytes = retained_geometry_bytes(*storage.geometry) + storage.construction.retained_bytes() +
+                 retained_children_bytes(storage.standalone) +
+                 sizeof(std::vector<prefab_child>) * storage.world.capacity();
+    for (const auto& rows : storage.world)
+        bytes += retained_children_bytes(rows);
+    for (const auto& layout : storage.layouts)
+        for (const auto& support : layout->split)
+            bytes += support->retained_bytes();
+    return bytes;
+}
 
 namespace {
 
@@ -256,10 +258,8 @@ class enumeration {
             *authored.instances, [](const prefab_instance& instance) { return !instance.removed; }));
         roofs_.instances.reserve(instances);
         storage_.layouts.reserve(instances + 1);
-        if (!output_.metadata_only) {
+        if (!output_.metadata_only)
             storage_.world.reserve(instances + 1);
-            storage_.geometry->rows.reserve(instances + 1);
-        }
         auto& standalone = *storage_.layouts.emplace_back(std::make_unique<definition_layout>());
         standalone.children.reserve(storage_.standalone.size());
         suppressions suppressed;
@@ -689,30 +689,13 @@ class enumeration {
         return rows.empty() ? nullptr : &rows.front();
     }
 
-    static bool keeps_geometry(const prefab_child& child) noexcept {
-        const auto& value = child.value;
-        return std::holds_alternative<prefab_surface_child>(value) ||
-               std::holds_alternative<prefab_record_child>(value) ||
-               std::holds_alternative<prefab_medium_child>(value) || std::holds_alternative<prefab_water_child>(value);
-    }
-
     void emit_layout(const definition_layout& layout, const binding_table& bindings, const prefab_instance* instance) {
         std::vector<prefab_child> no_payload;
-        auto& construction = output_.metadata_only ? no_payload : storage_.world.emplace_back();
-        const auto count = output_.metadata_only
-                               ? std::size_t{}
-                               : static_cast<std::size_t>(std::ranges::count_if(
-                                     layout.children, [](const auto& row) { return keeps_geometry(*row.child); }));
-        auto& geometry = count != 0 ? storage_.geometry->rows.emplace_back() : no_payload;
-        if (!output_.metadata_only) {
-            construction.reserve(layout.children.size() - count);
-            geometry.reserve(count);
-            for (const auto& support : layout.split)
-                if (storage_.retained_supports.insert(support.get()).second)
-                    storage_.geometry->supports.push_back(support);
-        }
+        auto& payloads = output_.metadata_only ? no_payload : storage_.world.emplace_back();
+        if (!output_.metadata_only)
+            payloads.reserve(layout.children.size());
         for (const auto& row : layout.children)
-            emit(row, layout, bindings, instance, keeps_geometry(*row.child) ? geometry : construction);
+            emit(row, layout, bindings, instance, payloads);
     }
 
     void emit(const child_definition& row, const definition_layout& layout, const binding_table& bindings,

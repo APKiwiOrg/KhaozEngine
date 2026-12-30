@@ -200,8 +200,8 @@ double scene_shape_reach::resource(const std::optional<std::string>& id, scene_s
     const auto* resource = graph_ ? graph_->find_resource(*id) : nullptr;
     if (resource == nullptr)
         reject(refusal(refusal_reason::asset_payload_not_captured).resource_id(std::string_view(*id)));
-    require(scan.scan(resource->bytes().size()));
-    auto decoded = read_scene_shape_reach(resource->bytes());
+    require(scan.scan(resource->byte_count()));
+    auto decoded = read_scene_shape_reach(resource->payload());
     if (const auto* error = std::get_if<refusal>(&decoded))
         reject(*error);
     const auto radius = *std::get_if<double>(&decoded);

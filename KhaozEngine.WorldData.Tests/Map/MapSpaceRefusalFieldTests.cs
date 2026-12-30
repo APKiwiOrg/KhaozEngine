@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
@@ -67,6 +68,13 @@ public sealed class MapSpaceRefusalFieldTests
         rows.Add("no-opening-kind\t" + Demand(view, 64, 4096, new MapBoundFaceDemand(new(floor, slot), new("a-cave", floor))));
         rows.Add("context-patches\t" + Demand(view, 1, 4096, good, new(new(floor, slot), null)));
         rows.Add("context-faces\t" + Demand(view, 64, 2, good, new(new(floor, slot), null)));
+        // The floor is asked for first and stands last in patch order, so the refused sum tells the order of the charges.
+        using (new MapSceneAdmission(new(MaxPreparedFaces: 3)).Enter())
+        {
+            MapBoundFaceDemand[] demands = [new(new(floor, slot), null), new(new(floor, slot - 1), null), new(new(ceiling, slot - 1), null)];
+            var refused = Assert.Throws<MapSceneCapacityException>(() => MapBoundFaceContext.PrepareBounds(view, demands, 64, 4096, null, out _));
+            rows.Add(FormattableString.Invariant($"scene-faces\t{refused.LimitName}|{refused.Requested}|{refused.Allowance}"));
+        }
         foreach (var (name, cell) in new[] { ("present-cell", slot - 1), ("outside-cell", 0) })
             rows.Add(name + "\t" + Row(Assert.Throws<MapDocumentException>(() => MapBoundFaceContext.OpeningFaceCount(patch, cell))));
         var present = MapPreparedSpaceFixture.Make(1, "present-opening").View;

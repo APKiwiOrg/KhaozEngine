@@ -10,6 +10,29 @@ namespace KhaozEngine.Tests.Movement;
 public sealed partial class MoveToRangePlanningTests
 {
     [Fact]
+    public void RefusedStraightenedStepReplansRawOnceInOneGo()
+    {
+        var navigation = Flat(6, 3, Tuning.CapsuleRadius);
+        var mover = new MoveToRange(navigation, null, Straight);
+        var held = At(0.5f);
+        bool refuse = false;
+        using var context = new GroundMoveContext((_, _) => 0f,
+            clampXz: (x, z) => new(x, refuse ? -1f : z));
+        AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), Tick(mover, held, Far, context));
+        AssertRoute(mover, NavPathStatus.Complete, [4.5f]);
+
+        refuse = true;
+        AssertSteering(new(Vector2.Zero, RangeMoveStatus.Following), Tick(mover, held, Far, context));
+        refuse = false;
+        AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), Tick(mover, held, Far, context));
+        AssertRoute(mover, NavPathStatus.Complete, [1.5f, 2.5f, 3.5f, 4.5f]);
+
+        mover.Reset();
+        AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), Tick(mover, held, Far, context));
+        AssertRoute(mover, NavPathStatus.Complete, [4.5f]);
+    }
+
+    [Fact]
     public void RefusedStraightenedStepReplansRawOnceThroughThePool()
     {
         var navigation = Flat(6, 3, Tuning.CapsuleRadius);

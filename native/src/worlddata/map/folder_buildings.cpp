@@ -172,7 +172,7 @@ standing_parts folder_buildings::collect(effective_authored_rows rows) {
 
 std::size_t folder_buildings::text_of(std::string_view resource) const noexcept {
     const auto* found = assets_->graph().find_resource(resource);
-    return found == nullptr ? 0 : found->bytes().size();
+    return found == nullptr ? 0 : found->byte_count();
 }
 
 standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget) {

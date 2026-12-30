@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -36,6 +37,23 @@ public sealed class NativeUploadSettlementTests
         Assert.Equal(0, probe.Admission.CpuBytes);
         Assert.Equal(0, probe.Admission.GpuBytes);
         GC.KeepAlive(probe);
+    }
+    [Fact]
+    public void PublicFoliageSource_UploadsTheRowsItWasGivenAfterTheCallerChangesThem()
+    {
+        using var host = new NativeUploadTestScene();
+        var part = host.Scene.LoadMesh(NativeResourceUploadTests.Triangle());
+        Matrix4x4[] matrices = [Matrix4x4.CreateTranslation(1, 2, 3)];
+        float[] ranks = [.2f]; int[] indices = [0];
+        SceneFoliageModelBinding[] models = [new("one", [part], default, true)];
+        var data = new SceneUploadData(null, null, new SceneFoliageSource(default, matrices, ranks, indices, models), default);
+        matrices[0] = Matrix4x4.CreateTranslation(7, 8, 9); ranks[0] = .9f;
+
+        using var upload = host.Scene.PrepareResourceUpload(data,
+            new NativeUploadReservation(host.Scene.MeasureResourceUpload(data)));
+
+        var packed = upload.PreparedFoliage!.PackedInstances.Span;
+        Assert.Equal(new Vector3(1, 2, 3), MemoryMarshal.Read<Matrix4x4>(packed).Translation);
     }
     sealed record ColumnUploadProbe(MapRenderAdmission Admission, MapUploadReservation Reservation, SceneResourceUpload Upload, WeakReference[] Arrays);
     [MethodImpl(MethodImplOptions.NoInlining)]

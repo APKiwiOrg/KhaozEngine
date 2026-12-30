@@ -11,7 +11,6 @@ using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-[Collection("AllocSensitive")]
 public sealed class SupportFootprintStairStratumTests
 {
     static readonly JsonSerializerOptions MemberJson = new() { IncludeFields = true };

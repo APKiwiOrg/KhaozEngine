@@ -32,10 +32,10 @@ struct square_pieces {
     [[nodiscard]] std::span<const std::string_view> of(thing_list list) const noexcept {
         return things ? things->of(list) : std::span<const std::string_view>();
     }
-    /// A row of a list as an answer names it.
     [[nodiscard]] std::span<const std::string_view> patches() const noexcept {
         return ground ? std::span<const std::string_view>(ground->patches) : std::span<const std::string_view>();
     }
+    /// A row of a list as an answer names it.
     [[nodiscard]] row_place row_of(thing_list list, std::size_t at) const noexcept {
         const auto start = things ? things->starts[static_cast<std::size_t>(list)] : 0U;
         return {{folder_kind::things, place}, start + at};

@@ -120,7 +120,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | `khaoz_gltf.h` via `KhaozEngine.Native` | Engine native glTF reader |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
 | Font rasterization | `KhaozEngine.Render2D` `SpriteFont` (glyphs baked to an engine texture atlas) | (containment, in `SpriteFont`) | StbTrueTypeSharp |
-| Content validation | `KhaozEngine.Content` `JsonSchemaValidator` (`Validate` -> engine `ValidationReport`) | (containment, in validator) | JsonSchema.Net |
+| Content validation | `KhaozEngine.Content` `JsonSchemaValidator` and `PreparedJsonSchema` (`Validate` -> engine `ValidationReport`) | (containment, in validator) | JsonSchema.Net |
 | MCP server protocol | The two dev tools, not engine packages: `KhaozEngine.MapEdit.Tool` (`Program.cs`, `ke-mapedit`) and `KhaozEngine.TileEdit.Tool` (`Program.cs`, `ke-tileedit`). No engine package references the SDK | (containment, not a swap) | ModelContextProtocol SDK |
 | Per-frame input composition | `KhaozEngine.Windowing` `AppWindow.InputFilter`, a `Func<InputState, InputState>?` applied to the snapshot `BuildInput()` just built and before the frame latches it (`AppWindow.InputFilter.cs`, called from `AppWindow.Frames.cs`). Null is the raw snapshot with no allocation | `KhaozEngine.Automation`'s `AutomationInputInjector` is the only in-tree filter. It is a COMPOSITION seam and not an input source: it never reaches `InputAccumulator` and never touches a Silk or GLFW static, so the row above (`AppWindow` is the sole toucher) is unchanged | (no extra dep) |
 | Playtest automation state and verbs | `KhaozEngine.Automation` (`AutomationHost.StateProvider`, a `Func<JsonNode?>`, and `Register(string, Func<JsonElement, JsonNode?>)`), both invoked on the WINDOW thread at the frame boundary | **game-side**, and deliberately no engine implementation. Projecting a tile to a screen pixel needs the live camera and only the game has it, so the engine defines the seam and knows nothing about tiles, inventories or panels | (no extra dep, `System.Text.Json` from the BCL) |
@@ -702,24 +702,28 @@ documented, more precise exception type instead of silently comparing as `0.0.0`
 
 ## Pathfinding seam: IPathPlanner
 
-`KhaozEngine.Navigation` adds five edges, all acyclic:
+`KhaozEngine.Navigation` adds six edges, all acyclic:
 
 ```
 KhaozEngine.Navigation -> KhaozEngine.Primitives   (System.Numerics only)
 KhaozEngine.Navigation -> KhaozEngine.Collision     (WorldColliders footprints, NavGridBaker.BakeOverworld)
 KhaozEngine.Navigation -> KhaozEngine.Terrain       (TerrainCollision slope, NavGridBaker.BakeOverworld)
+KhaozEngine.Navigation -> KhaozEngine.Native        (the native path search, khaoz_nav)
 KhaozEngine.Dungeon -> KhaozEngine.Navigation       (DungeonNav.Bake turns a DungeonLayout into a NavSpace)
 KhaozEngine.Foundation -> KhaozEngine.Navigation    (umbrella ProjectReference, like every other Foundation package)
 ```
 
-The Navigation project references remain exactly `KhaozEngine.Primitives`, `KhaozEngine.Collision`, and
-`KhaozEngine.Terrain`. The grounded layered bake, immutable traversal graph, goal-region planner, and
-region follower add no project reference. Navigation has no edge to `KhaozEngine.Physics` or
+The Navigation project references are exactly `KhaozEngine.Primitives`, `KhaozEngine.Collision`,
+`KhaozEngine.Terrain` and `KhaozEngine.Native`. The grounded layered bake, immutable traversal graph,
+goal-region planner, and region follower add no project reference. Navigation holds the one internal way to
+the native search, its handles, questions, requests and the form of a grid. Movement uses them from there,
+and no native type is public. `GridPathPlanner` and Movement's ground profiles ask that one search. The engine has no
+second one outside its tests, where a plain reference search judges it. Navigation has no edge to `KhaozEngine.Physics` or
 `KhaozEngine.Locomotion`: games provide surface and column probes through `INavSurfaceProvider` or
 `INavColumnProvider`, and consume raw follower output from their movement layer.
 
 `IPathPlanner` (`FindPath(start, goal, agentRadius, budget) -> NavPath`) is the seam callers code against.
-`GridPathPlanner` is the one shipped implementation, grid A* over a `NavSpace`. Unlike the seams in the table
+`GridPathPlanner` is the one shipped implementation, native grid A* over a `NavSpace`. Unlike the seams in the table
 above, there is no third-party library on the other side of this one: the point of the interface is not
 containment but swappability of the *algorithm* itself, so a future planner (a navmesh, a flow field, a
 hierarchical search) can replace or sit alongside `GridPathPlanner` without touching `PathFollower` or any
@@ -728,9 +732,9 @@ other call site. `IRegionPathPlanner` extends the seam with the pure `NavGoalReg
 the planner interfaces only, never on `GridPathPlanner` directly.
 
 `Dungeon -> Navigation` is a forward edge onto a package that itself sits earlier in the dependency graph:
-`Navigation` depends only on `Primitives`/`Collision`/`Terrain`, all of which `Dungeon` already reached
-transitively through `MapDoc` (`MapDoc -> Terrain`, and `Terrain` itself depends on both `Primitives` and
-`Collision`), so the new edge introduces no cycle. `DungeonNav.Bake` lives in `KhaozEngine.Dungeon` and
+`Navigation` depends only on `Primitives`/`Collision`/`Terrain`/`Native`, all of which `Dungeon` already
+reached transitively through `MapDoc` (`MapDoc -> Terrain`, and `Terrain` itself depends on `Primitives`,
+`Collision` and `Native`), so the new edge introduces no cycle. `DungeonNav.Bake` lives in `KhaozEngine.Dungeon` and
 returns a `KhaozEngine.Navigation.NavSpace`, but nothing in `Navigation` references `Dungeon` back.
 Its plot overload forwards yaw to `NavGrid`, whose optional `yawRadians` controls cell/world mapping
 and planner visibility checks. Navigation keeps no dependency on `DungeonPlotTransform`.
@@ -758,12 +762,16 @@ through its `Terrain.Render3D` edge. The document-level non-edge between `TileWo
 
 ```
 KhaozEngine.Movement -> KhaozEngine.Locomotion
+KhaozEngine.Movement -> KhaozEngine.Native
 KhaozEngine.Movement -> KhaozEngine.Navigation
 KhaozEngine.Movement -> KhaozEngine.Physics
 KhaozEngine.Movement -> KhaozEngine.Primitives
 ```
 
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
+The Native edge carries the ground search (`khaoz_nav`, the `worlddata` domain). Movement copies the columns
+and link areas of each baked profile into a native map, through Navigation's form of a grid, and asks it every
+run-time ground question. The managed types stay the public surface, and no native type appears in it.
 Movement and Render3D use the internal Primitives fraction for exact binary64 terrain and binary32 water
 geometry. Primitives grants both assemblies friend access and has no dependencies. Movement stays free
 of backend, input, rendering, ECS, NetWorld and TileWorld dependencies. The caller composes the physics
@@ -1221,7 +1229,12 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) and
 [`map`](../native/include/khaoz/khaoz_map.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
-ground cover instance.
+ground cover instance. `KhaozEngine.Terrain.Render3D`, `KhaozEngine.TileWorld.Render3D`, `KhaozEngine.Dungeon` and
+`KhaozEngine.MapEditor` reach that turn, the internal `PortableTurn`, through the references they already have. A
+drawn prop, its merged mesh and its static physics collider all take it. The colliders and walkable tops of
+`KhaozEngine.Collision` and the picking of `RayMath` turn with .NET's sine and cosine, whose last bits can differ from
+it and between systems. `KhaozEngine.Terrain.Render3D` also merges its prop clusters through the `producers` area,
+which belongs to the `render` domain and reads no world data.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
 World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the SHA-256
 instructions of the processor where it has them, and else the scalar HACL* implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
@@ -2420,7 +2433,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | glTF load | `../KhaozEngine.Render3D/Models/GltfLoader.cs` | `../native/include/khaoz/khaoz_gltf.h` |
 | Visual image decode | `../KhaozEngine.Render2D/ImageRgba.cs`, `RuntimeImageCodec.cs` | StbImageSharp in the selector and native stb_image in `../native/src/image/` through `NativeVisualImageCodec.cs` |
 | Font rasterization | `../KhaozEngine.Render2D/SpriteFont.cs` (contains StbTrueTypeSharp) | (containment) |
-| Content validation | `../KhaozEngine.Content/JsonSchemaValidator.cs` (contains JsonSchema.Net) | (containment) |
+| Content validation | `../KhaozEngine.Content/PreparedJsonSchema.cs` (contains JsonSchema.Net) | (containment) |
 | MCP server protocol | `../KhaozEngine.MapEdit.Tool/Program.cs`, `../KhaozEngine.TileEdit.Tool/Program.cs` (dev tools, the only referencers) | (containment) |
 
 ### Transport HUD and positional audio seams

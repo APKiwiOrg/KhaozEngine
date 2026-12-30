@@ -203,22 +203,73 @@ not cancel a Linux check of the same branch.
 
 ## Decision 5: product and release validation
 
-The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected
-test and compile-only roots. A full run includes every canonical solution root and every tracked
-project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
+The job `Linux x64 product` of `product-ci.yml` builds one Release solution, or takes the output of the compile
+job described below. The solution combines selected test and compile-only roots. A full run includes every
+canonical solution root and every tracked project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
 that share a root compile it once in that solution. This job also checks conventions, runs the native
 physics canary and lists test names for full landings. Foundation and FloatingPoint determinism rerun
 under tiering 0 and 1 when their assemblies are selected.
 
 The default-filter tests run in parallel jobs named `Test: product (N)`. Scope asks
-`scripts/ci-product-build.py` for one part per started 1,200 seconds of selected weight, capped at
-three and at the number of test assemblies. A selection with no test assembly runs no parts. The
+`scripts/ci-product-build.py` for one part per started 1,200 seconds of selected weight, capped by
+`MAX_TEST_PARTS` and by the number of test assemblies. That constant is the only place that names the
+number. The workflow matrix, the merge group lookup and the desktop qualifications all ask the planner.
+A selection with no test assembly runs no parts. The
 planner uses each test segment's optional `seconds` weight in `.github/ci-projects.json`, or 30 when
-absent. It gives the heaviest assembly to the lightest part first, breaking equal weights by project
-path. This keeps long assemblies from accumulating on one runner. The shared `product-build` action
-sets up and builds Release for both jobs and guards the package graph and Debug outputs. Each test
-part builds its own roots, keeps solution-level parallelism and verifies a TRX for every selected
+absent. A weight is the processor time that the tests of the assembly get on a hosted runner, times 2.5.
+Do not use the sum of their durations: up to twelve tests share four processors, so a duration also holds
+the wait for its neighbours. The planner gives the heaviest assembly to the lightest part first, breaking
+equal weights by project path. This keeps long assemblies from accumulating on one runner. The shared
+`product-build` action sets up and builds Release for these jobs and guards the package graph and Debug
+outputs. Each test part keeps solution-level parallelism and verifies a TRX for every selected
 assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
+
+Set the weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
+factor of two, so a part that takes long says as much about its machine as about its tests. The tool reads the test
+results of several runs and solves the cost of each project and the slowness of each machine together. It can only do
+that when the runs split the projects in different ways, for example a full landing beside pull requests with a smaller
+selection, and it refuses otherwise. A spread of more than about 10 percent for a large project means that its tests
+changed between the runs. Name such projects with `--changed` and the older runs with `--before`. Use only runs whose
+parts passed. A test counts as one busy processor while it sleeps or waits for a process of its own, and the setup of a
+fixture does not count, so check the balance of the parts in the next run.
+
+```sh
+gh run download <run-id> -p 'product-ci-linux-x64-*' -D /tmp/khaozengine-weights/<run-id>
+python3 -B scripts/ci-test-weights.py /tmp/khaozengine-weights/<run-id> /tmp/khaozengine-weights/<other-run-id>
+```
+
+When a run builds the Linux library and has more than one part, `Build: product test output` compiles the
+selected roots once while the native build runs, so the parts and `Linux x64 product` have nothing to compile when
+they start. Scope decides this in its output `ready-build`, after the lookup of retained stages, because a missing
+stage still turns the native build on. In every other run each of these jobs compiles its own roots, and the compile
+job is skipped. `CI passed` accepts that skip only when `ready-build` is false, or in a run that a removed label
+starts, because it builds nothing. The compile job builds every root that
+`Linux x64 product` builds without it, also those that no test uses, so nothing goes uncompiled.
+
+The job compiles with `KhaozNativeStageLater=true`, and
+[`ci-product-output.py`](../../scripts/ci-product-output.py) packs the Release output of each part's test
+projects. `Linux x64 product` reads the outputs of its canary, determinism and SQL suites, and in a full run those of
+every test project, `tools/` included, because it lists their test names. The planner names them as `output_roots`.
+Its own archive, `product`, holds only the ones that no part has, and the job unpacks the archives of the parts for the
+rest. An archive of all of them would hold every part a second time.
+
+The archive `packages` holds the own assembly of every other project that the job compiled, and every job that takes an
+output unpacks it. The Render tests search all compiled packages for a shader compiler or a shader bundle, and they skip
+a package that is not there. Without this archive they would check only the packages beside their own output and stay green.
+A new test that reads other files from the build output of another project needs them in this archive.
+
+All archives are in one artifact, `product-test-output`, because a workflow cannot repeat an upload
+step and a list of uploads would name the number of parts again. It lives for one day, so rerunning only failed
+jobs works for that long. After that, rerun all jobs. A rerun of the compile job replaces it. A job reads the artifact of its own run. It
+refuses an archive whose manifest has another commit, run, name, number of parts, project list or checkout path than
+its own plan, and an archive that is missing or lacks a project or an assembly. The path counts because tests find their fixtures
+through `CallerFilePath`. The manifest leaves out the run attempt, because a rerun of some jobs alone uses the output
+of the first attempt.
+
+The job then restores the projects it took and runs the target `StageNativeTestOutput`. It puts the library where a build
+of the project would have put it and checks the required domains of each output before the first test starts. Only
+the part with the shader build tests installs spirv-val and restores slangc, because those tests run both.
+`KHAOZ_REQUIRE_SPIRV_VAL` stays set in every part, so a missing tool fails.
 
 Live catalog, account and journal/world-store/commerce tests use the same build and one disposable
 SQL Server. Each suite has its own database environment, with separate journal and commerce
@@ -245,7 +296,9 @@ and unsupported RID smokes. Each build runs CTest, the native desktop checks and
 checks, then uploads the shipping stage. Each `Build: native-<rid>` is a separate job so consumers can
 start when their stage is ready. On Linux and Windows `Test: native-worlddata-<rid>` builds and runs the
 world data CTest cases beside the build, so stage consumers do not wait for them. macOS runs them in its
-build job to use one hosted Mac. `Test: native-managed-<rid>` needs only its own build and tests its
+build job to use one hosted Mac. A local final gate on a Mac builds with precompiled headers and takes its
+[include check](../CONTRIBUTOR-RULES.md#native-gate) from `Build: native-osx-arm64`, so that job has to compile
+without them and to run for every change under `native/`. `Test: native-managed-<rid>` needs only its own build and tests its
 stage and managed fixtures. `Package: native` needs all four builds. Linux and Windows run the long
 physics suites in one matrix, `Test: native-physics-<rid>`, after the builds for its rows pass.
 macOS runs those suites in its managed job after the stage is available, including when managed tests
@@ -266,7 +319,8 @@ failed full run to `ci-scope`, so a red library run makes the next push to `main
 Linux product builds stage a verified host part when they include a physics test or a test project
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
 candidate build roots as well as selected test roots. The ARM64 water build receives its own
-host part. Native build jobs upload current parts. Scope reuses verified retained parts where
+host part. `Build: product test output` stages none, and the jobs that take its output do it. Native build jobs upload current parts.
+Scope reuses verified retained parts where
 possible and schedules a native build on a lookup miss. `Linux x64 product` runs the Jolt canary to
 verify its staged library. Each test part stages the domains its own roots require. Physics, ABI and
 core runtime inputs select physics-dependent segments even where the managed project reference
@@ -462,8 +516,9 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   requires `Terrain format macOS` when the GPU route is absent. The tooling proof checks the
   non-macOS call because the landing itself runs the selected macOS renderer row with the headless suite. A hold label skips the wrapper, so a held PR run
   cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
-  `Test: product (N)` part selected by the group to pass in that attempt. A label-removal run reruns
-  only the lanes it releases and carries the rest from another tree.
+  `Test: product (N)` part selected by the group to pass in that attempt. `Build: product test output` must
+  have passed or been skipped, because the PR run and the group can differ in whether they build the library.
+  A label-removal run reruns only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product build and test parts,

@@ -62,6 +62,12 @@ public sealed class SceneUploadData
         Description = new(_mesh, _maps, foliage?.Describe(), _clipData, groundMaterial?.Describe());
         InputDigest = SceneUploadFingerprint.Compute(Description);
     }
+    // Plant rows in their owner's memory, under the digest of their measurement. Only preparation may read them.
+    internal SceneUploadData(SceneUploadDescription measured, string inputDigest)
+    {
+        Foliage = SceneFoliageSource.Borrow(measured.Foliage!); _clipData = [];
+        Description = measured; InputDigest = inputDigest;
+    }
     internal static GltfMesh Copy(GltfMesh mesh) => new(mesh.Vertices.ToArray(), mesh.Indices32.ToArray());
     internal static GltfMaterialMaps Copy(GltfMaterialMaps maps) => maps.Snapshot();
 }

@@ -37,6 +37,7 @@ def dispatched(library, **values):
     """A run with the Scope outputs of a dispatch, which routes no pull request lane."""
     scope = {"full": "true", "reuse": "false", "group-reuse": "false", "native": "true", "candidate": "true",
              "build": "true", "water": "true", "physics": "true", "segments": "[]", "test-parts": "[1,2,3]",
+             "ready-build": "true",
              "pr-tooling-suites": "[]"}
     return ScopedRun({"github.event_name": "workflow_dispatch", "inputs.native-library": library,
                       "needs.scope.result": "success", "github.ref": "refs/heads/main",
@@ -261,40 +262,100 @@ class CacheTestToolTests(unittest.TestCase):
 
 
 class MaintenanceWorkflowTests(unittest.TestCase):
+    GH = """#!{python}
+import json, os, sys
+hosted = json.loads(open(os.environ["FIXTURE_HOST"]).read())
+path = sys.argv[-1].removeprefix("repos/APKiwiOrg/KhaozEngine/")
+print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci.yml/runs?") else
+                 dict(artifacts=hosted["artifacts"].get(path.partition("name=")[2].partition("&")[0], []))))
+"""
+    LIBRARY = {"event": "workflow_dispatch", "head_branch": "main", "display_title": policy.RUN_TITLE, "status": "completed",
+               "head_repository": {"full_name": "APKiwiOrg/KhaozEngine"}, "run_attempt": 1}
+    OWN = {"head_branch": "main", "head_repository_id": 5, "repository_id": 5}
+
     def setUp(self):
         self.workflow = Document("native-library.yml", (ROOT / ".github/workflows/native-library.yml").read_text(
             encoding="utf-8")).read()
+        self.job = self.workflow["jobs"]["maintain"]
 
     def holds(self, job, values):
         run = ScopedRun({"github.repository": "APKiwiOrg/KhaozEngine", **values})
         return run.holds(run.condition(self.workflow["jobs"][job]["if"]))
 
-    def test_only_a_library_run_on_main_of_this_repository_is_maintained(self):
-        library = {"github.event_name": "workflow_run",
-                   "github.event.workflow_run.event": "workflow_dispatch",
-                   "github.event.workflow_run.head_branch": "main",
-                   "github.event.workflow_run.head_repository.full_name": "APKiwiOrg/KhaozEngine",
-                   "github.event.workflow_run.display_title": policy.RUN_TITLE}
-        self.assertTrue(self.holds("maintain", library))
-        self.assertFalse(self.holds("dispatch", library))
-        for name, value in (("event", "pull_request"), ("head_branch", "feature/x"),
-                            ("head_repository.full_name", "fork/KhaozEngine"), ("display_title", "Product CI")):
-            with self.subTest(name):
-                self.assertFalse(self.holds("maintain", {**library, f"github.event.workflow_run.{name}": value}))
+    def due(self, runs, marks):
+        """The run and attempt that the job looks for itself, from what GitHub lists."""
+        with tempfile.TemporaryDirectory() as folder:
+            gh, host, output = (Path(folder) / name for name in ("gh", "host", "output"))
+            gh.write_text(self.GH.format(python=sys.executable))
+            gh.chmod(0o755)
+            listed = [dict(self.LIBRARY, id=run, head_sha=f"{run:040}", updated_at=f"2026-12-30T0{run}:00:00Z", **changes)
+                      for run, changes in runs]
+            artifacts = {f"native-library-done-{name}": [{"workflow_run": origin}] for name, origin in marks.items()}
+            host.write_text(json.dumps({"runs": {"workflow_runs": listed}, "artifacts": artifacts}))
+            step, = [step for step in self.job["steps"] if step.get("id") == "due"]
+            subprocess.run(["bash", "-c", step["run"]], check=True, capture_output=True, text=True, env={
+                **os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "FIXTURE_HOST": str(host),
+                "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine", "GITHUB_OUTPUT": str(output)})
+            found = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        if found["run"]:
+            self.assertEqual((f"{int(found['run']):040}", f"2026-12-30T0{found['run']}:00:00Z"), (found["head"], found["ended"]))
+        return f"{found['run']}-{found['attempt']}" if found["run"] else None
+
+    def test_a_library_run_is_maintained_though_its_end_woke_nobody(self):
+        run, own = {}, self.OWN
+        for case, runs, marks, expected in (
+            ("the first one ever", [(1, run), (2, run)], {}, "2-1"),
+            ("a finished one after the last mark", [(1, run), (2, run)], {"1-1": own}, "2-1"),
+            ("two finished in the meantime", [(1, run), (2, run), (3, run)], {"1-1": own}, "2-1"),
+            ("the newest one is done", [(1, run), (2, run)], {"2-1": own}, None),
+            ("its rerun", [(2, {"run_attempt": 2})], {"2-1": own}, "2-2"),
+            ("a newer one still runs", [(1, run), (2, {"status": "in_progress"})], {"1-1": own}, None),
+            ("no library run", [], {}, None),
+            ("another dispatch", [(1, run), (2, {"display_title": "Product CI"})], {"1-1": own}, None),
+            ("another branch", [(1, run), (2, {"head_branch": "feature/x"})], {"1-1": own}, None),
+            ("a fork", [(1, run), (2, {"head_repository": {"full_name": "fork/KhaozEngine"}})], {"1-1": own}, None),
+            ("a pull request", [(1, run), (2, {"event": "pull_request"})], {"1-1": own}, None),
+            ("the mark of another branch", [(1, run), (2, run)], {"1-1": own, "2-1": {**own, "head_branch": "feature/x"}}, "2-1"),
+            ("the mark of a fork", [(1, run), (2, run)], {"1-1": own, "2-1": {**own, "head_repository_id": 6}}, "2-1"),
+        ):
+            with self.subTest(case):
+                changes = [(number, dict(change)) for number, change in runs]
+                self.assertEqual(expected, self.due(changes, marks))
         self.assertEqual(policy.RUN_TITLE, ScopedRun({"inputs.native-library": True}).text(PRODUCT["run-name"]))
         self.assertEqual("", ScopedRun({}).text(PRODUCT["run-name"]))
+
+    def test_any_finished_run_of_product_ci_wakes_the_job_and_hands_it_nothing(self):
+        # A library run is started by a workflow's own token, and the end of such a run wakes nothing.
+        self.assertEqual({"workflows": [PRODUCT["name"]], "types": ["completed"]}, self.workflow["on"]["workflow_run"])
+        self.assertTrue(self.holds("maintain", {"github.event_name": "workflow_run"}))
+        self.assertFalse(self.holds("dispatch", {"github.event_name": "workflow_run"}))
+        self.assertNotIn("github.event.", json.dumps(self.job))
+        checkout, = [step for step in self.job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+        self.assertFalse({"ref", "repository"} & checkout["with"].keys())
+
+    def test_nothing_after_the_look_runs_when_nothing_is_due(self):
+        look, *rest = self.job["steps"]
+        self.assertEqual("due", look["id"])
+        for run, done, expected in (("", "", 0), ("900", "true", len(rest)), ("900", "", len(rest) - 1)):
+            values = ScopedRun({"steps.due.outputs.run": run, "steps.report.outputs.done": done})
+            self.assertEqual(expected, sum(values.holds(values.condition(step["if"])) for step in rest))
+        mark = ScopedRun({"steps.due.outputs.run": "2", "steps.due.outputs.attempt": "1"}).text(rest[-1]["with"]["name"])
+        self.assertIsNone(self.due([(2, {})], {mark.removeprefix("native-library-done-"): self.OWN}))
+
+    def test_one_job_at_a_time_and_none_is_cancelled_while_it_works(self):
+        for job in ("dispatch", "maintain"):
+            with self.subTest(job):
+                self.assertFalse(self.workflow["jobs"][job]["concurrency"]["cancel-in-progress"])
+        groups = {self.workflow["jobs"][job]["concurrency"]["group"] for job in ("dispatch", "maintain")}
+        self.assertEqual(2, len(groups))
+        self.assertFalse([group for group in groups if "${{" in group])
 
     def test_a_native_landing_dispatches_with_no_more_than_actions_write(self):
         triggers = self.workflow["on"]
         self.assertEqual(["main"], triggers["push"]["branches"])
         self.assertEqual(["native/**"], triggers["push"]["paths"])
-        self.assertEqual([PRODUCT["name"]], triggers["workflow_run"]["workflows"])
         self.assertTrue(self.holds("dispatch", {"github.event_name": "push"}))
         self.assertFalse(self.holds("maintain", {"github.event_name": "push"}))
-        group = self.workflow["concurrency"]["group"]
-        groups = {ScopedRun({"github.event.workflow_run.id": run}).text(group) for run in (900, 901, None)}
-        self.assertEqual(3, len(groups))
-        self.assertFalse(self.workflow["concurrency"]["cancel-in-progress"])
         jobs = self.workflow["jobs"]
         self.assertEqual({"actions": "write"}, jobs["dispatch"]["permissions"])
         self.assertEqual({"contents": "read", "actions": "write", "issues": "write"}, jobs["maintain"]["permissions"])

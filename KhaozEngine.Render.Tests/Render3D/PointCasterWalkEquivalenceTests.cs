@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -41,7 +42,7 @@ public sealed class PointCasterWalkEquivalenceTests(ITestOutputHelper output)
             {
                 (Vector3 at, float radius, float near, Vector3 min, Vector3 max) = RandomLight(random);
                 List<Scene3D.ShadowCasterSpan> expected = PointCasterFullWalk.Spans(
-                    mirror.Items, meshes.BoundsOf, false, at, radius, near, min, max);
+                    mirror.Items.ToArray(), meshes.BoundsOf, false, at, radius, near, min, max);
                 Assert.Equal(expected, rig.Scene.DebugPointCasterSpans(at, radius, near, min, max));
                 lights++;
                 if (expected.Count > 0) touched++;
@@ -68,7 +69,7 @@ public sealed class PointCasterWalkEquivalenceTests(ITestOutputHelper output)
         ShadowPassDiagnostics drawn = rig.RenderFrame(Queue);    // draws the dynamic row
 
         List<Scene3D.ShadowCasterSpan> expected = PointCasterFullWalk.Spans(
-            Mirror(queue).Items, meshes.BoundsOf, false, light, 12f, 0f, default, default);
+            Mirror(queue).Items.ToArray(), meshes.BoundsOf, false, light, 12f, 0f, default, default);
         Assert.Equal(1, drawn.PointDynamicRenders);
         Assert.NotEmpty(expected);
         Assert.Equal(6 * expected.Count, drawn.PointFaceDrawCalls);   // one draw per span per face

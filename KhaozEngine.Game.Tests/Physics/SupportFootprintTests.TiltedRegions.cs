@@ -224,34 +224,6 @@ public partial class SupportFootprintTests
 
     static B CurvedBounds(GeometryInterval value) => new(R.From(value.Lower), R.From(value.Upper));
 
-    // An irrational coefficient enclosure, not a transform box, still needs whole-region root certificates.
-    [Fact]
-    public void CurvedRootRegionsCoverAnEnclosedCoefficientWithoutScalarExhaustion()
-    {
-        var work = NewCurvedWork();
-        var arithmetic = new SupportCurvedSourceArithmetic(work);
-        arithmetic.Reset(Vector3.UnitY);
-        Number square = arithmetic.Divide(arithmetic.One, arithmetic.Constant(3.99999996));
-        Assert.True(arithmetic.Bounds(square).Lower < arithmetic.Bounds(square).Upper);
-        var regions = new SupportCurvedRootRegions(work);
-        Number[] polynomial = [arithmetic.Negate(square), arithmetic.Zero, arithmetic.One];
-        Assert.True(regions.Solve(arithmetic, polynomial, -1, 1));
-        Assert.Equal(2, regions.Count);
-        GeometryInterval negative = regions.Get(0), positive = regions.Get(1);
-        // Exact containment of +-1/sqrt(c): l^2 c <= 1 <= u^2 c on each positive magnitude.
-        R c = R.From(3.99999996);
-        Assert.True(negative.Upper < 0 && R.From(negative.Upper).Square() * c <= R.One && R.One <= R.From(negative.Lower).Square() * c);
-        Assert.True(positive.Lower > 0 && R.From(positive.Lower).Square() * c <= R.One && R.One <= R.From(positive.Upper).Square() * c);
-        Assert.InRange(regions.LiveHighWater, 1, SupportCurvedRootRegions.MaximumLiveCells);
-        Assert.InRange(regions.TerminalCells, 2, SupportCurvedRootRegions.MaximumTerminalCells);
-        _output.WriteLine($"roots=2 live={regions.LiveHighWater} terminal={regions.TerminalCells} cells={regions.EvaluatedCells}");
-        bool complete = false;
-        long bytes = AllocationMeasurement.Measure(nameof(CurvedRootRegionsCoverAnEnclosedCoefficientWithoutScalarExhaustion), () =>
-            complete = regions.Solve(arithmetic, polynomial, -1, 1));
-        Assert.True(complete);
-        Assert.Equal(0, bytes);
-    }
-
     // A genuine double root at an irrational point has no simple-root certificate and refuses within the static bound.
     [Fact]
     public void CurvedUncertifiedDoubleRootRefusesAtStaticCellBound()

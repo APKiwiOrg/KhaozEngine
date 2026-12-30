@@ -190,7 +190,7 @@ internal static class PublishFixtures
         int expectedBaseVersion,
         int? minimumServerBuild = null,
         int? minimumClientBuild = null)
-        => new(Actor, "oid:tests", "publish tests", expectedBaseVersion, minimumServerBuild, minimumClientBuild);
+        => new(Actor, "oid:tests", "publish tests", expectedBaseVersion, minimumServerBuild, minimumClientBuild) { ExpectedDraftHash = null };
 
     /// <summary>Applies edits to the open draft, which is what a console does before it publishes.</summary>
     public static Task ApplyAsync(InMemoryContentAuthoringStore store, params ContentEdit[] edits)

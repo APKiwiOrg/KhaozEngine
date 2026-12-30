@@ -259,10 +259,6 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     result.validated_.grow(view.reads.size());
     result.patches_.resize(view.reads.size());
     std::vector<std::size_t> per_patch(view.reads.size());
-    std::vector<std::size_t> encounter;
-    std::vector<bool> encountered;
-    if (limits.preparation || limits.progress.patch != nullptr)
-        encountered.resize(view.reads.size());
     std::map<record_ref, opening_selection, record_reference_less> opening_requests;
     opening_sources sources;
     std::size_t opening_sets = 0;
@@ -315,10 +311,6 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         if (per_patch[cell.read] > max_faces_per_patch)
             return count_failure(view, cell.read, "MaxFacesPerPatch", per_patch[cell.read], max_faces_per_patch);
         static_cast<void>(mask.add(cell.slot));
-        if (!encountered.empty() && !encountered[cell.read]) {
-            encountered[cell.read] = true;
-            encounter.push_back(cell.read);
-        }
     }
     if (limits.admit_only)
         return result;
@@ -348,15 +340,10 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         }
         return std::nullopt;
     };
-    if (!encountered.empty()) {
-        for (const auto i : encounter)
-            if (auto failure = compile(i))
-                return *failure;
-    } else {
-        for (std::size_t i = 0; i < result.patches_.size(); ++i)
-            if (auto failure = compile(i))
-                return *failure;
-    }
+    // The reads stand in patch order, which is the order of the managed charges.
+    for (std::size_t i = 0; i < result.patches_.size(); ++i)
+        if (auto failure = compile(i))
+            return *failure;
     result.face_count_ = count;
     if (opening_mode == membership_opening_mode::exact_triangles)
         result.exact_openings_.reserve(opening_sets);

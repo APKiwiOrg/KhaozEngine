@@ -63,7 +63,7 @@ public sealed partial class SqlServerContentAuthoringStore
             CheckAgainstSchema(edits[i], i);
         }
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             (scope, token) => ApplyEditsInAsync(scope, edits, actor, operatorId, note, token),
             cancellationToken);
     }
@@ -110,7 +110,7 @@ public sealed partial class SqlServerContentAuthoringStore
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(operatorId);
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 await RequireNotFrozenAsync(scope, nameof(DiscardDraftAsync), token).ConfigureAwait(false);

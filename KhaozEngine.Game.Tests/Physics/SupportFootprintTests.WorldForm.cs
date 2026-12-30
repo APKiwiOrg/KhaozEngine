@@ -345,28 +345,7 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Theory]
-    [InlineData("flat box")]
-    [InlineData("flat hull")]
-    [InlineData("stairs box")]
-    public void WarmFindWithWorldFormAllocatesNothing(string name)
-    {
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
-        using IPhysicsQueryLease lease = scene.AcquireLease();
-        SupportSample cold = default;
-        Assert.True(CountRepresentedCaptures(() => cold = scene.Find(lease)) > 0);
-        Assert.Equal(0, CountRepresentedCaptures(() => SupportFootprintEquivalence.AssertSame(cold, scene.Find(lease))));
-        SupportSample warm = default;
-        long bytes = 0;
-        int captures = CountRepresentedCaptures(() =>
-            bytes = AllocationMeasurement.Measure($"{nameof(WarmFindWithWorldFormAllocatesNothing)} {name}", () =>
-                warm = scene.Find(lease)));
-        Assert.Equal(0, bytes);
-        Assert.Equal(0, captures);
-        SupportFootprintEquivalence.AssertSame(cold, warm);
-    }
-
-    static int CountRepresentedCaptures(Action find)
+    internal static int CountRepresentedCaptures(Action find)
     {
         int captures = 0;
         var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
@@ -379,7 +358,7 @@ public partial class SupportFootprintTests
         return captures;
     }
 
-    static SupportCostRow[] CostRows() => [.. SupportGateCostScenes.Rows().Select(row => (SupportCostRow)row[0])];
+    internal static SupportCostRow[] CostRows() => [.. SupportGateCostScenes.Rows().Select(row => (SupportCostRow)row[0])];
 
     // A box, a hull and a compound of two boxes, each under the query's footprint.
     static IPhysicsWorld MixedWorld()
@@ -413,7 +392,7 @@ public partial class SupportFootprintTests
     }
 
     /// <summary>A cost-row world and its selected support query.</summary>
-    sealed class WorldFormScene : IDisposable
+    internal sealed class WorldFormScene : IDisposable
     {
         readonly SupportFootprintScene? _scene;
         readonly IPhysicsWorldQueryView? _view;

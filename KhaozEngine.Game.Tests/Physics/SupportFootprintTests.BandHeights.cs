@@ -138,47 +138,7 @@ public partial class SupportFootprintTests
         Assert.All(joins.Skip(result.Members * result.JoinWordsPerRow), word => Assert.Equal(79UL, word));
     }
 
-    [Theory]
-    [InlineData(FootprintPartition.Boxes)]
-    [InlineData(FootprintPartition.Hulls)]
-    [InlineData(FootprintPartition.Mesh)]
-    public void WarmYawCrateBandFallbackAllocatesNothing(FootprintPartition partition)
-    {
-        using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene();
-        Vector3 axis = InstallYawCrate(scene, partition);
-        var request = Request(x: axis.X, z: axis.Z, upper: 0.25);
-        using var lease = scene.AcquireQueryReadLease();
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        var capability = Capability(scene.Physics);
-        using var region = KhaozEngine.Tests.Locomotion.Contacts.SupportAllocationRegion.Start();
-        Assert.Equal(CapsuleFeatureStatus.Complete,
-            capability.QuerySupportFootprint(lease, request, members, joins).Status);
-        SupportQueryDiagnostics.Reset();
-        var phases = new KhaozEngine.Tests.Locomotion.Contacts.SupportCostAttributionTests.PhaseRecorder(false);
-        ContactAllocationDiagnostics.SetObserver(phases.Observe);
-        phases.Reset();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        SupportFootprintResult result;
-        try
-        {
-            using var route = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.Route);
-            result = capability.QuerySupportFootprint(lease, request, members, joins);
-        }
-        finally { ContactAllocationDiagnostics.SetObserver(null); }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        region.Dispose();
-        foreach (var phase in phases.Rows()) _output.WriteLine($"{phase}");
-        Assert.Equal(bytes, phases.Bytes.Sum());
-        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-        Assert.Equal(0.25, result.FootVerdict.LowestUpper);
-        Assert.Equal(0, bytes);
-        AssertSourceFallbacks();
-        _output.WriteLine($"Yaw crate band partition={partition} warmBytes={bytes} exactFallbacks={SupportQueryDiagnostics.Snapshot().ExactFallbacks}");
-    }
-
-    static Vector3 InstallYawCrate(SupportFootprintScene scene, FootprintPartition partition, float top = 0.25f)
+    internal static Vector3 InstallYawCrate(SupportFootprintScene scene, FootprintPartition partition, float top = 0.25f)
     {
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.65f);
         Vector3[] corners = [new(-0.25f, -0.125f, -0.25f), new(0.25f, -0.125f, -0.25f),

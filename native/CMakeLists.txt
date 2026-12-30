@@ -49,6 +49,10 @@ if(MSVC)
     target_compile_options(khaoz_native_warnings INTERFACE /W4 /WX "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
 else()
     target_compile_options(khaoz_native_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # MSVC refuses a local that hides another one or a parameter at /W4.
+        target_compile_options(khaoz_native_warnings INTERFACE -Wshadow)
+    endif()
 endif()
 
 find_package(Threads REQUIRED)

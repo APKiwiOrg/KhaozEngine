@@ -201,6 +201,7 @@
     <None Include="../native/tests/fixtures/map/terrain-feather-work.tsv" Link="Fixtures/map/terrain-feather-work.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/terrain-window.tsv" Link="Fixtures/map/terrain-window.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/plant-chunk-summary.tsv" Link="Fixtures/map/plant-chunk-summary.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-*.tsv" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-roof-union.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-union/**/*" Link="Fixtures/map/placement-cell-union/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -219,6 +220,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
+    <Compile Include="../test-shared/PortableMathGuard.cs" Link="Shared/PortableMathGuard.cs" />
     <Compile Include="../test-shared/AnimationTestHost.cs" Link="Shared/AnimationTestHost.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs" Link="TileWorld/CoverSampleOracle.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs" Link="TileWorld/CoverBatchOracle.cs" />

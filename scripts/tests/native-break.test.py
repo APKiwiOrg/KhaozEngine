@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise list validation, build refusals, process lifetime and cleanup of the native break runner."""
 
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -222,6 +223,16 @@ open(sys.argv[3], "w").close()
             native_break_runs.end_tree(process.pid)
             self.assertTrue(witness.closed.wait(60))
             self.assertEqual(process.wait(60), -signal.SIGKILL)
+
+    def test_a_process_tree_is_stopped_as_a_whole_before_any_of_it_ends(self):
+        late, failed = [[1, 2], [1, 2, 3], [1, 2, 3]], [[1, 2], OSError("no process left")]
+        for looks, tree in ((late, [1, 2, 3]), (failed, [1, 2])):
+            with self.subTest(looks=looks), patch.object(native_break_runs, "descendants", side_effect=looks), \
+                    patch.object(native_break_runs, "send") as send, contextlib.suppress(OSError):
+                native_break_runs.end_tree(1)
+            sent = [call.args for call in send.call_args_list]
+            for signals, number in ((sent[:len(tree)], signal.SIGSTOP), (sent[len(tree):], signal.SIGKILL)):
+                self.assertEqual(sorted(signals), [(process, number) for process in tree])
 
 
 class CppRuns(CppFixture):

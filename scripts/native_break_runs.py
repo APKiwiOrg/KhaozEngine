@@ -120,13 +120,15 @@ def descendants(process):
 def end_tree(process):
     """End a process and all it started, each stopped first, so that none can answer the end of a child."""
     stopped = []
-    while running := [started for started in descendants(process) if started not in stopped]:
-        for started in running:
-            if started != os.getpid():
-                send(started, signal.SIGSTOP)
-        stopped += running
-    for started in reversed(stopped):
-        send(started, signal.SIGKILL)
+    try:
+        while running := [started for started in descendants(process) if started not in stopped]:
+            for started in running:
+                stopped.append(started)
+                if started != os.getpid():
+                    send(started, signal.SIGSTOP)
+    finally:
+        for started in reversed(stopped or [process]):
+            send(started, signal.SIGKILL)
 
 
 def send(process, number):

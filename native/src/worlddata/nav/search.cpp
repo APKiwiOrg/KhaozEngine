@@ -16,12 +16,29 @@ constexpr std::array<unsigned, phases> weights{2, 2, 2, 4, 1, 1, 0, 4, 4, 1, 6, 
 // These phases take many operations of one weight in one step.
 constexpr auto repeats = [] {
     std::array<bool, phases> result{};
-    for (const auto phase : {search_phase::snap, search_phase::certificate_progress, search_phase::search_progress,
-                             search_phase::sight, search_phase::pull_run, search_phase::pull_cell})
+    for (const auto phase :
+         {search_phase::snap, search_phase::certificate_progress, search_phase::search_progress, search_phase::neighbor,
+          search_phase::sight, search_phase::pull_run, search_phase::pull_cell})
         result[static_cast<std::size_t>(phase)] = true;
     return result;
 }();
 constexpr uint8_t every_exit = 0xff;
+constexpr unsigned orthogonals = 4;
+// The exits that the open orthogonal neighbours leave: a diagonal needs both of its companions.
+constexpr auto corners = [] {
+    std::array<uint8_t, std::size_t{1} << orthogonals> result{};
+    for (unsigned open = 0; open < result.size(); ++open) {
+        unsigned exits = (1u << orthogonals) - 1;
+        for (unsigned i = orthogonals; i < directions.size(); ++i) {
+            const unsigned x = directions[i].x > 0 ? 0 : 1;
+            const unsigned z = directions[i].z > 0 ? 2 : 3;
+            if ((open >> x & 1u) != 0 && (open >> z & 1u) != 0)
+                exits |= 1u << i;
+        }
+        result[open] = static_cast<uint8_t>(exits);
+    }
+    return result;
+}();
 
 double distance_squared(khaoz_nav_vector a, khaoz_nav_vector b) noexcept {
     const double dx = static_cast<double>(a.x) - b.x;
@@ -72,7 +89,7 @@ uint64_t ground_search::run(uint64_t quota, search_work* work, uint64_t spent_be
             pop();
             break;
         case search_phase::neighbor:
-            neighbor();
+            operations = neighbors(most);
             break;
         case search_phase::link:
             link();
@@ -279,23 +296,52 @@ void ground_search::finish_pop() {
     // A start can round into a blocked cell, and a plain search leaves it in every direction.
     else if (plain_ && !(block.map_page && block.map_page->cells[offset].accepted))
         exits_ = every_exit;
+    if (exits_ != 0)
+        exits_ = open_exits(exits_);
     walking_ = view_.owner->bound->walking(current_node_.layer);
     direction_ = 0;
     phase_ = search_phase::neighbor;
 }
 
-void ground_search::neighbor() {
-    const auto [dx, dz] = directions[direction_];
-    const auto [layer, x, z] = current_node_;
-    const node target{layer, x + dx, z + dz};
-    const bool diagonal = direction_ >= 4;
-    // An admitted exit already certifies the target on the base map for the baked body.
-    if ((exits_ & (1u << direction_)) != 0 && (!judges_targets_ || allowed(target)) &&
-        (!diagonal || (allowed({layer, x + dx, z}) && allowed({layer, x, z + dz}))))
-        relax(target, current_price_ + (diagonal ? walking_.diagonal : walking_.orthogonal), incoming_edge::walk);
+bool ground_search::allowed(node cell) const noexcept {
+    const auto* layer = view_.owner->layer_at(cell.layer);
+    const auto* page = layer ? layer->page_at(cell.x, cell.z) : nullptr;
+    if (!page)
+        return false;
+    const auto offset = page::offset(cell.x, cell.z);
+    const auto& state = page->cells[offset];
+    if (plain_)
+        return state.passable(layer->grid.cell_size, request_.radius);
+    return state.accepted && (view_.areas == 0 || !view_.refused(*page, offset).cell);
+}
 
-    if (++direction_ < directions.size())
-        return;
+uint8_t ground_search::open_exits(unsigned exits) const noexcept {
+    const auto open = [&](unsigned i) {
+        return allowed({current_node_.layer, current_node_.x + directions[i].x, current_node_.z + directions[i].z});
+    };
+    unsigned around = 0;
+    for (unsigned i = 0; i < orthogonals; ++i)
+        around |= static_cast<unsigned>(open(i)) << i;
+    exits &= corners[around];
+    // An admitted exit already certifies the target on the base map for the baked body.
+    if (judges_targets_)
+        for (unsigned i = 0; i < directions.size(); ++i)
+            if ((exits >> i & 1u) != 0 && !(i < orthogonals ? (around >> i & 1u) != 0 : open(i)))
+                exits &= ~(1u << i);
+    return static_cast<uint8_t>(exits);
+}
+
+uint64_t ground_search::neighbors(uint64_t most) {
+    const auto operations = std::min<uint64_t>(directions.size() - direction_, most);
+    const auto end = direction_ + static_cast<unsigned>(operations);
+    const auto [layer, x, z] = current_node_;
+    for (; direction_ < end; ++direction_)
+        if ((exits_ & (1u << direction_)) != 0)
+            relax({layer, x + directions[direction_].x, z + directions[direction_].z},
+                  current_price_ + (direction_ < orthogonals ? walking_.orthogonal : walking_.diagonal),
+                  incoming_edge::walk);
+    if (direction_ < directions.size())
+        return operations;
     const auto* page = workspace_.blocks_[current_.block].map_page;
     links_ = page ? page->links_at(page::offset(x, z)) : std::span<const khaoz_nav_link>{};
     if (links_.empty())
@@ -304,6 +350,7 @@ void ground_search::neighbor() {
         phase_ = search_phase::link;
         link_index_ = 0;
     }
+    return operations;
 }
 
 void ground_search::link() {

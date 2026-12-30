@@ -84,18 +84,6 @@ const layer& ground_search::grid(node cell) const noexcept { return *view_.owner
 
 khaoz_nav_vector ground_search::feet(node cell) const noexcept { return grid(cell).feet(cell.x, cell.z); }
 
-bool ground_search::allowed(node cell) const noexcept {
-    const auto* layer = view_.owner->layer_at(cell.layer);
-    const auto* page = layer ? layer->page_at(cell.x, cell.z) : nullptr;
-    if (!page)
-        return false;
-    const auto offset = page::offset(cell.x, cell.z);
-    const auto& state = page->cells[offset];
-    if (plain_)
-        return state.passable(layer->grid.cell_size, request_.radius);
-    return state.accepted && (view_.areas == 0 || !view_.refused(*page, offset).cell);
-}
-
 void ground_search::probe_layer() {
     const auto point = endpoint_ == 0 ? request_.start : request_.goal.anchor;
     const auto& layer = view_.owner->layers[layer_index_];

@@ -27,7 +27,7 @@ class search_workspace {
     friend class ground_search;
     static constexpr int block_side = 16;
     static constexpr std::size_t block_cells = std::size_t{block_side} * block_side;
-    static constexpr std::size_t no_block = std::numeric_limits<std::size_t>::max();
+    static constexpr uint32_t no_block = std::numeric_limits<uint32_t>::max();
     enum class cell_phase : uint8_t { unseen, open, closed };
 
     struct block {
@@ -41,8 +41,7 @@ class search_workspace {
         std::array<cell_phase, block_cells> states;
     };
     struct address {
-        std::size_t block;
-        std::size_t offset;
+        uint32_t block, offset;
     };
     struct queue_entry {
         double priority;
@@ -53,7 +52,7 @@ class search_workspace {
     void reset() noexcept;
     void release_blocks() noexcept { used_blocks_ = 0; }
     [[nodiscard]] bool occupied(std::size_t slot) const noexcept;
-    [[nodiscard]] address locate(const view& view, node cell, std::size_t nearby = no_block);
+    [[nodiscard]] address locate(const view& view, node cell, uint32_t nearby = no_block);
     [[nodiscard]] node position(address cell) const noexcept;
 
     void push(address cell, double priority);
@@ -64,8 +63,8 @@ class search_workspace {
     void grow_table();
 
     std::vector<block> blocks_;
-    std::vector<std::size_t> table_;
-    std::size_t used_blocks_{};
+    std::vector<uint32_t> table_;
+    uint32_t used_blocks_{};
     std::vector<queue_entry> queue_;
     uint64_t sequence_{};
     std::vector<address> expanded_, chain_;

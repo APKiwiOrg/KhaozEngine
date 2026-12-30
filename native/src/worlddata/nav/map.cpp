@@ -36,20 +36,8 @@ std::span<const khaoz_nav_link> page::links_at(std::size_t offset) const noexcep
     return std::span(links).subspan(at->first, at->count);
 }
 
-bool layer::contains(int x, int z) const noexcept { return x >= 0 && x < grid.width && z >= 0 && z < grid.height; }
-
 cell_key layer::key(int x, int z) const noexcept {
     return first_key + static_cast<cell_key>(z) * static_cast<cell_key>(grid.width) + static_cast<cell_key>(x);
-}
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-std::size_t layer::page_index(int x, int z) const noexcept {
-    return static_cast<std::size_t>(z / page_side) * page_width + static_cast<std::size_t>(x / page_side);
-}
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
-const page* layer::page_at(int x, int z) const noexcept {
-    return contains(x, z) ? pages[page_index(x, z)].get() : nullptr;
 }
 
 cell_state layer::cell(int x, int z) const noexcept {
@@ -101,11 +89,6 @@ khaoz_nav_vector layer::feet(int x, int z, const cell_state& state) const noexce
     const auto middle = center(x, z);
     const bool missing = std::isnan(state.resting) && !(keeps_nan_heights && state.clearance != 0);
     return {middle.x, missing ? 0.0F : state.resting, middle.z};
-}
-
-const layer* map::layer_at(int32_t index) const noexcept {
-    return index >= 0 && static_cast<std::size_t>(index) < layers.size() ? &layers[static_cast<std::size_t>(index)]
-                                                                         : nullptr;
 }
 
 cell_state map::cell(node at) const noexcept {

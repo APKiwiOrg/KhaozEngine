@@ -111,7 +111,9 @@ class ground_search {
     void next_pop();
     void pop();
     void finish_pop();
-    void neighbor();
+    /// Of these exits of the current cell, the ones that the question may take.
+    [[nodiscard]] uint8_t open_exits(unsigned exits) const noexcept;
+    [[nodiscard]] uint64_t neighbors(uint64_t most);
     void link();
     void relax(node target, double price, incoming_edge edge);
     void begin_route();

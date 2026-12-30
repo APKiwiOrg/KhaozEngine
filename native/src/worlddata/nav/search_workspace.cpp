@@ -39,18 +39,18 @@ std::size_t search_workspace::lookup(node origin) const noexcept {
 
 void search_workspace::grow_table() {
     table_.assign(std::max<std::size_t>(16, table_.size() * 2), no_block);
-    for (std::size_t i = 0; i < used_blocks_; ++i) {
+    for (uint32_t i = 0; i < used_blocks_; ++i) {
         const auto slot = lookup(blocks_[i].origin);
         table_[slot] = i;
         blocks_[i].slot = slot;
     }
 }
 
-search_workspace::address search_workspace::locate(const view& view, node cell, std::size_t nearby) {
+search_workspace::address search_workspace::locate(const view& view, node cell, uint32_t nearby) {
     const int x = cell.x % block_side;
     const int z = cell.z % block_side;
     const node origin{cell.layer, cell.x - x, cell.z - z};
-    const auto offset = static_cast<std::size_t>(z) * block_side + static_cast<std::size_t>(x);
+    const auto offset = static_cast<uint32_t>(z * block_side + x);
     if (nearby != no_block && blocks_[nearby].origin == origin)
         return {nearby, offset};
     if (table_.empty())
@@ -98,7 +98,7 @@ search_workspace::address search_workspace::pop() {
 }
 
 std::size_t search_workspace::storage_bytes() const noexcept {
-    return sizeof(*this) + blocks_.capacity() * sizeof(block) + table_.capacity() * sizeof(std::size_t) +
+    return sizeof(*this) + blocks_.capacity() * sizeof(block) + table_.capacity() * sizeof(uint32_t) +
            queue_.capacity() * sizeof(queue_entry) + (expanded_.capacity() + chain_.capacity()) * sizeof(address) +
            members_.capacity() * sizeof(search_member) + selected_.capacity() * sizeof(node) +
            boxes_.capacity() * sizeof(candidate_box) + (decoded_.capacity() + route_.capacity()) * sizeof(raw_waypoint);

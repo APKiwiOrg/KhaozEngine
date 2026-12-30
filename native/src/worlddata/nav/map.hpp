@@ -84,10 +84,16 @@ struct layer {
     std::size_t page_width{};
     std::vector<std::unique_ptr<page>> pages;
 
-    [[nodiscard]] bool contains(int x, int z) const noexcept;
+    [[nodiscard]] bool contains(int x, int z) const noexcept {
+        return x >= 0 && x < grid.width && z >= 0 && z < grid.height;
+    }
     [[nodiscard]] cell_key key(int x, int z) const noexcept;
-    [[nodiscard]] std::size_t page_index(int x, int z) const noexcept;
-    [[nodiscard]] const page* page_at(int x, int z) const noexcept;
+    [[nodiscard]] std::size_t page_index(int x, int z) const noexcept {
+        return static_cast<std::size_t>(z / page_side) * page_width + static_cast<std::size_t>(x / page_side);
+    }
+    [[nodiscard]] const page* page_at(int x, int z) const noexcept {
+        return contains(x, z) ? pages[page_index(x, z)].get() : nullptr;
+    }
     [[nodiscard]] cell_state cell(int x, int z) const noexcept;
     [[nodiscard]] std::optional<direction> cell_of(float x, float z) const noexcept;
     [[nodiscard]] std::optional<direction> unbounded_cell_of(float x, float z) const noexcept;
@@ -135,7 +141,10 @@ struct map {
     std::unique_ptr<exclusion_cache> exclusions;
     std::unique_ptr<search_bound> bound;
     std::unique_ptr<search_topology> topology;
-    [[nodiscard]] const layer* layer_at(int32_t index) const noexcept;
+    [[nodiscard]] const layer* layer_at(int32_t index) const noexcept {
+        return index >= 0 && static_cast<std::size_t>(index) < layers.size() ? &layers[static_cast<std::size_t>(index)]
+                                                                             : nullptr;
+    }
     [[nodiscard]] cell_state cell(node at) const noexcept;
     [[nodiscard]] std::span<const khaoz_nav_link> links(node at) const noexcept;
     [[nodiscard]] std::size_t storage_bytes() const noexcept;

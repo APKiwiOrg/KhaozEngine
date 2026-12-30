@@ -60,6 +60,10 @@ class NativeLibraryTests(unittest.TestCase):
                         self.assertEqual([], selected)
                     else:
                         self.assertEqual(([True], [("hosted", "false")]), (fetched, selected))
+                    context = Context(call, "gpu-golden", row)
+                    context.step = next(step for step in call.jobs["gpu-golden"]["steps"]
+                                        if step.get("name") == "Test: native physics canary")
+                    self.assertTrue(context.holds(context.condition(context.step["if"])), "the canary proves the library")
             self.assertTrue({"metal-native", "vulkan-native"} <= {row["leg"] for row in rows})
 
     def test_a_product_ci_call_takes_the_stage_of_its_own_run(self):
@@ -109,6 +113,75 @@ class NativeLibraryTests(unittest.TestCase):
                 context.step = suite
                 seen.add(tuple(context.value(suite["env"][f"KE_{api}_TEST_PROVIDER"]) for api in ("VULKAN", "METAL")))
             self.assertEqual(expected, seen, inputs)
+
+
+class SuiteStageTests(unittest.TestCase):
+    """The test hosts that the suite step of a Metal job starts, in order, with a stub for dotnet."""
+
+    DOTNET = """
+import json, os, pathlib, sys
+import xml.etree.ElementTree as ET
+target = pathlib.Path(sys.argv[2])
+paths = [pathlib.Path(p.get("Path")) for p in ET.parse(target).iter("Project")] if target.suffix == ".slnx" else [target]
+names = sorted(path.stem for path in paths if path.stem.endswith("Tests"))
+listing = "--list-tests" in sys.argv
+with open("hosts.jsonl", "a") as log:
+    log.write(json.dumps(["listing"] if listing else names) + chr(10))
+if listing:
+    print("The following Tests are available:", *os.environ["LISTED"].split(), sep=chr(10) + "    ")
+else:
+    pathlib.Path("filter").write_text(sys.argv[sys.argv.index("--filter") + 1])
+sys.exit(not listing and os.environ["FAILS"] in names)
+"""
+    EDITOR, RENDER, LISTING = ["KhaozEngine.MapEditor.Tests"], ["KhaozEngine.Render.Tests"], ["listing"]
+    MOVED = ["KhaozEngine.MapDoc.Physics.Tests", "KhaozEngine.Movement.Tests", "KhaozEngine.WorldData.Tests"]
+    PLAN = runpy.run_path(str(REPO / "scripts/gpu-test-shards.py"))
+
+    def hosts(self, shard, fails="", listed=True, **inputs):
+        """Whether the step passed, the test projects of each host it started and the last filter it gave one."""
+        call = NativeLibraryTests().call("cross-platform-gpu.yml", legs="metal-native", **inputs)
+        row, = (row for row in call.matrices("gpu-golden") if row["shard"] == shard)
+        context = Context(call, "gpu-golden", row)
+        context.step = suite = next(step for step in call.jobs["gpu-golden"]["steps"] if step.get("id") == "suite")
+        names = [value + ("Row" if op == "~" else "") for op, value in self.PLAN["NATIVE_RESOURCE_UPLOAD"]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("scripts", "KhaozEngine.slnx"):
+                (root / name).symlink_to(REPO / name)
+            stub = root / "bin/dotnet"
+            stub.parent.mkdir()
+            stub.write_text(f"#!{sys.executable}\n{self.DOTNET}")
+            stub.chmod(0o755)
+            # The receipt of a comparison has its own tests, so this step records none.
+            env = {**os.environ, **{name: str(context.value(value)) for name, value in suite["env"].items()},
+                   "KE_METAL_SUITE_EVIDENCE": "", "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+                   "PYTHONDONTWRITEBYTECODE": "1", "LISTED": " ".join(names) if listed else "", "FAILS": fails}
+            run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", suite["run"]], cwd=root,
+                                 env=env, capture_output=True, text=True)
+            started = [json.loads(line) for line in (root / "hosts.jsonl").read_text().splitlines()]
+            return run.returncode == 0, started, (root / "filter").read_text()
+
+    def test_projects_1_runs_map_editor_alone_and_first_then_its_projects_then_its_guarded_slice(self):
+        every = [self.EDITOR, self.MOVED, self.LISTING, self.RENDER]
+        for label, options, passes, stages in (
+            ("green", {}, True, every),
+            ("MapEditor failed", {"fails": self.EDITOR[0]}, False, every),
+            ("a moved project failed", {"fails": self.MOVED[0]}, False, every),
+            ("the slice failed", {"fails": self.RENDER[0]}, False, every),
+            ("the guard refused the listing", {"listed": False}, False, every[:-1]),
+            ("the candidate", {"metalImplementation": "candidate"}, True, every[2:]),
+        ):
+            with self.subTest(label):
+                passed, started, selection = self.hosts("projects-1", **options)
+                self.assertEqual((passes, stages), (passed, started))
+                self.assertEqual(stages[-1] == self.RENDER,
+                                 self.PLAN["slice_filter"]("metal-native", "projects-1") in selection)
+
+    def test_a_single_job_runs_map_editor_alone_and_then_every_other_project(self):
+        tests = {Path(path).stem for path in self.PLAN["solution_test_projects"](REPO / "KhaozEngine.slnx").values()}
+        passed, (first, *others), _ = self.hosts("", bake=True, fails=self.EDITOR[0])
+        self.assertEqual((False, self.EDITOR), (passed, first))
+        self.assertEqual([sorted(tests - set(self.EDITOR))], others)
 
 
 class StageTests(unittest.TestCase):
@@ -405,7 +478,7 @@ class ReceiptTests(unittest.TestCase):
                 with self.subTest(provider=provider, assembly=assembly), patch.object(ReceiptTests, "assembly", assembly):
                     result = self.replay("projects-1", [(self.live, "")], provider=provider)
                     self.assertEqual([assembly] if stock else [], result["stock_hosts"])
-                    self.assertIn(wire, map(tuple, result["missing"]))
+                    self.assertEqual(provider == "control", wire in map(tuple, result["missing"]))
                     self.assertEqual(stock or provider == "candidate", "CONTROL_ONLY_HOST_INSTRUMENTED" in result["problems"])
 
     def test_live_oracle_requires_its_actual_case_device(self):
@@ -618,8 +691,7 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual("false", outputs["candidate"])
                 self.assertEqual({row["provider"] for row in metal_rows if row["metalEvidence"]}, providers - {"stock"})
                 if event == "workflow_dispatch":
-                    self.assertEqual({row["provider"] for row in metal_rows if row["shard"] == "projects-1"},
-                                     providers - {"candidate"})
+                    self.assertEqual({row["provider"] for row in metal_rows if row["shard"] == "projects-1"}, providers)
 
 
 if __name__ == "__main__":

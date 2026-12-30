@@ -393,8 +393,9 @@ check "vulkan render-11 holds the phase stop beside its named classes" 1 "$(grep
 check "vulkan no longer dedicates render-2 to cascade culling" 0 "$(grep -c '^vulkan-native render-2:' "$OUTFILE")"
 check "vulkan render-12 takes the unnamed classes" 1 "$(grep -c '^vulkan-native render-12: 2 listed test methods$' "$OUTFILE")"
 run check-render metal-native "$TMPROOT/list.txt" > /dev/null
-check "metal render-1 holds half the phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 14 listed test methods$' "$OUTFILE")"
-check "metal render-2 holds the other phase sweeps" 1 "$(grep -c '^metal-native render-2: 11 listed test methods$' "$OUTFILE")"
+check "metal projects-1 holds two phase sweeps" 1 "$(grep -c '^metal-native projects-1: 2 listed test methods$' "$OUTFILE")"
+check "metal render-1 holds three phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 14 listed test methods$' "$OUTFILE")"
+check "metal render-2 holds the other phase sweeps" 1 "$(grep -c '^metal-native render-2: 9 listed test methods$' "$OUTFILE")"
 run check-render vulkan-headless-windows "$TMPROOT/list.txt" > /dev/null
 check "the headless Windows plan gives each detail of a long sweep its own slice" 2 \
   "$(grep -c -E '^vulkan-headless-windows render-(1|2): 1 listed test methods$' "$OUTFILE")"
@@ -403,7 +404,7 @@ check "an unknown backend is refused" 1 "$(run filter opengl render-1)"
 check "the removed Vulkan cascade slice is refused" 1 "$(run filter vulkan-native render-2)"
 check "an unknown slice is refused" 1 "$(run filter metal-native render-3)"
 check "the last slice negates every earlier rule" 0 "$(run filter metal-native render-2)"
-check "the last slice filter" "FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_follow_stop_holds_its_bounds_from_every_start_phase&FullyQualifiedName!~$G.TemporalFollowCameraGpuTests.&FullyQualifiedName!~$G.TemporalFollowLinesGpuTests.&FullyQualifiedName!~$G.TemporalFollowStopGpuTests.&FullyQualifiedName!~$G.TemporalLongHoldFollowGpuTests.&FullyQualifiedName!~$G.TemporalM&FullyQualifiedName!~$G.TemporalP&FullyQualifiedName!~$G.TemporalR&FullyQualifiedName!~$G.TemporalV&FullyQualifiedName!~$G.TemporalD&FullyQualifiedName!~$G.TemporalE&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeResourceUploadGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapReadinessTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapGoldenGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests.&FullyQualifiedName!=KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero&FullyQualifiedName!=$G.CoverageRecessionCostGpuTests.Real_body_size_carry_and_scene_overhead_for_1_and_32_actors" "$(cat "$OUTFILE")"
+check "the last slice filter" "FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Native_and_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native&FullyQualifiedName!~$G.TemporalMotion&FullyQualifiedName!~$G.TemporalMoving&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_follow_stop_holds_its_bounds_from_every_start_phase&FullyQualifiedName!~$G.TemporalFollowCameraGpuTests.&FullyQualifiedName!~$G.TemporalFollowLinesGpuTests.&FullyQualifiedName!~$G.TemporalFollowStopGpuTests.&FullyQualifiedName!~$G.TemporalLongHoldFollowGpuTests.&FullyQualifiedName!~$G.TemporalC&FullyQualifiedName!~$G.TemporalD&FullyQualifiedName!~$G.TemporalE&FullyQualifiedName!~$G.TemporalG&FullyQualifiedName!~$G.TemporalM&FullyQualifiedName!~$G.TemporalP&FullyQualifiedName!~$G.TemporalR&FullyQualifiedName!~$G.TemporalS&FullyQualifiedName!~$G.TemporalV&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeResourceUploadGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapReadinessTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapGoldenGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests.&FullyQualifiedName!=KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero&FullyQualifiedName!=$G.CoverageRecessionCostGpuTests.Real_body_size_carry_and_scene_overhead_for_1_and_32_actors" "$(cat "$OUTFILE")"
 
 echo "coverage: actual native correctness methods occur once per backend, cost remains explicit"
 _rc=0
@@ -428,6 +429,10 @@ for backend in plan.RENDER_SLICES:
     for method in methods:
         assert sum(predicate(method) for predicate in filters) == 1, (backend, method)
     assert not any(predicate(plan.COVERAGE_COST_METHOD) for predicate in filters), backend
+# The packed gate reads Metal's golden deltas from the render-N shards alone.
+goldens = {path.name.split(".")[0] for path in (root / "KhaozEngine.Render.Tests").rglob("*GoldenTests.cs")}
+assert goldens and all(plan.test_shard("metal-native", plan.RENDER_ASSEMBLY, f"{plan.GPU}{name}.Row").startswith("render-")
+                       for name in goldens)
 cost = (root / "KhaozEngine.Render.Tests/Gpu/CoverageRecessionCostGpuTests.cs").read_text()
 names = re.findall(r'\[CoverageRecessionHardwareFact\]\s*\[Trait\("Category", "Diagnostic"\)\]\s*public void (\w+)\(', cost)
 assert names == ["Real_body_size_carry_and_scene_overhead_for_1_and_32_actors"]
@@ -523,7 +528,7 @@ for shard in ["rest", "projects-1", "render-1", "render-2"]:
         assemblies["a.tests"] = dict(one)
     if shard == "projects-1":
         assemblies["Fixture.Editor.Tests"] = dict(one)
-    if shard.startswith("render-"):
+    if shard != "rest":
         assemblies["KhaozEngine.Render.Tests"] = dict(one)
     outcome = render2 if shard == "render-2" else "success"
     json.dump({"backend": "metal-native", "shard": shard, "outcome": outcome, "assemblies": assemblies},
@@ -567,7 +572,7 @@ import pathlib, sys, xml.etree.ElementTree as ET
 base = pathlib.Path(sys.argv[1])
 solution = ET.parse(base / "Fixture.slnx")
 for name in ("KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests", "KhaozEngine.Catalog.Tests",
-             "KhaozEngine.Server.Tests"):
+             "KhaozEngine.Server.Tests", "KhaozEngine.MapDoc.Physics.Tests", "KhaozEngine.WorldData.Tests"):
     path = base / name / (name + ".csproj")
     path.parent.mkdir()
     path.write_text('<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>')
@@ -580,12 +585,18 @@ check "rest solution excludes Render.Tests and the named projects" 0 \
 check "the named project solution is generated" 0 \
   "$(run solution vulkan-native projects-1 "$S/Fixture.slnx" "$S/output/projects.slnx")"
 # #1897: The wire suite must not compete with another assembly on the hosted Metal runner.
-check "the Metal MapEditor solution is generated" 0 \
-  "$(run solution metal-native projects-1 "$S/Fixture.slnx" "$S/output/metal-editor.slnx")"
-check "Metal rest excludes MapEditor and Render.Tests" 0 \
+for shard in projects-1 ''; do
+  for stage in alone others; do
+    check "Metal '$shard' $stage solution is generated" 0 \
+      "$(run solution metal-native "$shard" "$S/Fixture.slnx" "$S/output/metal-$shard-$stage.slnx" --$stage)"
+  done
+  check "Metal '$shard' refuses one solution for MapEditor and other projects" 1 \
+    "$(run solution metal-native "$shard" "$S/Fixture.slnx" "$S/output/invalid.slnx")"
+done
+check "Metal rest excludes the named projects and Render.Tests" 0 \
   "$(run solution metal-native rest "$S/Fixture.slnx" "$S/output/metal-rest.slnx")"
-check "single-job Metal keeps Render.Tests in the remaining solution" 0 \
-  "$(run solution metal-native rest "$S/Fixture.slnx" "$S/output/metal-single-job-rest.slnx" --include-render)"
+check "a shard without a project that runs alone has no stages" 1 \
+  "$(run solution metal-native rest "$S/Fixture.slnx" "$S/output/invalid.slnx" --others)"
 check "Render slices cannot generate a project solution" 1 \
   "$(run solution vulkan-native render-1 "$S/Fixture.slnx" "$S/output/invalid.slnx")"
 _rc=0
@@ -599,13 +610,15 @@ catalog = {"../KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj"}
 server = {"../KhaozEngine.Server.Tests/KhaozEngine.Server.Tests.csproj"}
 editor = {"../KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj"}
 render = {"../KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"}
-named = {f"../{name}/{name}.csproj" for name in
-         ("KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests")}
-assert paths("rest") == rest | catalog | server, paths("rest")
-assert paths("projects") == named, paths("projects")
-assert paths("metal-editor") == editor, paths("metal-editor")
-assert paths("metal-rest") == rest | (named - editor) | catalog | server, paths("metal-rest")
-assert paths("metal-single-job-rest") == paths("metal-rest") | render, paths("metal-single-job-rest")
+game, movement, physics, world = ({f"../KhaozEngine.{name}.Tests/KhaozEngine.{name}.Tests.csproj"}
+                                  for name in ("Game", "Movement", "MapDoc.Physics", "WorldData"))
+assert paths("rest") == rest | catalog | server | physics | world, paths("rest")
+assert paths("projects") == editor | game | movement, paths("projects")
+moved = movement | physics | world
+assert paths("metal-projects-1-alone") == paths("metal--alone") == editor
+assert paths("metal-projects-1-others") == moved, paths("metal-projects-1-others")
+assert paths("metal-rest") == rest | game | catalog | server, paths("metal-rest")
+assert paths("metal--others") == paths("metal-rest") | moved | render, paths("metal--others")
 assert not paths("rest") & paths("projects"), "project shards overlap"
 assert all((base / "output" / p).exists() for p in paths("rest")), "paths were not rebased"
 PY
@@ -632,18 +645,18 @@ render = {"../KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"}
 catalog = {"../KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj"}
 server = {"../KhaozEngine.Server.Tests/KhaozEngine.Server.Tests.csproj"}
 editor = {"../KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj"}
-named = {f"../{n}/{n}.csproj" for n in
-         ("KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests")}
+game, movement, physics, world = ({f"../KhaozEngine.{name}.Tests/KhaozEngine.{name}.Tests.csproj"}
+                                  for name in ("Game", "Movement", "MapDoc.Physics", "WorldData"))
 for backend in ("metal-native", "vulkan-native"):
     assert paths(backend, "render-1") == render
     rest = paths(backend, "rest")
     assert "../Lib/Lib.csproj" not in rest, "standalone library roots are unnecessary"
     assert "../A.Tests/A.Tests.csproj" in rest, "new test projects must default to rest"
     assert (render <= rest) == (backend == "vulkan-native"), "only the Linux Vulkan checks need Render.Tests"
-assert paths("metal-native", "rest") == {"../A.Tests/A.Tests.csproj"} | (named - editor) | catalog | server
-assert paths("metal-native", "projects-1") == editor
-assert paths("vulkan-native", "rest") == {"../A.Tests/A.Tests.csproj"} | catalog | server | render
-assert paths("vulkan-native", "projects-1") == named
+assert paths("metal-native", "rest") == {"../A.Tests/A.Tests.csproj"} | game | catalog | server
+assert paths("metal-native", "projects-1") == editor | movement | physics | world | render
+assert paths("vulkan-native", "rest") == {"../A.Tests/A.Tests.csproj"} | catalog | server | physics | world | render
+assert paths("vulkan-native", "projects-1") == editor | game | movement
 PYBUILD
 check "build roots preserve coverage and instrumentation" 0 "$_rc"
 check "an unknown build shard fails" 1 "$(run build-solution metal-native render-3 "$S/Fixture.slnx" "$S/output/no.slnx")"
@@ -664,6 +677,7 @@ ET.SubElement(solution.getroot(), "Project", Path=str(canary))
 solution.write("KhaozEngine.slnx")
 output = runpy.run_path(str(script))
 manifest = output["shard_projects"]
+plan = runpy.run_path(str(script.with_name("gpu-test-shards.py")))
 assembled = set()
 run = subprocess.run
 
@@ -696,7 +710,8 @@ for shard, artifact in shards.items():
          "metal-native", shard, "KhaozEngine.slnx", target], check=True)
     projects = {project.relative_to(base) for project in manifest(target)}
     union |= projects
-    expected = projects | ({canary} if artifact == "render" else set())
+    expected = projects | {canary}
+    assert (pathlib.Path(plan["RENDER_PROJECT"]) in projects) == (shard != "rest"), shard
     archive = base / "archives" / f"{artifact}.tar.zst"
     with subprocess.Popen(["zstd", "--long=27", "-dc", archive], stdout=subprocess.PIPE) as stream:
         with tarfile.open(fileobj=stream.stdout, mode="r|") as contents:
@@ -725,12 +740,13 @@ spec.loader.exec_module(plan)
 out, mutation, backend = sys.argv[2:]
 one = {"total": 2, "passed": 2, "failed": 0, "skipped": 0, "runs": 1}
 if backend == "metal-native":
-    editor, world, server, catalog = ["projects-1"], ["rest"], ["rest"], ["rest"]
+    game, world = ["rest"], ["projects-1"]
 else:
-    editor, world, server, catalog = ["projects-1"], ["projects-1"], ["rest"], ["rest"]
-where = {"a.tests": ["rest"], "Fixture.Editor.Tests": editor,
-         "KhaozEngine.Game.Tests": world.copy(), "KhaozEngine.Movement.Tests": world.copy(),
-         "KhaozEngine.Server.Tests": server, "KhaozEngine.Catalog.Tests": catalog,
+    game, world = ["projects-1"], ["rest"]
+where = {"a.tests": ["rest"], "Fixture.Editor.Tests": ["projects-1"],
+         "KhaozEngine.Game.Tests": game, "KhaozEngine.Movement.Tests": ["projects-1"],
+         "KhaozEngine.MapDoc.Physics.Tests": world, "KhaozEngine.WorldData.Tests": world,
+         "KhaozEngine.Server.Tests": ["rest"], "KhaozEngine.Catalog.Tests": ["rest"],
          "KhaozEngine.Render.Tests": [name for name, _ in plan.render_slices(backend)]}
 moved = "Fixture.Editor.Tests"
 if mutation == "duplicate":
@@ -742,8 +758,10 @@ elif mutation == "wrong shard":
 elif mutation == "new project moved":
     where["a.tests"] = ["projects-1"]
 elif mutation == "render moved":
-    where["KhaozEngine.Render.Tests"].append("projects-1")
-for shard in [name for name in plan.shards(backend) if not name.startswith("render-")] + where["KhaozEngine.Render.Tests"]:
+    where["KhaozEngine.Render.Tests"].append("rest")
+elif mutation == "slice missing":
+    where["KhaozEngine.Render.Tests"].pop(0)
+for shard in plan.shards(backend):
     assemblies = {name: dict(one) for name, shards in where.items() if shard in shards}
     if mutation == "twice on one" and shard == "projects-1":
         assemblies[moved]["runs"] = 2
@@ -755,7 +773,7 @@ for backend in metal-native vulkan-native; do
   project_reports none "$backend"
   check "$backend named assemblies once and new assemblies on rest pass" 0 \
     "$(run summarize "$backend" "$TMPROOT/reports" "$S/Fixture.slnx")"
-  for mutation in duplicate missing 'wrong shard' 'new project moved' 'render moved' 'twice on one'; do
+  for mutation in duplicate missing 'wrong shard' 'new project moved' 'render moved' 'slice missing' 'twice on one'; do
     project_reports "$mutation" "$backend"
     check "$backend project coverage refuses $mutation" 1 "$(run summarize "$backend" "$TMPROOT/reports" "$S/Fixture.slnx")"
   done

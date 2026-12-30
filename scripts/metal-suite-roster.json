@@ -599,8 +599,8 @@
     ],
     "projects-1": [
       [
-        "KhaozEngine.MapEditor.Tests",
-        "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests.NativeRenderWire_TransportsExactRequest"
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native"
       ]
     ]
   },
@@ -822,6 +822,12 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalSwapchainGpuTests.AHeadlessLayerVendsDrawablesAndPresentsThem"
+      ]
+    ],
+    "projects-1": [
+      [
+        "KhaozEngine.MapEditor.Tests",
+        "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests.NativeRenderWire_TransportsExactRequest"
       ]
     ]
   },
@@ -1159,6 +1165,10 @@
     "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.WholeCubeCopyMovesAllFacesAndChecksThePhysicalSliceRange": [
       "(cubes: 1)",
       "(cubes: 2)"
+    ],
+    "KhaozEngine.Tests.Gpu.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native": [
+      "(detail: Display)",
+      "(detail: Fine)"
     ],
     "KhaozEngine.Tests.Gpu.TemporalFollowLinesGpuTests.A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows": [
       "(detail: Display)",

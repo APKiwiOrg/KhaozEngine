@@ -111,8 +111,6 @@ def matrix():
             base = f"{label} / {backend}{suffix}"
             key = f"{api}/{provider}"
             for scope in SHARDS["shards"](backend):
-                if api == "metal" and provider == "candidate" and scope.startswith("projects-"):
-                    continue
                 steps = ["Run test suite", "Record the shard report"]
                 artifacts = [f"shard-report-{backend}{suffix}-{scope}"]
                 if api == "vulkan":

@@ -200,6 +200,8 @@ template <typename Use> auto open_map::with_file(Use use) const {
                    .source_name(std::string_view(path_))
                    .path(std::string_view(name))
                    .file_name("map.json"));
+    if (observer_.reading != nullptr)
+        observer_.reading(observer_.context);
     const auto read = read_root_snapshot(file, max_map_root_bytes);
     if (const auto* failure = std::get_if<surface_storage_failure>(&read))
         reject_unread(*failure, folder ? reason::document_manifest_read_failed : reason::document_read_failed, name);

@@ -119,8 +119,10 @@ class scene_discovery {
             scope.surfaces.space_ids = space_ids;
         }
         result_.scope_digest = scene_scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
-        scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
-        attest_scene_manifest(map, capture_.lease(), manifest);
+        if (!foliage || !foliage->manifest_checked) {
+            scene_scan manifest({.scanned_bytes = std::numeric_limits<std::int64_t>::max()});
+            attest_scene_manifest(map, capture_.lease(), manifest);
+        }
         if (foliage)
             for (const auto name : foliage->owners)
                 add_key(name);

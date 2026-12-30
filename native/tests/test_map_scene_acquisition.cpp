@@ -4,6 +4,7 @@
 #include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_foliage_window.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -13,9 +14,14 @@
 #include <bit>
 #include <charconv>
 #include <filesystem>
+#include <fstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ostream>
+#include <string>
+#include <string_view>
+#include <variant>
 
 namespace {
 
@@ -206,6 +212,70 @@ std::shared_ptr<const scene_generation> capture(const open_map& map, std::string
     const auto captured = scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(assets));
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
     return std::get<std::shared_ptr<const scene_generation>>(captured);
+}
+
+/// The shore map in a folder of its own, counting the reads of map.json and changing it before one of them.
+class watched_map {
+  public:
+    explicit watched_map(std::size_t added_storeys = 0) {
+        auto files = map_session::files_of_map("shore");
+        auto& manifest = files.at("map.json");
+        constexpr std::string_view list = "\"storeys\": [";
+        const auto start = manifest.find(list);
+        REQUIRE(start != std::string::npos);
+        std::string rows;
+        for (std::size_t row = 0; row < added_storeys; ++row)
+            rows.append(R"({"payloadVersion":1,"id":"added-)")
+                .append(std::to_string(row))
+                .append(R"(","name":"Added","instanceId":null},)");
+        manifest.insert(start + list.size(), rows);
+        original = manifest;
+        map_session::restore(folder.path, files);
+        map = map_trace::opened(open_map::from_folder(folder.path.string()));
+        generation = capture(*map, "shore");
+        map->observe_file({this, [](void* context) {
+                               auto& self = *static_cast<watched_map*>(context);
+                               if (++self.reads == self.change_at)
+                                   self.change();
+                           }});
+    }
+
+    void change() const { std::ofstream(folder.path / "map.json", std::ios::app | std::ios::binary) << '\n'; }
+
+    void restore() {
+        map_trace::write_bytes(folder.path / "map.json", original);
+        reads = 0;
+        change_at = 0;
+    }
+
+    map_trace::scratch_folder folder;
+    std::string original;
+    std::unique_ptr<open_map> map;
+    std::shared_ptr<const scene_generation> generation;
+    int reads = 0;
+    int change_at = 0;
+};
+
+scene_scope shore_scope() {
+    return {{{}, {-2, -2}, {4, 4}, {}, {}, scene_roles, {}, {}}, {-2, -4, -2, 4, 4, 4}, scene_channels::all};
+}
+
+scene_foliage_window planned(const watched_map& watched) {
+    auto plan = plan_scene_foliage(*watched.map, watched.generation, shore_scope());
+    REQUIRE(std::holds_alternative<scene_foliage_window>(plan));
+    return std::get<scene_foliage_window>(std::move(plan));
+}
+
+scene_acquisition_result acquired(const watched_map& watched, const scene_foliage_window& window) {
+    return acquire_scene(*watched.map, window.generation, window.dependency_scope, {.demand = window.limits},
+                         scene_acquisition_foliage{window.demand(), window.chunks});
+}
+
+void check_stale(const scene_acquisition_result& result) {
+    CHECK(result.status == scoped_scene_status::stale);
+    CHECK_FALSE(result.scene);
+    REQUIRE(result.detail.has_value());
+    CHECK(filled(result.detail).reason == refusal_reason::document_stale_window);
 }
 
 void compare_public_windows(std::string_view scene) {
@@ -596,4 +666,54 @@ TEST_CASE("a selected placement carries the anchor of an attached record outside
         return;
     }
     FAIL("The managed captured-record fixture is required");
+}
+
+TEST_CASE("a window reads map.json once at its start and once at its end at any map size" *
+          doctest::test_suite("map_scene_acquisition")) {
+    watched_map small;
+    watched_map large(500);
+    REQUIRE(large.original.size() > 2 * small.original.size());
+    for (auto* watched : {&small, &large}) {
+        const auto result = acquired(*watched, planned(*watched));
+        REQUIRE(result.scene);
+        CHECK(watched->reads == 2);
+    }
+    watched_map alone;
+    REQUIRE(acquire_scene(*alone.map, alone.generation, shore_scope()).scene);
+    CHECK(alone.reads == 2);
+}
+
+TEST_CASE("a map.json that changes at any time of a window or an acquisition is stale" *
+          doctest::test_suite("map_scene_acquisition")) {
+    watched_map watched;
+    const auto held = watched.map->lease().generation();
+
+    watched.change();
+    const auto refused = plan_scene_foliage(*watched.map, watched.generation, shore_scope());
+    const auto* failure = std::get_if<scene_foliage_window_failure>(&refused);
+    REQUIRE(failure != nullptr);
+    CHECK(failure->status == scene_status::stale);
+    watched.restore();
+
+    const auto window = planned(watched);
+    watched.change();
+    check_stale(acquired(watched, window));
+    watched.restore();
+
+    watched.change_at = 2;
+    check_stale(acquired(watched, planned(watched)));
+    watched.restore();
+
+    watched.change();
+    check_stale(acquire_scene(*watched.map, watched.generation, shore_scope()));
+    watched.restore();
+
+    watched.change_at = 2;
+    check_stale(acquire_scene(*watched.map, watched.generation, shore_scope()));
+    watched.restore();
+
+    const auto after = acquired(watched, planned(watched));
+    REQUIRE(after.scene);
+    CHECK(after.witness.generation == watched.generation->digest());
+    CHECK(watched.map->lease().generation() == held);
 }

@@ -174,9 +174,10 @@ public sealed class MarkerVillageWorkflowTests
 
     static void Same(MapEditSession direct, MapEditSession live)
     {
-        Assert.Equal(MarkerEditorFixtures.Bytes(direct), MarkerEditorFixtures.Bytes(live));
+        PrefabSessionState expected = PrefabEditorFixtures.State(direct), actual = PrefabEditorFixtures.State(live);
+        Assert.Equal(expected.DocumentBytes, actual.DocumentBytes);
         Assert.Equal(MapPrefabJson.Bytes(Markers(direct)), MapPrefabJson.Bytes(Markers(live)));
-        Assert.Equal(PrefabEditorFixtures.State(direct).Identity, PrefabEditorFixtures.State(live).Identity);
+        Assert.Equal(expected.Identity, actual.Identity);
         Assert.Equal(direct.NativeHistoryLabels, live.NativeHistoryLabels);
     }
 

@@ -26,9 +26,8 @@ unrecognized value is ignored and logged once per process. `KE_RENDERER=managed`
 renderer, and it goes when that renderer goes. No public API selects or reports the renderer, so that removal breaks
 no game. `KE_RENDERER=native` on a device without a token raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend. The scene keeps its renderer for its lifetime.
-`GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` and `Render3DSnapshot`
-read the variable again. The [consumer guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer) lists what a
-game sees differently.
+Each `Render3DPreview` and `Render3DSnapshot` reads the variable again. The [consumer
+guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer) lists what a game sees differently.
 
 `GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
 the feature, asset kind and field, program identifiers and native reason code when available.

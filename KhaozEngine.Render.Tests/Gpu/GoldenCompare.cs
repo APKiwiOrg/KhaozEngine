@@ -51,6 +51,9 @@ namespace KhaozEngine.Tests.Gpu
         public static float[] Downsample(byte[] rgba, int w, int h)
             => KhaozEngine.Imaging.GoldenGrid.Downsample(rgba, w, h, GridW, GridH);
 
+        /// <summary>Whether this run writes the committed grids.</summary>
+        internal static bool Bakes => Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1";
+
         /// <summary>Downsample a captured frame, then compare or update its backend reference grid.</summary>
         public static void AssertOrUpdate(string name, byte[] rgba, int w, int h)
         {
@@ -59,8 +62,11 @@ namespace KhaozEngine.Tests.Gpu
                 && Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_RECORD") == "1"
                 && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE"));
             AssertOrUpdate(name, rgba, w, h, GoldenDir(kind), EvidenceDir(), GoldenBackendToken(kind),
-                qualificationBake || Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
-                BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"),
+                qualificationBake || Bakes,
+                BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1")
+                    ?? (qualificationBake
+                        ? null
+                        : RendererBakeRefusal(Environment.GetEnvironmentVariable("KE_RENDERER"), RunsCppProvider(kind))),
                 Environment.GetEnvironmentVariable("KE_GOLDEN_KEEP_PICTURES") == "1");
         }
 
@@ -162,6 +168,25 @@ namespace KhaozEngine.Tests.Gpu
                 + $"Re-bake on the backend that owns '{token}', or set {FamilyOverrideEnvVar}=1 if you really do "
                 + "mean to move the shared family.";
         }
+
+        /// <summary>Why a bake must not write when the managed renderer would draw it, or null.</summary>
+        internal static string? RendererBakeRefusal(string? renderer, bool cppProvider)
+        {
+            if (string.Equals(renderer?.Trim(), "managed", StringComparison.OrdinalIgnoreCase))
+                return "KE_UPDATE_GOLDENS refused with KE_RENDERER=managed: the committed grids come from the native "
+                    + "renderer. Unset KE_RENDERER to bake them.";
+            return cppProvider
+                ? null
+                : "KE_UPDATE_GOLDENS refused with the control provider: its device draws with the managed renderer, and "
+                    + "the committed grids come from the native one. Unset the test provider variable to bake them.";
+        }
+
+        static bool RunsCppProvider(KhaozEngine.Gpu.GpuBackendKind kind) => kind switch
+        {
+            KhaozEngine.Gpu.GpuBackendKind.VulkanNative => VulkanTestProvider.RunsCpp,
+            KhaozEngine.Gpu.GpuBackendKind.MetalNative => MetalTestProvider.RunsCpp,
+            _ => true,
+        };
 
         /// <summary>
         /// Core compare/bake logic, parameterized on directories + backend so it is testable against throwaway

@@ -747,7 +747,7 @@ size draws no 3D. Override
 which the C++ Vulkan and Metal backends carry. A device without one, such as a test double, draws with
 the managed renderer and logs that once per process. The variable `KE_RENDERER=managed|native` overrides that. Its
 values are case-insensitive and unrecognized values are logged once and ignored. A device without a native token
-refuses `KE_RENDERER=native`. `GameApp3D.CreatePreview` uses the app's renderer. See the
+refuses `KE_RENDERER=native`. See the
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 #### Moving to the native renderer
@@ -762,9 +762,9 @@ managed one and this variable are temporary and go together. Check these differe
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
 - A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
   quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
-- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
-  and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
-  on that thread.
+- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), read assets back, release resources,
+  unload assets and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be
+  repeated on that thread.
 - If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
   To use the managed renderer, set the variable before recreating the scene. The constructor has no automatic fallback
   for a failed native startup.

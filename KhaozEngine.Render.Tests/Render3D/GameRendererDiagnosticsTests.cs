@@ -14,29 +14,6 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class GameRendererDiagnosticsTests
 {
     [Fact]
-    public void AnAppPreviewKeepsTheAppRendererWhileAnIndependentPreviewReadsTheVariable()
-    {
-        string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
-        try
-        {
-            Environment.SetEnvironmentVariable("KE_RENDERER", null);
-            using var app = new TestApp(Options());
-            Environment.SetEnvironmentVariable("KE_RENDERER", "native");
-            using var preview = app.OpenPreview();
-            preview.Capture(static _ => { });
-            Assert.Equal(RendererKind.Managed, preview.Scene.LastFrameRenderer);
-
-            var refusal = Assert.Throws<NativeRendererException>(app.OpenIndependentPreview);
-            Assert.Equal(NativeRendererRefusal.ProviderNotNative, refusal.Reason);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("KE_RENDERER", previous);
-            ClearAppNotes();
-        }
-    }
-
-    [Fact]
     public void TheVariableKeepsAnAppAndItsPreviewsManagedOnANativeDevice()
     {
         string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
@@ -50,8 +27,6 @@ public sealed class GameRendererDiagnosticsTests
 
             Assert.Equal(RendererKind.Managed, app.SurfaceRenderer);
             Assert.Equal(RendererKind.Managed, preview.Scene.SelectedRenderer);
-            using var independent = app.OpenIndependentPreview();
-            Assert.Equal(RendererKind.Managed, independent.Scene.SelectedRenderer);
         }
         finally
         {
@@ -143,8 +118,7 @@ public sealed class GameRendererDiagnosticsTests
     sealed class TestApp(GameAppOptions options) : GameApp3D(options)
     {
         internal RendererKind SurfaceRenderer => Scene.SelectedRenderer;
-        internal Render3DPreview OpenPreview() => CreatePreview(48, 32);
-        internal Render3DPreview OpenIndependentPreview() => new(Window, 48, 32);
+        internal Render3DPreview OpenPreview() => new(Window, 48, 32);
     }
 
     sealed class TokenWindowDevice : WindowDevice, INativeGpuToken

@@ -543,26 +543,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
   rig were broken. (#1996)
 - Added the native 3D renderer for the C++ Vulkan and Metal devices.
-  `KE_RENDERER=managed` selects the managed one instead. It records rigid meshes with albedo, normal, roughness and emissive
-  maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
-  domains), blob shadows, ground decals, clustered point lights with point shadows, directional
-  indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
-  and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
-  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, props, splat terrain and its shadow rule, tile ground with and without
-  relief, foliage with its shadows, the interior cut, skinned meshes with GPU or CPU skinning, their key and
-  point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
-  procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
-  bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
-  the surface and its caustics, the starfield, solid
-  or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
-  distortion field, display and textured billboards, beams, trails, overlay meshes, procedural and flipbook
-  particles with their motion sheets, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
-  source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
-  after MSAA and as the fallback where MSAA is unsupported), the edge pass, the final blit, display
-  and depth-tested debug lines, display fills and solid or frozen crossfade screen transitions natively, matching the managed
-  renderer's output on both candidates.
-  Everything a scene loads while it is selected lives in the native renderer alone, and the scene creates no
+  `KE_RENDERER=managed` selects the managed one instead. The native renderer records rigid meshes with albedo, normal,
+  roughness and emissive maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed
+  capture domains), blob shadows, ground decals, clustered point lights with point shadows, directional indirect
+  light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid and skinned motion,
+  temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the material mip bias,
+  pixel counts and the History, Disocclusion, Reactive and Shimmer debug views), dissolving rigid instances and their
+  shadows, props, splat terrain and its shadow rule, tile ground with and without relief, foliage with its shadows,
+  the interior cut, skinned meshes with GPU or CPU skinning, their key and point shadows and their motion, silhouettes
+  and target outlines of rigid and skinned meshes, water planes with procedural waves or the FFT ocean on the flat,
+  focused and clipmap grids and bounded water surfaces, with bound optics fields, bathymetry, column light, the
+  refracted light on rigid and skinned receivers below the surface and its caustics, the starfield, solid or stylized
+  sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the distortion field, display and
+  textured billboards, beams, trails, overlay meshes, procedural and flipbook particles with their motion sheets, the
+  HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final source, bloom, the HDR tonemap with color
+  grade looks, palette quantization and dither, FXAA (also after MSAA and as the fallback where MSAA is unsupported),
+  the edge pass, the final blit, display and depth-tested debug lines, display fills and solid or frozen crossfade
+  screen transitions natively, matching the managed renderer's output on both candidates.
+  Everything a native scene loads lives in the native renderer alone, and the scene creates no
   GPU object of the managed renderer beside it. A frame is refused only for lit visibility and for a live mesh or skin whose
   material maps name a texture the scene does not hold. It raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
@@ -676,7 +674,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   to prepare and record. `WaterSyncMs` is zero there, because the native ocean never waits. A `Scene3D.PassObserver`
   sees only the scene begin on a native scene.
 - `KE_RENDERER` takes `managed` or `native`, an empty value counts as unset, and an unknown one is logged once and
-  ignored. `GameApp3D.CreatePreview` makes a preview with the renderer of the app.
+  ignored.
 - `NativeRendererException.Message` names the feature, the asset, the program and the native reason after its text. The
   crash report of a `GameApp3D` names the renderer of its scene.
 - `Render3DSnapshot.CaptureWithGpuTime`, `Render3DSnapshot.CaptureSequenceWithGpuTime` and

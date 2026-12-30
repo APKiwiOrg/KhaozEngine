@@ -13,6 +13,8 @@ internal sealed class TileSavedContent
     private readonly TileFoliageLayer[] _foliage;
     private readonly TileClearanceSettings? _clearance;
     private readonly Dictionary<RegionCoord, TileSavedRegion?> _regions;
+    // The answer is a read that may be asked while the one writer writes, and it shares these sets with the writes.
+    private readonly object _sync = new();
     // Regions written since the last answer, and those that differed then.
     private readonly HashSet<RegionCoord> _pending = [];
     private readonly HashSet<RegionCoord> _different = [];
@@ -36,6 +38,11 @@ internal sealed class TileSavedContent
     internal ulong At { get; }
 
     internal bool Matches(TileWorldDocument doc)
+    {
+        lock (_sync) return Compare(doc);
+    }
+
+    private bool Compare(TileWorldDocument doc)
     {
         if (_checkedAt == doc.Now) return _matches;
         if (!SameMetadata(doc) || _regions.Count != doc.Regions.Count + doc.UnloadedRegionHashes.Count)
@@ -77,8 +84,11 @@ internal sealed class TileSavedContent
     internal void Note(RegionCoord key)
     {
         if (_lastNoted == key) return;
-        _pending.Add(key);
-        _lastNoted = key;
+        lock (_sync)
+        {
+            _pending.Add(key);
+            _lastNoted = key;
+        }
     }
 
     internal void RememberLoaded(TileRegion region)

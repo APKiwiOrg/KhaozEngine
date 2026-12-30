@@ -1,5 +1,6 @@
 """Create a synthetic four-RID stage for the distribution pack script fixtures."""
 
+from functools import lru_cache
 import json
 from pathlib import Path
 import shutil
@@ -11,11 +12,15 @@ NATIVE_SCRIPTS = ROOT / "native/scripts"
 sys.path.insert(0, str(NATIVE_SCRIPTS))
 from native_notices import NOTICE_FILE, render_notices
 from native_stage import LIBRARIES, read_inventory, sha256, write_inventory
-from test_native_pack import fixture, shipping_domains
+from test_native_pack import fixture, shipping_domains as read_domains
 
 CHECKOUT = "Run actions/checkout@" + "a" * 40
 SETUP = "Run actions/setup-dotnet@" + "b" * 40
 UPLOAD = "Run actions/upload-artifact@" + "c" * 40
+
+
+# The domains of a checkout come from a process of their own, and a test writes many stages of one checkout.
+shipping_domains = lru_cache(read_domains)
 
 
 def copy_validation(repo):

@@ -22,10 +22,10 @@ def require_workspace():
 
 
 def shard_solution(shard, target):
-    # Both Render shards run the Jolt canary, which is a test root of rest.
+    # Every shard runs the Jolt canary, which is a test root of one of them.
     planner = runpy.run_path(str(Path(__file__).with_name("gpu-test-shards.py")))
     planner["cmd_build_solution"](["metal-native", shard, SOLUTION, target])
-    if shard.startswith("render-"):
+    if planner["project_shard"]("metal-native", str(CANARY)) != shard:
         solution = ET.parse(target)
         ET.SubElement(solution.getroot(), "Project", Path=os.path.relpath(CANARY, target.parent))
         solution.write(target, encoding="unicode")

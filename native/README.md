@@ -3000,8 +3000,10 @@ ideal box face planes for every authored quarter turn.
 
 ### Checkpoint area
 
-The checkpoint area captures a world between steps for restore by the exact same native build and
-schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
+The checkpoint area captures a world between steps for restore by the same native build identity and
+schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
+configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
 shape and stages its original pose. It checks the saved frame, represented centre and installation audit.
@@ -7757,6 +7759,105 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
+The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache/releases/tag/v4.14.4)
+from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
+identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
+installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
+to compile every object and populate the cache. The build runs with direct mode off and checks the
+compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
+header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
+The compiler audits remove only the configured ccache launcher.
+
+The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+A build without an object cache reports zero. Unavailable statistics prevent qualification.
+Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
+an older stage without a count. GPU qualification records carry the count from the selected stage.
+The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
+Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
+
+### Object cache of Product CI
+
+The Linux jobs `Build: native-linux-<arch>` and `Test: native-worlddata-linux-<arch>` of a pull request
+or merge group restore the objects that the last build on `main` saved and compile with `--objects`.
+The key is `native-objects-v1-<build or worlddata>-<rid>-<hash>-<run id>`, restored by prefix. The hash
+covers the build recipe, the manylinux Dockerfile, its package lists and their install script. A failed
+restore compiles everything without the cache. Every other event compiles everything, and no pull request
+or merge group saves. Windows and macOS have no object cache.
+
+A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
+`Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
+and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `Test: native-object-bytes-linux-<arch>`
+then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
+hold reused objects. The landing is the newest first-parent commit that changed `native/`, and its runs are the
+pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
+library is compared, and one that differs makes the result `different`. When they are equal, or no run has such a
+library, the job saves the objects of that platform, on `main` only. When one differs the job is red, saves
+nothing and names the files in its `native-object-compare-<rid>` artifact.
+
+Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
+stands in only where no run of the landing holds a library, because it built none or its artifact expired after
+seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
+A run of the landing that was rerun after it had passed can have held that library. While it runs or after it
+failed the result is `unreadable`, unless another run differs.
+
+`no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
+from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
+format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
+differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
+to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+
+```sh
+gh workflow run product-ci.yml --ref main -f native-library=true
+```
+
+Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
+source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
+event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
+native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
+six minutes ends with no stage. The build job checks the tree again, names this commit in the
+inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt and commit, and uploads the stage
+under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
+that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.
+
+The library runs of one ref share the concurrency group `product-ci-native-library-<ref>`. A running one is
+never cancelled, and a newer one replaces a waiting one, since it contains the older sources. A rerun joins the
+group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
+
+[`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
+run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
+two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
+platform and opens the switch issue, or comments on the open one, with the differing files and every landing
+since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
+landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
+for any other reason reports no difference.
+
+Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
+
+- The newest library run on `main`. A platform reuses only when its byte check there ended in success, or was
+  skipped in a run where nothing failed. A red check, a check skipped because a build or a world data job failed,
+  and a cancelled run offer no reuse. While a run is being rerun it offers none either, since its verdict is open.
+  A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
+  which has no job. Without any library run there is no cache, so reuse stays allowed.
+- An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
+  A title that names none turns off both. Only people with write access can set the label.
+- An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
+  `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
+  runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or
+  GitHub evicts it.
+
+A run that cannot read one of them compiles everything. The way back is a green library run and, for an open issue,
+its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
+the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
+green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
+honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
+compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
+issue still holds reuse off until someone closes it.
+
+The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
+Only the trimming and that message depend on `native-library.yml`.
+
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`
 beside each C# project in the committed `native/` tree. Pack uses that tree as its reuse key, so

@@ -84,6 +84,51 @@ public sealed partial class SqliteContentAuthoringStore : IContentUpgradeLedger
         transaction.Commit();
     }
 
+    /// <inheritdoc />
+    public async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stamp);
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(operatorId);
+        ArgumentNullException.ThrowIfNull(note);
+        for (int i = 0; i < changes.RowEdits.Count; i++)
+        {
+            CheckAgainstSchema(changes.RowEdits[i], i);
+        }
+
+        using SqliteStoreLease lease = await _connection.EnterAsync(cancellationToken).ConfigureAwait(false);
+        using SqliteTransaction transaction = _connection.BeginTransaction();
+        if (await ReadDraftAsync(transaction, cancellationToken).ConfigureAwait(false) is ContentDraft open)
+        {
+            throw ContentBundleTextCompatibility.DraftOpen(open, nameof(OpenUpgradeDraftAsync));
+        }
+
+        int active = await ReadActiveAsync(transaction, cancellationToken).ConfigureAwait(false);
+        if (active != expectedVersion)
+        {
+            throw Moved(expectedVersion, active, FormattableString.Invariant(
+                $"The upgrade was planned on version {expectedVersion} and the store stands at {active}. Nothing was written. Plan it again on the active version."));
+        }
+
+        if (await HoldsUpgradeAsync(stamp.Id, transaction, cancellationToken).ConfigureAwait(false))
+        {
+            throw AlreadyRecorded(stamp.Id);
+        }
+
+        ContentDraft draft = await ApplyChangesInAsync(changes, actor, operatorId, note, transaction, cancellationToken)
+            .ConfigureAwait(false);
+        transaction.Commit();
+        return draft;
+    }
+
     /// <summary>
     /// The applied row of a publish, inside the publish's OWN transaction, or nothing when the request
     /// carries no upgrade.
@@ -205,7 +250,7 @@ public sealed partial class SqliteContentAuthoringStore : IContentUpgradeLedger
     static ContentAuthoringException AlreadyRecorded(string upgradeId)
         => new(ContentAuthoringRefusal.UpgradeAlreadyRecorded,
             FormattableString.Invariant(
-                $"The content upgrade ledger already holds '{upgradeId}', so this publish was refused whole and nothing was written. Re-read the ledger: another runner applied it."),
+                $"The content upgrade ledger already holds '{upgradeId}', so this call was refused whole and nothing was written. Re-read the ledger: another runner applied it."),
             default,
             0,
             ContentAuthoringException.UpgradeAlreadyRecordedReason)

@@ -50,4 +50,28 @@ internal static class ContentDraftFreezeRefusals
             ContentAuthoringException.FrozenDraftChangedReason)
         { ExpectedBaseVersion = plan.BaseVersion };
     }
+
+    /// <summary>Whether the open draft is the one a caller compared, whoever holds its marker. A caller that compared none expects any.</summary>
+    internal static bool IsExpected(ContentDraft? expected, ContentDraft open)
+        => expected is null
+            || (ContentTextCompatibility.SameOpening(expected, open) && ContentTextCompatibility.SameWork(expected, open));
+
+    /// <summary>Refuses a publish of any draft but the one its caller compared.</summary>
+    internal static void RequireExpected(ContentDraft? expected, ContentDraft open, int baseVersion)
+    {
+        if (!IsExpected(expected, open))
+        {
+            throw NotExpected(baseVersion);
+        }
+    }
+
+    /// <summary>The refusal of a draft that is not the one the publish's caller compared.</summary>
+    internal static ContentAuthoringException NotExpected(int baseVersion)
+        => new(
+            ContentAuthoringRefusal.FrozenDraftChanged,
+            "The publish is refused because the open draft is not the one its caller compared. Another writer changed or replaced it in between. No version was written.",
+            default,
+            0,
+            ContentAuthoringException.FrozenDraftChangedReason)
+        { ExpectedBaseVersion = baseVersion };
 }

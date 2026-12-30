@@ -166,25 +166,60 @@ public sealed partial class SqlServerContentAuthoringStore
         SqlServerCatalogScope scope,
         CancellationToken cancellationToken)
     {
-        await using SqlCommand command = Command(scope, DraftHeaderSql + "\n" + DraftRowEditsSql + "\n" + DraftTextSql);
+        while (true)
+        {
+            (ContentDraft? draft, bool whole) = await ReadDraftOnceAsync(scope, cancellationToken).ConfigureAwait(false);
+            if (whole)
+            {
+                return draft;
+            }
+        }
+    }
+
+    /// <summary>One read, which is not whole when the draft's row changed or went before the last statement.</summary>
+    static async Task<(ContentDraft? Draft, bool Whole)> ReadDraftOnceAsync(
+        SqlServerCatalogScope scope,
+        CancellationToken cancellationToken)
+    {
+        // Outside a transaction another writer can remove the draft between two statements. Locks held from the row to
+        // the edits would deadlock with a commit, which deletes the edits first, so the row is read once more instead.
+        await using SqlCommand command = Command(
+            scope, DraftHeaderSql + "\n" + DraftRowEditsSql + "\n" + DraftTextSql + "\n" + DraftHeaderSql);
         await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            return null;
+            return (null, true);
         }
 
-        int baseVersion = reader.GetInt32(0);
-        string openedBy = reader.GetString(1);
-        DateTimeOffset openedAt = reader.GetDateTimeOffset(2);
-        string note = reader.GetString(3);
-        int? frozen = reader.IsDBNull(4) ? null : reader.GetInt32(4);
-
+        DraftHeader header = ReadDraftHeader(reader);
         await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ContentEdit> edits = await ReadEditsAsync(reader, cancellationToken).ConfigureAwait(false);
         await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
         ContentDraftTextState text = await ReadDraftTextAsync(reader, cancellationToken).ConfigureAwait(false);
-        return new ContentDraft(text, baseVersion, openedBy, openedAt, note, new ContentChangeSet(edits), frozen);
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        bool whole = await reader.ReadAsync(cancellationToken).ConfigureAwait(false) && ReadDraftHeader(reader) == header;
+        return (
+            new ContentDraft(
+                text,
+                header.BaseVersion,
+                header.OpenedBy,
+                header.OpenedAtUtc,
+                header.Note,
+                new ContentChangeSet(edits),
+                header.FrozenForBaseVersion),
+            whole);
     }
+
+    static DraftHeader ReadDraftHeader(SqlDataReader reader)
+        => new(
+            reader.GetInt32(0),
+            reader.GetString(1),
+            reader.GetDateTimeOffset(2),
+            reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetInt32(4));
+
+    readonly record struct DraftHeader(
+        int BaseVersion, string OpenedBy, DateTimeOffset OpenedAtUtc, string Note, int? FrozenForBaseVersion);
 
     static async Task<IReadOnlyList<ContentEdit>> ReadEditsAsync(
         SqlServerCatalogScope scope, CancellationToken cancellationToken)

@@ -94,11 +94,20 @@ def install(recipe, rid, destination, *, archive_cache=None):
              "ninja": command(ninja_bin, "ninja", extension)}
     expected = {"cmake": f"cmake version {toolchain['cmake_version']}",
                 "ctest": f"ctest version {toolchain['cmake_version']}", "ninja": toolchain["generator_version"]}
+    if "ccache" in specifications:
+        spec = specifications["ccache"]
+        ccache_bin = install_tool(spec, destination / "ccache", archive_cache)
+        tools["ccache"] = command(ccache_bin, "ccache", extension)
+        expected["ccache"] = f"ccache version {spec['version']}"
     for name, path in tools.items():
-        version, _, _ = subprocess.check_output([path, "--version"], text=True).partition("\n")
-        if version != expected[name]:
-            raise ValueError(f"{path} reported {version}, expected {expected[name]}")
+        verify_version(path, expected[name])
     return tools
+
+
+def verify_version(path, expected):
+    version, _, _ = subprocess.check_output([path, "--version"], text=True).partition("\n")
+    if version != expected:
+        raise ValueError(f"{path} reported {version}, expected {expected}")
 
 
 def install_worldmath_llvm(specification, destination, archive_cache=None):

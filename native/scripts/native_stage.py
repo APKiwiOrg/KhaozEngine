@@ -78,7 +78,22 @@ def write_inventory(stage, entries):
     (stage / "inventory.json").write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def object_reuse_count(rid, record):
+    count = record.get("reused_objects")
+    if type(count) is not int or count < 0:
+        raise StageRefusal("REUSED_OBJECTS", f"{rid} lacks a valid reused object count", rid=rid, actual=count)
+    return count
+
+
+def require_fresh_objects(entries):
+    for rid, entry in entries.items():
+        if count := object_reuse_count(rid, entry):
+            raise StageRefusal("REUSED_OBJECTS", f"{rid} reused {count} compiled objects", rid=rid, actual=count)
+
+
 def check_entry(rid, entry, domains, abi, recipe):
+    if "reused_objects" in entry:
+        object_reuse_count(rid, entry)
     source = entry["source"]
     if set(source) != {"commit", "tree", "native_inputs"} or any(
             not re.fullmatch(r"[0-9a-f]{40}", identity) for identity in source.values()):

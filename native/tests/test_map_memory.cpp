@@ -354,4 +354,11 @@ TEST_SUITE("map_memory") {
         CHECK_THROWS_AS(static_cast<void>(budget.allocate(ceiling + 1, 8)), std::bad_alloc);
     }
 
+    TEST_CASE("a patch that borrows its rows holds no block beside its owner") {
+        const auto before = khaoz::test::live_bytes();
+        const auto patch = patch_storage::retain_view({{"floor", 0, 0}, {0, 0, 1, 1}, {}, {}, {}, {}, {}, {}});
+        CHECK(khaoz::test::live_bytes() - before == static_cast<std::ptrdiff_t>(sizeof(patch_storage)));
+        CHECK(patch_storage::retained_bytes(patch) == sizeof(patch_storage));
+    }
+
 } // TEST_SUITE

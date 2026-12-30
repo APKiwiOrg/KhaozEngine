@@ -25,6 +25,8 @@ SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
+# The required cases of each renderer suite. The number catches a test that is lost without notice.
+RENDERER_CASES = 1175
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -764,10 +766,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
-                                      ("windows-vulkan-native-renderer", 1175)):
+        for suite in ("metal-native-renderer", "vulkan-native-renderer", "windows-vulkan-native-renderer"):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertEqual(len(cases), RENDERER_CASES,
+                                 f"{suite} now holds {len(cases)} required cases. When the change means to add or remove "
+                                 f"tests, set RENDERER_CASES in native/scripts/test_native_ci.py to {len(cases)}")
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
@@ -782,11 +786,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
                     with self.subTest(effect=effect), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
-                self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
                 self.assertIn(packed_image_alternate, cases)
-                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
+                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
 
                 without_alternate = [name for name in cases if name != alternate]
                 with self.assertRaises(ValueError):

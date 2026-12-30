@@ -465,6 +465,10 @@ asks again. A change without a file under `native/` needs no answer, and Linux a
 [`check-native-dev-sources.py`](../native/README.md#local-development-build) finds a missing include in the changed
 files before Product CI does.
 
+Both runs take the Python tests that `Test: native-lint` starts from `native/scripts`, each when a file it reads changed,
+such as a list of required tests. The gate reads their names from `product-ci.yml`. The verdict leaves those that take
+minutes to that job.
+
 After the native build the checks, guards and lint run first, all of them to their end, so one run shows every finding.
 The native tests, the managed build, the managed tests and the GPU suites start only when all of those are green. A
 finding there means a changed file, and what ran after it would have to run again. `--go-on REASON` starts them all the

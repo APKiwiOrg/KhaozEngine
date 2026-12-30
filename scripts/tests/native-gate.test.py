@@ -19,6 +19,7 @@ from native_gate.children import Children, group_exists
 from native_gate.gate import without_comments
 from native_gate.jobs import Job
 from native_gate.lint_steps import mac_sources
+from native_gate.lint_tests import LONG, WORKFLOW, reached, started
 from native_gate.locks import part_lock, run_lock
 from native_gate.native_steps import NativeCompile
 from native_gate.parts import result_path
@@ -180,6 +181,32 @@ class Results(unittest.TestCase):
                 summary = Summary(gate)
                 _collect(gate, Part("part", "test", [Step(gate, "step")]), summary)
                 self.assertEqual(summary.code, code)
+
+
+class LintTests(unittest.TestCase):
+    def test_a_test_is_reached_by_every_file_it_reads(self):
+        texts = {
+            ".github/workflows/product-ci.yml": "printf 'scripts/%s.py\\n' test_one \\\n  test_two |\n",
+            "native/scripts/test_one.py": 'run("check-lists.py"); read(NATIVE / "src/gpu/CMakeLists.txt")',
+            "native/scripts/test_two.py": "import other", "native/scripts/other.py": "", "native/scripts/unnamed.sh": "",
+            "native/scripts/check-lists.py": "import shared", "native/scripts/shared.py": 'read("required-ctest", "CMakeLists.txt")',
+            "native/ci/required-ctest/gpu.txt": "", "native/src/gpu/CMakeLists.txt": "", "native/src/render/CMakeLists.txt": ""}
+        tree = mock.Mock(files=dict.fromkeys(texts, "content"), texts=lambda paths: {path: texts[path] for path in paths if path in texts})
+        for path, tests in {
+                "native/scripts/test_one.py": {"test_one"}, "native/scripts/shared.py": {"test_one"}, "native/scripts/other.py": {"test_two"},
+                "native/ci/required-ctest/gpu.txt": {"test_one"}, "native/src/gpu/CMakeLists.txt": {"test_one"},
+                "native/src/render/CMakeLists.txt": set(), "native/scripts/unnamed.sh": set()}.items():
+            with self.subTest(path):
+                found = reached(tree, {path})
+                self.assertEqual(found.keys(), tests)
+                self.assertTrue(all(path in reads for reads in found.values()))
+
+    def test_reads_the_list_of_the_real_job(self):
+        names = started((ROOT / WORKFLOW).read_text(encoding="utf-8"))
+        self.assertLessEqual(LONG, set(names))
+        self.assertEqual([name for name in names if not (ROOT / f"native/scripts/{name}.py").is_file()], [])
+        with self.assertRaises(GateError):
+            started("jobs:\n")
 
 
 class Compilers(unittest.TestCase):

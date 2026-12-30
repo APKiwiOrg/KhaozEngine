@@ -105,6 +105,9 @@ MANAGED = """REQUIRED_SUITES = {}
 def managed_projects(root):
     return (root / "native/ci/managed-tests.txt").read_text().split()
 """
+LISTS_TEST = """import pathlib, sys
+sys.exit("FAULT lists" in pathlib.Path(__file__).with_name("check-required-tests.py").read_text())
+"""
 SHARDS = "print('NativeRendererGpu=Required')\n"
 FAULT_PARTS = """FAULT_PARTS = ("1", "2")
 def fault_filter(part):
@@ -135,7 +138,8 @@ def files():
     """The text of every file the fixture writes itself."""
     texts = {
         ".gitignore": "bin/\nobj/\n/native/out/\n/local-feed/\n",
-        ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n", ".github/workflows/product-ci.yml": "jobs:\n",
+        ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n", 
+        ".github/workflows/product-ci.yml": "jobs:\n  printf 'scripts/%s.py\\n' test_lists \\\n    test_native_handoff |\n",
         "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
         "test-shared/ManagedImageCodec.runsettings": "<RunSettings />\n",
         "native/areas.txt": "core core\naudio audio\ngpu gpu\nrender render\nworld physics\n", "Directory.Build.props": "<Project />\n",
@@ -157,6 +161,8 @@ def files():
         "native/tests/test_render.cpp": '#include "../src/render/render.hpp"\nint test = 1;\n',
         "native/tests/gpu_wait_fixture.cpp": "int wait = 1;\n", "native/tests/fixture.cpp": "int fixture = 1;\n",
         "native/ci/managed-tests.txt": "KhaozEngine.Physics.Tests/KhaozEngine.Physics.Tests.csproj\n",
+        "native/scripts/test_lists.py": LISTS_TEST,
+        "native/scripts/test_native_handoff.py": "raise SystemExit('this takes minutes')  # check-required-tests.py\n",
         "native/scripts/check-required-tests.py": ROSTER, "native/scripts/run-managed-tests.py": MANAGED,
         "native/scripts/generate-bindings.sh": 'exec python3 "$(dirname "$0")/bindings.py"\n',
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),

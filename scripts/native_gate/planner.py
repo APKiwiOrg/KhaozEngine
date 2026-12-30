@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import posixpath
 import re
 
-from . import lint_steps, managed_steps, native_steps
+from . import lint_steps, lint_tests, managed_steps, native_steps
 from .gate import NATIVE
 from .include_check import job_name
 from .projects import INTEROP
@@ -14,7 +14,7 @@ from .suites import RENDER, VULKAN, Suites
 from .timings import measured
 from .tree import GateError, is_compiled, matches
 
-STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps) for name in dir(module)
+STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, lint_tests, managed_steps) for name in dir(module)
          if isinstance(getattr(module, name), type)}
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
@@ -43,7 +43,7 @@ METAL_WINDOWS = re.compile(r"KhaozEngine\.(Windowing|Platform|Gpu\.Metal)/|Khaoz
                            r"|native/src/(platform/(?!tests/)|gpu/metal/)|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
                            r"|native/tests/(gpu|metal)_window_fixture")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 13, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
+GUESSES = {"Tidy": 13, "LintTest": 40, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
 SOURCE_WORKERS = 4
 # The most projects that one part compiles from nothing.
@@ -159,7 +159,9 @@ class Planner:
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
         # A finding here means a changed file, and what runs after it would have to run again.
-        findings = (self._add_packed("checks", "lint", groups["checks"]) + self._add_packed("guards", "lint", groups["guards"])
+        findings = (self._add_packed("checks", "lint", [step for step in groups["checks"] if step.kind == "lint"])
+                    + self._add_packed("script-tests", "test", [step for step in groups["checks"] if step.kind == "test"])
+                    + self._add_packed("guards", "lint", groups["guards"])
                     + self._add_packed("lint", "lint", groups["lint"], workers=SOURCE_WORKERS))
         needs = [] if self.gate.options.go_on else [part.name for part in findings]
         self._add_packed("native-tests", "test", groups["native-tests"], needs=needs, writes=[folder])
@@ -217,11 +219,19 @@ class Planner:
         steps = [native_steps.RepositoryCheck(gate, name) for name in ("doc versions", "whitespace")]
         if any(map(native_steps.required_names_input, self.changed)):
             steps.append(native_steps.RequiredTestNames(gate, "required test names"))
+        steps += self._lint_tests()
         if self.native:
             files = [path for path in gate.tree.files if matches(path, native_steps.FORMATTED) and (self.final or path in self.changed)]
             steps += [native_steps.NativeCheck(gate, name) for name in native_steps.NativeCheck.NAMES]
             steps += [lint_steps.Format(gate, "format", files=sorted(files))] if files else []
         return steps
+
+    def _lint_tests(self):
+        """The Python tests of the native scripts that a change reaches. A wrong count there costs a whole Product CI run."""
+        reached = lint_tests.reached(self.gate.tree, self.changed) if self.changed else {}
+        if slow := sorted(reached.keys() & lint_tests.LONG):
+            self.plan.notes.hosted.append(f"the tests {', '.join(slow)}, which take minutes: {LINT}")
+        return [lint_tests.LintTest(self.gate, name, test=name, reads=reads) for name, reads in reached.items() if name not in slow]
 
     def _guards(self):
         if self.final:

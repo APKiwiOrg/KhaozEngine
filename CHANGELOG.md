@@ -625,10 +625,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Before `new TileRegionResidency(source, view, TileResidencyConfig.Default)`, after
     `new TileRegionResidency(source, view, new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3))`.
   - Before `new TileRegionResidency(source, view, config, profile)`, after
-    `new TileRegionResidency(source, view, profile with { MaxLoadsPerUpdate = config.MaxLoadsPerUpdate })`.
+    `new TileRegionResidency(source, view, profile)`. The radii of the config had no effect there. A load budget other
+    than 2 moves into the profile as its fourth value, `MaxLoadsPerUpdate`.
+  - A ring without a profile that had its own radii takes the old `LoadRadius` as `GameplayRadius`, and `DecorRadius` and
+    `UnloadRadius` lie outside it.
   - A ring that had no profile now also keeps decor regions outside its gameplay regions, and a region past
     `GameplayRadius` turns to decor at once, without props, cover or picking. Ground and cover of a region that `Update`
-    loads come from the background some frames later. `PrimeAround` still returns with the gameplay ground done.
+    loads come from the background some frames later. `PrimeAround` still returns with the gameplay ground done, but its
+    cover and the decor regions follow in later frames. An offline capture waits for them with
+    `TileWorldView.SettleForCapture`.
 - **Breaking.** `TileWorldView` refuses a world whose loaded regions have another plane count than `PlaneCount`, before
   it changes anything. It throws the `TileWorldException` that a save of such a world throws, with the reason
   `RegionPlaneCountMismatch`, `Region`, `ActualPlaneCount` and `ExpectedPlaneCount`.

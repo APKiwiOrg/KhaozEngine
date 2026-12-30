@@ -999,10 +999,11 @@ world format, collision, navigation, simulation, replication or hashes.
   instead.
 - `PrimeAround(observer)` loads the whole ring ignoring the budget, which is what a teleport needs. It then settles
   synchronously only what would otherwise draw a hole: full ground for the regions it loaded from `Unloaded` straight
-  into gameplay, and for the already gameplay neighbours whose borders any arrival dirties (the `DirtyRegionMargin` ground reach). A neighbour promoted by the same prime is not
-  settled. A prime with no arrivals builds nothing on the calling thread. Promotions, coarse ground, HLOD and
-  every cover build, arrival cover included, stay on the budgeted background path. A teleport therefore
-  restores the interactive ground immediately, and arrival cover lands a few frames after its ground.
+  into gameplay, and for the already gameplay neighbours whose borders any arrival dirties (the `DirtyRegionMargin`
+  ground reach). A neighbour promoted by the same prime is not settled. A prime with no arrivals builds nothing on the
+  calling thread. Promotions, coarse ground, HLOD and every cover build, arrival cover included, stay on the budgeted
+  background path. A teleport therefore restores the interactive ground immediately, and arrival cover lands a few
+  frames after its ground.
 - **Promotion.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion

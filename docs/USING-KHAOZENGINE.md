@@ -15740,7 +15740,7 @@ using var view = new TileWorldView(scene, doc, catalogs, resolver);
 var residency = new TileRegionResidency(source, view,         // TileWorldSource
     new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3));
 
-residency.PrimeAround(playerTile);                           // teleport: fill the ring and settle NOW
+residency.PrimeAround(playerTile);                           // teleport: load the ring, settle its gameplay ground now
 
 // per frame
 view.Observer = playerTile;                                  // drives the roof rule

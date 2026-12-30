@@ -88,7 +88,7 @@ public sealed class TileRegionResidency
     public void Update(TileCoord observer) => MoveProfile(observer, _profile.MaxLoadsPerUpdate);
 
     /// <summary>Fills the whole ring ignoring the load budget and settles the gameplay ground its arrivals change before
-    /// it returns, so a teleport draws no hole.</summary>
+    /// it returns, so a teleport draws no hole in the gameplay ring.</summary>
     public void PrimeAround(TileCoord observer)
     {
         _view.RequireOutsidePublication();

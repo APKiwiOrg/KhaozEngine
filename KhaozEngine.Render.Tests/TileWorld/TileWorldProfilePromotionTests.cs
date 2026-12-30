@@ -180,7 +180,7 @@ internal sealed class ProfileBuildWitness
     public void Clear() => Builds.Clear();
 }
 
-/// <summary>A meadow world with one HLOD tree per region, streamed through an explicit profile on a paused
+/// <summary>A meadow world with one HLOD tree per region, streamed through a residency profile on a paused
 /// manual dispatcher.</summary>
 internal sealed class ProfileFixture : IDisposable
 {

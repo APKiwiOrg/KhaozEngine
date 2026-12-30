@@ -309,7 +309,7 @@ public class TileRegionResidencyTests
     }
 
     [Fact]
-    public void Explicit_profile_classifies_every_ring_boundary_in_all_directions()
+    public void Profile_classifies_every_ring_boundary_in_all_directions()
     {
         var profile = new TileRegionResidencyProfile(GameplayRadius: 2, DecorRadius: 5, UnloadRadius: 7);
         var centre = new RegionCoord(10, -4);
@@ -342,7 +342,7 @@ public class TileRegionResidencyTests
     }
 
     [Fact]
-    public void Explicit_profile_transitions_between_gameplay_decor_and_unloaded()
+    public void Profile_transitions_between_gameplay_decor_and_unloaded()
     {
         using var tmp = new TempDir();
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 15, 1));
@@ -369,7 +369,7 @@ public class TileRegionResidencyTests
     }
 
     [Fact]
-    public void Explicit_profile_prime_builds_gameplay_synchronously_without_full_decor_meshes()
+    public void Profile_prime_builds_gameplay_synchronously_without_full_decor_meshes()
     {
         using var tmp = new TempDir();
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 9, 1));

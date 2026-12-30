@@ -38,7 +38,7 @@ struct file_fixture {
         const auto text = folder.path.u16string();
         units.assign(text.begin(), text.end());
         path = {static_cast<uint32_t>(sizeof(path)),
-                KHAOZ_NATIVE_ABI_VERSION,
+                khaoz_native_abi_version(),
                 {units.data(), static_cast<uint32_t>(units.size()), 1, {}}};
     }
     file_fixture(const file_fixture&) = delete;

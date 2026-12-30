@@ -51,7 +51,7 @@ TEST_SUITE("tiles_handover_abi") {
         alignas(8) std::array<std::uint8_t, 512> bytes{};
         REQUIRE(text.size() <= bytes.size());
         std::ranges::copy(text, bytes.begin());
-        const khaoz_tiles_byte_view part{sizeof(part), KHAOZ_NATIVE_ABI_VERSION, bytes.data(),
+        const khaoz_tiles_byte_view part{sizeof(part), khaoz_native_abi_version(), bytes.data(),
                                          static_cast<std::uint32_t>(text.size()), 0};
         request.index = &part;
         auto* storage = static_cast<void*>(&request);
@@ -86,7 +86,7 @@ TEST_SUITE("tiles_handover_abi") {
         const auto before = test::observe_fp();
         khaoz_tiles_requirement request{};
         request.byte_size = sizeof(request);
-        request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        request.abi_version = khaoz_native_abi_version();
         request.context = read.context;
         request.operation = KHAOZ_TILES_FIELDS;
         request.layers = 1;
@@ -120,7 +120,7 @@ TEST_SUITE("tiles_handover_abi") {
         const auto valid = document.publish(input);
         khaoz_tiles_requirement request{};
         request.byte_size = sizeof(request);
-        request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        request.abi_version = khaoz_native_abi_version();
         request.context = valid.context;
         request.operation = KHAOZ_TILES_FIELDS;
         request.layers = 1;
@@ -267,7 +267,7 @@ TEST_SUITE("tiles_handover_abi") {
         row.planes = &plane;
         invalid.regions = &row;
         std::array duplicate{row, row};
-        khaoz_tiles_byte_view wrong_view{0, KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
+        khaoz_tiles_byte_view wrong_view{0, khaoz_native_abi_version(), nullptr, 0, 0};
         bool leased = true;
 
         SUBCASE("Null records") { argument = nullptr; }
@@ -394,7 +394,7 @@ TEST_SUITE("tiles_handover_abi") {
         test::OwnedWorldDocument map;
         khaoz_tiles_map_patch patch{};
         patch.byte_size = sizeof(patch);
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.abi_version = khaoz_native_abi_version();
         patch.plane_count = 1;
         prepared_reply published;
         REQUIRE(khaoz_tiles_patch_collision_map(map.token, &patch, &published.publication, &published.refusal) ==

@@ -389,8 +389,12 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version, fixed-width status type, Cdecl
-entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
+[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the fixed-width status type, Cdecl entry points and
+thread-local UTF-8 diagnostics. The library-wide ABI version has a header of its own,
+[`khaoz_abi_version.h`](include/khaoz/khaoz_abi_version.h), because every other native source includes `khaoz_core.h`
+and a new number would compile them all again. Include it only where the number itself is compared or returned. Library
+code asks `khaoz::current_abi_version()` in [`abi_version.hpp`](src/abi/abi_version.hpp), and a native test that fills a
+descriptor asks `khaoz_native_abi_version()`. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
 fallback for invalid UTF-8. C++ status-returning entry points use the ABI guard to translate

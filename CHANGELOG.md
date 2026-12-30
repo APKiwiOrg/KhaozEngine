@@ -304,6 +304,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - On macOS, the native ABI reports the C++ standard-library exception message through
   `khaoz_last_error_message` when a call fails with an internal error.
+- Native ABI 59 defines `KHAOZ_NATIVE_ABI_VERSION` in `khaoz_abi_version.h`. It was in `khaoz_core.h` before.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -770,7 +771,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 58 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 59 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

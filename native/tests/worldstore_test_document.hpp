@@ -12,7 +12,7 @@ namespace khaoz::test {
 class OwnedWorldDocument {
   public:
     OwnedWorldDocument() {
-        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
+        const khaoz_worldstore_document_desc desc{sizeof(desc), khaoz_native_abi_version()};
         REQUIRE(khaoz_worldstore_create_document(&desc, &token) == KHAOZ_OK);
     }
 

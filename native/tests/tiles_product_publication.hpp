@@ -20,14 +20,14 @@ struct product_publication {
     std::shared_ptr<const khaoz::worlddata::version> snapshot;
 
     product_publication(const khaoz_worldstore_lease_info& prepared, const khaoz_tiles_publication_info& info)
-        : context{static_cast<std::uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, info.lineage, info.binding} {
+        : context{static_cast<std::uint32_t>(sizeof(context)), khaoz_native_abi_version(), info.lineage, info.binding} {
         lease.token = prepared.lease;
         REQUIRE(prepared.generation == info.generation);
         REQUIRE(khaoz::worlddata::acquire_leased_version(lease.token, snapshot) == KHAOZ_OK);
     }
 
     product_publication(khaoz_worldstore_token document, const khaoz_tiles_publication_info& info)
-        : context{static_cast<std::uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, info.lineage, info.binding} {
+        : context{static_cast<std::uint32_t>(sizeof(context)), khaoz_native_abi_version(), info.lineage, info.binding} {
         khaoz_worldstore_lease_info head{};
         REQUIRE(khaoz_worldstore_lease_current(document, &head) == KHAOZ_OK);
         lease.token = head.lease;

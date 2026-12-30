@@ -112,7 +112,7 @@ class destination {
 khaoz_tiles_save_version_input request(const test::product_publication& world) {
     khaoz_tiles_save_version_input input{};
     input.byte_size = sizeof(input);
-    input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    input.abi_version = khaoz_native_abi_version();
     input.lease = world.lease.token;
     input.expected_lineage = world.context.expected_lineage;
     return input;

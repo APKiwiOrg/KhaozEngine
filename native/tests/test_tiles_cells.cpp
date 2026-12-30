@@ -134,7 +134,7 @@ std::string spelled(const lattice_triangle& triangle) {
 template <class Request> Request request_at(khaoz_tiles_tile_coord tile) {
     Request request{};
     request.byte_size = static_cast<std::uint32_t>(sizeof(request));
-    request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    request.abi_version = khaoz_native_abi_version();
     request.tile = tile;
     return request;
 }
@@ -522,10 +522,10 @@ TEST_SUITE("tiles_cells") {
         refuse_request(cell_input.include_no_draw, 2, {cell}, KHAOZ_ERROR_INVALID_ARGUMENT);
         refuse_request(cell_input.reserved[2], 1, {cell}, KHAOZ_ERROR_INVALID_ARGUMENT);
         refuse_request(cell_input.byte_size, sizeof(cell_input) + 1, {cell}, KHAOZ_ERROR_INVALID_ARGUMENT);
-        refuse_request(cell_input.abi_version, KHAOZ_NATIVE_ABI_VERSION + 1, {cell}, KHAOZ_ERROR_UNSUPPORTED);
+        refuse_request(cell_input.abi_version, khaoz_native_abi_version() + 1, {cell}, KHAOZ_ERROR_UNSUPPORTED);
         refuse_request(position_input.reserved[2], 1, {position}, KHAOZ_ERROR_INVALID_ARGUMENT);
         refuse_request(position_input.byte_size, sizeof(position_input) - 1, {position}, KHAOZ_ERROR_INVALID_ARGUMENT);
-        refuse_request(position_input.abi_version, KHAOZ_NATIVE_ABI_VERSION + 1, {position}, KHAOZ_ERROR_UNSUPPORTED);
+        refuse_request(position_input.abi_version, khaoz_native_abi_version() + 1, {position}, KHAOZ_ERROR_UNSUPPORTED);
         for (const auto kind : {drawable, cell, position})
             refuse_request(context.byte_size, sizeof(context) - 1, {kind}, KHAOZ_ERROR_INVALID_ARGUMENT);
 

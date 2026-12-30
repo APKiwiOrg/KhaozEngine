@@ -98,7 +98,7 @@ TEST_CASE("the boundary reports every failed allocation and hands out nothing") 
     const auto open = [](std::string_view bytes) {
         const void* data = bytes.data();
         const khaoz_map_open_desc desc{sizeof(khaoz_map_open_desc),
-                                       KHAOZ_NATIVE_ABI_VERSION,
+                                       khaoz_native_abi_version(),
                                        {static_cast<const std::uint8_t*>(data), bytes.size()},
                                        KHAOZ_MAP_SOURCE_BYTES,
                                        0};

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "khaoz/khaoz_native.h"
+#include "khaoz/khaoz_shapes.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Math/DVec3.h>

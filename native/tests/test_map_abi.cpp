@@ -33,14 +33,14 @@ khaoz_map_text text_view(std::string_view text) {
 }
 
 khaoz_map_open_desc open_desc(khaoz_map_source source, std::string_view content) {
-    return {sizeof(khaoz_map_open_desc), KHAOZ_NATIVE_ABI_VERSION, text_view(content),
+    return {sizeof(khaoz_map_open_desc), khaoz_native_abi_version(), text_view(content),
             static_cast<std::uint32_t>(source), 0};
 }
 
 khaoz_map_digest_desc digest_desc(khaoz_map_digest_kind kind) {
     khaoz_map_digest_desc desc{};
     desc.byte_size = sizeof desc;
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.abi_version = khaoz_native_abi_version();
     desc.kind = kind;
     desc.resolver_version = 2;
     return desc;
@@ -240,7 +240,7 @@ TEST_CASE("a call that is made wrongly opens nothing and leaves its answers alon
     CHECK(overlapping == 7);
 
     auto desc = good;
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION + 1;
+    desc.abi_version = khaoz_native_abi_version() + 1;
     CHECK(refused_call(desc) == KHAOZ_ERROR_UNSUPPORTED);
     desc = good;
     desc.byte_size -= 1;
@@ -274,7 +274,7 @@ TEST_CASE("a call that is made wrongly opens nothing and leaves its answers alon
 TEST_CASE("the tiles come whole or not at all") {
     const auto document = opened_public("shore");
     const auto lease = leased(document);
-    khaoz_map_tile_buffers buffers{sizeof(khaoz_map_tile_buffers), KHAOZ_NATIVE_ABI_VERSION, nullptr, nullptr, 0, 0};
+    khaoz_map_tile_buffers buffers{sizeof(khaoz_map_tile_buffers), khaoz_native_abi_version(), nullptr, nullptr, 0, 0};
     khaoz_map_tile_counts counts{};
     REQUIRE(khaoz_map_read_tiles(lease, &buffers, &counts) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
     REQUIRE(counts.rows > 0);

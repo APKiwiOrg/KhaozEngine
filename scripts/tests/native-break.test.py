@@ -234,6 +234,17 @@ open(sys.argv[3], "w").close()
             for signals, number in ((sent[:len(tree)], signal.SIGSTOP), (sent[len(tree):], signal.SIGKILL)):
                 self.assertEqual(sorted(signals), [(process, number) for process in tree])
 
+    def test_a_process_that_refuses_the_signal_does_not_save_the_others(self):
+        def kill(process, number):
+            if process == 2:
+                raise PermissionError
+            ended.append((process, number))
+
+        ended = []
+        with patch.object(native_break_runs, "descendants", return_value=[1, 2, 3]), patch.object(os, "kill", kill):
+            native_break_runs.end_tree(1)
+        self.assertLessEqual({(1, signal.SIGKILL), (3, signal.SIGKILL)}, set(ended))
+
 
 class CppRuns(CppFixture):
     def test_a_test_cannot_supply_its_own_golden_file(self):

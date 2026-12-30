@@ -132,7 +132,8 @@ def end_tree(process):
 
 
 def send(process, number):
-    with contextlib.suppress(ProcessLookupError):
+    # A process of another user refuses the signal, and the rest of the tree has to end all the same.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.kill(process, number)
 
 

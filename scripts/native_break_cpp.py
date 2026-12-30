@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 
+import native_break_clean as clean_side
 import native_break_guards as guards
 from native_break_faults import ROOT, ControlFailure
 from native_break_objects import MARKS, Marks, dev_sources, header_of, is_header, own_command
@@ -119,11 +120,13 @@ class DevBuild:
         header = header_of(self.entries[path])
         return header is not None and bool(self.readers.get(header, set()) & sources)
 
-    def clean_compiles(self, source, paths):
-        """Return the objects to compile without a fault: those that lose their header, and the smallest other one."""
-        changed = [path for path in paths if self.header_holds(path, {source})]
-        kept = set(paths).difference(changed)
-        return changed + ([min(kept, key=lambda path: (path.stat().st_size, path))] if kept else [])
+    def samples(self, source, paths):
+        """Return all objects that lose their header, and one of each kind of command for the others."""
+        changed = {path for path in paths if self.header_holds(path, {source})}
+        return changed | clean_side.samples(self.entries, set(paths) - changed)
+
+    def outdated(self, paths):
+        return set(clean_side.later_files(self, paths))
 
     def require_current(self):
         targets = [path.relative_to(self.folder) for path in self.links]
@@ -165,23 +168,31 @@ class Variant:
             output = self.folder / "objects" / path.relative_to(self.build.folder)
             output.parent.mkdir(parents=True, exist_ok=True)
             command = own_command(entry, header=not self.build.header_holds(path, sources.keys()))
-            command += ["-ivfsoverlay", str(overlay), "-w", "-ferror-limit=0", "-c", "-o", str(output), entry["file"]]
+            command += ["-ivfsoverlay", str(overlay), "-w", "-ferror-limit=0", "-c", "-o", str(output), entry["file"],
+                        "-MD", "-MF", f"{output}.d", "-MT", "khaoz_inputs"]
             return output, subprocess.run(command, cwd=entry["directory"], stdout=subprocess.PIPE,
                                           stderr=subprocess.STDOUT, text=True)
 
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             results = list(zip(paths, pool.map(run, paths)))
-        self.objects = {path: output for path, (output, _) in results}
+        self.objects |= {path: output for path, (output, _) in results}
         return [(path, result.stdout) for path, (_, result) in results if result.returncode != 0]
 
-    def take(self, source, text, paths, jobs):
-        """Take the dev build's own objects as those without a fault, once one of them has shown that they still are."""
-        if failures := self.compile({source: text}, self.build.clean_compiles(source, paths), jobs):
+    def confirm(self, source, text, paths, jobs):
+        """Compile objects of the dev build again without the fault, and end the run if one had anything else in it."""
+        paths = [path for path in paths if self.objects[path] == path]
+        if failures := self.compile({source: text}, paths, jobs):
             raise ControlFailure(f"the sources do not build without a fault. {first_error(failures[0][1])}")
-        for path, output in self.objects.items():
-            if not self.build.header_holds(path, {source}) and output.read_bytes() != path.read_bytes():
-                raise ControlFailure(f"{path} is not what its command gives now. Delete it and finish a dev build")
-        self.objects = {path: path for path in paths} | self.objects
+        for path in paths:
+            if not self.build.header_holds(path, {source}) and self.objects[path].read_bytes() != path.read_bytes():
+                raise ControlFailure(f"{path} is not what its command gives now. {clean_side.advice(self.build, path)}")
+
+    def read_otherwise(self):
+        """Return the objects that read other files now, as when an include finds one that is new."""
+        overlay = {self.folder / "overlay.yaml"}
+        return {path for path, output in self.objects.items()
+                if clean_side.files_read(Path(f"{output}.d"), self.build.entries[path]["directory"]) - overlay
+                != self.build.readers[path]}
 
     def link(self, programs):
         """Link at the test path so that runtime search paths are identical in every variant."""
@@ -219,7 +230,8 @@ class Variant:
                 return self.word(match)
             entry, output = self.build.entries[changed], self.objects[changed]
             if in_archive:
-                return str(self.marks.inside(entry, output))
+                joined = self.folder / "marked" / changed.relative_to(self.build.folder)
+                return str(self.marks.inside(entry, output, joined))
             before = "" if marked else f"{self.marks.beside(entry)} "
             marked = True
             return f"{before}{output}"
@@ -254,7 +266,7 @@ def groups_of(build, faults):
 
 
 def own_compiles(build, faults):
-    return sum(len(build.clean_compiles(source, paths)) + len(group) * len(paths)
+    return sum(len(build.samples(source, paths) | build.outdated(paths)) + len(group) * len(paths)
                for source, group, _, paths in groups_of(build, faults))
 
 
@@ -263,8 +275,10 @@ def build_faults(build, run, faults, jobs, record):
     build.require_tests(names)
     build.require_current()
     changed = {fault.source for fault in faults}
-    build.readers = dev_sources.included_headers(build.folder, changed)
+    build.readers = dev_sources.files_read(build.folder, lambda _: True)
     build.require_readers(changed)
+    readers = build.objects_with(changed, build.programs(names))
+    clean_side.require_environment([build.entries[path] for path in readers], os.environ)
     original = run / "native"
     original.mkdir()
     copy_outputs(build.folder, original / "build")
@@ -308,14 +322,23 @@ def build_faults(build, run, faults, jobs, record):
         print(f"{own_compiles(build, moved)} more objects to compile, for faults that do not build behind a guard",
               flush=True)
     for index, (source, group, programs, paths) in enumerate(groups_of(build, alone)):
-        clean = Variant(build, run / "clean" / str(index), work, marks)
-        clean.take(source, group[0].text(), paths, jobs)
-        control = clean.link(programs)
+        clean, text = Variant(build, run / "clean" / str(index), work, marks), group[0].text()
+        clean.objects = {path: path for path in paths}
+        # The samples come first, because they are few and show most of what can be wrong.
+        clean.confirm(source, text, build.samples(source, paths), jobs)
+        clean.confirm(source, text, build.outdated(paths), jobs)
+        variants = []
         for number, fault in enumerate(group):
             variant = Variant(build, run / "own" / str(index) / str(number), work, marks)
-            if failures := variant.compile({source: fault.broken_text()}, paths, jobs):
+            failures = variant.compile({source: fault.broken_text()}, paths, jobs)
+            clean.confirm(source, text, {failures[0][0]} if failures else variant.read_otherwise(), jobs)
+            if failures:
                 record.add(fault.name, "not built", first_error(failures[0][1]))
-            elif variant.has_the_code_of(clean):
+            else:
+                variants.append((fault, variant))
+        control = clean.link(programs)
+        for fault, variant in variants:
+            if variant.has_the_code_of(clean):
                 record.add(fault.name, "same code", "the compiler gave what it gives without the fault")
             else:
                 try:

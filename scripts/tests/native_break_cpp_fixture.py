@@ -23,7 +23,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 enable_testing()
 add_library(rows SHARED src/rows.cpp src/sizes.cpp)
 set_target_properties(rows PROPERTIES VERSION 1.2 SOVERSION 1 LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
-add_library(kept STATIC src/kept.cpp src/shelved.cpp)
+add_library(kept STATIC src/kept.cpp src/shelved.cpp src/plain.c)
 add_library(known OBJECT src/known.cpp)
 target_compile_options(known PRIVATE -gdwarf-4)
 target_precompile_headers(known PRIVATE src/known.hpp)
@@ -43,7 +43,7 @@ add_test(NAME rows.margin COMMAND rows-tests margin)
 set_tests_properties(rows.margin PROPERTIES TIMEOUT 3)
 add_test(NAME rows.once COMMAND rows-tests first)
 set_tests_properties(rows.once PROPERTIES TIMEOUT 2)
-foreach(name first other last limit doubled sizes unnamed area area-agrees edge failing not-reached kept known)
+foreach(name first other last limit doubled sizes unnamed area area-agrees edge failing not-reached kept stored known)
     add_test(NAME rows.${name} COMMAND rows-tests ${name})
 endforeach()
 add_test(NAME rows.script COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:rows-tests>"
@@ -95,8 +95,23 @@ static int start() { return getpid() > 0 ? 5 : 6; }
 static const int at_start = start();
 int started() { return at_start; }
 """,
-    "native/src/kept.cpp": "__attribute__((visibility(\"hidden\"))) int kept(int value) { return value + 1; }\n",
-    "native/src/shelved.cpp": "int shelved(int value) { return value + 1; }\n",
+    # Three objects of one archive read this header. Only the largest one can see the other two files.
+    "native/src/stored.h": "static inline int stored(int value) { return value * 2; }\n",
+    "native/src/side.hpp": "#define SIDE 0\n",
+    "native/src/kept.cpp": """#include "stored.h"
+#include "side.hpp"
+#if __has_include("extra.hpp")
+#include "extra.hpp"
+#endif
+__attribute__((visibility("hidden"))) int kept(int value) { return value + 1 + SIDE; }
+int kept_twice(int value) { return stored(value); }
+""",
+    "native/src/shelved.cpp": """#include "stored.h"
+int shelved(int value) { return value + 1; }
+""",
+    "native/src/plain.c": """#include "stored.h"
+int plain(int value) { return stored(value); }
+""",
     "native/src/known.hpp": """#pragma once
 #include <cstdlib>
 inline int known_size() { return sizeof(char); }
@@ -145,6 +160,7 @@ int unnamed(int value) { return value; }
 #include <dlfcn.h>
 #include <sys/stat.h>
 __attribute__((visibility("hidden"))) int kept(int value);
+int kept_twice(int value);
 int known(int value);
 static bool passes(const char* name) {
     const auto is = [&](const char* other) { return strcmp(name, other) == 0; };
@@ -230,6 +246,7 @@ static bool passes(const char* name) {
     if (is("area-agrees")) return area(side) == known_area;
     if (is("edge")) return known_edge == 12;
     if (is("kept")) return kept(1) == 2;
+    if (is("stored")) return kept_twice(4) == 8;
     if (is("known")) return known(1) == 3;
     if (is("not-reached")) {
         FILE* choice = fopen(getenv("KHAOZ_NATIVE_BREAK"), "r");
@@ -272,7 +289,11 @@ class CppFixture(unittest.TestCase):
         cls.tree = Tree(scratch.name, SOURCES)
         compiler = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("clang++-18")
         wrapper = cls.tree.scratch / "compiler"
-        wrapper.write_text(f'#!/bin/sh\nif test -n "$CHANGE_SOURCE"; then touch "$CHANGE_SOURCE"; fi\nexec "{compiler}" "$@" $EXTRA_OPTION\n')
+        wrapper.write_text(f"""#!/bin/sh
+if test -n "$CHANGE_SOURCE"; then touch "$CHANGE_SOURCE"; fi
+case "$*" in $REFUSED) echo "error: refused" >&2; exit 1;; esac
+exec "{compiler}" "$@" $EXTRA_OPTION
+""")
         wrapper.chmod(0o755)
         cls.tree.tool("cmake", "-S", "native", "-B", BUILD, "-G", "Ninja", f"-DCMAKE_CXX_COMPILER={wrapper}",
                       "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")

@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from native_break_faults import ROOT
+from native_break_faults import ROOT, ControlFailure
+from native_break_runs import first_error
 
 sys.path.insert(0, str(ROOT / "native/scripts"))
 dev_sources = import_module("check-native-dev-sources")
@@ -68,18 +69,24 @@ class Marks:
             source = self.folder / f"marks{suffix}"
             source.write_text(MARK_SOURCE, encoding="utf-8")
             output = self.folder / f"{len(self.made)}.o"
-            subprocess.run([*command, "-w", "-c", "-o", str(output), str(source)], cwd=entry["directory"], check=True,
-                           capture_output=True, text=True)
+            self.run([*command, "-w", "-c", "-o", str(output), str(source)], entry)
             self.made[key] = output
         return self.made[key]
 
-    def inside(self, entry, changed):
-        """Return the object with the marks in it. A program takes only the objects it needs from an archive."""
-        joined = changed.with_name(f"marked-{changed.name}")
+    def inside(self, entry, changed, joined):
+        """Write the object with the marks in it. A program takes only the objects it needs from an archive."""
+        joined.parent.mkdir(parents=True, exist_ok=True)
         options = [option for option in own_command(entry, header=False) if not option.startswith("-fsanitize")]
         # Without this option Apple's linker makes every hidden function of the object local to it.
         hidden = ["-Wl,-keep_private_externs"] if sys.platform == "darwin" else []
-        subprocess.run([*options, "-Qunused-arguments", "-r", "-nostdlib", *hidden, "-o", str(joined),
-                        str(self.beside(entry)), str(changed)], cwd=entry["directory"], check=True, capture_output=True,
-                       text=True)
+        self.run([*options, "-Qunused-arguments", "-r", "-nostdlib", *hidden, "-o", str(joined),
+                  str(self.beside(entry)), str(changed)], entry)
         return joined
+
+    @staticmethod
+    def run(command, entry):
+        """Run a step of the tool itself, whose failure says nothing about a fault."""
+        result = subprocess.run(command, cwd=entry["directory"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True)
+        if result.returncode != 0:
+            raise ControlFailure(f"the marks for {entry['file']} do not build. {first_error(result.stdout)}")

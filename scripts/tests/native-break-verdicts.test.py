@@ -27,6 +27,8 @@ CAUGHT = [
     fault("doubled-breaks-boot", "rows.hpp", "return value * 2;",
           "\n#ifdef ROWS_FOR_BOOT\n#error\n#endif\nreturn value * 3;", "rows.doubled", own_build=True),
     fault("kept-is-more", "kept.cpp", "value + 1", "value + 2", "rows.kept", own_build=True),
+    # Two objects of one archive read this header and have equal commands.
+    fault("stored-is-tripled", "stored.h", "value * 2", "value * 3", "rows.stored", own_build=True),
     fault("known-is-more", "known.hpp", "value + 1", "value + 2", "rows.known"),
     fault("start-crashes", "boot.cpp", "? 5 : 6", "? (_exit(134), 5) : 6", "rows.boot-started", own_build=True,
           expect="crash"),

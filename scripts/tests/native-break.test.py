@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from native_break_fixture import ROOT, Tree, Witness
 from native_break_cpp_fixture import BUILD, FIRST, LAST, SOURCES, SURVIVOR, CppFixture, fault, first_fault
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import native_break_clean
 import native_break_cpp
 import native_break_faults
 import native_break_guards
@@ -27,6 +29,10 @@ ENDLESS = first_fault("first-never-ends", """if (const char* path = getenv("KE_B
     alarm(120);
     for (;;) pause();
 } return rows[0];""", "rows.first")
+
+# The compiler gives the same code for it, so only a build that is not what its commands give now can fail with it.
+HARMLESS = fault("stored-is-a-sum", "stored.h", "value * 2", "value + value", "rows.kept", own_build=True)
+EXTRA = "#undef SIDE\n#define SIDE 5\n"
 
 
 class ListRules(unittest.TestCase):
@@ -147,6 +153,24 @@ sys.exit(int(sys.argv[2]))
                     self.assertIn(later, detail)
                     self.assertNotIn("WarnOnly", detail)
 
+    def test_an_object_is_older_than_a_change_of_its_compiler_or_of_a_file_that_it_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            name, compiler, header, made = (root / name for name in ("c++", "clang", "a.hpp", "a.o"))
+            for path in (compiler, header, made):
+                path.touch()
+            name.write_text(f'#!/bin/sh\necho "{compiler}"\n')
+            name.chmod(0o755)
+            entry = {"directory": folder, "file": "a.cpp", "output": "a.o", "arguments": [str(name), "-c", "a.cpp"]}
+            build = SimpleNamespace(readers={made: {header}}, entries={made: entry})
+            for path in (name, compiler, header):
+                changed = path.stat().st_ctime_ns
+                for time, late in ((changed - 1, True), (changed, False)):
+                    with self.subTest(path.name, late=late):
+                        os.utime(made, ns=(time, time))
+                        found = native_break_clean.later_files(build, [made]).get(made, [])
+                        self.assertEqual(path in found, late)
+
     def test_an_expired_process_group_cannot_discard_the_timeout_or_the_next_result(self):
         with tempfile.TemporaryDirectory() as folder:
             held = Witness(Path(folder) / "writer")
@@ -243,14 +267,73 @@ class CppRuns(CppFixture):
         self.assertEqual(self.run_faults([FIRST], CHANGE_SOURCE=str(source))[0], 2)
 
     def test_a_dev_build_that_its_commands_no_longer_give_is_not_the_clean_side(self):
-        status, results, log = self.run_faults([{**FIRST, "own-build": True}], EXTRA_OPTION="-O0")
-        self.assertEqual((status, results), (1, {FIRST["name"]: "no result"}), log)
+        # The wrapper adds the option only for C++, and the smallest object that reads the header is one of C.
+        for item in ({**FIRST, "own-build": True}, HARMLESS):
+            with self.subTest(item["name"]):
+                status, results, log = self.run_faults([item], EXTRA_OPTION="-O0")
+                self.assertEqual((status, results), (1, {item["name"]: "no result"}), log)
+
+    def test_a_file_that_changed_behind_its_time_cannot_catch_a_fault(self):
+        path = self.tree.root / "native/src/side.hpp"
+        before, times = path.read_text(), path.stat()
+
+        def restore():
+            path.write_text(before)
+            self.tree.tool("cmake", "--build", BUILD)
+            type(self).before = self.tree.state()
+
+        self.addCleanup(restore)
+        for text, outcome in (("#define SIDE 5\n", "no result"), (before, "same code")):
+            with self.subTest(text):
+                path.write_text(text)
+                os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+                status, results, log = self.run_faults([HARMLESS])
+                self.assertEqual((status, results), (1, {HARMLESS["name"]: outcome}), log)
+                self.assertEqual(str(path) in log, outcome == "no result", log)
+
+    def test_a_file_that_an_include_finds_since_the_build_cannot_catch_a_fault(self):
+        path = self.tree.root / "native/src/extra.hpp"
+        times = path.parent.stat()
+        self.addCleanup(os.utime, path.parent, ns=(times.st_atime_ns, times.st_mtime_ns))
+        self.addCleanup(path.unlink)
+        for text in (EXTRA, "#error\n"):
+            with self.subTest(text):
+                path.write_text(text)
+                status, results, log = self.run_faults([HARMLESS])
+                self.assertEqual((status, results), (1, {HARMLESS["name"]: "no result"}), log)
+
+    def test_a_fault_may_change_what_an_object_includes(self):
+        item = fault("side-is-gone", "kept.cpp", '#include "side.hpp"', "#include <stddef.h>\n#define SIDE 1",
+                     "rows.kept", own_build=True)
+        self.assertEqual(self.run_faults([item])[1], {item["name"]: "caught"})
+
+    def test_a_variable_that_no_command_shows_is_refused(self):
+        folder = self.tree.scratch / "include"
+        folder.mkdir()
+        (folder / "extra.hpp").write_text(EXTRA)
+        status, results, _ = self.run_faults([HARMLESS], CPLUS_INCLUDE_PATH=str(folder))
+        self.assertEqual((status, results), (2, {HARMLESS["name"]: "no result"}))
+        entry = {"directory": "/", "file": "a.cpp", "output": "a.o"}
+        plain = {**entry, "arguments": ["c++", "-c", "a.cpp"]}
+        named = {**entry, "arguments": ["c++", "-isysroot", "/sdk", "-mmacosx-version-min=14.0", "-c", "a.cpp"]}
+        for name in ("CPATH", "C_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "OBJCPLUS_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS",
+                     "CLANG_NO_DEFAULT_CONFIG", "SOURCE_DATE_EPOCH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"):
+            with self.subTest(name), self.assertRaises(ValueError):
+                native_break_clean.require_environment([named, plain], {name: "1"})
+        native_break_clean.require_environment([plain], {"PATH": "/bin", "CPATH": ""})
+        native_break_clean.require_environment([named], {"SDKROOT": "/sdk", "MACOSX_DEPLOYMENT_TARGET": "14.0"})
+
+    def test_an_error_of_the_tool_is_no_verdict(self):
+        item = fault("kept-is-more", "kept.cpp", "value + 1", "value + 2", "rows.kept", own_build=True)
+        # The partial link of the object with the fault, and not the one without it.
+        status, results, log = self.run_faults([item], REFUSED="* -r */own/*")
+        self.assertEqual((status, results), (1, {item["name"]: "no result"}), log)
 
     def test_a_run_says_first_how_many_objects_it_compiles(self):
-        # Three objects of the tests read the header. One of them also shows that the dev build is current.
+        # Three objects of the tests read the header. Two kinds of command made them, and one of each compiles twice.
         header = fault("doubled-is-tripled", "rows.hpp", "value * 2", "value * 3", "rows.doubled", own_build=True)
         status, _, log = self.run_faults([FIRST, header])
-        self.assertEqual((status, log[:log.find(" ")]), (0, "5"), log)
+        self.assertEqual((status, log[:log.find(" ")]), (0, "6"), log)
 
     def test_a_case_cannot_override_the_private_home(self):
         self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.override"]}])[0], 2)

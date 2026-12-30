@@ -138,11 +138,6 @@ def files_read(build, wanted):
     return records
 
 
-def included_headers(build, headers):
-    """Map every recorded object to the given headers it read."""
-    return files_read(build, headers.__contains__)
-
-
 class Unit:
     """One compile command, whether it used a precompiled header, and the files of the repository that it read."""
 

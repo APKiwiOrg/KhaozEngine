@@ -164,11 +164,24 @@ since the runner cannot safely undo it. The xUnit host uses the test project's d
 packages and exits after writing the results, even if a foreground thread is still running.
 
 A C++ fault is compiled with the dev build's own commands and an overlay that names the changed copy of its file.
-Only objects that a named test links and that read the file are compiled, and a fault counts as `not built` only
-when one of those does not compile. The first line of a run gives their number. More follow when a guard does not
-build. The clean side of a fault with a build of its own is the dev build's own objects, so a fault that changes
-neither code nor line information gives the same bytes. The runner compiles the smallest of them again without the
-fault and stops when the bytes differ, as after a change of the compiler or of a variable that it reads.
+Only objects that a named test links and that read the file are compiled. A fault counts as `not built` only when one
+of those does not compile with it, or an image does not link with it. An error in a step of the runner itself ends the
+run without a verdict. The first line of a run gives the number of objects to compile. More follow when a guard does not
+build, when an object does not compile and when a fault changes what an object includes.
+
+The clean side of a fault with a build of its own is the dev build's own objects, so a fault that changes neither code
+nor line information gives the same bytes. Ninja calls an object current by its command and by the modification times
+of its files, which leaves cases where the command would give something else now. The runner therefore compiles these
+objects again without the fault, and ends the run when the bytes differ:
+
+- The smallest object of each kind of command, which is one language, compiler, set of options and precompiled header.
+- Each object that is older than the last change (`ctime`) of a file it read or of its compiler. A file that is moved
+  in or copied with its time looks old to Ninja. The message names the file.
+- Each object that read other files with the fault than Ninja recorded, as when an include now finds a new file.
+
+It refuses to run while a variable is set that Clang reads for include folders or options and that no command shows,
+such as `CPATH` or `CCC_OVERRIDE_OPTIONS`. `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` count too, unless every command
+names the SDK or the target. The commands of the dev build name only the target.
 
 The marks that tell whether a process loaded a changed object and ended normally are an object of their own, linked in
 front of the first changed one. An object in an archive gets them by a partial link instead, because a program takes
@@ -184,6 +197,10 @@ Limits on the evidence include the following.
 
 - A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
   test cases ran. None of these guarantees that a particular line executed.
+- A library that a program loads at run time by a path in its own code is not linked again. The verdict is `survived`
+  although the fault never ran.
+- A dev build made with a variable that is gone now passes as clean when neither the compiled objects nor the list of
+  files that an object read shows it.
 - Fixed ports, external services, absolute paths and processes that escape the test can still share state.
 - Tests that search parent directories of the output for the repository can fail on the clean run and give
   `unclear` because the working folder is outside the checkout.

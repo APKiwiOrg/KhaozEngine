@@ -268,7 +268,7 @@ save_files::result<save_files::file_bytes> save_disk_model::read(folder_part par
 }
 
 save_files::result<save_files::file_bytes> save_disk_image::read(folder_part part, const save_files::entry_name& name,
-                                                               save_files::read_limit limit) const noexcept {
+                                                                 save_files::read_limit limit) const noexcept {
     try {
         if (!accessible(*this, part))
             return fault_error(io_reason::directory_missing);

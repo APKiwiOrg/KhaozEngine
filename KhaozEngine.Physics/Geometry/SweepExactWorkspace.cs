@@ -107,7 +107,7 @@ internal sealed class SweepExactWorkspace
         return Publish(bounds, exact);
     }
 
-    // Results are built in slot _count. An operand dropped by Restore could be that slot, so it refuses.
+    // Results are built in slot _count. An operand dropped by Restore or by Reset could be that slot, so it refuses.
     bool IsLive(int value)
     {
         if ((uint)value < (uint)_count) return true;

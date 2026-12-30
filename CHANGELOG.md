@@ -40,8 +40,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
     the same, so a navigation bake stays valid
 - A character step against installed boxes and meshes is faster where it needs exact sweep arithmetic, and answers the
-  same bit for bit. The arithmetic now copies and clears only the words a number uses. Smallest time per step on an
-  Apple M2 Max, before and after:
+  same bit for bit. The arithmetic now copies and clears only the words a number uses. Lowest average time per step
+  over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
   - A held jump into a sheer face 2.35 to 0.40 ms on a box and 1.46 to 0.23 ms on a mesh
   - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
 - `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.

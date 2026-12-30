@@ -134,6 +134,11 @@ public sealed class CertifiedSweepPolynomialTests
         Assert.False(BoundedGeometryArithmetic.TryAddSweepInteger(left, right, out _));
         left.Exponent = right.Exponent = int.MaxValue;
         Assert.False(BoundedGeometryArithmetic.TryAddSweepInteger(left, right, out _));
+    }
+
+    [Fact]
+    public void AReusedSlotHoldsOnlyItsNewValueAndADroppedOperandRefuses()
+    {
         var exact = new SweepExactWorkspace();
         int one = exact.Constant(1), minusOne = exact.Constant(-1), checkpoint = exact.Checkpoint;
         int dropped = exact.Constant(3);

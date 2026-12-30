@@ -195,6 +195,12 @@ accepts. The job `Runner's own compiler` of `linux-check.yml` makes that build o
 changes library sources. It keeps going after an error, so one run lists all of them. `check / CI passed` does not know
 this job, so the result of a branch check is the conclusion of the whole run.
 
+`python3 -B scripts/linux-check.py --tooling` sets `tooling-only` on the dispatch. It starts just
+`Test: tooling`, even when the branch diff would leave that job out. No other job starts: not Scope,
+not the secret scan, not `CI passed` and not `Runner's own compiler`. Without `CI passed` the run uploads no full-pass marker, and as a
+Linux check run it gives no verdict that a merge group can reuse. It has its own concurrency group, so it does
+not cancel a Linux check of the same branch.
+
 ## Decision 5: product and release validation
 
 The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected

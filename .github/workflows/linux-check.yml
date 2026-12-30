@@ -1,10 +1,16 @@
 name: Linux check
+run-name: ${{ inputs.tooling-only && 'Tooling job only, not a Linux check' || 'Linux check' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      tooling-only:
+        description: Run only the Product CI tooling fixtures
+        type: boolean
+        default: false
 
 concurrency:
-  group: linux-check-${{ github.ref }}
+  group: linux-check-${{ inputs.tooling-only && 'tooling-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,9 +23,11 @@ jobs:
     uses: ./.github/workflows/product-ci.yml
     with:
       linux-only: true
+      tooling-only: ${{ inputs.tooling-only }}
 
   # foliage-conformance builds the library with the runner's GCC, which is newer than the one of the shipped library.
   host-compiler:
+    if: ${{ !inputs.tooling-only }}
     name: Runner's own compiler
     runs-on: ubuntu-26.04
     timeout-minutes: 30

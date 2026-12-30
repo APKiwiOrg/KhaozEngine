@@ -587,7 +587,8 @@ def check_tooling_and_census_routes(matcher, rules):
     assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
-    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text().replace(' # serial\n', '\n')
+    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text()
+    roster = re.sub(r' # (?:serial|slow)(?: (?:serial|slow))*\n', '\n', roster)
     assert 'run: python3 -B scripts/run-script-tests.py --all --jobs 4\n' in stage
     problems = []
     action = (ROOT / '.github/actions/native-ci-scope/action.yml').read_text()
@@ -802,7 +803,7 @@ def check_carried_skips(finish, needs, scratch):
 def check_secret_scan():
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     scan = workflow_job(workflow, 'test-secrets')
-    # A label removal carries the prior verdict for the same head, so the scan skips only there, like Scope.
+    # Scope and the scan share eligibility, including label removals that carry a prior verdict.
     scope_if = re.search(r'^    if: (.*)$', workflow_job(workflow, 'scope'), re.M).group(1)
     assert re.findall(r'^    if: (.*)$', scan, re.M) == [scope_if], scan
     assert not re.search(r'^    needs:', scan, re.M), scan
@@ -902,23 +903,51 @@ def check_linux_check_jobs():
     wrapper_path = ROOT / '.github/workflows/linux-check.yml'
     wrapper = Document(wrapper_path.name, wrapper_path.read_text()).read()
     assert set(wrapper['on']) == {'workflow_dispatch'}
-    assert wrapper['concurrency'] == {'group': 'linux-check-${{ github.ref }}', 'cancel-in-progress': True}
+    dispatch_input = wrapper['on']['workflow_dispatch']['inputs']['tooling-only']
+    assert dispatch_input['type'] == 'boolean' and dispatch_input['default'] is False
+    assert wrapper['concurrency']['cancel-in-progress'] is True
     assert set(wrapper['jobs']) == {'check', 'host-compiler'}
-    assert wrapper['jobs']['check'] == {'uses': './.github/workflows/product-ci.yml', 'with': {'linux-only': True}}
+    caller = wrapper['jobs']['check']
+    assert caller['uses'] == './.github/workflows/product-ci.yml'
     foliage = Document('foliage-conformance.yml', (ROOT / '.github/workflows/foliage-conformance.yml').read_text()).read()
     host, conformance = wrapper['jobs']['host-compiler'], foliage['jobs']['conformance']
     assert host['runs-on'] in conformance['strategy']['matrix']['runner']
     stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
     assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
     check_host_compiler_scope(host)
+    starts = {name: [ScopedRun({'inputs.tooling-only': only}).runs(job) for only in (False, True)]
+              for name, job in wrapper['jobs'].items()}
+    assert starts == {'check': [True, True], 'host-compiler': [True, False]}, starts
     build = host['steps'][-1]['run']
     assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
     presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']
     assert '--build --preset linux-x64 ' in build and {'name': 'base', 'hidden': True, 'nativeToolOptions': ['-k', '0']} in presets
     workflow = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()
-    assert workflow['on']['workflow_call']['inputs']['linux-only']['type'] == 'boolean'
+    inputs = workflow['on']['workflow_call']['inputs']
+    assert inputs['linux-only']['type'] == 'boolean'
+    assert inputs['tooling-only']['type'] == 'boolean' and inputs['tooling-only']['default'] is False
+    assert 'tooling-only' not in workflow['on']['workflow_dispatch']['inputs']
     jobs = workflow['jobs']
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
+
+    def dispatch(tooling):
+        run = ScopedRun({'inputs.tooling-only': tooling, 'github.ref': 'refs/heads/feature/check'})
+        return run.value(caller['with']), run.text(wrapper['concurrency']['group']), run.text(wrapper['run-name'])
+
+    regular, regular_group, regular_title = dispatch(dispatch_input['default'])
+    tooling, tooling_group, tooling_title = dispatch(True)
+    assert tooling_title != regular_title, 'A run of the tooling job alone must not look like a Linux check'
+    assert regular == {'linux-only': True, 'tooling-only': False}
+    assert tooling == {'linux-only': True, 'tooling-only': True}
+    assert regular_group == 'linux-check-refs/heads/feature/check'
+    assert tooling_group != regular_group
+
+    for linux_only in (tooling['linux-only'], False):
+        run = ScopedRun({'inputs.linux-only': linux_only, 'inputs.tooling-only': tooling['tooling-only'],
+                         'github.event_name': 'workflow_dispatch'})
+        results = run.with_results(jobs, {})
+        started = {name for name, result in results.items() if result == 'success'}
+        assert started == {'tooling'}, started
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
         f'native-{kind}-{rid}' for kind in ('build', 'managed') for rid in ('osx-arm64', 'win-x64')

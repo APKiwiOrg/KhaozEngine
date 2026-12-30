@@ -416,15 +416,18 @@ restores its shard solution and selects and stages the verified `osx-arm64` libr
 ### Linux check
 
 Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch
-to origin if needed, starts the check and prints the run URL. A new Linux check cancels the older run of that branch.
-While 40 or more hosted jobs run it waits about 20 minutes, so start it in the background. The limit is 60 jobs at
-once, and the merge queue needs room.
+to origin if needed, starts the check and prints the run URL. A new Linux check cancels the older run of
+the same mode on that branch. While 40 or more hosted jobs run it waits about 20 minutes, so start it in the
+background. The limit is 60 jobs at once, and the merge queue needs room.
 
 The check runs the Product CI Linux jobs selected by the branch diff against main, including the Linux native
 and Vulkan jobs when selected. When library sources changed it also builds the library with the runner's own GCC, as
 `foliage-conformance` does. It omits macOS, Windows, the native package and its smoke tests, and the
 separate GPU, terrain and tooling workflows. The branch check gives early feedback. Merge evidence comes
-from the required Product CI run. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
+from the required Product CI run.
+
+With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
+verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
 ### Native gate
 
@@ -507,13 +510,22 @@ repository file named by its C# sources, and the dependency closures of any proj
 After a change of a script, run the relevant script and hook fixtures with
 
 ```sh
-build-slot --kind test --label script-tests -- python3 -B scripts/run-script-tests.py --jobs 1
+python3 -B scripts/run-script-tests.py
 ```
 
 It runs the tests that name a file you changed since the branch left `origin/main`, itself or through a helper beside
-the test. It prints the changed files that no test names and the tests it leaves to Product CI, among them those whose
-input only Product CI checks out. That is a quick look, since a test can reach a script through another script. Do not
-run the whole list on the Mac.
+the test. Pass test names or paths to run only those tests. The runner queues each test in its own build slot when
+`build-slot` is available. Run the runner directly so it can release the slot between tests. It reports changed files
+that no test names and leaves tests marked `# slow` and tests missing a CI checkout to Product CI. A script is marked
+slow when its smallest time on a developer Mac is over 60 s. Naming a slow test runs it locally, and
+`python3 -B scripts/linux-check.py --tooling` runs the whole list hosted. A named test that lacks its checkout exits 2.
+The change selection is a quick look, since a test can reach a script through another script. `--all` is reserved for
+Product CI.
+
+A process start is costly on a Mac, so a script test with many cases that share no state runs them up to four at a
+time through [`case-groups.sh`](../scripts/tests/case-groups.sh), which prints them in the order they started. A group
+sets up everything it reads, since it sees nothing that another group made. A test that uses it ends with
+`groups_summary`, and a group that makes no check fails unless it calls `skip`.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The

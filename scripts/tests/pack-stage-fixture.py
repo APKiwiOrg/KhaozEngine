@@ -53,6 +53,11 @@ def write_stage(repo, stage, fault=""):
     if "physics" in domains:
         for entry in entries.values():
             entry["notice_inputs"].append("third_party/jolt/Jolt/Jolt.h")
+    damage_stage(stage, entries, fault)
+    (stage / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
+
+
+def damage_stage(stage, entries, fault):
     rid = "linux-arm64"
     if fault == "missing-rid":
         del entries[rid]
@@ -74,7 +79,18 @@ def write_stage(repo, stage, fault=""):
         for entry in entries.values():
             entry["source"]["native_inputs"] = "0" * 40
     write_inventory(stage, entries)
-    (stage / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
+
+
+def write_stage_set(repo, stage, faults):
+    write_stage(repo, stage)
+    for fault in faults:
+        broken = stage.with_name(fault)
+        shutil.copytree(stage, broken)
+        entries = read_inventory(broken)
+        damage_stage(broken, entries, fault)
+        if fault == "missing-rid":
+            domains = next(iter(entries.values()))["domains"]
+            (broken / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
 
 
 def publish_stage(host, run_id, stage, commit, *, checkout=None, event="push", branch="main"):
@@ -134,6 +150,9 @@ if __name__ == "__main__":
     elif command == "publish":
         run_id, stage, commit = args
         publish_stage(Path(path), int(run_id), Path(stage), commit)
+    elif command == "stage-set":
+        stage, *faults = args
+        write_stage_set(Path(path), Path(stage), faults)
     else:
         stage, *fault = args
         write_stage(Path(path), Path(stage), *fault)

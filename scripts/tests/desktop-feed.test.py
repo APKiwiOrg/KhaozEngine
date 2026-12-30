@@ -1,5 +1,6 @@
 """Exercise the desktop feed command against immutable Product CI archive fixtures."""
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 import os
@@ -311,6 +312,16 @@ def dotnet():
             shutil.copyfile(package, output / package.name)
 
 
+def qualify_case(root, fault):
+    root.mkdir()
+    fixture = ProductFixture(root)
+    fixture.scaffold_fake_pack()
+    fixture.serve(fault)
+    output = fixture.repo / "ignored-output" if fault == "checkout-output" else root / "output"
+    result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"), output=output)
+    return root, fixture, output, result
+
+
 class DesktopFeedTests(unittest.TestCase):
     def test_run_pinned_feed_accepts_one_control_and_refuses_each_mismatch(self):
         cases = {
@@ -337,14 +348,14 @@ class DesktopFeedTests(unittest.TestCase):
             "missing-consumer-root": ("MISSING_ASSETS", {"missing": ["KhaozEngine.Render3D"]}),
             "checkout-output": ("PRIVATE_FEED", {}),
         }
+        with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(max_workers=4) as pool:
+            runs = {fault: pool.submit(qualify_case, Path(temp) / fault, fault) for fault in cases}
+            self.check_cases(cases, runs)
+
+    def check_cases(self, cases, runs):
         for fault, (reason, fields) in cases.items():
-            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
-                fixture = ProductFixture(root)
-                fixture.scaffold_fake_pack()
-                fixture.serve(fault)
-                output = fixture.repo / "ignored-output" if fault == "checkout-output" else root / "output"
-                result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"), output=output)
+            with self.subTest(fault=fault):
+                root, fixture, output, result = runs[fault].result()
                 if reason:
                     self.assertEqual(result.returncode, 21, result.stderr)
                     problem = json.loads(result.stderr.splitlines()[-1])

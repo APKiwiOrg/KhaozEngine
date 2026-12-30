@@ -35,7 +35,7 @@ def running_jobs(repo):
     )
 
 
-def dispatch(pause, now):
+def dispatch(pause, now, tooling):
     symbolic = subprocess.run(["git", "symbolic-ref", "--quiet", "HEAD"],
                               capture_output=True, text=True, check=False)
     ref = symbolic.stdout.strip()
@@ -65,16 +65,19 @@ def dispatch(pause, now):
 
     if not pushed(head, ref):
         raise ValueError(f"The branch on GitHub is no longer at {head}")
-    subprocess.run(["gh", "workflow", "run", "linux-check.yml", "--repo", repo,
-                    "--ref", ref.removeprefix("refs/heads/")], check=True)
+    command = ["gh", "workflow", "run", "linux-check.yml", "--repo", repo,
+               "--ref", ref.removeprefix("refs/heads/")]
+    if tooling:
+        command.extend(["-f", "tooling-only=true"])
+    subprocess.run(command, check=True)
     print(f"Asked for {head}, so check that the run shows it.")
     print("Put this run on the live tile with status_watch and end the turn.")
     return 0
 
 
-def main(pause=time.sleep, now=time.monotonic):
+def main(pause=time.sleep, now=time.monotonic, *, tooling=False):
     try:
-        return dispatch(pause, now)
+        return dispatch(pause, now, tooling)
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:2])} failed (exit {error.returncode}). No Linux check started.",
               file=sys.stderr)
@@ -84,5 +87,6 @@ def main(pause=time.sleep, now=time.monotonic):
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tooling", action="store_true", help="run only the tooling fixtures")
+    sys.exit(main(tooling=parser.parse_args().tooling))

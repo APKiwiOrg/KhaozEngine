@@ -449,6 +449,8 @@ namespace KhaozEngine.Tests.MapEditTool
 
             public async ValueTask DisposeAsync()
             {
+                // Stopping waits for running handlers, so one that never returns would hide the timeout naming its request.
+                if (McpWire.HasStalled(Client)) return;
                 await Client.DisposeAsync();
                 await _host.StopAsync();
                 _host.Dispose();

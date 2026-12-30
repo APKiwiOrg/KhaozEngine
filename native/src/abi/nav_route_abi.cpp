@@ -155,7 +155,7 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
         return refusal(KHAOZ_NAV_REASON_SEARCH_BUSY);
     khaoz_nav_reason reason = KHAOZ_NAV_REASON_NONE;
     if (asked.resume > 1 || asked.walk_only > 1 || asked.straighten > 1 || asked.reserved != 0 ||
-        std::ranges::any_of(asked.goal.reserved, [](uint8_t byte) { return byte != 0; }))
+        (asked.resume == 0 && std::ranges::any_of(asked.goal.reserved, [](uint8_t byte) { return byte != 0; })))
         reason = KHAOZ_NAV_REASON_QUESTION;
     else if (asked.resume == 0)
         reason = start_question(*query, batch, asked);

@@ -131,13 +131,14 @@ typedef struct khaoz_nav_goal {
 
 /* A search lives between calls in a workspace that the caller creates once and releases when it is done. It grows */
 /* with what its questions need and keeps that storage. One call at a time uses it. A release from another thread */
-/* lets the running call finish. */
+/* lets the running call finish. A search that stopped at a work limit keeps its map alive until it runs to the */
+/* end, starts again or is released. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_search_create(khaoz_worldstore_token* search);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_search_release(khaoz_worldstore_token search);
 
 enum khaoz_nav_state {
     KHAOZ_NAV_STATE_READY = 0,
-    KHAOZ_NAV_STATE_WORK_LIMIT = 1, /* ask again with resume */
+    KHAOZ_NAV_STATE_WORK_LIMIT = 1, /* stopped, the question waits in the search for a resume */
     KHAOZ_NAV_STATE_ROUTE_ROOM = 3, /* finished, the route waits in the search for a resume with more room */
     KHAOZ_NAV_STATE_REFUSED = 4
 };
@@ -163,7 +164,7 @@ typedef struct khaoz_nav_question {
     khaoz_nav_goal goal;
     float snap_radius;   /* a baked map snaps within the cell of each end and does not read it */
     uint32_t cell_limit; /* the most cells the search expands */
-    uint32_t work_limit; /* work units for this call, zero runs to the end */
+    uint32_t work_limit; /* work units for this call, zero runs to the end. The first step runs even if it costs more */
     uint8_t resume;      /* goes on with the held question, only search and work_limit are read beside the flags */
     uint8_t walk_only;
     uint8_t straighten;
@@ -205,19 +206,20 @@ typedef struct khaoz_nav_batch {
     uint32_t question_count;
     uint32_t cell_count;
     uint32_t waypoint_capacity;
-    uint32_t waypoints_needed; /* the room for every route that this call finished, written or not */
+    uint32_t waypoints_needed; /* the room for the routes of all READY and ROUTE_ROOM answers of this call */
 } khaoz_nav_batch;
 
-/* Runs the questions in order. A question starts its search or goes on with what the search holds. A new start */
-/* gives up what was held, so one search can answer several questions one after another. A refused question */
-/* leaves its search as it was, except a GOAL or CELLS that only the search finds, which gives it up. A route */
-/* that does not fit leaves ROUTE_ROOM for its question alone. A search keeps its view alive while it computes. */
-/* A call that returns an error for its batch has written nothing, except when memory runs out, which keeps */
-/* the answers already written. */
+/* Runs the questions in order. A question starts its search or goes on with what the search holds. A search holds */
+/* one question, and a new start gives up the one before it, also within a batch. So only the last question that a */
+/* search was given can be resumed, and questions that may stop or lack room need a search each. A refused question */
+/* leaves its search as it was, except a GOAL or CELLS that only the search finds, which gives it up. A start or a */
+/* point goal where the body may not stand is no refusal. It answers READY with UNREACHABLE. */
+/* A call that returns an error for its batch has written nothing, except when memory runs out. Then no answer */
+/* counts, and the search that was running has given up its question. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
-/* start cell the row is layer, x and z of -1. */
+/* start cell the row is layer, x and z of -1. A route starts only where admitted is one. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
                                                         uint32_t count, khaoz_nav_cell* cells, uint8_t* admitted);
 

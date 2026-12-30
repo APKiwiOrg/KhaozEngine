@@ -2972,8 +2972,9 @@ workspace.
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
 body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
 asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
-lines, 0.499 cells to each side so that they stay inside their cells. The last waypoint and both ends
-of a hop, a drop or a layer change always stay. Nothing is moved or added.
+lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
+judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
+stay. Nothing is moved or added.
 
 A `work_limit` stops a question between two operations and `resume` goes on with it, in the work units
 and the order of the managed requests. Every goal and every view can be stopped this way. A search

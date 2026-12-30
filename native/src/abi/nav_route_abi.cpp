@@ -176,6 +176,10 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
         answer = deliver(*query, batch, used);
         break;
     case route_state::invalid_goal:
+        answer = refusal(KHAOZ_NAV_REASON_GOAL);
+        query->abandon();
+        break;
+    case route_state::invalid_cells:
     case route_state::idle:
         answer = refusal(KHAOZ_NAV_REASON_CELLS);
         query->abandon();

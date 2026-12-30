@@ -17,6 +17,7 @@ struct route_map {
     int width, height;
     std::vector<std::vector<float>> surfaces;
     std::vector<float> origins;
+    std::size_t heightless{SIZE_MAX};
     std::vector<std::vector<uint16_t>> clearance;
     std::vector<uint32_t> starts;
     std::vector<khaoz_nav_surface> columns;
@@ -37,7 +38,9 @@ struct route_map {
         }
     }
 
-    [[nodiscard]] std::size_t index(int x, int z) const { return static_cast<std::size_t>(z * width + x); }
+    [[nodiscard]] std::size_t index(int x, int z) const {
+        return static_cast<std::size_t>(z) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+    }
     void close(int x, int z, std::size_t layer = 0) { clearance[layer][index(x, z)] = 0; }
     void mark(int x, int z, uint32_t areas) { columns[starts[index(x, z)]].areas = areas; }
     [[nodiscard]] khaoz_nav_vector feet(int x, int z, std::size_t layer = 0) const {
@@ -49,7 +52,8 @@ struct route_map {
         for (std::size_t i = 0; i < surfaces.size(); ++i) {
             const float floor = surfaces[i].front();
             layers.push_back({width, height, 1.0F, origins[i], 0.0F, 0.0F, floor, floor, 1.0F, 0.0F, 1.0, 0.0,
-                              clearance[i].data(), surfaces[i].data(), nullptr, nullptr, nullptr});
+                              clearance[i].data(), i == heightless ? nullptr : surfaces[i].data(), nullptr, nullptr,
+                              nullptr});
         }
         khaoz_nav_map_desc input{};
         input.byte_size = sizeof(input);
@@ -90,6 +94,7 @@ struct search_token {
     }
 };
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): View then search, as the question declares them.
 inline khaoz_nav_question point_question(khaoz_worldstore_token view, khaoz_worldstore_token search,
                                          khaoz_nav_vector from, khaoz_nav_vector to) {
     khaoz_nav_question question{};

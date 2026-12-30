@@ -21,7 +21,7 @@ struct route_question {
     bool straighten;
 };
 
-enum class route_state : uint8_t { idle, running, finished, invalid_goal };
+enum class route_state : uint8_t { idle, running, finished, invalid_goal, invalid_cells };
 
 struct route_result {
     search_status status{search_status::unreachable};
@@ -57,10 +57,15 @@ class route_query {
   private:
     enum class stage : uint8_t { admit_start, admit_goal, search, straighten, done };
 
-    [[nodiscard]] bool admit(uint64_t limit, uint64_t& spent);
-    [[nodiscard]] bool search(uint64_t quota, uint64_t& spent);
+    struct charge {
+        uint32_t weight;
+        std::size_t kind;
+    };
+
+    [[nodiscard]] bool admit(endpoint_request& endpoint, uint64_t limit, uint64_t& spent);
+    [[nodiscard]] bool search(ground_search& search, uint64_t quota, uint64_t& spent);
     [[nodiscard]] bool straighten(uint64_t limit, uint64_t& spent);
-    [[nodiscard]] bool pay(uint32_t weight, std::size_t kind, uint64_t limit, uint64_t& spent) noexcept;
+    [[nodiscard]] bool pay(charge next, uint64_t limit, uint64_t& spent) noexcept;
     void begin_search();
     void finish(route_state state) noexcept;
 

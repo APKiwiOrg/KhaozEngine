@@ -43,7 +43,7 @@ class straightening {
     // The raw route stays in place until release.
     void begin(const view& selected, khaoz_nav_vector start, int32_t start_layer, std::span<const raw_waypoint> raw);
     [[nodiscard]] straighten_operation next() const noexcept { return next_; }
-    [[nodiscard]] operation next_guard() const noexcept { return guard_->next(); }
+    [[nodiscard]] operation next_guard() const noexcept { return guard_ ? guard_->next() : operation::done; }
     void step();
     // Valid when done, until the next begin.
     [[nodiscard]] std::span<const raw_waypoint> route() const noexcept { return straightened_ ? out_ : raw_; }

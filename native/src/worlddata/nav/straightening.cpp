@@ -142,6 +142,8 @@ void straightening::start_guard(line side, khaoz_nav_vector from, khaoz_nav_vect
 }
 
 void straightening::test_segment() {
+    if (!guard_)
+        return;
     guard_->step();
     if (guard_->next() != operation::done)
         return;

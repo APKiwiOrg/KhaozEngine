@@ -151,8 +151,8 @@ enum khaoz_nav_reason {
     KHAOZ_NAV_REASON_MAP = 5,               /* the view has no captured columns or no shared grid frame */
     KHAOZ_NAV_REASON_QUESTION = 6,          /* a flag above one or a reserved byte that is not zero */
     KHAOZ_NAV_REASON_RADIUS = 7,            /* the radius is not the baked body's */
-    KHAOZ_NAV_REASON_GOAL = 8,
-    KHAOZ_NAV_REASON_CELLS = 9 /* a range outside the list, or a cell that is not open or is named twice */
+    KHAOZ_NAV_REASON_GOAL = 8,              /* not a goal, or a reach goal over a layer without heights */
+    KHAOZ_NAV_REASON_CELLS = 9              /* a range outside the list, or a cell that is not open or is named twice */
 };
 
 typedef struct khaoz_nav_question {
@@ -208,11 +208,12 @@ typedef struct khaoz_nav_batch {
     uint32_t waypoints_needed; /* the room for every route that this call finished, written or not */
 } khaoz_nav_batch;
 
-/* Runs the questions in order. A question starts its search or goes on with what the search holds. A new start gives */
-/* up what was held, so one search can answer several questions one after another. A refused question leaves its */
-/* search as it was, except CELLS met while searching, which gives the question up. A route that does not fit leaves */
-/* ROUTE_ROOM for its question alone. A search keeps its view alive while it computes. A call that returns an error */
-/* for its batch has written nothing, except when memory runs out, which keeps the answers already written. */
+/* Runs the questions in order. A question starts its search or goes on with what the search holds. A new start */
+/* gives up what was held, so one search can answer several questions one after another. A refused question */
+/* leaves its search as it was, except a GOAL or CELLS that only the search finds, which gives it up. A route */
+/* that does not fit leaves ROUTE_ROOM for its question alone. A search keeps its view alive while it computes. */
+/* A call that returns an error for its batch has written nothing, except when memory runs out, which keeps */
+/* the answers already written. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */

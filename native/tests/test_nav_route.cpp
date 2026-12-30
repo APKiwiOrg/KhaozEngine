@@ -121,11 +121,16 @@ TEST_SUITE("nav_route") {
         skewed.origins[1] = 0.5F;
         nav_test::token mixed_frames;
         mixed_frames.value = skewed.create();
+        route_map flat(14, 12, {0.0F, 3.0F});
+        flat.heightless = 1;
+        nav_test::token without_heights;
+        without_heights.value = flat.create();
         std::array<khaoz_nav_cell, 2> cells{{{0, 9, 2, {}}, {0, 6, 2, {}}}};
 
         struct refused {
             khaoz_nav_reason reason;
             std::function<void(khaoz_nav_question&)> broken;
+            bool met_by_the_search{};
         };
         const std::vector<refused> cases{
             {KHAOZ_NAV_REASON_VIEW, [](auto& q) { q.view = 0; }},
@@ -154,7 +159,19 @@ TEST_SUITE("nav_route") {
              [](auto& q) {
                  q.goal.kind = KHAOZ_NAV_GOAL_CELLS;
                  q.goal.cell_count = 2;
-             }},
+             },
+             true},
+            {KHAOZ_NAV_REASON_GOAL,
+             [&](auto& q) {
+                 q.view = without_heights.value;
+                 q.goal.kind = KHAOZ_NAV_GOAL_REACH_POINT;
+                 q.goal.target = q.goal.anchor;
+                 q.goal.extent = 1.0F;
+                 q.goal.range = 1.0F;
+                 q.goal.body_radius = 0.25F;
+                 q.goal.body_half_height = 0.9F;
+             },
+             true},
             {KHAOZ_NAV_REASON_NOTHING_TO_RESUME, [](auto& q) { q.resume = 1; }},
         };
         const auto good = ask(scene.to(11, 2));
@@ -182,7 +199,7 @@ TEST_SUITE("nav_route") {
             }
 
             // A refused start on a search that holds a question does not take the question from it.
-            if (bad.resume != 0 || cases[i].reason == KHAOZ_NAV_REASON_SEARCH || bad.goal.kind == KHAOZ_NAV_GOAL_CELLS)
+            if (bad.resume != 0 || cases[i].reason == KHAOZ_NAV_REASON_SEARCH || cases[i].met_by_the_search)
                 continue;
             auto stopped = scene.to(11, 2);
             stopped.search = held.value;
@@ -339,8 +356,9 @@ TEST_SUITE("nav_route") {
         refused([](auto& batch) { batch.abi_version += 1; }, KHAOZ_ERROR_UNSUPPORTED);
         refused([](auto& batch) { batch.questions = nullptr; }, KHAOZ_ERROR_INVALID_ARGUMENT);
         refused([](auto& batch) { batch.waypoints = nullptr; }, KHAOZ_ERROR_INVALID_ARGUMENT);
-        refused([&](auto& batch) { batch.waypoints = reinterpret_cast<khaoz_nav_waypoint*>(&answer); },
-                KHAOZ_ERROR_INVALID_ARGUMENT);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): The overlap of two outputs is the case.
+        auto* const inside_the_answer = reinterpret_cast<khaoz_nav_waypoint*>(&answer);
+        refused([&](auto& batch) { batch.waypoints = inside_the_answer; }, KHAOZ_ERROR_INVALID_ARGUMENT);
         auto batch = whole;
         CHECK(khaoz_nav_find_paths(&batch) == KHAOZ_OK);
         CHECK(answer.state == KHAOZ_NAV_STATE_READY);

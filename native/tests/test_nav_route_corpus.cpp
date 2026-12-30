@@ -28,6 +28,7 @@ std::filesystem::path environment_path(const char* name) {
 #endif
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): View then search, as the question declares them.
 khaoz_nav_question recorded_question(const nav_corpus::path_question& path, khaoz_worldstore_token view,
                                      khaoz_worldstore_token search, float radius) {
     const auto& request = path.request;

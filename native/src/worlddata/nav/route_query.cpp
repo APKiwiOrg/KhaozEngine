@@ -32,10 +32,10 @@ uint64_t route_query::run(uint64_t quota) {
         switch (stage_) {
         case stage::admit_start:
         case stage::admit_goal:
-            more = admit(limit, spent);
+            more = endpoint_ && admit(*endpoint_, limit, spent);
             break;
         case stage::search:
-            more = search(quota, spent);
+            more = search_ && search(*search_, quota, spent);
             break;
         case stage::straighten:
             more = straighten(limit, spent);
@@ -66,24 +66,24 @@ std::size_t route_query::storage_bytes() const noexcept {
            cells_.capacity() * sizeof(node);
 }
 
-bool route_query::pay(uint32_t weight, std::size_t kind, uint64_t limit, uint64_t& spent) noexcept {
-    if (spent != 0 && (spent >= limit || weight > limit - spent))
+bool route_query::pay(charge next, uint64_t limit, uint64_t& spent) noexcept {
+    if (spent != 0 && (spent >= limit || next.weight > limit - spent))
         return false;
-    spent += weight;
+    spent += next.weight;
     if (meter_)
-        (*meter_)[kind] += weight;
+        (*meter_)[next.kind] += next.weight;
     return true;
 }
 
-bool route_query::admit(uint64_t limit, uint64_t& spent) {
-    const auto next = endpoint_->next();
+bool route_query::admit(endpoint_request& endpoint, uint64_t limit, uint64_t& spent) {
+    const auto next = endpoint.next();
     if (next != operation::done) {
-        if (!pay(work_weight(next), endpoint_work + static_cast<std::size_t>(next), limit, spent))
+        if (!pay({work_weight(next), endpoint_work + static_cast<std::size_t>(next)}, limit, spent))
             return false;
-        endpoint_->step();
+        endpoint.step();
         return true;
     }
-    if (!endpoint_->result())
+    if (!endpoint.result())
         finish(route_state::finished);
     else if (stage_ == stage::admit_start && question_.search.goal.kind == goal_kind::point) {
         endpoint_.emplace(*view_, question_.search.goal.anchor);
@@ -96,22 +96,22 @@ bool route_query::admit(uint64_t limit, uint64_t& spent) {
 
 void route_query::begin_search() {
     endpoint_.reset();
-    search_.emplace(workspace_);
-    search_->begin(*view_, question_.search);
+    search_.emplace(workspace_).begin(*view_, question_.search);
     stage_ = stage::search;
 }
 
-bool route_query::search(uint64_t quota, uint64_t& spent) {
+bool route_query::search(ground_search& search, uint64_t quota, uint64_t& spent) {
     search_work work{};
-    spent += search_->run(quota, meter_ ? &work : nullptr, spent);
+    spent += search.run(quota, meter_ ? &work : nullptr, spent);
     if (meter_)
         for (std::size_t kind = 0; kind < work.size(); ++kind)
             (*meter_)[kind] += work[kind];
-    const auto found = search_->result();
+    const auto found = search.result();
     if (found.state == search_state::work_limit)
         return false;
     if (found.state != search_state::ready) {
-        finish(route_state::invalid_goal);
+        const bool cells = question_.search.goal.kind == goal_kind::cells;
+        finish(cells ? route_state::invalid_cells : route_state::invalid_goal);
         return true;
     }
     result_ = {found.status,    found.price, found.expanded, static_cast<uint32_t>(found.route.size()),
@@ -120,7 +120,7 @@ bool route_query::search(uint64_t quota, uint64_t& spent) {
         finish(route_state::finished);
         return true;
     }
-    straightening_.begin(*view_, question_.search.start, search_->start_layer(), found.route);
+    straightening_.begin(*view_, question_.search.start, search.start_layer(), found.route);
     stage_ = stage::straighten;
     return true;
 }
@@ -137,7 +137,7 @@ bool route_query::straighten(uint64_t limit, uint64_t& spent) {
     const auto weight = guard ? work_weight(straightening_.next_guard()) : work_weight(next);
     const auto kind = guard ? endpoint_work + static_cast<std::size_t>(straightening_.next_guard())
                             : straightening_work + static_cast<std::size_t>(next);
-    if (!pay(weight, kind, limit, spent))
+    if (!pay({weight, kind}, limit, spent))
         return false;
     straightening_.step();
     return true;

@@ -1,5 +1,6 @@
 using KhaozEngine.Gpu.TestKit;
 using Xunit;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -8,7 +9,8 @@ namespace KhaozEngine.Tests.Gpu
     /// the same <c>KE_GPU_TESTS</c> environment variable through <see cref="GpuTestGate"/>, so the two attributes
     /// cannot drift apart on when a GPU test runs.
     /// </summary>
-    public sealed class GpuTheoryAttribute : TheoryAttribute
+    [TraitDiscoverer(GpuDeviceTraitDiscoverer.TypeName, GpuDeviceTraitDiscoverer.AssemblyName)]
+    public sealed class GpuTheoryAttribute : TheoryAttribute, ITraitAttribute
     {
         public GpuTheoryAttribute()
         {

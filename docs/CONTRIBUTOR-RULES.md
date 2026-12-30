@@ -324,6 +324,11 @@ In this repository:
   with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
   `Keep test results: ARCHIVE`. See
   [the check](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs).
+- A landing runs an ordinary test on a Mac only when it draws or has the trait `MacLanding`. Shipped code for macOS needs
+  `[Trait("MacLanding", "KhaozEngine.Project")]` on the test class that covers it, or a convention check is red. Keep the
+  marked tests short, since the whole set has two minutes. A new attribute for tests that draw gives the trait
+  `GpuDevice=Required`, as `GpuFact` does. See
+  [the set](design/CI-SELECTIVE-TESTS.md#the-tests-of-a-landing-that-need-a-mac).
 
 Mark headless physics conformance cases that must run on every shipping native RID with
 `[Trait("Category", "NativePhysics")]`, and build their worlds through `test-shared/PhysicsBackendWorlds.cs`,
@@ -364,7 +369,7 @@ checks, then enqueue again.
 
 A merge group whose tree and base match a same-repository PR run that passed every route the group
 selects reuses that run. `Test: secrets` scans history on every Product CI run, including a reused tree, except a label removal that carries the prior verdict for the same head.
-The full Metal suite and the macOS renderer tooling row run when their routes are selected. Foliage
+The Metal shards of a landing run when the GPU route is selected. Foliage
 and Windows console skip their test jobs on reuse. A fork PR, a held route the group selects, a
 fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
 in full. The rules are in
@@ -778,11 +783,12 @@ manual path. In both cases it publishes only with a green complete Metal suite a
 minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
 `Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
 a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
-Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file
-size check is gone, because those two pass without one. Through build-slot it is one job of kind `lint`.
+Vulkan skips and required test names, the Mac tests of a landing, and the document versions. It also fails when the
+baseline of the prose or the file size check is gone, because those two pass without one. Through build-slot it is one
+job of kind `lint`.
 
-Run by hand, the check of the managed renderer tests sees tracked files only, so add a new test with `git add -N`
-first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
+Run by hand, the checks of the managed renderer tests and of the Mac tests see tracked files only, so add a new file with
+`git add -N` first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
 file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
 minutes on a machine that scans each open. They skip an untracked file until it is added.
 `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A

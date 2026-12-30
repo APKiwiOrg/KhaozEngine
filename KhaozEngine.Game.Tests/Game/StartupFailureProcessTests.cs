@@ -12,6 +12,7 @@ using static KhaozEngine.Tests.Game.StartupFailureProcess;
 namespace KhaozEngine.Tests.Game;
 
 /// <summary>What a game that can't open its window or device leaves behind, from the crash file to the exit code of its process.</summary>
+[Trait("MacLanding", "KhaozEngine.Game")]
 public sealed class StartupFailureProcessTests
 {
     static readonly Lazy<Task<Ending>> Crash = new(() => Play("unrelated"));

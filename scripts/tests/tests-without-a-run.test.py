@@ -192,6 +192,19 @@ class PullRequestJudgementTests(unittest.TestCase):
         status, output = self.compare(pr, queue)
         self.assertEqual(0, status, output)
 
+    def test_the_first_gpu_fact_of_a_project_runs_in_the_next_landing(self):
+        # The last landing drew nothing in the project. The next one finds the attribute in the source.
+        for project, expected in (("KhaozEngine.MapEditor.Tests", 0), ("KhaozEngine.Gui.Tests", 1)):
+            with self.subTest(project):
+                pr = {"Linux x64 product": trx(project, **{RUNS: None, self.GPU_FACT: self.GPU_REASON})}
+                queue = {"Linux x64 product": trx(project, **{RUNS: None}),
+                         "Linux x64 render": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: self.GPU_REASON}),
+                         "Metal render-1": trx(self.GPU_PROJECT, **{self.EXISTING_GPU_FACT: None})}
+                status, output = self.compare(pr, queue)
+                self.assertEqual(expected, status, output)
+                queue.pop("Metal render-1")
+                self.assertEqual(1, self.compare(pr, queue)[0], "a landing without a Metal job draws nothing")
+
     def test_a_new_tile_edit_native_fact_needs_a_job_for_its_project(self):
         project = "KhaozEngine.TileEdit.Tests"
         test = "KhaozEngine.Tests.TileEdit.ArchetypeHeightProcessTests.MeasuresTexturedArchetypeWithoutDecodingItsDamagedTexture"

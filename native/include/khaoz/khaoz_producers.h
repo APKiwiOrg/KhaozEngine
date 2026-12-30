@@ -174,6 +174,63 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_t
                                                               const khaoz_producers_tile_ground_buffers* buffers,
                                                               khaoz_producers_tile_ground_result* result);
 
+/* Flags of khaoz_producers_ground_cover_desc. */
+#define KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS 1u
+/* Answers whether the rows can be read, and writes no row. */
+#define KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY 2u
+
+/* One plant. The transform is row major, as the managed Matrix4x4, and the position is in world metres. */
+typedef struct khaoz_producers_cover_plant {
+    float transform[16];
+    float position[3];
+    float rank;
+    /* Index into the model table. */
+    uint32_t model;
+    uint32_t reserved0;
+} khaoz_producers_cover_plant;
+
+/* One model name as a run of UTF-16 code units of the text buffer. */
+typedef struct khaoz_producers_cover_model {
+    uint32_t offset;
+    uint32_t length;
+} khaoz_producers_cover_model;
+
+typedef struct khaoz_producers_ground_cover_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_read_context context;
+    int32_t rx;
+    int32_t rz;
+    uint32_t flags;
+    uint32_t reserved0;
+} khaoz_producers_ground_cover_desc;
+
+typedef struct khaoz_producers_ground_cover_buffers {
+    khaoz_producers_cover_plant* plants;
+    khaoz_producers_cover_model* models;
+    uint16_t* text;
+    uint32_t plant_capacity;
+    uint32_t model_capacity;
+    uint32_t text_capacity;
+    uint32_t plant_stride;
+    uint32_t model_stride;
+    uint32_t reserved0;
+} khaoz_producers_ground_cover_buffers;
+
+typedef struct khaoz_producers_ground_cover_result {
+    uint32_t plant_count;
+    uint32_t model_count;
+    uint32_t text_length;
+    uint32_t reserved0;
+} khaoz_producers_ground_cover_result;
+
+/* The plants of one region's ground cover, every layer in document order. Inputs that only the managed build */
+/* serves answer KHAOZ_ERROR_UNSUPPORTED. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token lease,
+                                                               const khaoz_producers_ground_cover_desc* desc,
+                                                               const khaoz_producers_ground_cover_buffers* buffers,
+                                                               khaoz_producers_ground_cover_result* result);
+
 /* Foliage layout reads no world data, so every library with the render domain answers it. */
 
 /* A mesh that is absent has its instances left out, and one that foliage cannot draw refuses the call. */

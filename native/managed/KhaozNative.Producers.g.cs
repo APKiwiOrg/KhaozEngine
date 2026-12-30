@@ -293,6 +293,110 @@ internal partial struct khaoz_producers_tile_ground_result
     public uint reserved0;
 }
 
+internal partial struct khaoz_producers_cover_plant
+{
+    [NativeTypeName("float[16]")]
+    public _transform_e__FixedBuffer transform;
+
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float rank;
+
+    [NativeTypeName("uint32_t")]
+    public uint model;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+
+    [InlineArray(16)]
+    public partial struct _transform_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_producers_cover_model
+{
+    [NativeTypeName("uint32_t")]
+    public uint offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint length;
+}
+
+internal partial struct khaoz_producers_ground_cover_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_read_context context;
+
+    [NativeTypeName("int32_t")]
+    public int rx;
+
+    [NativeTypeName("int32_t")]
+    public int rz;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal unsafe partial struct khaoz_producers_ground_cover_buffers
+{
+    public khaoz_producers_cover_plant* plants;
+
+    public khaoz_producers_cover_model* models;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint plant_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint plant_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal partial struct khaoz_producers_ground_cover_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint plant_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_length;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
 internal enum khaoz_producers_foliage_mesh_state
 {
     KHAOZ_PRODUCERS_FOLIAGE_MESH_PRESENT = 0,
@@ -565,6 +669,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_ground_cover([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_producers_ground_cover_desc *")] khaoz_producers_ground_cover_desc* desc, [NativeTypeName("const khaoz_producers_ground_cover_buffers *")] khaoz_producers_ground_cover_buffers* buffers, khaoz_producers_ground_cover_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_producers_foliage_patches([NativeTypeName("const khaoz_producers_foliage_desc *")] khaoz_producers_foliage_desc* desc, [NativeTypeName("const khaoz_producers_foliage_buffers *")] khaoz_producers_foliage_buffers* buffers, khaoz_producers_foliage_result* result, khaoz_producers_foliage_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_SPLAT_CHANNELS 5u")]
@@ -599,4 +707,10 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_RANGE_TILE_SHIFT 16u")]
     public const uint KHAOZ_PRODUCERS_RANGE_TILE_SHIFT = 16U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS 1u")]
+    public const uint KHAOZ_PRODUCERS_GROUND_COVER_SMOOTH_NORMALS = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY 2u")]
+    public const uint KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY = 2U;
 }

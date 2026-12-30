@@ -12,3 +12,9 @@ khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_token, cons
                                                     khaoz_producers_tile_ground_result*) {
     return KHAOZ_ERROR_UNSUPPORTED;
 }
+
+khaoz_status KHAOZ_CALL khaoz_producers_ground_cover(khaoz_worldstore_token, const khaoz_producers_ground_cover_desc*,
+                                                     const khaoz_producers_ground_cover_buffers*,
+                                                     khaoz_producers_ground_cover_result*) {
+    return KHAOZ_ERROR_UNSUPPORTED;
+}

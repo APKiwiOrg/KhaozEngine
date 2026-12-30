@@ -2714,6 +2714,13 @@ mesh vertex. One range per tile or coarse cell says which vertices are whose, wh
 replays. A call that lacks room writes only the counts. The merge looks a vertex up in a fixed number of probes and
 then in a tree, so no set of positions makes it quadratic.
 
+`khaoz_producers_ground_cover` expands the cover of one tile region, every foliage layer in document order, from the
+`cover` or `cover_flat` channel: each plant's transform, position, thinning rank and model, and the model names as
+UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
+last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
+outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
+
 ## Audio and image domains
 
 ### Device-free audio mixer

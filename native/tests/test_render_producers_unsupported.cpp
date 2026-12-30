@@ -24,4 +24,13 @@ TEST_CASE("every producer door of a library without world data answers unsupport
 
     CHECK(khaoz_producers_tile_ground(0, &ground_desc, &ground_buffers, &ground) == KHAOZ_ERROR_UNSUPPORTED);
     CHECK(std::ranges::equal(std::as_bytes(std::span{&ground, 1}), std::as_bytes(std::span{&untouched_ground, 1})));
+
+    khaoz_producers_ground_cover_result cover{};
+    std::memset(&cover, 0x5a, sizeof(cover));
+    const auto untouched_cover = cover;
+    const khaoz_producers_ground_cover_desc cover_desc{};
+    const khaoz_producers_ground_cover_buffers cover_buffers{};
+
+    CHECK(khaoz_producers_ground_cover(0, &cover_desc, &cover_buffers, &cover) == KHAOZ_ERROR_UNSUPPORTED);
+    CHECK(std::ranges::equal(std::as_bytes(std::span{&cover, 1}), std::as_bytes(std::span{&untouched_cover, 1})));
 }

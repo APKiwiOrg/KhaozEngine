@@ -78,6 +78,40 @@ TEST_SUITE("RenderProducersFoliage") {
         CHECK(call.patches[1].first_instance == 2);
     }
 
+    TEST_CASE("a batch with an anchor, roots and an absent mesh is laid out around its instances") {
+        foliage_call call;
+        // The second mesh is absent, so its instance is left out.
+        std::array<khaoz_producers_foliage_mesh, 2> meshes{call.meshes[0], call.meshes[0]};
+        meshes[1].index = 2;
+        meshes[1].state = KHAOZ_PRODUCERS_FOLIAGE_MESH_ABSENT;
+        meshes[0].alpha_cutoff = 0.25f;
+        const std::array<float, 6> roots{1.0f, 1.0f, 17.0f, 1.0f, 2.0f, 1.0f};
+        call.desc.meshes = meshes.data();
+        call.desc.mesh_count = static_cast<uint32_t>(meshes.size());
+        call.desc.roots = roots.data();
+        call.desc.anchor_x = 8;
+        call.instances[0].casts_shadows = 1;
+        call.instances[0].motion[1] = 0.5f;
+        call.instances[0].rank = 0.75f;
+        call.instances[2].mesh = 1;
+
+        REQUIRE(call.run() == KHAOZ_OK);
+        REQUIRE(call.result.instance_count == 2);
+        REQUIRE(call.result.patch_count == 2);
+        // Cells follow the roots. The anchor alone would put these two the other way round.
+        CHECK(call.order[0] == 0);
+        CHECK(call.order[1] == 1);
+        const auto& caster = call.patches[0];
+        CHECK((caster.flags & KHAOZ_PRODUCERS_FOLIAGE_PATCH_CASTS_SHADOWS) != 0);
+        CHECK(caster.root_min[0] == call.instances[0].transform[12]);
+        CHECK(caster.bounds_min[0] <= call.instances[0].transform[12]);
+        CHECK(caster.bounds_max[0] >= call.instances[0].transform[12] + 1.0f);
+        CHECK(caster.lean_height > 0);
+        CHECK(call.packed[0].model[12] == call.instances[0].transform[12]);
+        CHECK(call.packed[0].parameters[0] == 0.75f);
+        CHECK(call.packed[0].parameters[3] == 0.25f);
+    }
+
     TEST_CASE("a refused instance writes only the refusal and names the first one") {
         foliage_call call;
         call.instances[1].rank = 1.0f;

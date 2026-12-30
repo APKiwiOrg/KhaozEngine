@@ -161,6 +161,38 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_producers_tile_ground_result.merged_count),
                  nameof(khaoz_producers_tile_ground_result.range_count),
                  nameof(khaoz_producers_tile_ground_result.reserved0)]);
+            CheckNativeLayout<khaoz_producers_cover_plant>(native, ref member,
+                [nameof(khaoz_producers_cover_plant.transform),
+                 nameof(khaoz_producers_cover_plant.position),
+                 nameof(khaoz_producers_cover_plant.rank),
+                 nameof(khaoz_producers_cover_plant.model),
+                 nameof(khaoz_producers_cover_plant.reserved0)]);
+            CheckNativeLayout<khaoz_producers_cover_model>(native, ref member,
+                [nameof(khaoz_producers_cover_model.offset),
+                 nameof(khaoz_producers_cover_model.length)]);
+            CheckNativeLayout<khaoz_producers_ground_cover_desc>(native, ref member,
+                [nameof(khaoz_producers_ground_cover_desc.byte_size),
+                 nameof(khaoz_producers_ground_cover_desc.abi_version),
+                 nameof(khaoz_producers_ground_cover_desc.context),
+                 nameof(khaoz_producers_ground_cover_desc.rx),
+                 nameof(khaoz_producers_ground_cover_desc.rz),
+                 nameof(khaoz_producers_ground_cover_desc.flags),
+                 nameof(khaoz_producers_ground_cover_desc.reserved0)]);
+            CheckNativeLayout<khaoz_producers_ground_cover_buffers>(native, ref member,
+                [nameof(khaoz_producers_ground_cover_buffers.plants),
+                 nameof(khaoz_producers_ground_cover_buffers.models),
+                 nameof(khaoz_producers_ground_cover_buffers.text),
+                 nameof(khaoz_producers_ground_cover_buffers.plant_capacity),
+                 nameof(khaoz_producers_ground_cover_buffers.model_capacity),
+                 nameof(khaoz_producers_ground_cover_buffers.text_capacity),
+                 nameof(khaoz_producers_ground_cover_buffers.plant_stride),
+                 nameof(khaoz_producers_ground_cover_buffers.model_stride),
+                 nameof(khaoz_producers_ground_cover_buffers.reserved0)]);
+            CheckNativeLayout<khaoz_producers_ground_cover_result>(native, ref member,
+                [nameof(khaoz_producers_ground_cover_result.plant_count),
+                 nameof(khaoz_producers_ground_cover_result.model_count),
+                 nameof(khaoz_producers_ground_cover_result.text_length),
+                 nameof(khaoz_producers_ground_cover_result.reserved0)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

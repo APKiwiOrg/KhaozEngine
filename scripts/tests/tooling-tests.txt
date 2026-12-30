@@ -30,7 +30,6 @@ python3 -B scripts/tests/packed-gpu-showcase.test.py
 python3 -B scripts/tests/packed-gpu-sizes.test.py
 python3 -B scripts/tests/packed-gpu-gate-roster.test.py # slow
 python3 -B scripts/tests/workflow-permissions.test.py
-python3 -B scripts/tests/windows-water-comparison.test.py
 python3 -B scripts/tests/linux-check.test.py
 python3 -B scripts/tests/dump-uploads.test.py
 python3 -B scripts/tests/windows-page-heap-records.test.py

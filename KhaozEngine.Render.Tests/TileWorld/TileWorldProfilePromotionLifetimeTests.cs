@@ -123,8 +123,14 @@ public sealed class TileWorldProfilePromotionLifetimeTests
         view.Flush();
         Assert.Equal(loads + 1, scene.MeshLoads.Count);
 
-        static void Refused(Action act) => Assert.Equal(TileWorldRefusal.RegionPlaneCountMismatch,
-            Assert.Throws<TileWorldException>(act).Reason);
+        static void Refused(Action act)
+        {
+            var refusal = Assert.Throws<TileWorldException>(act);
+            Assert.Equal(TileWorldRefusal.RegionPlaneCountMismatch, refusal.Reason);
+            Assert.Equal(Origin, refusal.Region);
+            Assert.Equal(1, refusal.ActualPlaneCount);
+            Assert.Equal(2, refusal.ExpectedPlaneCount);
+        }
     }
 
     [Theory]

@@ -2,6 +2,9 @@
 
 #include "map.hpp"
 
+#include <algorithm>
+#include <limits>
+
 namespace khaoz::worlddata::nav {
 
 enum class operation : uint8_t {
@@ -32,6 +35,14 @@ enum class operation : uint8_t {
     return 0;
 }
 
+// How many operations of one weight the limit still allows. The first one of a call runs even when it is heavier.
+[[nodiscard]] constexpr uint32_t affordable(uint32_t weight, uint64_t limit, uint64_t spent) noexcept {
+    const uint64_t count = spent < limit ? (limit - spent) / weight : 0;
+    if (count == 0)
+        return spent == 0 ? 1 : 0;
+    return static_cast<uint32_t>(std::min<uint64_t>(count, std::numeric_limits<uint32_t>::max()));
+}
+
 struct cell_box {
     int x0{}, x1{}, z0{}, z1{};
 };
@@ -58,10 +69,12 @@ class footprint_request {
                       footprint_rule rule = footprint_rule::full) noexcept;
     [[nodiscard]] operation next() const noexcept { return next_; }
     [[nodiscard]] bool accepted() const noexcept { return accepted_; }
-    void step() noexcept;
+    // Takes one operation, or up to that many columns of the current row. Returns how many it took.
+    uint32_t step(uint32_t columns = 1) noexcept;
 
   private:
     void start() noexcept;
+    [[nodiscard]] uint32_t step_columns(uint32_t count) noexcept;
     void finish_row() noexcept;
     void finish(bool accepted) noexcept;
     [[nodiscard]] bool accepts_column() const noexcept;

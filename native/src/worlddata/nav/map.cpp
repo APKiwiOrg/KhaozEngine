@@ -74,13 +74,6 @@ khaoz_nav_vector layer::feet(int x, int z, const cell_state& state) const noexce
             grid.origin_z + dx * grid.cell_yaw_sine + dz * grid.cell_yaw_cosine};
 }
 
-std::span<const khaoz_nav_surface> capture::column(int x, int z) const noexcept {
-    if (x < 0 || z < 0 || x >= width || z >= height)
-        return {};
-    const auto i = static_cast<std::size_t>(z) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
-    return std::span(surfaces).subspan(starts[i], starts[i + 1] - starts[i]);
-}
-
 const layer* map::layer_at(int32_t index) const noexcept {
     return index >= 0 && static_cast<std::size_t>(index) < layers.size() ? &layers[static_cast<std::size_t>(index)]
                                                                          : nullptr;

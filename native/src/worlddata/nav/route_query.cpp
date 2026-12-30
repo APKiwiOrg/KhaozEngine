@@ -66,21 +66,21 @@ std::size_t route_query::storage_bytes() const noexcept {
            cells_.capacity() * sizeof(node);
 }
 
-bool route_query::pay(charge next, uint64_t limit, uint64_t& spent) noexcept {
-    if (spent != 0 && (spent >= limit || next.weight > limit - spent))
-        return false;
-    spent += next.weight;
+void route_query::pay(charge next, uint32_t count, uint64_t& spent) noexcept {
+    const auto units = static_cast<uint64_t>(count) * next.weight;
+    spent += units;
     if (meter_)
-        (*meter_)[next.kind] += next.weight;
-    return true;
+        (*meter_)[next.kind] += units;
 }
 
 bool route_query::admit(endpoint_request& endpoint, uint64_t limit, uint64_t& spent) {
     const auto next = endpoint.next();
     if (next != operation::done) {
-        if (!pay({work_weight(next), endpoint_work + static_cast<std::size_t>(next)}, limit, spent))
+        const auto weight = work_weight(next);
+        const auto count = affordable(weight, limit, spent);
+        if (count == 0)
             return false;
-        endpoint.step();
+        pay({weight, endpoint_work + static_cast<std::size_t>(next)}, endpoint.step(count), spent);
         return true;
     }
     if (!endpoint.result())
@@ -137,9 +137,10 @@ bool route_query::straighten(uint64_t limit, uint64_t& spent) {
     const auto weight = guard ? work_weight(straightening_.next_guard()) : work_weight(next);
     const auto kind = guard ? endpoint_work + static_cast<std::size_t>(straightening_.next_guard())
                             : straightening_work + static_cast<std::size_t>(next);
-    if (!pay({weight, kind}, limit, spent))
+    const auto count = affordable(weight, limit, spent);
+    if (count == 0)
         return false;
-    straightening_.step();
+    pay({weight, kind}, straightening_.step(count), spent);
     return true;
 }
 

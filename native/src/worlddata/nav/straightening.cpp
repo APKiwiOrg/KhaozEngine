@@ -51,7 +51,7 @@ std::size_t straightening::storage_bytes() const noexcept {
     return (kept_.capacity() + out_.capacity()) * sizeof(raw_waypoint);
 }
 
-void straightening::step() {
+uint32_t straightening::step(uint32_t columns) {
     switch (next_) {
     case straighten_operation::validate_feet: {
         khaoz_nav_vector feet{};
@@ -65,8 +65,7 @@ void straightening::step() {
         test_candidate();
         break;
     case straighten_operation::segment:
-        test_segment();
-        break;
+        return test_segment(columns);
     case straighten_operation::side_offsets:
         start_sides();
         break;
@@ -88,6 +87,7 @@ void straightening::step() {
     case straighten_operation::done:
         break;
     }
+    return 1;
 }
 
 // A waypoint on a heightless or blocked cell has no feet to check, so no shortcut reaches or leaves it.
@@ -141,15 +141,15 @@ void straightening::start_guard(line side, khaoz_nav_vector from, khaoz_nav_vect
     next_ = straighten_operation::segment;
 }
 
-void straightening::test_segment() {
+uint32_t straightening::test_segment(uint32_t columns) {
     if (!guard_)
-        return;
-    guard_->step();
+        return 0;
+    const auto taken = guard_->step(columns);
     if (guard_->next() != operation::done)
-        return;
+        return taken;
     if (!guard_->accepted()) {
         next_ = straighten_operation::keep_anchor;
-        return;
+        return taken;
     }
     switch (line_) {
     case line::centre:
@@ -163,6 +163,7 @@ void straightening::test_segment() {
         accept_candidate();
         break;
     }
+    return taken;
 }
 
 void straightening::start_sides() {

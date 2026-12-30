@@ -247,7 +247,7 @@ khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token token, cons
                              : khaoz_nav_cell{-1, -1, -1, {}};
             endpoint_request standing(*held, feet[i]);
             while (standing.next() != operation::done)
-                standing.step();
+                standing.step(std::numeric_limits<uint32_t>::max());
             admitted[i] = static_cast<uint8_t>(standing.result().has_value());
         }
         return KHAOZ_OK;

@@ -8,7 +8,6 @@ using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public sealed class CertifiedMeshSweepCoverageTests
 {
     [Trait("Category", "NativePhysics")]

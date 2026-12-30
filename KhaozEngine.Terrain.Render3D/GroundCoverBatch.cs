@@ -9,7 +9,7 @@ namespace KhaozEngine.Terrain;
 /// individual blades. Preserves source order, transforms and thinning ranks.</summary>
 public sealed class GroundCoverBatch : IReadOnlyList<GroundCoverInstance>
 {
-    const int RangeSize = 128;
+    internal const int RangeSize = 128;
     readonly GroundCoverInstance[]? _items;
     Vector4[] _bounds;
     readonly int[]? _modelIndices;
@@ -52,6 +52,17 @@ public sealed class GroundCoverBatch : IReadOnlyList<GroundCoverInstance>
             _bounds[range] = bounds;
         }
         _modelIds = modelIds.ToArray();
+    }
+
+    /// <summary>Takes finished arrays without a copy. Models are numbered by their first row, and a range of
+    /// <see cref="RangeSize"/> rows has its smallest X and Z, then its largest.</summary>
+    internal GroundCoverBatch(GroundCoverInstance[] items, int[] modelIndices, string[] modelIds, Vector4[] bounds)
+    {
+        _count = items.Length;
+        _items = items;
+        _modelIndices = modelIndices;
+        _modelIds = modelIds;
+        _bounds = bounds;
     }
 
     internal GroundCoverBatch(IGroundCoverInstanceSource source)

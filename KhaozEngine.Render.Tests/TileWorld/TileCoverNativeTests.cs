@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Render3D;
@@ -48,6 +49,29 @@ public sealed class TileCoverNativeTests
         Assert.NotEmpty(expected);
         Assert.Equal(expected.Count, actual.Count);
         for (int i = 0; i < expected.Count; i++) AssertSame(expected[i], actual[i]);
+    }
+
+    [Fact]
+    public void A_native_batch_numbers_and_bounds_its_rows_like_a_copy_of_them()
+    {
+        var (document, catalogs) = TileCoverTestWorld.Create();
+        TileFoliageLayer lower = TileCoverTestWorld.Layer("lower", 0, 4.25f);
+        document.SetFoliageLayer(new TileFoliageLayer("again", 0, lower.OriginX, lower.OriginZ, lower.CellSize, lower.Width,
+            lower.Height, lower.Density.ToArray(), 41, lower.Spacing, 1f, 1f, 0f,
+            [new TileFoliageArchetype("spare", 1e-9f), new TileFoliageArchetype("lower", 1f)], [1], true, true, 4.25f, 2f));
+        TileCoverRowsInput job = Assert.IsType<TileCoverRowsInput>(
+            TileCoverRowsInput.Take(document, catalogs, TileCoverTestWorld.Region, smoothNormals: true));
+        var batch = Assert.IsType<GroundCoverBatch>(job.Build());
+        job.Release();
+
+        var copy = new GroundCoverBatch(batch);
+        Assert.Equal(["lower", "upper"], Enumerable.Range(0, batch.ModelCount).Select(batch.ModelId));
+        Assert.Equal(["lower", "upper"], Enumerable.Range(0, copy.ModelCount).Select(copy.ModelId));
+        Assert.Equal(Enumerable.Range(0, copy.Count).Select(copy.ModelIndex),
+            Enumerable.Range(0, batch.Count).Select(batch.ModelIndex));
+        foreach (Vector3 focus in new[] { batch[0].Position, batch[batch.Count / 2].Position, new Vector3(-70f, 0f, 90f) })
+            for (int row = 0; row < batch.Count; row += GroundCoverBatch.RangeSize)
+                Assert.Equal(copy.SkipOutside(row, focus, 36f), batch.SkipOutside(row, focus, 36f));
     }
 
     [Fact]

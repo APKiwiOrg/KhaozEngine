@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Native.Interop;
@@ -57,15 +58,43 @@ internal static unsafe class TileCoverNative
         for (int i = 0; i < ids.Length; i++)
             ids[i] = new string(text.Slice((int)models[i].offset, (int)models[i].count));
         var rows = new GroundCoverInstance[plants.Length];
-        for (int i = 0; i < plants.Length; i++)
+        var numbers = new int[plants.Length];
+        var bounds = new Vector4[(plants.Length + GroundCoverBatch.RangeSize - 1) / GroundCoverBatch.RangeSize];
+        var numberOf = new int[ids.Length];
+        Array.Fill(numberOf, -1);
+        var used = new List<string>();
+        for (int range = 0; range < bounds.Length; range++)
         {
-            ref readonly khaoz_producers_cover_plant plant = ref plants[i];
-            rows[i] = new GroundCoverInstance(ids[plant.model],
-                Unsafe.ReadUnaligned<Vector3>(ref Unsafe.As<float, byte>(ref Unsafe.AsRef(in plant.position[0]))),
-                Unsafe.ReadUnaligned<Matrix4x4>(ref Unsafe.As<float, byte>(ref Unsafe.AsRef(in plant.transform[0]))),
-                plant.rank);
+            float minX = float.PositiveInfinity, minZ = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity, maxZ = float.NegativeInfinity;
+            int end = Math.Min(plants.Length, (range + 1) * GroundCoverBatch.RangeSize);
+            for (int i = range * GroundCoverBatch.RangeSize; i < end; i++)
+            {
+                ref readonly khaoz_producers_cover_plant plant = ref plants[i];
+                var position = Unsafe.ReadUnaligned<Vector3>(
+                    ref Unsafe.As<float, byte>(ref Unsafe.AsRef(in plant.position[0])));
+                rows[i] = new GroundCoverInstance(ids[plant.model], position,
+                    Unsafe.ReadUnaligned<Matrix4x4>(ref Unsafe.As<float, byte>(ref Unsafe.AsRef(in plant.transform[0]))),
+                    plant.rank);
+                int number = numberOf[plant.model];
+                numbers[i] = number >= 0 ? number : numberOf[plant.model] = NumberOf(ids[plant.model], used);
+                minX = MathF.Min(minX, position.X);
+                minZ = MathF.Min(minZ, position.Z);
+                maxX = MathF.Max(maxX, position.X);
+                maxZ = MathF.Max(maxZ, position.Z);
+            }
+            bounds[range] = new Vector4(minX, minZ, maxX, maxZ);
         }
-        return new GroundCoverBatch(rows);
+        return new GroundCoverBatch(rows, numbers, [.. used], bounds);
+    }
+
+    /// <summary>Layers that plant the same model share its number.</summary>
+    static int NumberOf(string id, List<string> used)
+    {
+        int number = used.IndexOf(id);
+        if (number >= 0) return number;
+        used.Add(id);
+        return used.Count - 1;
     }
 
     static void Check(int status)

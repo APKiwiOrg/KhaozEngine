@@ -5079,6 +5079,9 @@ start and again after its last read, so a change in between refuses the window.
 `summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
 bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers
 equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chunk without plants has no summary.
+`plant_row_bounds` works out the bounds in the vector lanes of `render/animation/lanes.hpp`, all rows of a chunk in
+one form. A processor without the fused instruction takes the slow form, which gives the same bits. The lanes put
+minus zero below zero, as `Math.Min` does, so a bound of zero keeps its sign.
 
 **Ground shapes and answers**
 

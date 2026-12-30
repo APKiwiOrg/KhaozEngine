@@ -32,12 +32,12 @@ public sealed class FoliageSchemaParityTests
     [Fact]
     public void EveryPayloadCase_SchemaAndRuntimeAgreeOutsideTheRuntimeOnlyChecks()
     {
-        string schema = MapDocumentSchema.GetJson();
+        PreparedJsonSchema schema = JsonSchemaValidator.Prepare(MapDocumentSchema.GetJson());
         var runtimeOnly = new List<string>();
         foreach (var (variant, reason, field) in FoliageFixtures.PayloadCases)
         {
             string text = FoliageFixtures.Malformed(variant);
-            bool schemaValid = JsonSchemaValidator.Validate(text, schema).IsValid;
+            bool schemaValid = schema.Validate(text).IsValid;
             MapDocumentException? refusal = Record.Exception(() => MapDocumentFile.LoadText(text)) as MapDocumentException;
             if (reason is null) Assert.Null(refusal);
             else
@@ -59,7 +59,7 @@ public sealed class FoliageSchemaParityTests
     {
         // The published schema bytes, with the binary32 cell size ceiling and the non-blank support ID pattern, still
         // accept every foliage document the runtime accepts: Task 1's documents and every acceptance fixture.
-        string schema = MapDocumentSchema.GetJson();
+        PreparedJsonSchema schema = JsonSchemaValidator.Prepare(MapDocumentSchema.GetJson());
         foreach (var (name, fixture) in new (string, Func<FoliageFixture>)[]
         {
             ("basic", () => FoliageFixtures.Create()), ("decorated", () => FoliageFixtures.Create("decorated")),
@@ -69,7 +69,7 @@ public sealed class FoliageSchemaParityTests
         {
             string text = MapDocumentFile.SaveText(fixture().Document);
             Assert.NotNull(MapDocumentFile.LoadText(text).Foliage);
-            Assert.True(JsonSchemaValidator.Validate(text, schema).IsValid, name);
+            Assert.True(schema.Validate(text).IsValid, name);
         }
     }
 
@@ -81,8 +81,8 @@ public sealed class FoliageSchemaParityTests
         using var dir = new FoliageStorageFixtures.DirectoryScope();
         MapDocumentFile.SaveTiled(FoliageFixtures.Create("decorated").Document, dir.Root);
         JsonObject manifest = FoliageStorageFixtures.Manifest(dir.Root);
-        string schema = MapDocumentSchema.GetManifestJson();
-        Assert.True(JsonSchemaValidator.Validate(manifest.ToJsonString(), schema).IsValid);
+        PreparedJsonSchema schema = JsonSchemaValidator.Prepare(MapDocumentSchema.GetManifestJson());
+        Assert.True(schema.Validate(manifest.ToJsonString()).IsValid);
         JsonObject control = JsonNode.Parse(FoliageFixtures.Malformed("control"))!["foliage"]!["layers"]![0]!.AsObject();
         int replayed = 0;
         foreach (var (variant, reason, field) in FoliageFixtures.PayloadCases.Where(c => c.Reason is not null && Replayable(c.Variant)))
@@ -96,7 +96,7 @@ public sealed class FoliageSchemaParityTests
             foreach (string name in control.Select(p => p.Key).Where(n => n != "chunks" && !layer.ContainsKey(n)).ToArray()) target.Remove(name);
             foreach (string name in layer.Select(p => p.Key).Where(n => !control.ContainsKey(n)).ToArray()) target[name] = layer[name]?.DeepClone();
             string text = stored.ToJsonString();
-            bool schemaValid = JsonSchemaValidator.Validate(text, schema).IsValid;
+            bool schemaValid = schema.Validate(text).IsValid;
             File.WriteAllText(Path.Combine(dir.Root, "map.json"), text);
             var refusal = Assert.Throws<MapDocumentException>(() => MapDocumentFile.LoadTiled(dir.Root));
             Assert.Equal(reason, refusal.Reason);

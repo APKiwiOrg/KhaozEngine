@@ -66,6 +66,13 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         return rows?.Borrow();
     }
 
+    /// <summary>Marks the list and tells whether it still stands as it was packed into this block, or is empty without one.</summary>
+    internal bool MarkAndCompare(TileNativeBlock? rows)
+    {
+        IsMarked = true;
+        return ReferenceEquals(_rows, rows) && (rows is not null || List.Count == 0);
+    }
+
     public void Take(ReadOnlySpan<T> items)
     {
         HashSet<T>? batch = items.Length > 1 ? new(items.Length, ReferenceEqualityComparer.Instance) : null;
@@ -104,6 +111,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
     {
         foreach (var item in List.Items) Release(item);
         List.PutBack([]);
+        Replace(null);
         _stepMark = null;
     }
 
@@ -116,8 +124,15 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 
     internal void PutBackBlock(TileNativeBlock? block)
     {
-        _rows = block?.Borrow();
+        Replace(block);
         IsMarked = true;
+    }
+
+    private void Replace(TileNativeBlock? rows)
+    {
+        var old = _rows;
+        _rows = rows?.Borrow();
+        old?.Return();
     }
 
     private protected abstract TileRowKeeper<T>? GetPlace(T item);

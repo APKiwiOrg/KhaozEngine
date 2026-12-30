@@ -10,7 +10,7 @@ namespace KhaozEngine.TileWorld;
 
 internal enum TileBlockKind { Bytes = 1, Shorts = 2, Objects = 3, Markers = 4 }
 
-/// <summary>One native share of a layer or packed rows, at one address for as long as this object lives.</summary>
+/// <summary>One native share of a layer or packed rows, at one address until the share ends.</summary>
 internal sealed unsafe class TileNativeBlock
 {
     private static int _refusedReleases;
@@ -163,7 +163,7 @@ internal sealed unsafe class TileNativeBlock
     }
 }
 
-/// <summary>Holds a native share until its managed owner can no longer be reached.</summary>
+/// <summary>Holds a native share until its last holder gives it back, or until its managed owner can no longer be reached.</summary>
 internal sealed class TileNativeShare : CriticalFinalizerObject
 {
     // Another object's finalizer can hand the owner back to living code before critical finalizers run.

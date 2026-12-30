@@ -11,8 +11,6 @@ internal static unsafe class TileNativeRegionHash
     internal static string Of(TileRegion region)
     {
         var writer = new TileRowWriter();
-        var objects = region.ObjectRows.Lend(writer);
-        var markers = region.MarkerRows.Lend(writer);
         var planes = new khaoz_tiles_plane_blocks[region.Planes.Length];
         var layers = new TileNativeBlock?[checked(planes.Length * TilePlaneData.LayerCount)];
         for (int i = 0; i < planes.Length; i++)
@@ -21,8 +19,11 @@ internal static unsafe class TileNativeRegionHash
             region.Plane(i).MarkLayers(plane);
             for (int j = 0; j < plane.Length; j++) planes[i].layers[j] = plane[j]?.Token ?? 0;
         }
+        TileNativeBlock? objects = null, markers = null;
         try
         {
+            objects = region.ObjectRows.Lend(writer);
+            markers = region.MarkerRows.Lend(writer);
             fixed (khaoz_tiles_plane_blocks* blocks = planes)
             {
                 var input = new khaoz_tiles_region_blocks

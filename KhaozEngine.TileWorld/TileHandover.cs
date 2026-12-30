@@ -22,13 +22,13 @@ internal sealed class TileHandover
     internal required IReadOnlyDictionary<RegionCoord, TileDeparture> Departed { get; init; }
     internal int Parts { get; init; }
 
-    /// <summary>Gives the rows back once native code has its own share of them.</summary>
+    /// <summary>Gives back the rows that were collected so far. Native code has shares of its own by then.</summary>
     internal void ReturnRows()
     {
-        foreach (var region in Loaded)
+        for (int i = 0; i < Loaded.Count; i++)
         {
-            region.Objects?.Return();
-            region.Markers?.Return();
+            Loaded[i].Objects?.Return();
+            Loaded[i].Markers?.Return();
         }
     }
 

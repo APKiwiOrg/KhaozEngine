@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -8,25 +9,59 @@ namespace KhaozEngine.Tests.WorldData;
 [Collection("AllocSensitive")]
 public sealed class TileReplacedRowsTests
 {
-    [NativeFact]
-    public void RowsThatNobodyBorrowsEndWithTheWriteThatReplacesThem()
+    public enum Reader { Handover, DirtyCheck, StepTakenBack, RefusedRows, LostHandover }
+
+    [NativeTheory]
+    [InlineData(Reader.Handover)]
+    [InlineData(Reader.DirtyCheck)]
+    [InlineData(Reader.StepTakenBack)]
+    [InlineData(Reader.RefusedRows)]
+    [InlineData(Reader.LostHandover)]
+    public void RowsThatNobodyBorrowsEndWithTheWriteThatReplacesThem(Reader reader)
     {
         TileLayerTests.Settle();
         var (doc, door) = Room();
+        doc.TrackSavedContent();
         var world = TileNativeWorld.Of(doc);
         try
         {
+            Turn(1);
             world.Ask();
             var before = TileNativeBlock.UsageForTests();
-            for (int i = 0; i < 50; i++)
-            {
-                door.Rotation = (door.Rotation + 1) & 3;
-                doc.FindMarker("gate")!.X = i & 7;
-                world.Ask();
-            }
+            for (int i = 2; i < 50; i++) Read(i);
+            world.Ask();
             Assert.Equal(before, TileNativeBlock.UsageForTests());
         }
         finally { world.End(); }
+
+        void Turn(int i)
+        {
+            door.Rotation = i & 3;
+            doc.FindMarker("gate")!.X = 2 + (i & 3);
+        }
+
+        void Read(int i)
+        {
+            using var step = reader == Reader.StepTakenBack ? TileWorldStep.Begin(doc) : null;
+            Turn(i);
+            switch (reader)
+            {
+                case Reader.RefusedRows:
+                    TileNativeBlock.FailCreationAfterForTests(1);
+                    Assert.Throws<OutOfMemoryException>(() => { world.Ask(); });
+                    TileNativeBlock.FailNextCreationForTests();
+                    Assert.Throws<OutOfMemoryException>(() => { TileWorldHash.OfRegion(doc.GetRegion(default)!); });
+                    return;
+                case Reader.LostHandover:
+                    world.FailAfterPrepareForTests();
+                    Assert.Throws<InvalidOperationException>(() => { world.Ask(); });
+                    return;
+                default:
+                    world.Ask();
+                    if (reader == Reader.DirtyCheck) Assert.False(doc.SavedContent!.Matches(doc));
+                    return;
+            }
+        }
     }
 
     [NativeFact]

@@ -89,6 +89,13 @@ internal sealed unsafe partial class TileNativeWorld
         bool replaceCatalog, TileWorldCatalogs? catalogsOf, long catalogsAt)
     {
         var handover = _document.Collect(previous, Shown, _rows);
+        try { return Prepare(writer, handover, previous, image, replaceCatalog, catalogsOf, catalogsAt); }
+        finally { handover.ReturnRows(); }
+    }
+
+    private TileVersion Prepare(TileNativeWriter writer, TileHandover handover, TileVersion? previous, TileCatalogImage? image,
+        bool replaceCatalog, TileWorldCatalogs? catalogsOf, long catalogsAt)
+    {
         var input = new TileHandoverInput(_document, handover, Shown, replaceCatalog ? image : null);
         var version = new TileVersion(handover.At, image, catalogsOf, catalogsAt);
         khaoz_tiles_publication_info info = default;
@@ -142,7 +149,6 @@ internal sealed unsafe partial class TileNativeWorld
         {
             GC.KeepAlive(handover);
             GC.KeepAlive(writer);
-            handover.ReturnRows();
             if (invoked) HandoversForTests = (HandoversForTests.Count + 1, handover.Loaded.Count + handover.Departed.Count);
             if (!installed)
             {

@@ -16,7 +16,7 @@ internal sealed class TileSavedRegion
         _markers = region.MarkerRows.Lend(writer);
     }
 
-    internal bool Matches(TileRegion region, TileRowWriter writer)
+    internal bool Matches(TileRegion region)
     {
         if (region.Planes.Length * TilePlaneData.LayerCount != _layers.Length) return false;
         bool sameBlocks = true;
@@ -27,8 +27,8 @@ internal sealed class TileSavedRegion
             var saved = PlaneBlocks(i);
             for (int j = 0; j < saved.Length; j++) sameBlocks &= ReferenceEquals(saved[j], current[j]);
         }
-        sameBlocks &= ReferenceEquals(_objects, region.ObjectRows.Lend(writer));
-        sameBlocks &= ReferenceEquals(_markers, region.MarkerRows.Lend(writer));
+        sameBlocks &= region.ObjectRows.MarkAndCompare(_objects);
+        sameBlocks &= region.MarkerRows.MarkAndCompare(_markers);
         if (sameBlocks) return true;
         // The file sorts rows and trims default layers, so distinct blocks can encode the same authored values.
         var savedBytes = TileRegionFile.PreviewCanonical(RestoreDetached(region.Coord));

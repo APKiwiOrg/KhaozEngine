@@ -433,11 +433,11 @@ public sealed class TileLayerTests
         Assert.Equal(customFlags.Values.ToArray(), normalFlags.Values.ToArray());
     }
 
-    /// <summary>Counts how often the runtime is told about at least this much native memory.</summary>
-    private sealed class ChargeListener(long atLeast) : EventListener
+    /// <summary>Adds up the native memory that the runtime is told about.</summary>
+    private sealed class ChargeListener : EventListener
     {
         private readonly ManualResetEventSlim _ended = new();
-        private int _added, _removed;
+        private long _added, _removed;
 
         protected override void OnEventSourceCreated(EventSource source)
         {
@@ -450,12 +450,12 @@ public sealed class TileLayerTests
             bool added = e.EventName == "IncreaseMemoryPressure";
             if (!added && e.EventName != "DecreaseMemoryPressure") return;
             long charge = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
-            if (charge >= atLeast) Interlocked.Increment(ref (added ? ref _added : ref _removed));
-            else if (charge == 1 && !added) _ended.Set();
+            if (charge != 1) Interlocked.Add(ref (added ? ref _added : ref _removed), charge);
+            else if (!added) _ended.Set();
         }
 
-        /// <summary>The counts once every event before this call has come in.</summary>
-        internal (int Added, int Removed) Finish()
+        /// <summary>The sums once every event before this call has come in.</summary>
+        internal (long Added, long Removed) Finish()
         {
             GC.AddMemoryPressure(1);
             GC.RemoveMemoryPressure(1);
@@ -488,18 +488,25 @@ public sealed class TileLayerTests
         Assert.Equal(before, TileNativePressure.Process.Held);
     }
 
-    [NativeFact]
-    public void TheRuntimeHearsOfALargeBufferAndOfItsEnd()
+    [NativeTheory]
+    [InlineData(1)]
+    [InlineData(3000)]
+    public void TheRuntimeHearsOfBuffersAndOfTheirEnd(int count)
     {
+        const long slack = TileNativePressure.Slack;
         Settle();
-        using var charges = new ChargeListener(2 * TileNativePressure.Slack);
-        ChargeOneBuffer(3 * (int)TileNativePressure.Slack);
+        using var charges = new ChargeListener();
+        ChargeBuffers(count, 3 * (int)slack / count);
         Settle();
-        Assert.Equal((1, 1), charges.Finish());
+        var (added, removed) = charges.Finish();
+        // It may already have been told one slack more than there was, and may still be told one more than there is.
+        Assert.InRange(added, 2 * slack - count, 3 * slack);
+        Assert.InRange(removed, 2 * slack - count, 4 * slack);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ChargeOneBuffer(int bytes) => GC.KeepAlive(new TileLayer<byte>(bytes));
+    private static void ChargeBuffers(int count, int bytes) =>
+        GC.KeepAlive(Enumerable.Range(0, count).Select(_ => new TileLayer<byte>(bytes)).ToArray());
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static long HeldWithARowBlock(int textUnits)

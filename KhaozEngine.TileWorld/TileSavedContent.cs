@@ -48,19 +48,18 @@ internal sealed class TileSavedContent
         if (!SameMetadata(doc) || _regions.Count != doc.Regions.Count + doc.UnloadedRegionHashes.Count)
             return Answer(doc, false);
 
-        TileRowWriter? writer = null;
         // A step can still be taken back, which writes nothing, so nothing is settled while one runs.
         if (doc.Step is not null)
         {
             foreach (var key in _different)
                 if (!_pending.Contains(key)) return false;
             foreach (var key in _pending)
-                if (!SameRegion(doc, key, ref writer)) return false;
+                if (!SameRegion(doc, key)) return false;
             return true;
         }
 
         foreach (var key in _pending)
-            if (SameRegion(doc, key, ref writer)) _different.Remove(key);
+            if (SameRegion(doc, key)) _different.Remove(key);
             else _different.Add(key);
         _pending.Clear();
         _lastNoted = null;
@@ -74,11 +73,11 @@ internal sealed class TileSavedContent
         return _matches = matches;
     }
 
-    private bool SameRegion(TileWorldDocument doc, RegionCoord key, ref TileRowWriter? writer)
+    private bool SameRegion(TileWorldDocument doc, RegionCoord key)
     {
         bool saved = _regions.TryGetValue(key, out var old);
         if (doc.GetRegion(key) is not { } region) return saved == doc.UnloadedRegionHashes.ContainsKey(key);
-        return saved && (region.EditedAt <= At || (old is not null && old.Matches(region, writer ??= new())));
+        return saved && (region.EditedAt <= At || (old is not null && old.Matches(region)));
     }
 
     internal void Note(RegionCoord key)

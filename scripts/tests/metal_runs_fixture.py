@@ -1,0 +1,112 @@
+"""A stand-in for GitHub CLI that answers questions about recorded runs, jobs and issues and records what is written."""
+
+from contextlib import redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+from unittest import mock
+from urllib.parse import parse_qs
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "scripts/tests")]
+import metal_suite_runs as suites
+from metal_suite_runs import CALLER, GPU, NIGHTLY, REST, SUITE
+
+REPO = "fixture/engine"
+HEAD, OLDER = "a" * 40, "b" * 40
+
+
+def run_url(run_id):
+    return f"https://github.com/{REPO}/actions/runs/{run_id}"
+
+
+class GitHub:
+    def __init__(self):
+        self.runs, self.jobs, self.issues, self.written = [], {}, [], []
+        self.broken, self.unlisted = None, 0
+
+    def run(self, run_id, *, workflow=NIGHTLY, sha=HEAD, event="schedule", branch="main", status="completed",
+            conclusion="success", attempt=1, repository=REPO, **jobs):
+        self.runs.append({
+            "id": run_id, "path": f".github/workflows/{workflow}", "event": event, "head_sha": sha, "head_branch": branch,
+            "status": status, "conclusion": conclusion if status == "completed" else None, "run_attempt": attempt,
+            "repository": {"full_name": REPO}, "head_repository": {"full_name": repository}})
+        self.suite(run_id, workflow=workflow, attempt=attempt, **jobs)
+
+    def suite(self, run_id, *, workflow=NIGHTLY, attempt=1, suite="success", rest="success", at=None, others=()):
+        """The jobs of one attempt. A suite of None did not run, and one that is `queued` has no result."""
+        named = [("Scope", "success"), (CALLER[workflow] + REST, rest), (CALLER[workflow] + SUITE, suite), *others]
+        self.jobs[run_id, attempt] = [
+            {"id": run_id * 1000 + number, "name": name, "html_url": f"{run_url(run_id)}/job/{number}",
+             "status": "queued" if conclusion == "queued" else "completed",
+             "conclusion": None if conclusion == "queued" else conclusion,
+             "completed_at": None if conclusion == "queued" else f"2026-12-31T{at or run_id:02d}:00:00Z"}
+            for number, (name, conclusion) in enumerate(named) if conclusion]
+
+    def __call__(self, *args):
+        if self.broken and re.search(self.broken, " ".join(args)):
+            raise subprocess.CalledProcessError(1, ["gh", *args])
+        if args[0] == "api":
+            return json.dumps(self.answer(args[-1].removeprefix(f"repos/{REPO}/"), args[1:-1]))
+        assert args[0] in ("issue", "label"), args
+        assert args[args.index("--repo") + 1] == REPO, args
+        if "--body-file" in args:
+            args = (*args, "--body", Path(args[args.index("--body-file") + 1]).read_text(encoding="utf-8"))
+        self.written.append(args)
+        return f"https://github.com/{REPO}/issues/7\n" if args[:2] == ("issue", "create") else ""
+
+    def answer(self, path, options):
+        path, _, query = path.partition("?")
+        asked = {name: value for name, (value,) in parse_qs(query).items()}
+        assert asked.pop("per_page") == "100", path
+        if match := re.fullmatch(r"actions/workflows/([\w.-]+)/runs", path):
+            wanted = {"branch": "head_branch", "head_sha": "head_sha"}
+            status = asked.pop("status", None)
+            found = [run for run in self.runs if run["path"].endswith(f"/{match[1]}")
+                     and all(run[wanted[name]] == value for name, value in asked.items())
+                     and status in (None, run["status"], run["conclusion"])]
+            return {"total_count": len(found), "workflow_runs": found[-100:]}
+        if match := re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)/jobs", path):
+            assert options == ("--paginate", "--slurp"), options
+            jobs = self.jobs[int(match[1]), int(match[2])]
+            return [{"total_count": len(jobs) + self.unlisted, "jobs": jobs[at:at + 100]}
+                    for at in range(0, len(jobs), 100)]
+        assert path == "issues" and asked["state"] == "open", (path, asked)
+        return [issue for issue in self.issues if asked["labels"] in issue["labels"]]
+
+
+def launch(script, github, *args, folder=None, **settings):
+    """Run a script inside this process against the stand-in, and return its exit code, summary and outputs."""
+    with tempfile.TemporaryDirectory() as scratch:
+        summary, output = Path(scratch, "summary"), Path(scratch, "output")
+        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_SHA": HEAD, "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ID": "50",
+               "GITHUB_RUN_ATTEMPT": "1", "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output), **settings}
+        summary.touch()
+        output.touch()
+        previous = os.getcwd()
+        with (mock.patch.dict(os.environ, env), mock.patch.object(suites, "gh", github),
+              mock.patch.object(sys, "argv", [script, *args]), redirect_stdout(io.StringIO())):
+            os.chdir(folder or previous)
+            try:
+                code = runpy.run_path(str(ROOT / "scripts" / script))["main"]()
+            finally:
+                os.chdir(previous)
+        return code or 0, summary.read_text(encoding="utf-8"), output.read_text(encoding="utf-8")
+
+
+def launch_process(folder, script, answer, *args, **settings):
+    """Run a script as a workflow does, with a gh on the path that gives one answer to everything."""
+    gh = Path(folder, "bin/gh")
+    gh.parent.mkdir()
+    gh.write_text("#!/bin/sh\nprintf '%s' \"$GH_ANSWER\"\n", encoding="utf-8")
+    gh.chmod(0o755)
+    files = {name: str(Path(folder, name)) for name in ("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT")}
+    env = {**os.environ, **files, "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}", "GH_ANSWER": answer,
+           "GITHUB_REPOSITORY": REPO, "GITHUB_SHA": HEAD, "GITHUB_RUN_ID": "50", **settings}
+    return subprocess.run([sys.executable, "-B", script, *args], cwd=folder, env=env, capture_output=True, text=True)

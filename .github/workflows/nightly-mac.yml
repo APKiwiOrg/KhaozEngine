@@ -1,0 +1,101 @@
+# The complete Metal suite and the headless renderer tooling suite on a Mac, because a landing does not repeat there what
+# passed on Linux.
+name: Nightly Mac
+
+on:
+  schedule:
+    # 10:10 in New Zealand. The fewest landings and pull requests come between 20 and 22 UTC.
+    - cron: '10 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A second run waits, so two runs never write to the issue together.
+concurrency:
+  group: nightly-mac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: Scope
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: due
+        name: Look for a green nightly run at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/nightly-mac.py due
+
+  # The two calls also run after a Scope that failed, because only a clear answer saves the Mac the work.
+  metal:
+    name: Metal
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    uses: ./.github/workflows/cross-platform-gpu.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      # Empty takes the newest verified Product CI library with these native inputs, as a dispatch does.
+      pr-stage-source: ''
+      legs: metal-native
+
+  tooling:
+    name: Renderer tooling
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    uses: ./.github/workflows/tooling-validation.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      suite: renderer
+      ref: ${{ github.sha }}
+      trusted-ref: ${{ github.sha }}
+      renderer-platforms: '["macos-26"]'
+
+  report:
+    name: Report
+    needs: [changes, metal, tooling]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.run != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Open, extend or close the issue of the nightly run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GREEN: ${{ needs.metal.result == 'success' && needs.tooling.result == 'success' }}
+        run: python3 -B scripts/nightly-mac.py report
+
+  # A job that ran into its time limit does not cancel the run, so a hang stays a red night.
+  cancelled:
+    name: Cancelled
+    needs: [changes, metal, tooling]
+    if: ${{ cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say that the run has no result
+        run: >-
+          echo "This run was cancelled. It counts as neither green nor red, and the issue stays as it is."
+          >> "$GITHUB_STEP_SUMMARY"

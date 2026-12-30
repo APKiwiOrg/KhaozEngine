@@ -395,7 +395,8 @@ and names the endpoint and wait. A verified-stage miss gives the Product CI disp
 ## Decision 6: GPU selection and landing coverage
 
 Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
-The weekly GPU schedule and explicit dispatch run all four full suites.
+The weekly GPU schedule and explicit dispatch run all four full suites. The
+[nightly Mac run](../CROSS-PLATFORM.md#nightly-mac-run) runs the full suite of `metal-native`.
 
 | Leg | Pull request | Merge group | Selected push | Weekly and dispatch |
 | --- | --- | --- | --- | --- |

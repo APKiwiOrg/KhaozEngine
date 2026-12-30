@@ -183,12 +183,13 @@ name: cross-platform-gpu
 
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
+  # The nightly run calls this file, and under its own name it cancels neither the weekly run nor a dispatch.
   group: >-
     ${{ (github.event_name == 'workflow_dispatch' &&
         contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15","desktop-packed"]'), inputs.legs) &&
         format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-        format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
+        format('{0}-{1}-{2}', github.workflow, github.event_name, github.ref) ||
         format('cross-platform-gpu-{0}-{1}-{2}-{3}', github.event_name, github.run_id, github.run_attempt, inputs.legs) }}
   cancel-in-progress: >-
     ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}

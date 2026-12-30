@@ -35,7 +35,7 @@ internal static class PointCasterFullWalk
     /// stands for both of the scene's handle checks) and the terrain flag. It regroups the queue with the scene's
     /// own <c>GroupInstances</c>, so its slots are the scene's slots when frustum culling is off.
     /// </summary>
-    internal static List<Scene3D.ShadowCasterSpan> Spans(IReadOnlyList<SceneInstances.Instance> items,
+    internal static List<Scene3D.ShadowCasterSpan> Spans(ReadOnlySpan<SceneInstances.Instance> items,
         Func<MeshHandle, MeshBounds?> boundsOf, bool terrainCastsShadows, Vector3 lightPosAbsolute, float radius,
         float nearRadius, Vector3 exclusionMin, Vector3 exclusionMax)
     {

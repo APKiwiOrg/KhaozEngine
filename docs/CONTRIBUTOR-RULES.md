@@ -413,6 +413,13 @@ restores its shard solution and selects and stages the verified `osx-arm64` libr
 [native stage rules for test builds](../native/README.md#verified-staging-and-packaging).
 `dotnet test --no-build` still checks the output library and required domains before starting VSTest.
 
+`Build: product test output` of Product CI uses the same property for the Linux test parts and `Linux x64 product`, and
+packs their output with `scripts/ci-product-output.py`. A new step of `Linux x64 product` that tests another project
+needs it in `product_outputs` of `scripts/ci-product-build.py`. A job stages its unpacked output with
+`dotnet msbuild SOLUTION -t:StageNativeTestOutput -p:Configuration=Release -p:VSTestNoBuild=true`. Change the number of
+parts only through the weights in `.github/ci-projects.json` or `MAX_TEST_PARTS` in `scripts/ci-product-build.py`. The rules
+are in [Decision 5](design/CI-SELECTIVE-TESTS.md#decision-5-product-and-release-validation).
+
 ### Linux check
 
 Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch

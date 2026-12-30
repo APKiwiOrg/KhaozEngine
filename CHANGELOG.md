@@ -8,6 +8,39 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,
+  `AllowsSegment`, planning workspaces, `MoveToRange` and `GroundPursuit`. Routes, statuses and prices are
+  unchanged. `KhaozEngine.Movement` now depends on `KhaozEngine.Native`.
+- **Breaking.** The `MoveToRange` and `GroundPursuit` constructors that take an `IRegionPathPlanner`, a
+  `NavSpace` and a segment guard are removed. Construct them with a `GroundNavigation` profile.
+- **Breaking.** `GroundNavigation.Space` is now `WholeSpace`, for tools and tests, and can be null. A game asks the
+  new `GroundNavigation.FindStands` where a body may stand around a point. It lists the places by row, column and
+  height, and says when a part of the map there is not loaded.
+- A view from `GroundNavigation.ExcludingAreas` supports planning requests and its own workspace pool. The
+  call builds the view's native refusals, which takes tens of milliseconds for a new area, so call it at load.
+- A planning request whose goal is the caller's own function judges the goal's cells in one go on its first
+  advance and spends fewer units, so its route can be ready a call earlier.
+- A planning pool no longer sizes anything by its declared budget, and no longer refuses a budget that
+  would need a frontier larger than an array. It still refuses a query above the budget.
+- An area exclusion judges a terrain drop at the edge of the map by the cells inside the map. Before, it read a
+  cell of another row there, or threw.
+- `GridPathPlanner` asks the native search too, over a space alone and over a `NavTraversalGraph`. Its API, routes,
+  statuses and prices are unchanged.
+- **Breaking.** `KhaozEngine.Navigation` needs the native library of `KhaozEngine.Native` at run time, also in a process
+  that only plans over plain grids.
+- The first `GridPathPlanner` over a space copies its grids and links into native memory: 21 bytes a cell on an open grid
+  of 1000 by 1000 cells, in about 0.1 s, and 59 on a dungeon of 4,320 cells. Planners over the same space or graph with
+  the same hop price share the copy, which lives as long as the space. The working memory of a planner no longer grows
+  with the map.
+- A path query that has to search from a start which rounds past the last cell of its space, far from the origin, answers
+  unreachable. Before, it threw `IndexOutOfRangeException`.
+- A reach goal over a grid with a standable height that is not finite skips that cell. Before, the query threw
+  `ArgumentOutOfRangeException`.
+- **Breaking.** `GridPathPlanner` refuses a grid whose cell size or origin is not finite, and a link of an unknown
+  `NavLinkKind`, with `ArgumentException`. Before, it accepted them.
+- Fixed: a query without a traversal graph and with a very large `PathQueryBudget.SnapRadius`, no open cell near, took time
+  with the cube of the radius, and an infinite radius never came back. A snap looks only at cells of the grid, and a
+  planning request pays only for those, so near or beyond the edge its route can be ready a call earlier.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.
@@ -326,6 +359,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `khaoz_producers_tile_interiors`. The first reads no world data, so every render library has it.
 - Native ABI 62 adds the producer `khaoz_producers_prop_cluster`, which merges and thins the props of one cluster. It
   reads no world data, so every render library has it.
+- Native ABI 63 adds the `nav` area to the `worlddata` domain. `khaoz_nav_map_create` and `khaoz_nav_search_create` hold
+  a map and a search, `khaoz_nav_find_paths` answers many path questions in one call, and `khaoz_nav_check_segments`,
+  `khaoz_nav_find_starts`, `khaoz_nav_list_cells` and `khaoz_nav_read_columns` answer what a mover asks beside them.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -648,6 +684,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Merged prop clusters need its render area. Without that `PropClusterRenderer` logs one line and keeps the individual
   props at every distance.
 - `PropClusterCpuBuild.MergedMesh` is made when it is first read.
+- The renderers read the queued draws of a frame without copying them. With 6,000 props in view the native renderer
+  prepares and records them in less than half the time, 0.48 ms instead of 1.18 ms on an Apple M2 Max under load. The
+  managed renderer takes 0.60 ms instead of 0.79 ms.
 - **Breaking.** `Scene3D.CreateFoliageBatch` needs the native library with either renderer, and so do `DrawGroundCover`
   with `UseGpuBatches` and animated foliage.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
@@ -834,7 +873,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 62 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 63 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1222,6 +1261,26 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
   (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
   anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** `catalog-publish` has a new required field, `expectedDraftHash`, which names the draft that was reviewed.
+  `catalog-validate` and a `catalog-diff` of the active version against the draft return it as `draftHash`. A console sends the hash of the diff the
+  operator saw, and a script without a reviewer calls `catalog-validate` first. Without the field the answer is a 400
+  under `malformed-request`. A draft that changed since then is a 409 under `frozen-draft-changed` with a remedy and
+  nothing published. Before, an edit that a second person made between the diff and the publish went out unseen. The
+  diff now reads the draft once, so its rows and its text always belong to the same draft.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- **Breaking.** `ContentPublishRequest` has a new required property, `ExpectedDraftHash`. Every caller sets it, to the
+  new `ContentDraft.Hash` of the draft that was reviewed or to null to publish whichever draft stands. The store
+  refuses any other draft with `ContentAuthoringRefusal.FrozenDraftChanged`. A store wrapper that
+  builds a new request copies the property, and a store with a publish of its own compares the hash itself. The admin
+  actions answer the reason `frozen-draft-changed` with 409 instead of 400.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- Two writes to a catalog draft on SQL Server at the same moment no longer end in a deadlock. The second one waits for
+  the first. SQL Server used to end one of them with `ContentAuthoringRefusal.TransactionContended`, and that could be a
+  publish that was already writing its version, or a person's save while a second console saved or discarded. Setting
+  the version hold during a publish waits as well. An edit that arrives while a publish writes its version waits for it
+  and opens a new draft on the new version. It used to be refused with `publish-in-progress`. A wait past the command
+  timeout is a `TransactionContended` with `SqlErrorNumber` -2. A diff and a dry run take no place in the line.
+  [#2474](https://github.com/APKiwiOrg/KhaozEngine/issues/2474)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

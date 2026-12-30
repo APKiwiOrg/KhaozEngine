@@ -307,11 +307,12 @@ cat > "$task_tmp/test-stage.proj" <<XML
   <PropertyGroup>
     <TargetDir>$task_tmp/output-bin/</TargetDir>
     <NETCoreSdkPortableRuntimeIdentifier>osx-arm64</NETCoreSdkPortableRuntimeIdentifier>
+    <FixtureDomains Condition="'\$(FixtureDomains)' == ''">worlddata</FixtureDomains>
   </PropertyGroup>
   <Import Project="$source/build/StageNativeAssets.targets" />
   <Import Project="$source/build/WorldDataTestStage.targets" />
   <Target Name="ResolveNativeTestStageRequirements">
-    <PropertyGroup><_KhaozRequiredTestDomains>worlddata</_KhaozRequiredTestDomains></PropertyGroup>
+    <PropertyGroup><_KhaozRequiredTestDomains>\$(FixtureDomains)</_KhaozRequiredTestDomains></PropertyGroup>
   </Target>
   <Target Name="PrepareForBuild" />
   <Target Name="VSTest">
@@ -331,6 +332,21 @@ for staged in missing invalid; do
   [ ! -e "$task_tmp/started" ]
 done
 printf 'deferred build still refuses absent and invalid libraries before a no-build test starts\n'
+# An unpacked output gets the library in the projects whose own build stages it, and in no other.
+rm -rf "$task_tmp/output-bin"
+mkdir -p "$task_tmp/unpacked-stage"
+printf 'a library\n' > "$task_tmp/unpacked-stage/libkhaoz_native.dylib"
+stage_output() {
+  "$real_dotnet" msbuild "$task_tmp/test-stage.proj" -t:StageNativeTestOutput -p:VSTestNoBuild=true "$@" > "$task_tmp/output" 2>&1
+}
+if stage_output; then exit 1; fi
+if stage_output "-p:KhaozNativeLibPath=$task_tmp/unpacked-stage"; then exit 1; fi
+[ ! -e "$task_tmp/output-bin/libkhaoz_native.dylib" ]
+stage_output "-p:KhaozNativeLibPath=$task_tmp/unpacked-stage" -p:FixtureDomains= -p:_KhaozStageForTestDomains=true
+[ ! -e "$task_tmp/output-bin/libkhaoz_native.dylib" ]
+stage_output "-p:KhaozNativeLibPath=$task_tmp/unpacked-stage" -p:FixtureDomains=
+[ -e "$task_tmp/output-bin/libkhaoz_native.dylib" ]
+printf 'an unpacked output refuses absent and invalid libraries and gets one only where its own build stages it\n'
 render=tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj
 python3 -B scripts/world_data_projects.py --render "$render" | grep -qxF "$render"
 export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects --render --allow-ci-build'

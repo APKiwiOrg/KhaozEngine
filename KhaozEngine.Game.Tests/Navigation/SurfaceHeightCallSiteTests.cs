@@ -16,8 +16,6 @@ public class SurfaceHeightCallSiteTests
     {
         string[] expected =
         {
-            // Synchronous and sliced endpoint admission share the same physical resting-height probe.
-            "KhaozEngine.Movement/GroundNavigation.SegmentRules.cs:ProbeEndpointLayer:RestingHeightAt",
             // Drop candidate heights, cost and endpoints all use certified physical feet anchors.
             "KhaozEngine.Movement/ContactDropCandidates.cs:Enumerate:RestingHeightAt",
             "KhaozEngine.Movement/ContactDropCandidates.cs:Enumerate:RestingHeightAt",
@@ -29,15 +27,13 @@ public class SurfaceHeightCallSiteTests
             "KhaozEngine.Movement/ContactTerrainDropCertificate.cs:TargetInBand:RestingHeightAt",
             "KhaozEngine.Movement/TerrainCandidateContract.cs:Validate:RestingHeightAt",
             "KhaozEngine.Movement/TerrainCandidateContract.cs:Validate:RestingHeightAt",
-            "KhaozEngine.Navigation/GridPathPlanner.Links.cs:LinkCost:RestingHeightAt",
-            "KhaozEngine.Navigation/GridPathPlanner.Links.cs:LinkCost:RestingHeightAt",
+            "KhaozEngine.Navigation/PlannerLinkPrices.cs:Cost:RestingHeightAt",
+            "KhaozEngine.Navigation/PlannerLinkPrices.cs:Cost:RestingHeightAt",
             "KhaozEngine.Navigation/PathFollower.Drop.cs:TryDrop:RestingHeightAt",
             "KhaozEngine.Navigation/PathFollower.Drop.cs:TryDrop:RestingHeightAt",
-            "KhaozEngine.Movement/RouteStraightener.cs:TryFeet:RestingHeightAt",
             // Pursuit route membership seats the actual capsule on certified physical feet, not raw surfaces.
             "KhaozEngine.Movement/GroundPursuitRoute.cs:Validate:RestingHeightAt",
             "KhaozEngine.Movement/PhysicsNavBake.Profiles.cs:Feet:RestingHeightAt",
-            "KhaozEngine.Navigation/GridPathPlanner.Region.cs:CellFeet:RestingHeightAt",
             "KhaozEngine.Navigation/NavSpace.cs:CompareSurface:RestingHeightAt",
             "KhaozEngine.Movement/PhysicsNavBake.Profiles.cs:IsFloatNode:SurfaceHeightAt",
             // Match original raw source slots before either contact path substitutes resting heights.

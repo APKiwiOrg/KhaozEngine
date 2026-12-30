@@ -144,8 +144,6 @@ public sealed partial class MoveToRangePlanningTests
         Assert.Throws<ArgumentNullException>(() => new PathPlanningConfig(new(7), null!));
         var config = Follow(pool, 7);
         Assert.Throws<ArgumentException>(() => new GroundPursuit(navigation, config));
-        Assert.Throws<ArgumentException>(() => new MoveToRange(navigation.Planner, navigation.Space,
-            navigation.AllowsSegment, config, Straight));
         var noRequests = new FixedPath(NavPath.Unreachable);
         Assert.Throws<ArgumentException>(() => new PathFollower(noRequests, config));
         Assert.Throws<ArgumentException>(() => new MoveToRange(noRequests, navigation.Space, navigation.AllowsSegment, config));

@@ -1,5 +1,3 @@
-// Frozen allocating reference after the #1712 F1 metric correction for 23.3.0.
-// Keep independent of production scratch. Change only with an evidenced reference update.
 using System;
 
 using KhaozEngine.Navigation;

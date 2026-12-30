@@ -52,7 +52,7 @@ internal static class ContentPublishDraftFreeze
 
         ContentDraft? open = await store.GetOpenDraftAsync(cancellationToken).ConfigureAwait(false);
         RequirePendingEdits(open);
-        if (!ContentDraftFreezeRefusals.IsExpected(request.ExpectedDraft, open!))
+        if (!ContentDraftFreezeRefusals.IsExpected(request.ExpectedDraftHash, open!))
         {
             release?.NotFrozen();
             throw ContentDraftFreezeRefusals.NotExpected(baseline.VersionNumber);
@@ -76,7 +76,7 @@ internal static class ContentPublishDraftFreeze
         }
 
         RequirePendingEdits(frozen);
-        ContentDraftFreezeRefusals.RequireExpected(request.ExpectedDraft, frozen, baseline.VersionNumber);
+        ContentDraftFreezeRefusals.RequireExpected(request.ExpectedDraftHash, frozen, baseline.VersionNumber);
         return frozen;
     }
 
@@ -88,7 +88,7 @@ internal static class ContentPublishDraftFreeze
         CancellationToken cancellationToken)
     {
         ContentTextPublishSnapshot snapshot;
-        if (request.ExpectedDraft is ContentDraft expected && store is IContentExpectedDraftFreeze comparing)
+        if (request.ExpectedDraftHash is string expected && store is IContentExpectedDraftFreeze comparing)
         {
             try
             {
@@ -109,7 +109,7 @@ internal static class ContentPublishDraftFreeze
         snapshot = await store
             .FreezeChangesAsync(request.ExpectedBaseVersion, cancellationToken).ConfigureAwait(false);
         release.Froze(snapshot.FoundFrozen);
-        ContentDraftFreezeRefusals.RequireExpected(request.ExpectedDraft, snapshot.Draft, request.ExpectedBaseVersion);
+        ContentDraftFreezeRefusals.RequireExpected(request.ExpectedDraftHash, snapshot.Draft, request.ExpectedBaseVersion);
         return snapshot;
     }
 

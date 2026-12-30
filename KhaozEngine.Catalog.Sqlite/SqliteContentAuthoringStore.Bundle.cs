@@ -140,7 +140,7 @@ public sealed partial class SqliteContentAuthoringStore
             }
 
             ContentPublishResult published = await RequireCommit().PublishImportAsync(
-                new ContentPublishRequest(actor, operatorId, note, 0) { PublishPolicy = publishPolicy }, cancellationToken).ConfigureAwait(false);
+                new ContentPublishRequest(actor, operatorId, note, 0) { ExpectedDraftHash = null, PublishPolicy = publishPolicy }, cancellationToken).ConfigureAwait(false);
 
             using SqliteStoreLease lease = await _connection.EnterAsync(cancellationToken).ConfigureAwait(false);
             using SqliteTransaction transaction = _connection.BeginTransaction();

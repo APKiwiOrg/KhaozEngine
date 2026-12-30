@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
@@ -23,7 +24,7 @@ public sealed class RigidPointShadowGroupingTests
         var runs = new List<Scene3D.MeshRun>();
         var mobility = new List<ShadowCasterMobility>();
 
-        Scene3D.GroupInstances(queue.Items, data, runs, retained: new[] { true, true, true, false },
+        Scene3D.GroupInstances(queue.Items.ToArray(), data, runs, retained: new[] { true, true, true, false },
             interiorCuts: new InteriorCutInstancePartition(), shadowMobilities: mobility);
 
         Assert.Equal(new[] { 3f, 1f, 2f }, data.ConvertAll(slot => slot.Model.M41));

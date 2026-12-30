@@ -41,13 +41,16 @@ sealed class TileRebuildAreas
         _ordered.Add(area);
     }
 
-    bool Contains(TileDirtyRect area) => _exact?.Contains(area) ?? _ordered.Contains(area);
+    bool Contains(TileDirtyRect area)
+    {
+        if (_exact is null && _ordered.Count >= IndexAfter) _exact = [.. _ordered];
+        return _exact?.Contains(area) ?? _ordered.Contains(area);
+    }
 
     void Add(TileDirtyRect area)
     {
         _ordered.Add(area);
-        if (_exact is not null) _exact.Add(area);
-        else if (_ordered.Count == IndexAfter) _exact = new(_ordered);
+        _exact?.Add(area);
         _widest = Math.Max(_widest, area.Rect.Width);
         _tallest = Math.Max(_tallest, area.Rect.Height);
         if (_byExtent is not null) Index(area);

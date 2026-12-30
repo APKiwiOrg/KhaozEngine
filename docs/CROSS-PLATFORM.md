@@ -2397,9 +2397,11 @@ The driver runs without AVX-512, through `GALLIUM_OVERRIDE_CPU_CAPS=avx`. With A
 the Intel Xeon 8573C, one of the processors of the hosted machines, and without it right
 ([#2337](https://github.com/APKiwiOrg/KhaozEngine/issues/2337)). AVX2 and FMA stay on. LLVM still compiles for the
 processor it finds, so the machine code can differ between machines. The setup prints the processor and the features
-that the driver reports, and it fails if AVX-512 is still on. The setting belongs to this pin. Before it goes with a
-newer version, draw that frame with the new version on an 8573C. The program for it is on the branch
-`probe/water-2337`. The window-system probe and the other users of 26.1.5 do not have the setting.
+that the driver reports, and it fails if AVX-512 is still on. The setting belongs to this pin and to LLVM 21. On an
+8573C with AVX-512, 25.3.3 with LLVM 21.1.8 draws the frame wrong too, and 26.1.5 and 26.2.4 with LLVM 22.1.8 draw it
+right in all 39 variants of its shader. So the window-system probe and the other users of 26.1.5 go without the
+setting. Before the pin moves to another version without it, draw the frame with that version on an 8573C. The
+branch `feature/water-2337-drivers` has the program for it.
 
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both

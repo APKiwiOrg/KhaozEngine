@@ -225,10 +225,10 @@ public sealed class SharedStageCacheTests : IDisposable
             SlangStageCache.ToolSources, StringComparer.OrdinalIgnoreCase);
     }
 
-    private string Checkout(string name) => BundleBuildTests.CopyComputeFixture(Path.Combine(_folder, name));
+    private string Checkout(string name) => BundleBuildCase.CopyComputeFixture(Path.Combine(_folder, name));
 
-    private string FamilyCheckout(string name, params string[] programs) => BundleBuildTests.KeepFamilyPrograms(
-        BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, name)), programs);
+    private string FamilyCheckout(string name, params string[] programs) => BundleBuildCase.KeepFamilyPrograms(
+        BundleBuildCase.CopyFamilyFixture(Path.Combine(_folder, name)), programs);
 
     private string LinkedCheckout(string name, Action<string>? edit = null)
     {

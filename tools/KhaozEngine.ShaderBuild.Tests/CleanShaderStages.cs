@@ -17,7 +17,7 @@ public sealed class CleanShaderStages : IDisposable
     });
     private readonly Lazy<(int Exit, string Error, byte[] Bundle)> _modelOutputs;
 
-    public CleanShaderStages() => _modelOutputs = new(() => BundleBuildTests.BuildFolder(
+    public CleanShaderStages() => _modelOutputs = new(() => BundleBuildCase.BuildFolder(
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "modelOutputs"), Path.Combine(_folder, "model-outputs.json")));
 
     internal (int Exit, string Error, byte[] Bundle) ModelOutputs => _modelOutputs.Value;

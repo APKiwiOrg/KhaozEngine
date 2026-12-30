@@ -32,7 +32,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
             var bundle = GpuShaderBundle.FromAssembly(assembly);
             Assert.Equal(SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")).Version, bundle.SlangVersion);
             Assert.Equal("vertexMain", bundle.Get("sprite").Vertex.EntryPoint);
-            var targeted = bundle.Get(BundleBuildTests.FragmentTargetProgram, "targeted");
+            var targeted = bundle.Get(BundleBuildCase.FragmentTargetProgram, "targeted");
             Assert.Matches(@"half4\(.+\)\s*\*\s*half4\(", targeted.Fragment.Msl);
         }
         finally
@@ -174,8 +174,8 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         public ShaderOwnerProject()
         {
             Folder = Path.Combine(AppContext.BaseDirectory, ".shader-targets-fixture", Guid.NewGuid().ToString("N"));
-            BundleBuildTests.CopyFamilyFixture(Shaders);
-            BundleBuildTests.CopyFragmentTargetFixture(Path.Combine(Shaders, "fragmentTargets"));
+            BundleBuildCase.CopyFamilyFixture(Shaders);
+            BundleBuildCase.CopyFragmentTargetFixture(Path.Combine(Shaders, "fragmentTargets"));
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sprite.slang"), Path.Combine(Shaders, "sprite.slang"));
             File.WriteAllText(
                 Path.Combine(Shaders, "programs.json"),
@@ -186,7 +186,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
                 }
                 """);
             // Three variants cover a plain program, fragment target defines and an imported module.
-            BundleBuildTests.KeepFamilyPrograms(Shaders, "a.one");
+            BundleBuildCase.KeepFamilyPrograms(Shaders, "a.one");
             KeepVariant(Path.Combine(Shaders, "fragmentTargets", "programs.json"), "targeted");
             File.WriteAllText(Path.Combine(Folder, "Marker.cs"), $"namespace {Name};\n\npublic static class Marker\n{{\n}}\n");
             File.WriteAllText(

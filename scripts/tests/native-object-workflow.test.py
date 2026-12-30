@@ -178,15 +178,18 @@ class LibraryRunTests(unittest.TestCase):
                 run = ScopedRun({"steps.compare.outputs.status": status})
                 self.assertEqual(status == "equal", run.holds(run.condition(mark["if"])), status)
 
-    def test_it_waits_its_turn_and_never_cancels_a_running_one(self):
-        group = PRODUCT["concurrency"]["group"]
-        for library, run_id in ((True, "1"), (True, "2")):
+    def test_it_waits_its_turn_on_its_own_ref_and_never_cancels_a_running_one(self):
+        def group(library, run_id, ref):
             values = ScopedRun({"inputs.native-library": library, "github.event_name": "workflow_dispatch",
-                                "github.run_id": run_id, "github.run_attempt": 1})
-            self.assertEqual("product-ci-native-library", values.text(group))
+                                "github.ref": ref, "github.run_id": run_id, "github.run_attempt": 1})
             self.assertFalse(values.value(PRODUCT["concurrency"]["cancel-in-progress"]))
-        ordinary = ScopedRun({"github.event_name": "workflow_dispatch", "github.run_id": "1", "github.run_attempt": 1})
-        self.assertNotEqual("product-ci-native-library", ordinary.text(group))
+            return values.text(PRODUCT["concurrency"]["group"])
+
+        main = group(True, "1", "refs/heads/main")
+        self.assertEqual(main, group(True, "2", "refs/heads/main"))
+        # A library run of a branch must not take the place of the one waiting for main.
+        self.assertNotEqual(main, group(True, "3", "refs/heads/feature/x"))
+        self.assertNotEqual(main, group(False, "1", "refs/heads/main"))
 
     def test_no_job_of_product_ci_asks_for_more_than_read(self):
         asked = {value for body in (PRODUCT, *JOBS.values()) for value in body.get("permissions", {}).values()}

@@ -7746,8 +7746,9 @@ inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt
 under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
 that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.
 
-Library runs share the concurrency group `product-ci-native-library`. A running one is never cancelled, and
-a newer one replaces a waiting one, since it contains the older sources.
+The library runs of one ref share the concurrency group `product-ci-native-library-<ref>`. A running one is
+never cancelled, and a newer one replaces a waiting one, since it contains the older sources. A rerun joins the
+group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
 GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library

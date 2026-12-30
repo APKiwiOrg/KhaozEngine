@@ -30,7 +30,7 @@ on:
 
 concurrency:
   group: >-
-    ${{ inputs.native-library && 'product-ci-native-library' ||
+    ${{ inputs.native-library && format('product-ci-native-library-{0}', github.ref) ||
         github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
         format('product-ci-pr-{0}', github.event.pull_request.number) ||
         github.event_name == 'merge_group' && format('product-ci-queue-{0}', github.event.merge_group.head_sha) ||

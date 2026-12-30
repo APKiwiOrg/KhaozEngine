@@ -54,8 +54,7 @@ public sealed class GroundCoverBatch : IReadOnlyList<GroundCoverInstance>
         _modelIds = modelIds.ToArray();
     }
 
-    /// <summary>Takes finished arrays without a copy. Models are numbered by their first row, and a range of
-    /// <see cref="RangeSize"/> rows has its smallest X and Z, then its largest.</summary>
+    /// <summary>Takes ownership of finished rows, model numbers by first use, model ids and range bounds.</summary>
     internal GroundCoverBatch(GroundCoverInstance[] items, int[] modelIndices, string[] modelIds, Vector4[] bounds)
     {
         _count = items.Length;

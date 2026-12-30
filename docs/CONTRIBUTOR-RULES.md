@@ -451,6 +451,9 @@ to five jobs (`repeats`) on standard Linux or Windows machines (`systems`). Each
 processor name and load stand in the run summary and in the artifact `timing` for seven days. `native-target` also
 builds one CMake program. The program finds it in the folder `TIMING_NATIVE` and leaves files in `TIMING_OUTPUT`.
 
+A number depends on what the process ran before it. Warm up before comparing code, also time each case as the first one
+of a new process, and say which of the two a number is.
+
 It measures and never judges. A job fails when the program does, so a program never fails because of a time, and no
 gate reads a run. The timing program stays on its branch and never lands. Compare both sides inside one job, because
 each job can get another processor. Load and stress runs stay with `stress-test.yml` and the owner's permission. When

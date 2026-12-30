@@ -185,30 +185,86 @@ public sealed class TileEditCollisionTests
             doc.AddObject("wall", TileRegion.Size, 9, 0, 0);
             return doc;
         })];
-        var failures = new List<Exception>();
-        using var start = new Barrier(readers);
-        Thread[] threads = [.. Enumerable.Range(0, readers).Select(_ => new Thread(() =>
+        Together(readers, worlds, (_, world) =>
         {
-            foreach (var doc in documents)
+            var map = TileCollisionBaker.Bake(documents[world], catalogs);
+            TileCollisionBaker.Rebake(map, documents[world], catalogs, Tile, 0);
+            Assert.Equal([Home, East], map.Regions);
+            Assert.Equal((TileCollisionFlags.Blocked, TileCollisionFlags.WallE), (map.Get(4, 4, 0), map.Get(63, 9, 0)));
+        });
+    }
+
+    [Theory]
+    [InlineData("renderer")]
+    [InlineData("save")]
+    public void A_bake_and_another_holder_of_a_quiet_document_get_its_objects_whole(string holder)
+    {
+        const int worlds = 20;
+        var catalogs = TileWorldCatalogs.Greybox();
+        var alone = CrowdedWorld();
+        var flags = Flags(TileCollisionBaker.Bake(alone, catalogs));
+        TileWorldDocument[] documents = [.. Enumerable.Range(0, worlds).Select(_ => CrowdedWorld())];
+        var maps = new TileCollisionMap[worlds];
+
+        Together(2, worlds, (thread, world) =>
+        {
+            var native = TileNativeWorld.Of(documents[world]);
+            if (thread == 0) maps[world] = TileCollisionBaker.Bake(documents[world], catalogs);
+            else if (holder == "save") native.HoldForSave().Dispose();
+            else
+            {
+                Assert.True(native.TryPublishForRenderer(catalogs, out var lease));
+                lease.Dispose();
+            }
+        });
+
+        Assert.All(documents, doc => Assert.Equal(PackedObjects(alone), PackedObjects(doc)));
+        Assert.All(documents, doc => Assert.Equal(TileWorldHash.OfWorld(alone), TileWorldHash.OfWorld(doc)));
+        Assert.All(maps, map => Assert.Equal(flags, Flags(map)));
+    }
+
+    static void Together(int threads, int rounds, Action<int, int> run)
+    {
+        var failures = new List<Exception>();
+        // Not disposed, because a thread that hangs leaves the others waiting at it.
+        var start = new Barrier(threads);
+        Thread[] running = [.. Enumerable.Range(0, threads).Select(thread => new Thread(() =>
+        {
+            for (int round = 0; round < rounds; round++)
             {
                 start.SignalAndWait();
-                try
-                {
-                    var map = TileCollisionBaker.Bake(doc, catalogs);
-                    TileCollisionBaker.Rebake(map, doc, catalogs, Tile, 0);
-                    Assert.Equal([Home, East], map.Regions);
-                    Assert.Equal((TileCollisionFlags.Blocked, TileCollisionFlags.WallE), (map.Get(4, 4, 0), map.Get(63, 9, 0)));
-                }
+                try { run(thread, round); }
                 catch (Exception error)
                 {
                     lock (failures) failures.Add(error);
                 }
             }
-        }))];
-        foreach (var thread in threads) thread.Start();
-        foreach (var thread in threads) thread.Join();
+        }) { IsBackground = true })];
+        foreach (var thread in running) thread.Start();
+        Assert.True(running.All(thread => thread.Join(TimeSpan.FromSeconds(30))), "A call never ended.");
         Assert.Empty(failures);
     }
+
+    static TileWorldDocument CrowdedWorld()
+    {
+        var doc = TileWorldTestData.FlatWorld(1, Home, East, new(2, 0), new(0, 1), new(1, 1), new(2, 1));
+        foreach (var region in doc.Regions.Values)
+            for (int i = 0; i < 300; i++)
+                doc.AddObject(i % 2 == 0 ? "tree" : "wall", region.Coord.OriginX + i % 60, region.Coord.OriginZ + i / 60, 0, i % 4);
+        return doc;
+    }
+
+    static (long, string, int, int, int, int)[] PackedObjects(TileWorldDocument doc) =>
+        [.. doc.Regions.Values.SelectMany(region =>
+        {
+            var read = new TileRegion(region.Coord, doc.PlaneCount);
+            TileLoadedRows.Load(read, region.ObjectRows.Lend(new TileRowWriter()), null);
+            return read.Objects.Select(item => (item.Id, item.ArchetypeId, item.X, item.Z, item.Plane, item.Rotation));
+        })];
+
+    static TileCollisionFlags[] Flags(TileCollisionMap map) =>
+        [.. map.Regions.SelectMany(region => Enumerable.Range(0, TileRegion.TileCount)
+            .Select(tile => map.Get(region.OriginX + tile % TileRegion.Size, region.OriginZ + tile / TileRegion.Size, 0)))];
 
     static SetTilesCommand Block(int x) => new(new(x, 4, 1, 1), 0, null, null, null, null, TileSettings.Blocked);
 

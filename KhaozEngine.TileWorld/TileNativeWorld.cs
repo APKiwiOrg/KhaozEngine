@@ -25,10 +25,16 @@ internal sealed unsafe partial class TileNativeWorld
 
     internal static TileNativeWorld Of(TileWorldDocument document) => document.NativeCounterpart();
 
-    /// <summary>Holds the document as it stands, inside a running step too. Only other calls of this may run beside it, no write and no save.</summary>
+    /// <summary>Holds the document as it stands, inside a running step too. Other calls of this and the renderer's take may run beside it, no write and no save.</summary>
     internal TileVersionHold HoldCurrent(TileWorldCatalogs catalogs)
     {
         lock (_asking) return (_document.Step is null ? Publish(catalogs) : Ask(catalogs)).Hold();
+    }
+
+    /// <summary>Holds a hidden version of the current document for a save.</summary>
+    internal TileVersionHold HoldForSave()
+    {
+        lock (_asking) return Ask().Hold();
     }
 
     /// <summary>Gets a hidden version of the current document for a question on the writing thread.</summary>

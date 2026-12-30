@@ -48,8 +48,9 @@ loaded, at one time of the document. Nothing changes it afterwards.
 - A refusal changes nothing that readers see. The next question hands the same edits over again.
 
 Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
-counterpart has moved on, and it can be read from any thread. Bakes and rebakes are the exception: several threads may
-run them on one document while nobody writes or saves it, because they take their version under a lock.
+counterpart has moved on, and it can be read from any thread. Bakes, rebakes and the renderer's take are the exception:
+several threads may run them on one document while nobody writes or saves it, because they take their version under a
+lock. A save takes its version under the same lock, but it also writes, so do not run one beside a bake.
 
 ### Bakes, steps and the shown version
 
@@ -88,7 +89,7 @@ A lease covers the whole world with the catalog selection the caller names. It h
 Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the
 version that holds it refuses the old one.
 
-- Acquiring runs on the document's thread. The lease itself may go to any thread.
+- Bakes may run beside the call that takes a lease, no write and no save. The lease itself may go to any thread.
 - A lease stays valid through edits, later publications and the end of the native document. Only its `Dispose` ends it, on any
   thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
 - `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,

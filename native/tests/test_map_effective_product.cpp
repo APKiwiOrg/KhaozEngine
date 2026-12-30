@@ -1,6 +1,10 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/building_intent.hpp"
 #include "worlddata/map/effective_product.hpp"
+#include "worlddata/map/filled.hpp"
+#include "worlddata/map/prefab_reconcile.hpp"
+#include "worlddata/map/prefab_reference_edit.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_merge.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
@@ -207,6 +211,38 @@ TEST_CASE("a seated context shares patch and storey storage while its poses and 
     before.reset();
     CHECK(next.surfaces.front().ground.id == id);
     CHECK(next.patches.front().patch->data().key.surface_id == original.patches.front().patch->data().key.surface_id);
+}
+
+TEST_CASE("a context reads nothing of the child rows that it was built from" *
+          doctest::test_suite("map_effective_product")) {
+    const auto root = accepted(read_map_root(file("fixtures/map/maps/rooms/whole.json")));
+    const auto enumeration = std::make_shared<effective_enumeration>(initial_context(root, "rooms")->enumeration());
+    const auto child =
+        std::ranges::find(enumeration->children, "Surface", [](const auto& row) { return row.key.kind; });
+    REQUIRE(child != enumeration->children.end());
+    auto row = prefab_document::borrow_prefab_child(*child->payload);
+    auto& value = std::get<prefab_surface_child>(row.value);
+    REQUIRE_FALSE(value.patches.empty());
+    auto& span = value.surface.indoor_span.emplace(
+        prefab_indoor_span{"span", {"space", value.patches.front().data().key}, 0, 4, {"attic", "loft"}});
+    child->payload = &row;
+    const auto context = accepted(build_effective_context(enumeration));
+
+    std::ranges::fill(span.domain_tags, std::string_view("overwritten"));
+    for (auto& patch : value.patches)
+        patch = retain_remapped_patch({});
+    const auto view = context->source();
+    const auto surface =
+        std::ranges::find(view.surfaces, value.surface.id, [](const auto& entry) { return entry.ground.id; });
+    REQUIRE(surface != view.surfaces.end());
+    REQUIRE(surface->indoor.has_value());
+    CHECK(join(filled(surface->indoor).domain_tags, ',', [](auto tag) { return std::string(tag); }) == "attic,loft");
+    for (const auto& entry : view.patches) {
+        CAPTURE(entry.digest);
+        const auto digest = surface_patch_digest(*entry.patch);
+        REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(digest));
+        CHECK(hex_text(std::get<khaoz::worlddata::digest256>(digest)) == entry.digest);
+    }
 }
 
 TEST_CASE("a placement cannot seat on its own floor or a later unresolved provider" *

@@ -17,7 +17,10 @@ struct support_payload;
 struct effective_enumeration_storage;
 struct effective_geometry_payloads;
 struct effective_roof_capture;
+/// The names and lists that a finished product still views.
 [[nodiscard]] std::uint64_t retained_geometry_bytes(const effective_geometry_payloads& payloads) noexcept;
+/// Everything that the enumeration holds until the product is built, the kept names and lists with it.
+[[nodiscard]] std::uint64_t construction_bytes(const effective_enumeration_storage& storage) noexcept;
 [[nodiscard]] std::size_t captured_roof_count(const effective_roof_capture& capture) noexcept;
 [[nodiscard]] std::uint64_t roof_capture_workspace(const effective_roof_capture& capture) noexcept;
 [[nodiscard]] std::vector<prefab_reference> materialize_effective_roofs(const effective_roof_capture& capture);
@@ -63,7 +66,7 @@ struct effective_child {
     std::optional<std::string_view> asset_id;
     std::optional<std::int64_t> numeric_id;
     bool missing_height = false;
-    /// Kept without its reference list, which remapped_prefab_slots makes from the value.
+    /// Goes with the enumeration. Its reference list is left out, remapped_prefab_slots makes it from the value.
     const prefab_child* payload = nullptr;
     std::span<const prefab_reference> dependencies;
 };

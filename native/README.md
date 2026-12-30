@@ -4388,12 +4388,14 @@ then charge the same index metadata. Tile metadata charges the file size before 
 reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
 of each sculpt delta array, which the metadata scan charges in tile Z then X order.
 
-Published scenes keep their descriptors, transforms, storey text and child payloads in counted
-arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
+Published scenes keep their descriptors, transforms and storey text in counted arrays. The scene
 admission charges the owned source rows, published view and lookup storage with fixed native row
-sizes. The children that an effective product keeps of placed buildings are charged with the bytes
-they own. They leave out their reference lists, which `remapped_prefab_slots` makes again from a
-child. Generation and asset storage stays shared across scene acquisitions.
+sizes. The child rows of placed buildings belong to the enumeration and are freed with it as soon as
+the annotations, markers, seats and roofs are built. The product keeps only what its views still
+read of them: the patches with their records, the names and the lists. Both sides of that moment are
+charged with the bytes they own. A child row leaves out its reference list, which
+`remapped_prefab_slots` makes again. Generation and asset storage stays shared across scene
+acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
 immutable text and fixed owners, which the managed inventory excludes.
 Decoded tiled patches share a payload debit while their owners share the decoded bytes.

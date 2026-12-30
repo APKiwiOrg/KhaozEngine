@@ -1,6 +1,5 @@
 #include "scene_preparation_inventory.hpp"
 
-#include "effective_patches.hpp"
 #include "effective_product.hpp"
 #include "membership_byte_sizes.hpp"
 #include "patch_storage.hpp"
@@ -20,19 +19,14 @@ constexpr std::uint64_t surface_row = 192;
 constexpr std::uint64_t patch_row = 56;
 constexpr std::uint64_t transform_row = 96;
 constexpr std::uint64_t child_row = 304;
-constexpr std::uint64_t payload_row = 448;
 constexpr std::uint64_t surface_selection_row = 16;
 constexpr std::uint64_t witness_row = 64;
 constexpr std::uint64_t product_patch_row = 128;
-constexpr std::uint64_t supplemented_patch_row = 48;
 
 static_assert(!membership_byte_sizes::release_container_layout || sizeof(effective_child) <= child_row);
-static_assert(!membership_byte_sizes::release_container_layout || sizeof(prefab_child) <= payload_row);
 static_assert(sizeof(effective_patch_input) <= 32);
 static_assert(sizeof(compact_roof_link) + sizeof(space_roof_link) <= 104);
 static_assert(sizeof(compact_roof_group) + sizeof(std::string_view) <= 40);
-static_assert(!membership_byte_sizes::release_container_layout ||
-              sizeof(effective_patch_payload::supplemented_patch) <= supplemented_patch_row);
 
 std::uint64_t decoded_objects(const surface_patch& patch) noexcept {
     constexpr std::uint64_t record_object = 320, patch_owner = 1024;
@@ -44,10 +38,10 @@ std::uint64_t context_rows(const effective_enumeration& capture) noexcept {
     const auto native = capture.authored.geometry.selected_surfaces
                             ? capture.authored.geometry.selected_surfaces->size()
                             : capture.authored.geometry.surfaces.value_or(std::span<const root_surface>{}).size();
-    auto bytes = surface_selection_row * native + (child_row + payload_row) * capture.children.size() +
-                 (payload_row + 256) * capture.standalone_ids.size() + 64U * capture.owners.size() +
-                 roof_capture_workspace(*capture.roofs) + 32U * capture.storey_owners.size() +
-                 96U * capture.light_frames.size() + 96U * capture.attachments.size();
+    auto bytes =
+        surface_selection_row * native + child_row * capture.children.size() + construction_bytes(*capture.backing) +
+        256U * capture.standalone_ids.size() + 64U * capture.owners.size() + roof_capture_workspace(*capture.roofs) +
+        32U * capture.storey_owners.size() + 96U * capture.light_frames.size() + 96U * capture.attachments.size();
     for (const auto& child : capture.children)
         bytes += 48U * child.dependencies.size();
     for (const auto& attachment : capture.attachments)
@@ -101,8 +95,7 @@ std::uint64_t scene_product_inventory(const effective_product& product) noexcept
     const auto& context = product.context();
     const auto source = context.source();
     auto bytes = 512U + surfaces_bytes(source.surfaces) + product_patch_row * source.patches.size() +
-                 supplemented_patch_row * context.supplemented_patches() + context.geometry_bytes() +
-                 transform_row * product.transforms().size() + product_rows(product) +
+                 context.geometry_bytes() + transform_row * product.transforms().size() + product_rows(product) +
                  64U * source.record_poses.size() + 48U * source.storeys.size();
     const auto authored = context.authored_patches();
     auto borrowed = authored.begin();

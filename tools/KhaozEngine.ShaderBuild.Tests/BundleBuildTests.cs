@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
@@ -546,6 +547,22 @@ public sealed partial class BundleBuildTests : IDisposable, IClassFixture<CleanS
         CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families"), folder, crlf,
             "programs.json", "a/programs.json", "a/one.slang", "a/resourceBase1.slang", "a/resourceBase7.slang",
             "khaoz/shared.slang", "khaoz/resourceProbe.slang");
+
+    internal static string CopyComputeFixture(string folder) =>
+        CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute"), folder, crlf: false,
+            "programs.json", "storage.slang");
+
+    internal static string KeepFamilyPrograms(string family, params string[] ids)
+    {
+        var manifest = Path.Combine(family, "a", "programs.json");
+        var root = JsonNode.Parse(File.ReadAllText(manifest))!;
+        var kept = root["programs"]!.AsArray().Where(program => ids.Contains((string)program!["id"]!))
+            .Select(program => program!.DeepClone()).ToArray();
+        Assert.Equal(ids.Length, kept.Length);
+        root["programs"] = new JsonArray(kept);
+        File.WriteAllText(manifest, root.ToJsonString());
+        return family;
+    }
 
     private static string CopyFixtures(string fixture, string folder, bool crlf, params string[] files)
     {

@@ -7,11 +7,15 @@ using Xunit;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-public sealed class ShaderBundleCacheTests : IDisposable
+public sealed class ShaderBundleCacheTests : IDisposable, IClassFixture<ShaderBundleCacheTests.ComputeSeed>
 {
     private static readonly string PinsPath = Path.Combine(AppContext.BaseDirectory, "slangc.pins.json");
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"khaozengine-stage-cache-tests-{Guid.NewGuid():N}");
     private string Cache => Path.Combine(_folder, "cache");
+    private static string ComputeManifest => Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute", "programs.json");
+    private readonly ComputeSeed _seed;
+
+    public ShaderBundleCacheTests(ComputeSeed seed) => _seed = seed;
 
     [Theory]
     [InlineData("")]
@@ -69,7 +73,8 @@ public sealed class ShaderBundleCacheTests : IDisposable
     [Fact]
     public void Editing_an_imported_module_invalidates_its_cached_output()
     {
-        var sources = BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, "sources"));
+        var sources = BundleBuildTests.KeepFamilyPrograms(
+            BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, "sources")), "a.one");
         var manifest = Path.Combine(sources, "programs.json");
         var before = BuildCached(manifest);
         Assert.Equal(BuildUncached(manifest, degree: "1"), BuildCached(manifest));
@@ -120,9 +125,11 @@ public sealed class ShaderBundleCacheTests : IDisposable
     [InlineData(false)]
     public void A_damaged_cache_entry_is_replaced_without_changing_the_bundle(bool truncate)
     {
-        var manifest = Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute", "programs.json");
-        var clean = BuildUncached(manifest, degree: "1");
-        Assert.Equal(clean, BuildCached(manifest));
+        var (clean, cold, entries) = _seed.Value;
+        Assert.Equal(clean, cold);
+        Directory.CreateDirectory(Cache);
+        foreach (var path in Directory.GetFiles(entries, "*.stage"))
+            File.Copy(path, Path.Combine(Cache, Path.GetFileName(path)));
         var entry = Directory.GetFiles(Cache, "*.stage").Order(StringComparer.Ordinal).First();
         var intact = File.ReadAllBytes(entry);
         var damaged = truncate ? intact[..(intact.Length / 2)] : (byte[])intact.Clone();
@@ -130,7 +137,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
             damaged[^1] ^= 0xff;
         File.WriteAllBytes(entry, damaged);
 
-        var warm = BuildCached(manifest);
+        var warm = BuildCached(ComputeManifest);
 
         Assert.Equal(clean, warm);
         Assert.False(damaged.AsSpan().SequenceEqual(File.ReadAllBytes(entry)));
@@ -140,7 +147,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
     public void A_same_version_compiler_replaced_at_the_override_path_is_used()
     {
         Directory.CreateDirectory(_folder);
-        var manifest = Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute", "programs.json");
+        var manifest = ComputeManifest;
         var compiler = Path.Combine(_folder, OperatingSystem.IsWindows() ? "slangc.cmd" : "slangc");
         var pins = SlangcPins.Load(PinsPath);
         var realCompiler = ResolvePinnedCompiler(pins);
@@ -165,7 +172,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
     [Fact]
     public void A_failed_bundle_replacement_preserves_unused_cache_entries()
     {
-        var sources = BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, "sources"));
+        var sources = BundleBuildTests.CopyComputeFixture(Path.Combine(_folder, "sources"));
         var manifest = Path.Combine(sources, "programs.json");
         BuildCached(manifest);
         var entries = Directory.GetFiles(Cache, "*.stage").Order(StringComparer.Ordinal).ToArray();
@@ -202,7 +209,10 @@ public sealed class ShaderBundleCacheTests : IDisposable
     }
 
     private int RunBuild(string manifest, string output, TextWriter error, string? compiler = null,
-        bool strictDiagnostics = false)
+        bool strictDiagnostics = false) => RunCached(manifest, output, Cache, error, compiler, strictDiagnostics);
+
+    private static int RunCached(string manifest, string output, string cache, TextWriter error, string? compiler,
+        bool strictDiagnostics)
     {
         string? EnvironmentForBuild(string name) => name switch
         {
@@ -211,7 +221,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
             SharedStageStore.Variable => "off",
             _ => Environment.GetEnvironmentVariable(name),
         };
-        string[] arguments = ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache];
+        string[] arguments = ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", cache];
         if (strictDiagnostics) arguments = [.. arguments, "--strict-diagnostics", "true"];
         return Program.Run(arguments, TextWriter.Null, error, EnvironmentForBuild);
     }
@@ -220,5 +230,31 @@ public sealed class ShaderBundleCacheTests : IDisposable
     {
         if (Directory.Exists(_folder))
             Directory.Delete(_folder, recursive: true);
+    }
+
+    /// <summary>The compute fixture built once without a cache and once cold into entries that no test writes to.</summary>
+    public sealed class ComputeSeed : IDisposable
+    {
+        private readonly string _folder =
+            Path.Combine(Path.GetTempPath(), $"khaozengine-stage-cache-seed-{Guid.NewGuid():N}");
+        private readonly Lazy<(byte[] Clean, byte[] Cold, string Entries)> _value;
+
+        public ComputeSeed() => _value = new(() =>
+        {
+            var entries = Path.Combine(_folder, "cache");
+            var output = Path.Combine(_folder, "bundle.json");
+            using var error = new StringWriter();
+            var exit = RunCached(ComputeManifest, output, entries, error, compiler: null, strictDiagnostics: false);
+            Assert.True(exit == 0, error.ToString());
+            return (BuildUncached(ComputeManifest, degree: "1"), File.ReadAllBytes(output), entries);
+        });
+
+        internal (byte[] Clean, byte[] Cold, string Entries) Value => _value.Value;
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_folder))
+                Directory.Delete(_folder, recursive: true);
+        }
     }
 }

@@ -83,6 +83,13 @@ public sealed class MapScenePlantWindowTraceTests
             Window(trace, cave.Generation, Windows[1], With(Paint, least - 1));
             Window(trace, cave.Generation, Windows[1], With(Paint, least));
         }
+        foreach (string form in new[] { "whole", "tiled" })
+        {
+            using var yard = Open("yard", form);
+            Row(trace, "M", "yard", form);
+            Window(trace, yard.Generation, Windows[1], Roomy(), chunks: true);
+            if (form == "whole") ChangedBuildings(trace, yard.Generation, Windows[1]);
+        }
         Damaged(trace);
         Save(trace);
     }
@@ -110,6 +117,24 @@ public sealed class MapScenePlantWindowTraceTests
             counts[limit] = Roomy()[limit];
             Window(trace, generation, window, (long[])counts.Clone());
         }
+    }
+
+    /// <summary>The refusals and the byte peak that only a window over changed buildings shows.</summary>
+    static void ChangedBuildings(StringBuilder trace, MapSceneSource generation,
+        (float MinX, float MinZ, float MaxX, float MaxZ) window)
+    {
+        long faces = Least(generation, window, Faces);
+        Assert.True(faces > 0);
+        Window(trace, generation, window, With(Placements, Least(generation, window, Placements) - 1));
+        long[] least = With(Faces, faces);
+        least[Bytes] = Least(generation, window, Bytes);
+        Window(trace, generation, window, least, peak: true);
+
+        // The search meets no owner near these chunks, so it passes at zero and the next ceiling refuses.
+        long[] starved = new long[Roomy().Length];
+        starved[Chunks] = Roomy()[Chunks];
+        starved[Bytes] = Roomy()[Bytes];
+        Window(trace, generation, window, starved);
     }
 
     static long[] With(int limit, long allowance)

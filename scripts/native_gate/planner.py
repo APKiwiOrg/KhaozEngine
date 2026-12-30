@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 import posixpath
 import re
 
+from check_conventions import CHECKS
+
 from . import lint_steps, lint_tests, managed_steps, native_steps
 from .gate import NATIVE
 from .include_check import job_name
@@ -17,7 +19,6 @@ from .tree import GateError, is_compiled, matches
 STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, lint_tests, managed_steps) for name in dir(module)
          if isinstance(getattr(module, name), type)}
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "guards")
-TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
 # Per file allowances of the repository's guards. A changed one names a file that the branch changed as well.
 BASELINES = (".filesize-baseline", ".testhealth-baseline")
 # Almost no managed test plays a sound, and all of them take over an hour.
@@ -43,9 +44,9 @@ METAL_WINDOWS = re.compile(r"KhaozEngine\.(Windowing|Platform|Gpu\.Metal)/|Khaoz
                            r"|native/src/(platform/(?!tests/)|gpu/metal/)|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
                            r"|native/tests/(gpu|metal)_window_fixture")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 13, "LintTest": 40, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
+GUESSES = {"Tidy": 13, "LintTest": 40, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 15}
 FILL = {"lint": 60, "test": 110}
-SOURCE_WORKERS = 4
+LINT_WORKERS = 4
 # The most projects that one part compiles from nothing.
 BATCH = 60
 # Seconds of managed tests in a working run. Nearly every native change reaches over three hours of them.
@@ -152,7 +153,8 @@ class Planner:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
                 groups[group] = []
         if self.final:
-            notes.by_hand += self._hosted_gpu_runs()
+            branch = self.gate.tree.git("branch", "--show-current").decode().strip() or "BRANCH"
+            notes.by_hand += hosted_gpu_runs(self.changed, branch)
         if self.needs_include_check:
             notes.include_check = True
             notes.hosted.append(f"the include check, since precompiled headers hide a missing include: {job_name(self.gate.rid)}")
@@ -161,26 +163,14 @@ class Planner:
         # A finding here means a changed file, and what runs after it would have to run again.
         findings = (self._add_packed("checks", "lint", [step for step in groups["checks"] if step.kind == "lint"])
                     + self._add_packed("script-tests", "test", [step for step in groups["checks"] if step.kind == "test"])
-                    + self._add_packed("guards", "lint", groups["guards"])
-                    + self._add_packed("lint", "lint", groups["lint"], workers=SOURCE_WORKERS))
+                    + self._add_packed("guards", "lint", groups["guards"], workers=LINT_WORKERS)
+                    + self._add_packed("lint", "lint", groups["lint"], workers=LINT_WORKERS))
         needs = [] if self.gate.options.go_on else [part.name for part in findings]
         self._add_packed("native-tests", "test", groups["native-tests"], needs=needs, writes=[folder])
         self._add_managed(groups["managed"], groups["gpu"], needs)
         self.plan.suites = suites.divided
         check_writes(self.plan.parts)
         return self.plan
-
-    def _hosted_gpu_runs(self):
-        """A pull request and the merge queue run the golden subset on Vulkan, and a pull request opens no window on Metal."""
-        branch = self.gate.tree.git("branch", "--show-current").decode().strip() or "BRANCH"
-        whole, legs = any(map(HOSTED_GPU.match, self.changed)), []
-        if whole or self.metal_windows:
-            legs.append(f"-f legs=metal-native -f renderer={'native' if not self.metal_windows else 'both' if whole else 'ordinary'}")
-        if whole:
-            legs.append("-f legs=vulkan-native -f renderer=both")
-        if any(map(VULKAN_BACKEND.match, self.changed)):
-            legs.append("-f legs=windows-vulkan-native")
-        return [f"gh workflow run cross-platform-gpu.yml --ref {branch} {leg}" for leg in legs]
 
     def _managed(self, suites):
         reached = [project for project in self.gate.projects.tests if project in self.reached]
@@ -216,10 +206,7 @@ class Planner:
 
     def _checks(self):
         gate = self.gate
-        steps = [native_steps.RepositoryCheck(gate, name) for name in ("doc versions", "whitespace")]
-        if any(map(native_steps.required_names_input, self.changed)):
-            steps.append(native_steps.RequiredTestNames(gate, "required test names"))
-        steps += self._lint_tests()
+        steps = [native_steps.RepositoryCheck(gate, "whitespace"), *self._lint_tests()]
         if self.native:
             files = [path for path in gate.tree.files if matches(path, native_steps.FORMATTED) and (self.final or path in self.changed)]
             steps += [native_steps.NativeCheck(gate, name) for name in native_steps.NativeCheck.NAMES]
@@ -234,10 +221,9 @@ class Planner:
         return [lint_tests.LintTest(self.gate, name, test=name, reads=reads) for name, reads in reached.items() if name not in slow]
 
     def _guards(self):
-        if self.final:
-            return [native_steps.RepositoryCheck(self.gate, name) for name in TREE_GUARDS]
-        self.plan.notes.later.append(f"guards over the whole tree: {', '.join(TREE_GUARDS)}")
-        return []
+        """The conventions that Product CI checks. The names of the required tests keep a receipt of their own inputs."""
+        own = {"required test names": native_steps.RequiredTestNames}
+        return [own.get(name, native_steps.RepositoryCheck)(self.gate, name) for name in CHECKS]
 
     def _lint(self):
         """Each changed source, one that reads each changed header, and in a final run all that only a Mac compiles."""
@@ -343,6 +329,19 @@ class Planner:
     def _build_folders(self, projects):
         members = set().union(*map(self.gate.projects.closure, projects))
         return sorted(f"{posixpath.dirname(project)}/{folder}" for project in members for folder in ("bin", "obj"))
+
+
+def hosted_gpu_runs(changed, branch):
+    """A pull request and the merge queue run the golden subset on Vulkan, and a pull request opens no window on Metal."""
+    whole, windows, vulkan = (any(map(rule.match, changed)) for rule in (HOSTED_GPU, METAL_WINDOWS, VULKAN_BACKEND))
+    legs = []
+    if whole or windows:
+        legs.append(f"-f legs=metal-native -f renderer={'native' if not windows else 'both' if whole else 'ordinary'}")
+    if whole:
+        legs.append("-f legs=vulkan-native -f renderer=both")
+    if vulkan:
+        legs.append("-f legs=windows-vulkan-native")
+    return [f"gh workflow run cross-platform-gpu.yml --ref {branch} {leg}" for leg in legs]
 
 
 def check_writes(parts):

@@ -61,7 +61,7 @@ directly. Keep this root short enough to load with global guidance. Detailed rep
 - CI tests Release. Validate any Debug-only behavior in Release with a configuration-independent
   observable.
 - No em-dash or en-dash glyphs in shipped prose or comments. No prose semicolons in Markdown. Run the
-  whole-tree guards before completion.
+  conventions before completion.
 
 ## Writing tests
 
@@ -104,15 +104,11 @@ Product CI, and it prints the hosted GPU runs that you still have to start. Afte
 a missing include. Run it again then.
 See [Native gate](docs/CONTRIBUTOR-RULES.md#native-gate).
 
-Also run the checks appropriate to the files changed. Repository governance changes run at least:
+Also run the checks appropriate to the files changed. Every change runs at least the conventions, which the native gate
+includes:
 
 ```sh
-sh scripts/check-dashes.sh --tree
-sh scripts/check-prose.sh --tree
-sh scripts/check-home-paths.sh --tree
-sh scripts/check-file-size.sh --tree
-sh scripts/check-agent-instructions.sh --tree
-bash scripts/check-doc-versions.sh
+python3 -B scripts/check_conventions.py
 ```
 
 Plain `dotnet test` skips GPU facts. GPU work follows `docs/CROSS-PLATFORM.md` and uses the relevant

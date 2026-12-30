@@ -16,6 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+from check_conventions import CHECKS
 from native_gate.gate import STATE, Gate, Options
 from native_gate.jobs import InOrder
 from native_gate.locks import run_lock
@@ -41,7 +42,7 @@ TOOLING_VERIFY = "tools/ScriptProbe.Verify"
 TOOLING_VERIFY_DEPENDENCY = "tools/ScriptProbe.Support"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
           "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
-          "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py")
+          "scripts/check_conventions.py", "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
@@ -69,7 +70,10 @@ exec cat "$FIXTURE_GITHUB/$pages/${{path%%\\?*}}"
 LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
 TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "gh", "xcrun", "getconf")
-GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests", "doc-versions")
+# The conventions that fail when a document names them after the word FAULT.
+GUARDS = {name: word for name, command in CHECKS.items() for word in command
+          if word.startswith("scripts/") and name != "required test names"}
+FAULTS = "git grep -q 'FAULT {name}$' -- docs README.md"
 
 # A check fails when a native file names it, or it and its first argument, after the word FAULT.
 CHECK = """import pathlib, sys
@@ -140,7 +144,7 @@ def files():
         ".gitignore": "bin/\nobj/\n/native/out/\n/local-feed/\n",
         ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n", 
         ".github/workflows/product-ci.yml": "jobs:\n  printf 'scripts/%s.py\\n' test_lists \\\n    test_native_handoff |\n",
-        "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
+        "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".prose-baseline": "# prose\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
         "test-shared/ManagedImageCodec.runsettings": "<RunSettings />\n",
         "native/areas.txt": "core core\naudio audio\ngpu gpu\nrender render\nworld physics\n", "Directory.Build.props": "<Project />\n",
         "native/CMakeLists.txt": "# flag -O2\n", "native/.clang-tidy": "Checks: all\n", "native/.clang-format": "Style: one\n",
@@ -237,8 +241,9 @@ def files():
     for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi", "bindings"):
         texts[f"native/scripts/{name}.py"] = CHECK
     texts["native/scripts/check-native-dev-sources.py"] = DATABASE + CHECK
-    for name in GUARDS:
-        texts[f"scripts/check-{name}.sh"] = f"! git grep -q 'FAULT {name}$' -- docs README.md\n"
+    for name, script in GUARDS.items():
+        faults = FAULTS.format(name=name)
+        texts[script] = f"import os, sys\nsys.exit(not os.system({faults!r}))\n" if script.endswith(".py") else f"! {faults}\n"
     presets = ("macos-arm64", "macos-arm64-dev", "linux-x64", "linux-arm64")
     texts["native/CMakePresets.json"] = json.dumps({"configurePresets": [{"name": name} for name in presets]})
     texts["native/ci/build-recipe.json"] = json.dumps({
@@ -459,6 +464,7 @@ METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"}
 SHARDED = {f"Vulkan renderer {number}" for number in range(1, 4)}
 GPU = METAL | SHARDED | {"Vulkan managed goldens", "Vulkan renderer faults 1", "Vulkan renderer faults 2", "Vulkan candidate", "Vulkan candidate waits"}
 SUITES = ORDINARY | GPU | {"Physics.Tests native"}
+LOADS_THE_LIBRARY = SUITES - {"Plain.Tests ordinary"}
 # The suites that run in parts and are held together.
 ROSTERS = {"Vulkan renderer roster", "Vulkan renderer faults roster"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
@@ -467,7 +473,9 @@ MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")
 EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/gpu/vulkan/device.cpp",
                                   "src/physics/world.cpp", "src/render/render.cpp", "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp",
                                   "tests/test_render.cpp")
-DOCUMENTS = {"doc versions", "whitespace"}
+DOCUMENTS = {"whitespace", *CHECKS}
+# What reads every file, so any change takes it again.
+WHOLE_TREE = DOCUMENTS - {"required test names"}
 HERE = ("--base", "HEAD")
 DEV_BUILD = "native/out/build/macos-arm64-dev"
 

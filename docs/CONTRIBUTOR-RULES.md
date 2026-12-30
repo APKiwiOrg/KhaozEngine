@@ -435,15 +435,15 @@ new files included, with the commit the branch left `--base` at, `origin/main` u
 
 | Run | Preset | Steps | Use |
 |---|---|---|---|
-| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | Those the change seems to reach, by folders, the project graph and file names. It can miss a test | While working. Never evidence |
-| `native-gate.py --final` | The same. In CI every run takes the ordinary preset | What Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
+| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | The conventions, and those the change seems to reach by folders, the project graph and file names. It can miss a test | While working. Never evidence |
+| `native-gate.py --final` | The same. In CI every run takes the ordinary preset | The conventions, and what Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
 
-`--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
-tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
-sources with `metal` or `cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of
-Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas
-only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
-`native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+`--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, and lint of the sources
+the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and sources with `metal` or
+`cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of Product CI fails when a
+build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas only. After a change
+of nothing but prose it runs the conventions and the whitespace check of Git alone. Without a change under `native/`,
+`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
 **Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
 One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
@@ -465,9 +465,13 @@ asks again. A change without a file under `native/` needs no answer, and Linux a
 [`check-native-dev-sources.py`](../native/README.md#local-development-build) finds a missing include in the changed
 files before Product CI does.
 
-Both runs take the Python tests that `Test: native-lint` starts from `native/scripts`, each when a file it reads changed,
-such as a list of required tests. The gate reads their names from `product-ci.yml`. The verdict leaves those that take
-minutes to that job.
+Both runs take every check of `scripts/check_conventions.py` on every change, each as a step with its own log and
+receipt, so a finding there does not wait for `Test: conventions` of Product CI. The gate shows them new files that Git
+does not hold yet.
+
+Both runs also take the Python tests that `Test: native-lint` starts from `native/scripts`, each when a file it reads
+changed, such as a list of required tests. The gate reads their names from `product-ci.yml`. The verdict leaves those
+that take minutes to that job.
 
 After the native build the checks, guards and lint run first, all of them to their end, so one run shows every finding.
 The native tests, the managed build, the managed tests and the GPU suites start only when all of those are green. A
@@ -736,14 +740,20 @@ commit. It restores, builds, packs and publishes, skips the full test, determini
 jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
 manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
-The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
-`scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,
-`scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The dash, prose, file
-size, scratch and home-path checks judge a tracked file by its content in the index, or by its working copy when
-`git diff` lists it, because opening every file takes minutes on a machine that scans each open. They skip an
-untracked file until it is added. `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project
-already needs its documentation. A file marked `assume-unchanged` or `skip-worktree` is judged by the index alone,
-and a file behind a clean filter such as Git LFS by the pointer the index holds.
+`python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in about a minute
+on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
+`Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
+a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
+Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file
+size check is gone, because those two pass without one. Through build-slot it is one job of kind `lint`.
+
+Run by hand, the check of the managed renderer tests sees tracked files only, so add a new test with `git add -N`
+first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
+file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
+minutes on a machine that scans each open. They skip an untracked file until it is added.
+`scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
+file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
+as Git LFS by the pointer the index holds.
 Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
 pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits

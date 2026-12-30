@@ -23,13 +23,41 @@ from native_gate.lint_tests import LONG, WORKFLOW, reached, started
 from native_gate.locks import part_lock, run_lock
 from native_gate.native_steps import NativeCompile
 from native_gate.parts import result_path
-from native_gate.planner import Part, check_writes
+from native_gate.planner import Part, check_writes, hosted_gpu_runs
 from native_gate.receipts import Receipts, read_json, write_json
 from native_gate.rosters import NAMESPACE, read_results
 from native_gate.run import FAILED, PASSED, Summary, _collect
 from native_gate.shader_caches import shader_cache
 from native_gate.steps import Step, StepFailed
 from native_gate.tree import GateError, Tree
+
+
+class HostedGpuRuns(unittest.TestCase):
+    def asked(self, path):
+        return [command.partition(" -f ")[2] for command in hosted_gpu_runs({path}, "main")]
+
+    def test_a_change_of_the_renderer_asks_for_the_whole_hosted_gpu_run(self):
+        metal, vulkan, windows = "legs=metal-native -f renderer=native", "legs=vulkan-native -f renderer=both", "legs=windows-vulkan-native"
+        for path, legs in {
+                "native/src/gpu/gpu.cpp": [metal, vulkan], "native/src/render/render.cpp": [metal, vulkan],
+                "KhaozEngine.Render3D/Scene.cs": [metal, vulkan],
+                "KhaozEngine.Render3D/Shaders/sky.slang": [metal, vulkan], "native/src/gpu/vulkan/device.cpp": [metal, vulkan, windows],
+                "KhaozEngine.Gpu.Vulkan/Backend.cs": [metal, vulkan, windows], "native/src/audio/audio.cpp": [],
+                "native/src/platform/tests/test_platform_replay.cpp": [],
+                "native/src/gpu/presentation/win32_vulkan_window.cpp": [metal, vulkan, windows], "native/managed/NativeGpuApi.cs": [metal, vulkan],
+                "KhaozEngine.Terrain.Render3D/Cover.cs": [metal, vulkan], "build/KhaozEngine.Shaders.targets": [metal, vulkan]}.items():
+            with self.subTest(path):
+                self.assertEqual(self.asked(path), legs)
+
+    def test_a_change_of_the_metal_windows_asks_for_the_hosted_run_that_opens_them(self):
+        ordinary, both, vulkan = "legs=metal-native -f renderer=ordinary", "legs=metal-native -f renderer=both", "legs=vulkan-native -f renderer=both"
+        for path, legs in {
+                "KhaozEngine.Windowing/AppWindow.cs": [ordinary], "KhaozEngine.Game/GameAppDisposal.cs": [ordinary],
+                "native/src/platform/platform_cocoa_window.mm": [ordinary], "KhaozEngine.Gpu/IGpuCloseOutcome.cs": [both, vulkan],
+                "KhaozEngine.Gpu.Metal/Internal/Cpp/CppMetalWindowDevice.cs": [both, vulkan], "native/src/gpu/metal/window.cpp": [both, vulkan],
+                "KhaozEngine.Render.Tests/Gpu/MetalWindowCaptureGpuTests.cs": [both, vulkan]}.items():
+            with self.subTest(path):
+                self.assertEqual(self.asked(path), legs)
 
 
 class Trees(unittest.TestCase):

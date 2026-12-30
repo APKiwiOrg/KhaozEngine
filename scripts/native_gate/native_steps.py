@@ -5,6 +5,7 @@ import re
 import shutil
 import time
 
+from check_conventions import CHECKS
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
@@ -175,21 +176,20 @@ class NativeCheck(Step):
 
 
 class RepositoryCheck(Step):
-    """A guard over the documents and names of the repository. Git shows it every file, added or not."""
+    """A convention of the repository. Git shows it every file, added or not."""
 
     kind = "lint"
     area = "all"
 
     def tools(self):
-        return [self.gate.tools.describe("git", "--version")]
+        return [self.gate.tools.describe("git", "--version"), self.gate.tools.python()]
 
     def outside(self):
         return self.gate.fork
 
     def perform(self, log):
-        commands = {"whitespace": ["git", "diff", "--check", self.gate.fork], "doc versions": ["bash", "scripts/check-doc-versions.sh"]}
-        self.call(log, *commands.get(self.name, ["sh", f"scripts/check-{self.name}.sh", "--tree"]),
-                  environment=self.gate.tree.environment)
+        commands = {**CHECKS, "whitespace": ("git", "diff", "--check", self.gate.fork)}
+        self.call(log, *commands[self.name], environment=self.gate.tree.environment)
         return {}
 
 

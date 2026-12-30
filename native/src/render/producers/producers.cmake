@@ -21,8 +21,10 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.ProducersFoliage 4 --test-suite=RenderProducersFoliage)
 
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
-        target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp")
+        target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp"
+            "${PROJECT_SOURCE_DIR}/tests/test_render_producers_tile_ground.cpp")
         khaoz_add_doctest(render.Cpu.ProducersTerrain 3 --test-suite=RenderProducersTerrain)
+        khaoz_add_doctest(render.Cpu.ProducersTileGround 1 --test-suite=RenderProducersTileGround)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_ground_cover.cpp")
         khaoz_add_doctest(render.Cpu.ProducersGroundCover 4 --test-suite=RenderProducersGroundCover)
     endif()

@@ -2707,11 +2707,12 @@ around them. A bound can therefore be a few units in the last place wider than t
 
 `khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
 `height` and `materials` channels, with the same bits as the managed rules that the test reference of
-`TileGroundMesher` holds. The host keeps the material slot map and passes it as a table sorted by material, so a
+`TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the
+region on the other side for the material and jitter of its far corners, and the channel reads nothing there. The host keeps the material slot map and passes it as a table sorted by material, so a
 material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
 vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
 mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
-replays. A call that lacks room writes only the counts. The merge looks a vertex up in a fixed number of probes and
+replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
 then in a tree, so no set of positions makes it quadratic.
 
 `khaoz_producers_ground_cover` expands the cover of one tile region, every foliage layer in document order, from the

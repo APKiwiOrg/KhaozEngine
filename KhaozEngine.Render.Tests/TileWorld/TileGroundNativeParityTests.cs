@@ -29,6 +29,7 @@ public sealed class TileGroundNativeParityTests
         { "steep", true, TileColors.DefaultJitterAmplitude },
         // Widths that the catalog rules refuse, set after the load. The options' width stands in for them.
         { "refused widths", true, TileColors.DefaultJitterAmplitude },
+        { "wrapped key", true, TileColors.DefaultJitterAmplitude },
     };
 
     [Theory]
@@ -128,8 +129,20 @@ public sealed class TileGroundNativeParityTests
         "bridge" => (TileBridgeTestData.World(), TileBridgeTestData.Catalogs),
         "steep" => (SteepWallTestData.World(), SteepWallTestData.Catalogs()),
         "refused widths" => (Edges(), RefusedWidths()),
+        "wrapped key" => (WrappedKey(), TileRenderTestData.Catalogs),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
+
+    // The origin of the second region wraps onto the first, whose ground it then draws.
+    static TileWorldDocument WrappedKey()
+    {
+        var doc = new TileWorldDocument { Id = "wrapped-key", DisplayName = "Wrapped key" };
+        doc.GetOrCreateRegion(new RegionCoord(0, 0));
+        doc.GetOrCreateRegion(new RegionCoord(1 << 26, 0));
+        doc.SetUnderlay(20, 20, 0, TileRenderTestData.Grass);
+        doc.SetOverlay(20, 20, 0, TileRenderTestData.Road);
+        return doc;
+    }
 
     static TileWorldCatalogs RefusedWidths()
     {

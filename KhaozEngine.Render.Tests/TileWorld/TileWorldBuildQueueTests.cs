@@ -372,10 +372,12 @@ public class TileWorldBuildQueueTests
         Assert.Throws<ObjectDisposedException>(() => queue.Request(Request(3, TileWorldBuildKind.FullGround, 1)));
     }
 
-    [Fact]
-    public void Every_requested_input_is_released_whether_it_ran_failed_or_was_dropped()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_requested_input_is_released_whether_it_ran_failed_or_was_dropped(bool drainFails)
     {
-        var dispatcher = new DroppingDispatcher();
+        var dispatcher = new DroppingDispatcher { DrainFails = drainFails };
         var released = new HashSet<int>();
         var queue = new TileWorldBuildQueue<int, int>(
             request => request.Input == 3 ? throw new PlannedCleanupException() : request.Input, _ => { },
@@ -395,7 +397,7 @@ public class TileWorldBuildQueueTests
         // 5 is scheduled and never run, 6 waits.
         queue.Request(Request(5, TileWorldBuildKind.FullGround, 1));
         queue.Request(Request(6, TileWorldBuildKind.FullGround, 1));
-        queue.Dispose();
+        Assert.Equal(drainFails, Record.Exception(queue.Dispose) is PlannedCleanupException);
         Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, released.Order());
     }
 
@@ -483,6 +485,8 @@ public class TileWorldBuildQueueTests
     {
         readonly Queue<Action> _scheduled = new();
 
+        public bool DrainFails { get; init; }
+
         public void Schedule(Action build) => _scheduled.Enqueue(build);
 
         public void RunNext()
@@ -490,7 +494,11 @@ public class TileWorldBuildQueueTests
             if (_scheduled.TryDequeue(out Action? build)) build();
         }
 
-        public void Drain() => _scheduled.Clear();
+        public void Drain()
+        {
+            _scheduled.Clear();
+            if (DrainFails) throw new PlannedCleanupException();
+        }
     }
 
     sealed class PlannedCleanupException : Exception;

@@ -16304,6 +16304,8 @@ history position from `MarkSaved` and the authored content. A command supplies d
 Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
 each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
 An entry with a `FoliageLayerId` reports that layer alone, over the tiles that its raster covers. Collision skips it.
+Give the editor and the view of one world the same `TileWorldCatalogs` object, because two objects, even with equal
+entries, are compared again at every step.
 
 Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
 or save. Undo and redo also seal it. The MCP tool seals after every command.

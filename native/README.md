@@ -4378,7 +4378,8 @@ one outward representable step, and leaves Y unbounded. Placement discovery unio
 and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
 verified collision or selection resource. The traversal checks counts against remaining bytes,
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
-Dependency visitation preserves declared order and repetitions.
+Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
+`nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages

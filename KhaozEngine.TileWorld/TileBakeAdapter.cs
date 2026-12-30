@@ -68,7 +68,7 @@ internal static unsafe class TileBakeAdapter
                 throw new ArgumentException("The world has another plane count.", nameof(planes));
             var map = new TileCollisionMap(planes);
             changes = new TileCollisionChange[rows.Length];
-            int slots = checked(planes * TileRegion.TileCount);
+            int slots = rows.IsEmpty ? 0 : checked(planes * TileRegion.TileCount);
             for (int i = 0; i < rows.Length; i++)
             {
                 ref var row = ref rows[i];
@@ -166,20 +166,16 @@ internal static unsafe class TileBakeAdapter
         {
             var rows = new ReadOnlySpan<khaoz_tiles_map_baked_region>(reply.regions, checked((int)reply.region_count));
             forward = rows.IsEmpty ? [] : new TileCollisionChange[rows.Length];
-            TileCollisionChange[] reverse = rows.IsEmpty ? [] : new TileCollisionChange[rows.Length];
-            int count = map.Regions.Count, peak = count;
-            int slots = checked(map.PlaneCount * TileRegion.TileCount);
+            int slots = rows.IsEmpty ? 0 : checked(map.PlaneCount * TileRegion.TileCount);
             for (int i = 0; i < rows.Length; i++)
             {
                 ref readonly var row = ref rows[i];
                 var region = new RegionCoord(row.key.rx, row.key.rz);
                 var previous = map.Block(region);
-                reverse[rows.Length - i - 1] = new(region, previous);
                 if (row.flags.block == 0)
                 {
                     if (previous is null) throw new InvalidDataException("A native rebake removed a missing region.");
                     forward[i] = new(region, null);
-                    count--;
                 }
                 else
                 {
@@ -189,11 +185,10 @@ internal static unsafe class TileBakeAdapter
                     consumed = i + 1;
                     var block = TileNativeBlock.Adopt(row.flags.block, (nint)row.flags.address, TileBlockKind.Shorts, slots, 0);
                     forward[i] = new(region, block);
-                    peak = Math.Max(peak, checked(++count));
                 }
             }
-            edit = new Edit(map, forward, reverse);
-            edit.Reserve(reply.token, peak);
+            edit = new Edit(map, forward);
+            edit.Reserve(reply.token);
             return edit;
         }
         catch
@@ -209,20 +204,21 @@ internal static unsafe class TileBakeAdapter
     }
 
     /// <summary>A prepared rebake that can publish once and restore once.</summary>
-    internal sealed class Edit(TileCollisionMap map, TileCollisionChange[] forward, TileCollisionChange[] reverse)
+    internal sealed class Edit(TileCollisionMap map, TileCollisionChange[] forward)
         : SafeHandle(IntPtr.Zero, ownsHandle: true)
     {
         private enum EditState : byte { Staged, Published, Restored }
 
+        private readonly TileCollisionRegions _held = map.Held, _next = map.Held.With(forward);
         private readonly ulong _before = map.Revision;
         private ulong _after;
         private EditState _state;
 
         public override bool IsInvalid => handle == 0;
 
-        internal void Reserve(ulong token, int peak)
+        internal void Reserve(ulong token)
         {
-            _after = map.ReserveEdit(peak);
+            _after = map.ReserveEdit();
             SetHandle(unchecked((nint)token));
         }
 
@@ -236,7 +232,7 @@ internal static unsafe class TileBakeAdapter
             int status = khaoz_tiles_map_exchange_bake(unchecked((ulong)handle));
             if (status == (int)KHAOZ_ERROR_STALE_HANDLE) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
             TileNativeRefusal.ThrowIfFailed(status, default);
-            map.ApplyEdit(publish ? forward : reverse, publish ? _after : _before);
+            map.ApplyEdit(publish ? _next : _held, publish ? _after : _before);
             _state = publish ? EditState.Published : EditState.Restored;
             GC.KeepAlive(this);
         }

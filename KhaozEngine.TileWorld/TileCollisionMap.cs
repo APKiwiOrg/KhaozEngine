@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -9,10 +10,10 @@ namespace KhaozEngine.TileWorld;
 /// <see cref="TileCollisionFlags.Blocked"/>, so an unloaded region is a wall rather than a void, and an
 /// <see cref="Or"/> outside storage is DROPPED, so a mirrored wall edge or a footprint spilling past the tracked
 /// world cannot allocate a region and turn the whole of it walkable. <see cref="EnsureRegion"/> is the only
-/// public way to add storage.</summary>
+/// public way to add storage. Several threads may read while one writes.</summary>
 public sealed class TileCollisionMap
 {
-    readonly Dictionary<RegionCoord, TileNativeBlock> _regions = new();
+    volatile TileCollisionRegions _regions = TileCollisionRegions.Empty;
     TileWorldDocument? _editingWorld;
     bool _held;
     TileLiveCollisionMap? _live;
@@ -26,14 +27,15 @@ public sealed class TileCollisionMap
 
     /// <summary>Planes each region of this map carries, fixed at construction.</summary>
     public int PlaneCount { get; }
-    /// <summary>Every region that currently has storage.</summary>
-    public IReadOnlyCollection<RegionCoord> Regions => _regions.Keys;
+    /// <summary>Every region that currently has storage. A walk keeps the regions it began with.</summary>
+    public IReadOnlyCollection<RegionCoord> Regions { get; }
 
     /// <summary>Builds an empty map whose regions each hold planeCount planes.</summary>
     public TileCollisionMap(int planeCount)
     {
         if (planeCount < 1) throw new ArgumentOutOfRangeException(nameof(planeCount));
         PlaneCount = planeCount;
+        Regions = new RegionView(this);
     }
 
     internal void BindEditingWorld(TileWorldDocument document) => _editingWorld = document;
@@ -57,10 +59,10 @@ public sealed class TileCollisionMap
     {
         ThrowIfHeld();
         if (HasRegion(c)) return;
-        _regions.EnsureCapacity(checked(_regions.Count + 1));
         var block = NewStorage();
+        var next = _regions.With([new(c, block)]);
         Live.SetRegion(c, block);
-        _regions.Add(c, block);
+        _regions = next;
         RecordWrite();
     }
 
@@ -71,8 +73,9 @@ public sealed class TileCollisionMap
     {
         ThrowIfHeld();
         if (!HasRegion(c)) return;
+        var next = _regions.With([new(c, null)]);
         Live.SetRegion(c, null);
-        _regions.Remove(c);
+        _regions = next;
         RecordWrite();
     }
 
@@ -80,37 +83,29 @@ public sealed class TileCollisionMap
     internal void Install(TileCollisionChange[] regions)
     {
         if (regions.Length == 0) return;
-        _regions.EnsureCapacity(regions.Length);
+        var next = _regions.With(regions);
         Live.SetRegions(regions);
-        Apply(regions);
+        _regions = next;
         RecordWrite();
     }
 
-    /// <summary>Makes room for a prepared edit and gives the revision that the map has once it is published.</summary>
-    internal ulong ReserveEdit(int peakCount)
-    {
-        _regions.EnsureCapacity(peakCount);
-        return ++_nextRevision;
-    }
+    /// <summary>The regions as they stand, which a prepared edit builds on.</summary>
+    internal TileCollisionRegions Held => _regions;
+
+    /// <summary>The revision that the map has once a prepared edit is published.</summary>
+    internal ulong ReserveEdit() => ++_nextRevision;
 
     /// <summary>Follows an exchange that native code has made. It needs no memory.</summary>
-    internal void ApplyEdit(ReadOnlySpan<TileCollisionChange> changes, ulong revision)
+    internal void ApplyEdit(TileCollisionRegions regions, ulong revision)
     {
-        Apply(changes);
+        _regions = regions;
         Revision = revision;
-    }
-
-    void Apply(ReadOnlySpan<TileCollisionChange> changes)
-    {
-        foreach ((RegionCoord region, TileNativeBlock? flags) in changes)
-            if (flags is null) _regions.Remove(region);
-            else _regions[region] = flags;
     }
 
     void RecordWrite() => Revision = ++_nextRevision;
 
     /// <summary>The region's flag storage, or null when the region is absent.</summary>
-    internal TileNativeBlock? Block(RegionCoord c) => _regions.GetValueOrDefault(c);
+    internal TileNativeBlock? Block(RegionCoord c) => _regions.Block(c);
 
     /// <summary>Flags at this world tile, <see cref="TileCollisionFlags.Blocked"/> when the region has no
     /// storage or the plane is out of range.</summary>
@@ -163,4 +158,11 @@ public sealed class TileCollisionMap
 
     static int Index(int x, int z, int plane) =>
         plane * TileRegion.TileCount + TilePlaneData.Index(x & (TileRegion.Size - 1), z & (TileRegion.Size - 1));
+
+    sealed class RegionView(TileCollisionMap map) : IReadOnlyCollection<RegionCoord>
+    {
+        public int Count => map._regions.Count;
+        public IEnumerator<RegionCoord> GetEnumerator() => map._regions.Keys.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

@@ -57,6 +57,70 @@ public sealed class TileCollisionRebakeTests
     }
 
     [Theory]
+    [InlineData("a negative side", 1)]
+    [InlineData("a negative side of a turned object", 1)]
+    [InlineData("a side as long as an int", int.MaxValue)]
+    [InlineData("an area at the end of an int", 1)]
+    public void A_rebake_whose_tiles_do_not_fit_names_the_growth_and_keeps_the_flag_of_a_game(string cause, int growth)
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld(1, new RegionCoord(-1, 0));
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        bool turned = cause == "a negative side of a turned object";
+        doc.AddObject("tree", -50, 10, 0, turned ? 1 : 0);
+        var map = TileCollisionBaker.Bake(doc, catalogs);
+        map.Or(-10, 10, 0, TileCollisionFlags.ProjectileBlocked);
+        TileObjectArchetype tree = catalogs.Archetype("tree")!;
+        if (cause == "a negative side") tree.SizeX = int.MinValue;
+        if (turned) tree.SizeZ = int.MinValue;
+        if (cause == "a side as long as an int") tree.SizeX = int.MaxValue;
+        TileRect dirty = new(cause == "an area at the end of an int" ? int.MinValue : -10, 10, 1, 1);
+
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => TileCollisionBaker.Rebake(map, doc, catalogs, dirty, 0));
+
+        Assert.Equal(("n", (object)growth), (refusal.ParamName, refusal.ActualValue));
+        Assert.Equal(TileCollisionFlags.ProjectileBlocked, map.Get(-10, 10, 0));
+    }
+
+    /// <summary>A lookup and a walk each read one such state, so a writer on another thread cannot mix two of them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_reader_keeps_the_regions_it_began_with_while_a_writer_changes_them(bool byRebake)
+    {
+        RegionCoord dropped = default, kept = new(1, 0), added = new(2, 0);
+        var catalogs = TileWorldTestData.EditingCatalogs();
+        var map = TileCollisionBaker.Bake(TileWorldTestData.FlatWorld(1, dropped, kept), catalogs);
+        var regions = map.Regions;
+        TileCollisionRegions before = map.Held;
+        using var walk = regions.GetEnumerator();
+        Assert.True(walk.MoveNext());
+
+        if (byRebake)
+        {
+            using var edit = TileBakeAdapter.Stage(TileWorldTestData.FlatWorld(1, kept, added), catalogs, map,
+                [(dropped.Rect, 0), (added.Rect, 0)])!;
+            Assert.Same(before, map.Held);
+            edit.Exchange();
+            Assert.Equal([added, kept], regions);
+            edit.Exchange();
+            Assert.Same(before, map.Held);
+        }
+        else
+        {
+            map.RemoveRegion(dropped);
+            map.EnsureRegion(added);
+            Assert.Equal([added, kept], regions);
+            Assert.Equal(2, regions.Count);
+        }
+
+        Assert.True(walk.MoveNext());
+        Assert.Equal(kept, walk.Current);
+        Assert.False(walk.MoveNext());
+        Assert.NotNull(before.Block(dropped));
+        Assert.Null(before.Block(added));
+    }
+
+    [Theory]
     [InlineData("same regions")]
     [InlineData("changed regions")]
     [InlineData("object outside its region")]

@@ -158,6 +158,10 @@ so each of their rules exists once. Native queries hold the region table for one
 One writer can update the flags while a query reads them, so a query may observe several edits. A region block
 stays alive for as long as its managed holder or native map retains it.
 
+The managed table of the regions never changes. Adding or removing regions copies it and puts the copy in its place, so
+`Get`, `HasRegion` and a walk of `Regions` take no lock and each see one state while a writer works. A copy costs what
+the map holds, so load many regions with one bake and not with `EnsureRegion` one by one.
+
 ### Collision bakes
 
 `TileCollisionBaker` and the editor run the native [bake and rebake](../native/README.md#world-data-domain) through
@@ -552,7 +556,8 @@ attempts to delete its old file.
 `FindMarker(name)` and `Markers` answer off the manifest's marker index with no
 region read at all, which is how a client finds the spawn before it streams anything. The index is DERIVED from
 the regions, like the collision map: `Save` rebuilds it for every region it holds and carries the rest forward
-from the document's source, so a partial save keeps the markers of regions it never materialised. It rides
+from the document's source, so a partial save keeps the markers of regions it never materialised. A walk of
+`KnownRegions` or `Markers` keeps the keys it began with, so ask `IsKnown` or `FindMarker` after a deletion. It rides
 outside `OfWorld`, which reads region hashes and the header only, so no digest moved when it landed. A world
 saved by an older engine carries no index and answers null.
 

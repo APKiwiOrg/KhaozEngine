@@ -929,7 +929,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles calls, internal renderer lease)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, the worldstore and tiles calls of collision, bakes, searches, saves and native versions, internal renderer lease)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 

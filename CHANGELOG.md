@@ -51,17 +51,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
 - The collision of a tile world is decided in C++ alone. `TileCollisionMap`, `TileCollision`, `TilePathfinder`,
   `TileReach`, `TileInteractionReach` and `TileCollisionBaker` keep their names, parameters and answers and call
-  `khaoz_native`. So a process that only asks a collision map loads that library too.
+  `khaoz_native`. So a process that only asks a collision map loads that library too. A new `TileEditingDocument` and a bake
+  need it even for a world without regions. An empty `TileCollisionMap` and its `Get` do not.
 - **Breaking.** `TileCollisionBaker.Bake` and `Rebake` refuse a region with another plane count than its document with
   `RegionPlaneCountMismatch`, and `Rebake` refuses a map with another plane count with `CollisionPlaneCountMismatch`. Set
   `PlaneCount` before you add regions, and bake a new map after you change it.
 - A refused `TileCollisionBaker.Rebake` leaves the map as it was.
+- Several threads may read a `TileCollisionMap` while one writes it. A walk of `TileCollisionMap.Regions` keeps the regions
+  it began with and no longer throws when a region is added or removed. Call `HasRegion` before you use one of them.
 - A collision bake takes a version of the document. Several threads may still bake one document, but not while another one
   writes or saves it. A baked document keeps a native version of itself, about 6 MB at 4,096 regions with one plane.
 - **Breaking.** A changed foliage layer no longer lists every loaded region in `TileEditingDocument.PendingRebuilds`. It is
   one entry over the tiles that its raster covers, with the id of the layer in `TileDirtyRect.FoliageLayerId`, or two entries
   when the layer changed its plane. Collision is not rebaked for it. A listener that grew plants again for every area reads
   `FoliageLayerId` and grows only that layer. A listener that hands each rect to `TileWorldView.MarkDirty` needs no change.
+  An edit that changes a layer more than once still gives one entry for it on each plane, over all of its rasters.
+- **Breaking.** A walk of `TileWorldSource.KnownRegions` or `Markers` keeps the keys it began with, also when a region is
+  deleted on the way. The deleted ones were left out before. Ask `IsKnown` or `FindMarker` before you use such a key.
 - An edit, its undo, a dirty check and a marker lookup of a tile world cost the same however many regions are loaded. One
   painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
   tile size or plane height.

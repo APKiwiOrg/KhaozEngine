@@ -26,7 +26,8 @@ internal readonly record struct GroundQuery(khaoz_nav_question Question, khaoz_n
         question.goal.anchor = Vector(goal.Anchor);
         question.goal.extent = goal.HorizontalExtent;
         if (goal.Predicate is ReachGoalSnapshot reach && reach.TryDescribe(ref question.goal)) return new(question, []);
-        khaoz_nav_cell[] cells = Choose(navigation, goal);
+        // Without a place to stand at the start there is no route, and the caller's function is not asked.
+        khaoz_nav_cell[] cells = navigation.SharesStart(start, start) ? Choose(navigation, goal) : [];
         question.goal.kind = (byte)KHAOZ_NAV_GOAL_CELLS;
         question.goal.cell_count = (uint)cells.Length;
         return new(question, cells);

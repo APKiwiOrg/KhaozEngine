@@ -9,6 +9,7 @@ namespace KhaozEngine.Movement;
 internal sealed unsafe class GroundNativeHandle : SafeHandle
 {
     private readonly bool _search;
+    private long _pressure;
 
     private GroundNativeHandle(bool search) : base(IntPtr.Zero, ownsHandle: true) => _search = search;
 
@@ -16,12 +17,14 @@ internal sealed unsafe class GroundNativeHandle : SafeHandle
 
     internal ulong Token => unchecked((ulong)(nuint)handle);
 
-    internal static GroundNativeHandle CreateMap(khaoz_nav_map_desc* desc)
+    /// <summary>Makes a map and tells the collector of the memory it holds outside its heap.</summary>
+    internal static GroundNativeHandle CreateMap(khaoz_nav_map_desc* desc, long bytes)
     {
         var owner = new GroundNativeHandle(search: false);
         ulong token = 0;
         int status = khaoz_nav_map_create(desc, &token);
         owner.Receive(status, token, "map");
+        if (bytes > 0) GC.AddMemoryPressure(owner._pressure = bytes);
         return owner;
     }
 
@@ -51,5 +54,8 @@ internal sealed unsafe class GroundNativeHandle : SafeHandle
     }
 
     protected override bool ReleaseHandle()
-        => (_search ? khaoz_nav_search_release(Token) : khaoz_nav_map_release(Token)) == 0;
+    {
+        if (_pressure > 0) GC.RemoveMemoryPressure(_pressure);
+        return (_search ? khaoz_nav_search_release(Token) : khaoz_nav_map_release(Token)) == 0;
+    }
 }

@@ -117,6 +117,53 @@ public sealed class GroundPlanningLeaseTests
         Assert.Equal(new Vector2(7.5f, 0.5f), End(next));
     }
 
+    [Fact]
+    public void ASearchThatCannotLetGoOfItsQuestionStillPassesTheSlotOn()
+    {
+        var (navigation, planner) = Field();
+        using var pool = navigation.CreatePlanningWorkspaces(1);
+        using var first = planner.BeginPath(West, Goal(East), 0f, PathQueryBudget.Default, pool);
+        first.Advance(new(32));
+        using var second = planner.BeginPath(West, Goal(North), 0f, PathQueryBudget.Default, pool);
+        navigation.NativeView.Dispose();
+
+        first.Cancel();
+
+        // Only a request that holds the slot reaches the released map.
+        Assert.Throws<InvalidOperationException>(() => Finish(second));
+    }
+
+    [Fact]
+    public void APlanThatFailsOrIsRefusedLeavesTheFallbackForTheNext()
+    {
+        var (navigation, _) = Field();
+        var planner = new GroundPlanner(navigation, straighten: true);
+        using PathPlanWorkspaces foreign = Field().Navigation.CreatePlanningWorkspaces(1);
+        var thrown = new NavGoalRegion(East, 1f, _ => throw new InvalidTimeZoneException());
+        int Waypoints() => planner.FindPath(West, Goal(East), 0f, PathQueryBudget.Default).Waypoints.Count;
+        int straight = Waypoints();
+
+        planner.FallBackOnce();
+        Assert.Throws<InvalidTimeZoneException>(() => planner.FindPath(West, thrown, 0f, PathQueryBudget.Default));
+        Assert.Throws<ArgumentException>(() => ((IIncrementalRegionPathPlanner)planner)
+            .BeginPath(West, Goal(East), 0f, PathQueryBudget.Default, foreign));
+
+        Assert.True(Waypoints() > straight);
+        Assert.Equal(straight, Waypoints());
+    }
+
+    [Fact]
+    public void AGoalFunctionIsNotAskedWhenTheBodyCannotStandAtTheStart()
+    {
+        var (navigation, _) = Field();
+        int asked = 0;
+        var goal = new NavGoalRegion(East, 1f, _ => ++asked > 0);
+
+        NavPath path = navigation.Planner.FindPath(new(-20f, 0f, 0.5f), goal, 0f, PathQueryBudget.Default);
+
+        Assert.Equal((NavPathStatus.Unreachable, 0), (path.Status, asked));
+    }
+
     // A native search refuses a second thread, so a shared one would fail a call here.
     [Fact]
     public void QuestionsAskedByManyThreadsAtOnceEachGetTheirOwnSearch()

@@ -18,11 +18,7 @@ internal interface IIncrementalRegionPathPlanner : IRegionPathPlanner
     /// <summary>The exact navigation space used by this planner's requests when <see cref="SupportsRequests"/> is true.</summary>
     NavSpace Space { get; }
 
-    /// <summary>Creates a pool of <paramref name="count"/> search workspaces for this planner's requests.
-    /// Each workspace's buffers are preallocated for the grid and the expansion cap in <paramref name="largestBudget"/>.
-    /// The planner's workspace buffers never grow during an advance. Publishing a nonempty route allocates its
-    /// result. Caller predicates may allocate their own storage. The declared expansion cap and snap radius limit
-    /// every begin. Either walk policy is supported. See <see cref="PathPlanWorkspaces"/> for the lease rules.</summary>
+    /// <summary>Creates a pool of search workspaces that refuses a query above <paramref name="largestBudget"/>.</summary>
     /// <exception cref="NotSupportedException">The planner requires synchronous queries. A grid traversal
     /// constraint can scan a footprint inside one search operation. Region goals also require surface heights
     /// on every grid layer.</exception>

@@ -50,7 +50,10 @@ internal static unsafe class GroundNativeMapBuilder
                 layer_count = (uint)count,
                 link_count = (uint)links.Length,
             };
-            var view = GroundNativeHandle.CreateMap(&desc);
+            // The native map keeps about what it is handed.
+            long bytes = arena.Bytes + (long)columns.Starts.Length * sizeof(int) +
+                (long)columns.Surfaces.Length * sizeof(PhysicsNavSurface) + (long)links.Length * sizeof(khaoz_nav_link);
+            var view = GroundNativeHandle.CreateMap(&desc, bytes);
             GC.KeepAlive(navigation);
             return view;
         }
@@ -151,10 +154,13 @@ internal static unsafe class GroundNativeMapBuilder
     {
         private readonly List<nint> _blocks = [];
 
+        internal long Bytes { get; private set; }
+
         internal T* Allocate<T>(int count) where T : unmanaged
         {
             var block = (T*)NativeMemory.AllocZeroed((nuint)count, (nuint)sizeof(T));
             _blocks.Add((nint)block);
+            Bytes += (long)count * sizeof(T);
             return block;
         }
 

@@ -88,17 +88,17 @@ public sealed partial class GroundNavigationBake
         if (!checksum.SequenceEqual(header[20..HeaderLength]))
             return Refuse(NavBakeLoadStatus.Corrupt, "The payload checksum does not match.");
 
+        GroundNavigationBake bake;
+        GroundNavigation[]? profiles;
         try
         {
-            Vector3 origin; PhysicsNavColumns? columns; GroundNavigation[]? profiles; PhysicsNavDescentEvidence? terrain = null;
+            Vector3 origin; PhysicsNavColumns? columns; PhysicsNavDescentEvidence? terrain = null;
             string? problem = version == NavBakeIdentity.TerrainFormatVersion
                 ? DecodeTerrain(payload, plan, identity, versionedEvidence, out origin, out columns, out profiles, out terrain)
                 : Decode(payload, plan, version, out origin, out columns, out profiles);
             if (problem is not null) return Refuse(NavBakeLoadStatus.Corrupt, problem);
-            // A tick never pays for a profile's native map.
-            foreach (GroundNavigation profile in profiles!) _ = profile.NativeView;
             var names = Array.ConvertAll(plan.Profiles, static p => p.Name);
-            return new NavBakeLoadResult(NavBakeLoadStatus.Loaded, "", new GroundNavigationBake(identity, origin, columns!, names, profiles!, version, terrain));
+            bake = new GroundNavigationBake(identity, origin, columns!, names, profiles!, version, terrain);
         }
         catch (TerrainEvidenceEncodingException e)
         {
@@ -113,6 +113,10 @@ public sealed partial class GroundNavigationBake
         {
             return Refuse(NavBakeLoadStatus.Corrupt, e.Message);
         }
+
+        // A tick never pays for a profile's native map. The file has passed, so a native failure here is not its fault.
+        foreach (GroundNavigation profile in profiles!) _ = profile.NativeView;
+        return new NavBakeLoadResult(NavBakeLoadStatus.Loaded, "", bake);
     }
 
     // Validates the expectation as Create would, so invalid options or tuning never size a buffer.

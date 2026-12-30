@@ -54,9 +54,15 @@ internal abstract class LeasedPathRequest : PathPlanRequest
     private protected sealed override void Release()
     {
         // The slot still names the workspace while the request cleans it, before the pool passes it on.
-        ClearLease();
-        Workspaces.Release(this);
-        Slot = -1;
+        try
+        {
+            ClearLease();
+        }
+        finally
+        {
+            Workspaces.Release(this);
+            Slot = -1;
+        }
     }
 
     /// <summary>Drops every reference into the leased workspace and unpublished route.</summary>

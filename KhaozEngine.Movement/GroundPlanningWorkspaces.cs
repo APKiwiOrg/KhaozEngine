@@ -8,17 +8,33 @@ namespace KhaozEngine.Movement;
 internal sealed class GroundPlanningWorkspaces : LeasedPlanWorkspaces
 {
     private readonly GroundNavigation _navigation;
-    private GroundNativeSearch[] _searches;
+    private GroundNativeSearch?[] _searches;
 
     internal GroundPlanningWorkspaces(GroundNavigation navigation, int count, PathQueryBudget largestBudget)
         : base(count, largestBudget)
     {
         _navigation = navigation;
-        _searches = new GroundNativeSearch[count];
+        _searches = new GroundNativeSearch?[count];
         for (int slot = 0; slot < count; slot++) _searches[slot] = new GroundNativeSearch();
     }
 
-    internal GroundNativeSearch SearchAt(int slot) => _searches[slot];
+    internal GroundNativeSearch SearchAt(int slot) => _searches[slot] ??= new GroundNativeSearch();
+
+    /// <summary>Gives up the question that stopped in a slot, so the pool keeps no map alive through it.</summary>
+    internal void GiveUp(int slot)
+    {
+        if (_searches[slot] is not { } search) return;
+        try
+        {
+            search.Settle();
+        }
+        catch (Exception error) when (error is InvalidOperationException or OutOfMemoryException)
+        {
+            // The slot must still reach the next request, so a search that cannot let go is replaced.
+            search.Dispose();
+            _searches[slot] = null;
+        }
+    }
 
     internal static GroundPlanningWorkspaces Require(PathPlanWorkspaces workspaces)
     {
@@ -49,7 +65,7 @@ internal sealed class GroundPlanningWorkspaces : LeasedPlanWorkspaces
 
     private protected override void ClearWorkspaces()
     {
-        foreach (GroundNativeSearch search in _searches) search.Dispose();
+        foreach (GroundNativeSearch? search in _searches) search?.Dispose();
         _searches = [];
     }
 

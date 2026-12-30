@@ -14,7 +14,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-public sealed partial class BundleBuildTests : IDisposable
+public sealed partial class BundleBuildTests : IDisposable, IClassFixture<CleanShaderStages>
 {
     internal static readonly Lazy<string> PinnedSlangc = new(() => SlangcResolver.Resolve(
         SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")),
@@ -23,6 +23,9 @@ public sealed partial class BundleBuildTests : IDisposable
 
     private readonly string _folder =
         Path.Combine(Path.GetTempPath(), "khaozengine-bundle-build-tests", Guid.NewGuid().ToString("N"));
+    private readonly CleanShaderStages _clean;
+
+    public BundleBuildTests(CleanShaderStages clean) => _clean = clean;
 
     public void Dispose()
     {
@@ -243,7 +246,7 @@ public sealed partial class BundleBuildTests : IDisposable
     [InlineData("opaque", new[] { 4, 4, 1, 2, 1, 4 })]
     public void Literal_model_outputs_keep_locations_and_float_widths_on_every_target(string variant, int[] components)
     {
-        var (exit, error, bytes) = Build(Path.Combine(AppContext.BaseDirectory, "Fixtures", "modelOutputs"));
+        var (exit, error, bytes) = _clean.ModelOutputs;
         Assert.True(exit == 0, error);
         Assert.Equal(string.Empty, error);
         using var stream = new MemoryStream(bytes);
@@ -556,9 +559,11 @@ public sealed partial class BundleBuildTests : IDisposable
         return folder;
     }
 
-    private (int Exit, string Error, byte[] Bundle) Build(string manifestFolder)
+    private (int Exit, string Error, byte[] Bundle) Build(string manifestFolder) =>
+        BuildFolder(manifestFolder, Path.Combine(_folder, "out", Path.GetFileName(manifestFolder), "bundle.json"));
+
+    internal static (int Exit, string Error, byte[] Bundle) BuildFolder(string manifestFolder, string output)
     {
-        var output = Path.Combine(_folder, "out", Path.GetFileName(manifestFolder), "bundle.json");
         var error = new StringWriter();
         var exit = Program.Run(
             [

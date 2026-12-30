@@ -77,14 +77,14 @@ public sealed partial class BundleBuildTests
             """;
 
         File.WriteAllText(path, Manifest($$""" "defines":{ {{sharedGain}} } """));
-        Assert.NotEmpty(CompileTargetFixture(path));
+        Assert.NotEmpty(_clean.Build(path));
 
         var targets = target == "all" ? ["spirv", "metal", "hlsl"] : new[] { target };
         var targetDefines = targets.ToDictionary(name => name, _ => new Dictionary<string, string> { [macro] = "1" });
         File.WriteAllText(path, Manifest($$"""
             "defines":{ {{sharedGain}} }, "fragmentTargetDefines":{{JsonSerializer.Serialize(targetDefines)}}
             """));
-        var refusal = Assert.Throws<ShaderBuildException>(() => CompileTargetFixture(path));
+        var refusal = Assert.Throws<ShaderBuildException>(() => _clean.Build(path));
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
         Assert.Equal("shape", refusal.ProgramId);
         Assert.Equal("fragmentMain", refusal.EntryPoint);
@@ -125,7 +125,7 @@ public sealed partial class BundleBuildTests
         GpuShaderStageCode BuildFragment(string targetDefines)
         {
             File.WriteAllText(path, Manifest(targetDefines));
-            using var stream = new MemoryStream(CompileTargetFixture(path));
+            using var stream = new MemoryStream(_clean.Build(path));
             return GpuShaderBundle.Load(stream, "entry-comment").Get("commented").Fragment;
         }
 
@@ -246,13 +246,13 @@ public sealed partial class BundleBuildTests
         return Path.Combine(folder, "programs.json");
     }
 
-    private static GpuShaderStageCode BuildOverloadedFragment(string manifest, string define, string targetDefines)
+    private GpuShaderStageCode BuildOverloadedFragment(string manifest, string define, string targetDefines)
     {
         File.WriteAllText(manifest, $$$"""
             {"programs":[{"id":"overloadProbe","source":"entryOverload.slang","vertex":"vertexMain","fragment":"fragmentMain",
               "variants":[{"name":"","defines":{"{{{define}}}":"1"}{{{targetDefines}}}}]}]}
             """);
-        using var stream = new MemoryStream(CompileTargetFixture(manifest));
+        using var stream = new MemoryStream(_clean.Build(manifest));
         return GpuShaderBundle.Load(stream, "entry-overload").Get("overloadProbe").Fragment;
     }
 

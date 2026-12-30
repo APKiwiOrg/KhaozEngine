@@ -470,7 +470,9 @@ public class FootSupportNeighborhoodTests
     // Invariant 9. One heightfield with a ridge, a valley, a step and a fan, built as one static, as four and as one
     // static per triangle, gives the same support over a 0.05 grid of axes.
     [Fact]
-    public void SupportIsIndependentOfPartition()
+    public void SupportIsIndependentOfPartitionForNegativeX() => AssertTerrainPartitionsAgree(-15, -1);
+
+    internal static void AssertTerrainPartitionsAgree(int firstX, int lastX)
     {
         using FootSupportScene whole = PartitionedTerrain(1), quarters = PartitionedTerrain(4),
             each = PartitionedTerrain(TerrainTriangles);
@@ -482,7 +484,7 @@ public class FootSupportNeighborhoodTests
         var triangleFaces = TerrainFaces(each, TerrainTriangles);
         var oracle = wholeDrift is null ? null : new TerrainWinnerOracle();
         int walkable = 0;
-        for (int i = -15; i <= 15; i++)
+        for (int i = firstX; i <= lastX; i++)
             for (int j = -15; j <= 15; j++)
             {
                 var query = new FootSupportQuery(new Vector2(0.05f * i, 0.05f * j), 0.25f, 0.2f, 0.6f, 0.6f,
@@ -669,4 +671,11 @@ public class FootSupportNeighborhoodTests
         double chord = OnRim(a) || OnRim(b) ? Math.Sqrt(drift * (2 * r + drift)) : 0;
         return drift + grade * (drift + chord);
     }
+}
+
+public class FootSupportNonnegativePartitionTests
+{
+    [Fact]
+    public void SupportIsIndependentOfPartitionForNonnegativeX() =>
+        FootSupportNeighborhoodTests.AssertTerrainPartitionsAgree(0, 15);
 }

@@ -253,7 +253,7 @@ public partial class SupportFootprintTests
         }
     }
 
-    static IPhysicsSupportFootprint Capability(IPhysicsWorld world) => Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world);
+    internal static IPhysicsSupportFootprint Capability(IPhysicsWorld world) => Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world);
 
     static SupportFootprintMember[] MemberSentinels(int count) => Enumerable.Repeat(new SupportFootprintMember(
         new StaticHandle(987), SupportElementKind.Polygon, 654, Vector3.One, 0, Vector3.UnitY, 0,

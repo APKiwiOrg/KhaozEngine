@@ -27,7 +27,7 @@ internal sealed class TileWaterPrism
     internal double RepresentationError { get; }
 
     internal TileWaterPrism(TileWaterColumn column, DrawnGroundTriangle triangle, int x, int z, float tileSize,
-        int columnIndex, string? joinedTriangleBoundaryId = null)
+        int columnIndex, string? joinedTriangleBoundaryId = null, TileWaterSharedLists? lists = null)
     {
         Column = column;
         _joinedTriangleBoundaryId = joinedTriangleBoundaryId ?? CaptureJoinedTriangleBoundaryId(column);
@@ -69,8 +69,8 @@ internal sealed class TileWaterPrism
         Planes = [Edge(a, b, c), Edge(b, c, a), Edge(c, a, b),
             new(V.Point(gx, -1, gz), I.Point(0) - anchor, true), P.Point(0, 1, 0, column.Maximum.Y),
             new(V.Point(gx, 0, gz), I.Point(column.Maximum.Y) - anchor, true)];
-        Shape = new(Planes);
-        Witness = new(this);
+        Shape = new(Planes, lists: lists);
+        Witness = new(this, lists);
     }
 
     internal static string CaptureJoinedTriangleBoundaryId(TileWaterColumn column) =>

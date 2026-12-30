@@ -8,12 +8,12 @@ using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
-using Proof = KhaozEngine.Tests.Physics.SupportFootprintCurvedProofOracle;
+using static KhaozEngine.Tests.Physics.SupportFootprintTests;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
 namespace KhaozEngine.Tests.Physics;
 
-public partial class SupportFootprintTests
+public partial class LyingLogSupportTests
 {
     public static IEnumerable<object[]> LyingLogCrestRows()
     {

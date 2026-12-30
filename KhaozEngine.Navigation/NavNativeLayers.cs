@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+
+namespace KhaozEngine.Navigation;
+
+/// <summary>Grids in the native form, in unmanaged copies that live for one create call.</summary>
+internal sealed unsafe class NavNativeLayers : IDisposable
+{
+    private readonly List<nint> _blocks = [];
+
+    /// <summary>Copies the grids, with the decisions of a graph when there is one.</summary>
+    internal NavNativeLayers(IReadOnlyList<NavGrid> grids, IReadOnlyList<NavTraversalLayer>? decisions)
+    {
+        Count = grids.Count;
+        First = Allocate<khaoz_nav_layer>(Count);
+        for (int i = 0; i < Count; i++) First[i] = Layer(grids[i], decisions?[i]);
+    }
+
+    internal khaoz_nav_layer* First { get; }
+
+    internal int Count { get; }
+
+    /// <summary>The size of the copies, which is about what the native map keeps of them.</summary>
+    internal long Bytes { get; private set; }
+
+    private khaoz_nav_layer Layer(NavGrid grid, NavTraversalLayer? decisions)
+    {
+        int cells = grid.Width * grid.Height;
+        var clearance = Allocate<ushort>(cells);
+        ReadOnlySpan<byte> stored = grid.Clearance;
+        for (int i = 0; i < cells; i++) clearance[i] = stored[i];
+        (float sin, float cos) = grid.CellYaw;
+        return new()
+        {
+            width = grid.Width,
+            height = grid.Height,
+            cell_size = grid.CellSize,
+            origin_x = grid.OriginX,
+            origin_z = grid.OriginZ,
+            yaw_radians = grid.YawRadians,
+            y_min = grid.YMin,
+            y_max = grid.YMax,
+            cell_yaw_cosine = cos,
+            cell_yaw_sine = sin,
+            box_yaw_cosine = Math.Cos(grid.YawRadians),
+            box_yaw_sine = Math.Sin(grid.YawRadians),
+            clearance = clearance,
+            surface_heights = Copy(grid.RawHeights),
+            resting_heights = Copy(grid.RawRestingHeights),
+            accepted = decisions is null ? null : (byte*)Copy(decisions.AcceptedNodes),
+            exits = decisions is null ? null : Copy(decisions.ExitMasks),
+        };
+    }
+
+    private T* Allocate<T>(int count) where T : unmanaged
+    {
+        var block = (T*)NativeMemory.AllocZeroed((nuint)count, (nuint)sizeof(T));
+        _blocks.Add((nint)block);
+        Bytes += (long)count * sizeof(T);
+        return block;
+    }
+
+    // Null for an empty span, which the native map reads as an absent array.
+    private T* Copy<T>(ReadOnlySpan<T> source) where T : unmanaged
+    {
+        if (source.IsEmpty) return null;
+        T* block = Allocate<T>(source.Length);
+        source.CopyTo(new Span<T>(block, source.Length));
+        return block;
+    }
+
+    public void Dispose()
+    {
+        foreach (nint block in _blocks) NativeMemory.Free((void*)block);
+        _blocks.Clear();
+    }
+}

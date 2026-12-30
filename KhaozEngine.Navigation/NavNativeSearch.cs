@@ -1,22 +1,21 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
-using KhaozEngine.Navigation;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_nav_state;
 
-namespace KhaozEngine.Movement;
+namespace KhaozEngine.Navigation;
 
 /// <summary>One native search and its route buffer, held by one caller at a time.</summary>
-internal sealed unsafe class GroundNativeSearch : IDisposable
+internal sealed unsafe class NavNativeSearch : IDisposable
 {
-    private readonly GroundNativeHandle _search = GroundNativeHandle.CreateSearch();
+    private readonly NavNativeHandle _search = NavNativeHandle.CreateSearch();
     private khaoz_nav_waypoint[] _waypoints = new khaoz_nav_waypoint[64];
-    private GroundNativeHandle? _stopped;
+    private NavNativeHandle? _stopped;
     private float _radius;
 
     /// <summary>Starts the question, spending at most its work limit, or all it needs for a limit of zero.</summary>
-    internal khaoz_nav_answer Start(GroundNativeHandle view, khaoz_nav_question question,
+    internal khaoz_nav_answer Start(NavNativeHandle view, khaoz_nav_question question,
         ReadOnlySpan<khaoz_nav_cell> cells)
     {
         question.view = view.Token;
@@ -102,7 +101,7 @@ internal sealed unsafe class GroundNativeSearch : IDisposable
                     break;
                 case KHAOZ_NAV_STATE_REFUSED:
                     throw new InvalidOperationException(
-                        $"The native ground search refused the question: {(khaoz_nav_reason)answer.reason}.");
+                        $"The native search refused the question: {(khaoz_nav_reason)answer.reason}.");
                 default:
                     throw new InvalidOperationException($"Unknown native search state {answer.state}.");
             }
@@ -130,7 +129,7 @@ internal sealed unsafe class GroundNativeSearch : IDisposable
             };
             int status = khaoz_nav_find_paths(&batch);
             GC.KeepAlive(_search);
-            GroundNativeStatus.ThrowIfFailed(status, "path");
+            NavNativeStatus.ThrowIfFailed(status, "path");
         }
         return answer;
     }

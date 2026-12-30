@@ -19,7 +19,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
     {
         ValidateRadius(agentRadius);
-        return Publish(navigation.Ask(GroundQuery.ToPoint(navigation, start, goal, budget, Straightens)));
+        return Publish(navigation.Ask(navigation.ToPoint(start, goal, budget, Straightens)));
     }
 
     public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
@@ -27,7 +27,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
         ArgumentNullException.ThrowIfNull(goal);
         ValidateRadius(agentRadius);
         RequireSurfaces();
-        return Publish(navigation.Ask(GroundQuery.ToRegion(navigation, start, goal, budget, Straightens)));
+        return Publish(navigation.Ask(navigation.ToRegion(start, goal, budget, Straightens)));
     }
 
     /// <summary>Clears the visible straightened route and captures the one-shot fallback for this plan.</summary>
@@ -44,7 +44,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
 
     private bool Straightens => straighten && !_fallBack;
 
-    private NavPath Publish(GroundRoute route)
+    private NavPath Publish(NavNativeRoute route)
     {
         // Only a finished plan uses the fallback up. One that throws leaves it for the next.
         BeginRoute();
@@ -83,7 +83,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     {
         if (!navigation.SupportsPlanningRequests)
             throw new NotSupportedException("This ground navigation profile requires synchronous planning.");
-        return GroundPlanningWorkspaces.Require(workspaces).Begin(this, start, goal, agentRadius, budget, () =>
+        return GroundPlanningWorkspaces.Require(workspaces).Begin(this, start, goal, budget, () =>
         {
             ArgumentNullException.ThrowIfNull(goal);
             ValidateRadius(agentRadius);

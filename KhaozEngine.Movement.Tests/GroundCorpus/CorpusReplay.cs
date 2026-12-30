@@ -29,12 +29,12 @@ internal sealed class CorpusReplay(GroundNavigation navigation) : IDisposable
     private RouteAnswer FindPath(GroundNavigation view, CorpusQuestion question)
     {
         NavGoalRegion? region = question.Goal.Kind == GoalKind.Point ? null : question.Goal.Region(view);
-        GroundRoute Ask(bool straighten) => view.Ask(region is null
-            ? GroundQuery.ToPoint(view, question.From, question.To, question.Budget, straighten)
-            : GroundQuery.ToRegion(view, question.From, region, question.Budget, straighten));
+        NavNativeRoute Ask(bool straighten) => view.Ask(region is null
+            ? view.ToPoint(question.From, question.To, question.Budget, straighten)
+            : view.ToRegion(question.From, region, question.Budget, straighten));
 
-        GroundRoute raw = Ask(false);
-        GroundRoute final = question.Straighten ? Ask(true) : raw;
+        NavNativeRoute raw = Ask(false);
+        NavNativeRoute final = question.Straighten ? Ask(true) : raw;
         SliceAnswer[] slices = [];
         if (question.Slice)
         {

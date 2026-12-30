@@ -1,73 +1,21 @@
-using System;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>A native question spread over several owner calls, on the search of its slot.</summary>
-internal sealed class GroundPathRequest : LeasedPathRequest
+/// <summary>A region question of one profile, spread over several owner calls.</summary>
+internal sealed class GroundPathRequest(GroundPlanningWorkspaces pool, GroundPlanner planner, Vector3 start,
+    NavGoalRegion goal, PathQueryBudget budget, bool straighten) : NavNativePathRequest(pool, start)
 {
-    private readonly GroundPlanningWorkspaces _pool;
-    private readonly GroundPlanner _planner;
-    private readonly Vector3 _start;
-    private readonly NavGoalRegion _goal;
-    private readonly PathQueryBudget _budget;
-    private readonly bool _straighten;
-    private bool _stopped;
+    private protected override bool SharesStart(Vector3 start, Vector3 feet) => planner.Navigation.SharesStart(start, feet);
 
-    internal GroundPathRequest(GroundPlanningWorkspaces pool, GroundPlanner planner, Vector3 start, NavGoalRegion goal,
-        float radius, PathQueryBudget budget, bool straighten)
-        : base(pool)
+    private protected override (NavNativeHandle View, NavNativeQuery Query) Freeze(Vector3 start)
     {
-        _pool = pool;
-        _planner = planner;
-        _start = start;
-        _goal = goal;
-        _budget = budget;
-        _straighten = straighten;
+        GroundNavigation navigation = planner.Navigation;
+        return (navigation.NativeView, navigation.ToRegion(start, goal, budget, straighten));
     }
 
-    public override bool StartsFrom(Vector3 feet)
-    {
-        if (SameBits(_start.X, feet.X) && SameBits(_start.Y, feet.Y) && SameBits(_start.Z, feet.Z)) return true;
-        return _planner.Navigation.SharesStart(_start, feet);
-    }
-
-    private protected override NavPath? RunSlice(int quota, ref int spent)
-    {
-        GroundNavigation navigation = _planner.Navigation;
-        khaoz_nav_answer answer;
-        GroundNativeSearch search = _pool.SearchAt(Slot);
-        // A limit of zero runs to the end, and an advance always has at least one unit.
-        uint limit = (uint)Math.Max(quota - spent, 1);
-        if (!_stopped)
-        {
-            var query = GroundQuery.ToRegion(navigation, _start, _goal, _budget, _straighten);
-            khaoz_nav_question question = query.Question;
-            question.work_limit = limit;
-            answer = search.Start(navigation.NativeView, question, query.Cells);
-        }
-        else
-            answer = search.Resume(limit);
-
-        // The first operation of a call always runs, so a call can spend more than its limit.
-        spent = checked(spent + (int)answer.work_spent);
-        _stopped = answer.state == (byte)khaoz_nav_state.KHAOZ_NAV_STATE_WORK_LIMIT;
-        if (_stopped) return null;
-
-        NavPath path = search.Path(answer);
-        _planner.Record(answer.straightened != 0 ? path : null);
-        return path;
-    }
-
-    private protected override void ClearLease()
-    {
-        if (!_stopped) return;
-        _stopped = false;
-        _pool.GiveUp(Slot);
-    }
-
-    private static bool SameBits(float first, float second)
-        => BitConverter.SingleToInt32Bits(first) == BitConverter.SingleToInt32Bits(second);
+    private protected override void Finished(NavPath path, in khaoz_nav_answer answer)
+        => planner.Record(answer.straightened != 0 ? path : null);
 }

@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Movement;
+using KhaozEngine.Navigation;
 using Xunit;
 using static KhaozEngine.Tests.Movement.SegmentAdmissionFixture;
 
@@ -26,7 +27,7 @@ public sealed class GroundNativeMapTests
     public void EightFirstCallersShareOneNativeMap()
     {
         GroundNavigation navigation = Flat(64, 64, 0f);
-        var seen = new GroundNativeHandle[8];
+        var seen = new NavNativeHandle[8];
         using var start = new Barrier(seen.Length);
         var callers = new Thread[seen.Length];
         for (int i = 0; i < callers.Length; i++)

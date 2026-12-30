@@ -127,8 +127,8 @@ public sealed class GroundRandomComparisonTests
             {
                 Vector3 to = Feet(random);
                 NavPath raw = _managed.FindPath(start, to, view.AgentRadius, budget);
-                reached.Add(kind, raw, Check(raw, view.Ask(GroundQuery.ToPoint(view, start, to, budget, false)),
-                    view.Ask(GroundQuery.ToPoint(view, start, to, budget, straighten))));
+                reached.Add(kind, raw, Check(raw, view.Ask(view.ToPoint(start, to, budget, false)),
+                    view.Ask(view.ToPoint(start, to, budget, straighten))));
                 return;
             }
 
@@ -137,7 +137,7 @@ public sealed class GroundRandomComparisonTests
             long expanded = _managed.Grid.SynchronousWorkForTests.Expanded;
             int certificates = _managed.Grid.SynchronousWorkForTests.Certificates;
             NavPath managed = _managed.FindPath(start, goal, view.AgentRadius, budget);
-            GroundRoute native = view.Ask(GroundQuery.ToRegion(view, start, goal, budget, false));
+            NavNativeRoute native = view.Ask(view.ToRegion(start, goal, budget, false));
             Assert.True(_managed.Grid.SynchronousWorkForTests.Expanded - expanded == native.Expanded, $"{label}. Expanded.");
             Assert.True(_managed.Grid.SynchronousWorkForTests.Certificates - certificates == (native.Certified ? 1 : 0),
                 $"{label}. Certificate.");
@@ -145,12 +145,12 @@ public sealed class GroundRandomComparisonTests
             Assert.True(BitConverter.DoubleToInt64Bits(price) == BitConverter.DoubleToInt64Bits(native.Price),
                 $"{label}. Price {price} against {native.Price}.");
             NavPath expected = Check(managed, native,
-                view.Ask(GroundQuery.ToRegion(view, start, goal, budget, straighten)));
+                view.Ask(view.ToRegion(start, goal, budget, straighten)));
 
             reached.Add(kind, managed, expected);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
 
-            NavPath Check(NavPath raw, GroundRoute found, GroundRoute final)
+            NavPath Check(NavPath raw, NavNativeRoute found, NavNativeRoute final)
             {
                 Same(raw, found.Path, $"{label}. Raw route.");
                 NavPath wanted = straighten

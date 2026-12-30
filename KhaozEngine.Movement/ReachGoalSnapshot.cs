@@ -60,7 +60,7 @@ internal sealed class ReachGoalSnapshot : NavGoalPredicate
 
     /// <summary>Writes this reach into a native goal. False when only <see cref="Contains"/> can judge it, as
     /// for a capsule that the reach test itself refuses.</summary>
-    internal bool TryDescribe(ref khaoz_nav_goal goal)
+    internal override bool TryDescribe(ref khaoz_nav_goal goal)
     {
         if (!(_radius > 0f && float.IsFinite(_radius) && _halfHeight >= _radius && float.IsFinite(_halfHeight) &&
             _range >= 0f && float.IsFinite(_range))) return false;
@@ -73,7 +73,7 @@ internal sealed class ReachGoalSnapshot : NavGoalPredicate
                 break;
             case ReachTargetKind.Box:
                 goal.kind = (byte)khaoz_nav_goal_kind.KHAOZ_NAV_GOAL_BOX;
-                goal.target_half_extents = GroundQuery.Vector(_target.HalfExtents);
+                goal.target_half_extents = NavNativeQuery.Vector(_target.HalfExtents);
                 goal.yaw_cosine = Math.Cos(_target.YawRadians);
                 goal.yaw_sine = Math.Sin(_target.YawRadians);
                 break;
@@ -83,7 +83,7 @@ internal sealed class ReachGoalSnapshot : NavGoalPredicate
             default:
                 return false;
         }
-        goal.target = GroundQuery.Vector(_target.Centre);
+        goal.target = NavNativeQuery.Vector(_target.Centre);
         goal.range = _range;
         goal.body_radius = _radius;
         goal.body_half_height = _halfHeight;

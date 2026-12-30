@@ -802,7 +802,8 @@ followed by the node's links in stored order. A monotone insertion counter break
 same grid and query always produce the same waypoints.
 
 Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision` (`WorldColliders` footprints in
-`NavGridBaker`), and `KhaozEngine.Terrain` (`TerrainCollision` slope in `NavGridBaker`). In the
+`NavGridBaker`), `KhaozEngine.Terrain` (`TerrainCollision` slope in `NavGridBaker`), and `KhaozEngine.Native`
+(the native path search that Movement's ground profiles ask, internal to the engine). In the
 `Foundation` umbrella metapackage. Unchanged by the step-aware, hop, and layered bakes: `INavSurfaceProvider`
 and its phase-2 widening `INavColumnProvider` are the seams a game-implemented physics-probe surface source
 enters through (`BakeOverworldHops` and `BakeOverworldLayered` read heights through the same seams

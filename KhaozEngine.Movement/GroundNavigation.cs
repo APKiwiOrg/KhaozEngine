@@ -26,7 +26,7 @@ public sealed partial class GroundNavigation
             tuning.SwimSurfaceSubmersionFraction);
         _footprint = footprint;
         _nativeGate = new();
-        _searches = [];
+        _searches = new();
         Aquatic = aquatic;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;

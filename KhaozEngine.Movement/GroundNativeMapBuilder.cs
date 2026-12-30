@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -11,7 +9,7 @@ namespace KhaozEngine.Movement;
 /// <summary>Hands one baked profile to the native search, which copies it.</summary>
 internal static unsafe class GroundNativeMapBuilder
 {
-    internal static GroundNativeHandle Create(GroundNavigation navigation)
+    internal static NavNativeHandle Create(GroundNavigation navigation)
     {
         if (navigation.AllowTerrainDescents && navigation.Terrain is null)
             throw new InvalidOperationException("Terrain facts must be attached before the first ground question.");
@@ -19,11 +17,7 @@ internal static unsafe class GroundNativeMapBuilder
         var footprint = navigation.Footprint;
         var columns = footprint.Columns;
         var options = columns.Options;
-        using var arena = new Arena();
-        int count = navigation.Graph.Layers.Count;
-        var layers = arena.Allocate<khaoz_nav_layer>(count);
-        for (int i = 0; i < count; i++)
-            layers[i] = Layer(arena, navigation.Space.Layers[i], navigation.Graph.Layers[i]);
+        using var layers = new NavNativeLayers(navigation.Space.Layers, navigation.Graph.Layers);
         fixed (int* starts = columns.Starts)
         fixed (PhysicsNavSurface* surfaces = columns.Surfaces)
         fixed (khaoz_nav_link* first = links)
@@ -32,7 +26,7 @@ internal static unsafe class GroundNativeMapBuilder
             {
                 byte_size = (uint)sizeof(khaoz_nav_map_desc),
                 abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                layers = layers,
+                layers = layers.First,
                 links = first,
                 columns = new()
                 {
@@ -47,13 +41,12 @@ internal static unsafe class GroundNativeMapBuilder
                     cell_size = options.CellSize,
                 },
                 body = Body(navigation),
-                layer_count = (uint)count,
+                layer_count = (uint)layers.Count,
                 link_count = (uint)links.Length,
             };
-            // The native map keeps about what it is handed.
-            long bytes = arena.Bytes + (long)columns.Starts.Length * sizeof(int) +
+            long bytes = layers.Bytes + (long)columns.Starts.Length * sizeof(int) +
                 (long)columns.Surfaces.Length * sizeof(PhysicsNavSurface) + (long)links.Length * sizeof(khaoz_nav_link);
-            var view = GroundNativeHandle.CreateMap(&desc, bytes);
+            var view = NavNativeHandle.CreateMap(&desc, bytes);
             GC.KeepAlive(navigation);
             return view;
         }
@@ -118,65 +111,5 @@ internal static unsafe class GroundNativeMapBuilder
                 if (evidence.StoredCoverage(x, z) != DescentCoverage.Excluded)
                     foreach (DescentColumnFace entry in evidence.Column(x, z)) areas |= entry.Areas;
         return areas;
-    }
-
-    private static khaoz_nav_layer Layer(Arena arena, NavGrid grid, NavTraversalLayer traversal)
-    {
-        int cells = grid.Width * grid.Height;
-        var clearance = arena.Allocate<ushort>(cells);
-        ReadOnlySpan<byte> stored = grid.Clearance;
-        for (int i = 0; i < cells; i++) clearance[i] = stored[i];
-        (float sin, float cos) = grid.CellYaw;
-        return new()
-        {
-            width = grid.Width,
-            height = grid.Height,
-            cell_size = grid.CellSize,
-            origin_x = grid.OriginX,
-            origin_z = grid.OriginZ,
-            yaw_radians = grid.YawRadians,
-            y_min = grid.YMin,
-            y_max = grid.YMax,
-            cell_yaw_cosine = cos,
-            cell_yaw_sine = sin,
-            box_yaw_cosine = Math.Cos(grid.YawRadians),
-            box_yaw_sine = Math.Sin(grid.YawRadians),
-            clearance = clearance,
-            surface_heights = arena.Copy(grid.RawHeights),
-            resting_heights = arena.Copy(grid.RawRestingHeights),
-            accepted = (byte*)arena.Copy(traversal.AcceptedNodes),
-            exits = arena.Copy(traversal.ExitMasks),
-        };
-    }
-
-    /// <summary>Unmanaged copies that live for one create call.</summary>
-    private sealed class Arena : IDisposable
-    {
-        private readonly List<nint> _blocks = [];
-
-        internal long Bytes { get; private set; }
-
-        internal T* Allocate<T>(int count) where T : unmanaged
-        {
-            var block = (T*)NativeMemory.AllocZeroed((nuint)count, (nuint)sizeof(T));
-            _blocks.Add((nint)block);
-            Bytes += (long)count * sizeof(T);
-            return block;
-        }
-
-        /// <summary>Null for an empty span, which the native map reads as an absent array.</summary>
-        internal T* Copy<T>(ReadOnlySpan<T> source) where T : unmanaged
-        {
-            if (source.IsEmpty) return null;
-            T* block = Allocate<T>(source.Length);
-            source.CopyTo(new Span<T>(block, source.Length));
-            return block;
-        }
-
-        public void Dispose()
-        {
-            foreach (nint block in _blocks) NativeMemory.Free((void*)block);
-            _blocks.Clear();
-        }
     }
 }

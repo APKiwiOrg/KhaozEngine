@@ -1,0 +1,87 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "instance",
+        "resourceId": "prototype",
+        "resourceSha256": "0eb0cd5f7f6a625c4199a74db9b89762fc14b9f3f586ccceca2f3b7090060876",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "yawRadians": 0,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "deck"
+              },
+              "worldId": "instance/deck",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "98a6c9000b2c4cac9b5c5a3f3afb8459151c38153ca99d4962a016b5b82be9ba",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

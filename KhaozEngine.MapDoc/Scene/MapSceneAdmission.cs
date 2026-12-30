@@ -4,6 +4,7 @@ using System;
 using KhaozEngine.MapDoc.Foliage;
 using System.Runtime.CompilerServices;
 using System.Collections.Generic;
+using System.Threading;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
@@ -16,10 +17,17 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     string preparationLimitName = nameof(MapSceneLimits.MaxPreparedBytes))
 {
     readonly MapFoliageContextLimits? _foliageLimits = foliageLimits ?? limits.Preparation?.FoliageContext;
+    static long s_nextIdentity;
     [ThreadStatic] static MapSceneAdmission? t_current;
     [ThreadStatic] static int t_suspensions;
     internal static MapSceneAdmission? Current => t_current;
     readonly MapPreparationLedger _bytes = new(limits.MaxPreparedBytes, preparationLimitName, limits);
+    internal long Identity { get; } = Interlocked.Increment(ref s_nextIdentity);
+    internal long OptionalEvictions => _bytes.OptionalEvictions;
+    internal MapPreparationLedger.WorkspaceObservation MeasureWorkspace() => _bytes.MeasureWorkspace(this);
+    internal (long Faces, int Scopes, long Payloads, int Resources) PreparedInventory =>
+        (PreparedFaces, PatchScopes, PayloadReads, _resources.Count);
+    internal bool TryReplayWorkspace(long bytes) => _bytes.TryReplayWorkspace(bytes);
     internal long RemainingPreparedBytes => _bytes.Remaining;
     // Observed-only provenance of the remaining allowances that native preparation copies into derived limits.
     internal CapacityDemandOrigin[] PreparedByteOrigins() => _bytes.RemainingOrigins();
@@ -55,6 +63,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     internal long RemainingPreparedFaces => limits.MaxPreparedFaces - PreparedFaces;
     internal int RemainingPatchScopes => limits.MaxPatchScopes - PatchScopes;
     internal MapPreparationReservation Workspace() => _bytes.Workspace(this);
+    internal MapPreparationLedger.PaintWorkspace? BeginPaintWorkspace(Action discard) => _bytes.BeginPaint(discard);
     internal MapPreparationLedger.OptionalWorkspace? OptionalWorkspace(Action discard) => _bytes.Optional(discard);
     internal MapPreparationScope? PreparationScope { get; set; }
     internal MapPreparationScope BeginPreparation() => new(this);
@@ -89,6 +98,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
         FoliagePaintTargets++;
     }
     readonly HashSet<MapSceneResourceKey> _resources = new();
+    internal IReadOnlySet<MapSceneResourceKey> AdmittedResources => _resources;
     internal void BeforeResource(MapSceneResourceKey key)
     {
         if (_resources.Contains(key)) return;
@@ -218,10 +228,12 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
         ReserveCompilation(faces);
     }
 
+    internal static decimal CompilationWorkspaceBytes(long faces) => (decimal)faces * 1280;
+
     internal void ReserveCompilation(long faces, MapPreparationReservation? workspace = null)
     {
         if (faces < 0) throw new ArgumentOutOfRangeException(nameof(faces));
-        decimal demand = (decimal)faces * 1280;
+        decimal demand = CompilationWorkspaceBytes(faces);
         if (_bytes.CheckDemand(demand, demand > RemainingPreparedBytes)) throw new MapSceneCapacityException(PreparedByteCapacity(demand));
         long bytes = (long)demand;
         if (PreparationRefusal(bytes, faces) is { } capacity) throw new MapSceneCapacityException(capacity);

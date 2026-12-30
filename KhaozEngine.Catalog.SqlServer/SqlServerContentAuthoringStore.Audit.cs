@@ -168,7 +168,7 @@ public sealed partial class SqlServerContentAuthoringStore
         BindLargeText(command, "@after", after);
         BindInt(command, "@version", versionNumber);
         BindText(command, "@note", note);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

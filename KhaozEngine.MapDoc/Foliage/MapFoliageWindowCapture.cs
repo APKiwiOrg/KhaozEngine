@@ -19,7 +19,11 @@ namespace KhaozEngine.MapDoc.Foliage;
 /// <summary>Derives density, support and owner dependencies before entering the scene's single admission path.</summary>
 internal static class MapFoliageWindowCapture
 {
-    internal static MapWindowFoliageContextResult Capture(MapSceneSource source, MapSceneScope scope, MapFoliageContextLimits limits)
+    internal static MapWindowFoliageContextResult Capture(MapSceneSource source, MapSceneScope scope, MapFoliageContextLimits limits,
+        int ownerLimit = MapFoliageWindowMetadata.OwnerQueries.MaxCandidates) => Capture(source, scope, limits, out _, ownerLimit);
+
+    internal static MapWindowFoliageContextResult Capture(MapSceneSource source, MapSceneScope scope, MapFoliageContextLimits limits,
+        out int ownerWork, int ownerLimit = MapFoliageWindowMetadata.OwnerQueries.MaxCandidates)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(scope);
@@ -30,6 +34,7 @@ internal static class MapFoliageWindowCapture
         using var activation = admission.Enter();
         using var preparation = admission.BeginPreparation();
         var work = new MapFoliageContextWork(0, 0, 0, 0, 0, 0, 0);
+        MapFoliageWindowMetadata.OwnerQueries? ownerQueries = null;
         long expansions = MapPrefabResolver.ThreadExpansions, writes = MapFoliageJson.ThreadPayloadWrites;
         try
         {
@@ -41,28 +46,38 @@ internal static class MapFoliageWindowCapture
             var seats = new Dictionary<MapSceneResourceKey, MapSurfaceScope>();
             Bounds? bounds = null;
             var b = scope.DiscoveryBounds;
-            foreach (var layer in source.Data.Foliage?.Layers ?? [])
+            using (var ownerWorkspace = admission.Workspace())
             {
-                foreach (var key in MapFoliageWindowChunks.Discover(layer, source.Data.Assets, b))
+                ownerQueries = new MapFoliageWindowMetadata.OwnerQueries(metadata, ownerWorkspace, ownerLimit);
+                foreach (var layer in source.Data.Foliage?.Layers ?? [])
                 {
-                    work = work with { ChunkDescriptors = checked(work.ChunkDescriptors + 1) };
-                    if (DemandDiagnostics.Check(source, "MapFoliageWindowCapture.MaxChunkDescriptors.1", "MaxChunkDescriptors", work.ChunkDescriptors - 1, 1, limits.MaxChunkDescriptors, work.ChunkDescriptors > limits.MaxChunkDescriptors, CapacityDemandLifetime.Cumulative, allowanceSource: limits)) throw new MapSceneCapacityException(nameof(MapFoliageContextLimits.MaxChunkDescriptors), work.ChunkDescriptors, limits.MaxChunkDescriptors);
-                    admission.ReserveBytes(128);
-                    chunks.Add((layer, key));
-                    if (MapFoliageDistribution.KnownOffRaster(layer, MapFoliageDistribution.Rectangle(layer, key))) continue;
-                    var read = MapFoliageSupport.Scope(layer, key, metadata.FloorsFor(layer, key), metadata.Transforms).WorldRectangle();
-                    bounds = Bounds.Union(bounds, Bounds.Of(read));
-                    foreach (var owner in metadata.OwnersFor(layer, read))
+                    ownerQueries.BeginLayer();
+                    bool bindingAdded = false;
+                    foreach (var key in MapFoliageWindowChunks.Discover(layer, source.Data.Assets, b))
                     {
-                        owners.Add(owner);
-                        if (metadata.SeatFor(layer, owner) is { } seat) seats.TryAdd(owner, seat with { Limits = scope.Surfaces.Limits });
+                        work = work with { ChunkDescriptors = checked(work.ChunkDescriptors + 1) };
+                        if (DemandDiagnostics.Check(source, "MapFoliageWindowCapture.MaxChunkDescriptors.1", "MaxChunkDescriptors", work.ChunkDescriptors - 1, 1, limits.MaxChunkDescriptors, work.ChunkDescriptors > limits.MaxChunkDescriptors, CapacityDemandLifetime.Cumulative, allowanceSource: limits)) throw new MapSceneCapacityException(nameof(MapFoliageContextLimits.MaxChunkDescriptors), work.ChunkDescriptors, limits.MaxChunkDescriptors);
+                        admission.ReserveBytes(128);
+                        chunks.Add((layer, key));
+                        if (MapFoliageDistribution.KnownOffRaster(layer, MapFoliageDistribution.Rectangle(layer, key))) continue;
+                        var read = MapFoliageSupport.Scope(layer, key, metadata.FloorsFor(layer, key), metadata.Transforms).WorldRectangle();
+                        bounds = Bounds.Union(bounds, Bounds.Of(read));
+                        foreach (var owner in ownerQueries.OwnersFor(layer, read))
+                        {
+                            owners.Add(owner);
+                            if (!seats.ContainsKey(owner) && ownerQueries.SeatFor(owner) is { } seat) seats.TryAdd(owner, seat with { Limits = scope.Surfaces.Limits });
+                        }
+                        if (!bindingAdded)
+                        {
+                            Binding(layer.Support);
+                            bindingAdded = true;
+                        }
                     }
-                    Binding(layer.Support);
-                }
-                void Binding(MapSupportBinding binding)
-                {
-                    if (binding.SurfaceId is { } id) owners.Add(new("Surface", id));
-                    if (binding.SpaceId is { } space) owners.Add(new("Record", space));
+                    void Binding(MapSupportBinding binding)
+                    {
+                        if (binding.SurfaceId is { } id) owners.Add(new("Surface", id));
+                        if (binding.SpaceId is { } space) owners.Add(new("Record", space));
+                    }
                 }
             }
             // Source knowledge stays borrowed. Only the selected density payloads and effective dependency product are retained.
@@ -100,6 +115,7 @@ internal static class MapFoliageWindowCapture
             return new(Status(Enum.Parse<MapSceneStatus>(MapSceneSource.Classify(error)!.Value.ToString())), null, Observed())
             { Capacity = MapSceneCapacity.From(error), Findings = [error.Message] };
         }
+        finally { ownerWork = ownerQueries?.Candidates ?? 0; }
         MapFoliageContextWork Observed() => work with
         {
             Expansions = MapPrefabResolver.ThreadExpansions - expansions,
@@ -120,9 +136,12 @@ internal sealed record MapFoliageWindowRequest(IReadOnlyList<(MapFoliageLayer La
     IReadOnlySet<MapSceneResourceKey> Owners, IReadOnlyList<MapSurfaceScope> Seats);
 
 /// <summary>Source-generation metadata only. Floor and clearance proxies have no retained world payloads.</summary>
-internal sealed class MapFoliageWindowMetadata
+internal sealed partial class MapFoliageWindowMetadata
 {
+    internal const int MaxRuleChecks = 2_097_152;
     MapFoliageSet? _foliage;
+    readonly int _ruleLimit;
+    MapFoliageCaptureRules? _captureRules;
     readonly List<MapSurfaceRef> _floors = new();
     readonly List<Bounds> _floorBounds = new();
     readonly Dictionary<string, MapEffectiveTransform> _transforms = new(StringComparer.Ordinal);
@@ -136,8 +155,13 @@ internal sealed class MapFoliageWindowMetadata
     SpatialIndex _floorIndex = new(Array.Empty<Bounds>());
     readonly Dictionary<string, SpatialIndex> _ownerIndices = new(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, MapEffectiveTransform> Transforms => _transforms;
+    internal int RuleChecks { get; private set; }
 
-    internal MapFoliageWindowMetadata(MapFoliageSet? foliage) => _foliage = foliage;
+    internal MapFoliageWindowMetadata(MapFoliageSet? foliage, int ruleLimit = MaxRuleChecks)
+    {
+        _foliage = foliage;
+        _ruleLimit = ruleLimit;
+    }
     internal void AddFloor(MapSurfaceRef surface, MapCellRect cells, MapEffectiveTransform pose, MapSceneScan scan)
     {
         if (_foliage is null || surface.Role != MapSurfaceRole.SupportFloor) return;
@@ -185,15 +209,15 @@ internal sealed class MapFoliageWindowMetadata
     void AddOwner(MapPrefabChildKey owner, MapPlacement? placement, MapEffectiveTransform pose, MapSceneScan scan)
     {
         if (_foliage is null) return;
+        if (placement is not null) _captureRules ??= new(_foliage, scan, _ruleLimit);
+        var matched = placement is not null ? _captureRules!.For(placement) : null;
         foreach (var layer in _foliage.Layers)
         {
             Bounds? proxy = null;
-            if (placement is not null)
-                foreach (var rule in layer.ClearanceRules)
-                    if (rule.AssetId == placement.AssetId && (rule.PlacementTag is not { } tag ||
-                        placement.Tags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))))
-                        proxy = Bounds.Union(proxy, MapFoliageGenerationContext.Proxy(pose, rule.Footprint,
-                            rule.Kind == MapFoliageClearanceKind.Door ? layer.DoorClearance : null));
+            if (matched is not null)
+                foreach (var rule in matched.In(layer.Id))
+                    proxy = Bounds.Union(proxy, MapFoliageGenerationContext.Proxy(pose, rule.Footprint,
+                        rule.Kind == MapFoliageClearanceKind.Door ? layer.DoorClearance : null));
             foreach (var mask in layer.ExceptionMasks)
                 if (mask.Owner.Kind == owner.Kind && mask.Owner.Id == owner.Key)
                 {
@@ -221,17 +245,12 @@ internal sealed class MapFoliageWindowMetadata
         _exceptionalPoses.Add(new(owner.Kind.ToString(), owner.Key), pose);
     }
 
-    internal MapSurfaceScope? SeatFor(MapFoliageLayer layer, MapSceneResourceKey owner)
-    {
-        if (!layer.OwnerSupports.Any(o => o.Owner.Kind.ToString() == owner.Kind && o.Owner.Id == owner.Id) ||
-            !_exceptionalPoses.TryGetValue(owner, out var pose)) return null;
-        return MapFoliageOwners.SeatScope(new MapResourceTransform(pose).Point(new(default, default, default)));
-    }
-
     internal void Finish()
     {
         // The builder input can own resident density. Finished knowledge retains only its metadata indexes.
         _foliage = null;
+        RuleChecks = _captureRules?.Checks ?? 0;
+        _captureRules = null;
         _floorIndex = new(_floorBounds);
         _placementKeys = _placementProxies.Keys.ToArray();
         _placementIndex = new(_placementKeys.Select(k => _placementProxies[k]).ToArray());
@@ -250,21 +269,5 @@ internal sealed class MapFoliageWindowMetadata
         if (!_maskIndices.TryGetValue(layer, out var index)) return 0;
         index.Query(new(rect.MinX, rect.MinZ, rect.MaxX, rect.MaxZ), out long candidates);
         return candidates;
-    }
-    internal IEnumerable<MapSceneResourceKey> OwnersFor(MapFoliageLayer layer, MapExactRect bounds)
-    {
-        foreach (int i in _placementIndex.Query(Bounds.Of(bounds), out _)) yield return _placementKeys[i];
-        if (!_ownerIndices.TryGetValue(layer.Id, out var index)) yield break;
-        foreach (int i in index.Query(Bounds.Of(bounds), out _))
-        {
-            var key = _owners[layer.Id][i].Key;
-            yield return key;
-            foreach (var binding in layer.OwnerSupports.Where(o => o.Owner.Kind.ToString() == key.Kind && o.Owner.Id == key.Id).Select(o => o.Support)
-                .Concat(layer.ExceptionMasks.Where(m => m.Owner.Kind.ToString() == key.Kind && m.Owner.Id == key.Id).Select(m => m.Support)))
-            {
-                if (binding.SurfaceId is { } id) yield return new("Surface", id);
-                if (binding.SpaceId is { } space) yield return new("Record", space);
-            }
-        }
     }
 }

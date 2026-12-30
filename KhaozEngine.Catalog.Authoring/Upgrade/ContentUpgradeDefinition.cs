@@ -13,7 +13,7 @@ namespace KhaozEngine.Catalog.Authoring;
 /// <para>
 /// <b>The id is stable forever and is never reused</b>, because it is the ledger's primary key and the only
 /// thing that answers "did this upgrade already run here". Renaming one re-runs it against every catalog in
-/// the field.
+/// the field. The planned content never changes after it shipped either. A correction is a new definition.
 /// </para>
 /// </summary>
 public sealed class ContentUpgradeDefinition

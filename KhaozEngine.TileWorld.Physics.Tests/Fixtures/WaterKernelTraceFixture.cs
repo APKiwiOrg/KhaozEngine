@@ -100,10 +100,11 @@ internal static class WaterKernelTraceFixture
         return Snapshot([piece.Column], [piece], faces.ToArray(), Ground());
     }
 
-    internal static TileWaterTraceTestSnapshot RealFaceTypes(bool diagonalNeighbor = false, bool sloped = false)
+    internal static TileWaterTraceTestSnapshot RealFaceTypes(bool diagonalNeighbor = false, bool sloped = false,
+        bool? neighborSloped = null)
     {
         var first = Piece(sloped: sloped);
-        var second = Piece(diagonalNeighbor ? 0 : 1, 1, second: true, sloped: sloped);
+        var second = Piece(diagonalNeighbor ? 0 : 1, 1, second: true, sloped: neighborSloped ?? sloped);
         second = new(second.Column with { Maximum = second.Column.Maximum with { Y = -0.6f } },
             second.Triangle, second.TileX, second.TileZ, second.TileSize, second.ColumnIndex);
         var pieces = new[] { first, second };

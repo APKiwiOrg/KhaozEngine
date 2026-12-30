@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using Xunit;
@@ -29,20 +30,66 @@ public sealed class WaterProjectionMapTests(ITestOutputHelper output)
     [InlineData("unsplit-lower-clipped")]
     public void CapturedFaceMapsExactParentOperandsAndOrderedBasisTuples(string kind)
     {
-        var capture = WaterKernelTraceFixture.RealFaceTypes(diagonalNeighbor: kind == "unsplit-lower-clipped", sloped: true);
-        var faces = capture.Faces.Where(face => kind switch
+        // Flat, sloped and mixed beds change which parent planes are parallel.
+        foreach (var (sloped, neighborSloped) in new[] { (false, false), (true, true), (true, false) })
         {
-            "bed" => face.Plane == 3,
-            "surface" => face.Plane == 4,
-            "wet-and-dry" => face.Plane < 3 && face.Wet && face.Dry,
-            "wet-only" => face.Wet && !face.Dry,
-            "dry-only" => face.Dry && !face.Wet,
-            "split" => face.Plane < 3 && face.Shape.Planes.Length == 9,
-            "unsplit-lower-clipped" => face.Shape.Planes.Length == 8,
-            _ => face.Shape.Planes.Length == 10,
-        }).ToArray();
-        Assert.NotEmpty(faces);
-        foreach (var face in faces) Check(capture.Prisms[face.Prism].Shape, face.Shape);
+            var capture = WaterKernelTraceFixture.RealFaceTypes(diagonalNeighbor: kind == "unsplit-lower-clipped",
+                sloped: sloped, neighborSloped: neighborSloped);
+            var faces = capture.Faces.Where(face => kind switch
+            {
+                "bed" => face.Plane == 3,
+                "surface" => face.Plane == 4,
+                "wet-and-dry" => face.Plane < 3 && face.Wet && face.Dry,
+                "wet-only" => face.Wet && !face.Dry,
+                "dry-only" => face.Dry && !face.Wet,
+                "split" => face.Plane < 3 && face.Shape.Planes.Length == 9,
+                "unsplit-lower-clipped" => face.Shape.Planes.Length == 8,
+                _ => face.Shape.Planes.Length == 10,
+            }).ToArray();
+            Assert.NotEmpty(faces);
+            foreach (var face in faces) Check(capture.Prisms[face.Prism].Shape, face.Shape);
+        }
+    }
+
+    [Fact]
+    public void AParentWithSevenDirectionsLeavesThePlaneSetsUnchanged()
+    {
+        P[] planes = [P.Point(1, 0, 0, 1), P.Point(0, 1, 0, 1), P.Point(0, 0, 1, 1), P.Point(1, 1, 0, 1),
+            P.Point(1, 0, 1, 1), P.Point(0, 1, 1, 1), P.Point(1, -1, 0, 1)];
+        var fresh = new TileWaterConvexShape(planes);
+
+        Assert.DoesNotContain(new B(0, 1, 6), fresh.Bases.ToArray());
+        Assert.Equal(fresh.Bases.ToArray(), new TileWaterConvexShape(planes, projectionParent: fresh).Bases.ToArray());
+    }
+
+    [Fact]
+    public void EqualListsOfOneCaptureAreOneArray()
+    {
+        var document = new TileWorldDocument { Id = "water-shared-lists" };
+        document.GetOrCreateRegion(new(0, 0));
+        for (int x = 0; x < 3; x++) document.SetUnderlay(x, 0, 0, TileWorldPhysicsTestData.Water);
+        for (int z = 0; z <= 1; z++)
+        {
+            for (int x = 0; x <= 2; x++) document.SetCornerHeightCm(x, z, 0, -100);
+            document.SetCornerHeightCm(3, z, 0, -50);
+        }
+        var capture = TileWorldColliders.Build(document, TileWorldPhysicsTestData.Catalogs(), "water-world")
+            .Medium.CaptureTraceForTests();
+        TileWaterPrism Prism(int tile) => capture.Prisms.First(p => p.TileX == tile);
+        TileWaterConvexShape Bed(TileWaterPrism prism) =>
+            capture.Faces.Single(f => f.Plane == 3 && capture.Prisms[f.Prism] == prism).Shape;
+        TileWaterPrism flat = Prism(0), equal = Prism(1), sloped = Prism(2);
+
+        Assert.True(flat.Shape.Bases == equal.Shape.Bases);
+        Assert.True(flat.Witness.Bases == equal.Witness.Bases);
+        Assert.True(Bed(flat).Bases == Bed(equal).Bases);
+        Assert.True(Bed(flat).ProjectionBasisMap == Bed(equal).ProjectionBasisMap);
+
+        Assert.False(flat.Shape.Bases == sloped.Shape.Bases);
+        Assert.False(flat.Witness.Bases == sloped.Witness.Bases);
+        Assert.False(Bed(flat).Bases == Bed(sloped).Bases);
+        Assert.False(Bed(flat).ProjectionBasisMap == Bed(sloped).ProjectionBasisMap);
+        foreach (var face in capture.Faces) Check(capture.Prisms[face.Prism].Shape, face.Shape);
     }
 
     [Fact]
@@ -226,6 +273,7 @@ public sealed class WaterProjectionMapTests(ITestOutputHelper output)
             int expected = appended ? -1 : Array.FindIndex(parentBases, candidate => candidate == basis);
             Assert.Equal(expected, face.ProjectionBasisMap[i]);
         }
+        Assert.Equal(new TileWaterConvexShape(face.Planes.ToArray()).Bases.ToArray(), face.Bases.ToArray());
         Assert.Equal(new B(-1), face.Bases[0]);
         Assert.Equal(0, face.ProjectionBasisMap[0]);
         Assert.Contains(-1, face.ProjectionBasisMap.ToArray());

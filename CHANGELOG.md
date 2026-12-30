@@ -8,8 +8,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
+  from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
+  identities are unchanged.
+- Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
+- Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
+- **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)
+  and 1,048,576 owner planning steps per window (`MaxFoliageOwnerWork`).
+
 - Foliage generation returns an `Unavailable` chunk when the height or centre of a plant's tile, or of an
   edge-fade neighbour, exceeds the world limit. Previously it threw a map document exception.
+- Fixed stale foliage chunk keys when swapping placement tags reassigns clearance rules.
+- **Breaking.** Foliage generation allows 1,048,576 clearance work units per call under `MaxFoliageClearanceWork`, with 32 units per target lookup.
+- `MapFoliageSampleBatch`, no longer sealed, `MapFoliageQueryResult`, `MapFoliageSurfacePoint` and `MapFoliageDifferentialResult` name the exceeded clearance limit in a new `Capacity`.
 - **Breaking.** Prefab stamps check the full placement before writing. A used object id refuses the whole
   stamp and moves the allocator past that id, so a retry gets on. Only an occupied `long.MaxValue` keeps
   refusing. A free `long.MaxValue` refuses with `OverflowException` before a stamp can wrap it.
@@ -33,6 +44,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     to 0.59 ms
   - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
     the same, so a navigation bake stays valid
+- A character step against installed boxes and meshes is faster where it needs exact sweep arithmetic, and answers the
+  same bit for bit. The arithmetic now copies and clears only the words a number uses. Lowest average time per step
+  over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
+  - A held jump into a sheer face 2.35 to 0.40 ms on a box and 1.46 to 0.23 ms on a mesh
+  - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
 - `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
@@ -294,6 +310,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     than the C# code gives on x64. The test of it finds 20 such numbers in one case and none on arm64.
   - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
+- On macOS, the native ABI reports the C++ standard-library exception message through
+  `khaoz_last_error_message` when a call fails with an internal error.
+- Native ABI 59 defines `KHAOZ_NATIVE_ABI_VERSION` in `khaoz_abi_version.h`. It was in `khaoz_core.h` before.
+- Native ABI 60 adds the `producers` area, which makes drawable data from a leased world with
+  `khaoz_producers_terrain_chunk` and `khaoz_producers_tile_ground`. A library without world data answers
+  `KHAOZ_ERROR_UNSUPPORTED` from both.
+- Native ABI 61 adds five producers: `khaoz_producers_foliage_patches`, `khaoz_producers_ground_cover`,
+  `khaoz_producers_tile_interiors_generation`, `khaoz_producers_tile_interiors_meshes` and
+  `khaoz_producers_tile_interiors`. The first reads no world data, so every render library has it.
+- Native ABI 62 adds live collision maps whose memory a caller lends, with `khaoz_tiles_map_create`,
+  `khaoz_tiles_map_release`, `khaoz_tiles_map_set_regions`, `khaoz_tiles_map_can_move`, `khaoz_tiles_map_bake`,
+  `khaoz_tiles_map_rebake`, `khaoz_tiles_map_exchange_bake` and `khaoz_tiles_map_release_bake`. It also adds
+  `khaoz_tiles_find_paths` and `khaoz_tiles_find_reach`, which search such a map.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -318,6 +347,51 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Loading or saving more throws `MapDocumentException` with `WorkCapacityExceeded`, and a refused save writes nothing.
   The numbers are in `MapDocumentLimits`. Load a larger map with the engine version before and save it as a directory of
   tiles, or with a smaller `TileSize`.
+- **Breaking.** A room point or column that needs more than 4,096 interval parts reports
+  `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
+  footprints at the same spot. Preparation no longer refuses a window for the possible number of parts.
+- **Breaking.** A render window above the room record or prism corner query limit prepares with its
+  automatic roofs visible. Membership preparation skips validation of rings, patches, room references,
+  storeys, prisms, footprints, openings and portal bands. It also skips their precision checks and
+  the byte and face admission for the geometry they would build. `MapRoofPolicy.Evaluate` can now
+  report `CapacityExceeded` where one of those checks refused preparation. Points outside the acquired
+  scope and windows with missing room structure keep their earlier precedence. Use a smaller window.
+  Strict placement-cell preparation above the room limit now reports `CapacityExceeded` instead of `Invalid`.
+- **Breaking.** `MaxRecordReads` still limits additional record-anchor patch reads to 64 by default.
+  A window now has fixed ceilings of 256 prisms (`MaxMembershipRooms`) and 1,536 records on served
+  effective patches (`MaxWindowRecords`). Callers that raised `MaxRecordReads` and previously exceeded either ceiling
+  must use smaller windows. There is no setting for either fixed limit. Hand-placed-only windows
+  contribute no records to `MaxWindowRecords`. Room and carried-record refusals report their budget names.
+- Rooms and water with long outlines prepare faster. Larger cold room queries reuse boundary and record lookups within
+  each query, and column carving bounds its temporary index across nested aliases.
+- **Breaking.** Room preparation counts each target cell tested for footprint contact, including misses.
+  A window that needs more than 8,388,608 tests reports a `MaxMembershipCellTests` capacity refusal.
+  Prepare smaller windows.
+- **Breaking.** Strict room coverage skips clipping against floor pieces with disjoint fragment bounds.
+  Windows and whole documents, including editor checks, report a typed capacity refusal above
+  `MaxPrismFragmentWork`. Reduce overlapping floors or simplify room outlines.
+- **Breaking.** Terrain uses finer feather outline cells when they fit the preparation allowance.
+  More than 2,097,152 sample and edge checks in one terrain preparation report
+  `MaxTerrainFeatherEdgeChecks`.
+- **Breaking.** Water containment indexes body pieces once for its footprint rectangles and
+  counts the index and sweep workspace. Standalone validation shares the existing water pair
+  allowance across all rectangles of a body.
+- **Breaking.** Strict room coverage and occupied water preparation cap long polygon cuts at
+  1,048,576 corner checks under `MaxOccupiedClipWork`. One pair check covers cuts with a
+  starting corner product of at most 128. A capacity refusal reports the limit and
+  requested count. The ceiling also applies to whole-document and editor checks. Simplify the
+  outlines or reduce overlapping floors.
+- **Breaking.** Strict room coverage caps distinct overlapping peer candidates at 262,144 under
+  `MaxPrismPeerChecks`. The existing refinement pair allowance still counts only peers that
+  reach an exact comparison. The peer ceiling also applies to whole-document and editor checks.
+- Strict room preparation reuses divided floor geometry for coincident footprints and rectangular
+  rooms that cover an entire flat floor piece. Its prepared-byte peak can rise or fall with shared
+  floor data and counted ancestor storage.
+- Room point and column queries are faster when many spaces overlap or share ancestors.
+- Maps with many walls or seams over one patch load faster. Terrain preparation, terrain physics, support
+  bounds and coverage validation reuse boundary source checks and chain resolutions. Seam validation
+  compares declared addresses and reads heights only for authored pairs.
+- A building question about an opening with many cells no longer fails with an internal error.
 - A map of an older format version with half of a surrogate pair in a text is refused as `SchemaMalformed`. Before, an
   `InvalidOperationException` came through.
 - The native library also holds a C++ reader of map documents: whole maps and the manifests of tiled ones, tile files,
@@ -447,6 +521,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Prepare terrain descent certificates with shared exact fractions and reuse clipped columns and identical steep
   bands across links in one preparation call. Axis-aligned clipping and precomputed face height planes
   reduce the exact arithmetic in each column. Certificates, routes and refusals retain their previous results.
+- Splitting a layered navigation bake into layers no longer hashes the columns of the largest region again for
+  each small region. Layers and their order are unchanged.
 
 - The Metal package includes an internal C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
@@ -529,6 +605,35 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   it. `NativeRendererFeature.Prop` keeps its number and no frame of a `Scene3D` is refused for it. A silhouette or an
   outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
 - Splat and tile ground materials, `Scene3D.InteriorCut` and foliage batches load natively on a native scene.
+- A streamed terrain chunk is meshed in one native call with the same bits as before. The finest chunk takes 1.8 ms on
+  the build thread instead of 4.9 ms on an Apple M2 Max. A chunk with a splat material no longer copies its mesh on the
+  frame thread. A host's `splatRule` runs as before.
+- The ground of a tile world is meshed in the native library with the same bits as before. The build also makes the
+  outline normals, merges equal vertices and narrows the indices, so the scene thread only copies. The upload of one
+  region and plane with 25,494 vertices takes 0.15 ms there instead of 4.75 ms on an Apple M2 Max.
+- New `PreparedTileGround` and `ITileWorldScene.LoadGround`. The default uploads the mesh as before. A scene that wraps
+  `Scene3DTileWorldScene` forwards `LoadGround` to get the finished streams.
+- **Breaking.** `TileGroundMesher.Build` needs a native library with the render and world data areas, and it hands the
+  document over, so it runs on the thread that owns the document. Nothing checks that. On another thread it races with
+  any other use of the document, also with a second build, and the result is undefined. Give a worker a document of its
+  own. The background builds of `TileWorldView` read a leased version and are not affected.
+- **Breaking.** `TileWorldView` refuses a world whose loaded regions have another plane count than `PlaneCount`, before
+  it changes anything. It throws the `TileWorldException` that a save of such a world throws, with the reason
+  `RegionPlaneCountMismatch`, `Region`, `ActualPlaneCount` and `ExpectedPlaneCount`.
+- `ITileGroundSlotMap.SlotOf` is asked for every material id of a region and of the ring of tiles around it, also for ids
+  that no vertex names. Return the missing slot for an unknown id, as the shipped maps do.
+- The ground cover of a residency profile is read from the published world, expanded, sorted and packed in the native
+  library, off the frame thread. One `Draw` applies at most about 8 MiB of ground and cover, ground first, so dense
+  cover can appear some frames after its ground. The longest frame of a border crossing with 25,600 plants a region
+  takes 1.3 ms instead of 10.8 ms on an Apple M2 Max (#2449).
+- The interior cut of a tile world is made in the native library from the published world. After an edit or a load the
+  scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
+  30 regions and 4,500 objects. An unchanged field is not published again.
+- An interior cut leaves out a room whose ceiling is below its floor (#2280) and a roof with a triangle that is not
+  finite, with one log line each. A world that only the managed collector can read has no cut and logs
+  `interior.managed-only`.
+- **Breaking.** `Scene3D.CreateFoliageBatch` needs the native library with either renderer, and so do `DrawGroundCover`
+  with `UseGpuBatches` and animated foliage.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
   batch of `Scene3D.CreateFoliageBatch` goes up when the first view that submits it is prepared, and
   `Scene3D.LastFoliageStats` names its bytes in the first recorded view that draws it. If the device has no room for it,
@@ -713,7 +818,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 57 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 62 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -973,6 +1078,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
   walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
   statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
+- Jolt mesh shapes install faster. Repeated triangles and shared seams are found in flat tables with a bound on the work
+  that a mesh can cause. Refusals and ray hits are unchanged. [#2453](https://github.com/APKiwiOrg/KhaozEngine/issues/2453)
 - Jolt rays report the face they enter. A hit on a box, hull or cylinder edge takes the incident face most opposed to
   the ray, instead of Jolt's point-only normal, which can name a face parallel to the ray. A hit within a packed mesh's
   drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
@@ -1069,6 +1176,40 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A row-only catalog publish includes the last edit saved before the draft freezes, with or without a publish
   policy. An empty replacement draft refuses with `NoPendingDraft`.
   [#1701](https://github.com/APKiwiOrg/KhaozEngine/issues/1701)
+- Publishing or upgrading a catalog on SQL Server takes far fewer round trips to the database, so it finishes sooner
+  when the database is far from the host. A measured upgrade that carries 41 unchanged chunks forward went from 452
+  round trips to 74, and more unchanged chunks no longer add any. The stored rows, their write order and every refusal
+  are the same. [#2429](https://github.com/APKiwiOrg/KhaozEngine/issues/2429)
+- A catalog upgrade run that has fallen behind no longer takes the draft away from a run that is already publishing a
+  later version. Both used to end with `KECU0009` or `KECU0007`. Two runs at the same time now normally publish every
+  pending upgrade once and both succeed. The work of a run whose process died is finished by the next one without a
+  person. A few narrow cases in which a run still stops are in
+  [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476). The catalog schema stays at version 4.
+  [#1271](https://github.com/APKiwiOrg/KhaozEngine/issues/1271)
+- A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
+  longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
+  its content ever being published.
+- **Breaking.** `ContentUpgradeOptions.ExpectedVersion` accepts a newer active version when each version since the
+  expected one, without a gap, has exactly one applied ledger row with an id this build ships. A run with upgrades left
+  to publish reports each of them as `KECU0011`. Before, any version the run had not published itself was refused. Every other version is still
+  `KECU0007`, and the message names the first one no shipped upgrade published. This relies on a shipped definition
+  never changing its content, so a correction is a new id.
+- **Breaking.** `IContentAuthoringStore.FreezeDraftAsync` refuses a base version that is not the active one with
+  `base-version-moved` and leaves the marker alone. It used to replace any marker. `ContentPublisher.PrepareAsync` on
+  its own therefore needs the store's active version as its baseline.
+- **Breaking.** `IContentAuthoringStore.CommitPublishAsync` refuses when the open draft is no longer the one its publish
+  froze, with `ContentAuthoringRefusal.FrozenDraftChanged` or `FrozenDraftLost` and the new reason
+  `frozen-draft-changed`. It used to publish the older value and drop the newer edit. Only a store or wrapper without
+  the text companion publishes on this route. [#1311](https://github.com/APKiwiOrg/KhaozEngine/issues/1311)
+- An ordinary publish that fails or is cancelled while a bundle import runs no longer opens the import's draft for
+  edits. A failed publish onto an empty catalog now releases only a freeze it knows it set itself, so after a first
+  publish that died, hand edits stay refused until a publish succeeds or the host calls `ClearDraftFreezeAsync`. The
+  refusal names both. A store without the text companion can still misjudge a freeze that changes in the same moment.
+  [#1813](https://github.com/APKiwiOrg/KhaozEngine/issues/1813)
+- A publish no longer deletes pack files that another publish wrote and has not committed yet. `catalog-sweep` had the
+  same gap in a shorter window. The new `ContentPackSweep.RunForStoreAsync` lists the files, then reads the draft and
+  the versions, and both sweeps use it. While a draft is frozen the publish step deletes nothing and reports
+  `publish-in-progress`. `ContentPackSweep.RunValidatedAsync` is unchanged and cannot see a running publish.
 - A direct catalog import that preserves a definition ID advances the owning family block past that ID
   before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
 - SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even
@@ -1148,6 +1289,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - New renderer performance units require the bundled recipe shader hashes and compiled control work identities
   in their authorizations. The recipe identity includes the embedded Render2D, Render3D and renderer tooling
   bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
+- Tiled maps that reuse a surface directory or index page at the wrong location are now refused as damaged.
+- Water preparation counts the same bytes wherever the map folder lies. Before, the length of the folder path was part of the count.
+- Prefab validation applies `MaxChildren` to implicit attachments per prefab and across live instances before expanding those children.
 - Fixed an index buffer that stayed alive when the device refused its upload in `Scene3D.LoadMesh`,
   `LoadSkinnedMesh` or `CreateSkinnedMeshView`.
 - An external glTF image is named by the file its bytes come from. A name with a percent escape and a `..` could take

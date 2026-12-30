@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 using Xunit;
 
@@ -16,6 +18,17 @@ public class MapWaterPolygonTests
     static MapWideXz[] Square(long minX, long minZ, long maxX, long maxZ) => Ring((minX, minZ), (maxX, minZ), (maxX, maxZ), (minX, maxZ));
     static MapWidePoint[] Flat(IReadOnlyList<MapWideXz> ring) => ring.Select(p => new MapWidePoint(p.X, default, p.Z)).ToArray();
     static MapWideRational Area(params IReadOnlyList<MapWideXz>[] polygons) => WaterFixtures.WideArea(polygons.Select(Flat).ToArray());
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void RingProductCarriesPast128BitsWithEitherSign(int sign)
+    {
+        Int128 value = ((Int128.One << 65) + ulong.MaxValue) * sign;
+        var product = MapRingInteger256.Product(value, long.MaxValue);
+        BigInteger exact = ((BigInteger)product.High << 128) + (BigInteger)product.Low;
+        Assert.Equal((BigInteger)value * long.MaxValue, exact);
+    }
 
     static MapWideXz[] Shape(string name) => name switch
     {
@@ -137,6 +150,96 @@ public class MapWaterPolygonTests
         Assert.Empty(MapWaterBoundsSweep.Pairs(bounds, touching: false, budget));
         Assert.InRange(budget.Charged, 1, 2 * 4096);
         Assert.Equal(4095, MapWaterBoundsSweep.Pairs(bounds, touching: true, new MapWaterWorkBudget()).Count());
+    }
+
+    [Theory]
+    [InlineData(24, 0)]
+    [InlineData(48, 0)]
+    [InlineData(24, 40)]
+    [InlineData(48, 40)]
+    [InlineData(24, 51)]
+    [InlineData(48, 51)]
+    [Trait("Issue", "2417")]
+    public void LatticeRingAvoidsWideSegmentTestsAsItGrows(int side, int exponent)
+    {
+        int[] divisors = [11, 13, 17, 19, 23, 29];
+        MapExactXz Point(int i, int row)
+        {
+            if (exponent == 0) return new(new(i, 3), new(2 * i + row, 6));
+            int d = divisors[i % divisors.Length];
+            long scale = 1L << exponent;
+            return new(new(i * scale * d + 1, d), new((2 * i + row) * scale * d + 1, d));
+        }
+        var along = Enumerable.Range(0, side);
+        var corners = along.Select(i => Point(i, 0)).Concat(along.Reverse().Select(i => Point(i, 1))).ToArray();
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        var budget = new MapWaterWorkBudget();
+        Assert.True(MapWaterPolygons.IsSimple(corners, ring, budget, out int wideSegmentTests));
+        Assert.True(budget.Charged > ring.Length);
+        Assert.Equal(0, wideSegmentTests);
+    }
+
+    [Theory]
+    [InlineData("CommonGrid", false)]
+    [InlineData("CommonGrid", true)]
+    [InlineData("PerVertex", false)]
+    [InlineData("PerVertex", true)]
+    [InlineData("PerVertex256", false)]
+    [InlineData("PerVertex256", true)]
+    [InlineData("Wide", false)]
+    [InlineData("Wide", true)]
+    [Trait("Issue", "2417")]
+    public void RingSimplicityPreservesCrossingsAcrossRepresentations(string representation, bool crosses)
+    {
+        var domain = WaterFixtures.RingWithLateCrossing(representation, crosses);
+        var corners = domain.Rings[0].Vertices.Select(domain.Frame.WorldXz).ToArray();
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        var budget = new MapWaterWorkBudget();
+        Assert.Equal(Enum.Parse<MapRingGrid.Representation>(representation),
+            MapRingGrid.Prepare(corners, new MapRingGrid.Point[corners.Length + 1]));
+        Assert.Equal(!crosses, MapWaterPolygons.IsSimple(corners, ring, budget, out int wideSegmentTests));
+        Assert.Equal(representation == "Wide", wideSegmentTests != 0);
+    }
+
+    [Theory]
+    [InlineData("PerVertex", false)]
+    [InlineData("PerVertex", true)]
+    [InlineData("PerVertex256", false)]
+    [InlineData("PerVertex256", true)]
+    [InlineData("Wide", false)]
+    [InlineData("Wide", true)]
+    [Trait("Issue", "2417")]
+    public void RingSimplicityRejectsCornerContactsAndOverlappingEdges(string path, bool overlap)
+    {
+        var domain = WaterFixtures.RingWithBoundaryContact(path, overlap);
+        var corners = domain.Rings[0].Vertices.Select(domain.Frame.WorldXz).ToArray();
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        var budget = new MapWaterWorkBudget();
+        var points = new MapRingGrid.Point[corners.Length + 1];
+        Assert.Equal(Enum.Parse<MapRingGrid.Representation>(path), MapRingGrid.Prepare(corners, points));
+        int contact = overlap ? 4 : 3;
+        Assert.True(path is "PerVertex" or "PerVertex256"
+            ? new MapRingRational.Edge(points[1], points[2]).Meets(points[contact], points[contact + 1], path == "PerVertex256")
+            : MapWaterPolygons.SegmentsMeet(ring[1], ring[2], ring[contact], ring[contact + 1]));
+        Assert.False(MapWaterPolygons.IsSimple(corners, ring, budget, out int wideTests));
+        Assert.True(budget.Charged > 0);
+        Assert.Equal(path == "Wide", wideTests > 0);
+    }
+
+    [Theory]
+    [InlineData(false, false, "CommonGrid")]
+    [InlineData(false, true, "PerVertex256")]
+    [InlineData(true, false, "PerVertex")]
+    [InlineData(true, true, "PerVertex256")]
+    [Trait("Issue", "2417")]
+    public void RingProjectionChecksTheIntegerRange(bool mixed, bool above, string path)
+    {
+        long limit = mixed ? (1L << 61) - 1 : long.MaxValue / 2;
+        MapExactXz top = new(new(limit + (above ? 1 : 0), 1), new(limit, 1));
+        MapExactXz[] corners = [default, new(top.X, default), top, mixed ? new(new(1, 3), new(1, 3)) : new(default, top.Z)];
+        var ring = corners.Select(MapWideXz.From).ToArray();
+        Assert.Equal(Enum.Parse<MapRingGrid.Representation>(path), MapRingGrid.Prepare(corners, new MapRingGrid.Point[corners.Length + 1]));
+        Assert.True(MapWaterPolygons.IsSimple(corners, ring, new(), out _));
     }
 
     [Fact]

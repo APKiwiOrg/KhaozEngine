@@ -154,7 +154,7 @@ std::optional<block_key> mismatch_after(document& writer, std::span<const khaoz_
     const auto lineage = admission_of(*base)->lineage;
     khaoz_tiles_handover input{};
     input.byte_size = static_cast<std::uint32_t>(sizeof(input));
-    input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    input.abi_version = khaoz_native_abi_version();
     input.lineage = lineage;
     input.base = base->generation();
     input.regions = rows.data();

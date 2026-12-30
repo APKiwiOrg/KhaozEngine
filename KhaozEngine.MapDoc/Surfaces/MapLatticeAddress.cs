@@ -25,6 +25,23 @@ public readonly struct MapLatticeAddress : IEquatable<MapLatticeAddress>, ICompa
     }
 
     public static MapLatticeAddress Corner(long x, long z) => new(x, z, 1);
+    internal static MapLatticeAddress CellOffset(MapLatticeAddress origin, int x, int z, int denominator)
+    {
+        int divisor = Gcd(Gcd(x, z), denominator);
+        int reduced = denominator / divisor;
+        Int128 nx = (Int128)origin.X * reduced + x / divisor;
+        Int128 nz = (Int128)origin.Z * reduced + z / divisor;
+        if (nx < long.MinValue || nx > long.MaxValue || nz < long.MinValue || nz > long.MaxValue)
+            throw new MapExactOverflowException();
+        return new((long)nx, (long)nz, reduced);
+
+        static int Gcd(int a, int b)
+        {
+            while (b != 0) (a, b) = (b, a % b);
+            return a;
+        }
+    }
+
     internal void RequireValid()
     {
         if (Denominator is < 1 or > MaxDenominator)

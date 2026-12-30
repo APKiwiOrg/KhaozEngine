@@ -29,13 +29,6 @@ using enum membership_prepare_status;
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
 
-std::span<const ground_face> cell_faces(const ground_shape_view& shape, std::int32_t slot) noexcept {
-    const auto& rect = shape.rectangle;
-    const auto offset = static_cast<std::size_t>((slot / 64 - rect.min_z) * rect.width + slot % 64 - rect.min_x);
-    const auto first = shape.first_face[offset];
-    return shape.faces.subspan(first, shape.first_face[offset + 1] - first);
-}
-
 std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, const ground_shape_view& shape,
                                                       std::span<const ground_face> faces, membership_cell_product& cell,
                                                       membership_prepare_limits& limits) {
@@ -105,6 +98,32 @@ membership_prepare_status prepare_legacy_chart(const fp::FpScope& scope, const c
 
 } // namespace
 
+membership_prepare_status prepare_faces(const fp::FpScope& scope, std::span<const std::array<exact_point, 3>> triangles,
+                                        std::span<membership_triangle> faces, std::vector<std::byte>& coefficients,
+                                        std::size_t& bytes, membership_byte_refusal* byte_refusal) {
+    std::array<std::byte, 4 * exact_affine::storage_bytes> scratch;
+    std::size_t stored = 0;
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        if (membership_triangle::prepare(scope, triangles[i], scratch, faces[i]) != exact_status::ok)
+            return not_representable;
+        stored += faces[i].stored_bytes();
+    }
+    if (stored == 0)
+        return complete;
+    if (!reserve_membership_bytes(stored, 1, bytes, byte_refusal))
+        return capacity_exceeded;
+    coefficients.resize(stored);
+    auto free = std::span{coefficients};
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        if (faces[i].stored_bytes() == 0)
+            continue;
+        if (membership_triangle::prepare(scope, triangles[i], free, faces[i]) != exact_status::ok)
+            return not_representable;
+        free = free.subspan(faces[i].stored_bytes());
+    }
+    return complete;
+}
+
 membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                             std::span<const std::array<exact_point, 3>> triangles, std::size_t& bytes,
                                             membership_prepared_triangles& result,
@@ -112,31 +131,7 @@ membership_prepare_status prepare_triangles(const fp::FpScope& scope,
     if (!reserve_membership_bytes(triangles.size(), membership_byte_sizes::triangle, bytes, byte_refusal))
         return capacity_exceeded;
     result.faces.resize(triangles.size());
-    std::size_t overflow = 0;
-    for (std::size_t i = 0; i < triangles.size(); ++i) {
-        const auto status = membership_triangle::prepare(scope, triangles[i], {}, result.faces[i]);
-        if (status == exact_status::capacity)
-            ++overflow;
-        else if (status != exact_status::ok)
-            return not_representable;
-    }
-    constexpr auto stride = 4 * exact_affine::storage_bytes;
-    if (!reserve_membership_bytes(overflow, stride, bytes, byte_refusal))
-        return capacity_exceeded;
-    if (overflow == 0)
-        return complete;
-    result.coefficients.resize(overflow * stride);
-    std::size_t used = 0;
-    for (std::size_t i = 0; i < triangles.size(); ++i) {
-        const auto status = membership_triangle::prepare(scope, triangles[i], {}, result.faces[i]);
-        if (status == exact_status::ok)
-            continue;
-        const auto backing = std::span{result.coefficients}.subspan(used * stride, stride);
-        if (membership_triangle::prepare(scope, triangles[i], backing, result.faces[i]) != exact_status::ok)
-            return not_representable;
-        ++used;
-    }
-    return complete;
+    return prepare_faces(scope, triangles, result.faces, result.coefficients, bytes, byte_refusal);
 }
 
 bool membership_cell_product::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
@@ -147,29 +142,32 @@ std::variant<membership_cells, membership_prepare_failure>
 membership_cells::build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
                         membership_demands& demands, membership_prepare_limits limits,
                         membership_face_allowance* face_allowance, membership_geometry_counts* counts) {
+    namespace charge = membership_byte_sizes;
     membership_cells result;
-    if (!reserve_membership_bytes(demands.cells, membership_byte_sizes::cell_product, limits.bytes,
-                                  limits.byte_refusal) ||
-        !reserve_membership_bytes(demands.patches.size(), membership_byte_sizes::rank, limits.bytes,
-                                  limits.byte_refusal))
-        return capacity;
-    if (limits.byte_refusal != nullptr) {
-        const auto chart_count = demands.chart_faces / 4;
-        static_assert(!membership_byte_sizes::release_container_layout ||
-                      sizeof(legacy_chart) <= membership_byte_sizes::legacy_chart);
-        if (!reserve_membership_bytes(chart_count, membership_byte_sizes::legacy_chart, limits.bytes,
-                                      limits.byte_refusal))
-            return capacity;
-        result.legacy_charts_.reserve(chart_count);
-    }
-    result.cells_.reserve(demands.cells);
-    result.patches_.resize(demands.patches.size());
-    std::size_t remaining_faces = limits.faces;
-    for (std::size_t read = 0; read < demands.patches.size(); ++read) {
-        const auto& validated = inventory.patches[read];
-        if (!demands.patches[read] || !validated)
+    std::size_t patch_count = 0, cell_count = 0, chart_count = 0;
+    for (const auto& [read, demand] : demands.patches) {
+        if (!inventory.ground(view, read))
             continue;
-        const auto& demand = *demands.patches[read];
+        ++patch_count;
+        chart_count += demand.chart_faces / 4;
+        for (const auto row : demand.cells.rows)
+            cell_count += static_cast<std::size_t>(std::popcount(row));
+    }
+    static_assert(!charge::release_container_layout || sizeof(legacy_chart) <= charge::legacy_chart);
+    if (!reserve_membership_bytes(cell_count, charge::cell_product, limits.bytes, limits.byte_refusal) ||
+        !reserve_membership_bytes(patch_count, charge::rank, limits.bytes, limits.byte_refusal) ||
+        !reserve_membership_bytes(chart_count, charge::legacy_chart, limits.bytes, limits.byte_refusal))
+        return capacity;
+    result.legacy_charts_.reserve(chart_count);
+    result.cells_.reserve(cell_count);
+    result.patches_.reserve(patch_count);
+    std::size_t remaining_faces = limits.faces;
+    for (auto row = demands.patches.begin(); row != demands.patches.end();
+         row = demands.patches.release(row, limits.bytes)) {
+        const auto& [read, demand] = *row;
+        const auto validated = inventory.ground(view, read);
+        if (!validated)
+            continue;
         const auto* surface = view.surface(validated->surface().id);
         const auto pose = pose_for(surface->pose);
         const auto count = static_cast<std::size_t>(count_faces(*validated, demand.cells));
@@ -182,51 +180,50 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                 return capacity;
             remaining_faces -= charges;
         }
-        constexpr auto face_bytes = membership_byte_sizes::ground_face + membership_byte_sizes::paint_coverage +
-                                    3 * (membership_byte_sizes::exact_point + membership_byte_sizes::lattice_address +
-                                         membership_byte_sizes::float3);
-        if (limits.byte_refusal == nullptr) {
-            if (!reserve_membership_bytes(count, face_bytes, limits.bytes))
-                return capacity;
-            constexpr auto placed_face_bytes = membership_byte_sizes::ground_face +
-                                               3 * (membership_byte_sizes::exact_point + membership_byte_sizes::float3);
-            if (pose && !reserve_membership_bytes(count, placed_face_bytes, limits.bytes))
-                return capacity;
-        }
-        if (!reserve_membership_bytes(1, membership_byte_sizes::patch_product, limits.bytes, limits.byte_refusal))
+        if (!reserve_membership_bytes(1, charge::patch_product, limits.bytes, limits.byte_refusal))
             return capacity;
         ground_compile_storage storage{limits.bytes};
-        ground_compile request{demand.cells};
-        if (limits.byte_refusal != nullptr)
-            request.storage = &storage;
+        ground_compile request{.cells = demand.cells, .table = false, .storage = &storage};
+        const bool tracked = limits.byte_refusal != nullptr && limits.byte_refusal->tracks_scene();
+        if (tracked) {
+            storage.owner = &limits;
+            storage.admit = [](void* context, std::size_t bytes) noexcept {
+                auto& budget = *static_cast<membership_prepare_limits*>(context);
+                return reserve_membership_bytes(bytes, 1, budget.bytes, budget.byte_refusal);
+            };
+        }
         auto shape = compile_ground(*validated, request);
         if (const auto* error = std::get_if<refusal>(&shape)) {
-            if (limits.byte_refusal != nullptr && storage.requested > storage.limit &&
-                error->reason != refusal_reason::out_of_memory) {
-                *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
+            if (tracked && *limits.byte_refusal)
+                return capacity;
+            if (storage.requested > storage.limit && error->reason != refusal_reason::out_of_memory) {
+                if (limits.byte_refusal != nullptr)
+                    *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
                 return capacity;
             }
             space_refusal reason{error->reason};
             reason.detail = *error;
             return membership_prepare_failure{not_representable, std::move(reason)};
         }
-        result.patches_[read] = std::make_unique<membership_patch_product>();
-        auto& patch = *result.patches_[read];
-        auto& compiled = std::get<ground_shape>(shape);
-        if (limits.byte_refusal != nullptr)
+        if (tracked) {
+            const auto scratch = storage.requested - storage.retained;
+            limits.bytes += scratch;
+            limits.byte_refusal->refund(scratch);
+        } else {
             limits.bytes -= storage.retained;
+        }
+        const auto rank = result.patches_.size();
+        auto& patch = *result.patches_.emplace_back(std::make_unique<membership_patch_product>());
+        patch.read = read;
         patch.validated = validated;
-        patch.physical.emplace(std::move(compiled));
-        const auto& local_shape = patch.physical->data();
-        if (pose && limits.byte_refusal != nullptr &&
-            (!reserve_membership_bytes(local_shape.exact.size(), membership_byte_sizes::exact_point, limits.bytes,
+        patch.physical.emplace(std::move(std::get<ground_shape>(shape)));
+        const auto& geometry = patch.physical->data();
+        if (pose &&
+            (!reserve_membership_bytes(geometry.exact.size(), charge::exact_point + charge::float3, limits.bytes,
                                        limits.byte_refusal) ||
-             !reserve_membership_bytes(local_shape.faces.size(), membership_byte_sizes::ground_face, limits.bytes,
-                                       limits.byte_refusal) ||
-             !reserve_membership_bytes(local_shape.exact.size(), membership_byte_sizes::float3, limits.bytes,
-                                       limits.byte_refusal)))
+             !reserve_membership_bytes(geometry.faces.size(), charge::ground_face, limits.bytes, limits.byte_refusal)))
             return capacity;
-        auto world = transform_patch(scope, local_shape, pose_ptr(pose));
+        auto world = transform_patch(scope, geometry, pose_ptr(pose));
         if (const auto* error = std::get_if<refusal>(&world)) {
             space_refusal reason{error->reason};
             reason.detail = *error;
@@ -237,30 +234,32 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             return precision;
         if (*placed)
             patch.placed.emplace(std::move(**placed));
-        patch.first = result.cells_.size();
-        patch.rank = result.patch_count_++;
-        for (std::size_t row = 0; row < 64; ++row) {
-            auto bits = demand.cells.rows[row];
+        // The faces stand in the order of their cells, so the end of one cell is the start of the next.
+        std::uint32_t next_face = 0;
+        for (std::size_t z = 0; z < 64; ++z) {
+            auto bits = demand.cells.rows[z];
             while (bits != 0) {
-                const auto bit = static_cast<std::size_t>(std::countr_zero(bits));
-                const auto slot = static_cast<std::int32_t>(row * 64 + bit);
+                const auto x = static_cast<std::size_t>(std::countr_zero(bits));
+                const auto slot = static_cast<std::int32_t>(z * 64 + x);
                 bits &= bits - 1;
                 const auto local = patch_coordinates(validated->patch(), slot);
                 if (!patch_has_cell(validated->patch(), local))
                     continue;
-                const auto& geometry = patch.physical->data();
-                const auto faces = cell_faces(geometry, slot);
+                ground_face_run run{next_face, 0};
+                while (next_face < geometry.faces.size() && geometry.faces[next_face].slot_cell == slot)
+                    ++next_face;
+                run.count = next_face - run.first;
+                const auto faces = geometry.faces.subspan(run.first, run.count);
                 const auto offset =
                     static_cast<std::size_t>(local.z) * static_cast<std::size_t>(validated->patch().rectangle.width) +
                     static_cast<std::size_t>(local.x);
                 const bool indoor = (validated->patch().cells[offset].flags & 2U) != 0;
-                membership_cell_product cell{{read, slot}, surface, {}, {}, static_cast<std::uint32_t>(faces.size()),
-                                             indoor,       {}};
+                membership_cell_product cell{{read, slot}, rank, surface, {}, {}, run, indoor, {}};
                 if (!centre_and_polygon(scope, *surface, validated->patch().key, slot, cell))
                     return precision;
                 if (const auto failure = raise_spans(scope, geometry, faces, cell, limits))
                     return *failure;
-                if (pose && limits.byte_refusal != nullptr && validated->fallback(validated->patch().cells[offset])) {
+                if (pose && validated->fallback(validated->patch().cells[offset])) {
                     auto& chart = result.legacy_charts_.emplace_back(legacy_chart{result.cells_.size(), {}});
                     const auto status = prepare_legacy_chart(scope, cell.polygon, limits, chart.triangles);
                     if (status != complete)
@@ -282,26 +281,23 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                 result.cells_.push_back(std::move(cell));
             }
         }
-        patch.count = result.cells_.size() - patch.first;
     }
-    const auto released = demands.release_patches();
-    if (limits.byte_refusal != nullptr)
-        limits.bytes += released;
+    demands.patches.release_all(limits.bytes);
     if (!result.placed_index_.build(result.cells_, limits.bytes, limits.byte_refusal))
         return capacity;
-    result.remaining_ = {remaining_faces, limits.bytes};
+    result.remaining_ = {remaining_faces, limits.bytes, limits.byte_refusal};
     return result;
 }
 
+bool membership_cells::has_patch(std::size_t read) const noexcept {
+    const auto at = std::ranges::lower_bound(patches_, read, {}, [](const auto& row) { return row->read; });
+    return at != patches_.end() && (*at)->read == read;
+}
+
 std::size_t membership_cells::find(membership_cell_demand demand) const noexcept {
-    if (!has_patch(demand.read))
-        return no_membership_cell;
-    const auto& patch = *patches_[demand.read];
-    const auto block = std::span{cells_}.subspan(patch.first, patch.count);
-    const auto at = std::ranges::lower_bound(block, demand.slot, {}, [](const auto& row) { return row.demand.slot; });
-    return at == block.end() || at->demand.slot != demand.slot
-               ? no_membership_cell
-               : patch.first + static_cast<std::size_t>(at - block.begin());
+    const auto at = std::ranges::lower_bound(cells_, demand, {}, &membership_cell_product::demand);
+    return at == cells_.end() || at->demand != demand ? no_membership_cell
+                                                      : static_cast<std::size_t>(at - cells_.begin());
 }
 
 std::size_t membership_cells::find(const fp::FpScope& scope, const map_effective_view& view,

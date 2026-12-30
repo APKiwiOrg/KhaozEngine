@@ -21,6 +21,8 @@ public static class MapPrefabSupportBounds
     {
         ArgumentNullException.ThrowIfNull(resources);
         var view = resources.CompleteView();
+        var sources = new MapBoundarySources(view);
+        sources.Plan<MapWallStrip>();
         MapBox3? result = null;
         foreach (MapPatchKey key in view.Witness.Present.Select(p => p.Key))
         {
@@ -31,8 +33,9 @@ public static class MapPrefabSupportBounds
             }
             foreach (var strip in view.RecordsIn(key).OfType<MapWallStrip>())
             {
-                var compiled = MapEffectiveGeometry.Strip(view, strip);
+                var compiled = MapEffectiveGeometry.Strip(view, strip, sources);
                 foreach (var face in compiled.Faces) Add(compiled.ExactVertices[face.A], compiled.ExactVertices[face.B], compiled.ExactVertices[face.C]);
+                sources.Finish(strip);
             }
         }
         return result ?? default;

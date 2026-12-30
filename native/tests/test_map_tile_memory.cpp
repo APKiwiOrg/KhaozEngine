@@ -200,6 +200,29 @@ TEST_CASE("tile decoding and findings stay within a linear live heap bound") {
     CHECK(static_cast<std::size_t>(peak) <= 32 * text.size() + 4096);
 }
 
+TEST_CASE("a null document row is refused before reserving the row list") {
+    for (const std::string_view member : {"placements", "spawns", "playerSpawns"}) {
+        CAPTURE(member);
+        for (const auto count : {std::size_t{32}, std::size_t{1024}}) {
+            CAPTURE(count);
+            std::string text = R"({"formatVersion":9,"id":"map","terrain":{},")";
+            text.append(member).append(R"(":[null)");
+            for (std::size_t i = 1; i < count; ++i)
+                text.append(",null");
+            text.append("]}");
+            const auto root = read_map_root(text);
+            const auto* loaded = std::get_if<std::shared_ptr<const map_root>>(&root);
+            REQUIRE(loaded != nullptr);
+            const auto start = counted::live_bytes();
+            counted::reset_peak_bytes();
+            const auto why = exercise_whole(**loaded);
+            const auto bytes = counted::peak_bytes() - start;
+            CHECK(why == refusal_reason::schema_malformed);
+            CHECK(bytes <= 8192);
+        }
+    }
+}
+
 TEST_CASE("tile decoding and both digests release storage after every failed allocation") {
     std::string text = R"({
         "placements":[{"id":"placement\u00E9\u0041","kind":"surface","displayName":"label",

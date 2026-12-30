@@ -334,8 +334,8 @@ public sealed class SqlServerTextAuthoringTests
     }
 
     /// <summary>
-    /// The length guards on their own. The commit's exact draft and baseline confirmations always run first,
-    /// so these statements are driven directly with a value that differs from the stored one only in its
+    /// The length guard on its own. The commit's exact baseline confirmation always runs first, so the
+    /// statement is driven directly with a value that differs from the stored one only in its
     /// trailing blank, which only <c>DATALENGTH</c> tells apart.
     /// </summary>
     [CatalogSqlServerFact]
@@ -346,7 +346,6 @@ public sealed class SqlServerTextAuthoringTests
         IContentTextAuthoringStore text = store;
         await ApplyAsync(text, new[] { Add() }, ContentTextEdit.Set(Target(NameField, "en"), "Sword "));
         await store.PublishAsync(Request(0));
-        await ApplyAsync(text, null, ContentTextEdit.Set(Target(NameField, "en"), "Blade "));
         int sword = (await store.ListRowsAsync(Item, 0, null, true, 0, 10)).Rows.Single().Id;
 
         await using var connection = new SqlConnection(database.ConnectionString);
@@ -355,7 +354,7 @@ public sealed class SqlServerTextAuthoringTests
 
         var close = new ContentTextRevision(Item, sword, NameField, "en", "Sword", 1, null);
         var refused = await Assert.ThrowsAsync<ContentAuthoringException>(() => SqlServerContentAuthoringStore.WriteTextAsync(
-            scope, 2, new SqlServerContentAuthoringStore.ContentTextCommit([], [close], [], null), DateTimeOffset.UnixEpoch, default));
+            scope, 2, new SqlServerContentAuthoringStore.ContentTextCommit([], [close], []), DateTimeOffset.UnixEpoch, default));
         Assert.Equal(ContentAuthoringException.TextStateMismatchReason, refused.Reason);
         Assert.Equal(ContentAuthoringRefusal.TextCloseRevisionMissing, refused.Refusal);
         Assert.Equal(Item, refused.TextRowType);
@@ -365,16 +364,9 @@ public sealed class SqlServerTextAuthoringTests
         Assert.Equal(1, refused.FromVersion);
         Assert.Equal(0, database.Scalar("SELECT COUNT(*) FROM dbo.catalog_text WHERE replaced_in_version IS NOT NULL;"));
 
-        await SqlServerContentAuthoringStore.DeletePublishedTextAsync(
-            scope, new ContentDraftTextState([ContentTextEdit.Set(Target(NameField, "en"), "Blade")], []), default);
-        Assert.Equal("Blade ", Assert.Single((await store.GetOpenDraftAsync())!.TextState!.Edits).Value);
-
-        await SqlServerContentAuthoringStore.DeletePublishedTextAsync(
-            scope, new ContentDraftTextState([ContentTextEdit.Set(Target(NameField, "en"), "Blade ")], []), default);
-        Assert.Equal(0, database.Scalar("SELECT COUNT(*) FROM dbo.catalog_draft_text_edit;"));
         var repaired = new ContentTextRevision(Item, sword, NameField, "en", "Sword ", 1, null);
         await SqlServerContentAuthoringStore.WriteTextAsync(
-            scope, 2, new SqlServerContentAuthoringStore.ContentTextCommit([], [repaired], [], null), DateTimeOffset.UnixEpoch, default);
+            scope, 2, new SqlServerContentAuthoringStore.ContentTextCommit([], [repaired], []), DateTimeOffset.UnixEpoch, default);
         Assert.Equal(2, database.Scalar("SELECT replaced_in_version FROM dbo.catalog_text;"));
     }
 

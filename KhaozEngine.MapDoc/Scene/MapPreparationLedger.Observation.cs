@@ -31,6 +31,7 @@ internal sealed partial class MapPreparationLedger
         internal readonly PeakObservation? Previous;
         internal MapPreparationStageCounts Counts { get; }
         internal long Bytes { get; private set; }
+        internal long WorkspaceBytes { get; private set; }
         bool _disposed;
         internal PeakObservation(MapPreparationLedger owner, MapPreparationStageCounts counts)
         {
@@ -42,6 +43,7 @@ internal sealed partial class MapPreparationLedger
         internal void Sample(long live)
         {
             Bytes = Math.Max(Bytes, live);
+            WorkspaceBytes = Math.Max(WorkspaceBytes, _owner.WorkspaceBytes);
             Counts.Root.Sample(live);
             for (var window = _owner._window; window is not null; window = window.Parent)
                 Capture(window).Sample(window.Total);

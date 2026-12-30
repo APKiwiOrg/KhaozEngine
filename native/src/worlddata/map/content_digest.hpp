@@ -3,6 +3,7 @@
 #include "map_text.hpp"
 #include "map_tile_findings.hpp"
 #include "map_tile_hash.hpp"
+#include "map_tile_storage.hpp"
 
 #include "../common/sha256.hpp"
 
@@ -15,6 +16,7 @@
 namespace khaoz::worlddata::map {
 
 class map_root;
+struct root_tile;
 
 /// An incremental projection of records into their ordered IDs and SHA-256 facts.
 class map_content_digest {
@@ -47,5 +49,8 @@ class map_content_digest {
 using pinned_map_content_result = std::variant<std::string, map_tile_failure>;
 [[nodiscard]] pinned_map_content_result hash_pinned_map_content(const map_root& root,
                                                                 std::string_view directory) noexcept;
+/// Reads the file of a tile, holds it against the hash that names it and gives it every check of a tile.
+[[nodiscard]] map_tile_storage_result read_pinned_tile(const map_root& root, std::string_view directory,
+                                                       const root_tile& entry) noexcept;
 
 } // namespace khaoz::worlddata::map

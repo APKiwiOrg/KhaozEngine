@@ -3,10 +3,14 @@
 #include "ground_legacy.hpp"
 #include "surface_pages.hpp"
 
+#include <concepts>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -63,12 +67,65 @@ struct space_pose {
     double scale;
 };
 
+class space_domain_tags {
+  public:
+    space_domain_tags() noexcept = default;
+
+    template <typename Rows>
+        requires std::constructible_from<std::span<const std::string_view>, const Rows&>
+    space_domain_tags(const Rows& rows) noexcept : rows_(std::span<const std::string_view>(rows)) {}
+
+    explicit space_domain_tags(std::span<const std::optional<std::string>> rows) noexcept : rows_(rows) {}
+
+    [[nodiscard]] bool borrowed() const noexcept {
+        return std::holds_alternative<std::span<const std::optional<std::string>>>(rows_);
+    }
+    [[nodiscard]] std::size_t size() const noexcept {
+        if (const auto* owned = std::get_if<std::span<const std::string_view>>(&rows_))
+            return owned->size();
+        return std::get_if<std::span<const std::optional<std::string>>>(&rows_)->size();
+    }
+    [[nodiscard]] bool empty() const noexcept { return size() == 0; }
+    [[nodiscard]] std::string_view operator[](std::size_t at) const noexcept {
+        if (const auto* owned = std::get_if<std::span<const std::string_view>>(&rows_))
+            return (*owned)[at];
+        const auto& value = (*std::get_if<std::span<const std::optional<std::string>>>(&rows_))[at];
+        return value ? std::string_view(*value) : std::string_view{};
+    }
+
+    struct iterator {
+        using value_type = std::string_view;
+        using difference_type = std::ptrdiff_t;
+        using iterator_concept = std::forward_iterator_tag;
+
+        const space_domain_tags* tags = nullptr;
+        std::size_t at = 0;
+
+        [[nodiscard]] std::string_view operator*() const noexcept { return (*tags)[at]; }
+        iterator& operator++() noexcept {
+            ++at;
+            return *this;
+        }
+        iterator operator++(int) noexcept {
+            auto copy = *this;
+            ++*this;
+            return copy;
+        }
+        bool operator==(const iterator&) const noexcept = default;
+    };
+    [[nodiscard]] iterator begin() const noexcept { return {this, 0}; }
+    [[nodiscard]] iterator end() const noexcept { return {this, size()}; }
+
+  private:
+    std::variant<std::span<const std::string_view>, std::span<const std::optional<std::string>>> rows_;
+};
+
 struct space_indoor_span {
     std::string_view id;
     record_ref parent_space;
     std::int32_t lower_offset_units;
     std::int32_t upper_offset_units;
-    std::span<const std::string_view> domain_tags;
+    space_domain_tags domain_tags;
 };
 
 struct effective_surface {

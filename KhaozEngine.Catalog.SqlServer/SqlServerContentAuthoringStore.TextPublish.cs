@@ -97,7 +97,7 @@ public sealed partial class SqlServerContentAuthoringStore
                         insert.Type, KeyOf(plan.RowPlan, insert), insert.FieldName, insert.Language));
                 }
 
-                var text = new ContentTextCommit(plan.Languages, plan.TextCloses, plan.TextInserts, plan.FrozenText);
+                var text = new ContentTextCommit(plan.Languages, plan.TextCloses, plan.TextInserts);
                 return await CommitCoreAsync(scope, plan.RowPlan, request, pointers, text, held, token)
                     .ConfigureAwait(false);
             },
@@ -115,10 +115,10 @@ public sealed partial class SqlServerContentAuthoringStore
         string member,
         CancellationToken cancellationToken)
     {
-        await RequireRowOnlyRepresentableAsync(
-            scope, await ReadDraftAsync(scope, cancellationToken).ConfigureAwait(false), member, cancellationToken)
-            .ConfigureAwait(false);
+        ContentDraft? draft = await ReadDraftAsync(scope, cancellationToken).ConfigureAwait(false);
+        await RequireRowOnlyRepresentableAsync(scope, draft, member, cancellationToken).ConfigureAwait(false);
         await RequireNoTextForkAsync(scope, plan.FrozenEdits, member, cancellationToken).ConfigureAwait(false);
+        ContentDraftFreezeRefusals.RequireFrozenPlan(plan, draft);
 
         int active = await ReadActiveVersionAsync(scope, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ContentTextLanguage> languages = (await ReadTextSnapshotAtAsync(
@@ -139,7 +139,7 @@ public sealed partial class SqlServerContentAuthoringStore
             { MemberName = member, VersionNumber = active, ActualCount = plan.Languages.Count, ExpectedCount = languages.Count };
         }
 
-        return new ContentTextCommit(languages, [], [], null);
+        return new ContentTextCommit(languages, [], []);
     }
 
     /// <summary>
@@ -157,6 +157,11 @@ public sealed partial class SqlServerContentAuthoringStore
         DateTimeOffset at,
         CancellationToken cancellationToken)
     {
+        if (text.Closes.Count != 0 && scope.WriteBatch is { } batch)
+        {
+            await batch.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         foreach (ContentTextRevision close in text.Closes)
         {
             await using SqlCommand command = Command(
@@ -197,7 +202,7 @@ public sealed partial class SqlServerContentAuthoringStore
                 """);
             BindRevision(command, insert);
             BindTime(command, "@at", at);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (ContentTextLanguage language in text.Languages)
@@ -213,7 +218,7 @@ public sealed partial class SqlServerContentAuthoringStore
             BindText(command, "@wire", language.WireTag);
             BindText(command, "@hash", language.Hash);
             BindTime(command, "@at", at);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteWriteAsync(scope, command, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -272,47 +277,6 @@ public sealed partial class SqlServerContentAuthoringStore
             request.Note,
             revision.Language,
             cancellationToken);
-
-    /// <summary>
-    /// The text intents and introductions a commit published, deleted by exact match, so an intent the commit
-    /// did not freeze survives by the same rule the rows follow. The caller owns the transaction.
-    /// </summary>
-    /// <remarks>
-    /// Internal so a test can drive its length guards directly. The commit's exact draft and baseline
-    /// confirmations run first and always leave the stored strings equal to the ones matched here.
-    /// </remarks>
-    internal static async Task DeletePublishedTextAsync(
-        SqlServerCatalogScope scope,
-        ContentDraftTextState published,
-        CancellationToken cancellationToken)
-    {
-        foreach (ContentTextEdit edit in published.Edits)
-        {
-            await using SqlCommand command = Command(
-                scope,
-                """
-                DELETE FROM dbo.catalog_draft_text_edit
-                WHERE type_id = @type AND content_key = @key AND DATALENGTH(content_key) = DATALENGTH(@key)
-                  AND field_name = @field AND language_tag = @language AND operation = @operation
-                  AND ((string_value IS NULL AND @textValue IS NULL)
-                       OR (string_value = @textValue AND DATALENGTH(string_value) = DATALENGTH(@textValue)));
-                """);
-            BindTarget(command, edit.Target);
-            BindInt(command, "@operation", (int)edit.Operation);
-            BindLargeText(command, "@textValue", edit.Value);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach (ContentTextLanguageDeclaration introduction in published.Introductions)
-        {
-            await using SqlCommand command = Command(
-                scope,
-                "DELETE FROM dbo.catalog_draft_text_language WHERE language_tag = @language AND wire_tag = @wire;");
-            BindText(command, "@language", introduction.Language);
-            BindText(command, "@wire", introduction.WireTag);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
 
     static void BindRevision(SqlCommand command, ContentTextRevision revision)
     {
@@ -379,10 +343,8 @@ public sealed partial class SqlServerContentAuthoringStore
     /// <param name="Languages">The new version's complete language record, in manifest order.</param>
     /// <param name="Closes">The baseline revisions the version replaces.</param>
     /// <param name="Inserts">The revisions the version adds.</param>
-    /// <param name="PublishedText">The frozen text state the commit consumes from the draft, or null on a row-only commit.</param>
     internal sealed record ContentTextCommit(
         IReadOnlyList<ContentTextLanguage> Languages,
         IReadOnlyList<ContentTextRevision> Closes,
-        IReadOnlyList<ContentTextRevision> Inserts,
-        ContentDraftTextState? PublishedText);
+        IReadOnlyList<ContentTextRevision> Inserts);
 }

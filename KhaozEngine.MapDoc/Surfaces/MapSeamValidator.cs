@@ -8,33 +8,81 @@ namespace KhaozEngine.MapDoc.Surfaces;
 /// <summary>Checks complete authored edge sequences and owner dependencies with exact comparisons.</summary>
 public static class MapSeamValidator
 {
+    [ThreadStatic] static long t_comparedVertices, t_projectedVertices;
+    internal static long ThreadComparedVertices => t_comparedVertices;
+    internal static long ThreadProjectedVertices => t_projectedVertices;
+
+    static MapExactXz Project(MapSurfaceRef surface, MapLatticeAddress address)
+    {
+        t_projectedVertices++;
+        return surface.Frame.WorldXz(address);
+    }
+
+    internal static IEnumerable<IReadOnlyList<MapDocumentFinding>> ValidateSources(MapScopedSurfaces view,
+        IEnumerable<MapSurfaceSeam> seams, IEnumerable<MapSurfacePatch> owners, bool ownersFirst = false)
+    {
+        var seamRows = seams.ToArray();
+        var ownerRows = owners.ToArray();
+        var sources = new MapBoundarySources(view);
+        foreach (var seam in seamRows) sources.Plan(seam);
+        foreach (var owner in ownerRows) sources.PlanCornerOwners(owner);
+        foreach (var findings in ownersFirst ? Owners().Concat(Seams()) : Seams().Concat(Owners()))
+            yield return findings;
+
+        IEnumerable<IReadOnlyList<MapDocumentFinding>> Seams()
+        {
+            foreach (var seam in seamRows)
+            {
+                var findings = ValidateFindings(seam, view, sources);
+                sources.Finish(seam);
+                yield return findings;
+            }
+        }
+
+        IEnumerable<IReadOnlyList<MapDocumentFinding>> Owners()
+        {
+            foreach (var owner in ownerRows)
+            {
+                var findings = ValidateCornerDependencyFindings(owner, view, sources);
+                sources.FinishCornerOwners(owner);
+                yield return findings;
+            }
+        }
+    }
+
     public static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view) => Validate(seam, view, null);
 
     /// <summary>Returns seam refusals in the same order as the string validator.</summary>
-    public static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapSurfaceSeam seam, MapScopedSurfaces view)
+    public static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapSurfaceSeam seam, MapScopedSurfaces view) =>
+        ValidateFindings(seam, view, null);
+
+    internal static IReadOnlyList<MapDocumentFinding> ValidateFindings(MapSurfaceSeam seam, MapScopedSurfaces view,
+        MapBoundarySources? sources)
     {
         var findings = new List<MapDocumentFinding>();
-        Validate(seam, view, findings);
+        Validate(seam, view, findings, sources);
         return findings.AsReadOnly();
     }
 
-    internal static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view, List<MapDocumentFinding>? typedFindings)
+    internal static IReadOnlyList<string> Validate(MapSurfaceSeam seam, MapScopedSurfaces view,
+        List<MapDocumentFinding>? typedFindings, MapBoundarySources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(seam);
         ArgumentNullException.ThrowIfNull(view);
         var findings = new List<string>();
         try
         {
-            MapBoundarySurface? first = MapBoundaryGeometry.Read(seam.First.Patch, view, out string? firstDetail);
-            MapBoundarySurface? second = seam.First.Patch == seam.Second.Patch ? first
-                : MapBoundaryGeometry.Read(seam.Second.Patch, view, out _);
+            sources ??= new(view);
+            MapBoundaryPatchSource? first = sources.Read(seam.First.Patch, out string? firstDetail);
+            MapBoundaryPatchSource? second = seam.First.Patch == seam.Second.Patch ? first
+                : sources.Read(seam.Second.Patch, out _);
             if (first is null) Add(new(MapDocumentRefusal.PatchUnavailable, firstDetail!)
             { Patch = seam.First.Patch, FieldPath = "First.Patch" });
             if (second is null) Add(new(MapDocumentRefusal.PatchUnavailable, $"unresolved seam second patch '{seam.Second.Patch}'")
             { Patch = seam.Second.Patch, FieldPath = "Second.Patch" });
             if (first is null || second is null) return findings.AsReadOnly();
-            Dictionary<MapLatticeAddress, MapExactPoint> firstEdge = Edge(seam.First, first, seam.Id, "First");
-            Dictionary<MapLatticeAddress, MapExactPoint> secondEdge = Edge(seam.Second, second, seam.Id, "Second");
+            HashSet<MapLatticeAddress> firstEdge = Edge(seam.First, first, seam.Id, "First");
+            HashSet<MapLatticeAddress> secondEdge = seam.First == seam.Second ? firstEdge : Edge(seam.Second, second, seam.Id, "Second");
             var firstPairs = new HashSet<MapLatticeAddress>();
             var secondPairs = new HashSet<MapLatticeAddress>();
             int index = -1;
@@ -53,8 +101,12 @@ public static class MapSeamValidator
                     });
                     continue;
                 }
-                MapExactXz a = first.Surface.Frame.WorldXz(pair.First.Address);
-                MapExactXz b = second.Surface.Frame.WorldXz(pair.Second.Address);
+                MapExactPoint firstPoint = default, secondPoint = default;
+                bool hasFirst = firstEdge.Contains(pair.First.Address) && first.TryGetVertex(pair.First.Address, out firstPoint);
+                bool hasSecond = secondEdge.Contains(pair.Second.Address) && second.TryGetVertex(pair.Second.Address, out secondPoint);
+                t_comparedVertices += 2;
+                MapExactXz a = hasFirst ? new(firstPoint.X, firstPoint.Z) : Project(first.Surface, pair.First.Address);
+                MapExactXz b = hasSecond ? new(secondPoint.X, secondPoint.Z) : Project(second.Surface, pair.Second.Address);
                 if (a != b) Add(new(MapDocumentRefusal.SurfaceSeamPositionMismatch, "seam position: paired vertices disagree in world XZ")
                 { Index = index, Address = pair.First.Address, SurfaceId = first.Surface.Id, FieldPath = $"Pairs[{index}]" });
                 bool firstRepeated;
@@ -66,8 +118,6 @@ public static class MapSeamValidator
                         SurfaceId = firstRepeated ? first.Surface.Id : second.Surface.Id,
                         FieldPath = $"Pairs[{index}]",
                     });
-                bool hasFirst = firstEdge.TryGetValue(pair.First.Address, out MapExactPoint firstPoint);
-                bool hasSecond = secondEdge.TryGetValue(pair.Second.Address, out MapExactPoint secondPoint);
                 if (!hasFirst || !hasSecond) Add(new(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "seam subdivide: pair is not a declared edge vertex")
                 {
                     Index = index,
@@ -79,7 +129,7 @@ public static class MapSeamValidator
                 { Index = index, Address = pair.First.Address, SurfaceId = first.Surface.Id, FieldPath = $"Pairs[{index}]" });
             }
             bool firstIncomplete;
-            if ((firstIncomplete = !firstPairs.SetEquals(firstEdge.Keys)) || !secondPairs.SetEquals(secondEdge.Keys))
+            if ((firstIncomplete = !firstPairs.SetEquals(firstEdge)) || !secondPairs.SetEquals(secondEdge))
                 Add(new(MapDocumentRefusal.GeometryVertexSequenceInvalid, "seam subdivide: pairs must cover every vertex of both edges")
                 {
                     SurfaceId = firstIncomplete ? first.Surface.Id : second.Surface.Id,
@@ -111,15 +161,19 @@ public static class MapSeamValidator
         ValidateCornerDependencies(patch, view, null);
 
     /// <summary>Returns corner-owner refusals in the same order as the string validator.</summary>
-    public static IReadOnlyList<MapDocumentFinding> ValidateCornerDependencyFindings(MapSurfacePatch patch, MapScopedSurfaces view)
+    public static IReadOnlyList<MapDocumentFinding> ValidateCornerDependencyFindings(MapSurfacePatch patch, MapScopedSurfaces view) =>
+        ValidateCornerDependencyFindings(patch, view, null);
+
+    internal static IReadOnlyList<MapDocumentFinding> ValidateCornerDependencyFindings(MapSurfacePatch patch, MapScopedSurfaces view,
+        MapBoundarySources? sources)
     {
         var findings = new List<MapDocumentFinding>();
-        ValidateCornerDependencies(patch, view, findings);
+        ValidateCornerDependencies(patch, view, findings, sources);
         return findings.AsReadOnly();
     }
 
     internal static IReadOnlyList<string> ValidateCornerDependencies(MapSurfacePatch patch, MapScopedSurfaces view,
-        List<MapDocumentFinding>? typedFindings)
+        List<MapDocumentFinding>? typedFindings, MapBoundarySources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(patch);
         ArgumentNullException.ThrowIfNull(view);
@@ -135,16 +189,12 @@ public static class MapSeamValidator
             }
             MapSurfaceCompiler.Validate(surface, patch);
             var builder = new MapSurfaceVertexBuilder(surface, patch, MapSurfaceCompiler.Anchor(surface, patch));
-            var owners = new Dictionary<MapPatchKey, MapBoundarySurface?>();
+            sources ??= new(view);
             int index = -1;
             foreach (MapCornerDependency dependency in patch.CornerDependencies)
             {
                 index++;
-                if (!owners.TryGetValue(dependency.Owner.Patch, out MapBoundarySurface? owner))
-                {
-                    owner = MapBoundaryGeometry.Read(dependency.Owner.Patch, view, out _);
-                    owners.Add(dependency.Owner.Patch, owner);
-                }
+                MapBoundaryPatchSource? owner = sources.Read(dependency.Owner.Patch, out _);
                 if (owner is null)
                 {
                     Add(new(MapDocumentRefusal.PatchUnavailable, $"unresolved corner owner patch '{dependency.Owner.Patch}'")
@@ -163,7 +213,7 @@ public static class MapSeamValidator
                         CellX = dependency.CornerX,
                         CellZ = dependency.CornerZ,
                     });
-                if (!owner.Vertices.TryGetValue(dependency.Owner.Address, out MapExactPoint ownerPoint))
+                if (!owner.TryGetVertex(dependency.Owner.Address, out MapExactPoint ownerPoint))
                     Add(new(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "corner dependency owner: address is not a declared surface vertex")
                     { Patch = patch.Key, ExpectedPatch = dependency.Owner.Patch, Address = dependency.Owner.Address, Index = index });
                 else if (dependent.Y != ownerPoint.Y)
@@ -190,7 +240,7 @@ public static class MapSeamValidator
         }
     }
 
-    static Dictionary<MapLatticeAddress, MapExactPoint> Edge(MapSurfaceEdgeRef edge, MapBoundarySurface source,
+    static HashSet<MapLatticeAddress> Edge(MapSurfaceEdgeRef edge, MapBoundaryPatchSource source,
         string seamId, string side)
     {
         if (edge.From.SurfaceId != source.Surface.Id || edge.To.SurfaceId != source.Surface.Id)
@@ -206,10 +256,9 @@ public static class MapSeamValidator
         if (from == to || (from.X != to.X && from.Z != to.Z))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamEdgeInvalid, "seam position: edge must be a nonzero lattice edge")
             { RecordId = seamId, Patch = edge.Patch, SurfaceId = source.Surface.Id, FieldPath = side };
-        var vertices = source.Vertices.Where(vertex => OnEdge(vertex.Value, from, to))
-            .ToDictionary(vertex => vertex.Key, vertex => vertex.Value);
-        bool missingFrom = !vertices.ContainsKey(edge.From.Address);
-        if (missingFrom || !vertices.ContainsKey(edge.To.Address))
+        var vertices = source.CollectAddressesAlong(from, to);
+        bool missingFrom = !vertices.Contains(edge.From.Address);
+        if (missingFrom || !vertices.Contains(edge.To.Address))
             throw new MapDocumentException(MapDocumentRefusal.SurfaceSeamVertexUndeclared, "seam subdivide: edge endpoints must be declared surface vertices")
             {
                 RecordId = seamId,
@@ -220,12 +269,4 @@ public static class MapSeamValidator
             };
         return vertices;
     }
-
-    static bool OnEdge(MapExactPoint point, MapExactXz from, MapExactXz to) =>
-        from.X == to.X ? point.X == from.X && Between(point.Z, from.Z, to.Z)
-            : point.Z == from.Z && Between(point.X, from.X, to.X);
-
-    static bool Between(MapExactValue value, MapExactValue first, MapExactValue last) =>
-        first.CompareTo(last) <= 0 ? value.CompareTo(first) >= 0 && value.CompareTo(last) <= 0
-            : value.CompareTo(last) >= 0 && value.CompareTo(first) <= 0;
 }

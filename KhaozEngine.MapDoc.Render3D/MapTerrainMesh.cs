@@ -77,7 +77,7 @@ internal static class MapTerrainMesh
                     for (int x = 0; x <= divisions - y; x++)
                     {
                         var point = Interpolate(a, b, c, x, y, divisions);
-                        float blend = feather ? Blend(point.Xz, boundary, featherIndex, work) : 0;
+                        float blend = feather ? Blend(point.Xz, boundary, featherIndex, outlines.EdgeWork, work) : 0;
                         var position = new Vector3(Local(point.X, anchor.X), Local(point.Y, anchor.Y), Local(point.Z, anchor.Z));
                         grid[y * (divisions + 1) + x] = new(position, face.Face.Normal, new(1 - blend, 0, 0, 0),
                             new(underlaySlot, underlaySlot), new(underlaySlot, underlaySlot, 1, overlaySlot + 1));
@@ -103,18 +103,20 @@ internal static class MapTerrainMesh
     }
 
     static float Blend(MapWideXz point, IReadOnlyList<MapTerrainPaint.Edge> boundary,
-        MapTerrainFeatherIndex? index, MapTerrainFeatherIndex.Work? work)
+        MapTerrainFeatherIndex? index, MapTerrainFeatherWork budget, MapTerrainFeatherIndex.Work? work)
     {
         double distance = double.PositiveInfinity;
         int count;
         if (index is not null && index.TryCandidates(point, out var candidates))
         {
             count = candidates.Length;
+            budget.Charge(count);
             foreach (var entry in candidates) distance = Math.Min(distance, EdgeDistance(point, boundary[entry.Edge]));
         }
         else
         {
             count = boundary.Count;
+            budget.Charge(count);
             foreach (var edge in boundary) distance = Math.Min(distance, EdgeDistance(point, edge));
         }
         if (work is not null)

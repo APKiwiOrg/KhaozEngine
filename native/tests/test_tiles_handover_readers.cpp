@@ -3,6 +3,7 @@
 #include "tiles_channel_rows.hpp"
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
+#include "tiles_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
 #include "worlddata/tiles/clearance_plan.hpp"
@@ -159,7 +160,7 @@ void compare_public_admission(const paired_versions& worlds) {
                 worlds.compare([&](const test::product_publication& world) {
                     requirement request{};
                     request.byte_size = sizeof(request);
-                    request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+                    request.abi_version = khaoz_native_abi_version();
                     request.context = world.context;
                     request.operation = static_cast<std::uint8_t>(operation);
                     request.rx = coord.rx;
@@ -252,7 +253,7 @@ void compare_placement(const paired_versions& worlds) {
     worlds.compare([&](const auto& world) {
         khaoz_tiles_placement_desc request{};
         request.byte_size = sizeof(request);
-        request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        request.abi_version = khaoz_native_abi_version();
         request.region = {worlds.region.rx, worlds.region.rz};
         request.mode = KHAOZ_TILES_PLACEMENT_ATTACHED;
         request.origin_x = worlds.region.rx * region_edge + 7;
@@ -586,7 +587,7 @@ const std::uint8_t* bytes_of(std::string_view text) {
 struct file_world {
     test::OwnedWorldDocument document;
     test::RetainedLease lease;
-    khaoz_tiles_read_context context{static_cast<std::uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, 0, 0};
+    khaoz_tiles_read_context context{static_cast<std::uint32_t>(sizeof(context)), khaoz_native_abi_version(), 0, 0};
 
     explicit file_world(const test::product_input& authored) {
         std::vector<std::string> bodies;
@@ -620,7 +621,7 @@ struct file_world {
             REQUIRE_FALSE(refusal.present);
         };
         const khaoz_tiles_manifest_desc manifest{static_cast<std::uint32_t>(sizeof(manifest)),
-                                                 KHAOZ_NATIVE_ABI_VERSION,
+                                                 khaoz_native_abi_version(),
                                                  bytes_of("world"),
                                                  bytes_of(world),
                                                  5,
@@ -632,7 +633,7 @@ struct file_world {
         for (std::size_t i = 0; i < bodies.size(); ++i) {
             const auto coord = authored.residents[i].coord;
             const khaoz_tiles_region_input body{static_cast<std::uint32_t>(sizeof(body)),
-                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                khaoz_native_abi_version(),
                                                 bytes_of("body"),
                                                 bytes_of(bodies[i]),
                                                 4,
@@ -641,7 +642,7 @@ struct file_world {
             accepted(khaoz_tiles_read_original_region(document.token, &body, &info, &refusal));
         }
         const khaoz_tiles_catalog_source source{static_cast<std::uint32_t>(sizeof(source)),
-                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                khaoz_native_abi_version(),
                                                 bytes_of("fixture"),
                                                 bytes_of(catalog),
                                                 7,

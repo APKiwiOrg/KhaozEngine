@@ -296,69 +296,11 @@ internal static class MapPrefabJson
         .OrderBy(r => r.Scope.ToString(), StringComparer.Ordinal).ThenBy(r => r.Kind.ToString(), StringComparer.Ordinal).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
 
     // Check finite ceilings and duplicate names before creating payload collections or DTOs.
-    internal static void Preflight(JsonElement value) => Preflight(value, Limits);
+    internal static void Preflight(JsonElement value) => MapPrefabCollectionPreflight.Read(value, Limits);
 
     // Keep traversal and accounting on the production path while bounding the fixture allocation.
     internal static void PreflightWithCapacityLimitsForTests(JsonElement value, MapPrefabExpansionLimits limits) =>
-        Preflight(value, limits);
-
-    static void Preflight(JsonElement value, MapPrefabExpansionLimits limits)
-    {
-        long edges = 0, patches = 0, records = 0, geometry = 0;
-        var totals = new Dictionary<string, long>(StringComparer.Ordinal);
-        Visit(value, "", "$");
-        void Visit(JsonElement node, string name, string path, string parent = "")
-        {
-            if (node.ValueKind == JsonValueKind.Object)
-            {
-                if (node.TryGetProperty("width", out var width) && node.TryGetProperty("depth", out var depth))
-                {
-                    long x = width.GetInt32(), z = depth.GetInt32();
-                    if (x is < 1 or > 64 || z is < 1 or > 64) throw new MapDocumentException(MapDocumentRefusal.BoundsInvalid, "Invalid prefab patch dimensions.")
-                    { Width = (int)x, Depth = (int)z, FieldPath = path };
-                    geometry += (x + 1) * (z + 1) + x * z;
-                    MapPrefabCapacity.RequireGeometry(geometry, path, limits);
-                }
-                // A marker binding has no null members. The placement binding keeps its released null allowance below.
-                if (node.TryGetProperty("heightMode", out _) && node.TryGetProperty("supportBinding", out var markerBinding) &&
-                    markerBinding.ValueKind == JsonValueKind.Object)
-                    foreach (JsonProperty member in markerBinding.EnumerateObject())
-                        if (member.Value.ValueKind == JsonValueKind.Null)
-                            throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "Marker support binding member '" + member.Name + "' must not be null.")
-                            { FieldPath = MapDocumentJsonPath.AppendProperty(MapDocumentJsonPath.AppendProperty(path, "supportBinding"), member.Name) };
-                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (JsonProperty p in node.EnumerateObject())
-                {
-                    if (!names.Add(p.Name)) throw new MapDocumentException(MapDocumentRefusal.SchemaMemberDuplicate, "Duplicate prefab member '" + p.Name + "'.") { FieldPath = path };
-                    Visit(p.Value, p.Name, MapDocumentJsonPath.AppendProperty(path, p.Name), name);
-                }
-            }
-            else if (node.ValueKind == JsonValueKind.Array)
-            {
-                int count = node.GetArrayLength();
-                if (name is "instances" or "children" or "entries" or "overrides" or "transfers" or "attachments" or "materializedAttachments")
-                {
-                    totals.TryGetValue(name, out long total);
-                    totals[name] = total + count;
-                    MapPrefabCapacity.RequireCollection(totals[name], name, path, true, limits);
-                }
-                MapPrefabCapacity.RequireCollection(count, name, path, false, limits);
-                if (name == "references") edges += count;
-                if (name == "patches") patches += count;
-                if (name == "records") records += count;
-                geometry += count;
-                if (edges > limits.MaxReferenceEdges || patches > limits.MaxPatches || records > limits.MaxRecords || geometry > limits.MaxGeometryElements)
-                    throw MapPrefabCapacity.AggregateRefusal(edges, patches, records, geometry, path, limits);
-                int index = 0;
-                foreach (JsonElement item in node.EnumerateArray()) Visit(item, name, $"{path}[{index++}]", parent);
-            }
-            // An instance's parentSpace is optional. An indoor span's parentSpace is required, so its null refuses here.
-            else if (node.ValueKind == JsonValueKind.Null && !(parent == "supportBinding" && name is ("surfaceId" or "spaceId" or "referenceY" or "searchBelow" or "searchAbove")) &&
-                (name == "parentSpace" && parent == "indoorSpan" || name is not ("numericId" or "parentSpace" or "owner" or "shadowExclusion" or "instanceId" or "previous" or "transform" or "assetId" or "tags" or
-                "parent" or "aliasOf" or "sourcePatch" or "heightUnits" or "opening" or "surfaceId" or "bandTop" or "paintTargetSurfaceId" or "indoorSpan" or "anchor")))
-                throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "Prefab member '" + name + "' must not be null.") { FieldPath = path };
-        }
-    }
+        MapPrefabCollectionPreflight.Read(value, limits);
 
     static void Members(JsonElement value, string path, string[] required, params string[] optional)
     {

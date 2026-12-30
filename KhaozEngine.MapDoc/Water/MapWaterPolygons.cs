@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.MapDoc.Surfaces;
 
 namespace KhaozEngine.MapDoc.Water;
 
@@ -40,8 +41,10 @@ internal static class MapWaterPolygons
     /// <summary>True when the ring's edges meet only where consecutive edges share their vertex, with no
     /// zero-length edge and no fold back. Edge pairs come from <see cref="MapWaterBoundsSweep"/>, which charges
     /// <paramref name="budget"/>.</summary>
-    internal static bool IsSimple(IReadOnlyList<MapWideXz> ring, MapWaterWorkBudget budget)
+    internal static bool IsSimple(ReadOnlySpan<MapExactXz> corners, IReadOnlyList<MapWideXz> ring,
+        MapWaterWorkBudget budget, out int wideSegmentTests)
     {
+        wideSegmentTests = 0;
         int n = ring.Count;
         if (n < 3) return false;
         for (int i = 0; i < n; i++)
@@ -54,10 +57,24 @@ internal static class MapWaterPolygons
         if (n == 3) return true;
         var bounds = new Bounds[n];
         for (int i = 0; i < n; i++) bounds[i] = Bounds.Of(ring[i], ring[(i + 1) % n]);
+        Span<MapRingGrid.Point> grid = n <= 64 ? stackalloc MapRingGrid.Point[n + 1] : new MapRingGrid.Point[n + 1];
+        var representation = MapRingGrid.Prepare(corners, grid);
         foreach ((int i, int j) in MapWaterBoundsSweep.Pairs(bounds, touching: true, budget))
         {
             int gap = Math.Abs(i - j);
             if (gap == 1 || gap == n - 1) continue;
+            if (representation == MapRingGrid.Representation.CommonGrid)
+            {
+                if (new MapRingGrid.Edge(grid[i], grid[i + 1]).Meets(new(grid[j], grid[j + 1]))) return false;
+                continue;
+            }
+            if (representation is MapRingGrid.Representation.PerVertex or MapRingGrid.Representation.PerVertex256)
+            {
+                if (new MapRingRational.Edge(grid[i], grid[i + 1]).Meets(grid[j], grid[j + 1],
+                    representation == MapRingGrid.Representation.PerVertex256)) return false;
+                continue;
+            }
+            wideSegmentTests++;
             if (SegmentsMeet(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return false;
         }
         return true;
@@ -303,7 +320,7 @@ internal static class MapWaterPolygons
     static bool WithinBox(MapWideXz a, MapWideXz b, MapWideXz p) => Bounds.Of(a, b).Contains(p);
 
     /// <summary>True when the closed segments share any point.</summary>
-    static bool SegmentsMeet(MapWideXz a, MapWideXz b, MapWideXz c, MapWideXz d)
+    internal static bool SegmentsMeet(MapWideXz a, MapWideXz b, MapWideXz c, MapWideXz d)
     {
         int d1 = Cross(c, d, a).Sign, d2 = Cross(c, d, b).Sign, d3 = Cross(a, b, c).Sign, d4 = Cross(a, b, d).Sign;
         if (d1 * d2 < 0 && d3 * d4 < 0) return true;

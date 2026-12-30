@@ -13440,6 +13440,15 @@ Capture a complete immutable context once and reuse it across chunk calls. Compl
 `SnapshotId`, `ClosureHash` and an explicit dependency `Witness`. Its `Generate` and `Query` overloads preserve complete
 generation's exact keys, matrices, ranks, dependencies and atomic refusals within the captured generation window.
 The window includes adjacent generation chunks whose conservative model reach enters the requested bounds.
+| Foliage allowance | Scope | Inclusive limit |
+| --- | --- | ---: |
+| `MaxFoliageRuleChecks` | Applicable clearance rules checked across placements during scene capture | 2,097,152 |
+| `MaxFoliageOwnerWork` | Bucket probes and owner-row visits in a foliage window | 1,048,576 |
+| `MaxFoliageClearanceWork` | Clearance work across an entire generation, area query or comparison call | 1,048,576 |
+
+The clearance allowance charges searches, rows reached before a blocking answer, and 32 units per target
+lookup, including a reused answer. A refused generation or query returns `CapacityExceeded` with its
+`Capacity` naming the budget, first refused count and allowance. An area refusal publishes no batches.
 
 ```csharp
 using KhaozEngine.MapDoc.Foliage;
@@ -13788,7 +13797,49 @@ Bound geometry reads outside their prepared demand set throw `MapBoundContextExc
 Preparation keeps `MapDocumentException` and distinguishes missing references, unavailable patches,
 opening patch ownership and opening cell ownership. Occupied-bound refusals retain `SpaceId`, boundary
 `OwnerId` and `FieldPath` `Lower` or `Upper`. The prism record budget reports `WorkCapacityExceeded`
-with `Budget` `MaxRecordReads`, `ActualCount` and inclusive `Limit`.
+with `Budget` `MaxMembershipRooms`, `ActualCount` and inclusive `Limit`.
+Window acquisition and room queries use the following inclusive work budgets. Preparation work
+limits also apply to whole-document validation, including editor checks.
+
+| Budget | Limit | Work counted |
+| --- | ---: | --- |
+| `MaxMembershipParts` | 4,096 | Interval parts produced by one point or column |
+| `MaxMembershipRooms` | 256 | Acquired prisms per window |
+| `MaxWindowRecords` | 1,536 | Topology records on served effective patches per window. Hand-placed-only windows contribute zero. |
+| `MaxRecordReads` | 64 by default | Additional record-anchor patch reads |
+| `MaxInspectedFaces` | 4,096 by default | Prism corners and faces a point inspects |
+| `MaxMembershipCellTests` | 8,388,608 | Candidate target cells tested against footprint cells, including misses |
+| `MaxPrismFragmentWork` | 1,048,576 | Uncovered-fragment bounds tests and clipping work during strict room coverage |
+| `MaxOccupiedClipWork` | 1,048,576 | Corner checks in long polygon intersections and differences during strict room coverage or occupied water preparation |
+| `MaxPrismPeerChecks` | 262,144 | Distinct overlapping peer candidates during strict room coverage |
+| `MaxPairChecks` | 65,536 by default | Strict refinement pair checks, including peers that reach exact comparison |
+| `MaxTerrainFeatherEdgeChecks` | 2,097,152 | Candidate edges tested across all samples and mesh parts in one terrain preparation |
+
+A scope cannot raise `MaxMembershipRooms` or `MaxWindowRecords`. Both limits are fixed and absent from
+the scope digest. Callers that raised `MaxRecordReads` and previously exceeded these ceilings must
+use smaller windows. In mixed windows, `MaxWindowRecords` counts the records on every served effective
+patch, including patches reached by reference. Records carried only by the hand-placed source do
+not count toward this ceiling.
+
+The fixed `MaxOccupiedClipWork` budget applies when the starting subject corner count times
+the cutter edge count exceeds 128. One pair check covers cuts at or below that product. The long-cut
+budget counts the current polygon's corners plus the initial closing corner for each clipping half-plane.
+Strict coverage and occupied water report `CapacityExceeded` on an overrun.
+
+Strict room coverage reports `CapacityExceeded` when it exceeds the fixed `MaxPrismPeerChecks`
+budget. It charges candidates before filtering by owner and ancestry. The scope can still set
+`MaxPairChecks` for exact comparisons.
+
+Water containment shares one piece index across the footprint rectangles of each body. Index-node
+visits and overlap checks use the existing water pair allowance. Preparation counts the index and
+sweep workspace.
+
+Above a room query limit the window is drawn and its roofs do not open in automatic mode. The candidate
+cell test budget applies during preparation. Simplify room outlines or reduce overlapping floors
+when a whole-document check reaches a room preparation limit. For a scoped preparation, a smaller
+window can also reduce the work.
+A placement cell is never wider than 1,024 m, so a larger map gives more cells and not larger ones.
+
 Prism ancestry distinguishes non-Room references, mismatched parents, parent cycles and missing
 parent footprints, retaining the prism `RecordId`, `SpaceId` and `RelatedRecordId`.
 Depth, face and vertex work refusals identify their own budget and measured count. Existing query
@@ -15394,12 +15445,17 @@ largest cell at or below 25 cm dividing `TileSize`. `CellsFor` caps the side at 
 from all source interiors and stays fixed across re-centres. Membership is floor-inclusive, top-exclusive in
 the shader's float32 code space, shared with CPU queries.
 
-The view captures detached inputs, collects and rasterizes on one background worker, and applies only the
-newest generation at `Draw(focus)`. `AppliedInteriorCut` and the scene field publish together. Before the
-first result both picture and picks are uncut. While re-centring they keep the previous field until its
-replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
-`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh` and
-`interior.step`. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
+After an edit, a load, an unload or a window move, the view takes a lease of the published world, and one background
+worker makes the field from it in the native library. `Draw(focus)` applies a field only when it differs from the
+applied one. A moved window supersedes a build under way. An edit waits until that build has landed, so a world that
+is edited in every frame shows its cut in steps, and a capture shows the newest world. `AppliedInteriorCut` and the
+scene field publish together. Before the first result both picture and picks are uncut. While re-centring they keep
+the previous field until its replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
+A world that only the managed collector can read has no cut: a tile size outside 0.001 to 1,000 m, a region that
+lacks a plane or has a short layer, or a roof on a plane that the world lacks.
+`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh`,
+`interior.step`, `interior.room` for a room that is left out because its ceiling lies below its floor or two of its
+sides are equal, and `interior.managed-only` for a world without a cut. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
 An unsafe wall leaves affected tiles uncut. An unreadable roof keeps its ceiling fallback.
 
 `CutArchetypeIds` is the view's internal union of opted-in layer archetypes, refreshed when `PropLayers`
@@ -16007,8 +16063,8 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
-then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first
+and cover behind all ready ground, then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
 proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
@@ -16210,6 +16266,12 @@ an object's yaw is NEGATIVE per quarter turn, which is what makes `Matrix4x4.Cre
 from above with north up. Both are the price of one thing worth having: (east, north, up) = (+x, -z, +y) is a
 right-handed triple, so a single top-down view has north UP and east RIGHT instead of trading one for the other.
 
+**Ground comes finished from the build.** The view calls `ITileWorldScene.LoadGround(prepared, material)`, and the
+shipped scene only copies the streams it gets. The default of the interface uploads `prepared.Mesh` through
+`LoadMesh(mesh, material)`, which computes the outline normals and merges the vertices on the scene thread again. A
+scene that wraps `Scene3DTileWorldScene` therefore forwards `LoadGround` too. `TileGroundMesher.Build` hands the
+document to its native side, so call it on the thread that owns the document.
+
 **The view coalesces, the residency streams.** `MarkDirty` grows a tile rect by a 2-tile margin before turning it
 into region marks, because corner heights, central-difference normals and the four-tile corner blend all read ACROSS
 region borders, so an edit one tile inside a border changes the neighbour's mesh. `Flush` then rebuilds oldest first
@@ -16225,6 +16287,11 @@ every loaded ground mesh or cover cache affected by its border data, solid footp
 A dirty region is never streamed out (unloading unsaved edits would throw, so it stays resident and logs once), and
 a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
 carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
+
+**Profile ground and cover arrive over several frames.** One `Draw` applies at most about 8 MiB of upload for a
+region kept by a residency profile, ground before cover and always at least one region's worth of either, so dense
+cover can appear some frames after its ground. `SettleForCapture` applies everything at once. `PrimeAround` applies the
+ground of its arrivals at once, and their cover stays limited.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range
@@ -25015,22 +25082,24 @@ to. Before every publish it freezes the draft, re-reads it and requires exactly 
 base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
 draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
 did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
-ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once.
+ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a
+host that died is finished by the next one without a person.
 
-What it cannot guarantee through this seam, stated plainly. Discarding a draft, applying into an empty one and
-the freeze itself are narrowed and not closed. The store offers no compare and act, so an operator edit landing
-in the one re-read between the proof and the discard, or on the same target in the window where the runner saw
-no draft, can be lost. And `FreezeDraftAsync` overwrites any standing marker and carries no identity, so a
-console publish that froze the same draft in the gap between the runner's read and the runner's own freeze
-loses its marker to the runner's and gets it released when the re-proof fails. An operator edit made under that
-released marker, on a target inside the console publish's frozen edit set, is deleted unpublished by that
-publish's own commit. A rival upgrade RUNNER is not exposed to it, because its own re-proof refuses the same
-contaminated draft. Run a hosted upgrade in a maintenance window with editing AND console publishing stopped,
-and give the runner a DEDICATED actor string that no console user authenticates as. A local automatic boot has
-no operator.
+What it cannot guarantee through this seam, stated plainly. Discarding a draft and applying into an empty one are
+narrowed and not closed. The store offers no compare and act, so an operator edit landing in the one re-read
+between the proof and the discard, or on the same target in the window where the runner saw no draft, can be
+lost. A console publish of the same draft can be refused because the runner released the marker both share. It
+writes nothing then and can be repeated. Run a hosted upgrade in a maintenance window with editing AND console
+publishing stopped, and give the runner a DEDICATED actor string that no console user authenticates as. A local
+automatic boot has no operator.
+
+A shipped definition never changes its content. A correction is a new id, because the ledger knows an upgrade only
+by its id.
 
 The hosted arm never upgrades implicitly. A deploy step runs the game's command in `Preview`, then `Apply`
-with `ExpectedVersion` set to the version the preview printed, before the server starts. `Preview` writes
+with `ExpectedVersion` set to the version the preview printed, before the server starts. An apply accepts a newer
+version when the ledger shows that upgrades of this build published every version since, and refuses any other with
+`KECU0007`. `Preview` writes
 nothing, and since 19.12.0 it says what the apply would RECORD for the first pending definition: would publish
 a new version with these changes, or is already present and would only be recorded with no version published.
 A catalog seeded or repaired before the ledger existed reads as the second for every definition, so an

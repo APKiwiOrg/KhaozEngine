@@ -35,6 +35,7 @@ LOADER_NAMES = [
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
         "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+        "ProducersBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -515,7 +516,9 @@ class NativeCiTests(unittest.TestCase):
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent
-        registration = (native / "src/render/CMakeLists.txt").read_text(encoding="utf-8")
+        render = native / "src/render"
+        registration = "".join(path.read_text(encoding="utf-8")
+                               for path in (render / "CMakeLists.txt", *sorted(render.rglob("*.cmake"))))
         registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
@@ -549,8 +552,15 @@ class NativeCiTests(unittest.TestCase):
                 body = self.workflow_job(workflow, job)
                 self.assertRegex(body, r"(?m)^    env: \*native_build_env$")
                 self.assertRegex(body, r"(?m)^    steps: \*native_build_steps$")
-        checks = re.findall(r"check-required-tests\.py (\S+) (--suite ctest .+)", first)
-        self.assertEqual(len(checks), 3)
+        required = r"check-required-tests\.py (\S+) (--suite ctest .+)"
+        apart = self.workflow_job(workflow, "native-worlddata")
+        self.assertRegex(apart, r"(?m)^      KE_SAVE_KILLS: '1'$")
+        self.assertIn("matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}", apart)
+        in_build, checks = re.findall(required, first), re.findall(required, apart)
+        self.assertEqual(["--without-tests worlddata" in options for _, options in in_build], [True, False, True])
+        self.assertEqual((len(checks), "--require-cocoa" in in_build[1][1]), (2, True))
+        checks.append(in_build[1])
+        self.assertFalse([options for _, options in checks if "--without-tests" in options])
         cases = trace_cases("native")
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "ctest.xml"
@@ -674,6 +684,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.subTest(suite=suite), self.assertRaises(ValueError):
                 CHECK_RESULTS(results(suite, names, skipped=names[0]), suite)
 
+    def test_the_cases_of_a_domain_run_in_one_job_only(self):
+        world, others = (sorted(REQUIRED_TEST_GATE["domain_ctest_names"](domain, SCRIPTS.parent)) for domain in ("worlddata", "physics"))
+        base = [*CTEST_NAMES, *others]
+        check = dict(domains="physics;worlddata", without_tests=("worlddata",))
+        self.assertEqual(CHECK_RESULTS(results("ctest", base), "ctest", **check), len(base))
+        for names in (base[:-1], [*base, world[0]]):
+            with self.subTest(last=names[-1]), self.assertRaises(ValueError):
+                CHECK_RESULTS(results("ctest", names), "ctest", **check)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results("ctest", base), "ctest", check["domains"])
+
     def test_registered_managed_project_must_execute_a_native_case(self):
         suite = "managed"
         self.assertEqual(CHECK_RESULTS(results(suite, ["native case"]), suite), 1)
@@ -746,8 +767,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
                            "SettingsDrawNativelyWithinThePairedPixelBar(row: 32)")
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
-        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
-                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
+        tile_edit = ("KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests."
+                     "AnEditOfALoadedWorldReachesTheNativeImage(width: 80, height: 56)")
         for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
                                       ("windows-vulkan-native-renderer", 1175)):
             with self.subTest(suite=suite):
@@ -755,7 +776,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
-                for contract in (settings_parity, temporal_settings_parity, tile_tracking):
+                for contract in (settings_parity, temporal_settings_parity, tile_edit):
                     self.assertTrue(contract in cases, contract)
                     with self.subTest(contract=contract), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)
@@ -1605,7 +1626,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.assertRaises(ValueError):
                 managed(root)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job, expected in (("native-build-linux-x64", []), ("native-managed-linux-x64", ["build", "physics"]),
+        for job, expected in (("native-build-linux-x64", []), ("native-worlddata", []),
+                              ("native-managed-linux-x64", ["build", "physics"]),
                               ("native-physics", ["physics"])):
             commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
             self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
@@ -2083,6 +2105,8 @@ class NativeHandoffTests(unittest.TestCase):
                 job["run_attempt"] = 1
             jobs["jobs"].append(job)
             producers.append((artifact, part, job))
+        jobs["jobs"].extend({**package_job, "id": 130 + index, "name": f"Test: native-worlddata-{rid}", "steps": []}
+                            for index, rid in enumerate(("linux-x64", "linux-arm64", "win-x64")))
         jobs["total_count"] = len(jobs["jobs"])
 
         archive_bytes = {}

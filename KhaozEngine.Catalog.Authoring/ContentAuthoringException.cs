@@ -235,6 +235,9 @@ public sealed class ContentAuthoringException : Exception
     /// </summary>
     public const string TextChunkMismatchReason = "text-chunk-mismatch";
 
+    /// <summary>A row-only commit found another draft than the one its publish froze. Read the draft and publish again.</summary>
+    public const string FrozenDraftChangedReason = "frozen-draft-changed";
+
     /// <summary>Creates the exception with no message.</summary>
     public ContentAuthoringException()
     {

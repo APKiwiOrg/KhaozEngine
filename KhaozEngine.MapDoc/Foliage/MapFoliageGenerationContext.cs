@@ -263,15 +263,7 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             _bounds = bounds.ToArray();
             for (int i = 0; i < _bounds.Length; i++)
             {
-                int level = 0;
-                double size = Cell;
-                var (x0, z0, x1, z1) = Range(_bounds[i], size);
-                while (Cells(x0, z0, x1, z1) > MaxSpanCells)
-                {
-                    level++;
-                    size *= Branch;
-                    (x0, z0, x1, z1) = Range(_bounds[i], size);
-                }
+                var (level, x0, z0, x1, z1) = Placement(_bounds[i]);
                 while (_levels.Count <= level) _levels.Add(new());
                 foreach (var cell in Walk(x0, z0, x1, z1))
                 {
@@ -281,8 +273,24 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             }
         }
 
+        internal static int Level(Bounds bounds) => Placement(bounds).Level;
+
+        static (int Level, long X0, long Z0, long X1, long Z1) Placement(Bounds bounds)
+        {
+            int level = 0;
+            double size = Cell;
+            var (x0, z0, x1, z1) = Range(bounds, size);
+            while (Cells(x0, z0, x1, z1) > MaxSpanCells)
+            {
+                level++;
+                size *= Branch;
+                (x0, z0, x1, z1) = Range(bounds, size);
+            }
+            return (level, x0, z0, x1, z1);
+        }
+
         /// <summary>Every entry meeting <paramref name="query"/>, with the count of distinct entries inspected.</summary>
-        internal List<int> Query(Bounds query, out long candidates)
+        internal List<int> Query(Bounds query, out long candidates, int[]? emitted = null, int layer = 0, Action<int>? visit = null)
         {
             var seen = new HashSet<int>();
             var hits = new List<int>();
@@ -292,7 +300,9 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
                 Dictionary<(long X, long Z), List<int>> cells = _levels[level];
                 if (cells.Count == 0) continue;
                 var (x0, z0, x1, z1) = Range(query, size);
-                if (Cells(x0, z0, x1, z1) > cells.Count)
+                double slots = Cells(x0, z0, x1, z1);
+                visit?.Invoke((int)Math.Min(slots, cells.Count));
+                if (slots > cells.Count)
                 {
                     foreach (var (cell, list) in cells)
                         if (cell.X >= x0 && cell.X <= x1 && cell.Z >= z0 && cell.Z <= z1) foreach (int i in list) Inspect(i);
@@ -308,8 +318,34 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
 
             void Inspect(int i)
             {
-                if (seen.Add(i) && _bounds[i].Meets(query)) hits.Add(i);
+                visit?.Invoke(1);
+                if (emitted is not null && emitted[i] == layer) return;
+                if (!seen.Add(i) || !_bounds[i].Meets(query)) return;
+                if (emitted is not null) emitted[i] = layer;
+                hits.Add(i);
             }
+        }
+
+        internal List<int>? DoorHits(Bounds point, int[] ranks, int denseAt, out long candidates)
+        {
+            candidates = 0;
+            var hits = new List<int>();
+            double size = Cell;
+            foreach (var level in _levels)
+            {
+                var (x, z, _, _) = Range(point, size);
+                size *= Branch;
+                if (!level.TryGetValue((x, z), out var bucket)) continue;
+                foreach (int i in bucket)
+                {
+                    if (ranks[i] < 0) continue;
+                    candidates++;
+                    if (!_bounds[i].Meets(point)) continue;
+                    hits.Add(i);
+                    if (hits.Count >= denseAt) return null;
+                }
+            }
+            return hits;
         }
 
         // Bucket counts and walks stay exact at saturated bucket indices.

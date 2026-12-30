@@ -58,6 +58,10 @@ def product():
     for rid in LIBRARIES:
         yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI",
                   artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI",))
+        if rid != "osx-arm64":
+            system = "Windows" if rid == "win-x64" else "Linux offline"
+            yield Row("product", f"worlddata/{rid}", f"Test: native-worlddata-{rid}", rid, tier="native world data",
+                      steps=(f"Test: native world data on {system}",))
         managed = ("Test: managed native",)
         if rid == "osx-arm64":
             managed += ("Test: native physics",)

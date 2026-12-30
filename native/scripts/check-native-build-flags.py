@@ -10,6 +10,7 @@ from typing import NamedTuple
 from compile_commands import (compile_arguments, compile_source, compile_target, compiler_options,
                                read_compile_commands)
 from native_fp_exceptions import SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options
+from native_separate_tests import SEPARATE_TESTS
 from native_sub_builds import SUB_BUILDS
 
 
@@ -114,27 +115,11 @@ def verify_release_options(rid, source, options, definitions, clang_cl=False):
             raise ValueError(f"{source}: expected extensive libc++ hardening")
 
 
-def verify_vptr_scope(source, options, target, includes_jolt):
-    consumer = includes_jolt and target != "Jolt.dir" and TARGET_DOMAIN.get(target) == "physics"
-    sanitizer_enabled = False
-    vptr_enabled = False
-    vptr_excluded = False
+def verify_vptr_scope(source, options):
     for option in options:
         flag, _, kinds = option.partition("=")
-        kinds = set(kinds.split(","))
-        if flag == "-fsanitize":
-            sanitizer_enabled = True
-            if {"undefined", "vptr"} & kinds:
-                vptr_enabled = True
-        elif flag == "-fno-sanitize" and {"all", "undefined", "vptr"} & kinds:
-            if not consumer or option != "-fno-sanitize=vptr":
-                raise ValueError(f"{source}: only Jolt consumers may use the vptr-only sanitizer exception")
-            vptr_enabled = False
-            vptr_excluded = True
-    if consumer and vptr_enabled:
-        raise ValueError(f"{source}: Jolt consumers require -fno-sanitize=vptr")
-    if vptr_excluded and not sanitizer_enabled:
-        raise ValueError(f"{source}: the Jolt vptr exception requires a sanitizer build")
+        if flag == "-fno-sanitize" and {"all", "undefined", "vptr"}.intersection(kinds.split(",")):
+            raise ValueError(f"{source}: vptr sanitizer checks must remain enabled")
 
 
 def verify_shared_fp_scope(rid, entry, target, options, definitions):
@@ -174,7 +159,7 @@ def audit_release_fp(rid, entries, domains=None):
             raise ValueError(f"{source}: missing CMake target in compile output")
         includes_jolt = DETERMINISM in definitions
         clang_cl = sub_build_compiler(rid, entry)
-        verify_vptr_scope(source, options, name, includes_jolt)
+        verify_vptr_scope(source, options)
         if name in SHARED_RENDER_WORLDDATA_TARGETS:
             verify_release_options(rid, source, options, definitions, clang_cl)
             counts[name] += 1
@@ -236,6 +221,8 @@ def main():
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     parser.add_argument("--test-compile-commands", type=Path,
                         help="full build compilation database for a separate test target audit")
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+                        help="domain whose tests another job builds")
     args = parser.parse_args()
     database = args.compile_commands
     try:
@@ -248,7 +235,7 @@ def main():
             test_domains = {TARGET_DOMAIN[target] for target in counts if target in TARGET_DOMAIN}
             if domains is not None:
                 test_domains = domains
-            counts.update(audit_release_test_fp(args.rid, test_entries, test_domains))
+            counts.update(audit_release_test_fp(args.rid, test_entries, set(test_domains) - set(args.without_tests)))
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.exit(1, f"{database}: {exc}\n")
     targets = ", ".join(f"{target} ({count})" for target, count in sorted(counts.items()))

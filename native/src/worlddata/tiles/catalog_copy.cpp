@@ -1,5 +1,6 @@
 #include "catalog_copy.hpp"
 
+#include "abi/abi_version.hpp"
 #include "abi/utf8.hpp"
 #include "admission.hpp"
 #include "catalog_rows.hpp"
@@ -70,7 +71,7 @@ khaoz_status merge_input(const fp::FpScope& scope, const khaoz_tiles_catalog_sou
                          refusal_detail& error) {
     if (!valid_span(input, 1) || input->byte_size != sizeof(*input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (input->abi_version != current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     if (input->reserved || input->is_file > 1 || (input->is_file && !input->name_bytes) ||
         !valid_span(input->name, input->name_bytes) || !valid_span(input->bytes, input->count))

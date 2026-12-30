@@ -58,7 +58,7 @@ void check_older_writers(khaoz_worldstore_token token) {
     constexpr std::string_view region_json = R"({"rx":0,"rz":0,"planes":[null]})";
     constexpr std::string_view catalog_json = "{}";
     constexpr std::string_view manifest_path = "world.json", region_path = "r_0_0.json";
-    constexpr auto abi = KHAOZ_NATIVE_ABI_VERSION;
+    const auto abi = khaoz_native_abi_version();
     khaoz_tiles_publication_info info{};
     khaoz_tiles_refusal refusal{};
     const auto check = [&](std::string_view operation, auto call) {
@@ -103,10 +103,10 @@ void check_older_writers(khaoz_worldstore_token token) {
 void check_terrain_refused(khaoz_worldstore_token token) {
     khaoz_terrain_config_desc config{};
     config.byte_size = sizeof(config);
-    config.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    config.abi_version = khaoz_native_abi_version();
     khaoz_terrain_sculpt_patch_desc sculpt{};
     sculpt.byte_size = sizeof(sculpt);
-    sculpt.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    sculpt.abi_version = khaoz_native_abi_version();
     sculpt.cell_size = 1.0F;
     CHECK(khaoz_terrain_set_config(token, &config) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(khaoz_terrain_patch_sculpt(token, &sculpt) == KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -197,7 +197,7 @@ TEST_SUITE("tiles_publication") {
             return static_cast<const std::uint8_t*>(data);
         };
         const khaoz_tiles_manifest_desc header{sizeof(header),
-                                               KHAOZ_NATIVE_ABI_VERSION,
+                                               khaoz_native_abi_version(),
                                                bytes(path),
                                                bytes(raw),
                                                static_cast<std::uint32_t>(path.size()),
@@ -333,7 +333,7 @@ TEST_SUITE("tiles_publication") {
         CHECK(state_of(*kept.snapshot, north) == KHAOZ_TILES_UNLOADED);
 
         test::handover_rows cleared;
-        const khaoz_tiles_byte_view empty{sizeof(empty), KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
+        const khaoz_tiles_byte_view empty{sizeof(empty), khaoz_native_abi_version(), nullptr, 0, 0};
         cleared.desc.catalogs = &empty;
         const auto hidden = document.prepare(cleared, loaded);
         CHECK_FALSE(catalog(*hidden.snapshot));

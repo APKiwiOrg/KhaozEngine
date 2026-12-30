@@ -1,5 +1,6 @@
 #include "wire.hpp"
 
+#include "abi/abi_version.hpp"
 #include "abi/utf8.hpp"
 
 #include <string_view>
@@ -36,7 +37,7 @@ bool valid_rows(std::span<const uint8_t> bytes) noexcept {
 khaoz_status byte_view(const khaoz_tiles_byte_view* input, std::span<const uint8_t>& bytes) noexcept {
     if (!valid_span(input, 1) || input->byte_size != sizeof(*input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
+    if (input->abi_version != current_abi_version())
         return KHAOZ_ERROR_UNSUPPORTED;
     if (input->reserved != 0 || !valid_span(input->bytes, input->count))
         return KHAOZ_ERROR_INVALID_ARGUMENT;

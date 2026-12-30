@@ -51,13 +51,14 @@ pack_feed_dir() {
 pack_shared_feed_dir() {
   _pfc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1
   _pfc=$(CDPATH='' cd -- "$_pfc" 2>/dev/null && pwd -P) || return 1
-  [ "$(basename "$_pfc")" = .git ] || return 1
-  printf '%s/local-feed' "$(dirname "$_pfc")"
+  [ "${_pfc##*/}" = .git ] || return 1
+  _pfc_parent=${_pfc%/*}
+  printf '%s/local-feed' "${_pfc_parent:-/}"
 }
 
 # pack_dir_identity <path> -> a physical absolute directory identity. Existing components resolve
 # symlinks. Missing components are retained, and a later .. removes them exactly as mkdir -p will.
-pack_dir_identity() {
+pack_dir_identity() (
   _pdi_path=$1
   case "$_pdi_path" in /*) ;; *) return 1 ;; esac
   _pdi_resolved=/
@@ -76,7 +77,8 @@ pack_dir_identity() {
         if [ -n "$_pdi_suffix" ]; then
           _pdi_suffix=${_pdi_suffix%/*}
         elif [ "$_pdi_resolved" != / ]; then
-          _pdi_resolved=$(dirname "$_pdi_resolved")
+          _pdi_resolved=${_pdi_resolved%/*}
+          _pdi_resolved=${_pdi_resolved:-/}
         fi
         ;;
       *)
@@ -90,7 +92,8 @@ pack_dir_identity() {
           _pdi_next="$_pdi_resolved/$_pdi_component"
         fi
         if [ -d "$_pdi_next" ]; then
-          _pdi_resolved=$(CDPATH='' cd -- "$_pdi_next" 2>/dev/null && pwd -P) || return 1
+          CDPATH='' cd -P -- "$_pdi_next" 2>/dev/null || return 1
+          _pdi_resolved=$PWD
         elif [ -e "$_pdi_next" ] || [ -L "$_pdi_next" ]; then
           return 1
         else
@@ -104,7 +107,7 @@ pack_dir_identity() {
   else
     printf '%s%s' "$_pdi_resolved" "$_pdi_suffix"
   fi
-}
+)
 
 # pack_feed_scope <path> -> shared, private or unknown. An unresolvable candidate is unknown so callers
 # can fail closed. A repository layout with no implicit shared feed still permits an explicit feed.

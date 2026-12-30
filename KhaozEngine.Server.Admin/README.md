@@ -253,8 +253,8 @@ an ordinary database restore of the authoring store, which is the provider's own
 
 `catalog-sweep` runs publish step 11 alone, for an operator cleaning up after a crashed publish, and it obeys
 the same skip-on-listing-failure rule: deleting files on the authority of a listing that failed is how a bad
-publish turns into a lost pack. It passes the durable version records to `ContentPackSweep.RunValidatedAsync`,
-which compares both manifest hashes in every pointer with its record before listing or enumerating any objects. Missing
+publish turns into a lost pack. It calls `ContentPackSweep.RunForStoreAsync`,
+which compares both manifest hashes in every pointer with its record before it deletes anything. Missing
 pointer evidence or either hash disagreeing returns `ran: false`, `deleted: 0` and `skipReason: listing-failed`.
 The keep set then comes directly from the durable records' manifest hashes. Replacing a pointer after those
 checks cannot change which live objects the sweep preserves.
@@ -266,7 +266,8 @@ right and only a republish can know that.
 the committed versions, and a publish writes every chunk and both manifests to the pack before its commit, so
 a sweep inside that window would see the bytes the publish just wrote as orphans and delete them, leaving the
 publish to commit a version whose pack is already missing. The frozen draft is the signal the store carries
-for exactly that window, and `catalog-edit` and `catalog-discard` refuse on the same marker.
+for exactly that window, and `catalog-edit` and `catalog-discard` refuse on the same marker. The sweep lists the
+files before it reads the marker, so a publish that starts later cannot lose a file it writes.
 
 ### Catalog text
 

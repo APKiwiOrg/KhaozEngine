@@ -16,6 +16,129 @@ public sealed class TileWorldProfilePromotionLifetimeTests
     static readonly RegionCoord Origin = new(0, 0);
     static readonly Vector3 Focus = ProfileFixture.Focus(Origin);
 
+    [Fact]
+    public void Every_capture_ends_its_lease_when_its_build_can_no_longer_run()
+    {
+        TileWorldDocument doc = Meadow(regions: 2);
+        var dispatcher = new ManualTileBuildDispatcher();
+        using TileWorldView view = ProfileFixture.CreateView(new RecordingTileWorldScene(), doc, dispatcher,
+            new ProfileBuildWitness());
+        var captures = new List<TileGroundCapture>();
+        var covers = new List<TileCoverRowsInput>();
+        view.CoverTaken = covers.Add;
+        view.GroundCaptured = captures.Add;
+        RegionCoord east = Origin.Offset(1, 0);
+
+        // Replaced before it started, cancelled by a demotion and by an unload, and still held at dispose.
+        view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
+        view.LoadRegion(east, TileRegionResidencyState.Gameplay);
+        view.MarkDirty(Origin, 0);
+        view.Flush();
+        view.LoadRegion(Origin, TileRegionResidencyState.Decor);
+        view.UnloadRegion(east);
+        view.LoadRegion(east, TileRegionResidencyState.Decor);
+
+        Assert.True(captures.Count > 3);
+        Assert.Contains(captures, HoldsItsLease);
+        Assert.Contains(covers, job => Holds(job.Lease));
+        view.Dispose();
+        Assert.DoesNotContain(captures, HoldsItsLease);
+        Assert.DoesNotContain(covers, job => Holds(job.Lease));
+    }
+
+    static bool HoldsItsLease(TileGroundCapture capture) => Holds(capture.Lease!);
+
+    static bool Holds(TileRendererLease lease)
+    {
+        try { return lease.Token != 0; }
+        catch (ObjectDisposedException) { return false; }
+    }
+
+    [Fact]
+    public void Ground_captured_inside_a_running_edit_step_builds_after_the_step_is_taken_back()
+    {
+        TileWorldDocument doc = Meadow(regions: 1);
+        var scene = new RecordingTileWorldScene();
+        var dispatcher = new ManualTileBuildDispatcher();
+        using TileWorldView view = ProfileFixture.CreateView(scene, doc, dispatcher, new ProfileBuildWitness());
+        view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
+        Pump(view, dispatcher);
+
+        using (TileWorldStep.Begin(doc))
+        {
+            doc.SetCornerHeightCm(10, 10, 0, 250);
+            view.MarkDirty(Origin, 0);
+            view.Flush();
+        }
+
+        Assert.Equal(0, doc.CornerHeightCm(10, 10, 0));
+        Pump(view, dispatcher);
+        int drawn = Drawn(scene, view, doc, Origin)!.Value;
+        Assert.Equal(2.5f, scene.GroundMeshes[drawn].Vertices.Max(v => v.Position.Y), 3);
+    }
+
+    [Fact]
+    public void Ground_captured_outside_an_edit_step_reads_the_published_version()
+    {
+        TileWorldDocument doc = Meadow(regions: 1);
+        var dispatcher = new ManualTileBuildDispatcher();
+        using TileWorldView view = ProfileFixture.CreateView(new RecordingTileWorldScene(), doc, dispatcher,
+            new ProfileBuildWitness());
+        var captures = new List<TileGroundCapture>();
+        view.GroundCaptured = captures.Add;
+        view.LoadRegion(Origin, TileRegionResidencyState.Gameplay);
+        Pump(view, dispatcher);
+
+        captures.Clear();
+        doc.SetCornerHeightCm(10, 10, 0, 250);
+        view.MarkDirty(Origin, 0);
+        view.Flush();
+
+        ulong published = TileNativeWorld.Of(doc).Shown!.Generation;
+        Assert.NotEmpty(captures);
+        Assert.All(captures, capture => Assert.Equal(published, capture.Lease!.Generation));
+    }
+
+    [Fact]
+    public void A_world_with_uneven_plane_counts_is_refused_before_the_view_changes()
+    {
+        TileWorldDocument doc = Meadow(regions: 2);
+        var scene = new RecordingTileWorldScene();
+        var dispatcher = new ManualTileBuildDispatcher();
+        using TileWorldView view = ProfileFixture.CreateView(scene, doc, dispatcher, new ProfileBuildWitness());
+        RegionCoord east = Origin.Offset(1, 0);
+        view.LoadRegion(Origin);
+        view.LoadRegion(east, TileRegionResidencyState.Gameplay);
+        Pump(view, dispatcher);
+        int loads = scene.MeshLoads.Count;
+        int unloads = scene.MeshUnloads.Count;
+
+        // The loaded regions keep their one plane.
+        doc.PlaneCount = 2;
+        view.MarkDirty(Origin, 0);
+
+        Refused(() => view.LoadRegion(Origin));
+        Refused(() => view.LoadRegion(east, TileRegionResidencyState.Decor));
+        Refused(view.Flush);
+        Assert.Equal(loads, scene.MeshLoads.Count);
+        Assert.Equal(unloads, scene.MeshUnloads.Count);
+        Assert.Equal(0, dispatcher.PendingCount);
+
+        // The mark waited, so the repaired world rebuilds it.
+        doc.PlaneCount = 1;
+        view.Flush();
+        Assert.Equal(loads + 1, scene.MeshLoads.Count);
+
+        static void Refused(Action act)
+        {
+            var refusal = Assert.Throws<TileWorldException>(act);
+            Assert.Equal(TileWorldRefusal.RegionPlaneCountMismatch, refusal.Reason);
+            Assert.Equal(Origin, refusal.Region);
+            Assert.Equal(1, refusal.ActualPlaneCount);
+            Assert.Equal(2, refusal.ExpectedPlaneCount);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

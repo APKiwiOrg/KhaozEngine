@@ -30,8 +30,8 @@ change. A failed materialization releases all its shares before the caller can a
 
 ## Native versions
 
-A document can have a native counterpart, a native document of its own that is made at the first internal use. Only
-comparison tests ask for one today. The public methods read and edit the managed document, so a document without a
+A document can have a native counterpart, a native document of its own that is made at the first internal use. The
+ground builds of `KhaozEngine.TileWorld.Render3D` and comparison tests ask for one. The public methods here read and edit the managed document, so a document without a
 counterpart hands nothing over. The counterpart needs no owner, its handles are freed with the document.
 
 The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
@@ -67,7 +67,11 @@ layer goes into new memory, so a version keeps what it was handed.
 
 A native renderer needs a complete world that stays valid while its workers read it.
 `TileNativeWorld.TryPublishForRenderer` shows the current version and gives the renderer a `TileRendererLease`.
-Both types are internal to the engine. Only tests take a lease so far.
+Both types are internal to the engine. The ground builds of `KhaozEngine.TileWorld.Render3D` take one per request
+through `TryPublishForRenderer`, and release it when the build has run or can no longer run. Publishing there matters:
+without a shown version a failed edit step hands the whole world over again, and the document keeps every region that
+was ever unloaded on record. Inside a running edit step, which publishes nothing, they take the lease of the version
+that `Ask(catalogs)` gives, in the same expression, because the next `Ask` retires it.
 
 A lease covers the whole world with the catalog selection the caller names. It holds its own share of the shown version.
 Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the

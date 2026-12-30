@@ -9,6 +9,7 @@ using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Tests.MapDoc.Water;
 
 namespace KhaozEngine.Tests.MapDoc.Foliage;
@@ -133,7 +134,7 @@ internal static partial class FoliageFixtures
             ordinals: roof ? [new(GroundId, 0), new("seat", 1)] : [new(GroundId, 0)], door: variant == "door" ? 1.5f : 0));
     }
 
-    internal static FoliageFixture NestedClearance()
+    internal static FoliageFixture NestedClearance(bool splitCell = false)
     {
         var fixture = Clearance("solid");
         var patch = fixture.Document.Surfaces.Patches[new("floor-1", 0, 0)];
@@ -142,14 +143,19 @@ internal static partial class FoliageFixtures
         patch.Records.Add(new MapSpaceFootprint("outside-domain", new("outside", anchor), anchor,
             Enumerable.Range(0, patch.Depth).SelectMany(z => Enumerable.Range(0, patch.Width).Select(x => z * 64 + x)).ToArray(),
             new(MapBoundKind.SupportFloor, "floor-1", null), new(MapBoundKind.OpenTop, null, null)));
-        foreach (var (id, parent, size, top) in new[] { ("room", "outside", 4, 25f), ("nested", "room", 2, 23f) })
+        var rooms = splitCell ? new[] { ("room", "outside", 1, 25f) }
+            : new[] { ("room", "outside", 4, 25f), ("nested", "room", 2, 23f) };
+        foreach (var (id, parent, size, top) in rooms)
         {
             patch.Records.Add(new MapSpaceDoc(id, MapSpaceKind.Room, new(parent, anchor), null, [], [], [], []));
-            patch.Records.Add(new MapPrismDomain(id + "-domain", 1, new(id, anchor), new(parent, anchor), "", "storey",
-                new(MapLatticeFrame.ImportedMetreCentimetre, [new(0, 0, size, size)], []), 20, top));
+            MapWaterDomainDoc domain = splitCell
+                ? new(MapLatticeFrame.ImportedMetreCentimetre, [],
+                    [new([MapLatticeAddress.Corner(0, 0), MapLatticeAddress.Corner(1, 0), MapLatticeAddress.Corner(0, 1)])])
+                : new(MapLatticeFrame.ImportedMetreCentimetre, [new(0, 0, size, size)], []);
+            patch.Records.Add(new MapPrismDomain(id + "-domain", 1, new(id, anchor), new(parent, anchor), "", "storey", domain, 20, top));
         }
         fixture.Document.BuildingIntent = new(1, [], [], [], []) { Storeys = [new(1, "storey", "Storey", null)] };
-        var binding = new MapSupportBinding(MapSupportBindingKind.Space, null, "nested", 20.2f, 1, 0.5f);
+        var binding = splitCell ? Surface("floor-1") : new(MapSupportBindingKind.Space, null, "nested", 20.2f, 1, 0.5f);
         fixture.Document.Placements[0].X = 0.5f;
         fixture.Document.Placements[0].Z = -0.5f;
         fixture.Document.Placements[0].SupportBinding = binding;

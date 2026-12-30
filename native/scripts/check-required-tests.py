@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 # Callers load this file with runpy, which leaves this folder off the import path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from native_gpu_fault_parts import FAULT_PARTS, required_rows_by_part
+from native_separate_tests import SEPARATE_TESTS
 from native_source import NATIVE
 from native_stage import domain_set
 
@@ -1145,6 +1146,7 @@ REQUIRED = {
             "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
             "LastErrorIsThreadLocal",
             "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+            "ProducersBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",
             "ChildResolvesStagedLibraryFromTestOutput",
             'NativeGateHonorsOptIn(value: "0")',
@@ -2131,7 +2133,7 @@ TIMESTAMP_CTESTS = {
 P9_RENDERER_CASES = {
     *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
       for row in range(56)),
-    "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
+    "KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests.AnEditOfALoadedWorldReachesTheNativeImage"
     "(width: 80, height: 56)",
     *("KhaozEngine.Tests.Gpu.NativeRendererTimingTests."
       f"NativeTimingMeasuresActiveGroupsAndPublishesOnlySuccessfulTimedViews(shadows: {shadows})"
@@ -2565,7 +2567,7 @@ def ctest_passed(case, require_save_kills=False):
 
 def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False,
                   require_save_kills=False, fault_part=None,
-                  native_part=None):
+                  native_part=None, without_tests=()):
     if suite not in CTEST_SUITES:
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -2586,7 +2588,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         required = {case for case in required if part_of(case) == native_part}
     trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in CTEST_SUITES:
-        selected = domain_set(domains)
+        selected = [domain for domain in domain_set(domains) if domain not in without_tests]
+        if twice := sorted(name for name, _ in results if name.split(".", 1)[0] in without_tests):
+            raise ValueError(f"Cases of a domain whose tests belong to another job: {twice}")
         if suite != "ctest" and "gpu" not in selected:
             selected.append("gpu")
         if suite == "ctest" and rid.startswith("osx-") and "render" in selected:
@@ -2652,6 +2656,8 @@ def main():
     parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa cases when GPU tests run")
     parser.add_argument("--require-save-kills", action="store_true",
                         help="refuse a skip of worlddata.TilesSaveKills")
+    parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
+                        help="domain whose cases another job runs")
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
                         help="renderer fault part, or all when results is the artifact directory")
@@ -2673,6 +2679,10 @@ def main():
         parser.error("--require-cocoa requires the ctest suite")
     if args.require_save_kills and args.suite != "ctest":
         parser.error("--require-save-kills requires the ctest suite")
+    if args.without_tests and args.suite != "ctest":
+        parser.error("--without-tests requires the ctest suite")
+    if args.require_save_kills and "worlddata" in args.without_tests:
+        parser.error("--require-save-kills needs the tests of the worlddata domain")
     try:
         if args.fault_part == "all":
             count = check_fault_artifacts(args.results)
@@ -2681,7 +2691,8 @@ def main():
         else:
             count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid,
                                   require_cocoa=args.require_cocoa, fault_part=args.fault_part,
-                                  native_part=args.native_part, require_save_kills=args.require_save_kills)
+                                  native_part=args.native_part, require_save_kills=args.require_save_kills,
+                                  without_tests=args.without_tests)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

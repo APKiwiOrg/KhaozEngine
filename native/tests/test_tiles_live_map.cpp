@@ -127,7 +127,7 @@ TEST_SUITE("tiles_live_map") {
         std::array<khaoz_tiles_tile_coord, 3> steps{};
         window_memory memory;
         khaoz_tiles_path_batch batch{sizeof(batch),
-                                     KHAOZ_NATIVE_ABI_VERSION,
+                                     khaoz_native_abi_version(),
                                      questions.data(),
                                      goals.data(),
                                      answers.data(),

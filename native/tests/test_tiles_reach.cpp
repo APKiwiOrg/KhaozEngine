@@ -51,7 +51,7 @@ struct asked {
 
     explicit asked(khaoz_tiles_reach_kind kind) {
         call.byte_size = sizeof(call);
-        call.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        call.abi_version = khaoz_native_abi_version();
         call.question = {{1, 5, 0}, 5, 5, 1, 1, 0, 1, radius, static_cast<std::uint8_t>(kind), 0, {}};
     }
 

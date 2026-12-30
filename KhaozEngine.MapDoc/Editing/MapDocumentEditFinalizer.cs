@@ -44,7 +44,7 @@ public static class MapDocumentEditFinalizer
         ArgumentNullException.ThrowIfNull(afterAssets);
         ArgumentNullException.ThrowIfNull(prepared.After);
         Preflight(prepared.After, afterAssets, prepared.After.Foliage, expansionLimits);
-        MapBoundDocumentValidation.Validate(prepared.After, afterAssets);
+        MapBoundDocumentValidation.ValidateUnder(prepared.After, afterAssets, registry: null, expansionLimits);
         return Complete(before, prepared, beforeAssets, afterAssets, queryLimits, expansionLimits);
     }
 

@@ -104,9 +104,9 @@ std::vector<std::string> polygon(int index) {
     map::membership_polygon cell, rings;
     std::array<map::membership_polygon_edge, 4> cell_edges;
     std::array<map::membership_polygon_edge, 6> ring_edges;
-    REQUIRE(map::membership_polygon::prepare(scope, map::membership_polygon_kind::cell, quad, cell_edges, {}, cell) ==
+    REQUIRE(map::membership_polygon::prepare(scope, map::membership_polygon_kind::cell, quad, cell_edges, cell) ==
             exact_status::ok);
-    REQUIRE(map::membership_polygon::prepare(scope, map::membership_polygon_kind::ring, ring, ring_edges, {}, rings) ==
+    REQUIRE(map::membership_polygon::prepare(scope, map::membership_polygon_kind::ring, ring, ring_edges, rings) ==
             exact_status::ok);
     std::vector<std::string> rows;
     const auto emit = [&](exact_xz point) {

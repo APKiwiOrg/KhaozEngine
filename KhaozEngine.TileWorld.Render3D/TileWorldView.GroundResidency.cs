@@ -33,10 +33,10 @@ public sealed partial class TileWorldView
         RequestGameplay(region, handles);
     }
 
-    // Full ground and cover from one capture of the region's ground ring and materials.
+    // Full ground and cover, which share the region's captured materials.
     void RequestGameplay(RegionCoord region, RegionHandles handles)
     {
-        TileWorldDocument snapshot = CaptureGround(region);
+        TileWorldDocument? snapshot = GroundSurfaceRequested ? CaptureGround(region) : null;
         TileWorldCatalogs materials = CaptureMaterials();
         RequestGround(region, handles, TileGroundLod.Full, snapshot, materials);
         RequestCover(region, handles, snapshot, materials);
@@ -53,10 +53,11 @@ public sealed partial class TileWorldView
         RequestGround(region, handles, TileGroundLod.Coarse4);
     }
 
+    // The mesher reads the published world, so only an optical surface needs a copy of the ground.
     void RequestGround(RegionCoord region, RegionHandles handles, TileGroundLod lod) =>
-        RequestGround(region, handles, lod, CaptureGround(region), CaptureMaterials());
+        RequestGround(region, handles, lod, GroundSurfaceRequested ? CaptureGround(region) : null, CaptureMaterials());
 
-    void RequestGround(RegionCoord region, RegionHandles handles, TileGroundLod lod, TileWorldDocument snapshot,
+    void RequestGround(RegionCoord region, RegionHandles handles, TileGroundLod lod, TileWorldDocument? snapshot,
                        TileWorldCatalogs materials)
     {
         for (int plane = 0; plane < _planes; plane++)
@@ -66,7 +67,7 @@ public sealed partial class TileWorldView
     // A full request leaves a pending coarse build alone, so a promoted region keeps a fallback until full
     // ground lands. A coarse request replaces the full representation outright.
     void RequestGroundPlane(RegionCoord region, RegionHandles handles, int plane, TileGroundLod lod,
-                            TileWorldDocument snapshot, TileWorldCatalogs materials, bool marked = false)
+                            TileWorldDocument? snapshot, TileWorldCatalogs materials, bool marked = false)
     {
         TileWorldBuildKey key = GroundKey(region, plane, KindOf(lod));
         if (!IsCoarseFallback(region, plane, lod)) CancelChange(region, plane);
@@ -83,8 +84,11 @@ public sealed partial class TileWorldView
             handles.FullGroundGenerations[plane] = 0;
             handles.CoarseGroundGenerations[plane] = generation;
         }
+        TileGroundCapture capture = TileGroundCapture.Take(_doc, _catalogs, region, plane);
+        GroundCaptured?.Invoke(capture);
         _profileBuilds.Request(new TileWorldBuildRequest<TileProfileBuildInput>(key, generation,
-            new TileGroundBuildInput(snapshot, materials, region, plane, lod, _mesher, water, GroundSurfaceRequested)));
+            new TileGroundBuildInput(capture, GroundSurfaceRequested ? snapshot : null, materials, region, plane, lod,
+                _mesher, water)));
         TrackPendingWater(key, generation, water, marked);
     }
 

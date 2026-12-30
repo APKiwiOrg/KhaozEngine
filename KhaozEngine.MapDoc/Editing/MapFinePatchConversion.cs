@@ -56,8 +56,9 @@ public static class MapFinePatchConversion
         MapSurfaceSet candidate = surfaces.Clone();
         RequireReferences(candidate);
         MapScopedSurfaces originalView = MapScopedSurfaces.CompleteView(candidate);
-        foreach (MapSurfacePatch patch in candidate.Patches.Values.Where(p => p.CornerDependencies.Count != 0))
-            RequireValid(MapSeamValidator.ValidateCornerDependencyFindings(patch, originalView));
+        foreach (var findings in MapSeamValidator.ValidateSources(originalView, [],
+            candidate.Patches.Values.Where(p => p.CornerDependencies.Count != 0)))
+            RequireValid(findings);
         MapSurfaceRef source = candidate.Refs.SingleOrDefault(s => s.Id == request.SourceSurfaceId)
             ?? throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"missing source surface '{request.SourceSurfaceId}'")
             { SurfaceId = request.SourceSurfaceId, FieldPath = "SourceSurfaceId" };
@@ -149,10 +150,10 @@ public static class MapFinePatchConversion
         }
         RequireReferences(candidate);
         MapScopedSurfaces view = MapScopedSurfaces.CompleteView(candidate);
-        foreach (MapSurfaceSeam seam in candidate.AllRecords().OfType<MapSurfaceSeam>().Where(s => records.Contains(s.Id)))
-            RequireValid(MapSeamValidator.ValidateFindings(seam, view));
-        foreach (MapSurfacePatch patch in candidate.Patches.Values.Where(p => p.CornerDependencies.Count != 0))
-            RequireValid(MapSeamValidator.ValidateCornerDependencyFindings(patch, view));
+        foreach (var findings in MapSeamValidator.ValidateSources(view,
+            candidate.AllRecords().OfType<MapSurfaceSeam>().Where(s => records.Contains(s.Id)),
+            candidate.Patches.Values.Where(p => p.CornerDependencies.Count != 0)))
+            RequireValid(findings);
         foreach (MapSurfacePatch patch in patches)
         {
             _ = MapSurfacePatchCodec.Encode(patch, out var encoding);

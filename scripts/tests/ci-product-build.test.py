@@ -126,6 +126,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         'native/src/physics/shapes/shape_store.hpp',
         'native/src/abi/abi_version.cpp',
         'native/include/khaoz/khaoz_core.h',
+        'native/include/khaoz/khaoz_abi_version.h',
     ):
         full, segments, _ = matcher.select(rules, [path])
         assert not full
@@ -582,7 +583,8 @@ def check_tooling_and_census_routes(matcher, rules):
     assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
-    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text().replace(' # serial\n', '\n')
+    roster = (ROOT / 'scripts/tests/tooling-tests.txt').read_text()
+    roster = re.sub(r' # (?:serial|slow)(?: (?:serial|slow))*\n', '\n', roster)
     assert 'run: python3 -B scripts/run-script-tests.py --all --jobs 4\n' in stage
     problems = []
     action = (ROOT / '.github/actions/native-ci-scope/action.yml').read_text()
@@ -797,7 +799,7 @@ def check_carried_skips(finish, needs, scratch):
 def check_secret_scan():
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     scan = workflow_job(workflow, 'test-secrets')
-    # A label removal carries the prior verdict for the same head, so the scan skips only there, like Scope.
+    # Scope and the scan share eligibility, including label removals that carry a prior verdict.
     scope_if = re.search(r'^    if: (.*)$', workflow_job(workflow, 'scope'), re.M).group(1)
     assert re.findall(r'^    if: (.*)$', scan, re.M) == [scope_if], scan
     assert not re.search(r'^    needs:', scan, re.M), scan
@@ -872,18 +874,77 @@ def check_linux_branch_scope(matcher, checkout, scratch, base, head):
     assert result['candidate'] and not result['native'] and not result['pr_routes'], result
 
 
+def check_host_compiler_scope(host):
+    changed, = [step for step in host['steps'] if step.get('id') == 'changed']
+    assert host['steps'][-1]['if'] == "steps.changed.outputs.native == 'true'"
+    with tempfile.TemporaryDirectory() as directory:
+        checkout, output = Path(directory) / 'checkout', Path(directory) / 'output'
+        git = ['git', '-C', str(checkout), '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null']
+        subprocess.run(['git', 'init', '-q', str(checkout)], check=True)
+        subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'main'], check=True)
+        subprocess.run([*git, 'update-ref', 'refs/remotes/origin/main', 'HEAD'], check=True)
+        for path, native in (('docs/notes.txt', 'false'), ('native/tests/test_map.cpp', 'false'), ('native/README.md', 'false'),
+                             ('native/src/map.cpp', 'true')):
+            (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / path).write_text('changed\n')
+            subprocess.run([*git, 'add', path], check=True)
+            subprocess.run([*git, 'commit', '-q', '-m', path], check=True)
+            output.write_text('')
+            subprocess.run(['bash', '-e', '-c', changed['run']], cwd=checkout, check=True, capture_output=True,
+                           env={**os.environ, 'GITHUB_OUTPUT': str(output)})
+            assert output.read_text() == f'native={native}\n', (path, output.read_text())
+
+
 def check_linux_check_jobs():
     wrapper_path = ROOT / '.github/workflows/linux-check.yml'
     wrapper = Document(wrapper_path.name, wrapper_path.read_text()).read()
     assert set(wrapper['on']) == {'workflow_dispatch'}
-    assert wrapper['concurrency'] == {'group': 'linux-check-${{ github.ref }}', 'cancel-in-progress': True}
-    assert wrapper['jobs'] == {'check': {'uses': './.github/workflows/product-ci.yml', 'with': {'linux-only': True}}}
+    dispatch_input = wrapper['on']['workflow_dispatch']['inputs']['tooling-only']
+    assert dispatch_input['type'] == 'boolean' and dispatch_input['default'] is False
+    assert wrapper['concurrency']['cancel-in-progress'] is True
+    assert set(wrapper['jobs']) == {'check', 'host-compiler'}
+    caller = wrapper['jobs']['check']
+    assert caller['uses'] == './.github/workflows/product-ci.yml'
+    foliage = Document('foliage-conformance.yml', (ROOT / '.github/workflows/foliage-conformance.yml').read_text()).read()
+    host, conformance = wrapper['jobs']['host-compiler'], foliage['jobs']['conformance']
+    assert host['runs-on'] in conformance['strategy']['matrix']['runner']
+    stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
+    assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
+    check_host_compiler_scope(host)
+    starts = {name: [ScopedRun({'inputs.tooling-only': only}).runs(job) for only in (False, True)]
+              for name, job in wrapper['jobs'].items()}
+    assert starts == {'check': [True, True], 'host-compiler': [True, False]}, starts
+    build = host['steps'][-1]['run']
+    assert "'-DKHAOZ_NATIVE_DOMAINS=gpu;physics;render;worlddata'" in build
+    presets = json.loads((ROOT / 'native/CMakePresets.json').read_text())['buildPresets']
+    assert '--build --preset linux-x64 ' in build and {'name': 'base', 'hidden': True, 'nativeToolOptions': ['-k', '0']} in presets
     workflow = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()
-    assert workflow['on']['workflow_call']['inputs']['linux-only']['type'] == 'boolean'
+    inputs = workflow['on']['workflow_call']['inputs']
+    assert inputs['linux-only']['type'] == 'boolean'
+    assert inputs['tooling-only']['type'] == 'boolean' and inputs['tooling-only']['default'] is False
+    assert 'tooling-only' not in workflow['on']['workflow_dispatch']['inputs']
     jobs = workflow['jobs']
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
+
+    def dispatch(tooling):
+        run = ScopedRun({'inputs.tooling-only': tooling, 'github.ref': 'refs/heads/feature/check'})
+        return run.value(caller['with']), run.text(wrapper['concurrency']['group']), run.text(wrapper['run-name'])
+
+    regular, regular_group, regular_title = dispatch(dispatch_input['default'])
+    tooling, tooling_group, tooling_title = dispatch(True)
+    assert tooling_title != regular_title, 'A run of the tooling job alone must not look like a Linux check'
+    assert regular == {'linux-only': True, 'tooling-only': False}
+    assert tooling == {'linux-only': True, 'tooling-only': True}
+    assert regular_group == 'linux-check-refs/heads/feature/check'
+    assert tooling_group != regular_group
+
+    for linux_only in (tooling['linux-only'], False):
+        run = ScopedRun({'inputs.linux-only': linux_only, 'inputs.tooling-only': tooling['tooling-only'],
+                         'github.event_name': 'workflow_dispatch'})
+        results = run.with_results(jobs, {})
+        started = {name for name, result in results.items() if result == 'success'}
+        assert started == {'tooling'}, started
     recipe, = [step for step in jobs['scope']['steps'] if step.get('id') == 'native-recipe']
-    abi, = [step for step in jobs['native-lint']['steps'] if 'check-native-abi-bump.py' in step.get('run', '')]
     platform_jobs = {'native-pack', 'native-smoke', 'native-smoke-unsupported'} | {
         f'native-{kind}-{rid}' for kind in ('build', 'managed') for rid in ('osx-arm64', 'win-x64')
     } | {
@@ -918,7 +979,7 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos'}) | {'metal-test-output'}, (linux_only, skipped)
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'}, (linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -929,13 +990,12 @@ def check_linux_check_jobs():
                     assert runners and all(runner.startswith('ubuntu') for runner in runners), (name, runners)
                 else:
                     assert job['runs-on'].startswith('ubuntu'), name
-        assert run.holds(run.condition(abi['if'])) == bool(linux_only), 'A Linux check must find a missing ABI bump'
         assert run.value(finish['full']) == ('false' if linux_only else 'true')
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
-            calls | {jobs[name]['name'] for name in calls} | {'metal-test-output', jobs['metal-test-output']['name']}
+            calls | {jobs[name]['name'] for name in calls | {'metal-test-output', 'base-checks'}} | {'metal-test-output', 'base-checks'}
         )
 
 
@@ -978,7 +1038,7 @@ def check_split_job_verdict():
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
     split = {'linux', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
-    native = NATIVE_MANAGED | {'native-physics'}
+    native = NATIVE_MANAGED | {'native-physics', 'native-worlddata'}
     unnamed = [name for name, job in jobs.items() if 'matrix' in job.get('strategy', {}) and '${{ matrix.' not in job['name']]
     assert not unnamed, f'GitHub adds the matrix values to the names of {unnamed}'
     for rid in RIDS:
@@ -1003,7 +1063,7 @@ def check_split_job_verdict():
          'skipped', split - {'tooling'}),
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
-        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', NATIVE_MANAGED),
+        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
         ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
@@ -1096,7 +1156,8 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == {'terrain-pr-macos'} | (set() if event == 'merge_group' else {'metal-test-output'}), (event, skipped_ids)
+        assert skipped_ids == {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
+                                                      'push': {'metal-test-output', 'base-checks'}}[event], (event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
             path = ROOT / '.github/workflows' / filename
@@ -1203,7 +1264,7 @@ def check_merge_group_reuse(scratch):
     outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
         ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert json.loads(outputs['test-parts']) == [], outputs
@@ -1228,11 +1289,11 @@ def check_partial_merge_group_reuse(scratch):
     scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr-metal'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
     outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets'], outputs
-    assert 'Runs Test: secrets.' in outputs['reason'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks'], outputs
+    assert 'Runs Test: secrets, Test: against the base.' in outputs['reason'], outputs
     assert 'test-secrets' in summary, summary
 
 
@@ -1240,7 +1301,7 @@ def check_merge_group_jobs(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
-    assert ({'scope', 'gpu-pr-metal', 'tooling-pr-macos', 'native-physics'} | NATIVE_MANAGED) <= needs
+    assert ({'scope', 'gpu-pr-metal', 'tooling-pr-macos', 'native-physics', 'native-worlddata'} | NATIVE_MANAGED) <= needs
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
     assert allow.strip().startswith("${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' "
                                     "&& steps.carried-skips.outputs.jobs ||"), allow
@@ -1262,7 +1323,7 @@ def check_merge_group_jobs(scratch):
                       *((name, "native == 'true'") for name in sorted(NATIVE_BUILDS)),
                       *((name, f"needs.{name.replace('managed', 'build')}.result == 'success'")
                         for name in sorted(NATIVE_MANAGED)),
-                      ('native-physics', "native == 'true'"),
+                      ('native-physics', "native == 'true'"), ('native-worlddata', "native == 'true'"),
                       ('native-lint', "native == 'true'"), ('native-tidy', "native == 'true'"),
                       ('native-sanitized', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),
@@ -1285,7 +1346,7 @@ def check_merge_group_jobs(scratch):
                    'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
                    'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
         results = full_scope_run('merge_group', outputs).with_results(jobs, {})
-        expected = {'scope', 'test-secrets', 'ci-passed'}
+        expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
         if renderer:

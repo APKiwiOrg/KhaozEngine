@@ -19,7 +19,7 @@ public sealed class ContentPackSweepPointerTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task APointerNamingAnotherCatalogAtTheSameVersionSkipsBeforeEnumeration(
+    public async Task APointerNamingAnotherCatalogAtTheSameVersionDeletesNothing(
         bool replaceServer,
         bool replaceClient)
     {
@@ -54,7 +54,6 @@ public sealed class ContentPackSweepPointerTests
         Assert.Equal(ContentPackSweep.SkippedListingFailed, sweep.SkipReason);
         Assert.Equal(0, sweep.Deleted);
         Assert.Equal(0, tracked.ListCalls);
-        Assert.Equal(0, tracked.EnumerationCalls);
         Assert.Equal(0, tracked.DeleteCalls);
         Assert.NotEmpty(live);
         foreach (string hash in live)
@@ -118,7 +117,7 @@ public sealed class ContentPackSweepPointerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AMissingOrPartialPointerSkipsBeforeEnumeration(bool partial)
+    public async Task AMissingOrPartialPointerDeletesNothing(bool partial)
     {
         using var root = new TemporaryRoot();
         ContentTypeRegistry registry = PublishFixtures.Registry(PublishFixtures.Thing);
@@ -142,7 +141,6 @@ public sealed class ContentPackSweepPointerTests
         Assert.Equal(ContentPackSweep.SkippedListingFailed, sweep.SkipReason);
         Assert.Equal(0, sweep.Deleted);
         Assert.Equal(0, tracked.ListCalls);
-        Assert.Equal(0, tracked.EnumerationCalls);
         Assert.Equal(0, tracked.DeleteCalls);
         Assert.True(await pack.ExistsAsync(published.ServerManifestHash));
         Assert.True(await pack.ExistsAsync(published.ClientManifestHash));
@@ -169,7 +167,6 @@ public sealed class ContentPackSweepPointerTests
         Assert.Equal(ContentPackSweep.SkippedListingFailed, sweep.SkipReason);
         Assert.Equal(0, sweep.Deleted);
         Assert.Equal(0, tracked.ListCalls);
-        Assert.Equal(0, tracked.EnumerationCalls);
         Assert.Equal(0, tracked.DeleteCalls);
         Assert.NotEmpty(baseline.Chunks);
         foreach (ContentChunkRecord chunk in baseline.Chunks)
@@ -211,7 +208,6 @@ public sealed class ContentPackSweepPointerTests
         Assert.Equal(ContentPackSweep.SkippedListingFailed, sweep.SkipReason);
         Assert.Equal(0, sweep.Deleted);
         Assert.Equal(0, tracked.ListCalls);
-        Assert.Equal(0, tracked.EnumerationCalls);
         Assert.Equal(0, tracked.DeleteCalls);
         foreach (ContentChunkRecord chunk in baseline.Chunks)
         {
@@ -249,7 +245,6 @@ public sealed class ContentPackSweepPointerTests
         Assert.Equal(ContentPackSweep.SkippedListingFailed, sweep.SkipReason);
         Assert.Equal(0, sweep.Deleted);
         Assert.Equal(0, tracked.ListCalls);
-        Assert.Equal(0, tracked.EnumerationCalls);
         Assert.Equal(0, tracked.DeleteCalls);
         Assert.True(await pack.ExistsAsync(published.ServerManifestHash));
         Assert.True(await pack.ExistsAsync(published.ClientManifestHash));

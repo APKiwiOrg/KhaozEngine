@@ -34,6 +34,7 @@ class NativeFpScopeTests(unittest.TestCase):
         shutil.copyfile(GUARD, self.guard)
         shutil.copy(GUARD.with_name("compile_commands.py"), self.guard.parent)
         shutil.copy(GUARD.with_name("native_fp_exceptions.py"), self.guard.parent)
+        shutil.copy(GUARD.with_name("native_separate_tests.py"), self.guard.parent)
         self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\ntiles worlddata\n")
 
         self.write_source("src/common/fp_scope.hpp", 'asm volatile("msr fpcr, %0" : : "r"(value));\n')
@@ -104,6 +105,22 @@ class NativeFpScopeTests(unittest.TestCase):
                 self.assert_passed(self.run_guard("--domains=physics", "--tests"))
                 self.write_source(source, "\n")
 
+    def test_only_the_tests_of_a_domain_that_another_job_builds_may_be_missing(self):
+        source, test = "src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp"
+        for path in (source, test):
+            self.write_source(path, '#include "common/fp_scope.hpp"\n')
+        self.entries[source] = {"directory": str(self.native), "file": source,
+                                "command": f"clang++ -I src -frounding-math -c {source}"}
+        selection = ("--domains=physics;worlddata", "--tests")
+        self.assert_rejected(self.run_guard(*selection), test)
+        self.assert_passed(self.run_guard(*selection, "--without-tests", "worlddata"))
+        self.assertEqual(self.run_guard(*selection, "--without-tests", "physics").returncode, 2)
+        for missing in (source, "tests/test_physics_world.cpp"):
+            with self.subTest(missing=missing):
+                entry = self.entries.pop(missing)
+                self.assert_rejected(self.run_guard(*selection, "--without-tests", "worlddata"), missing)
+                self.entries[missing] = entry
+
     def test_worlddata_msvc_precise_requires_the_shared_forced_header_at_the_boundary(self):
         source = "src/worlddata/json/json_reader.cpp"
         self.write_source(source, '#include "common/fp_scope.hpp"\n')
@@ -141,6 +158,23 @@ class NativeFpScopeTests(unittest.TestCase):
                     del self.entries[source]
                     self.assert_rejected(self.run_guard(*selection), source)
                     self.entries[source] = entries[source]
+
+    def test_a_render_source_over_world_data_is_required_only_with_both_domains(self):
+        areas = (self.native / "areas.txt").read_text(encoding="utf-8")
+        self.write_source("areas.txt", areas + "assets render\n")
+        self.write_source("src/render/producers/chunk.hpp", '#include "khaoz/worlddata/terrain_read.hpp"\n')
+        reader, other = "src/render/producers/chunk.cpp", "src/render/producers/patches.cpp"
+        self.write_source(reader, '#include "chunk.hpp"\n#include "common/fp_scope.hpp"\n')
+        self.write_source(other, '#include "common/fp_scope.hpp"\n')
+        entry = {source: {"directory": str(self.native), "file": source,
+                          "command": f"clang++ -frounding-math -c {source}"} for source in (reader, other)}
+        self.entries[other] = entry[other]
+        self.assert_passed(self.run_guard("--domains=render", "--no-tests"))
+        self.assert_rejected(self.run_guard("--domains=render;worlddata", "--no-tests"), reader)
+        self.entries[reader] = entry[reader]
+        self.assert_passed(self.run_guard("--domains=render;worlddata", "--no-tests"))
+        del self.entries[other]
+        self.assert_rejected(self.run_guard("--domains=render", "--no-tests"), other)
 
     def test_physics_without_testing_does_not_require_test_boundaries(self):
         self.entries = {source: entry for source, entry in self.entries.items() if not source.startswith("tests/")}
@@ -336,6 +370,21 @@ g" asm("nop"); )tag";
         result = self.run_guard()
         self.assert_rejected(result, WORKER_POOL)
         self.assertIn(leaf, result.stderr.replace("\\", "/"))
+
+    def test_numeric_in_an_include_directory_of_the_build_is_refused(self):
+        root = "src/worlddata/include"
+        header = f"{root}/khaoz/worlddata/read.hpp"
+        self.write_source(header, "#include <numeric>\n")
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include "khaoz/worlddata/read.hpp"\n')
+        self.assert_passed(self.run_guard())
+        for option in (f"-I{root}", f"-I {root}", f'-I "{self.native / root}"'):
+            with self.subTest(option=option):
+                self.entries[ABI_VERSION]["command"] = f"clang++ {option} -c {ABI_VERSION}"
+                result = self.run_guard()
+                self.assert_rejected(result, WORKER_POOL)
+                self.assertIn(header, result.stderr.replace("\\", "/"))
+        self.write_source(header, "\n")
+        self.assert_passed(self.run_guard())
 
     def test_msvc_force_include_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (

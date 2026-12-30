@@ -59,6 +59,27 @@ public sealed class NativeMapTerrainFeatherReuseTests
         foreach (var (before, after) in full.Resources.Zip(tight.Resources)) AssertMesh(before, after);
     }
 
+    [Fact]
+    public void FeatherEdgeAllowanceCarriesIndexedChecksIntoTheNextMeshPart()
+    {
+        using var strip = new SteppedStrip(63, 56);
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 512 * 1024 * 1024));
+        using var entered = admission.Enter();
+        var work = new MapTerrainFeatherIndex.Work
+        {
+            PartBuiltForTests = completed => completed.FullOutlineForTests = true,
+        };
+        using var observed = work.ObserveForTests();
+
+        var refusal = Assert.Throws<MapRenderAssetRefusal>(() => strip.PrepareBatch());
+
+        Assert.True(work.FullOutlineForTests);
+        Assert.True(work.IndexEdges > 0);
+        Assert.Equal(MapRenderAssetStatus.CapacityExceeded, refusal.Status);
+        Assert.Equal(new MapSceneCapacity("MaxTerrainFeatherEdgeChecks", work.Distances + work.IndexEdges, 2_097_152), refusal.Capacity);
+        Assert.Equal(0, admission.RetainedBytes);
+    }
+
     static void AssertMesh(MapPreparedResource expected, MapPreparedResource actual)
     {
         Assert.Equal(expected.Reference, actual.Reference);
@@ -125,7 +146,7 @@ public sealed class NativeMapTerrainFeatherReuseTests
             var work = new MapTerrainFeatherIndex.Work { FullOutlineForTests = fullParts > 0, PartBuiltForTests = PartBuilt };
             using var observed = work.ObserveForTests();
             Run result;
-            using (var batch = NativeMapTerrain.Prepare(_scene, _input, new Dictionary<ushort, string> { [10] = "mat-0", [11] = "mat-1" }))
+            using (var batch = PrepareBatch())
             {
                 Assert.Equal(0, admission.WorkspaceBytes);
                 var recorder = new MapDrawRecorder();
@@ -144,6 +165,9 @@ public sealed class NativeMapTerrainFeatherReuseTests
                 observedWork.FullOutlineForTests = parts.Count < fullParts;
             }
         }
+
+        internal MapTerrainRenderBatch PrepareBatch() =>
+            NativeMapTerrain.Prepare(_scene, _input, new Dictionary<ushort, string> { [10] = "mat-0", [11] = "mat-1" });
 
         public void Dispose()
         {

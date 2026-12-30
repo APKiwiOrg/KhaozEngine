@@ -24,6 +24,8 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
     MapPreparedSupport? _support;
     readonly Dictionary<MapPatchKey, (MapCompiledPatch Patch, MapSlotCellMask Mask)> _logical = new();
     long _contextFaces;
+    MapFoliageSparseCells? _sparseCells;
+    internal long DiscoveryStepsForTests { get; private set; }
 
     // Preparation runs no support query, so SurfaceQueries stays zero.
     internal MapFoliageWork Work() => new(0, 0, 1, checked(_faces + _contextFaces), 0, 0, 0, 0);
@@ -53,7 +55,9 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
                 throw new MapFoliageRefusal(MapFoliageStatus.Unavailable, Work(), "clearance read reach lies outside the chunk acquisition");
             Part("context-reach|" + BitConverter.DoubleToInt64Bits(reach).ToString(CultureInfo.InvariantCulture));
         }
-        var grids = floors.Select(s => Grid(s, min, max)).ToArray();
+        MapFoliageSupportGrid[] grids;
+        using (var worldPaint = MapPaintSourceCache.Begin())
+            grids = floors.Select(s => Grid(s, min, max, worldPaint)).ToArray();
         _support = MapSupportPreparation.PrepareFoliage(view,
             limits.ChargePreparation is null && MapFoliageEvaluationWork.Current is not { EveryPrismForTests: true }, membership);
         // A Surface binding owns every present cell of its surface, a logical fallback cell through its compatibility tag.
@@ -150,9 +154,10 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         throw new MapFoliageRefusal(mapped, Work(), view.Detail ?? "incomplete chunk acquisition");
     }
 
-    internal MapFoliageSupportGrid GridForTests(MapSurfaceRef surface, MapExactXz min, MapExactXz max) => Grid(surface, min, max);
+    internal MapFoliageSupportGrid GridForTests(MapSurfaceRef surface, MapExactXz min, MapExactXz max) => Grid(surface, min, max, null);
 
-    MapFoliageSupportGrid Grid(MapSurfaceRef surface, MapExactXz min, MapExactXz max)
+    MapFoliageSupportGrid Grid(MapSurfaceRef surface, MapExactXz min, MapExactXz max,
+        MapPaintSourceCache? worldPaint)
     {
         var grid = new MapFoliageSupportGrid(surface, Kernel(surface));
         MapCellRect range = MapEffectiveGeometry.CellRange(view, surface.Id, min, max);
@@ -182,18 +187,16 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         if (refused)
             throw new MapFoliageRefusal(MapFoliageStatus.CapacityExceeded, Work(), "support cells");
         var lattice = new MapFoliageLattice(view, surface, layer.Policy.NormalBoundaryHeight);
-        var byPatch = new Dictionary<MapPatchKey, List<(long X, long Z)>>();
-        for (long z = z0; z < z1; z++)
-            for (long x = x0; x < x1; x++)
-            {
-                MapPatchKey key = MapPatchKey.ForCell(surface.Id, x, z);
-                if (Patch(key) is not { } patch) continue;
-                int lx = (int)(x - key.SlotX * MapPatchKey.SlotCells) - patch.CellMinX, lz = (int)(z - key.SlotZ * MapPatchKey.SlotCells) - patch.CellMinZ;
-                if (lx < 0 || lx >= patch.Width || lz < 0 || lz >= patch.Depth || !patch.IsPresent(lx, lz)) continue;
-                if (!byPatch.TryGetValue(key, out var cells)) byPatch.Add(key, cells = new());
-                cells.Add((x, z));
-            }
-        foreach (var (key, cells) in byPatch.OrderBy(p => p.Key))
+        var observed = MapFoliageEvaluationWork.Current;
+        IEnumerable<(MapPatchKey Key, List<(long X, long Z)> Cells)> byPatch;
+        if (observed is { EveryCellForTests: true })
+            byPatch = ScanCells(surface.Id, x0, z0, x1, z1).OrderBy(p => p.Key).Select(p => (p.Key, p.Value));
+        else
+        {
+            byPatch = (_sparseCells ??= new(view)).Find(surface.Id, x0, z0, x1, z1, Patch, out long steps);
+            if (observed is not null) DiscoveryStepsForTests += steps;
+        }
+        foreach (var (key, cells) in byPatch)
         {
             MapSurfacePatch patch = Patch(key)!;
             var validated = new MapValidatedSurfacePatch(surface, patch);
@@ -206,13 +209,13 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
             if (faceRefused)
                 throw new MapFoliageRefusal(MapFoliageStatus.CapacityExceeded, Work(), "prepared faces");
             // One 1280-byte charge per unique face covers both holds: this grid's record and the membership context's
-            // reused hold of the same face (its transformed copy, bound face and index entries). ReusePhysical charges
+            // reused hold of the same face. The grid's fixed own-cell answer is part of that charge. ReusePhysical charges
             // only faces it compiles beyond the grid.
             limits.ChargePreparation?.Invoke(checked(1280 * count));
             _faces += count;
             MapCompiledPatch local = MapFoliageTriangles.Compile(validated, mask, (int)count);
             _logical.Add(key, (local, mask));
-            local = MapFoliageMaterials.ApplyWorldPaint(view, local, MapFoliageMaterials.WorldPaint(view, surface.Id));
+            local = MapFoliageMaterials.ApplyWorldPaint(view, local, MapFoliageMaterials.WorldPaint(view, surface.Id), worldPaint);
             var faces = new MapFoliagePatchFaces(MapEffectiveGeometry.TransformPatch(view, local));
             foreach (var (x, z) in cells)
             {
@@ -239,6 +242,23 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         foreach (var ((sx, sz), patch) in lattice.Slots.OrderBy(s => s.Key))
             Part("normal-slot|" + MapFoliagePatchFaces.Describe(new(surface.Id, sx, sz)) + "|" + (patch is null ? "absent" : MapSurfaceSemantics.PatchDigest(patch)));
         return grid;
+    }
+
+    Dictionary<MapPatchKey, List<(long X, long Z)>> ScanCells(string surface, long x0, long z0, long x1, long z1)
+    {
+        var byPatch = new Dictionary<MapPatchKey, List<(long X, long Z)>>();
+        for (long z = z0; z < z1; z++)
+            for (long x = x0; x < x1; x++)
+            {
+                DiscoveryStepsForTests++;
+                MapPatchKey key = MapPatchKey.ForCell(surface, x, z);
+                if (Patch(key) is not { } patch) continue;
+                int lx = (int)(x - key.SlotX * MapPatchKey.SlotCells) - patch.CellMinX, lz = (int)(z - key.SlotZ * MapPatchKey.SlotCells) - patch.CellMinZ;
+                if (lx < 0 || lx >= patch.Width || lz < 0 || lz >= patch.Depth || !patch.IsPresent(lx, lz)) continue;
+                if (!byPatch.TryGetValue(key, out var cells)) byPatch.Add(key, cells = new());
+                cells.Add((x, z));
+            }
+        return byPatch;
     }
 
     MapSurfacePatch? Patch(MapPatchKey key)

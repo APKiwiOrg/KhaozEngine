@@ -37,7 +37,7 @@ public enum ContentUpgradeOutcome
     /// <summary>The operator pin names a version other than the active one, so the baseline is not in force.</summary>
     PinnedElsewhere,
 
-    /// <summary>The supplied expected version is not the active version, so the catalog moved.</summary>
+    /// <summary>The catalog moved past the supplied expected version by something other than this build's upgrades.</summary>
     BaselineMoved,
 
     /// <summary>A planner refused this catalog. Earlier definitions stay applied and later ones stay pending.</summary>

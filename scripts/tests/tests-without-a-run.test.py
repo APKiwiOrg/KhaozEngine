@@ -667,6 +667,7 @@ class RepositoryTests(unittest.TestCase):
         for job, kind, expected in (
                 *((f"native-build-{rid}", "native", "ctest*.xml") for rid in rids),
                 *((f"native-managed-{rid}", "native-managed", "native-results") for rid in rids),
+                ("native-worlddata", "native-worlddata", "ctest*.xml"),
                 ("native-physics", "native-physics", "native-results")):
             with self.subTest(job=job):
                 keep, = (step for step in workflow["jobs"][job]["steps"] if step.get("name", "").startswith(RULE.KEEP))

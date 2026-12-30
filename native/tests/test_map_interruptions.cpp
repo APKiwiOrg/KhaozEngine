@@ -193,9 +193,8 @@ TEST_SUITE("map_roof_allocations") {
         map::membership_byte_refusal refused;
         auto planned = map::plan_membership_demands(view, prep.records(), allowance, nullptr, &refused);
         auto& demands = std::get<map::membership_demands>(planned);
-        const auto index = view.reads.size() * charge::rank;
         const auto bounds = charge::bound_demand + demands.associations * charge::cell_demand;
-        const auto masks = index + charge::patch_demand;
+        const auto masks = map::membership_patch_demands::table_bytes + map::membership_patch_demands::row_bytes;
         CHECK(demands.retained_bytes() == bounds + masks);
         const auto live = counted::live_bytes();
         std::size_t remaining = 0, retained = 0;
@@ -204,11 +203,12 @@ TEST_SUITE("map_roof_allocations") {
             const auto made = map::membership_cells::build(fp, view, prep.inventory(), demands, limits);
             const auto& cells = std::get<map::membership_cells>(made);
             remaining = cells.remaining().bytes;
-            retained = bounds + index + charge::patch_product + cells.rows().size() * charge::cell_product +
+            retained = bounds + charge::rank + charge::patch_product + cells.rows().size() * charge::cell_product +
                        map::filled(cells.patch(0).physical).storage_bytes();
         }
         const auto returned = live - counted::live_bytes();
-        CHECK(returned >= static_cast<std::ptrdiff_t>(sizeof(map::cell_mask) + view.reads.size() * sizeof(void*)));
+        CHECK(returned >= static_cast<std::ptrdiff_t>(sizeof(map::membership_patch_demand)));
+        CHECK(demands.patches.size() == 0);
         CHECK(remaining + retained == allowance);
     }
 

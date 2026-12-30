@@ -1,0 +1,604 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [
+      {
+        "payloadVersion": 2,
+        "id": "marker-0",
+        "name": "Marker 0",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-1",
+        "name": "Marker 1",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-10",
+        "name": "Marker 10",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-11",
+        "name": "Marker 11",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-12",
+        "name": "Marker 12",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-13",
+        "name": "Marker 13",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-14",
+        "name": "Marker 14",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-15",
+        "name": "Marker 15",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-16",
+        "name": "Marker 16",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-17",
+        "name": "Marker 17",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-18",
+        "name": "Marker 18",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-19",
+        "name": "Marker 19",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-2",
+        "name": "Marker 2",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-20",
+        "name": "Marker 20",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-21",
+        "name": "Marker 21",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-22",
+        "name": "Marker 22",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-23",
+        "name": "Marker 23",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-24",
+        "name": "Marker 24",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-25",
+        "name": "Marker 25",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-26",
+        "name": "Marker 26",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-27",
+        "name": "Marker 27",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-28",
+        "name": "Marker 28",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-29",
+        "name": "Marker 29",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-3",
+        "name": "Marker 3",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-30",
+        "name": "Marker 30",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-31",
+        "name": "Marker 31",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-4",
+        "name": "Marker 4",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-5",
+        "name": "Marker 5",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-6",
+        "name": "Marker 6",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-7",
+        "name": "Marker 7",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-8",
+        "name": "Marker 8",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      },
+      {
+        "payloadVersion": 2,
+        "id": "marker-9",
+        "name": "Marker 9",
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 1
+        },
+        "yawRadians": 0,
+        "role": "Landmark",
+        "enabled": true,
+        "tags": [
+          "named"
+        ],
+        "heightMode": "Explicit"
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

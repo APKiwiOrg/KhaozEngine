@@ -146,7 +146,7 @@ public sealed class MapScopedSurfaces
             w.WriteEndArray();
         });
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + facts.Surfaces.Sum(s => 128L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)) + 128L * facts.Present.Count() +
-            64L * (facts.Records.Count() + facts.KnownEmpty.Count())));
+            64L * (facts.RecordCount + facts.KnownEmpty.Count())));
         var view = new MapScopedSurfaces(new(MapAcquireStatus.Complete, null, facts, snapshot, rootSha256, 0, 0), scope, Array.Empty<string>(), 1, 1)
         {
             ListsEverySurface = true,
@@ -185,7 +185,7 @@ public sealed class MapScopedSurfaces
             LocalMax = corners.Length == 0 ? Vector2.Zero : new(Outward(corners.Max(c => c.X.Ceiling()) - ax, false), Outward(corners.Max(c => c.Z.Ceiling()) - az, false)),
         };
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(512L + facts.Surfaces.Sum(s => 128L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)) + 128L * facts.Present.Count() +
-            64L * (facts.Records.Count() + facts.KnownEmpty.Count())));
+            64L * (facts.RecordCount + facts.KnownEmpty.Count())));
         var view = new MapScopedSurfaces(new(MapAcquireStatus.Complete, null, facts, "effective:" + context.Digest, context.Digest, 0, 0), scope, new[] { context.Digest },
             EffectiveQueryPolicyVersion, EffectiveBuildPolicyVersion)
         { EffectiveContext = context, ListsEverySurface = true };
@@ -227,6 +227,7 @@ public sealed class MapScopedSurfaces
         _facts.InjectInvalidSpaceKindForTests(reference, kind);
     internal bool TryRecord(MapRecordRef r, out MapTopologyRecord? record, out MapPatchStatus status, bool borrow) =>
         borrow ? _facts.TryRecord(r, out record, out status) : _facts.CopyRecord(r, out record, out status);
+    internal MapTopologyRecord? BorrowRecordById(string id) => _facts.RecordById(id);
     public IEnumerable<MapTopologyRecord> RecordsIn(MapPatchKey key) => _facts.CopyRecords(key);
     /// <summary>True when the acquisition recorded a read of <paramref name="key"/>, whatever its status.</summary>
     internal bool HasRead(MapPatchKey key) => _facts.HasRead(key);

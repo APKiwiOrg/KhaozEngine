@@ -429,9 +429,9 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             native, rid = native_project(root)
-            header = native / "include/khaoz/khaoz_core.h"
+            header = native / "include/khaoz/khaoz_abi_version.h"
             header.parent.mkdir(parents=True)
-            shutil.copyfile(NATIVE / "include/khaoz/khaoz_core.h", header)
+            shutil.copyfile(NATIVE / "include/khaoz/khaoz_abi_version.h", header)
             (native / "ci").mkdir()
             shutil.copyfile(NATIVE / "ci/build-recipe.json", native / "ci/build-recipe.json")
             (native / "areas.txt").write_text("core core\nfixture fixture\n")

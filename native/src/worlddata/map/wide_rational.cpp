@@ -120,6 +120,10 @@ exact_status wide_rational::make(wide_fraction_parts parts, wide_rational_storag
     return reduce(parts, memory, storage, out);
 }
 
+exact_status wide_rational::copy_to(mutable_words storage, wide_rational& out) const noexcept {
+    return publish(parts(), storage, out);
+}
+
 wide_rational wide_rational::negate() const noexcept {
     auto result = *this;
     result.sign_ = -result.sign_;

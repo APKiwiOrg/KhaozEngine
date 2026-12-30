@@ -100,7 +100,7 @@ void check_home(const result_copy& copy, const std::vector<std::uint16_t>& flags
 void check_height(const test::product_publication& world) {
     khaoz_tiles_height_request request{};
     request.byte_size = static_cast<std::uint32_t>(sizeof(request));
-    request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    request.abi_version = khaoz_native_abi_version();
     request.world_x = 0.5F;
     request.world_z = -0.5F;
     khaoz_tiles_height_result height{};

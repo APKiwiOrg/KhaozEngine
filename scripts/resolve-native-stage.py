@@ -36,6 +36,8 @@ PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 JOBS_PER_PAGE = 100
 RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
+# The builds of these platforms leave the world data tests to a job of their own. macOS runs them in its build job.
+WORLD_DATA_JOBS = tuple(f"Test: native-worlddata-{rid}" for rid in LIBRARIES if rid != "osx-arm64")
 # The step name that scripts/tests-without-a-run.py looks for. The job listing shows it instead of the upload action.
 KEEPS_RESULTS = "Keep test results: "
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
@@ -372,7 +374,7 @@ def successful_job(job):
 def producer(jobs, name):
     matched = [job for job in jobs or () if job["name"] == name]
     if len(matched) != 1:
-        raise ValueError(f"Expected one successful {name} producer in the selected attempt")
+        raise ValueError(f"Expected one successful {name} job in the selected attempt")
     return matched[0]
 
 
@@ -561,6 +563,9 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
     pack_job = producer(jobs, PACKAGE_JOB)
     build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
+    if pinned_jobs is None:
+        for name in WORLD_DATA_JOBS:
+            producer(jobs, name)
     rows = rows_for_job(pack_job)
     checkout = checkout_from_job(pack_job, rows)
     if not checkout or (run["event"] != "pull_request" and checkout != run["headSha"]):

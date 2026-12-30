@@ -389,8 +389,12 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version, fixed-width status type, Cdecl
-entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
+[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the fixed-width status type, Cdecl entry points and
+thread-local UTF-8 diagnostics. The library-wide ABI version has a header of its own,
+[`khaoz_abi_version.h`](include/khaoz/khaoz_abi_version.h), because every other native source includes `khaoz_core.h`
+and a new number would compile them all again. Include it only where the number itself is compared or returned. Library
+code asks `khaoz::current_abi_version()` in [`abi_version.hpp`](src/abi/abi_version.hpp), and a native test that fills a
+descriptor asks `khaoz_native_abi_version()`. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
 fallback for invalid UTF-8. C++ status-returning entry points use the ABI guard to translate
@@ -2678,6 +2682,65 @@ for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are 
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.
 
+### Producers area
+
+A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of
+several per vertex or instance. The sources are in [`src/render/producers`](src/render/producers) and belong to the
+`render` domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A
+producer that reads the world does so through the C++ headers in `khaoz/worlddata` and compiles only when
+`worlddata` is selected too. A render library without it still exports every door, and each of those answers
+`KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
+that reads no world data works in every render library.
+
+Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
+exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
+the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
+the leased version, so the caller may release the lease once the call returns.
+
+`khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
+and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
+`TerrainChunkBuilder`. The ramp colours and the biome tilts come from the descriptor, so their one source stays in C#.
+A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
+mesh that was made from it.
+
+`khaoz_producers_foliage_patches` reads no world data. It sorts foliage instances into square cells and into one patch
+per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
+instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
+refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
+order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
+patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
+add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
+around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
+
+`khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
+`height` and `materials` channels, with the same bits as the managed rules that the test reference of
+`TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the
+region on the other side for the material and jitter of its far corners, and the channel reads nothing there. The host keeps the material slot map and passes it as a table sorted by material, so a
+material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
+mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
+replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
+then in a tree, so no set of positions makes it quadratic.
+
+The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
+as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
+`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
+geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
+needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
+call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
+triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+[package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
+`render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
+
+`khaoz_producers_ground_cover` expands the cover of one tile region, every foliage layer in document order, from the
+`cover` or `cover_flat` channel: each plant's transform, position, thinning rank and model, and the model names as
+UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
+last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
+outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -2745,11 +2808,15 @@ peak fields on the shared result record are reserved for visual decode.
 
 The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas.
 It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
-cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
-build. Physics entry points and workers use round-to-nearest and preserve subnormals.
+cross-platform determinism enabled. Jolt uses C++ exceptions and RTTI on every platform so macOS
+shares the standard exception type information from libc++. Profiling and debug rendering are disabled
+in the shipping build. Physics entry points and workers use round-to-nearest and preserve subnormals.
 The shared FP guard holds exceptions and restores the caller's environment before returning.
 The ABI exposes only engine records and opaque tokens.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.MeshAudit` CTest breaks a packed mesh once for each reason the audit refuses it. The
+`physics.MeshSeamsDoNotAllocatePerTriangle` CTest keeps the preparation of ray seams in flat tables sized by the
+triangles, because a server pays it for every ground mesh at start.
 The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
 It verifies that reinstall restores a single live owner.
 
@@ -2955,7 +3022,7 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
 The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path
 or reads an admitted handle. It measures the opened regular file before allocating and probes one
@@ -3095,8 +3162,9 @@ the same ordering with no power-loss guarantee.
 visible and durable state distinct. It checks region selection after each stop, each modeled
 power cut and a second interrupted save. It also checks what each omitted barrier can lose.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
-with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. The native build jobs of Product CI, one
-for each of the four shipping RIDs, set it and refuse a skip through `check-required-tests.py --require-save-kills`.
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. Product CI sets it where the world data tests run, in
+`Test: native-worlddata-<rid>` for Linux and Windows and in the build job for macOS, and refuses a skip there through
+`check-required-tests.py --require-save-kills`.
 `KE_SAVE_STRACE=1` also checks the order of the flushes in a real system call trace. It needs `strace` on
 Linux, which the offline build image does not have, so it runs by hand.
 
@@ -3929,7 +3997,7 @@ names. It checks the opened file's length, end of stream and raw byte digest bef
 The folder source resolves its UTF-8 root at construction, using the current working directory and
 normalizing relative segments before it follows links. A folder, pipe or device at the payload path
 is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
-are normalized before joining the digest path, which is given the `\\?\`
+are normalized before joining the digest path, which is given the `\\?`
 prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
 expected reports a missing payload. An unresolvable root reports `Corrupt` on read. C# expands
 existing Windows 8.3 names when it opens the map, while the native source retains the alias.
@@ -3938,7 +4006,8 @@ The memory source uses the same snapshot checks.
 The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
 16. They check the closed tree before reading typed fields. Directory entries and patch metadata
 retain their stored order. Index entries must be in patch-key order. The sparse manifest index
-treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
+treats a covering unread page as unloaded. A resident page covers only its verified surface and
+range, with the verified entry count for index pages. The lookup visits pages in managed traversal order
 and charges metadata checks before testing node bounds. For an input of N bytes, the supported 64-bit
 Release builds request at most `(45 + 24 + 16 + 3)N + 16 KiB` of live decoder heap. The terms cover
 JSON parsing, simultaneous child-vector blocks, duplicate names and path growth. The later typed
@@ -3964,7 +4033,7 @@ no tree of the file, and no exception leaves it. A file above 128 MiB is refused
 read, as in C#. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
-2. A root that is no object, and then more than 4,194,304 objects and lists in the whole file.
+2. A root that is no object.
 3. Two member names of one object that differ only in case, outer objects first. The ordinal
    comparison folds names only up to the first differing scalar. An object with a name outside of ASCII
    has each name folded once instead, before the names are sorted.
@@ -3976,7 +4045,10 @@ read, as in C#. Then it refuses in C#'s order:
    patches are no part of that rest. A manifest's foliage is written out and read on its own before it.
 8. Values of the wrong type or range, in the order of the file.
 
-It does not make C#'s check of the whole document. A root that only that check refuses is read.
+The native reader omits C#'s whole-document validation. It can therefore accept a root
+that only that validation refuses, or report a later refusal when several inputs are invalid.
+A native value refusal gives its structured reason and field path where available. The
+managed serializer can also report a line and byte position.
 
 The result holds the id, version, bounds, tile size, sculpt cell size, surfaces and embedded patches.
 A manifest also holds directory pages ordered by ordinal surface ID, minimum Z and minimum X, and
@@ -3997,7 +4069,8 @@ digests equal C#'s for a file that C# saved, because the reader cannot know the 
 game's class would add or reorder.
 
 Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
-A wrong value has no position, since C# counts it in a copy of its own.
+A wrong value has no position, since C# counts it in a copy of its own. The stored foliage reader
+and the prefab, building intent and standalone transform converters supply their own refusal names.
 
 The syntax pass keeps where each larger container ends in [json_spans](src/worlddata/map/json_spans.hpp), and
 later passes step over it. Without that every pass would read a value once for each container around it, so a
@@ -4132,6 +4205,284 @@ record snapshot, tile and world hash, content digest and identity. The 12-tile m
 runs through whole, fully loaded and pinned storage at the same grid size. The
 directed tests cover signed shard names, binary32 ownership and wrong hashes.
 
+**Open map**
+
+`open_map` in [open_map.hpp](src/worlddata/map/open_map.hpp) opens a tiled folder, a one-file map or the bytes of
+one, and shows it as generations. A generation is one picture of the map that never changes. `lease` gives the
+current one to any thread, and a lease answers the same for as long as it is held.
+
+- The [store](#the-block-store) holds names, no contents: one block for the root, one for each tile and each
+  directory page that `map.json` names, one for each embedded patch. A version copies its list of blocks, so a
+  window that reads a thousand files must not make a thousand versions.
+- The content of a file hangs in the block's [content_cell](src/worlddata/map/content_cell.hpp). The name of the
+  file holds its hash, so the content cannot change. A cell reads once at a time, and the second thread takes what
+  the first one read. A directory page stays in memory, a tile only as long as somebody uses it. A refusal is not
+  kept, the next question reads the file again.
+- `reload` reads the file again. The same bytes keep the generation. Other bytes build the next one beside it,
+  with the cells of every tile and page whose hash is the same, and show it at the end. A refusal or a lack of
+  memory leaves the old one.
+- A number from `name_numbers` stands for each tile, page and patch in the store, whose keys are smaller than the
+  names of a map. No number is given twice while the map is open. Reloads remove obsolete blocks from
+  the current generation. The reader keeps their name-to-number entries until the document closes,
+  so a long-lived document that reloads many distinct names retains those entries.
+
+The snapshot ID is C#'s: `manifest:` and the SHA-256 of `map.json` as it was read, or `doc:` and the SHA-256 over
+the root digest and the digests of the patches in the order of their keys. `open-maps.tsv` holds both and the root
+digest for the public maps, written by `MapRootTests` with `KE_MAP_ROOT_OUTPUT`.
+
+An open map was read, not checked: the checks of the whole document are still C#'s, and `map_lease::checked` says
+so. A number of the root that is not finite cannot be hashed and is refused as `ValueNonfinite` at `$`.
+
+A save can replace the files of a generation that is still held. A file that is missing or damaged can therefore
+mean an old generation. `changed` hashes the file of the map again and says whether that is so.
+
+[generation_files.hpp](src/worlddata/map/generation_files.hpp) reads the pages, patches and tiles of a generation
+into their cells, each held against the hash that names it. A tile passes every check of a tile as well, so nobody
+gets one with a number that is not finite. `hash_generation_identity` is C#'s `MapAuthoredIdentityV2` over a
+generation. It reads the whole map, one file after the other, and names the first file that is missing or damaged as
+C# does. The checks of the whole document are missing here too, and with them the look at the plant files.
+`worlddata.MapIdentitySeeds` holds 101 answers against `generation-identities.tsv`, written by
+`MapGenerationIdentityTraceTests` with `KE_MAP_SESSION_OUTPUT`.
+
+**The boundary of an open map**
+
+[khaoz_map.h](include/khaoz/khaoz_map.h) opens a map from a folder, a file or bytes, leases its generations, reloads
+it, and reads the facts, digests and tiles of a lease. `MapReader` in
+[KhaozEngine.MapDoc/Interop](../KhaozEngine.MapDoc/Interop/MapReader.cs) is the managed side. It is internal, and
+only tests use it so far.
+
+- A document, a lease and the detail of a refusal have tokens as the block store has them. A lease reads on after its
+  document is closed. Reloads of one document take turns. A failure to allocate the returned lease
+  can occur after a successfully read generation has been published.
+- A map that is refused is no failed call: the status is `KHAOZ_OK` and the refusal record is present. A lack of
+  memory is a status, never a refusal. The caller sets no limit.
+- A refusal is a reason, which is the number of `MapDocumentRefusal`, and a detail that is read record by record.
+  Each field of a record carries its own name, so a new field changes no layout. A check that collects can find a
+  fault in every row of a tile, so its findings are written only when they are read.
+- A text above 192 bytes was cut by the native refusal. The managed side ends it with an ellipsis, so that it reads
+  like no other whole name.
+
+`worlddata.MapAbi` checks the tokens, the arguments and the short buffers, `worlddata.MapLayout` the layout.
+`refusal-record.tsv` holds one refusal with every field, as bytes and as the row that `MapReaderTests` must read
+from them. The same tests hold every public map against the managed reader, by facts, tiles and digests, and the
+refusals of damaged files by everything that they name.
+
+**Questions to an open map**
+
+`surface_session` in [surface_session.hpp](src/worlddata/map/surface_session.hpp) is one acquisition over one
+lease, for one thread. `find` gives the patches of a scope, `read` one patch by its key, both with the patches,
+empty ranges, unreadable patches and first limit of C#'s `OpenAcquisition`. `incidents` names the records whose
+shape touches a patch that the session gave.
+
+- A window grows by one cell on each side before the search, as in C#. Heights are compared as exact rationals, so
+  a patch whose highest corner lies on the lower bound is found.
+- A page that cannot be read makes its whole range unavailable. The search goes on, and its answer is incomplete.
+  An answer above a limit holds the limit and no patch.
+- The directory and index pages stay in the cells of the map, so a second session reads them from memory. A patch
+  stays only while somebody holds it. `pages_read` counts what this session took from files.
+- `reserved` lists every patch that was asked for, also those that are empty or could not be read.
+- A lack of memory ends the session. The map and its cells stay whole, and the next session asks again.
+
+`check_scope` and `scope_digest` in [surface_scope.hpp](src/worlddata/map/surface_scope.hpp) are the checks of
+C#'s `MapSurfaceScope` and its `Digest`, which is the name of a request.
+
+A one-file map carries no pages. [resident_pages.hpp](src/worlddata/map/resident_pages.hpp) makes them for the
+first question to a generation, as C#'s `BuildResidentIndex` does, with the patches of the root in their cells.
+[surface_incidence.hpp](src/worlddata/map/surface_incidence.hpp) finds the records whose shape touches another
+patch, in exact numbers. It follows a link to each record once, where C# follows every path, and finds the same
+patches. Native code also stops at 2^26 units of work, about a second, and at 2^20 rows, with `MaxIncidenceWork`
+and `MaxIncidentRows`. C# has no such limit. A coordinate that leaves the exact numbers is
+`GeometryNotRepresentable` here and an overflow exception in C#.
+
+One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at
+most one of them and is corrupt for the other. C# keeps a page by its hash and checks it for the row that asks
+first, so its answer for the second depends on what was read before.
+
+`worlddata.MapSessionSeeds` asks 130 questions of six tiled maps, two in three with damaged files, and 66 of the
+same maps as one file. It holds every answer, limit, page count and reserved key against `session-answers.tsv`, and
+the index of each one-file map against the pages that C# wrote for the same map. `worlddata.MapIncidenceSeeds` holds
+the records beside each patch of 48 made maps against `session-incidence.tsv`. `MapSurfaceSessionTraceTests` writes
+the files with `KE_MAP_SESSION_OUTPUT`.
+
+**Windows of an open map**
+
+[Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
+window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
+charges the record depth and read allowances. It captures the surfaces used by geometry and follows
+paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
+An unposed footprint skips cells outside the exact touching range when every corner of its slot is
+representable. The remaining cells still pass the exact interior overlap test.
+
+The immutable acquisition holds the bytes behind its membership view and shares patch objects with
+the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or
+exact-coordinate refusal publishes read counts and an empty set of facts. Its scoped digest covers
+the request, present patch digests, record witnesses, known empty ranges and policy versions.
+
+The session interface exposes observations of pages read, reservations and identity. Native
+reservations are sorted and append-only, and native patch digests are verified before the session
+returns them. The collector checks payload keys and observations at the interface used by both
+native and composed sessions. The managed trace covers 44 directed windows and 160 seeded
+windows across six maps in both forms, including 108 membership queries through the acquired views.
+
+**Effective windows**
+
+An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
+borrowed local patches, digests, record poses and storey owners. The generated source pins that
+context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
+after freezing its turned corners. A generated payload consumes its authored record count only on
+its first read in a session. Incident lookup charges the same metadata inspections as a full
+traversal before querying the index.
+
+A composed source groups native descriptors by pose in encounter order and visits the generated
+source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum
+halo, rounded one float step outward. The final query still uses its original window and height
+limits. The groups share one allowance for page visits, metadata checks and range operations.
+Newly decoded pages are reported separately. All native groups use the engine's pinned session,
+so the C# refusals for a foreign acquisition source that cannot report its work are unreachable.
+
+Native and effective acquisitions share reservation checks, discovery and breadth-first record
+expansion. Effective bound collection follows the patch and cell order, checks each gross range
+before filtering it, and captures the column of each acquired posed support floor. It then reads
+fresh bound keys in key order. The published view owns its poses and storey owners and shares
+the patches it reads. The effective witness uses policy version 2 and includes the context digest by default. Generated discovery reports
+generic capacity at the same boundary as the managed source. Direct checks and composed native
+reads retain their named allowances where the managed source supplies them.
+
+The managed traces compare 49 directed and 60 seeded effective windows, including composed
+resident and tiled inputs, and 24 observed local windows against the native halo. Complete
+windows also compare cold membership at three points.
+
+**Scene acquisition oracle**
+
+`MapSceneAcquisitionTraceTests` captures whole, tiled and loaded-tile scene sources for all five
+public maps. It traces the joined scene after acquisition, including the ordered witness, effective
+poses and placement seats, water, annotations, roofs, paint, foliage and the separate surface view.
+The cases include 60 seeded village windows, isolated reach and seat requests, damaged payloads,
+a changed manifest at publication and paired capacity boundaries. Each logical work count is
+recorded beside the CLR preparation and retained byte counts.
+
+`KE_MAP_SCENE_OUTPUT` names the directory to write `scene-windows-*.tsv`. Without that variable
+the tests compare the fixtures. An `O` row records a capture. `W` rows record a window and its
+answer. `L` rows add the allowance for a capture and `F` rows describe explicit foliage seats.
+Each ordered list column contains a count and the lower-case SHA-256 of compact JSON entries in
+UTF-8, each followed by LF. The empty list hashes the empty stream. Small full-scene rows append
+the JSON array of those entry strings. Float fields are eight lowercase hex digits for binary32
+or sixteen for binary64, including signed zero. Dictionary entries with identifier keys use
+ordinal order. Work columns retain their numeric values, and finding text is excluded.
+
+`scene-shared-admission.tsv` also traces replacement across three acquisitions. One admission holds
+patch scope, prepared face and selected resource counts across calls. Preparation reserves native
+inventory and workspace until the returned scene or the temporary scope is released. A replacement
+prepares with the previous scene still charged. The trace compares the logical counts and refusal
+fields, and checks native preparation against the managed byte allowance. Public window
+ceilings also distinguish decoded patches borrowed from the pinned generation from
+materialized prefab patches owned by an effective product.
+
+**Canonical water leaves**
+
+The water planner selects owner-local cells in body and cell order. A draw crop or motion halo
+selects cells, then each leaf acquires the complete cell extent and compiles it with its own water
+work meter. Paired leaves and sliced schedules retain identical dependency witnesses, body digests
+and work in the managed comparison. The leaf owns one arena for retained exact rational limbs.
+Opening-plane preparation admits four faces per named cell before constructing the plane.
+Room clipping releases discarded exact limb storage between half planes, and retained
+occupied parts and region polygons carry row and corner charges.
+
+A scoped water compile admits each native patch and query-limit profile once. Consecutive
+leaves with the same selected owners, declarations and native queries share their resolution.
+The store checks stored payload file stamps before borrowing cached queries or products.
+Required preparation can release the cache while keeping the admitted counters and plan order.
+Node containers can allocate even when empty or moved on MSVC. Keep their construction inside
+the allocation refusal boundary and clear existing storage during noexcept eviction.
+
+Water query and scoped result receipts charge fixed byte sizes per native row. Query preparation
+counts the retained exact rational limbs before allocating one contiguous block at eight bytes
+per limb. During compilation the query charges temporary 512-word blocks, using the requested
+word count for a larger block, and releases those charges with the temporary geometry. The query
+inventory names its separate descriptor, diagnostic text, digest and legacy domain costs.
+Published queries look up spatial groups and fragment IDs in sorted arrays. Scoped cells
+and occupied geometry pack their retained text before releasing the temporary lookup tables.
+
+A point read uses its exact height in the resolved occupied part. A column gives portal bands
+precedence, then merges overlapping intervals of one owner and returns the wet intervals in height
+order. If a column piece overlaps two owners, the refusal names the first owner kept by the
+membership walk and the candidate owner. Unavailable geometry, body refusals and wet intervals that
+cannot be represented at the published resolution carry their typed status.
+
+`MapWaterQuerySeeds` compares whole, tiled and shaped point and column answers. `MapWaterQueryFindings`
+checks typed refusals and the C# refusal digest from a cropped turned cave. `MapWaterQueryAdmissionSeeds`
+checks staged byte refusals. `MapWaterScopedAllocations` interrupts publication and checks held bytes.
+
+**Native scene dependencies**
+
+[Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys
+from a pinned generation. It visits them in surface, Z and X order, skipping any already
+returned by an earlier window. Each remaining key opens one full 64 by 64 cell window on its
+surface and follows the normal scoped dependencies across surfaces. Only that surface counts
+toward discovery metadata. Record and page allowances still apply to the full dependency
+traversal. The first unavailable window stops the acquisition, with corrupt ahead of missing
+within the window.
+
+The result borrows descriptors in first-arrival order and holds each verified patch payload
+and digest in key order. Directory, index and payload cells keep their usual generation
+ownership. The reader makes no additional cache of completed windows.
+
+`worlddata.MapSceneNative` compares 42 managed answers on five public maps, a dense tiled map
+and a resident record chain. It checks three patch damages and their precedence, keys
+covered by one window, and tight scope, page, patch and record allowances. The allocation
+suite sweeps the native reader and checks that another call can still use the same generation.
+`MapSceneNativeTraceTests` writes the inputs and answers with `KE_MAP_SCENE_OUTPUT`.
+
+**Scene discovery**
+
+Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and
+one outward representable step, and leaves Y unbounded. Placement discovery unions render, LOD
+and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
+verified collision or selection resource. The traversal checks counts against remaining bytes,
+uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
+Dependency visitation preserves declared order and repetitions.
+
+The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
+bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
+charge their file bytes and four times their size for transient decoding. Resident and stored rows
+then charge the same index metadata. Tile metadata charges the file size before the pinned tile
+reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
+of each sculpt delta array, which the metadata scan charges in tile Z then X order.
+
+Published scenes keep their descriptors, transforms, storey text and child payloads in counted
+arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
+admission charges the owned source rows, published view and lookup storage with fixed native row
+sizes. Generation and asset storage stays shared across scene acquisitions.
+The storage check compares the owned rows with their debit and the modeled cost of copied
+immutable text and fixed owners, which the managed inventory excludes.
+Decoded tiled patches share a payload debit while their owners share the decoded bytes.
+Resident patches are borrowed from the pinned map. A generated context and its patch
+views share the context's inventory through the window and dependency cache.
+Publishing an effective product releases the prefab construction rows and authored
+selection tables. Published rows borrow from storage pinned by the product or the scene.
+The product keeps geometry, the final poses and placement rows, and the digest prefix
+used to rebuild poses against the same geometry.
+
+| Tile input | Managed reader | Native pinned reader |
+|---|---|---|
+| Missing file | Missing, file exception | Missing, `PinnedContentUnavailable` |
+| Truncated JSON | Corrupt, JSON exception | Corrupt, `SchemaMalformed` |
+| Non-object placement | Corrupt, `SchemaObjectRequired` | Corrupt, `SchemaMalformed` |
+| Wrong sculpt delta count | Corrupt, `SchemaArrayLengthMismatch` | Corrupt, `SchemaMalformed` |
+| Canonical digest mismatch | Corrupt, `DigestMismatch` | Corrupt, `DigestMismatch` |
+| Wrong sculpt delta count with the placement row limit already exhausted | Capacity exceeded, `MaxMetadataRows` | Corrupt, `SchemaMalformed` |
+
+The pinned reader can return damage before the scene account reaches the row and second-scan
+limits. A pinned digest failure retains the file-size charge, since the typed rows are unavailable
+to the scene account. The managed metadata reader charges its second sculpt scan before comparing
+the digest.
+
+The trace checks all five KECL shape tags over 20 directed inputs and 80 seeded shapes, 36 made
+point, light and rectangle poses, five public asset closures, and 11 public prefab and synthetic
+water children. It compares surface metadata for five maps in both forms and covers the tile
+damage and allowance boundaries separately.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.
@@ -4147,6 +4498,69 @@ one to three byte edits. The directed fixture covers 50 kinds in each form. The 
 checks the retained block's live heap against a linear input bound and injects failure at every
 allocation of a whole-root read with water.
 
+The private water work meter checks pieces before vertices and counts traversal slots and cells
+together before a read. It preserves attempted domain, pair and traversal counts on a refusal.
+Footprint and triangle counts retain the last accepted charge. A wide traversal keeps its exact
+requested capacity through decimal range and its finding count through Int64 range.
+`worlddata.MapWaterWork` compares 17 directed charge and validation sequences against C#.
+
+The exact polygon kernel keeps half-open ring ownership and the reference vertex order for convex
+clips, hole subtraction, chords and horizontal splits. Semantic polygon coordinates remain wide.
+The drawing adapter narrows exactly when both coordinates fit and uses the posed-coordinate freeze
+for both coordinates when either fails. Retained limbs belong to their preparation part.
+`worlddata.MapWaterPolygon` compares 28 directed geometry and drawing rows against C#.
+
+The water domain prepares rectangles before rings, preserves piece order, and normalizes each
+world ring counterclockwise. Ring simplicity charges each candidate during the shared edge sweep.
+The overlap sweep admits both sides in source order and charges its candidates even when they
+belong to the same domain. Convex decompositions are cached only after successful triangulation.
+`worlddata.MapWaterDomain` compares 16 directed and 32 generated domain sequences against C#.
+
+Water footprints charge the full cell list of each matching record before merging its rows.
+Adjacent row runs extend across slots only when their X spans match. The first source of each
+cell supplies the rectangle owner, including at a duplicate cell. The lowest representable
+lattice row retains its separate rectangle. `worlddata.MapWaterFootprints` compares eight row
+merge sequences and four scoped reads against C#.
+
+Water containment reads cover records in their authored order. Footprint rectangles outside a
+water body's extent return before their pair work begins. For bodies with more than eight pieces,
+containment shares one exact bounds index across rectangles. It charges visited nodes and sends
+the intersecting candidates to the exact sweep in authored piece order. The rectangles and exact
+sweep use the same pair allowance. The footprint trace checks a disjoint rectangle, a visit at
+the limit, one additional visit and an intersecting rectangle. The synthetic 11,690-piece lake
+fits the native prepared-byte allowance and exceeds the managed allowance.
+
+Hydraulic connectivity follows alias owners to the canonical apertures and joins only where the
+exact aperture bottom is below the level. Unavailable and invalid apertures preserve their order
+and read facts. `worlddata.MapWaterConnectivity` compares six aperture and six cover cases against
+C#.
+
+Water cell refinement clips ordered lower and upper faces to the footprint and retains exact
+coverage areas and separation. It checks source faces before clipping, charges candidate pairs
+before intersecting, and checks output faces before unique vertices. `worlddata.MapWaterRefinement`
+compares nine refinement and refusal cases against C#.
+
+Water bound reads reuse the planned patch context. The bound reader returns exact surface and
+opening faces in face-key order. Their keys borrow the immutable acquisition and remain valid when
+the patch compilation context is released. `worlddata.MapWaterBoundSource` compares nine native
+and posed reads and capacity cases against C#.
+
+The water sweep preflights lattice slots and cells before reading across them. Within a patch it
+combines complete rows that fit the per-read allowance and splits an oversized row into runs.
+A face-free run keeps its compatibility read for the legacy recipe. Five additional bound-source
+trace rows check the chunked reads and the retained counts on a refusal.
+
+Occupied water skips refused cell plans while gathering bound contexts across the acquired
+footprints. It reads both bounds for an included cell before reporting a bound refusal. The
+region phase retries an unavailable occupied partition with the same meter and evidence.
+Water and strict room coverage reject non-finite or unordered authored prism heights before compiling
+the outline. The refusal names the prism, its space and the offending height.
+Room pieces preserve the parent path and canonical boundary at equal heights. Wet polygons
+are split into free, closed and unresolved regions. Closed contours retain ceiling contact
+along exact fragment edges, including boundaries around holes.
+`worlddata.MapWaterOccupied` compares five directed partitions, and the seeded body trace
+exercises slopes, roofs, nested and posed rooms, and low allowances.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec
@@ -4160,6 +4574,53 @@ The root retains roof links, groups, lights, markers, roofs and storeys in autho
 sorts each collection by ID, except references, which sort by scope, kind and ID. Equal keys retain
 authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
 and marker bindings write the members of their submitted kind.
+
+**Scene generations**
+
+The scene captures one pinned map generation and verified asset closure. Its surface, patch and
+record indexes refer to the pinned directory and index pages. It reads each stored placement tile
+once and keeps the tile alive while admitting its placements. Published owners retain their own
+placement text and refer to frozen prefab and annotation rows. Payload reads stay with the window.
+
+Capture admits prospective owner rows before expansion. A metadata child projects one remapped
+descriptor in scratch, and generated geometry stays backed by the verified prefab. The capture
+shares one layout for every unchanged prefab resource. Owner edges, resource bounds, patch and
+record indexes and the median spatial tree are built once for the generation.
+
+The stored generation identity is the pinned manifest hash. The resident identity hashes the
+globals without patch lists, the resident surface snapshot, the ordered tile hashes and the
+published metadata. The trace compares five public maps in both storage forms. Shore also
+compares the exact limit and the first excessive count or byte for the reached capture budgets.
+
+**Scene demand**
+
+A scene window queries the generation's median tree for its draw channels, physical surface
+scope and requested seats. Each query limits the hit count before sorting the keys for admission.
+The first occurrence of a key charges its row and visits its producer and siblings. The owner
+queue follows owner and resource dependencies, attached native patches and records, and the
+surface bounds required by seating.
+
+The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
+generation, keeps the first selected pose and water medium per key, filters roof references
+through the selected resources, and includes the root storeys. Placement seats run before support-marker seats. A support-marker point is converted to exact
+coordinates when its owner is visited. Foliage metadata still validates marker points during
+capture. Once a generated surface names a native surface dependency, the bounds query admits
+patches whose surfaces match any dependency ID. The managed trace includes zero-channel foliage
+requests, resource limits, delayed marker refusals and a record that shares a native surface ID.
+
+**Scene foliage density**
+
+Scene foliage acquires the raster chunks needed by the requested generation rectangles. The
+foliage demand mode carries discovery admissions forward and defers merging until density has
+been admitted. Acquisition visits layers and density keys in request order and charges a stored
+pack before each logical read. An undeclared density chunk is empty. An unreadable pack marks its requested density
+chunks unavailable. Acquisition continues through the remaining chunks and layer metadata
+before reporting an incomplete input. A later capacity refusal keeps its own cause.
+
+The pinned pack source checks the manifest length and file digest, then the KEFOLPK1 header,
+row order and digest of each density block. It checks the verified rows against the manifest
+before serving a view. Density views keep the pack live. Requests for the same pinned file
+reuse its verified wire buffer while any view holds it, even across distinct logical layers.
 
 **Prefabs**
 
@@ -4204,7 +4665,275 @@ on their wrapped text. A set that takes the digest copy can also hold its writte
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
 
+Effective resolution can borrow one authored selection for a tiled window. Each absent list takes
+its root value, and an explicit empty list selects no rows. Enumeration retains the selection
+owner so its tile rows and acquired patches remain valid during context installation. A supplied
+patch digest belongs to the borrowed patch object. The context calculates the digest when the
+selection supplies only the patch.
+
+**Verified asset graph**
+
+The map reader admits payload-1 manifests with exact member and resource-kind spellings. It keeps
+asset metadata and dependency lists in authored order during validation. Each round requests the
+lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
+sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
+Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
+manifest. Two IDs with the same path and digest still produce separate reads.
+
+After all reads, the reader checks descriptor references and dependencies, then removes nodes with
+no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
+uses the managed compact JSON projection of the resources, including every authored dependency
+occurrence. A verified graph publishes read-only bytes and descriptors for later typed payload
+decoding. Callers may cap rounds, entries and cumulative reply bytes. An entry is a resource
+declaration, asset descriptor, descriptor reference or authored dependency occurrence. The caps
+are off by default. Structured refusals use the native single-field text limit, while cycle IDs
+retain their full text.
+
+The trace checks five scenes in two storage forms, 77 directed cases and 72 seeded graphs with
+zero to three damages. The allocation suite checks unpublished drafts and retained dependency
+order.
+
+**Prefab asset files**
+
+The native envelope readers retain the prefab, light and support records with their strings and
+patches in the returned file. Prefabs accept their logical ID or an escaped versioned ID computed
+from the submitted bytes. Light and support files opt into typed decoding when `resourceSchema`
+is their first property. An unclaimed file stays opaque. A claimed file must carry the schema
+for its role, even if its remaining bytes are malformed.
+
+These readers use the managed 256 MiB payload ceiling and JSON depth 64. They preserve the
+managed member and collection checks, canonical ordering, and the difference between support and
+prefab byte refusals. Support patches are checked against their declared native floors in
+patch-key order. Duplicate patch keys are refused in file order. Support then checks its
+scoped references against the declared surfaces, patches and records. Building child semantics,
+slot checks and verified leaf attachment checks run downstream of the prefab envelope.
+
+The managed trace compares prefab addresses, canonical text and structured refusals across 86
+directed cases and 144 seeded files. The directed cases include light and support leaves from
+five public maps. The native allocation suite sweeps failure through the three owning readers.
+
+**Prefab reference walks**
+
+The native walker reports typed child and support reference occurrences in the order of the
+managed walker. Patch keys, corner owners and record lists use their codec order. Chain vertices,
+portal intervals and water covers keep their authored order. Record references carry the record ID
+and the full anchor on both visits. Explicitly scoped light and roof references have their own visit.
+
+A callback can read the JSON pointer when needed. Each path stores at most three list positions and
+formats into fixed storage. Lists already in order use no scratch. Other lists use one pointer per
+entry. Callers discard partial observations if a callback stops the walk or the walk returns a refusal.
+The managed trace covers 50 directed inputs across all nine topology kinds and 36 seeded surface
+inputs with shuffled, member-edited and byte-edited lists.
+
+**Prefab slots and world remapping**
+
+The slot validator checks unique paths and occurrence counts before comparing individual targets.
+Local targets resolve within the supplied scope. Record references require one scope for the ID
+and anchor. A supplied record pose must match its Local surface and record targets. The Local form of
+`$parent` takes the complete supplied parent reference, including its patch coordinates.
+
+World remapping preserves the authored child key and replaces the payload ID and Local references
+with their bindings. Roof and materialization annotations use the same bindings. The output slots
+follow codec order after remapping. Support splits use sorted surface and patch keys to translate
+child pointers into the source file. They emit surfaces without embedded records, followed by
+each record with its mapped anchor. Local IDs use `placement/resource/local` and World IDs stay
+exact. The returned product owns its text and patch data.
+
+The managed trace compares slot targets, refusal fields and remapped child bytes across 60 directed
+cases and 32 seeded cases. The seeded cases vary all nine topology kinds, ordering and input damages.
+Allocation sweeps cover child remapping, asset annotations and support splits.
+
+**Verified prefab assets**
+
+A verified asset graph retains the submitted resource bytes and their manifest declarations.
+The typed closure opens support and light leaves in asset ID order, using each descriptor's
+authored attachment order. It then admits prefab definitions in resource registration order.
+Each definition passes closure-free checks before resolving its implicit support and light
+targets and verifying its declared leaf dependencies.
+
+Implicit targets use the support's surface and record descriptors without cloning patch geometry.
+The closure retains one typed payload per resource, including the result of detecting opaque
+attachments. Unmodified instances can reuse the validated definition. Capture structure checks
+the canonical child digest. Resource pins are checked at the document's materialization step,
+which can reuse the verdict stored by the closure.
+
+The managed comparison covers five public scenes in whole and tiled form, 28 directed synthetic
+cases and six generated asset shapes with six cases each. The trace includes the child and frame
+digests, typed leaves and structured refusals. One sequence reuses a building before an instance
+supplies different suppressions. The allocation suite sweeps the complete draft and frame hashing.
+
+**Prefab ownership and numeric IDs**
+
+A root with a prefab set reserves world IDs by child kind. Identity validation checks instance
+bindings, transfers, globals, surfaces, records and placements in managed order. Active transfers
+require exactly one live standalone owner. Attachment checks use the standalone record anchor and
+descriptor pin, including records supplied by the tiled index.
+
+Numeric validation counts exact transferred bindings once, then checks retired transfers and
+placements. A single number can produce range, duplicate and high-water findings in that order.
+The result carries all findings and the maximum observed number. The authored high-water mark stays
+as supplied. Native uses ordered lookups and builds indexed paths on findings. The trace covers 43
+directed inputs and 32 seeded inventories across ownership and numeric checks.
+
+**Prefab expansion inventory**
+
+Prefab validation admits implicit support surfaces, records and lights against `MaxChildren` before
+constructing their rows. Captured attachments are excluded. The refusal includes the prefab ID,
+the total implicit child count and the limit. Document validation also admits the running sum across live
+instances at `$.prefabs.instances`. Expansion uses the caller's `MaxChildren` for that sum.
+
+Reconciliation reuses verified child digests, canonical sizes and collection counts for untouched
+definitions. Overrides refresh the modified children. Reference and anchor validation uses the
+effective child set, and captured-frame stamps are refreshed when the child or owner changes.
+
+Expansion and product preflight share an inventory over a verified asset closure, a root and its
+authored placements. It charges captured bytes and dependencies, authored
+geometry and placements, retained instances and overrides, attachment rows, intent and water in
+managed order. It checks all ten caller limits in priority order at each managed checkpoint.
+Payload text uses UTF-8 byte counts. A native negative limit returns `AuthoredValueMismatch`
+with the limit name in `Budget` and the rejected value in `ActualCount`. The managed call raises
+an argument exception. Overflow returns `PrefabExpansionCount` with the signed 64-bit limit
+and the owning operation.
+
+The inventory borrows the prefab, support and light definitions already decoded by the verified
+closure. Standalone placements can skip opaque leaves. A retained prefab placement requires them unless its local attachment rows suppress the
+edge. Retired attachment rows still suppress their advertised leaves. Completed prefab and leaf
+counts are reused. A cached count that would exceed a limit replays the original checkpoints to
+recover the first refusal and its actual count. Child byte measurement uses the canonical writer's
+count sink, including patch and record values. It stays separate from the inventory's authored
+text and snapshot byte charges.
+
+The managed traces cover 53 directed count and overflow inputs, 18 generated inputs with shared
+prefab expansion and retained edits, and 47 canonical sizes across all ten child kinds.
+
+**Prefab child and annotation rules**
+
+Child validation checks the key and local transform before required typed members and payload
+identity. Placement transforms and numbers have one owner. Surface children validate duplicate
+patch keys in authored order, then require each patch to belong to the child and contain only
+geometry. A prefab-local prism leaves instance ownership to expansion. The asset pass checks slot
+target syntax after these rules, before walking and binding the targets.
+
+The lamp reader and prefab children use the same light and shadow exclusion checks. The lamp file
+checks its own owner token after the shared rules. Marker validation keeps every finding in
+managed order and promotes the first. A Support height uses positive zero. Roof links check
+the roof, rooms, groups and height in that order, using authored order within each list.
+
+Child validation reuses the payload codec limits and checks one patch at a time. Its scratch
+index is proportional to the number of patch keys. The native marker and shadow checks also
+accept individual typed records for document validation. Managed traces cover all ten child
+kinds across 93 directed cases and 36 seeded inputs. Ten marked rows compare the prefix before
+slot binding and retain the managed slot refusal for integration.
+
+**Prefab document structure**
+
+The document check verifies resolver identity and the support recipe before the prefab set.
+It checks transfer keys before visiting instances, then validates bindings, overrides, attachments,
+building intent, standalone prism storeys and native poses. A removed instance uses ordered
+transfer rows indexed by child key. The storey pass uses patch key order and looks up live transfers
+by instance and world ID. Structured refusals preserve the managed identifiers and finding order.
+
+The root reader checks submitted collection sizes and topology dimensions. The document pass
+checks the canonical byte limit at the end of each respective section through the writer's count
+sink. A compact submitted prefab set can pass while its canonical form exceeds the byte limit,
+because child writing can add default members.
+
+With a verified closure, the checker resolves instance pins and reconciles declared definitions,
+retained Add and Remove intent, and captured owner and child poses. Support and light bindings
+are checked from typed keys without splitting their geometry into child payloads. Repeated
+instances share the verified definition and its binding inventory. An instance with overrides
+has its own reconciled view over the same geometry. Complete documents collect effective marker
+ID collisions first, then name collisions, each in ordinal order.
+
+The managed traces cover 74 authored document, capacity and seeded inputs, and 33 verified
+instance inputs. They include captured frame digests, implicit support and light bindings, and a
+late refusal among 48 instances of one prefab. The allocation runner checks draft cleanup with
+and without a closure.
+
+**Partial paint regions**
+
+The paint compiler reads an acquired effective surface view and one target. It cancels shared
+material edges before applying source poses. A cell filter limits unposed target patches, and an
+open bounds sweep finds the source pieces that can meet each target face. Equal-priority material
+conflicts are checked before occlusion. The owned result retains ordered material polygons on the
+original face keys and a digest over their exact coordinates.
+
+The compiler checks patch, face, pair, region and vertex limits in managed order. A bounded cell
+or pair producer keeps the requested demand on its capacity cause when it has no measured count.
+Temporary polygons stay wide. Published points narrow only after the target plane supplies
+their exact height. Preparation charges the managed live inventory before compiling patches,
+building the bounds sweep or partitioning a face. Each completed target holds its region bytes
+against the same allowance while later targets compile.
+
+The managed trace compares 37 directed and 24 seeded cases. Three preparations compare the peak,
+retained bytes and first refusals below the peak and at a zero allowance. The native allocation
+suite interrupts compilation and checks that the same view can produce a complete answer again.
+
+**Effective prefab owners and geometry**
+
+The enumeration keeps the managed encounter order and retains the authored root and verified
+assets. It publishes resource keys as kind and ID pairs, with pre-seat poses, owners, roof
+references and attachment pins. Metadata leaves world payloads unpublished and defers missing
+external light owners. Its local reference descriptors share immutable geometry. Full
+enumeration checks captured standalone pins and publishes remapped children.
+
+The context installs the full enumeration in child kind and ordinal ID order. It shares patch
+heights, cells and presence through the retained enumeration. A changed record list gets a new
+header over those arrays. Generated surfaces and patches are rehashed before the authored
+surfaces and patches are added. Scoped callers can supply their admitted authored patches with
+their immutable owner. The context supplies the existing effective surface source input.
+
+The managed trace covers 47 whole-map, tiled-manifest, captured and generated cases in both
+modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
+
+
+**Effective annotations**
+
+The annotation stages read the admitted authored rows and the remapped prefab children. Generated
+water stores its raised binary32 height and exact world corners. Local lights use their explicit
+frame when present, then their placement owner for authored lights. Prefab lights use their final
+frame. Authored entries precede generated entries.
+
+Roof intent filters inactive world placements before sorting and checking its references against
+live placements and room records. A live transferred placement wins over an inactive reservation.
+Marker capture keeps the authored order, follows it with prefab markers in ordinal order, and
+collects duplicate IDs before duplicate names. Support sampling runs after marker capture.
+
+**Effective map product**
+
+Placement supports share one initial source per resolution. The resolver prepares local bindings
+in world space, samples the admitted window, and refuses support from a placement whose own
+height is still missing. It applies accepted height deltas to placements and their resources
+only after every placement resolves. The new context retains the sealed patch, record, surface
+hash and storey storage and computes a digest over the changed transforms.
+
+Marker heights sample the final source. The annotation digest includes value provenance for
+payload-2 markers. Support witnesses are retained beside the marker and placement results.
+The product compiles sorted partial paint targets from one window when a native source is
+present, or from the complete effective context when all patches are local. Resident membership,
+roof policy and plant queries receive the existing intent, paint and blocker views.
+The managed trace covers 32 whole, tiled, directed and seeded products. Seeded products run in
+the native seeds program. The allocation suite interrupts preparation and checks that the same
+context can produce a complete answer again.
+
 **Map foliage**
+
+Scene generations retain per-patch support-floor bounds, first surface poses, placement and layer
+proxies, and exceptional-owner seat poses. The layer indexes return the managed candidate counts
+and owner order. Floor searches grow their read rectangle until it reaches no new surface and
+visit newly reached buckets as it grows.
+
+The metadata trace compares 72 window queries over whole, tiled and loaded tiled public map inputs.
+A window counts every generation chunk whose model reach intersects its draw bounds. Candidates
+outside the raster count without opening a support scope. The selected read rectangles, seat
+scopes and named bindings feed scene discovery under the same prepared-byte allowance. The
+window trace compares 90 scopes and six capacity refusals.
+
+The retained foliage kernel accepts the acquired product, density packs and witness counts.
+It serves floor, paint and clearance lookups through spatial indexes, narrows future surface
+requests to the retained query allowances, and hashes the input and window identities separately.
+Clearance looks up seats after an enabled rule or mask reaches its owner. Each exceptional
+owner takes one point preparation per chunk and counts against the remaining scope and face allowances.
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same
@@ -4327,18 +5056,45 @@ Then copy the refreshed fixtures with a managed build, reconfigure the CMake bui
 
 **Map foliage chunk preparation**
 
-The internal native plant reader borrows a validated foliage layer and the acquired map view. The caller
-supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
+The retained window can generate one chunk of compact plant columns from a layer and key. It acquires
+support and clearance on the first in-raster candidate, or when an empty in-raster chunk needs its digest.
+Each call owns its preparation, columns and admission work, so calls can share a window across threads.
+The dependency digest covers the selected support and clearance inputs, density, models and their resources.
+A wholly off-raster chunk prepares nothing and binds the raster and policy.
+An area query clips each chunk to a half-open rectangle and returns chunks in Z then X order.
+All chunks share the query sample and retained-byte allowances. A refusal returns the work
+charged before it and publishes no chunks.
+
+Solid and roof masks share
+the centre answer for a present cell's canonical support owner and occupied space. Each cell keeps
+one fixed-size answer, including the reason or status. The native preparation face limit bounds the
+size of the table. Managed preparation accounts for the answer in its per-face byte charge.
+Capacity refusals are retryable. Equal sort keys keep their input order by row position. Optional cell
+proof and clearance storage can fall back to exact selection on allocation failure.
+Doors use a spatial index of the sample point. A rule door can use its distance bound, clipped to
+the original proxy. A targeted door retains the original proxy because selecting its target can
+refuse outside the radius. Dense hits use the same ordered door list as the exact path. The index holds at most
+two 48-byte nodes per door, with one candidate index per door in the worker's scratch space.
+Support grids enumerate acquired patches and the set presence bits inside the grid window.
+The area limit still applies to the full window. Failed acquired patches are checked in patch
+order before compiling any faces of that grid.
+
+The isolated plant reader tests can also supply a validated layer and effective view directly. These inputs
+include one density entry per advertised chunk and one owner entry per exception mask. An unloaded
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied
-partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+partial-paint regions. A caller with a scene admission can retain each compact world-paint source once
+while building the floor grids. Each use still charges the source faces, checks the patch limit, and clips
+against the current target. Geometry that cannot be retained is compiled directly. A posed floor applies
+world paint before transforming the logical faces. Its
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
 refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
-input order by row position. Only the cell proof and cache may fall back to uncached selection on
-allocation failure. All other interruptions report missing memory, including diagnostic storage.
+input order by row position. The cell proof and cache can fall back to uncached selection on allocation
+failure, and the world-paint cache can fall back to direct compilation. Other interruptions report
+missing memory, including diagnostic storage.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
@@ -4349,11 +5105,26 @@ rejects cells touching the certified bounds of other posed lattices. Allocation 
 are retryable.
 Both binding kinds and the cardinal fade neighbours use this path.
 
-The plant trace fixtures compare ground, clearance and instance themes against managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
+The plant trace fixtures compare nine ground themes and six clearance and instance themes against
+managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
 fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
 28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
 sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
+The scene plant trace compares 452 chunk rows and 140 area results, including twelve painted seeds with surface
+and space bindings. The compact inventory charges shared string references once. In particular, one interned
+string can supply both the layer ID and policy ID while the managed reader holds two separate strings.
+Window planning remembers owner rows by their numeric index and keeps the order of the first sight in each
+layer. Bucket probes and owner rows debit a 1,048,576-step allowance across the window. A refusal carries
+`MaxFoliageOwnerWork`, the first refused count and the allowance.
+The earlier generation capture admits at most 2,097,152 applicable rule checks across placements under
+`MaxFoliageRuleChecks`, before it projects any rules for the refused placement.
+
+A native chunk or area call shares 1,048,576 units of `MaxFoliageClearanceWork`. A mask search at a cold
+cell center and a door search with targeted doors each charge 1 plus one unit for each group of 64
+prepared rows. Both readers charge one unit before evaluating a hit in the original level and rank order
+and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
+pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
 
 **Ground shapes and answers**
 
@@ -4361,7 +5132,8 @@ The same decision fixtures also run with both implementations' cell caches disab
 `MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
 lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
 and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
-memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+memory resource serves a patch-sized point index of at most about 50 KB. The boundary row lives on the stack.
+A shared corner or side middle is found by its
 place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
 heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
 `map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
@@ -4472,8 +5244,17 @@ is ready. Raised span and chart faces are reserved before physical patches and o
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
 before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
 the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
-allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
-coverage reports a dedicated unavailable stage.
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy roof
+preparation validates each prism against its parent's exact occupied pieces before planning membership.
+It charges the scoped validation workspace, checks vertical separation, and checks unrelated pieces
+for positive-volume overlap. The overlap query counts its 32-bit candidate rows before allocation.
+Convex rings and the first uncovered fragment borrow the existing polygon. Validation and membership
+construction spend one face allowance.
+Prism validation checks all local rings before checking the transformed rings. Ring geometry
+refusals name the piece kind, field path and index. The footprint planning pass defers cell
+geometry refusals to emission order. The first refusal includes faces already admitted and the
+producer's geometry identifiers. Temporary validation storage is released before membership rows
+are built.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
@@ -4483,15 +5264,61 @@ Concealment switches off colour and camera boom blocking. Shadow casting and sky
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
-including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+same update setting. `worlddata.MapRoofSeeds` compares 905 admission, validation and observation rows over 89 scenes,
+including preparation counts and the four channels in every mode. The strict cases cover concave and
+nested rooms, a prepared-byte refusal, peer overlap, parent containment and vertical separation.
+The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
+`room-byte-growth.tsv` records the header and both minima of scenes in which one thing stands at two counts.
+`MapRoomGrowthByteTests` writes the managed minima with the same update setting. The native test checks that each
+native minimum grows by exactly the lines of its things. The rooms row includes 256 prisms.
+Room membership allows 256 prisms per window under `MaxMembershipRooms`. Additional record-anchor patch
+reads use the scope's `MaxRecordReads`, which defaults to 64. The composed effective-window policy allows
+1,536 carried topology records under `MaxWindowRecords`. Both fixed limits are absent from the scope digest.
+
 `roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
 an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
 check the last refused byte and the first accepted byte. The native test also tries the managed limit.
-`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
-the first query and scratch reuse across a change of membership.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, the first
+query, scratch reuse across a change of membership and complete-policy recovery after failed allocations.
+
+Placement cells divide each 64-tile region into equal half-open cells no wider than 1,024 metres.
+Discovery keeps the binary64 boundaries. Each local cell rectangle is relative to a whole-metre
+anchor. A roof cell reacquires physical coverage from its required resource metadata, then extends
+it to encompass any acquired prism. The replacement keeps the previous scene alive until it succeeds.
+`worlddata.MapPlacementCells` compares 111 grid cases with the managed reader.
+`worlddata.MapPlacementCellSeeds` compares 12 acquisitions, including the scope frame, patch
+witnesses and candidate-patch refusals.
+
+Placement routing validates caller layer assets and LOD counts against the captured asset graph.
+Each window shares its checked policy index with its cells. Routing returns ordinary, clustered
+or animated placements in acquired scene order. Animated assets cannot belong to a clustered layer
+or an acquired roof. `worlddata.MapPlacementRouting` compares the caller policy checks and ordered
+routes with the managed reader.
+
+Placement render rows carry the asset and placement identities, a whole-metre submission anchor,
+the finished binary32 matrix and absolute binary64 bounds. Their 32-byte content stamp follows
+the row kind, geometry and verified render resources. A roof index addresses a separate evaluator,
+so a change in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares
+matrix and bounds bits, the unwelded managed cluster digest, and roof row identity.
+
+A placement window prepares the canonical cells selected by clustered placements. It publishes
+ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
+cell retains its source scene and any roof evaluator. Roof classification combines the window and
+canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares
+19 window and routing combinations, including stable cell stamps across overlapping windows
+and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` compares the storage
+each finished window holds with its debit. It also checks recovery after an allocation failure,
+two roof products held concurrently and the peak of an interrupted roof preparation.
+
+The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
+and selected resources accumulate across acquisitions. Prepared bytes follow the window,
+cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
+storage before allocation. Roof planning and validation use temporary workspace, and finished roof
+buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed
+object sizes and row counts across the supported standard libraries.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
@@ -5844,6 +6671,116 @@ Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
 
+### Canonical terrain acquisition
+
+The reader takes a complete acquired surface view and returns ordered canonical
+faces with exact triangles, anchors, original vertex indices and paint coverage.
+It applies whole-face overrides by ascending priority and descending source ID,
+then transforms the physical patch. Wall strips resolve both acquired chains
+and preserve their front and back face keys. The wall pass resolves the requested
+addresses of each source patch in one walk. It retains requested fractional
+vertices and the current fractional boundary rows needed to check shared heights.
+Integral corners are checked during the walk and resolved from the stored height
+table on demand, including corners beside holes. The wall pass sorts references
+to the acquired strips and skips the chain index when there are no strips. A
+disabled capture returns empty geometry without taking an allowance. Published
+partial paint regions remain separate from physical faces.
+
+The managed trace compares five public scenes over two windows and both whole
+and tiled sources. Each encoded face field and the cumulative compilation count
+match the managed trace. The native capture fits within the managed peak and
+reports the first face limit with its exact demand. The reader borrows the
+view's owner IDs and releases its draft on refusal.
+
+### Terrain paint partitions
+
+The map reader can prepare the exact render coverage of an acquired canonical
+triangle. It emits the published paint regions in their original order, then
+the uncovered polygons with base paint. It keeps the vertices on the canonical
+plane. A wall emits its uncut triangle with base paint. Palette selection,
+material lookup and mesh subdivision belong to later stages.
+
+The input keeps the region IDs alive. The output owns its polygons. Native
+storage is charged to the scene before allocation, including the clipping
+workspace. Bare nondegenerate faces reuse their exact vertices in normalized
+order. Painted faces release temporary rational limbs as clipping advances. A
+refusal drops the entire draft. The managed oracle covers the regular material
+and shape arrangements, a wide turned face and painted complement, a degenerate
+face and intermediate byte refusals. The native allocation test interrupts each
+allocation of the wide painted face and retries on the same ledger.
+
+### Terrain sheets and feather outlines
+
+Exact three-dimensional edges connect patches of the same owner or patches
+joined by a validated seam of the same role. A point contact leaves the sheets
+separate. The ordinal-lowest sheet represents each connected component.
+Seam validation checks shared vertices once per source patch during sheet
+connection. Each seam collects lattice addresses from the cells on its edges,
+then resolves paired vertices directly from the stored corner or its incident cell
+edges. These lookups calculate the subdivision step before checking exact position
+and height. Their work is independent of the edge division count. An undeclared
+endpoint is reported before any pair findings. Between seams, the source keeps
+validation metadata and authored subdivision counts.
+Exhausting `MaxPreparedBytes` while checking or retaining a seam source ends
+the preparation. Geometry findings still leave the affected seam disconnected.
+Feather outlines cancel opposing runs of matching visible material, including
+bare coverage, and preserve the source edge order. Index preparation tries
+eighth-, quarter- and half-metre cells in that order. Each fine grid must fit
+the workspace and average at most 32 entries per outline edge. The one-metre
+fallback checks workspace alone. Each earlier table uses part of the optional
+workspace allowance. Samples outside the indexed range use the complete
+outline.
+
+The managed outline trace covers nine arrangements over four sizes and four
+first-demand refusals. It compares the returned edge order and seam findings,
+including duplicate pairs and mismatched heights. Two additional arrangements
+sweep the byte allowance for subdivided and invalid seam sources.
+
+### Terrain mesh rows
+
+The mesh pass admits each canonical fan triangle's full refinement before
+building any vertex grid. Hard materials emit the original fan triangles.
+Feathered materials use the managed subdivision grid and smoothstep against
+the sheet outline. Before testing distances, each sample charges the candidate
+cell's edge count or the full outline count. One `MaxTerrainFeatherEdgeChecks`
+allowance of 2,097,152 covers all mesh parts in the window. Every output triangle
+carries the canonical face key and
+numeric material IDs. Vertices carry anchor-relative binary32 positions,
+the canonical normal and the feather weight. The indices follow emitted
+winding and point to consecutive vertices.
+
+The mesh trace checks feather work alongside geometry for 24 shape and coordinate
+arrangements and 18 first admission refusals. It includes hard coverage, walls,
+zero material, collapsed binary32 positions, reversed winding and feathered
+polygons. The feather index trace compares two workspace limits and the first
+edge refusal after the inclusive allowance.
+
+### Terrain window product
+
+The first pass publishes the acquired canonical faces and ordered render
+coverage for material admission by the adapter. The second pass reads that
+same view, groups drawable coverage by ordinal and emits one part per owner, optional patch and anchor. Each part
+names its vertex and triangle ranges and absolute bounds. The indices within
+a part are local to its vertex range.
+
+Both terrain passes use a workspace of the scene admission. The published
+geometry owns its native storage charge. The scene records compiled faces
+cumulatively even when a later preparation is refused. Triangle counts from
+admission size the part workspaces. Required work can drop the optional feather
+index and retry against the full outline.
+
+The content stamp covers the ordered vertices, indices, material IDs and face
+keys. The dependency stamp uses the acquired patch or wall record and the
+coverage, contributing paint IDs and priorities, and feather outline used by the part. Unrelated window changes can
+leave both stamps equal. Resource identities and palette capacity are checked
+by the adapter before refinement.
+
+The managed window trace compares eight scenarios across whole and tiled
+reads. It checks submitted rows with their full face keys and reproduces the
+palette-aware upload digest separately. The same refinement fits the managed
+peak for invisible and mixed material windows. The native allocation sweep
+checks both passes.
+
 ### Public map oracles
 
 `tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic
@@ -5853,6 +6790,21 @@ WorldData.Tests checks the bytes regenerated by that builder, reads the same
 logical products from all three forms and checks the answers against `answers.tsv`.
 The tiled read measures the pinned source directly for root, authored content,
 patches and whole identity. The world hash comes from the fully loaded document.
+
+Complete expansion counts authored and expanded work before checking ownership,
+document completeness and numeric IDs. It resolves one product against the
+retained root, tiles and patch payloads. When the document declares foliage,
+expansion fingerprints the authored inputs without density data and checks
+foliage owners and support against the completed product. The managed replay
+compares five public scenes in three storage forms and seven ordered refusal cases.
+
+Scene acquisition admits foliage density before merging the selected owners and
+loading native patch dependencies. Its effective product discovers only the
+declared and acquired native surfaces. The scene keeps the product and the main
+surface view alive and indexes the union of their patches by key. Explicit
+foliage seats contribute their facts to the scene witness without expanding the
+main surface view. A refusal retains the facts known at that stage and omits
+known-empty ranges.
 The builder inputs for whole identity are `public-map-scenes`, version 1,
 `map-scenes/1` and resolver version 2.
 
@@ -6322,8 +7274,8 @@ The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets
 triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
 not zero and its flag is set. Otherwise it paints ground from the underlay. There the managed
 mesher blends the materials of the tile's four corners, so the cell's own underlay is not its full
-look. See the [overlay](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Overlays.cs) and
-[corner material](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Materials.cs) sources.
+look. See the [mesher](src/render/producers/tile_ground_mesher.cpp) and
+[corner material](src/render/producers/tile_ground_source.cpp) sources.
 
 #### Walk rows and frames
 
@@ -6608,11 +7560,9 @@ pays for it. A version that fails is looked at again by every read.
 
 ##### From the rows to an interior cut
 
-These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. Line
-numbers are those of [TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is
-named. Today's view first [rebuilds the catalog from JSON](../KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs),
-which finds an archetype by the id in its record and refuses an invalid footprint. The two differ only after a live edit
-of such a record.
+These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
+view's [producer](#producers-area) follows them. Line numbers are those of
+[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
 
 1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
@@ -6643,9 +7593,8 @@ of such a record.
    distant roof hides a near one.
 
 `Collect` runs again when the window moves or the generation changes. The generation follows every region block, so
-any edit and any region that loads changes it. Today's view compares a digest of the interior inputs first ([lines 111
-and 128 to 144](../KhaozEngine.TileWorld.Render3D/TileWorldView.InteriorCut.cs)). Here a reader compares the tables,
-the cell size and the text of the new product with those it holds and keeps its field when they are equal.
+any edit and any region that loads changes it. A reader therefore compares what it makes with what it holds, and
+keeps its field when they are equal.
 
 #### Indoor fill
 
@@ -6888,6 +7837,14 @@ A host-only stage supports development builds and tests.
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 build jobs builds once and runs CTest. Splitting the jobs by RID lets a stage consumer start when its
 own build passes. The shipping package still waits for every stage.
+
+The world data tests are about a third of the native compile time. On Linux and Windows
+`Test: native-worlddata-<rid>` builds and runs them beside the build job, so nothing that waits for a stage waits for
+them. It compiles the world data sources a second time with the same flags and makes no stage. The build job leaves the
+tests out with `build-qualified.py --without-tests worlddata`, and its flag, floating-point and required result checks
+take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
+the build job, because hosted Macs are scarce. A library of a run without a passing world data job for each of the three
+platforms is refused by the stage lookup, and so by later runs, the local feed and a release.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
@@ -6906,7 +7863,8 @@ Its 294 tests take 11.5 seconds with page heap and 9.4 without
 times as long with it. So the comparisons over the generated map files run in `khaoz_native_map_seed_tests`, from the
 same objects. AddressSanitizer covers them on Linux.
 
-A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
+A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact, or in
+`native-worlddata-crash-report-win-x64` when it is the world data job. The other
 native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its
 case. The dump never leaves the runner, because a dump holds the memory and the environment of the process and both the
 log and the artifacts are public. The report holds the exception, the heap block it is about, the stack of the stopped
@@ -6926,7 +7884,7 @@ point, so the fault then lies in the crash report and not in the product. A new 
 records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
 
 When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
-takes the call with `-Check` out of the step `Build and test Windows` in
+takes the call with `-Check` out of the steps `Build and test Windows` and `Test: native world data on Windows` in
 [`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
 a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
 report can be wrong or missing until the repair puts the call back.

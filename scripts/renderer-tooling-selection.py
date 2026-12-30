@@ -64,6 +64,7 @@ WORLD_DATA_STAGE_WATCHED = (
     'native/scripts/native_notices.py',
     'native/scripts/native_pdb_lines.py',
     'native/scripts/native_pose_object.py',
+    'native/scripts/native_separate_tests.py',
     'native/scripts/ninja_qualification.py',
 )
 ITEMS_WATCHED = (

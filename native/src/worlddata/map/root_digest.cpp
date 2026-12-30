@@ -2,6 +2,7 @@
 
 #include "map_text.hpp"
 #include "member_name.hpp"
+#include "prefab_value_codec.hpp"
 #include "refusal_error.hpp"
 #include "root_table.hpp"
 
@@ -30,8 +31,10 @@ class root_members {
         add(name, [this, at] {
             if (const auto& found = source_.found[at])
                 write_value(table_[at].value, *found, out_, reading_);
-            else
+            else if (!table_[at].fallback.empty())
                 out_.copy(json_value::document(table_[at].fallback));
+            else
+                out_.null();
         });
     }
 
@@ -44,8 +47,11 @@ class root_members {
 
     void block(std::string_view name) {
         const auto found = source_.blocks.find(name);
-        if (found != source_.blocks.end())
-            add(name, [this, block = found->second.get()] { block->write(out_); });
+        const auto* row = found != source_.blocks.end() ? found->second.get()
+                          : source_.borrowed_root       ? source_.borrowed_root->converter_block(name)
+                                                        : nullptr;
+        if (row)
+            add(name, [this, row] { row->write(out_); });
     }
 
     void add(std::string_view name, std::function<void()> write) { members_.push_back({name, std::move(write)}); }
@@ -257,6 +263,112 @@ root_digest manifest_digest_of(const digest_source& source, value_reading& readi
 
 root_digest native_digest_of(const digest_source& source, value_reading& reading) {
     return or_refusal(hash_native_root, source, reading);
+}
+
+std::string source_fingerprint(const map_root& root, std::span<const root_tile> tiles,
+                               std::span<const std::size_t> empty_tiles, std::span<const patch_digest> patches,
+                               value_reading& reading) {
+    digest_source source;
+    const auto table = members_of(type_named("MapDocument"));
+    source.found.reserve(table.size());
+    for (const auto& member : table)
+        source.found.push_back(root.member(member.name));
+    source.sculpt_cell_size = root.sculpt_cell_size();
+    std::string buffer;
+    sha256_stream hash;
+    form_writer out(reading.document_fp, buffer, member_order::written, hash);
+    source.borrowed_root = &root;
+    root_members members(source, out, reading);
+    members.globals();
+    members.add("tiles", [&] {
+        out.array([&] {
+            auto empty = empty_tiles.begin();
+            for (std::size_t at = 0; at < tiles.size(); ++at) {
+                if (empty != empty_tiles.end() && *empty == at) {
+                    ++empty;
+                    continue;
+                }
+                const auto& tile = tiles[at];
+                out.array([&] {
+                    out.integer(tile.x);
+                    out.integer(tile.z);
+                    out.text(tile.hash);
+                });
+            }
+        });
+    });
+    members.block("supportRecipe");
+    members.add("surfaces", [&] {
+        out.array([&] {
+            const auto type = type_named("MapSurfaceRef");
+            if (const auto values = root_value(source, "surfaces"); values && values->kind() == json_kind::array)
+                values->for_each_element([&](std::size_t, const json_value& row) {
+                    const auto fields = table_members(type, row);
+                    std::vector<form_writer::member> values_to_write;
+                    write_members(type, fields, out, reading, values_to_write);
+                    const auto digest =
+                        std::ranges::find(values_to_write, "semanticSha256", &form_writer::member::name);
+                    if (digest == values_to_write.end())
+                        values_to_write.push_back({"semanticSha256", [&] { out.text(""); }});
+                    else
+                        digest->value = [&] { out.text(""); };
+                    out.object(std::move(values_to_write));
+                });
+        });
+    });
+    members.value("playableBounds");
+    members.value("nativeAssets");
+    members.add("numericIdHighWaterMark", [&] {
+        const auto value = root_value(source, "numericIdHighWaterMark");
+        value ? write_numeric_id(*value, out) : out.text("0");
+    });
+    members.value("resolverIdentity");
+    members.add("patches", [&] {
+        out.array([&] {
+            for (const auto& patch : patches)
+                out.array([&] {
+                    prefab_wire::converter<patch_key_view>::write(out, patch.key);
+                    out.text(hex_text(patch.sha256));
+                });
+        });
+    });
+    members.write();
+    if (!out.finite())
+        refuse_unreadable();
+    out.flush();
+    return hex_text(hash.digest());
+}
+
+std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root, const fp::FpScope& scope) noexcept {
+    using reason = refusal_reason;
+    try {
+        if (root.patches().empty()) {
+            if (const auto* text = std::get_if<std::string>(&root.native_digest()))
+                return *text;
+            if (const auto* failed = std::get_if<digest_refusal>(&root.native_digest()))
+                return *failed->detail;
+            return refusal(reason::prefab_state_unreadable);
+        }
+        value_reading reading{scope, {}};
+        digest_source source;
+        for (const auto& member : members_of(type_named("MapDocument")))
+            source.found.push_back(root.member(member.name));
+        source.borrowed_root = &root;
+        source.surfaces = read_surfaces(root_value(source, "surfaces"));
+        source.sculpt_cell_size = root.sculpt_cell_size();
+        auto digest = native_digest_of(source, reading);
+        if (auto* text = std::get_if<std::string>(&digest))
+            return std::move(*text);
+        if (const auto* failed = std::get_if<digest_refusal>(&digest))
+            return *failed->detail;
+        return refusal(reason::prefab_state_unreadable);
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    }
 }
 
 } // namespace khaoz::worlddata::map

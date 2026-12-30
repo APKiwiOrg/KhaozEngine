@@ -1,6 +1,7 @@
 #pragma once
 
 #include "filled.hpp"
+#include "ground_query.hpp"
 #include "membership_cell_index.hpp"
 #include "membership_coordinates.hpp"
 #include "membership_geometry_counts.hpp"
@@ -25,6 +26,7 @@ struct membership_prepared_triangles {
 };
 
 struct membership_patch_product {
+    std::size_t read = 0;
     std::optional<validated_ground> validated;
     std::optional<ground_shape> physical;
     std::optional<posed_patch> placed;
@@ -32,18 +34,15 @@ struct membership_patch_product {
     [[nodiscard]] const ground_shape_view& world() const noexcept {
         return placed ? placed->data() : filled(physical).data();
     }
-
-    std::size_t first = 0;
-    std::size_t count = 0;
-    std::size_t rank = no_membership_cell;
 };
 
 struct membership_cell_product {
     membership_cell_demand demand;
+    std::size_t patch;
     const effective_surface* surface;
     exact_xz centre;
     cell_polygon polygon;
-    std::uint32_t physical_faces;
+    ground_face_run physical;
     bool indoor;
     std::array<membership_prepared_triangles, 2> spans;
 
@@ -61,12 +60,11 @@ class membership_cells {
     [[nodiscard]] std::size_t find(const fp::FpScope& scope, const map_effective_view& view,
                                    const effective_surface& surface, exact_xz point) const noexcept;
     [[nodiscard]] std::span<const membership_cell_product> rows() const noexcept { return cells_; }
-    [[nodiscard]] bool has_patch(std::size_t read) const noexcept {
-        return read < patches_.size() && patches_[read] != nullptr;
-    }
-    [[nodiscard]] const membership_patch_product& patch(std::size_t read) const noexcept { return *patches_[read]; }
+    [[nodiscard]] bool has_patch(std::size_t read) const noexcept;
+    /// The products of the touched patches in the order of their reads.
+    [[nodiscard]] const membership_patch_product& patch(std::size_t rank) const noexcept { return *patches_[rank]; }
     [[nodiscard]] const membership_prepared_triangles* charts(std::size_t cell) const noexcept;
-    [[nodiscard]] std::size_t patch_count() const noexcept { return patch_count_; }
+    [[nodiscard]] std::size_t patch_count() const noexcept { return patches_.size(); }
     [[nodiscard]] membership_prepare_limits remaining() const noexcept { return remaining_; }
 
   private:
@@ -78,10 +76,15 @@ class membership_cells {
     std::vector<std::unique_ptr<membership_patch_product>> patches_;
     std::vector<membership_cell_product> cells_;
     membership_cell_index placed_index_;
-    std::size_t patch_count_ = 0;
     membership_prepare_limits remaining_;
 };
 
+/// Writes a face for each triangle and keeps exactly the coefficient bytes that no face holds itself.
+[[nodiscard]] membership_prepare_status prepare_faces(const fp::FpScope& scope,
+                                                      std::span<const std::array<exact_point, 3>> triangles,
+                                                      std::span<membership_triangle> faces,
+                                                      std::vector<std::byte>& coefficients, std::size_t& bytes,
+                                                      membership_byte_refusal* byte_refusal = nullptr);
 [[nodiscard]] membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                                           std::span<const std::array<exact_point, 3>> triangles,
                                                           std::size_t& bytes, membership_prepared_triangles& result,

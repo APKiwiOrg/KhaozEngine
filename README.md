@@ -137,7 +137,3 @@ simulation and a 3D tile-grid MMO.
 
 KhaozEngine is proprietary. The source is visible here, but no right to use, copy, modify or distribute it is
 granted without written permission from APKiwi. See [LICENSE](LICENSE).
-
-## Support
-
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/apkiwi)

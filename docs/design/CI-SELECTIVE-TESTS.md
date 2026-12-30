@@ -425,7 +425,7 @@ five-slot macOS pool. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issue
 ### The tests of a landing that need a Mac
 
 A merge group runs on Metal what only a Mac can show, and leaves out the ordinary tests, which passed on Linux in the
-pull request. In merge group `52763819474` those were 36,832 of the 58,754 tests that passed on Metal. In
+pull request. In merge group `52763819474` those were 36,833 of the 58,754 tests that passed on Metal. In
 the 75 failed Product CI runs between 6 and 31 December 2026 no ordinary test was red on the Mac alone. The three shards
 have the plan `metal-landing` in [`gpu-test-shards.py`](../../scripts/gpu-test-shards.py). It takes
 

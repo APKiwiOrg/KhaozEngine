@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using System.Linq;
 using KhaozEngine.Gpu;
@@ -8,7 +7,7 @@ using Xunit;
 namespace KhaozEngine.Tests.ShaderBuild;
 
 /// <summary>The build step refuses a program Direct3D 11 would link or bind differently, through the pinned slangc.</summary>
-public sealed class D3D11LinkageRulesTests : IDisposable
+public sealed class D3D11LinkageRulesTests : D3D11LinkageCase
 {
     private const string P0 = "float2 p : TEXCOORD0";
     private const string Outputs = "float2 Uv : TEXCOORD0; float2 Extra : TEXCOORD1; float4 Position : SV_Position;";
@@ -28,15 +27,6 @@ public sealed class D3D11LinkageRulesTests : IDisposable
         [[vk::binding(2, 0)]] SamplerState S;
         """;
 
-    private readonly string _folder =
-        Path.Combine(Path.GetTempPath(), "khaozengine-linkage-tests", Guid.NewGuid().ToString("N"));
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_folder))
-            Directory.Delete(_folder, recursive: true);
-    }
-
     [Fact]
     public void A_program_in_the_direct3d_11_shape_builds_with_a_later_set_declared_first()
     {
@@ -44,54 +34,6 @@ public sealed class D3D11LinkageRulesTests : IDisposable
         var bundle = GpuShaderBundle.Load(stream, "linkage");
 
         Assert.Equal(new[] { 0, 1, 0, 0 }, bundle.Get("linkage").Bindings.Select(b => b.HlslRegister));
-    }
-
-    [Theory]
-    [InlineData("Texture2D<float4>", "RWTexture2D<float4>", "Storage[uint2(0, 0)]", GpuResourceKind.TextureReadOnly)]
-    [InlineData("ByteAddressBuffer", "RWByteAddressBuffer", "asfloat(Storage.Load4(0))", GpuResourceKind.StructuredBufferReadOnly)]
-    public void Graphics_admits_read_only_resources_and_refuses_writable_resources(
-        string readOnlyType, string writableType, string read, GpuResourceKind kind)
-    {
-        using var readable = new MemoryStream(BuildSource(Source(readOnlyType, "")));
-        var binding = Assert.Single(GpuShaderBundle.Load(readable, "linkage").Get("linkage").Bindings);
-        Assert.Equal(kind, binding.Kind);
-
-        string format = kind == GpuResourceKind.TextureReadOnly ? """ [[vk::image_format("rgba32f")]]""" : "";
-        var refusal = Assert.Throws<ShaderBuildException>(() => BuildSource(Source(writableType, format)));
-
-        Assert.Equal((ShaderBuildFailure.ManifestInvalid, "linkage", "Storage"),
-            (refusal.Failure, refusal.ProgramId, refusal.Parameter));
-
-        string Source(string resourceType, string imageFormat) => $$"""
-            [[vk::binding(0, 0)]]{{imageFormat}} {{resourceType}} Storage;
-            [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0) : SV_Position
-            { return float4(p, 0.0, 1.0) + {{read}}; }
-            [shader("fragment")] float fragmentMain() : SV_Depth { return {{read}}.x; }
-            """;
-    }
-
-    [Theory]
-    [InlineData(false, "Texture")]
-    [InlineData(true, "Output")]
-    public void Mixed_resource_kinds_share_their_register_file_across_sets(bool swapUavs, string firstParameter)
-    {
-        BundleBinding[] bindings =
-        [
-            new("Texture", 0, 0, BundleResourceKind.TextureReadOnly, 0, 0),
-            new("Output", 0, 1, BundleResourceKind.StructuredBufferReadWrite, 0, 0),
-            new("Input", 1, 0, BundleResourceKind.StructuredBufferReadOnly, 1, 1),
-            new("Image", 1, 1, BundleResourceKind.TextureReadWrite, 1, 1),
-        ];
-
-        D3D11LinkageRules.RequireRegisters(bindings);
-        var first = swapUavs ? 1 : 0;
-        bindings[first] = bindings[first] with { HlslRegister = 1 };
-        bindings[first + 2] = bindings[first + 2] with { HlslRegister = 0 };
-
-        var refusal = Assert.Throws<ShaderBuildException>(() => D3D11LinkageRules.RequireRegisters(bindings));
-
-        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
-        Assert.Equal(firstParameter, refusal.Parameter);
     }
 
     public static TheoryData<string, string, string, string?, string?, string?> Refusals => new()
@@ -162,16 +104,4 @@ public sealed class D3D11LinkageRulesTests : IDisposable
             {{vertex}}
             [shader("fragment")] float4 fragmentMain({{fragmentInput}}) : SV_Target0 { return A.Sample(S, uv) + B.Sample(S, extra) + C.Value; }
             """);
-
-    private byte[] BuildSource(string source)
-    {
-        Directory.CreateDirectory(_folder);
-        File.WriteAllText(Path.Combine(_folder, "linkage.slang"), source);
-        var manifest = Path.Combine(_folder, "programs.json");
-        File.WriteAllText(
-            manifest,
-            """{ "programs": [ { "id": "linkage", "source": "linkage.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }""");
-        return ShaderBundleBuilder.Build(
-            manifest, BundleBuildTests.PinnedSlangc.Value, "2026.23", Environment.GetEnvironmentVariable, TextWriter.Null);
-    }
 }

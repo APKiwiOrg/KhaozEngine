@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
+using KhaozEngine.Tests.Locomotion.Contacts;
+using Xunit;
+using static KhaozEngine.Tests.Physics.SupportFootprintTests;
+using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
+using Number = KhaozEngine.Physics.Geometry.SupportCurvedSourceArithmetic.Number;
+using Proof = KhaozEngine.Tests.Physics.SupportFootprintCurvedProofOracle;
+using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
+using StaticHandle = KhaozEngine.Physics.StaticHandle;
+
+namespace KhaozEngine.Tests.Physics;
+
+public partial class SupportFootprintAllocationTests
+{
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound()
+    {
+        using var scene = new SupportFootprintScene();
+        var shape = new CylinderShape(0.25f, 1);
+        var pose = new Pose(new(0.08349365f, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
+        StaticHandle owner = scene.Physics.AddStatic(shape, pose);
+        var placed = (JoltPhysicsWorld)scene.Physics;
+        var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
+        Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
+        // The native placement needs a wider bound to reach the refusal under test.
+        float enclosure = shape.Radius + shape.Length * 0.5f;
+        var bounds = new PhysicsAabb(centre.Position - new Vector3(enclosure), centre.Position + new Vector3(enclosure));
+        Assert.True(bounds.Upper.Y < 1.75f);
+        Assert.True(placed.ReplaceProofPlacementForTests(owner, 0, centre, bounds));
+        var source = Proof.Parts(owner, shape, centre, basis.Y)[0];
+        var part = source.Tangent;
+        double u = Math.Sqrt(part.Axis.X * part.Axis.X + part.Axis.Z * part.Axis.Z);
+        var cap = part.Centre + part.Axis * part.HalfLength;
+        var crest = cap + new OracleVector(-part.Axis.Y * part.Axis.X / u, u,
+            -part.Axis.Y * part.Axis.Z / u) * part.Radius;
+        var request = Request(x: (float)(crest.X + 0.2f), lower: -2, upper: 2, cosine: 0.4f);
+        request = request with
+        {
+            AxisProposal = request.AxisProposal with { Distance = 0.25f },
+            FootProposal = request.FootProposal with { Distance = 0.25f },
+        };
+        var expected = SupportFootprintOracle.Curved(part, request);
+        Assert.NotNull(expected);
+        Assert.True(expected.Admitted);
+        Assert.True(expected.HasDiscMaximum);
+        var reading = SupportFootprintTiltedOracle.Enclose(source, expected.GeometricMaximum!.Value, request, restricted: false);
+        Assert.True(reading.Normal.Y.Lower > R.Zero);
+        var volume = SupportFootprintOracle.Volume(request);
+        Assert.True(reading.Position.Y.Lower >= R.From(volume.Bottom));
+        Assert.True(reading.Position.Y.Upper <= R.From(volume.Top));
+        var interior = SupportFootprintTiltedOracle.Crest(source, false).Position;
+        R inward = new(1, 1024);
+        Assert.True(source.Half > inward);
+        interior = new(interior.X - source.Axis.X * (B)inward,
+            interior.Y - source.Axis.Y * (B)inward, interior.Z - source.Axis.Z * (B)inward);
+        B ix = interior.X - (B)R.From(request.Axis.X), iz = interior.Z - (B)R.From(request.Axis.Y);
+        Assert.True((ix * ix + iz * iz).Upper <= R.From(request.Radius).Square());
+        Assert.True(interior.Y.Lower >= R.From(volume.Bottom) && interior.Y.Upper <= R.From(volume.Top));
+        B dx = reading.Position.X - (B)R.From(request.Axis.X), dz = reading.Position.Z - (B)R.From(request.Axis.Y);
+        R expanded = R.From(request.Radius) + R.From(request.ContactBand);
+        Assert.True((dx * dx + dz * dz).Upper <= expanded.Square());
+        var perPoint = SupportFootprintOracle.PerPointSupremum(part, request);
+        Assert.True(double.IsFinite(perPoint.Lower) && perPoint.Lower <= perPoint.Upper);
+        Assert.True(R.From(perPoint.Upper) <= R.From(part.Centre.Y) + source.Half + source.Radius);
+        using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        var footprint = Capability(scene.Physics);
+        JoltFootprintCompletion? completion = null;
+        placed.ObserveFootprintForTests = new((_, entering, snapshot) =>
+        {
+            if (!entering) completion = snapshot;
+        });
+        var members = MemberSentinels(256); var before = (SupportFootprintMember[])members.Clone();
+        var joins = Enumerable.Repeat(73UL, 1024).ToArray();
+        var result = footprint.QuerySupportFootprint(lease, request, members, joins);
+        _output.WriteLine(completion.ToString());
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
+        Assert.Equal(before, members);
+        Assert.All(joins, word => Assert.Equal(73UL, word));
+        var observation = completion!.Value.Tilted;
+        Assert.True(observation.RootCapacityRefused || observation.AdmissionCapacityRefused);
+        SupportFootprintResult warm = default;
+        long allocation = AllocationMeasurement.Measure(nameof(CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound), () =>
+            warm = footprint.QuerySupportFootprint(lease, request, members, joins));
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, warm.Status);
+        Assert.Equal(0, allocation);
+        Assert.Equal(before, members);
+        Assert.All(joins, word => Assert.Equal(73UL, word));
+
+        var refused = completion!.Value.Tilted;
+        var clear = footprint.QuerySupportFootprint(lease, Request(x: 10), members, joins);
+        Assert.Equal(CapsuleFeatureStatus.Complete, clear.Status);
+        Assert.True(refused.RootCapacityRefused || refused.AdmissionCapacityRefused);
+    }
+
+    public static IEnumerable<object[]> TiltedStrata() =>
+        [["capsule"], ["finite-end"], ["cap-boundary"], ["hidden"], ["compound"], ["inverted"]];
+
+    [Theory, MemberData(nameof(TiltedStrata))]
+    [Trait("Category", "NativePhysics")]
+    [Trait("Issue", "2086")]
+    public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum)
+    {
+        using var scene = new SupportFootprintScene();
+        Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6);
+        PhysicsShape shape = stratum == "capsule" ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2);
+        Pose pose = new(new(0, -0.25f, 0), tilt);
+        if (stratum == "inverted") pose = pose with { Orientation = Quaternion.Multiply(tilt, new Quaternion(1, 0, 0, 0)) };
+        if (stratum == "compound")
+        {
+            shape = new CompoundShape([new(shape, pose)]);
+            pose = new(new(0.1f, 0, -0.1f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.4f));
+        }
+        StaticHandle owner = scene.Physics.AddStatic(shape, pose);
+        var parts = SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose);
+        var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
+        if (stratum is "finite-end" or "cap-boundary")
+        {
+            var part = parts[0].Tangent;
+            var cap = part.Centre + part.Axis * part.HalfLength;
+            double u = Math.Sqrt(part.Axis.X * part.Axis.X + part.Axis.Z * part.Axis.Z);
+            var crest = cap + new OracleVector(-part.Axis.Y * part.Axis.X / u, u,
+                -part.Axis.Y * part.Axis.Z / u) * part.Radius;
+            request = Request(x: (float)crest.X + (stratum == "cap-boundary" ? 0.19f : 0),
+                z: stratum == "cap-boundary" ? 0.15f : 0.1f, lower: -2, upper: 2, cosine: 0.4f);
+        }
+        if (stratum == "hidden")
+        {
+            var wedge = scene.Install(new BoxShape(new(0.4f, 0.1f, 0.4f)),
+                new(new(0, 2.2f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3)));
+            Assert.True(scene.Physics.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
+                -Vector3.UnitY, request.FootProposal.Distance, out SweepHit hit));
+            Assert.Equal(wedge, hit.Body);
+        }
+        var expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
+            .OfType<FootprintOracleMember>().OrderBy(m => m.ElementId).ToArray();
+        Assert.NotEmpty(expected);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256]; var joins = new ulong[1024];
+        var capability = Capability(scene.Physics);
+        var result = capability.QuerySupportFootprint(lease, request, members, joins);
+        var actual = members.Take(result.Members).Where(m => m.Static == owner).ToArray();
+        SupportFootprintResult warm = default;
+        long bytes = AllocationMeasurement.Measure($"{nameof(CurvedTiltedQueryEnclosesEveryIndependentPart)} {stratum}", () =>
+            warm = capability.QuerySupportFootprint(lease, request, members, joins));
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Equal(expected.Length, actual.Length);
+        for (int i = 0; i < actual.Length; i++)
+        {
+            var source = parts.Single(p => p.Tangent.ElementId == actual[i].ElementId);
+            if (stratum == "finite-end" && actual[i].HasDiscMaximum)
+            {
+                var exact = SupportFootprintTiltedOracle.Crest(source, source.Tangent.Surface != OracleSurface.CylinderSide);
+                B dx = exact.Position.X - (B)R.From(request.Axis.X), dz = exact.Position.Z - (B)R.From(request.Axis.Y);
+                Assert.True((dx * dx + dz * dz).Upper <= R.From(request.Radius).Square());
+                Assert.True(exact.Normal.Y.Lower >= R.From(request.CosMaxSlope));
+            }
+            CheckTiltedMember(actual[i], expected[i], source, request);
+        }
+        Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
+        Assert.Equal(actual, members.Take(warm.Members).Where(member => member.Static == owner));
+        Assert.Equal(0, bytes);
+    }
+
+    // An irrational coefficient enclosure, not a transform box, still needs whole-region root certificates.
+    [Fact]
+    public void CurvedRootRegionsCoverAnEnclosedCoefficientWithoutScalarExhaustion()
+    {
+        var work = NewCurvedWork();
+        var arithmetic = new SupportCurvedSourceArithmetic(work);
+        arithmetic.Reset(Vector3.UnitY);
+        Number square = arithmetic.Divide(arithmetic.One, arithmetic.Constant(3.99999996));
+        Assert.True(arithmetic.Bounds(square).Lower < arithmetic.Bounds(square).Upper);
+        var regions = new SupportCurvedRootRegions(work);
+        Number[] polynomial = [arithmetic.Negate(square), arithmetic.Zero, arithmetic.One];
+        Assert.True(regions.Solve(arithmetic, polynomial, -1, 1));
+        Assert.Equal(2, regions.Count);
+        GeometryInterval negative = regions.Get(0), positive = regions.Get(1);
+        // Exact containment of +-1/sqrt(c): l^2 c <= 1 <= u^2 c on each positive magnitude.
+        R c = R.From(3.99999996);
+        Assert.True(negative.Upper < 0 && R.From(negative.Upper).Square() * c <= R.One && R.One <= R.From(negative.Lower).Square() * c);
+        Assert.True(positive.Lower > 0 && R.From(positive.Lower).Square() * c <= R.One && R.One <= R.From(positive.Upper).Square() * c);
+        Assert.InRange(regions.LiveHighWater, 1, SupportCurvedRootRegions.MaximumLiveCells);
+        Assert.InRange(regions.TerminalCells, 2, SupportCurvedRootRegions.MaximumTerminalCells);
+        _output.WriteLine($"roots=2 live={regions.LiveHighWater} terminal={regions.TerminalCells} cells={regions.EvaluatedCells}");
+        bool complete = false;
+        long bytes = AllocationMeasurement.Measure(nameof(CurvedRootRegionsCoverAnEnclosedCoefficientWithoutScalarExhaustion), () =>
+            complete = regions.Solve(arithmetic, polynomial, -1, 1));
+        Assert.True(complete);
+        Assert.Equal(0, bytes);
+    }
+
+    [Theory]
+    [InlineData("cylinder")]
+    [InlineData("capsule")]
+    [InlineData("equality")]
+    public void CurvedTiltedWarmWitnessesReuseOwnedScratch(string shape)
+    {
+        using var scene = new SupportFootprintScene();
+        bool equality = shape == "equality";
+        StaticHandle owner = scene.InstallCurvedFixture(shape == "cylinder" ? new CylinderShape(0.3f, 2) :
+            equality ? new CapsuleShape(0.25f, 1) : new CapsuleShape(0.3f, 2),
+            new(new(0, equality ? 0 : -0.25f, 0), equality ? new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2) :
+                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
+        var request = equality ? Request(z: 0.29f, cosine: 0.8f) : Request(z: 0.1f, lower: -2, upper: 2);
+        using var lease = scene.AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256]; var joins = new ulong[1024];
+        var capability = Capability(scene.Physics);
+        using var region = SupportAllocationRegion.Start();
+        long coldBefore = GC.GetAllocatedBytesForCurrentThread();
+        var cold = capability.QuerySupportFootprint(lease, request, members, joins);
+        long coldBytes = GC.GetAllocatedBytesForCurrentThread() - coldBefore;
+        var coldMembers = (SupportFootprintMember[])members.Clone();
+        Assert.Equal(CapsuleFeatureStatus.Complete, cold.Status);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var warm = capability.QuerySupportFootprint(lease, request, members, joins);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        region.Dispose();
+        foreach (var source in scene.CurvedParts(owner))
+        {
+            var expected = SupportFootprintOracle.Curved(source.Tangent, request);
+            if (expected is not null)
+                CheckTiltedMember(Assert.Single(coldMembers.Take(cold.Members), m => m.ElementId == expected.ElementId), expected, source, request);
+        }
+        Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
+        Assert.Equal(0, bytes);
+        _output.WriteLine($"{shape} cold-query-bytes={coldBytes} warm-bytes={bytes}");
+    }
+}

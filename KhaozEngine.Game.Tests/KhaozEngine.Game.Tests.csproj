@@ -44,7 +44,7 @@
     <None Include="Physics/Fixtures/house_1_proxy.coll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Physics/Fixtures/house_2_proxy.coll" CopyToOutputDirectory="PreserveNewest" />
     <!-- Original query and field baselines plus individually reviewed represented-support answers.
-         SupportNeighborhoodEquivalenceTests checks every digest and independently derives each changed answer. -->
+         The SupportNeighborhoodEquivalenceTests parts check every digest and derive each changed answer independently. -->
     <None Include="Locomotion/Contacts/Fixtures/support-equivalence-queries.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/support-exact-install-controls.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/support-exact-curved-install-controls.txt" CopyToOutputDirectory="PreserveNewest" />

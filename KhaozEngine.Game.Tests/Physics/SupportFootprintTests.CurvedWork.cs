@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    static SupportCurvedWork NewCurvedWork()
+    internal static SupportCurvedWork NewCurvedWork()
     {
         var work = new SupportCurvedWork();
         work.Begin();
@@ -165,11 +165,6 @@ public partial class SupportFootprintTests
         Assert.Equal(expectedMembers, members);
         Assert.Equal(expectedJoins, joins);
     }
-
-    [Fact]
-    [Trait("Category", "NativePhysics")]
-    public void CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent() =>
-        JoltCurvedWorkObserverRestoresNestedScopes();
 
     [Fact]
     [Trait("Category", "NativePhysics")]

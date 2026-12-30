@@ -988,9 +988,10 @@ bounds, water and the existing interactive view behavior. `Decor` carries
 `TileGroundLod.Coarse4` and selected far prop clusters without ordinary prop batches, cover or picking. `Unloaded`
 retains no region snapshot or GPU handle. `GameplayRadius < DecorRadius < UnloadRadius` is required, and
 `MaxLoadsPerUpdate` is at least 1. An already resident region remains `Decor` through `UnloadRadius`. That band is the
-hysteresis that stops an observer pacing a border from loading and unloading the same column on alternate frames. The
-source still materializes whole authored regions. These states choose only the client representation and do not change
-the world format, collision, navigation, simulation, replication or hashes.
+hysteresis that stops an observer pacing a border from loading and unloading the same column on alternate frames.
+The two states have no such band between them, so a region past `GameplayRadius` turns to decor at once. The source
+still materializes whole authored regions. These states choose only the client representation and do not change the
+world format, collision, navigation, simulation, replication or hashes.
 
 - `Update(observer)` drops what has fallen past `UnloadRadius`, moves regions between the two states, then loads up to
   `MaxLoadsPerUpdate` of what is missing inside `DecorRadius`, nearest first with a deterministic tie-break. A settled

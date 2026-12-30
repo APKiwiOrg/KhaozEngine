@@ -2254,7 +2254,7 @@ jobs:
           if command -v pkg-config || command -v pkgconf; then exit 1; fi
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
-          printf 'scripts/%s.py\n' test_native_ci test_native_abi test_native_abi_bump test_native_build_flags \
+          printf 'scripts/%s.py\n' test_native_ci test_native_handoff test_native_abi test_native_abi_bump test_native_build_flags \
             test_native_fp_scope test_physics_trace_hashes test_vendored_includes test_sanitized_build \
             test_floor_audit test_native_pose_object test_stage_qualification test_native_dev_sources \
             test_native_build_tools |

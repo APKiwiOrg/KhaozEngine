@@ -149,8 +149,7 @@ internal static class TileProductFixture
         Product[] Answer(TileWorldDocument document, TileWorldDocument live, TileWorldCatalogs catalogs)
         {
             var map = TileCollisionBaker.Bake(live, catalogs);
-            using var mapMirror = map.StartNativeMirror();
-            using var flags = TileMapMirror.Read(map);
+            using var flags = TileMapReads.Read(map);
             using var read = Read(document, catalogs);
             return Products(read, flags, asked, catalogs, live, map);
         }

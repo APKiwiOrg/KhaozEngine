@@ -5017,9 +5017,9 @@ then works out both counts from the region and plane counts alone, so a short ke
 counts without collecting a flag and writes neither array. A map with a count past 32 bits returns
 `KHAOZ_ERROR_UNSUPPORTED` with every count clear. The counts carry the plane count, because an empty map has no flags
 to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison tests use the two
-exports. They call them directly in
-[TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the internal
-[mirror of a live collision map](../KhaozEngine.TileWorld/README.md#collision-map-comparison-reads).
+exports, in [TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the copies of
+[TileMapReads](../KhaozEngine.WorldData.Tests/Tiles/TileMapReads.cs). A live collision map has
+[storage of its own](../KhaozEngine.TileWorld/README.md#collision-map-storage).
 
 `khaoz_tiles_can_stand` and `khaoz_tiles_can_step` answer as `TileCollision.CanStand` and `CanStep` on one flag map
 lease. A body covers size by size tiles, with its lowest x and z on the given tile. Tile offsets wrap in signed

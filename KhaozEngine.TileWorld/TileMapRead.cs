@@ -6,70 +6,47 @@ using static KhaozEngine.Native.Interop.khaoz_status_code;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>One borrowed native copy of a collision map. Later edits of the live map do not reach it.</summary>
-internal readonly unsafe ref struct TileMapRead
+/// <summary>One borrowed native copy of a collision map, which only comparison tests make. Later edits of the map do not reach it.</summary>
+internal readonly unsafe ref struct TileMapRead(khaoz_tiles_read_context context, TileBorrow borrow)
 {
-    private readonly TileMapPublication? _publication;
-    private readonly TileBorrow _borrow;
-
-    internal TileMapRead(TileMapPublication publication, TileBorrow borrow)
-    {
-        _publication = publication;
-        _borrow = borrow;
-    }
-
-    private TileMapPublication Current
-    {
-        get
-        {
-            if (_publication is null) throw new InvalidOperationException("No active map borrow.");
-            ObjectDisposedException.ThrowIf(!_borrow.Active, typeof(TileMapRead));
-            return _publication;
-        }
-    }
-
-    internal ulong Generation => Current.Info.generation;
-    /// <summary>The revision of the live map that this copy holds.</summary>
-    internal ulong Revision => Current.Revision;
-    internal bool SharesPublicationForTests(in TileMapRead other) => Current == other.Current;
-
     /// <summary>The raw lease and context for one native map call. Both are valid only while this borrow lasts.</summary>
-    internal ulong Borrow(out khaoz_tiles_read_context context)
+    internal ulong Borrow(out khaoz_tiles_read_context readContext)
     {
-        context = Current.Context;
-        return _borrow.Token;
+        ObjectDisposedException.ThrowIf(!borrow.Active, typeof(TileMapRead));
+        readContext = context;
+        return borrow.Token;
     }
 
     /// <summary>The native answer to <see cref="TileCollision.CanStand"/>, with the same exceptions.</summary>
     internal bool CanStand(TileCoord tile, int size)
     {
-        ulong lease = Borrow(out var context);
+        ulong lease = Borrow(out var read);
         byte result;
         khaoz_tiles_product_outcome outcome;
         khaoz_tiles_refusal refusal;
-        int status = khaoz_tiles_can_stand(lease, &context, Coord(tile), size, &result, &outcome, &refusal);
+        int status = khaoz_tiles_can_stand(lease, &read, Coord(tile), size, &result, &outcome, &refusal);
         return Answer(status, result, outcome, refusal);
     }
 
     /// <summary>The native answer to <see cref="TileCollision.CanStep"/>, with the same exceptions.</summary>
     internal bool CanStep(TileCoord tile, TileDirection direction, int size)
     {
-        ulong lease = Borrow(out var context);
+        ulong lease = Borrow(out var read);
         byte result;
         khaoz_tiles_product_outcome outcome;
         khaoz_tiles_refusal refusal;
-        int status = khaoz_tiles_can_step(lease, &context, Coord(tile), (byte)direction, size, &result, &outcome, &refusal);
+        int status = khaoz_tiles_can_step(lease, &read, Coord(tile), (byte)direction, size, &result, &outcome, &refusal);
         return Answer(status, result, outcome, refusal);
     }
 
     /// <summary>A detached managed map with the same planes, key order and flags.</summary>
     internal TileCollisionMap Copy()
     {
-        ulong lease = Borrow(out var context);
+        ulong lease = Borrow(out var read);
         khaoz_tiles_map_buffers buffers = default;
         khaoz_tiles_map_counts counts;
         khaoz_tiles_refusal refusal;
-        int status = khaoz_tiles_read_map(lease, &context, &buffers, &counts, &refusal);
+        int status = khaoz_tiles_read_map(lease, &read, &buffers, &counts, &refusal);
         // An empty map has nothing to size, so its first call already succeeds.
         if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) TileNativeRefusal.ThrowIfFailed(status, refusal);
         var keys = new khaoz_tiles_region_coord[counts.keys_required];
@@ -81,7 +58,7 @@ internal readonly unsafe ref struct TileMapRead
             {
                 keys = keyRows, key_capacity = (uint)keys.Length, flags = flagRows, flag_capacity = (uint)flags.Length,
             };
-            status = khaoz_tiles_read_map(lease, &context, &buffers, &counts, &refusal);
+            status = khaoz_tiles_read_map(lease, &read, &buffers, &counts, &refusal);
             TileNativeRefusal.ThrowIfFailed(status, refusal);
         }
         if (counts.keys_written != keys.Length || counts.flags_written != flags.Length ||
@@ -110,5 +87,5 @@ internal readonly unsafe ref struct TileMapRead
         return result <= 1 ? result == 1 : throw new InvalidDataException();
     }
 
-    public void Dispose() => _borrow.Release();
+    public void Dispose() => borrow.Release();
 }

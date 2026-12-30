@@ -85,9 +85,8 @@ public sealed class TileProductCheckpointTests
 
         var asked = Questions.Of(subject);
         TileCollisionMap map = TileCollisionBaker.Bake(subject, selected), unedited = TileCollisionBaker.Bake(subject, selected);
-        using var mapMirror = map.StartNativeMirror();
         using var held = Read(subject, selected);
-        using var flags = TileMapMirror.Read(map);
+        using var flags = TileMapReads.Read(map);
         var earlier = Products(held, flags, asked, selected, subject, map);
         Assert.Equal(Families, earlier.Select(product => product.Name).Order(StringComparer.Ordinal));
         using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(held, out _));
@@ -105,11 +104,11 @@ public sealed class TileProductCheckpointTests
             Edit(subject);
             TileCollisionBaker.Rebake(map, subject, selected, default(RegionCoord).Rect, 0);
             Read(subject, selected).Dispose();
-            TileMapMirror.Read(map).Dispose();
+            TileMapReads.Read(map).Dispose();
         }));
 
         using (var next = Read(subject, selected))
-        using (var nextFlags = TileMapMirror.Read(map))
+        using (var nextFlags = TileMapReads.Read(map))
         {
             var later = Products(next, nextFlags, asked, selected, subject, map);
             Assert.Equal(earlier.Select(product => product.Name), later.Select(product => product.Name));

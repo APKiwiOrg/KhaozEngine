@@ -38,8 +38,7 @@ public sealed class TileRebakeParityTests
 
         TileCollisionMap custom = TileCollisionBaker.Bake(document, catalogs), matched = TileCollisionBaker.Bake(document, catalogs);
         foreach (var tile in (TileCoord[])[dirty, under, restored, outside]) custom.Or(tile.X, tile.Z, tile.Plane, (TileCollisionFlags)Custom);
-        using var customMirror = custom.StartNativeMirror();
-        using var prior = TileMapMirror.Read(custom);
+        using var prior = TileMapReads.Read(custom);
         var copy = Compare(read, prior, custom, new(dirty.X, dirty.Z, 1, 1), dirty.Plane, document, catalogs);
         ushort[] flags = [.. ((TileCoord[])[dirty, under, restored, outside]).Select(copy.Map.At)];
         Assert.Equal([0, Custom, (ushort)TileCollisionFlags.Blocked, Custom], flags);
@@ -47,8 +46,7 @@ public sealed class TileRebakeParityTests
 
         document.SetSettings(dirty.X, dirty.Z, 0, TileSettings.Blocked);
         document.MoveObject(document.AllObjects().Single().Id, 0, 11, 0);
-        using var matchedMirror = matched.StartNativeMirror();
-        using var start = TileMapMirror.Read(matched);
+        using var start = TileMapReads.Read(matched);
         using var edited = Read(document, catalogs);
         var rebaked = Compare(edited, start, matched, new(-3, 10, 7, 2), 0, document, catalogs);
         using var full = new Baked(Bake(edited, out _));
@@ -68,8 +66,7 @@ public sealed class TileRebakeParityTests
                 map.Or(region.OriginX + tile % Size, region.OriginZ + tile / Size, tile / 7 % 2, (TileCollisionFlags)(0x0200 << tile % 7));
         map.RemoveRegion(new(-1, 0));
         map.EnsureRegion(new(1, 0));
-        using var mapMirror = map.StartNativeMirror();
-        using var prior = TileMapMirror.Read(map);
+        using var prior = TileMapReads.Read(map);
 
         var operations = new HashSet<Operation>();
         foreach (var (width, height) in ((int, int)[])[(1, 1), (3, 2), (70, 5)])
@@ -92,8 +89,7 @@ public sealed class TileRebakeParityTests
         using var worldLifetime = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
         TileCollisionMap map = Holed(), live = Holed(), replayed = Holed();
-        using var mapMirror = map.StartNativeMirror();
-        using var prior = TileMapMirror.Read(map);
+        using var prior = TileMapReads.Read(map);
 
         TileRect dirty = new(Size - 1, 0, 1, 1);
         TileCollisionBaker.Rebake(live, document, catalogs, dirty, 0);
@@ -118,7 +114,7 @@ public sealed class TileRebakeParityTests
     }
 
     [NativeFact]
-    public void FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged()
+    public void FailedRebakesKeepThePriorMapThatTheFrozenOneHasHalfChanged()
     {
         const int far = int.MinValue;
         RegionCoord home = default, west = new(far / Size, 0);
@@ -152,8 +148,7 @@ public sealed class TileRebakeParityTests
             using var worldLifetime = TileVersionReads.Open(document);
             using var read = Read(document, catalogs);
             TileCollisionMap map = Live(stored), live = Live(stored);
-            using var mapMirror = map.StartNativeMirror();
-            using var prior = TileMapMirror.Read(map);
+            using var prior = TileMapReads.Read(map);
             var regions = map.Regions;
             RegionCoord[] keys = [.. regions];
             var rows = Capture(map);
@@ -167,9 +162,6 @@ public sealed class TileRebakeParityTests
             Assert.Equal(keys, regions);
             AssertRows(rows, Capture(map));
             AssertRows(rows, Capture(prior.Copy()));
-            using var again = TileMapMirror.Read(map);
-            Assert.True(again.SharesPublicationForTests(prior));
-            Assert.Equal(1UL, again.Generation);
         }
     }
 
@@ -181,23 +173,10 @@ public sealed class TileRebakeParityTests
         TileCollisionMap[] maps = [.. RebakeOracle.ReadPriors(command, ref at).Select(Live)];
         MapRows[] rows = [.. maps.Select(Capture)];
         var catalogs = new TileWorldCatalogs();
-        try
-        {
-            var frame = TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = TileBakeParityTests.Apply(document, catalogs, scene),
-                (in read, live) => Answer(read, command, at, maps, live, catalogs), () => catalogs);
-            foreach (var (map, before) in maps.Zip(rows))
-            {
-                AssertRows(before, Capture(map));
-                using var prior = TileMapMirror.Read(map);
-                Assert.Equal(1UL, prior.Generation);
-                AssertRows(before, Capture(prior.Copy()));
-            }
-            return frame;
-        }
-        finally
-        {
-            foreach (var map in maps) map.NativeMirror?.Dispose();
-        }
+        var frame = TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = TileBakeParityTests.Apply(document, catalogs, scene),
+            (in read, live) => Answer(read, command, at, maps, live, catalogs), () => catalogs);
+        foreach (var (map, before) in maps.Zip(rows)) AssertRows(before, Capture(map));
+        return frame;
     }
 
     private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileCollisionMap[] maps,
@@ -209,7 +188,7 @@ public sealed class TileRebakeParityTests
             var (index, x, z, width, height, plane) = RebakeOracle.ReadQuery(command, ref at);
             var map = maps[index];
             TileRect dirty = new(x, z, width, height);
-            using var prior = TileMapMirror.Read(map);
+            using var prior = TileMapReads.Read(map);
             ulong token = Rebake(read, prior, dirty, plane, out var outcome);
             if (TileProductOutcome.Read(outcome).ToException() is { } error)
             {
@@ -242,12 +221,6 @@ public sealed class TileRebakeParityTests
         TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane);
         AssertRows(Capture(live), copy.Map);
         AssertRows(TileFrozenCollision.Rebake(Capture(map), document, catalogs, (dirty, plane)), copy.Map);
-        var draft = new TileCollisionDraft(replayed, [(dirty, plane)]);
-        draft.Rebake(document, catalogs);
-        draft.Reserve();
-        draft.Install();
-        AssertRows(Capture(live), Capture(replayed));
-        replayed = Twin(map);
         Apply(replayed, copy.Operations);
         Assert.Equal(live.Regions, replayed.Regions);
     }

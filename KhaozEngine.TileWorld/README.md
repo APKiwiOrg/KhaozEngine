@@ -143,7 +143,7 @@ The answers differ in these cases, which that later change has to settle:
 A catalog that only holds an archetype with a null `Id` fails neither check. The sections below give the details, and
 what a source that writes into its own mesh does.
 
-### Collision map comparison reads
+### Collision map storage
 
 A `TileCollisionMap` holds each region in one native block, with its planes laid out consecutively. Managed reads
 and writes use the same flags as the live native queries. `TileCollision.CanStand` and `CanStep`, `TilePathfinder` and
@@ -151,28 +151,6 @@ the reach classes of [TileWorld.Netcode](../KhaozEngine.TileWorld.Netcode/README
 so each of their rules exists once. Native queries hold the region table for one call.
 One writer can update the flags while a query reads them, so a query may observe several edits. A region block
 stays alive for as long as its managed holder or native map retains it.
-
-The first internal comparison read still starts a mirror with its own native document and lineage. A comparison read
-borrows one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
-for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
-key order of the live map when it was published. A region added to both later can take a different
-place, because the live map reuses the slots of removed keys and the copy has none.
-
-The first publication holds the whole map, including every edit made before the mirror started. After
-that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region when they change it. A call
-that changes nothing marks nothing. The next read sends each marked region once, as its current flags
-or as a removal, and the key order that the live dictionary enumerates at that moment. When every
-region and the key order are back to their published state, the native generation stays the same. A
-read of an unchanged map borrows the current publication without the writer lock. Reads can run at
-the same time. An edit and a read of the same map need ordering by the caller, as the public methods
-do.
-
-A refused patch keeps every mark for the next read. When the patch commits but its lease cannot be
-captured, the read fails and the commit stays pending with the revision of the map that it holds. The
-next read adopts that commit first and does not send it again. It then publishes the regions marked
-since. Adoption drops only the marks that the commit covers. A borrow taken earlier keeps its flags
-through all of this and through the disposal of the mirror. Edits after that disposal are not tracked,
-and a further comparison read throws `ObjectDisposedException`.
 
 ### Collision bakes
 
@@ -182,26 +160,22 @@ exists in C++ only.
 `Bake` derives flags directly into native region blocks and adopts them in the managed map in world order.
 The managed region and live native table each keep the same block alive. A game's custom ground rule is sampled in C#
 and sent as one bit per tile. Objects are applied after ground in both cases.
-`Rebake` stages a delta for a live map. The adapter adopts the new blocks and reserves the dictionary and mirror
+`Rebake` stages a delta for a live map. The adapter adopts the new blocks and reserves room in the dictionary
 before exchanging the delta. Existing regions keep their blocks and receive only the changed flags. The managed
 dictionary applies the region changes in their original order.
 
 The edit can exchange again to restore the old flags and region order. Restore runs in reverse publication order.
 Releasing the edit keeps the map at its current state. An edit cannot exchange while a later one is published. Once
-`Or`, `Clear`, `EnsureRegion` or `RemoveRegion` changed the map, earlier edits can never exchange again. A refused
-stage, including a failed block adoption, leaves the live map and comparison marks alone.
-
-The older comparison `Prepare` call reads the mirror and still produces an installable batch. It keeps checking the
-revision of the mirror and the shape and order of its copied result. A `Regions` view taken before either kind of
-rebake stays valid, and a region that keeps its flags and membership is not marked.
+`Or`, `Clear`, `EnsureRegion` or `RemoveRegion` changed the map, earlier edits can never exchange again. A call that
+changes no flag and no region does not count. A refused stage, including a failed block adoption, leaves the live map
+alone. A `Regions` view taken before a rebake stays valid.
 
 - An empty rectangle changes nothing on any plane and asks the native side nothing.
 - A bake or rebake of a world with a region of another plane count throws `TileWorldException` with
   `RegionPlaneCountMismatch`, also when that region is far from the rectangle. A rebake of a map with another plane count
   than the document throws it with `CollisionPlaneCountMismatch`. Set the plane count before you add regions.
 - A result past the 32-bit counts throws `NotSupportedException`.
-- A refused read throws `TileAdmissionException`. A stale edit or comparison batch throws the same exception with
-  `KHAOZ_TILES_STALE_BASE`. A comparison install after the mirror is disposed throws `ObjectDisposedException`.
+- A refused read throws `TileAdmissionException`. A stale edit throws the same exception with `KHAOZ_TILES_STALE_BASE`.
 - A rebake that fails changes nothing. Coordinates that do not fit and a plane that the map does not have throw
   `ArgumentOutOfRangeException`.
 - A rebake of several areas gives what one rebake after the other gives. If one area is refused, none is applied.

@@ -22,6 +22,7 @@ namespace KhaozEngine.Tests.Catalog.Store;
 /// happens to be on disk.
 /// </para>
 /// </summary>
+[Trait("MacLanding", "KhaozEngine.Catalog")]
 public class FileSystemPackStoreTests
 {
     [Fact]

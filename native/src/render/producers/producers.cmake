@@ -12,14 +12,17 @@ else()
 endif()
 target_sources(khaoz_render_objects PRIVATE ${producer_sources})
 
-# Foliage layout reads no world data, so every render library answers it.
-set(foliage_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp)
-set_source_files_properties(${foliage_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
-target_sources(khaoz_render_objects PRIVATE ${foliage_sources})
+# Foliage layout and merged props read no world data, so every render library answers them.
+set(worldless_producer_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp
+    producers/prop_cluster.cpp producers/prop_cluster_abi.cpp)
+set_source_files_properties(${worldless_producer_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+target_sources(khaoz_render_objects PRIVATE ${worldless_producer_sources} producers/outline_normals.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_foliage.cpp")
     khaoz_add_doctest(render.Cpu.ProducersFoliage 4 --test-suite=RenderProducersFoliage)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_props.cpp")
+    khaoz_add_doctest(render.Cpu.ProducersProps 7 --test-suite=RenderProducersProps)
 
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp"

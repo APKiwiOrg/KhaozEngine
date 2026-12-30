@@ -16,11 +16,16 @@ internal sealed class CoverageUploadEvidence
     internal readonly MeshBounds Bounds;
     internal readonly bool FinitePositionSinkInputs;
 
-    internal CoverageUploadEvidence(GltfMesh mesh)
+    internal CoverageUploadEvidence(GltfMesh mesh) : this(Hash(mesh.Vertices, mesh.Indices32),
+        MeshBounds.FromVertices(mesh.Vertices), HasFinitePositionSinkInputs(mesh.Vertices))
     {
-        Fingerprint = Hash(mesh.Vertices.Select(v => v.Position).ToArray(), mesh.Indices32);
-        Bounds = MeshBounds.FromVertices(mesh.Vertices);
-        FinitePositionSinkInputs = HasFinitePositionSinkInputs(mesh.Vertices);
+    }
+
+    internal CoverageUploadEvidence(string fingerprint, in MeshBounds bounds, bool finitePositionSinkInputs)
+    {
+        Fingerprint = fingerprint;
+        Bounds = bounds;
+        FinitePositionSinkInputs = finitePositionSinkInputs;
     }
 
     static bool HasFinitePositionSinkInputs(ReadOnlySpan<ModelVertex> vertices)
@@ -39,6 +44,46 @@ internal sealed class CoverageUploadEvidence
         hash.AppendData(BitConverter.GetBytes(indices.Length));
         hash.AppendData(MemoryMarshal.AsBytes(indices.AsSpan()));
         return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>The hash of the positions and indices, read in blocks so that a large mesh is not copied.</summary>
+    internal static string Hash(ReadOnlySpan<ModelVertex> vertices, ReadOnlySpan<uint> indices)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendPositions(hash, vertices);
+        hash.AppendData(BitConverter.GetBytes(indices.Length));
+        hash.AppendData(MemoryMarshal.AsBytes(indices));
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>The same hash as that of the widened indices.</summary>
+    internal static string Hash(ReadOnlySpan<ModelVertex> vertices, ReadOnlySpan<ushort> indices)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendPositions(hash, vertices);
+        hash.AppendData(BitConverter.GetBytes(indices.Length));
+        Span<uint> block = stackalloc uint[Block];
+        for (int start = 0; start < indices.Length; start += Block)
+        {
+            ReadOnlySpan<ushort> part = indices[start..Math.Min(start + Block, indices.Length)];
+            for (int i = 0; i < part.Length; i++) block[i] = part[i];
+            hash.AppendData(MemoryMarshal.AsBytes(block[..part.Length]));
+        }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    const int Block = 512;
+
+    static void AppendPositions(IncrementalHash hash, ReadOnlySpan<ModelVertex> vertices)
+    {
+        hash.AppendData(BitConverter.GetBytes(vertices.Length));
+        Span<Vector3> block = stackalloc Vector3[Block];
+        for (int start = 0; start < vertices.Length; start += Block)
+        {
+            ReadOnlySpan<ModelVertex> part = vertices[start..Math.Min(start + Block, vertices.Length)];
+            for (int i = 0; i < part.Length; i++) block[i] = part[i].Position;
+            hash.AppendData(MemoryMarshal.AsBytes(block[..part.Length]));
+        }
     }
 }
 

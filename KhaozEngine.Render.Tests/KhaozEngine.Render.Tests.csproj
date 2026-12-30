@@ -219,6 +219,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
+    <Compile Include="../test-shared/PortableMathGuard.cs" Link="Shared/PortableMathGuard.cs" />
     <Compile Include="../test-shared/AnimationTestHost.cs" Link="Shared/AnimationTestHost.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs" Link="TileWorld/CoverSampleOracle.cs" />
     <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs" Link="TileWorld/CoverBatchOracle.cs" />

@@ -3,19 +3,12 @@ using KhaozEngine.Render3D.Internal;
 namespace KhaozEngine.Render3D
 {
     /// <summary>What a tile-ground upload works out from its mesh, done ahead of the scene thread.</summary>
-    internal sealed class PreparedGroundUpload
+    internal sealed class PreparedGroundUpload : PreparedMeshUpload
     {
         internal PreparedGroundUpload(GltfMesh mesh, GroundUploadStreams streams)
-        {
-            Streams = streams;
-            Indices16 = mesh.IndexFormat == Gpu.GpuIndexFormat.UInt32 ? null : MeshIndices.Narrow(streams.Indices);
-            Publication = SceneUploadPublication.From(mesh);
+            : base(streams, Narrow(streams.Indices, mesh.IndexFormat), SceneUploadPublication.From(mesh)) =>
             Slots = TileGroundPrograms.SlotsUsed(mesh.Vertices);
-        }
 
-        internal GroundUploadStreams Streams { get; }
-        internal ushort[]? Indices16 { get; }
-        internal SceneUploadPublication Publication { get; }
         internal ulong Slots { get; }
     }
 

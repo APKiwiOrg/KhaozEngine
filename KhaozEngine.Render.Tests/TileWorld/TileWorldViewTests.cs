@@ -534,9 +534,7 @@ public sealed class TileWorldViewTests
         // anchor and yaw TileObjectProps builds a placement from.
         TileObjectArchetype archetype = TileRenderTestData.Catalogs.Archetype(target.ArchetypeId)!;
         Assert.Equal(new GreyboxMeshResolver().Resolve(archetype)!.Count, scene.Silhouettes.Count);
-        Vector3 at = TileObjectProps.AnchorPosition(doc, archetype, target);
-        Matrix4x4 expected = Matrix4x4.CreateRotationY(TileObjectProps.YawRadians(archetype, target.Rotation))
-            * Matrix4x4.CreateTranslation(at);
+        Matrix4x4 expected = TileObjectPlacement.LocalToWorld(doc, archetype, target);
         foreach (var s in scene.Silhouettes)
         {
             Assert.Equal(expected, s.World);

@@ -1,0 +1,98 @@
+{
+  "$schema": "../../mapdoc.tile.schema.json",
+  "placements": [
+    {
+      "id": "b/deck",
+      "kind": "deck",
+      "x": 12.25,
+      "z": -3.125,
+      "y": 0.5,
+      "yaw": 0.371,
+      "scale": 1.2,
+      "tags": [],
+      "numericId": "106",
+      "assetId": "deck"
+    },
+    {
+      "id": "b/doorway",
+      "kind": "doorway",
+      "x": 14.486716,
+      "z": -3.995114,
+      "y": 0.5,
+      "yaw": 0.371,
+      "scale": 1.2,
+      "tags": [],
+      "numericId": "107",
+      "assetId": "doorway"
+    },
+    {
+      "id": "b/item",
+      "kind": "item",
+      "x": 12.933301,
+      "z": -4.6784153,
+      "yaw": 0.371,
+      "scale": 1.2,
+      "tags": [
+        "first",
+        "second"
+      ],
+      "supportBinding": {
+        "kind": "Surface",
+        "surfaceId": "prefab/b/Surface/deck%2Fdeck-support%2Ffloor"
+      },
+      "numericId": "108",
+      "assetId": "item"
+    },
+    {
+      "id": "b/roof",
+      "kind": "roof",
+      "x": 12.25,
+      "z": -3.125,
+      "y": 4.1000004,
+      "yaw": 0.371,
+      "scale": 1.2,
+      "tags": [],
+      "numericId": "109",
+      "assetId": "roof"
+    },
+    {
+      "id": "crate",
+      "kind": "item",
+      "x": 3,
+      "z": -4.25,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "supportBinding": {
+        "kind": "Space",
+        "spaceId": "a/room",
+        "referenceY": 0.5,
+        "searchBelow": 1,
+        "searchAbove": 2
+      },
+      "numericId": "116",
+      "assetId": "item"
+    }
+  ],
+  "spawns": [
+    {
+      "id": "rat",
+      "archetypeId": "rat",
+      "x": 5.5,
+      "z": -12,
+      "enabled": true,
+      "tags": []
+    }
+  ],
+  "playerSpawns": [
+    {
+      "id": "gate",
+      "x": 1.5,
+      "z": -1.5,
+      "yaw": 0,
+      "enabled": true,
+      "tags": []
+    }
+  ],
+  "sculpt": []
+}

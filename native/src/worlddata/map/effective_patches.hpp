@@ -17,12 +17,12 @@ struct effective_patch_before {
 };
 
 struct effective_patch_payload {
-    struct supplemented_patch {
-        std::vector<topology_record> records;
-        surface_patch patch;
-    };
+    [[nodiscard]] std::uint64_t row_bytes() const noexcept;
 
-    std::vector<supplemented_patch> supplemented;
+    /// The patches of placed buildings. Their arrays stand in the arena of the names or in the assets.
+    std::vector<surface_patch> generated;
+    /// The records of the patches that took more of them.
+    std::vector<std::vector<topology_record>> records;
     std::vector<std::string> digests;
     std::vector<effective_patch_input> rows;
 };

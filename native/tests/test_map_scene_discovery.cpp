@@ -159,7 +159,7 @@ void prefab_metadata(const std::vector<std::string>& row) {
     const auto graph = graph_of(row);
     const auto* resource = graph->find_resource(row[3]);
     REQUIRE(resource);
-    const auto payload = resource->bytes();
+    const auto payload = resource->payload();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Char views can alias byte storage.
     const std::string_view source(reinterpret_cast<const char*>(payload.data()), payload.size());
     auto prefab = read_prefab_asset({source, row[3]});

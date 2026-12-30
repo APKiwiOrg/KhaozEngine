@@ -224,7 +224,7 @@ prefab_inventory_result count_prefab_inventory(const prefab_inventory_input& inp
         const auto& graph = input.assets.graph();
         for (std::size_t index = 0; index < graph.resource_count(); ++index) {
             const auto& resource = graph.resource_at(index);
-            count.add(count.work.payload_bytes, length(resource.bytes()));
+            count.add(count.work.payload_bytes, static_cast<std::int64_t>(resource.byte_count()));
             count.add(count.work.reference_edges, length(resource.declaration().dependencies));
             count.check();
         }

@@ -35,7 +35,7 @@ public sealed class MapRootTests
     public void PublicMapAnswersMatchNativeFixture()
     {
         var answers = new StringBuilder();
-        foreach (string map in new[] { "cave", "river", "rooms", "shore", "stacked" })
+        foreach (string map in new[] { "cave", "river", "rooms", "shore", "stacked", "yard" })
         {
             foreach ((string form, string file) in new[] { ("document", "whole.json"), ("manifest", "tiled/map.json") })
             {
@@ -51,7 +51,7 @@ public sealed class MapRootTests
     public void OpenMapNamesMatchNativeFixture()
     {
         var names = new StringBuilder();
-        foreach (string map in new[] { "cave", "river", "rooms", "shore", "stacked" })
+        foreach (string map in new[] { "cave", "river", "rooms", "shore", "stacked", "yard" })
         {
             var whole = MapDocumentSurfaceSource.Capture(MapDocumentFile.Load(Fixture("maps/" + map + "/whole.json")));
             var tiled = MapStoredSurfaceSource.Open(Fixture("maps/" + map + "/tiled"));

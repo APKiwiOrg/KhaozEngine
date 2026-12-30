@@ -7717,6 +7717,26 @@ covers the build recipe, the manylinux Dockerfile, its package lists and their i
 restore compiles everything without the cache. Every other event compiles everything, and no pull request
 or merge group saves. Windows and macOS have no object cache.
 
+A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
+`Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
+and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `Test: native-object-bytes-linux-<arch>`
+then compares the library and symbols from nothing byte for byte with those of the newest pull request or merge
+group run of the same native inputs, which can have reused objects. When they are equal, or no such run exists,
+the job saves the objects of that platform, on `main` only. When they differ the job is red, saves nothing and
+names the files in its `native-object-compare-<rid>` artifact.
+
+```sh
+gh workflow run product-ci.yml --ref main -f native-library=true
+```
+
+Windows and macOS build on a Linux runner in a library run when a stage of the same commit with zero reused
+objects exists. `Scope` uploads it, the build job verifies and uploads it again under the same name, and no
+Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of that name passed
+in the run and attempt that made the stage. Without such a stage the job builds as always.
+
+Library runs share the concurrency group `product-ci-native-library`. A running one is never cancelled, and
+a newer one replaces a waiting one, since it contains the older sources.
+
 An open issue with the label `native-object-cache-off` turns reuse off for the platforms its title names,
 such as `linux-x64`. A title that names none turns off both. Only people with write access can set the
 label. `Scope` reads it in each run, and a run that cannot read it compiles everything. Closing the issue

@@ -7,7 +7,8 @@ from pathlib import Path
 
 LIST = "scripts/managed-renderer-tests.txt"
 GROUPS = ("reads-managed-objects", "paired", "tests-the-choice")
-KIND = re.compile(r"\bRendererKind\s*\.\s*Managed\b")
+# RendererArm is the same choice in a theory row.
+KIND = re.compile(r"\bRenderer(?:Kind|Arm)\s*\.\s*Managed\b")
 # The variable can be set through a constant, so a file that names it also counts each "managed" string.
 VARIABLE = re.compile(r'\bKE_RENDERER["=]')
 VALUE = re.compile(r'"managed"|\bKE_RENDERER=managed\b', re.IGNORECASE)
@@ -28,7 +29,7 @@ def mentions(text):
 def found_mentions(root):
     git = ["git", "-C", str(root)]
     matched = subprocess.run([*git, "grep", "--threads=2", "--text", "-l", "-z", "-F",
-                              "-e", "RendererKind", "-e", "KE_RENDERER", "--", "*.cs"],
+                              "-e", "RendererKind", "-e", "RendererArm", "-e", "KE_RENDERER", "--", "*.cs"],
                              capture_output=True, text=True)
     if matched.returncode not in (0, 1):
         matched.check_returncode()

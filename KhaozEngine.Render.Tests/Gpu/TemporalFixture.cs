@@ -26,7 +26,7 @@ public sealed class TemporalFixture : IDisposable
 
     /// <summary>A fixture presenting at <paramref name="displayWidth"/> x <paramref name="displayHeight"/>.
     /// <paramref name="setup"/> runs once after the defaults. Temporal rendering stays off unless it asks.</summary>
-    public TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup = null, RendererKind? renderer = null)
+    internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup = null, RendererKind? renderer = null)
         : this(displayWidth, displayHeight, setup, null, renderer: renderer) { }
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.

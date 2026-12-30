@@ -21,15 +21,14 @@ The native renderer draws 3D by default, through the C++ Vulkan and Metal device
 GPU device. A device without one, such as a test double, draws with the managed renderer and logs
 that once per process. This selection is separate from the GPU backend choice.
 
-An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
-An unrecognized value is ignored and logged once per process. `RendererKind.Managed` and `KE_RENDERER=managed` are
-the way back to the managed renderer. An explicit `Native` request on a device without a token raises
-`NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend. The scene
-keeps its renderer for its lifetime.
-`GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` can take
-an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
-and the default. The [consumer guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer) lists what a game
-sees differently.
+The variable `KE_RENDERER=managed|native` (case-insensitive) overrides the default when a scene is created. An
+unrecognized value is ignored and logged once per process. `KE_RENDERER=managed` is the way back to the managed
+renderer, and it goes when that renderer goes. No public API selects or reports the renderer, so that removal breaks
+no game. `KE_RENDERER=native` on a device without a token raises `NativeRendererException` with
+`Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend. The scene keeps its renderer for its lifetime.
+`GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` and `Render3DSnapshot`
+read the variable again. The [consumer guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer) lists what a
+game sees differently.
 
 `GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
 the feature, asset kind and field, program identifiers and native reason code when available.
@@ -293,9 +292,8 @@ share the same blend and depth rules, including optional motion sheets. A since-
 sheet binds the corresponding neutral texel and preserves the sprite's flipbook playback.
 A textured billboard whose texture is
 unloaded before recording is skipped by native. Managed throws if its queued draw reaches that texture.
-`Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
-native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
-golden bake draws with the same renderer as every other capture.
+Native final-image snapshots record at least two frames and read the last one. A 3D golden bake draws with the same
+renderer as every other capture.
 
 ### Cameras and scene features
 

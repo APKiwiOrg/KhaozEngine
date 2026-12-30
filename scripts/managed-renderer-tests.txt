@@ -2,7 +2,7 @@
 # scripts/check-managed-renderer-tests.py fails on a mention that is not listed and on a number that is too high.
 # Groups: reads-managed-objects, paired, tests-the-choice. A test that is red on the native renderer is not one.
 2 paired KhaozEngine.Render.Tests/Gpu/MetalCandidateWindowFrameGpuTests.NativeScene.cs window frames of both renderers
-1 paired KhaozEngine.Render.Tests/Gpu/MetalCandidateWindowFrameGpuTests.VisibleScene.cs a game played on both renderers
+2 paired KhaozEngine.Render.Tests/Gpu/MetalCandidateWindowFrameGpuTests.VisibleScene.cs a game played on both renderers
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererAtmosphereTests.cs the managed arm of a pair
 2 paired KhaozEngine.Render.Tests/Gpu/NativeRendererCostDiagnosticTests.cs the managed arm of a pair
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererDebugEffectsTests.cs the managed arm of a pair
@@ -193,5 +193,6 @@
 1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfWaterUploadTraceTests.cs managed upload trace
 2 tests-the-choice KhaozEngine.Render.Tests/Gpu/ManagedRendererReceiptTests.cs the weekly row draws managed
 4 tests-the-choice KhaozEngine.Render.Tests/Gpu/Render3DSnapshotBackendGpuTests.cs captures name the renderer that drew
-8 tests-the-choice KhaozEngine.Render.Tests/Render3D/GameRendererDiagnosticsTests.cs the app option reaches previews and reports
+1 tests-the-choice KhaozEngine.Render.Tests/Gpu/RendererArm.cs the renderer of a theory row
+6 tests-the-choice KhaozEngine.Render.Tests/Render3D/GameRendererDiagnosticsTests.cs the variable reaches apps, previews and reports
 11 tests-the-choice KhaozEngine.Render.Tests/Render3D/SceneRendererSelectionTests.cs the option, the variable and the device rule

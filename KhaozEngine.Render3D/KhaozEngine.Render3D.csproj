@@ -49,5 +49,7 @@
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.MapEditor.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
+    <!-- The packed Showcase reports which renderer drew its room. -->
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />
   </ItemGroup>
 </Project>

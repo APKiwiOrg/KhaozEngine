@@ -196,7 +196,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as a test double, keeps the managed renderer and logs
   that once.
-  - The way back is `GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`.
+  - The way back is the variable `KE_RENDERER=managed`. It is temporary and goes with the managed renderer.
   - A `Render3DSnapshot` capture of one frame draws two, a golden bake draws with the native renderer, a refused frame
     throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
     `UnsupportedAdapter`. [Moving to the native renderer](docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
@@ -543,8 +543,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `CharacterAvatar.TryLoadGltf` throws when the native library is missing or incompatible, instead of falling back as if the
   rig were broken. (#1996)
 - Added the native 3D renderer for the C++ Vulkan and Metal devices.
-  `RendererKind` selects it or the managed one through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
-  and `KE_RENDERER` does the same. It records rigid meshes with albedo, normal, roughness and emissive
+  `KE_RENDERER=managed` selects the managed one instead. It records rigid meshes with albedo, normal, roughness and emissive
   maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
@@ -567,7 +566,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   GPU object of the managed renderer beside it. A frame is refused only for lit visibility and for a live mesh or skin whose
   material maps name a texture the scene does not hold. It raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
-  reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
+  reaches the list.
   `Scene3D.ColorGradeFailure` reports native grade look failures, `NativeRendererAssetKind.GradeLook`
   identifies them, and `Scene3D.PointLightClusters` reports the native cluster grid.
   `Scene3D.ResolvedPointShadows` and the point fields of `Scene3D.LastShadowPassDiagnostics` report
@@ -676,14 +675,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - With `Scene3D.EnableTiming` a native scene fills `Scene3D.PassTimingsMs` with the CPU time each group of passes takes
   to prepare and record. `WaterSyncMs` is zero there, because the native ocean never waits. A `Scene3D.PassObserver`
   sees only the scene begin on a native scene.
-- `KE_RENDERER` also takes `managed`, an empty value counts as unset, and an unknown one is logged once and ignored.
-  `Render3DPreview` has a constructor with a `RendererKind`, and `GameApp3D.CreatePreview` makes a preview with the
-  renderer of the app.
+- `KE_RENDERER` takes `managed` or `native`, an empty value counts as unset, and an unknown one is logged once and
+  ignored. `GameApp3D.CreatePreview` makes a preview with the renderer of the app.
 - `NativeRendererException.Message` names the feature, the asset, the program and the native reason after its text. The
   crash report of a `GameApp3D` names the renderer of its scene.
 - `Render3DSnapshot.CaptureWithGpuTime`, `Render3DSnapshot.CaptureSequenceWithGpuTime` and
   `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime` fill `Render3DCapture.GpuTimeMs` with the GPU time of the scene,
-  or null where the device cannot tell it. `Render3DCapture.Renderer` names the renderer of every capture.
+  or null where the device cannot tell it.
 - On a native scene equipment coverage answers with `CoverageFailureCode.UnsupportedAdapter`. A textured billboard whose
   texture was unloaded before the draw is skipped, where the managed renderer throws.
 - Calls that prepare, advance, cancel or release an upload, and `LoadSurfaceMaps`, `UnloadSurfaceMaps` and

@@ -31,11 +31,11 @@ namespace KhaozEngine.Game
         /// knobs, issue #27): e.g. <c>base(options, new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowCascadeCount
         /// = 4 })</c>. All other shadow tuning stays runtime-mutable on <see cref="Scene"/>.Post.</summary>
         protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null)
-            : base(ValidateRendererOption(options))
+            : base(ForgetRenderer(options))
         {
             try
             {
-                _surface3D = new Render3DSurface(Window, initialShadows, options.Renderer);
+                _surface3D = new Render3DSurface(Window, initialShadows);
             }
             catch (NativeRendererException failure)
             {
@@ -54,12 +54,10 @@ namespace KhaozEngine.Game
             _render = _surface3D.Render;
         }
 
-        static GameAppOptions ValidateRendererOption(in GameAppOptions options)
+        // The base opens the window, and a report of its failure must not name the renderer of an earlier app.
+        static GameAppOptions ForgetRenderer(in GameAppOptions options)
         {
             CrashReport.Note("renderer", null);
-            if (options.Renderer is { } renderer && !Enum.IsDefined(renderer))
-                throw new ArgumentOutOfRangeException(nameof(GameAppOptions.Renderer), renderer,
-                    "Choose the managed or native renderer.");
             return options;
         }
 

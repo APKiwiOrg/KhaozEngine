@@ -719,9 +719,8 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 
 ### Native 3D renderer checks
 
-The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
-then its default, `Native`. A device without a native GPU token takes the managed renderer. A golden
-bake sets no renderer.
+The engine reads the case-insensitive `KE_RENDERER=managed|native` first, then takes its default, `Native`. A device
+without a native GPU token takes the managed renderer. A golden bake sets no renderer.
 
 The ordinary jobs on the stock provider leave `KE_RENDERER` unset, so Linux Vulkan, Windows Vulkan and Metal
 draw with the native renderer. Provider comparison jobs select the managed renderer on both sides, and the
@@ -2068,7 +2067,8 @@ and loader witness. It starts the player once with `stock`, once on the other wi
 `stock` and `KE_RENDERER=managed` to check that a game can opt back into the managed renderer on the C++ Vulkan
 device. Each start runs in a separate process and must pass the same checks. The two starts with no renderer
 variable must report only `Native`. The explicit managed start must report only `Managed`. Each receipt's
-`renderers` field comes from `Scene3D.LastFrameRenderer` on the room frames.
+`renderers` field lists the renderers that recorded the room frames. The player's qualification assembly, a friend of
+`KhaozEngine.Render3D`, reads them from the scene.
 Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect

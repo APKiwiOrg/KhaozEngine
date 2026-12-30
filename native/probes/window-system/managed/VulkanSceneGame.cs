@@ -7,6 +7,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Probes.WindowSystem;
+using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
 

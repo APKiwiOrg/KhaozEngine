@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -81,7 +82,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         out GameRun result)
     {
         long started = Stopwatch.GetTimestamp();
-        var options = WindowSceneGame.Options(renderer);
+        Environment.SetEnvironmentVariable("KE_RENDERER", renderer.ToString());
+        var options = WindowSceneGame.Options();
         options.GraphicsBackendPreference = GpuBackendKind.MetalNative;
         GpuBackendProviders.Register(GpuBackendKind.MetalNative, new CppMetalProvider());
         if (host == WindowSceneHost.Layer)

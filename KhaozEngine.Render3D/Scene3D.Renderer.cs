@@ -22,7 +22,7 @@ public sealed partial class Scene3D
     khaoz_render_transition_settings? _packetTransition;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
-    public RendererKind? LastFrameRenderer { get; private set; }
+    internal RendererKind? LastFrameRenderer { get; private set; }
 
     internal ulong? LastNativePacketDigest => _nativeRenderer?.LastPacketDigest;
     ulong? _lastManagedPacketDigest;

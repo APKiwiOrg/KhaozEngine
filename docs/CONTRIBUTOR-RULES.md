@@ -147,8 +147,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `FrozenTileWaterUlp`, a hash-pinned test-side copy that never follows the production helper. See the
   [analyzer README](../KhaozEngine.CodeHealth.Analyzers/README.md#subnormal-float-constants) for what the rule
   flags and cannot see.
-- A GPU test draws with the default renderer, which is what games get. It names `RendererKind.Managed` or sets
-  `KE_RENDERER=managed` only when it reads managed objects, is one arm of a paired row or tests the choice, and
+- A GPU test and a golden bake draw with the default renderer, which is what games get. The choice stays internal,
+  because the managed renderer goes: no public member selects or reports it. A test names `RendererKind.Managed` or
+  sets `KE_RENDERER=managed` only when it reads managed objects, is one arm of a paired row or tests the choice, and
   `scripts/managed-renderer-tests.txt` lists it with its group, number and reason. A row that is red on the native
   renderer is a renderer defect, never a reason to pin it. `scripts/check-managed-renderer-tests.py` fails CI on a
   mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count

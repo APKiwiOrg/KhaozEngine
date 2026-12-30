@@ -13,14 +13,17 @@ internal static class RendererSelection
     static int warnedDeviceFallback;
 
     internal static RendererKind Resolve(IGpuDevice device, RendererKind? option)
-        => ResolveRequest(device, ReadRequest(option));
-
-    internal static RendererKind? ReadRequest(RendererKind? option)
     {
-        if (option is RendererKind.Managed or RendererKind.Native) return option;
-        if (option.HasValue)
-            throw new ArgumentOutOfRangeException(nameof(option), option, "Choose the managed or native renderer.");
+        if ((option ?? ReadEnvironment()) is { } asked) return asked;
+        if (device is INativeGpuToken) return Default;
 
+        if (Interlocked.Exchange(ref warnedDeviceFallback, 1) == 0)
+            Log.For<Scene3D>().Warn($"Using the managed renderer because {device.Backend} provides no native GPU token.");
+        return RendererKind.Managed;
+    }
+
+    static RendererKind? ReadEnvironment()
+    {
         string? value = Environment.GetEnvironmentVariable("KE_RENDERER");
         if (string.IsNullOrWhiteSpace(value)) return null;
         string name = value.Trim();
@@ -30,18 +33,5 @@ internal static class RendererSelection
         if (Interlocked.Exchange(ref warnedInvalidEnvironment, 1) == 0)
             Log.For<Scene3D>().Warn($"Ignoring unrecognized KE_RENDERER value '{value}'. Choose managed or native.");
         return null;
-    }
-
-    internal static RendererKind ResolveRequest(IGpuDevice device, RendererKind? request)
-    {
-        if (request.HasValue) return request.Value;
-
-        if (device is not INativeGpuToken)
-        {
-            if (Interlocked.Exchange(ref warnedDeviceFallback, 1) == 0)
-                Log.For<Scene3D>().Warn($"Using the managed renderer because {device.Backend} provides no native GPU token.");
-            return RendererKind.Managed;
-        }
-        return Default;
     }
 }

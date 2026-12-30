@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
 using Xunit;
@@ -97,6 +99,48 @@ public sealed class TileTouchedRegionTests
         Assert.Same(marker, world.FindMarker("door"));
         Assert.True(world.RemoveMarker("door"));
         Assert.Null(world.FindMarker("door"));
+    }
+
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("in a region that a taken back step made")]
+    [InlineData("set in a taken back step")]
+    public void ALookedUpMarkerNameIsLetGoWithItsMarker(string marker)
+    {
+        var world = TileWorldTestData.FlatWorld(1, new RegionCoord(5, 5));
+
+        WeakReference name = LookUpAndDrop(world, marker);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(name.IsAlive);
+        GC.KeepAlive(world);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference LookUpAndDrop(TileWorldDocument world, string marker)
+        {
+            string name = Guid.NewGuid().ToString();
+            if (marker != "in a region that a taken back step made") world.GetOrCreateRegion(default);
+            if (marker == "deleted")
+            {
+                Set();
+                Assert.True(world.DeleteRegion(default));
+            }
+            else
+                using (TileWorldStep.Begin(world))
+                {
+                    world.GetOrCreateRegion(default);
+                    Set();
+                }
+            return new(name);
+
+            void Set()
+            {
+                world.SetMarker(name, 1, 1, 0);
+                Assert.NotNull(world.FindMarker(name));
+            }
+        }
     }
 
     [Fact]

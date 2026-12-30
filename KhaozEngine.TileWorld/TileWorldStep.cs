@@ -125,14 +125,17 @@ internal sealed class TileWorldStep : IDisposable
             foreach (var (_, start) in _others) Restore(start, _document);
         _document.PutBack(_start, _indexPlace);
         // The table comes first. A thread that looks a marker up too early would drop the names of a deleted region.
-        if (_first is { } written) NoteMarkers(written.Region);
+        if (_first is { } written) NoteMarkers(written.Region.Coord);
         if (_others is not null)
-            foreach (var (region, _) in _others) NoteMarkers(region);
+            foreach (var (region, _) in _others) NoteMarkers(region.Coord);
         if (_joined is not null)
             foreach (var (region, join) in _joined)
+            {
+                NoteMarkers(region.Coord);
                 for (var step = _parent; step is not null; step = step._parent)
                     if (step._joined?.TryGetValue(region, out var parentJoin) == true && parentJoin.Stamp == join.Stamp)
                         step._joined.Remove(region);
+            }
     }
 
     private static void Release(TileRegionStart start)
@@ -147,9 +150,10 @@ internal sealed class TileWorldStep : IDisposable
         region.PutBackTimes(start, world);
     }
 
-    private void NoteMarkers(TileRegion region)
+    private void NoteMarkers(RegionCoord key)
     {
-        if (region.Markers.Count != 0) _document.MarkerDirectory.Stale(region.Coord);
+        if (_document.GetRegion(key) is { Markers.Count: > 0 }) _document.MarkerDirectory.Stale(key);
+        else _document.MarkerDirectory.Forget(key);
     }
 }
 

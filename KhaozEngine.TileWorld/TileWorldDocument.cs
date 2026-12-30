@@ -172,6 +172,7 @@ public sealed partial class TileWorldDocument
         NoteLeaving(r);
         _regionChanges.ReserveMembership();
         _regions.Remove(c, out _);
+        MarkerDirectory.Forget(c);
         _regionChanges.Remove(r);
         UnloadedRegionHashes.Departed(c, known, edited, becomesKnown: savedHash is not null);
         if (memory is not null) EditMemory!.Apply(memory);

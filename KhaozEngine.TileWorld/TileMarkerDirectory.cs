@@ -22,6 +22,16 @@ internal sealed class TileMarkerDirectory
         lock (_sync) _stale.Add(key);
     }
 
+    /// <summary>Drops the names of a region that holds no marker any more. It needs no memory.</summary>
+    internal void Forget(RegionCoord key)
+    {
+        lock (_sync)
+        {
+            _stale.Remove(key);
+            Drop(key);
+        }
+    }
+
     /// <summary>The first marker of this name, in the arrival order of the regions.</summary>
     internal TileMarker? First(TileWorldDocument world, string name)
     {
@@ -64,12 +74,17 @@ internal sealed class TileMarkerDirectory
         return _holders.GetValueOrDefault(spelling);
     }
 
+    private void Drop(RegionCoord key)
+    {
+        if (!_held.Remove(key, out var old)) return;
+        foreach (string name in old)
+            if (_holders.TryGetValue(name, out var keys) && keys.Remove(key) && keys.Count == 0)
+                _holders.Remove(name);
+    }
+
     private void Read(TileWorldDocument world, RegionCoord key)
     {
-        if (_held.Remove(key, out var old))
-            foreach (string name in old)
-                if (_holders.TryGetValue(name, out var keys) && keys.Remove(key) && keys.Count == 0)
-                    _holders.Remove(name);
+        Drop(key);
         if (world.GetRegion(key) is not { Markers.Count: > 0 } region) return;
 
         var names = new List<string>(region.Markers.Count);

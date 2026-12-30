@@ -104,6 +104,16 @@ def landing_heads():
     return commit_and_parents(landing)
 
 
+def rerun_runs(heads):
+    """The runs with these heads that a rerun took out of the successful ones, whose library may have landed."""
+    for head in sorted(heads):
+        listing = RESOLVER["github_object"](
+            f"actions/workflows/{RESOLVER['WORKFLOW']}/runs?head_sha={head}&per_page=100")
+        for run in listing["workflow_runs"]:
+            if run["event"] in REUSE_EVENTS and run["run_attempt"] > 1 and run["conclusion"] != "success":
+                yield {"run": run["id"], "reason": f"Attempt {run['run_attempt']} of it has not passed"}
+
+
 def library_of(runs, folder, domains, source, rid, refused):
     """The library of the newest of these runs that holds one, with its record. An unreadable run joins the refused."""
     folder = Path(tempfile.mkdtemp(dir=folder))
@@ -133,6 +143,8 @@ def compare(args):
     with tempfile.TemporaryDirectory() as temp:
         # Another pull request can have built the same inputs, so a run beside the landing never speaks for it.
         libraries = [library_of([run], temp, domains, source, rid, refused) for run in landing]
+        if not any(libraries) and not refused:
+            refused.extend(rerun_runs(heads))
         stands_in = not any(libraries) and not refused
         if stands_in:
             libraries = [library_of(others, temp, domains, source, rid, refused)]

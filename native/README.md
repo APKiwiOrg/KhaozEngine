@@ -7730,6 +7730,8 @@ nothing and names the files in its `native-object-compare-<rid>` artifact.
 Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
 stands in only where no run of the landing holds a library, because it built none or its artifact expired after
 seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
+A run of the landing that is being rerun, or did not pass when it was, can have held that library. Without another
+one of the landing the result is then `unreadable`.
 
 `no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
 from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log

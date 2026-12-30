@@ -79,7 +79,7 @@ class Fixture(unittest.TestCase):
         gh.chmod(0o755)
         self.summary = self.temp / "summary"
         self.summary.touch()
-        self.runs = []
+        self.runs, self.reruns = [], []
         self.env = {**os.environ, "PATH": f"{binary}{os.pathsep}{os.environ['PATH']}", "FIXTURE_HOST": str(self.host),
                     "GITHUB_STEP_SUMMARY": str(self.summary), "GITHUB_EVENT_NAME": "workflow_dispatch",
                     "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(self.temp)}
@@ -163,6 +163,13 @@ class Fixture(unittest.TestCase):
             run = json.loads(listing.read_text())["jobs"][0]["run_id"]
             for path in (self.host / f"actions_runs_{run}", self.host / f"actions_runs_{run}_attempts_1"):
                 path.write_text(json.dumps({**json.loads(path.read_text()), "head_repository": {"id": 77}}))
+        elif how in ("is being rerun", "failed when rerun"):
+            run = json.loads(listing.read_text())["jobs"][0]["run_id"]
+            taken = next(item for item in self.runs if item["databaseId"] == run)
+            self.runs.remove(taken)
+            self.publish_listing()
+            self.reruns.append({"id": run, "event": taken["event"], "head_sha": taken["headSha"], "run_attempt": 2,
+                                "conclusion": "failure" if how == "failed when rerun" else None})
         elif how == "built no library":
             recorded = json.loads(listing.read_text())
             next(job for job in recorded["jobs"] if job["id"] == package)["conclusion"] = "skipped"
@@ -171,7 +178,7 @@ class Fixture(unittest.TestCase):
             raise ValueError(how)
 
     def withdraw_runs(self):
-        self.runs = []
+        self.runs, self.reruns = [], []
         self.publish_listing()
         for path in self.host.glob("actions_*"):
             path.unlink()
@@ -292,6 +299,12 @@ class CompareTests(Fixture):
     def compare(self, fresh, *, code=0, rid=RID, reused=None, **environment):
         """Run the check. Its count of reused objects is that of the partner unless the case names another."""
         finding = self.temp / "finding" / f"{rid}.json"
+        for head in self.git("rev-list", "--all", "HEAD").split():
+            finished = [{"id": run["databaseId"], "event": run["event"], "run_attempt": 1, "conclusion": "success"}
+                        for run in self.runs if run["headSha"] == head]
+            path = f"actions_workflows_product-ci.yml_runs?head_sha={head}&per_page=100"
+            (self.host / path).write_text(json.dumps(
+                {"workflow_runs": finished + [run for run in self.reruns if run["head_sha"] == head]}))
         outputs = self.run_script("compare", "--rid", rid, "--stage", str(self.part(fresh, rid)),
                                   "--finding", str(finding), code=code, **environment)
         if not finding.exists():
@@ -362,6 +375,8 @@ class CompareTests(Fixture):
             ("different", "artifact expired", library, None, ("different", 40)),
             ("unreadable", "artifact expired", [], "log answers 404", ("unreadable", None)),
             ("the landing holds one that cannot be read", "log answers 404", [], None, ("unreadable", None)),
+            ("the run of the landing is being rerun", "is being rerun", [], None, ("unreadable", None)),
+            ("the run of the landing failed when rerun", "failed when rerun", [], None, ("unreadable", None)),
         ):
             with self.subTest(case):
                 self.withdraw_runs()

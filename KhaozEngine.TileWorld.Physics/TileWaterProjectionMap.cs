@@ -9,15 +9,17 @@ namespace KhaozEngine.TileWorld.Physics;
 // Constructed once with captured geometry. A face reads its map when it borrows shared parent projections.
 internal static class TileWaterProjectionMap
 {
-    internal static int[]? Build(TileWaterConvexShape parent, ReadOnlySpan<P> planes, ReadOnlySpan<B> bases)
+    internal static int[]? Build(TileWaterConvexShape parent, ReadOnlySpan<P> planes, ReadOnlySpan<B> bases,
+        TileWaterSharedLists? lists)
     {
         ReadOnlySpan<P> prefix = parent.Planes;
         if (planes.Length < prefix.Length) return null;
         for (int i = 0; i < prefix.Length; i++)
             if (!Same(planes[i], prefix[i])) return null;
 
-        var map = new int[bases.Length];
-        Array.Fill(map, -1);
+        Span<int> map = bases.Length <= TileWaterPreparedQuery.MaxBases
+            ? stackalloc int[bases.Length] : new int[bases.Length];
+        map.Fill(-1);
         ReadOnlySpan<B> parentBases = parent.Bases;
         for (int i = 0; i < bases.Length; i++)
         {
@@ -28,7 +30,7 @@ internal static class TileWaterProjectionMap
             for (int j = 0; j < parentBases.Length; j++)
                 if (basis == parentBases[j]) { map[i] = j; break; }
         }
-        return map;
+        return lists?.ProjectionMaps.Share(map) ?? map.ToArray();
     }
 
     static bool Same(P a, P b) => a.HeightSensitive == b.HeightSensitive &&

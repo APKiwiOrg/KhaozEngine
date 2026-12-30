@@ -47,13 +47,21 @@ public partial class ClampRatchetTests
     // because the two faces below are held to the same bound for different reasons and their assertions are the
     // part worth reading.
     readonly record struct SweepResult(float WorstNet, float WorstPeak, int Climbers, int Grants, int Jumps,
-        string Measured);
+        int WorstDegrees, (bool Run, bool Jump) WorstInput)
+    {
+        internal string Describe(float dt)
+        {
+            string input = WorstDegrees < 0 ? "" : $"{(WorstInput.Run ? "run" : "walk")}{(WorstInput.Jump ? "+jump" : "")}";
+            return $"{1f / dt:F0} Hz: worst net {WorstNet:F3} m at {WorstDegrees} deg ({input}), " +
+                $"worst peak {WorstPeak:F3} m, climbers {Climbers}/{360 * 4}, grants {Grants}, jumps {Jumps}";
+        }
+    }
 
     static SweepResult Sweep(in MoveTuning t, in Fixture f, float dt)
     {
         float worstNet = float.NegativeInfinity, worstPeak = 0f;
         int worstDeg = -1, climbers = 0, totalGrants = 0, totalJumps = 0;
-        string worstInput = "";
+        (bool Run, bool Jump) worstInput = default;
 
         for (int deg = 0; deg < 360; deg++)
         {
@@ -70,16 +78,13 @@ public partial class ClampRatchetTests
                 {
                     worstNet = final;
                     worstDeg = deg;
-                    worstInput = $"{(run ? "run" : "walk")}{(jump ? "+jump" : "")}";
+                    worstInput = (run, jump);
                 }
                 if (final > SlideTransient) climbers++;
             }
         }
 
-        return new SweepResult(worstNet, worstPeak, climbers, totalGrants, totalJumps,
-            $"{1f / dt:F0} Hz: worst net {worstNet:F3} m at {worstDeg} deg ({worstInput}), " +
-            $"worst peak {worstPeak:F3} m, climbers {climbers}/{360 * 4}, grants {totalGrants}, " +
-            $"jumps {totalJumps}");
+        return new(worstNet, worstPeak, climbers, totalGrants, totalJumps, worstDeg, worstInput);
     }
 
     [Theory]
@@ -97,7 +102,7 @@ public partial class ClampRatchetTests
         // somewhere else, and the clamp is the only somewhere else there is. Measured after the fix, across all
         // four rates and all four inputs: every one of the 5760 rides ends between 641 and 895 metres BELOW its
         // start, so the bound is never within three orders of magnitude of binding.
-        Assert.True(r.WorstNet <= SlideTransient, $"a heading climbed the creased face. {r.Measured}");
+        if (!(r.WorstNet <= SlideTransient)) Assert.Fail($"a heading climbed the creased face. {r.Describe(dt)}");
         Assert.Equal(0, r.Climbers);
 
         // NO FOOTING ANYWHERE ON THE FACE, on any heading. The single-heading census in
@@ -109,8 +114,8 @@ public partial class ClampRatchetTests
         // The ride has to have actually been a ride. Without this the whole sweep would pass trivially if the
         // character were ever seeded off the fixture or frozen in place, which is the failure mode a bound-only
         // acceptance test cannot distinguish from a pass.
-        Assert.True(r.WorstNet < -10f * SweepSeconds * SweepSettleFraction,
-            $"the sweep did not slide: no heading descended meaningfully. {r.Measured}");
+        if (!(r.WorstNet < -10f * SweepSeconds * SweepSettleFraction))
+            Assert.Fail($"the sweep did not slide: no heading descended meaningfully. {r.Describe(dt)}");
     }
 
     // ---- The marginal face: the same bar, INSIDE the friction ramp ----
@@ -155,7 +160,7 @@ public partial class ClampRatchetTests
 
         // The same bound as the cliff and for the same reason: a ride that ends above its start by more than the
         // run's own kinetic energy could buy has taken altitude from something that is not velocity.
-        Assert.True(r.WorstNet <= SlideTransient, $"a heading climbed the marginal face. {r.Measured}");
+        if (!(r.WorstNet <= SlideTransient)) Assert.Fail($"a heading climbed the marginal face. {r.Describe(dt)}");
         Assert.Equal(0, r.Climbers);
 
         // NO FOOTING ANYWHERE HERE EITHER, which is what keeps this a SLIDE sweep rather than a walk. The
@@ -167,8 +172,8 @@ public partial class ClampRatchetTests
         // The ride has to have been a ride, and this is the face where that check earns its keep. Friction takes
         // roughly four fifths of the pull here, so "it barely moved" is a plausible failure on this face in a way
         // it is not on the cliff, and a character frozen in place would pass every bound above.
-        Assert.True(r.WorstNet < -10f * SweepSeconds * SweepSettleFraction,
-            $"the marginal sweep did not slide: no heading descended meaningfully. {r.Measured}");
+        if (!(r.WorstNet < -10f * SweepSeconds * SweepSettleFraction))
+            Assert.Fail($"the marginal sweep did not slide: no heading descended meaningfully. {r.Describe(dt)}");
     }
 
     // The four input combinations every heading is ridden with: the speed the character is asking for, and whether

@@ -300,15 +300,18 @@ In this repository:
     when a build of the tree would still change it, so build it first, and again after a commit.
   - A fault inside an ordinary function is compiled once with the others, behind a guard. Everything else gets a build
     of its own, `constexpr` functions included. Set `own-build = true` for a fault about floating point contraction,
-    inlining or data layout, because a guard can hide it.
+    inlining or data layout, because a guard can hide it. Each such fault compiles every object that reads its file and
+    that a named test links, so a fault in a widely read header costs minutes. The first line of a run says how many.
   - C# constants, default arguments and signatures are compiled into the projects that use them. When a fault changes
     one, the tool compiles those projects again too. It uses xUnit v2 from the test output and applies the managed
     codec settings unless native tests are enabled.
   - `--list` names the faults and their build types. `--jobs` controls compiler concurrency only.
   - A run is never evidence for a gate. The tests still have to pass in a shipping build, which Product CI makes.
-  - Run `scripts/tests/native-break.test.py` for validation and cleanup and `scripts/tests/native-break-verdicts.test.py`
-    for C++ verdicts. Both need Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp*.test.py`
-    need NuGet and the .NET 11 SDK beside .NET 10.
+  - Run `scripts/tests/native-break.test.py` for validation and cleanup, `scripts/tests/native-break-verdicts.test.py`
+    for C++ verdicts, `scripts/tests/native-break-clean.test.py` for the clean side of a fault and
+    `scripts/tests/native-break-workspace.test.py` for what one fault leaves to the next. They need
+    Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp*.test.py` need NuGet and the .NET 11 SDK
+    beside .NET 10.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
@@ -515,9 +518,9 @@ On macOS, the local working and final gates can reuse SDL's compiler and SDK pro
 worktree. Each preset has its own answers. The store holds boolean results from successful clean configures
 under `$XDG_CACHE_HOME/khaozengine/native-gate/configure-probes`, with `~/.cache` as the default cache home.
 The lookup runs only when the gate has to configure. For a configured working build, Ninja handles listing
-edits. A final build uses the same folder and configures from scratch when its configure inputs changed, its CMake cache
-was edited or CMake ran there since for anything else, such as a working run. A working run accepts the configure of a
-final run.
+edits. An edit of a source or a header runs no configure. A final build uses the same folder and configures from
+scratch when its configure inputs changed, its CMake cache was edited or CMake ran there since for anything else, such
+as a working run. A working run accepts the configure of a final run.
 The gate removes the cache and CMake's own files itself, because `cmake --fresh` deletes the objects of the top folder
 with them. Ninja then compiles only what changed.
 

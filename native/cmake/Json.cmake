@@ -27,5 +27,5 @@ endif()
 target_compile_options(khaoz_native_json_objects PRIVATE ${json_fp_options})
 # The reader restores the floating point environment of its caller.
 set_property(SOURCE "${json_sources}/json_reader.cpp" APPEND PROPERTY COMPILE_OPTIONS ${json_fp_environment_options})
-target_link_libraries(khaoz_native_objects INTERFACE
-    $<TARGET_OBJECTS:khaoz_native_json_objects> $<LINK_ONLY:khaoz_yyjson>)
+target_sources(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_json_objects>)
+target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_yyjson>)

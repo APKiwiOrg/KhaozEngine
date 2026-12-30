@@ -833,7 +833,12 @@ def main():
         return 26
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
-        print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)
+        if args.allow_reused_objects or args.gpu_suite_rid:
+            print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)
+        else:
+            print(f"Make a library from nothing with: gh workflow run {WORKFLOW} --ref main -f native-library=true\n"
+                  f"If that run is red on a byte difference, run: gh workflow run {WORKFLOW} --ref main",
+                  file=sys.stderr)
         return 22
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
         print(f"native-stage: refused: {error}", file=sys.stderr)

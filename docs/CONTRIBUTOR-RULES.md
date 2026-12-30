@@ -378,6 +378,11 @@ native world data tests of Linux and Windows beside the build. The package waits
 builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
 by skipping. Retained-stage consumers require a successful producer run.
 
+Linux native builds of pull requests and merge groups reuse compiled objects that only the library run on
+`main` saves. That run compares its library from nothing with the one the landing tested. An open issue labelled
+`native-object-cache-off` turns reuse off for the platforms its title names. See
+[Object cache of Product CI](../native/README.md#object-cache-of-product-ci) before you close one.
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -792,9 +797,19 @@ of only the failed jobs keeps them, a full rerun that skipped them offers no sta
 fine-grained token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
 access. A pull request run must come from this repository, and its head must be reachable from the
 packing commit or a fetched ref from the canonical origin.
-`--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch
-`product-ci.yml` on the ref and wait for it to pass before retrying. Product CI retains the
-artifacts for seven days. The release workflow resolves the same stage before packing.
+`--dry-run` resolves and reports the stage and feed. The feed and a release take only a library with zero
+reused objects, and never fall back to another. Pull requests and merge groups can reuse objects, so a push to
+`main` that changes `native/` starts a
+[library run](../native/README.md#object-cache-of-product-ci) that builds one from nothing. If the stage is
+unavailable, because that run was replaced or its artifacts expired, dispatch it and wait for it to pass:
+
+```sh
+gh workflow run product-ci.yml --ref main -f native-library=true
+```
+
+A library run that is red on a byte difference offers no stage. Dispatch `product-ci.yml` without the input
+then, which compiles everything and compares nothing. Product CI retains the artifacts for seven days. The
+release workflow resolves the same stage before packing.
 
 `scripts/pack-local-feed.sh` refuses to overwrite a released version unless the tree is exactly that
 clean tagged commit. It also refuses to write the shared feed until HEAD is an ancestor of current

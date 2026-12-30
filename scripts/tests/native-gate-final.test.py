@@ -104,6 +104,7 @@ class Final(GateCase):
                 "native/src/gpu/gpu.cpp": [metal, vulkan], RENDER_CPP: [metal, vulkan], "KhaozEngine.Render3D/Scene.cs": [metal, vulkan],
                 "KhaozEngine.Render3D/Shaders/sky.slang": [metal, vulkan], "native/src/gpu/vulkan/device.cpp": [metal, vulkan, windows],
                 "KhaozEngine.Gpu.Vulkan/Backend.cs": [metal, vulkan, windows], "native/src/audio/audio.cpp": [],
+                "native/src/platform/tests/test_platform_replay.cpp": [],
                 "native/src/gpu/presentation/win32_vulkan_window.cpp": [metal, vulkan, windows], "native/managed/NativeGpuApi.cs": [metal, vulkan],
                 "KhaozEngine.Terrain.Render3D/Cover.cs": [metal, vulkan], "build/KhaozEngine.Shaders.targets": [metal, vulkan]}.items():
             with self.subTest(path):

@@ -39,7 +39,7 @@ METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCapture
 METAL_WINDOWS = re.compile(r"KhaozEngine\.(Windowing|Platform|Gpu\.Metal)/|KhaozEngine\.Game(\.\w+)?/GameApp"
                            r"|KhaozEngine\.Gpu/.*(Close|Window|Swapchain|Frame(Capture|Submission)|Device(Context|Liveness))"
                            r"|KhaozEngine\.Render\.Tests/Gpu/(Metal\w*Window|QualificationStartup)|native/managed/KhaozNative\.Platform"
-                           r"|native/src/(platform|gpu/metal)/|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
+                           r"|native/src/(platform/(?!tests/)|gpu/metal/)|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
                            r"|native/tests/(gpu|metal)_window_fixture")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
 GUESSES = {"Tidy": 13, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}

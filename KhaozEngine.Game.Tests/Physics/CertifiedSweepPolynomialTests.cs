@@ -134,6 +134,15 @@ public sealed class CertifiedSweepPolynomialTests
         Assert.False(BoundedGeometryArithmetic.TryAddSweepInteger(left, right, out _));
         left.Exponent = right.Exponent = int.MaxValue;
         Assert.False(BoundedGeometryArithmetic.TryAddSweepInteger(left, right, out _));
+        var exact = new SweepExactWorkspace();
+        int one = exact.Constant(1), minusOne = exact.Constant(-1), checkpoint = exact.Checkpoint;
+        int dropped = exact.Constant(3);
+        exact.Restore(checkpoint);
+        // The sum is built in the slot that held 3.
+        Assert.Equal(GeometrySign.Zero, exact.Sign(exact.Add(one, minusOne)));
+        exact.Restore(checkpoint);
+        exact.Square(dropped);
+        Assert.False(exact.IsResolved);
     }
 
     static void Refused(in SweepFeatureRegime regime, double width, ref CapsuleSweepWork work, SweepExactWorkspace exact)

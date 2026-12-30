@@ -87,7 +87,7 @@ class NativeFpScopeTests(unittest.TestCase):
 
     def test_split_tiles_sources_use_worlddata_flags_only_in_selected_domain(self):
         physics = self.entries.copy()
-        for source in ("src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp"):
+        for source in ("src/abi/tiles_admission_abi.cpp", "tests/measure_tiles_channels.cpp", "tests/test_map_root.cpp"):
             with self.subTest(source=source):
                 self.write_source(source, '#include "common/fp_scope.hpp"\n')
                 command = f"clang++ -I src -c {source}"
@@ -141,6 +141,23 @@ class NativeFpScopeTests(unittest.TestCase):
                     del self.entries[source]
                     self.assert_rejected(self.run_guard(*selection), source)
                     self.entries[source] = entries[source]
+
+    def test_a_render_source_over_world_data_is_required_only_with_both_domains(self):
+        areas = (self.native / "areas.txt").read_text(encoding="utf-8")
+        self.write_source("areas.txt", areas + "assets render\n")
+        self.write_source("src/render/producers/chunk.hpp", '#include "khaoz/worlddata/terrain_read.hpp"\n')
+        reader, other = "src/render/producers/chunk.cpp", "src/render/producers/patches.cpp"
+        self.write_source(reader, '#include "chunk.hpp"\n#include "common/fp_scope.hpp"\n')
+        self.write_source(other, '#include "common/fp_scope.hpp"\n')
+        entry = {source: {"directory": str(self.native), "file": source,
+                          "command": f"clang++ -frounding-math -c {source}"} for source in (reader, other)}
+        self.entries[other] = entry[other]
+        self.assert_passed(self.run_guard("--domains=render", "--no-tests"))
+        self.assert_rejected(self.run_guard("--domains=render;worlddata", "--no-tests"), reader)
+        self.entries[reader] = entry[reader]
+        self.assert_passed(self.run_guard("--domains=render;worlddata", "--no-tests"))
+        del self.entries[other]
+        self.assert_rejected(self.run_guard("--domains=render", "--no-tests"), other)
 
     def test_physics_without_testing_does_not_require_test_boundaries(self):
         self.entries = {source: entry for source, entry in self.entries.items() if not source.startswith("tests/")}

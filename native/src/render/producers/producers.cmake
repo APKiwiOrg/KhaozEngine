@@ -11,7 +11,7 @@ target_sources(khaoz_render_objects PRIVATE ${producer_sources})
 if(BUILD_TESTING)
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp")
-        khaoz_add_doctest(render.Cpu.ProducersTerrain 2 --test-suite=RenderProducersTerrain)
+        khaoz_add_doctest(render.Cpu.ProducersTerrain 3 --test-suite=RenderProducersTerrain)
     endif()
 
     # The stub has its own executable, so every build proves it, with or without the world data.

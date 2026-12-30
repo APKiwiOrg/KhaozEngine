@@ -35,6 +35,7 @@ LOADER_NAMES = [
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
         "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+        "ProducersBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -515,7 +516,9 @@ class NativeCiTests(unittest.TestCase):
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent
-        registration = (native / "src/render/CMakeLists.txt").read_text(encoding="utf-8")
+        render = native / "src/render"
+        registration = "".join(path.read_text(encoding="utf-8")
+                               for path in (render / "CMakeLists.txt", *sorted(render.rglob("*.cmake"))))
         registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])

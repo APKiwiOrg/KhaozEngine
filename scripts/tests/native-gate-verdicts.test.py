@@ -1,10 +1,11 @@
 """Check what the native gate says of a run that covers less, or that may not start, in a worktree that never built."""
 
 import shutil
+import sys
 import unittest
 from unittest import mock
 
-from native_gate_fixture import DOCUMENTS, HERE, RENDER_TESTS, GateCase
+from native_gate_fixture import DOCUMENTS, GPU, HERE, METAL, ORDINARY, RENDER_CPP, RENDER_TESTS, GateCase, lint
 from native_gate.locks import run_lock
 
 
@@ -32,6 +33,26 @@ class Verdicts(GateCase):
         self.assertEqual((run.code, run.states("passed")), (3, {"native build", *DOCUMENTS}), run.output)
         self.assertIn("managed: 1 steps, because of --skip managed", run.output)
         self.assertIn("passed in part, which is not evidence", run.output)
+
+    def test_a_finding_of_a_check_stops_everything_expensive_and_shows_with_the_others(self):
+        self.fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT\n")
+        self.fixture.append("docs/notes.md", "FAULT doc-versions\n")
+        for jobs in (False, True):
+            with self.subTest(jobs=jobs):
+                run = self.fixture.gate(*HERE, jobs=jobs)
+                self.assertEqual((run.code, run.states("failed")), (1, {"format", "doc versions", *lint("src/render/render.cpp")}), run.output)
+                # Jobs run in processes of their own, which see the real host.
+                gpu = GPU - METAL if jobs and sys.platform != "darwin" else GPU
+                expensive = {"native tests", "managed build 1", *gpu, *(ORDINARY & run.steps.keys()), "Physics.Tests native"}
+                self.assertEqual(run.states("not run"), expensive - run.states("unchanged"), run.output)
+                self.assertFalse(self.fixture.called("ctest"))
+                ran, red = ({run.steps[name]["part"] for state in states for name in run.states(state)}
+                            for states in (("passed", "failed"), ("failed",)))
+                for name in run.states("not run"):
+                    self.assertEqual({part for part in ran if part in run.steps[name]["reason"]}, red, name)
+        run = self.fixture.gate(*HERE, "--go-on", "the library is the same")
+        self.assertFalse(run.states("not run"), run.output)
+        self.assertEqual(run.summary["options"]["go_on"], "the library is the same")
 
     def test_a_host_without_vulkan_gives_a_verdict_in_part(self):
         self.fixture.append(RENDER_TESTS, "class More { }\n")

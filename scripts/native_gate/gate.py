@@ -36,6 +36,8 @@ class Options:
     skip: list = field(default_factory=list)
     receipts: bool = True
     jobs: int = 8
+    # Why the tests start although a check, guard or lint step is red.
+    go_on: str = ""
 
 
 class Gate:

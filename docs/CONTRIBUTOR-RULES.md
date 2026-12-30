@@ -414,7 +414,8 @@ While 40 or more hosted jobs run it waits about 20 minutes, so start it in the b
 once, and the merge queue needs room.
 
 The check runs the Product CI Linux jobs selected by the branch diff against main, including the Linux native
-and Vulkan jobs when selected. It omits macOS, Windows, the native package and its smoke tests, and the
+and Vulkan jobs when selected. When library sources changed it also builds the library with the runner's own GCC, as
+`foliage-conformance` does. It omits macOS, Windows, the native package and its smoke tests, and the
 separate GPU, terrain and tooling workflows. The branch check gives early feedback. Merge evidence comes
 from the required Product CI run. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
@@ -434,6 +435,12 @@ sources with `metal` or `cocoa` in their path or `__APPLE__` or `metal_stdlib` i
 Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas
 only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
 `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+
+After the native build the checks, guards and lint run first, all of them to their end, so one run shows every finding.
+The native tests, the managed build, the managed tests and the GPU suites start only when all of those are green. A
+finding there means a changed file, and what ran after it would have to run again. `--go-on REASON` starts them all the
+same, for example when the finding is in a file that the library and the tests do not read. The verdict and the run's
+`summary.json` keep the reason, and a red step stays red.
 
 Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
 working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their
@@ -505,7 +512,8 @@ Product CI runs only a golden subset of the GPU suites on Vulkan. After a change
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. The
 window tests of the Metal leg run in the merge queue and not in a pull request. After a change of the windows, their
 presentation on Metal or the close of a device the verdict names a Metal run with the ordinary renderer for them as
-well, because `renderer=native` skips them. Start the runs by hand once the whole Product CI run of the commit is
+well, because `renderer=native` skips them. After any other native change it names no run, since the landing runs the full
+Metal suite, windows included. Start the runs by hand once the whole Product CI run of the commit is
 green, because they take its native build and most of their jobs fail at once without it. Start one after the other,
 since a new run on a branch cancels the last one.
 

@@ -233,6 +233,7 @@ jobs:
               jq -r --arg reason "$SCOPE_REASON" '
                 .group_reuse | [
                   "Test: secrets",
+                  "Test: against the base",
                   (if .metal then "the full Metal suite" else empty end),
                   (if .tooling then "the macOS renderer tooling row" else empty end)
                 ] as $lanes
@@ -331,6 +332,30 @@ jobs:
             echo "physics-matrix=$physics"
             echo "llvm=$llvm"
           } >> "$GITHUB_OUTPUT"
+
+  # What judges a change against its base. Another run of the same tree can have had another base.
+  base-checks:
+    needs: scope
+    if: inputs.linux-only || github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    name: 'Test: against the base'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check native ABI version against the base
+        env:
+          LINUX_BASE: ${{ needs.scope.outputs.linux-base }}
+        run: |
+          # The tested merge commit's first parent is its exact base, also behind earlier entries in a batched group.
+          base=${LINUX_BASE:-$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)}
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          python3 -B native/scripts/check-native-abi-bump.py --base "$base"
 
   linux:
     name: Linux x64 product
@@ -2075,17 +2100,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check native ABI version against the base
-        if: inputs.linux-only || github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        env:
-          LINUX_BASE: ${{ needs.scope.outputs.linux-base }}
-        run: |
-          # The tested merge commit's first parent is its exact base, also behind earlier entries in a batched group.
-          base=${LINUX_BASE:-$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)}
-          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "$base"
-          fi
-          python3 -B native/scripts/check-native-abi-bump.py --base "$base"
       # Its other tests run after a change of the scripts, but this one reads the native build files.
       - name: Check that the local gate knows every source for a Mac alone
         run: python3 -B scripts/tests/native-gate.test.py MacSources
@@ -2245,7 +2259,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, product-tests, tooling, gpu-test-output, metal-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos]
+    needs: [test-secrets, scope, base-checks, linux, product-tests, tooling, gpu-test-output, metal-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos]
     if: always()
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2349,7 +2363,7 @@ jobs:
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
@@ -2363,6 +2377,7 @@ jobs:
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && !contains(fromJSON(needs.scope.outputs.pr-tooling-suites), 'renderer')) && 'tooling-pr-macos' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.full != 'true' && !contains(fromJSON(needs.scope.outputs.segments), 'tooling')) && 'tooling' || '',
+                (github.event_name == 'push' && needs.scope.outputs.pr-full != 'true') && 'base-checks' || '',
                 inputs.linux-only && 'water-arm64 native-gpu-osx-arm64 native-pack native-smoke native-smoke-unsupported native-build-osx-arm64 native-build-win-x64 native-managed-osx-arm64 native-managed-win-x64' || '',
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) &&
                 needs.scope.outputs.pr-full != 'true' && (github.event_name != 'merge_group' ||
@@ -2370,7 +2385,7 @@ jobs:
                 'metal-test-output' || '') || '' }}
           allow-skipped-always: >-
             ${{ (inputs.linux-only || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal test output"]' ||
+                '["gpu-pr","GPU","gpu-pr-metal","GPU Metal","terrain-pr","Terrain format","terrain-pr-macos","Terrain format macOS","tooling-pr","Tooling validation","tooling-pr-macos","Tooling validation macOS","metal-test-output","Build: Metal test output","base-checks","Test: against the base"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ (inputs.linux-only || needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||

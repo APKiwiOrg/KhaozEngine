@@ -356,6 +356,10 @@ int serve(int argc, char** argv) {
         sizes += (sizes.empty() ? "" : ",") + std::to_string(at->second.generation->work().retained_bytes);
         windows.push_back(window);
     }
+    const auto hash = khaoz::worlddata::detail::selected_sha256_backend();
+    std::cerr << "C++ side: SHA-256 "
+              << (hash == khaoz::worlddata::detail::sha256_backend::portable ? "portable" : "by instruction")
+              << ", fused steps " << (math.fused_steps ? "on" : "off") << '\n';
     std::cout << "READY\t" << sizes << '\n' << std::flush;
     for (std::string command; std::getline(std::cin, command);)
         std::cout << run(windows.at(number<std::size_t>(command)), limits, extents, math) << '\n' << std::flush;

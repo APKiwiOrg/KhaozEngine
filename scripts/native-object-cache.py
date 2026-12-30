@@ -13,7 +13,7 @@ import tempfile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
 from native_object_policy import LINUX_RIDS, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS, switched_off
-from native_source import NATIVE, pack_source_identity
+from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import (domain_set, inventory_files, read_inventory, require_fresh_objects, sha256, validate,
                           write_inventory)
 
@@ -96,6 +96,13 @@ def compare(args):
     return 1 if finding["status"] == "different" else 0
 
 
+def landing_runs_first():
+    """The successful runs, those of this commit and its parents first, where the run that tested a landing is."""
+    near = set(subprocess.check_output([*git_command(NATIVE), "rev-list", "--parents", "-n", "1", "HEAD"],
+                                       text=True).split())
+    return sorted(RESOLVER["successful_runs"](), key=lambda run: run["headSha"] not in near)
+
+
 def takeover(args):
     source = pack_source_identity()
     domains = shipping_domains()
@@ -106,7 +113,7 @@ def takeover(args):
             try:
                 # The same tree is every source and script byte for byte, whichever commit and event built it.
                 stage, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "proof.json",
-                                             None, tree=source["tree"])
+                                             landing_runs_first(), tree=source["tree"])
             except (StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
                 summarize(f"`{rid}`: no library from nothing of this tree to take over, so it is built. {error}")
                 continue

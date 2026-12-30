@@ -7733,7 +7733,8 @@ Windows and macOS build on a Linux runner in a library run when a stage with zer
 source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
 event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
-native inputs. `Scope` takes the newest that fits. The build job checks the tree again, names this commit in the
+native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
+six minutes ends with no stage. The build job checks the tree again, names this commit in the
 inventory entry's `source`, keeps the origin in `taken_over` as its run, attempt and commit, and uploads the stage
 under the usual name. No Mac or Windows machine runs. `Test: native-worlddata-win-x64` then checks that the job of
 that name passed in the run and attempt that made the stage. Without such a stage the job builds as always.

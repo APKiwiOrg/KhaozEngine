@@ -414,6 +414,13 @@ restores its shard solution and selects and stages the verified `osx-arm64` libr
 [native stage rules for test builds](../native/README.md#verified-staging-and-packaging).
 `dotnet test --no-build` still checks the output library and required domains before starting VSTest.
 
+`Build: product test output` of Product CI uses the same property for the Linux test parts and `Linux x64 product`, and
+packs their output with `scripts/ci-product-output.py`. A new step of `Linux x64 product` that tests another project
+needs it in `product_outputs` of `scripts/ci-product-build.py`. A job stages its unpacked output with
+`dotnet msbuild SOLUTION -t:StageNativeTestOutput -p:Configuration=Release -p:VSTestNoBuild=true`. Change the number of
+parts only through the weights in `.github/ci-projects.json` or `MAX_TEST_PARTS` in `scripts/ci-product-build.py`. The rules
+are in [Decision 5](design/CI-SELECTIVE-TESTS.md#decision-5-product-and-release-validation).
+
 ### Linux check
 
 Run `python3 -B scripts/linux-check.py` from a clean, committed branch other than main. It pushes the branch
@@ -430,35 +437,54 @@ from the required Product CI run.
 With `--tooling` it starts only `Test: tooling`, which runs the whole script manifest and gives no Product CI
 verdict. See the [Linux check design](design/CI-SELECTIVE-TESTS.md#linux-check).
 
+### Hosted timing
+
+Time code with the `Hosted timing` workflow, because a number from a shared desktop is noise. Start it by hand:
+
+```sh
+gh workflow run hosted-timing.yml -f ref=<branch or SHA> -f project=<path of a console .csproj> -f arguments="<words>"
+```
+
+It builds the engine, the shipping native library and the program of that ref in Release, then runs the program in one
+to five jobs (`repeats`) on standard Linux or Windows machines (`systems`). Each job may take 45 minutes. Output,
+processor name and load stand in the run summary and in the artifact `timing` for seven days. `native-target` also
+builds one CMake program. The program finds it in the folder `TIMING_NATIVE` and leaves files in `TIMING_OUTPUT`.
+
+It measures and never judges. A job fails when the program does, so a program never fails because of a time, and no
+gate reads a run. The timing program stays on its branch and never lands. Compare both sides inside one job, because
+each job can get another processor. Load and stress runs stay with `stress-test.yml` and the owner's permission.
+A pull request that changes `hosted-timing.yml` runs it once by itself, on both systems.
+
 ### Native gate
 
 `python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree,
-new files included, with the commit the branch left `--base` at, `origin/main` unless you name another.
+new files included, with the commit the branch left `--base` at, `origin/main` unless you name another. It looks that
+commit up once, prints it at the start and in the verdict, and keeps it to the end when a merge moves `--base` meanwhile.
 
 | Run | Preset | Steps | Use |
 |---|---|---|---|
-| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | Those the change seems to reach, by folders, the project graph and file names. It can miss a test | While working. Never evidence |
-| `native-gate.py --final` | The same. In CI every run takes the ordinary preset | What Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
+| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | The conventions, and those the change seems to reach by folders, the project graph and file names. It can miss a test | While working. Never evidence |
+| `native-gate.py --final` | The same. In CI every run takes the ordinary preset | The conventions, and what Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
 
-`--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
-tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
-sources with `metal` or `cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of
-Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas
-only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
-`native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+`--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, and lint of the sources
+the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and sources with `metal` or
+`cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of Product CI fails when a
+build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas only. After a change
+of nothing but prose it runs the conventions and the whitespace check of Git alone. Without a change under `native/`,
+`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
 **Include check.** The precompiled headers of the dev preset make the build faster and leave the machine code the same.
 One check is lost: a source compiles although it misses an include, because the header brings it along. A final run with
 that preset therefore asks GitHub once, at its end, for `Build: native-osx-arm64` of Product CI, which compiles without
-the headers. It reads the newest run of exactly the commit it checked whose job compiled, and the newest attempt of that
-run. A library run takes the Mac's library over from another run, so an older run answers for it. A red step fails the
-run whatever the answer is.
+the headers. It reads the runs of exactly the commit it checked, the newest first, and the newest attempt of each. A job
+that was left out, was cancelled or took the library over from another run says nothing about the code, so the next older
+run answers. A red step fails the run whatever the answer is.
 
 | Include check | When | Exit code |
 |---|---|---|
 | green | The job passed | 0 |
 | red | The job failed, for whatever reason | 1 |
-| open | The job is not finished, was cancelled, was left out or compiled nothing, the commit has no run, or GitHub could not be read | 4, no evidence |
+| open | The job is not finished, no run of the commit has one that says anything, or GitHub could not be read | 4, no evidence |
 
 The verdict and `summary.json` name the job with its address. A pull request compiles GitHub's merge of the commit into
 main, so the verdict names that merge and says whether its `native/` is the same. The gate never waits for the job. After
@@ -466,6 +492,14 @@ an open answer run the same `--final` again on that commit once the job is done.
 asks again. A change without a file under `native/` needs no answer, and Linux and CI build without the headers.
 [`check-native-dev-sources.py`](../native/README.md#local-development-build) finds a missing include in the changed
 files before Product CI does.
+
+Both runs take every check of `scripts/check_conventions.py` on every change, each as a step with its own log and
+receipt, so a finding there does not wait for `Test: conventions` of Product CI. The gate shows them new files that Git
+does not hold yet.
+
+Both runs also take the Python tests that `Test: native-lint` starts from `native/scripts`, each when a file it reads
+changed, such as a list of required tests. The gate reads their names from `product-ci.yml`. The verdict leaves those
+that take minutes to that job.
 
 After the native build the checks, guards and lint run first, all of them to their end, so one run shows every finding.
 The native tests, the managed build, the managed tests and the GPU suites start only when all of those are green. A
@@ -564,7 +598,7 @@ since a new run on a branch cancels the last one.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every chosen step passed, now or before on the same inputs |
+| 0 | Every chosen step passed, now or before on the same inputs, and the include check is green or not needed |
 | 1 | A step failed or did not run, the include check is red, or the tree, `HEAD` or the native build folder changed during the run |
 | 2 | The gate could not run, or the base already holds this tree |
 | 3 | `passed in part`. The host or `--skip` left out steps that the change needs, and the verdict names them. No evidence |
@@ -591,7 +625,8 @@ a final run holds every file of the native area for a native step and every file
 takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
 step to read, and a changed comment in native code keeps its test receipts. Tool versions, the environment and the gate's
 own scripts count in both. A final run takes nothing from a working run but the objects in the native build folder, and
-Ninja decides which of those still stand. A CI environment uses no receipts.
+Ninja decides which of those still stand. Ninja goes by time, so before a build the gate gives a new time to every
+source that something moved, renamed or put back since its last build. A CI environment uses no receipts.
 
 **When something looks wrong**
 
@@ -733,14 +768,20 @@ commit. It restores, builds, packs and publishes, skips the full test, determini
 jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
 manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
-The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
-`scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,
-`scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The dash, prose, file
-size, scratch and home-path checks judge a tracked file by its content in the index, or by its working copy when
-`git diff` lists it, because opening every file takes minutes on a machine that scans each open. They skip an
-untracked file until it is added. `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project
-already needs its documentation. A file marked `assume-unchanged` or `skip-worktree` is judged by the index alone,
-and a file behind a clean filter such as Git LFS by the pointer the index holds.
+`python3 -B scripts/check_conventions.py` runs every convention check of the repository side by side, in one to two
+minutes on a busy Mac. It waits for all of them and shows each red one with its output. `CHECKS` in that file is the one list.
+`Test: conventions` of Product CI and the `ci` workflow run the script, and the native gate makes a step of each entry, so
+a new check is one new entry. The script runs the whole-tree guards with `--tree`, the lists of managed renderer tests,
+Vulkan skips and required test names, and the document versions. It also fails when the baseline of the prose or the file
+size check is gone, because those two pass without one. Through build-slot it is one job of kind `lint`.
+
+Run by hand, the check of the managed renderer tests sees tracked files only, so add a new test with `git add -N`
+first. The native gate needs no such step. The dash, prose, file size, scratch and home-path checks judge a tracked
+file by its content in the index, or by its working copy when `git diff` lists it, because opening every file takes
+minutes on a machine that scans each open. They skip an untracked file until it is added.
+`scripts/check-doc-versions.sh` reads projects from disk, so an untracked project already needs its documentation. A
+file marked `assume-unchanged` or `skip-worktree` is judged by the index alone, and a file behind a clean filter such
+as Git LFS by the pointer the index holds.
 Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
 pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits

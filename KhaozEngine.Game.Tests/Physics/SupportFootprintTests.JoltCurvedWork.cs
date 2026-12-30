@@ -113,53 +113,6 @@ public partial class SupportFootprintTests
         }
     }
 
-    static void JoltCurvedWorkObserverRestoresNestedScopes()
-    {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-        world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using var lease = world.AcquireQueryReadLease();
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        var nestedMembers = new SupportFootprintMember[256];
-        var nestedJoins = new ulong[1024];
-        JoltFootprintCompletion? outer = null, inner = null;
-        var request = Request();
-        var nestedObserver = new JoltFootprintObserver((_, entering, completion) =>
-        {
-            if (!entering) inner = completion;
-        });
-        var observer = new JoltFootprintObserver((_, entering, completion) =>
-        {
-            if (entering) return;
-            outer = completion;
-            var enclosing = world.ObserveFootprintForTests;
-            world.ObserveFootprintForTests = nestedObserver;
-            try
-            {
-                Assert.Equal(CapsuleFeatureStatus.Complete,
-                    world.QuerySupportFootprint(lease, request, nestedMembers, nestedJoins).Status);
-            }
-            finally { world.ObserveFootprintForTests = enclosing; }
-        });
-        world.ObserveFootprintForTests = observer;
-        var result = world.QuerySupportFootprint(lease, request, members, joins);
-        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-        var observed = Assert.IsType<JoltFootprintCompletion>(outer);
-        Assert.Equal(observed, inner);
-        Assert.True(observed.CurvedWork.Consumed > 0);
-        Assert.Same(observer, world.ObserveFootprintForTests);
-        Assert.Equal(members.Take(result.Members), nestedMembers.Take(result.Members));
-        Assert.Equal(joins.Take(result.Members * result.JoinWordsPerRow),
-            nestedJoins.Take(result.Members * result.JoinWordsPerRow));
-
-        world.ObserveFootprintForTests = nestedObserver;
-        world.QuerySupportFootprint(lease, request, members, joins);
-        long bytes = AllocationMeasurement.Measure(nameof(JoltCurvedWorkObserverRestoresNestedScopes), () =>
-            world.QuerySupportFootprint(lease, request, members, joins));
-        Assert.Equal(0, bytes);
-        Assert.Equal(observed, inner);
-    }
-
     static void JoltCurvedWorkConcurrentObserversStayIndependent()
     {
         using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

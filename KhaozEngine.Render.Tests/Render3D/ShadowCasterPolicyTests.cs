@@ -66,7 +66,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             // Interleaved meshes: the classification must follow each instance to its SCATTERED slot, not its
             // submission index, or the depth pass would skip the wrong props.
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(5, 10f),                              // slot 0 (mesh 5 run)
                 Inst(2, 20f, castsShadows: false),         // slot 2 (mesh 2 run)
@@ -92,7 +92,7 @@ namespace KhaozEngine.Tests.Render3D
         public void Grouping_without_a_kind_list_is_the_unchanged_call()
         {
             // The optional output is genuinely optional: omitting it must not disturb the grouping at all.
-            var items = new List<SceneInstances.Instance> { Inst(1, 0f, castsShadows: false), Inst(1, 1f) };
+            var items = new SceneInstances.Instance[] { Inst(1, 0f, castsShadows: false), Inst(1, 1f) };
             var data = new List<ModelRenderer.InstanceData>();
             var runs = new List<Scene3D.MeshRun>();
             Scene3D.GroupInstances(items, data, runs);
@@ -106,12 +106,12 @@ namespace KhaozEngine.Tests.Render3D
             var kinds = new List<ShadowCastKind> { ShadowCastKind.Dissolving, ShadowCastKind.None };
             var data = new List<ModelRenderer.InstanceData>();
             var runs = new List<Scene3D.MeshRun>();
-            Scene3D.GroupInstances(new List<SceneInstances.Instance> { Inst(0, 0f) }, data, runs, null, kinds);
+            Scene3D.GroupInstances(new SceneInstances.Instance[] { Inst(0, 0f) }, data, runs, null, kinds);
             Assert.Single(kinds);
             Assert.Equal(ShadowCastKind.Opaque, kinds[0]);
 
             // An empty frame empties it too (a stale classification would misroute the next frame's spans).
-            Scene3D.GroupInstances(new List<SceneInstances.Instance>(), data, runs, null, kinds);
+            Scene3D.GroupInstances([], data, runs, null, kinds);
             Assert.Empty(kinds);
         }
 
@@ -233,7 +233,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             // Same interleave as the cast-kind test: the flag has to follow each instance to its SCATTERED slot,
             // because the main-pass mask is indexed by uploaded slot rather than by submission order.
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(5, 10f),                          // slot 0 (mesh 5 run)
                 Inst(2, 20f, shadowOnly: true),        // slot 2 (mesh 2 run)
@@ -259,7 +259,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             // A rejected opt-out ahead of the shadow-only instance SHIFTS its slot down. An index-aligned list has
             // to shift with it, or the mask would hide the wrong prop and show the roof.
-            var items = new List<SceneInstances.Instance>
+            var items = new SceneInstances.Instance[]
             {
                 Inst(4, 0f, castsShadows: false),      // dropped by retention
                 Inst(4, 1f, shadowOnly: true),         // slot 0 after the drop
@@ -285,12 +285,12 @@ namespace KhaozEngine.Tests.Render3D
             var shadowOnly = new List<bool> { true, true, true };
             var data = new List<ModelRenderer.InstanceData>();
             var runs = new List<Scene3D.MeshRun>();
-            Scene3D.GroupInstances(new List<SceneInstances.Instance> { Inst(0, 0f) }, data, runs,
+            Scene3D.GroupInstances(new SceneInstances.Instance[] { Inst(0, 0f) }, data, runs,
                 shadowOnly: shadowOnly);
             Assert.Equal(new[] { false }, shadowOnly);
 
             // An empty frame empties it too: a stale flag would blank a slot the next frame genuinely draws.
-            Scene3D.GroupInstances(new List<SceneInstances.Instance>(), data, runs, shadowOnly: shadowOnly);
+            Scene3D.GroupInstances([], data, runs, shadowOnly: shadowOnly);
             Assert.Empty(shadowOnly);
         }
 

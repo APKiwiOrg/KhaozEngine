@@ -67,7 +67,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
     flags = audit_target_flags(rid, commands, clang_cl=clang_cl)
     target_only = ["--target", "khaoz_native"] if library_only else []
-    subprocess.run([cmake, "--build", str(build), *target_only], cwd=snapshot, env=environment, check=True)
+    # One failed run then shows the errors of every source.
+    subprocess.run([cmake, "--build", str(build), *target_only, "--", "-k", "0"], cwd=snapshot, env=environment, check=True)
     reused_objects = cache.reused_objects() if cache else 0
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher) != commands:

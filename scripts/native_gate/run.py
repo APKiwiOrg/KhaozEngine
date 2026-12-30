@@ -170,6 +170,8 @@ def run_gate(root, options):
         gate = _open(root, options, name)
         _drop_old_runs(gate)
         summary = Summary(gate)
+        print(f"native-gate: {summary.head[:12]} against {gate.fork[:12]}. That commit stays the base of this run, "
+              f"also when {options.base} moves on", flush=True)
         _run(gate, choose_runner(gate.root, gate.ci), summary)
         if summary.plan.notes.include_check:
             summary.includes = ask(gate.rid, summary.head, gate.tree.git("rev-parse", f"{summary.head}:native").decode().strip())
@@ -236,7 +238,8 @@ def _build_native(gate, runner, summary):
 
 def _write_plan(gate, parts):
     path = gate.run / "plan.json"
-    write_json(path, {"options": vars(gate.options), "run": gate.run.name, "base": gate.fork, "built": gate.built,
+    # The branch or commit named by --base can move on while the parts run.
+    write_json(path, {"options": {**vars(gate.options), "base": gate.fork}, "run": gate.run.name, "built": gate.built,
                       "parts": {part.name: part.describe() for part in parts}})
     return path
 
@@ -310,8 +313,6 @@ def run_planned_part(root, name, plan_path):
     if not plan or name not in plan["parts"]:
         raise GateError(f"{plan_path} has no part {name}")
     gate = Gate(root, Options(**plan["options"]), plan["run"], refresh=False)
-    if gate.fork != plan["base"]:
-        raise GateError(f"The base moved from {plan['base'][:12]} to {gate.fork[:12]}. Run the gate again")
     if plan["built"]:
         gate.trust_build(plan["built"])
     return PASSED if run_part(gate, name, plan["parts"][name], make_step) else FAILED

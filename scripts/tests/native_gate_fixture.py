@@ -16,6 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+from check_conventions import CHECKS
 from native_gate.gate import STATE, Gate, Options
 from native_gate.jobs import InOrder
 from native_gate.locks import run_lock
@@ -26,6 +27,9 @@ from native_gate.run import Summary, _build_native, run_planned_part
 SPEC = importlib.util.spec_from_file_location("native_gate_command", ROOT / "scripts/native-gate.py")
 COMMAND = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(COMMAND)
+
+# Apple's git and python3 in /usr/bin look the real tool up anew for each PATH, which takes up to half a minute on a busy Mac.
+GIT = subprocess.run(["git", "--exec-path"], check=True, capture_output=True, text=True).stdout.strip()
 
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
@@ -38,7 +42,7 @@ TOOLING_VERIFY = "tools/ScriptProbe.Verify"
 TOOLING_VERIFY_DEPENDENCY = "tools/ScriptProbe.Support"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
           "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets",
-          "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py")
+          "scripts/check_conventions.py", "scripts/required_test_lists.py", "scripts/csharp_test_source.py", "scripts/managed_test_index.py")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
@@ -57,10 +61,19 @@ for word; do
     case "$word" in *.cpp|*.hpp|*.h) if grep -H {fault} "$word"; then exit 1; fi ;; esac
 done
 """
+# GitHub's API, from the files of a test. Nothing here reaches the network.
+GITHUB = """#!/bin/sh
+for word; do path="${{word#repos/APKiwiOrg/KhaozEngine/}}"; done
+case "$*" in *--paginate*) pages=all ;; *) pages=first ;; esac
+exec cat "$FIXTURE_GITHUB/$pages/${{path%%\\?*}}"
+"""
 LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
 TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "gh", "xcrun", "getconf")
-GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests", "doc-versions")
+# The conventions that fail when a document names them after the word FAULT.
+GUARDS = {name: word for name, command in CHECKS.items() for word in command
+          if word.startswith("scripts/") and name != "required test names"}
+FAULTS = "git grep -q 'FAULT {name}$' -- docs README.md"
 
 # A check fails when a native file names it, or it and its first argument, after the word FAULT.
 CHECK = """import pathlib, sys
@@ -96,6 +109,9 @@ MANAGED = """REQUIRED_SUITES = {}
 def managed_projects(root):
     return (root / "native/ci/managed-tests.txt").read_text().split()
 """
+LISTS_TEST = """import pathlib, sys
+sys.exit("FAULT lists" in pathlib.Path(__file__).with_name("check-required-tests.py").read_text())
+"""
 SHARDS = "print('NativeRendererGpu=Required')\n"
 FAULT_PARTS = """FAULT_PARTS = ("1", "2")
 def fault_filter(part):
@@ -126,8 +142,9 @@ def files():
     """The text of every file the fixture writes itself."""
     texts = {
         ".gitignore": "bin/\nobj/\n/native/out/\n/local-feed/\n",
-        ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n", ".github/workflows/product-ci.yml": "jobs:\n",
-        "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
+        ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n",
+        ".github/workflows/product-ci.yml": "jobs:\n  printf 'scripts/%s.py\\n' test_lists \\\n    test_native_handoff |\n",
+        "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".prose-baseline": "# prose\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
         "test-shared/ManagedImageCodec.runsettings": "<RunSettings />\n",
         "native/areas.txt": "core core\naudio audio\ngpu gpu\nrender render\nworld physics\n", "Directory.Build.props": "<Project />\n",
         "native/CMakeLists.txt": "# flag -O2\n", "native/.clang-tidy": "Checks: all\n", "native/.clang-format": "Style: one\n",
@@ -148,6 +165,8 @@ def files():
         "native/tests/test_render.cpp": '#include "../src/render/render.hpp"\nint test = 1;\n',
         "native/tests/gpu_wait_fixture.cpp": "int wait = 1;\n", "native/tests/fixture.cpp": "int fixture = 1;\n",
         "native/ci/managed-tests.txt": "KhaozEngine.Physics.Tests/KhaozEngine.Physics.Tests.csproj\n",
+        "native/scripts/test_lists.py": LISTS_TEST,
+        "native/scripts/test_native_handoff.py": "raise SystemExit('this takes minutes')  # check-required-tests.py\n",
         "native/scripts/check-required-tests.py": ROSTER, "native/scripts/run-managed-tests.py": MANAGED,
         "native/scripts/generate-bindings.sh": 'exec python3 "$(dirname "$0")/bindings.py"\n',
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
@@ -222,8 +241,9 @@ def files():
     for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi", "bindings"):
         texts[f"native/scripts/{name}.py"] = CHECK
     texts["native/scripts/check-native-dev-sources.py"] = DATABASE + CHECK
-    for name in GUARDS:
-        texts[f"scripts/check-{name}.sh"] = f"! git grep -q 'FAULT {name}$' -- docs README.md\n"
+    for name, script in GUARDS.items():
+        faults = FAULTS.format(name=name)
+        texts[script] = f"import os, sys\nsys.exit(not os.system({faults!r}))\n" if script.endswith(".py") else f"! {faults}\n"
     presets = ("macos-arm64", "macos-arm64-dev", "linux-x64", "linux-arm64")
     texts["native/CMakePresets.json"] = json.dumps({"configurePresets": [{"name": name} for name in presets]})
     texts["native/ci/build-recipe.json"] = json.dumps({
@@ -254,7 +274,7 @@ class Repository:
         self.tools = self.folder / "tools"
         self.slots = self.folder / "slots"
         self.times = self.folder / ".cache/khaozengine/native-gate"
-        self.github = self.folder / "github.json"
+        self.github = self.folder / "github"
         # Runs inside this process take themselves for a Mac, whatever the host is.
         self.rid = "osx-arm64"
 
@@ -270,6 +290,7 @@ class Repository:
         shutil.copy2(ROOT / "scripts/tests/native_gate_toolchain.py", self.tools / "toolchain.py")
         for name in TOOLS:
             self.add_tool(name)
+        (self.tools / "python3").symlink_to(sys.executable)
         self.slots.mkdir()
         self.add_tool("build-slot", self.slots)
         # A suite that took longer than a part may is divided by the times of its classes.
@@ -283,7 +304,7 @@ class Repository:
 
     def add_tool(self, name, folder=None):
         path = (folder or self.tools) / name
-        text = LINTER if name in LINTERS else TOOL
+        text = GITHUB if name == "gh" else LINTER if name in LINTERS else TOOL
         path.write_text(text.format(name=name, version=VERSIONS.get(name, "FIXTURE_OTHER"), python=sys.executable,
                                     toolchain=self.tools / "toolchain.py", fault=LINTERS.get(name)))
         path.chmod(0o755)
@@ -322,7 +343,14 @@ class Repository:
 
     def product_ci(self, *runs):
         """Put runs of Product CI where the stand-in for gh finds them, the oldest first."""
-        listed, answers = [], {}
+        shutil.rmtree(self.github, ignore_errors=True)
+
+        def answer(path, key, entries):
+            pages = [{key: entries[start:start + 100]} for start in range(0, len(entries) or 1, 100)]
+            write_json(self.github / "all" / path, pages)
+            write_json(self.github / "first" / path, pages[:1])
+
+        listed = []
         for number, run in enumerate(runs, 1):
             attempts = run["attempts"]
             listed.append({"id": number, "head_sha": run["head_sha"], "status": run["status"], "run_attempt": len(attempts),
@@ -331,15 +359,16 @@ class Repository:
                 jobs = [{**job, "id": number * 10000 + attempt * 1000 + place} for place, job in enumerate(jobs)]
                 for job in jobs:
                     job["html_url"] = f"https://github.invalid/runs/{number}/job/{job['id']}"
-                    answers[f"actions/jobs/{job['id']}/logs"] = (
-                        "2026-01-01T00:00:00.1Z [command]/opt/homebrew/bin/git log -1 --format=%H\n"
-                        f"2026-01-01T00:00:00.2Z {job['checkout'] or run['head_sha']}\n")
-                    answers[f"git/trees/{job['checkout']}"] = {"tree": [{"path": "native", "sha": job["native"]}]}
-                answers[f"actions/runs/{number}/attempts/{attempt}/jobs"] = {"jobs": jobs}
-        write_json(self.github, {"actions/workflows/product-ci.yml/runs": {"workflow_runs": listed}, **answers})
+                    log = self.github / f"first/actions/jobs/{job['id']}/logs"
+                    log.parent.mkdir(parents=True)
+                    log.write_text("2026-01-01T00:00:00.1Z [command]/opt/homebrew/bin/git log -1 --format=%H\n"
+                                   f"2026-01-01T00:00:00.2Z {job['checkout'] or run['head_sha']}\n")
+                    write_json(self.github / f"first/git/trees/{job['checkout']}", {"tree": [{"path": "native", "sha": job["native"]}]})
+                answer(f"actions/runs/{number}/attempts/{attempt}/jobs", "jobs", jobs)
+        answer("actions/workflows/product-ci.yml/runs", "workflow_runs", listed)
 
     def environment(self, **extra):
-        return {"PATH": f"{self.tools}:/usr/bin:/bin", "HOME": str(self.folder), "LANG": "C.UTF-8",
+        return {"PATH": f"{self.tools}:{GIT}:/usr/bin:/bin", "HOME": str(self.folder), "LANG": "C.UTF-8",
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
                 "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
                 "CXX": str(self.tools / "c++"), "CLANG_TIDY": str(self.tools / "clang-tidy"),
@@ -435,6 +464,7 @@ METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"}
 SHARDED = {f"Vulkan renderer {number}" for number in range(1, 4)}
 GPU = METAL | SHARDED | {"Vulkan managed goldens", "Vulkan renderer faults 1", "Vulkan renderer faults 2", "Vulkan candidate", "Vulkan candidate waits"}
 SUITES = ORDINARY | GPU | {"Physics.Tests native"}
+LOADS_THE_LIBRARY = SUITES - {"Plain.Tests ordinary"}
 # The suites that run in parts and are held together.
 ROSTERS = {"Vulkan renderer roster", "Vulkan renderer faults roster"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
@@ -443,8 +473,11 @@ MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")
 EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/gpu/vulkan/device.cpp",
                                   "src/physics/world.cpp", "src/render/render.cpp", "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp",
                                   "tests/test_render.cpp")
-DOCUMENTS = {"doc versions", "whitespace"}
+DOCUMENTS = {"whitespace", *CHECKS}
+# What reads every file, so any change takes it again.
+WHOLE_TREE = DOCUMENTS - {"required test names"}
 HERE = ("--base", "HEAD")
+DEV_BUILD = "native/out/build/macos-arm64-dev"
 
 
 class GateCase(unittest.TestCase):

@@ -432,16 +432,15 @@ namespace KhaozEngine.Tests.Terrain
             public long GenerationOf(PropClusterKey key) => Renderer.GenerationOf(key);
             public int HandleIndexOf(PropClusterKey key) => Renderer.HandleOf(key)!.Value.Index;
 
-            GltfMesh BuildMerged(IReadOnlyList<PropPlacement> placements,
-                                 IReadOnlyDictionary<string, GltfMesh> sources,
-                                 float weldCell,
-                                 out long malformedCornersDropped)
+            PropClusterMesh BuildMerged(IReadOnlyList<PropPlacement> placements,
+                                        IReadOnlyDictionary<string, GltfMesh> sources,
+                                        float weldCell,
+                                        out long malformedCornersDropped)
             {
                 MergeAttempts++;
-                malformedCornersDropped = 0;
                 if (FailEveryMerge || FailuresRemaining-- > 0)
                     throw new InvalidOperationException("planned merge failure");
-                return PropHlod.BuildMergedMesh(placements, sources, weldCell);
+                return PropClusterNative.Build(placements, sources, weldCell, out malformedCornersDropped);
             }
 
             public void Dispose() => Renderer.Dispose();
@@ -459,7 +458,7 @@ namespace KhaozEngine.Tests.Terrain
             public float LastMergedDissolve;
             public bool LastMergedComplement;
 
-            public MeshHandle LoadMesh(GltfMesh mesh)
+            public MeshHandle LoadMesh(PropClusterMesh mesh)
             {
                 int index = ++_next;
                 Live.Add(index);

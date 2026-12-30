@@ -39,3 +39,19 @@ function Assert-NoVulkanDriver {
     $found = @(Get-RegisteredVulkanDriver $Machine $User)
     if ($found) { throw "Another Vulkan driver is registered: $($found -join '; ')" }
 }
+
+# lavapipe 25.2.5 with LLVM 21.1.4 draws wrong with AVX-512 on the Intel Xeon 8573C. "avx" leaves out AVX-512 only.
+# https://github.com/APKiwiOrg/KhaozEngine/issues/2337
+function Disable-DriverAvx512 {
+    param([scriptblock]$OpenDriver = { vulkaninfo --summary })
+    $env:GALLIUM_OVERRIDE_CPU_CAPS = 'avx'
+    if ($env:GITHUB_ENV) {
+        'GALLIUM_OVERRIDE_CPU_CAPS=avx' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    }
+    $env:GALLIUM_DUMP_CPU = 'true'
+    try { $output = & $OpenDriver } finally { Remove-Item Env:GALLIUM_DUMP_CPU }
+    $features = @($output | Select-String '^util_cpu_caps\.has_((?:avx|f16c)\w*) = (\d)' |
+        ForEach-Object { "$($_.Matches[0].Groups[1])=$($_.Matches[0].Groups[2])" } | Select-Object -Unique)
+    if ($features -notcontains 'avx512f=0') { throw "The Vulkan driver did not leave out AVX-512: $features" }
+    "The Vulkan driver uses $features"
+}

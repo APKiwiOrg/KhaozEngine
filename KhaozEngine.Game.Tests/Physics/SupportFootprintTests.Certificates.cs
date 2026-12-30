@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
-using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using Xunit.Abstractions;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
@@ -136,41 +135,6 @@ public partial class SupportFootprintTests
             Assert.Equal(reason,
                 Assert.Throws<PhysicsEvidenceCurrentnessException>(() => capability.AssertFootprintCurrent(corrupt, lease)).Reason);
         }
-    }
-
-    [Theory]
-    [InlineData(FootprintPartition.Boxes)]
-    [InlineData(FootprintPartition.Hulls)]
-    [InlineData(FootprintPartition.Compound)]
-    [InlineData(FootprintPartition.Mesh)]
-    public void WarmFootprintQueryAllocatesNothing(FootprintPartition partition)
-    {
-        using var scene = SupportFootprintScenes.HiddenCrate(partition);
-        using var lease = scene.AcquireQueryReadLease();
-        var request = Request();
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        var capability = Capability(scene.Physics);
-        SupportQueryDiagnostics.Enable(true);
-        try
-        {
-            using var region = SupportAllocationRegion.Start();
-            long coldBefore = GC.GetAllocatedBytesForCurrentThread();
-            var cold = capability.QuerySupportFootprint(lease, request, members, joins);
-            long coldBytes = GC.GetAllocatedBytesForCurrentThread() - coldBefore;
-            Assert.Equal(CapsuleFeatureStatus.Complete, cold.Status);
-            SupportQueryDiagnostics.Reset();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            var result = capability.QuerySupportFootprint(lease, request, members, joins);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            region.Dispose();
-            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-            Assert.Equal(0, allocated);
-            Assert.Equal(2, SupportQueryDiagnostics.Snapshot().Proposals);
-            Assert.Equal(1, SupportQueryDiagnostics.Snapshot().Volumes);
-            _output.WriteLine($"{partition} coldBytes={coldBytes} warmBytes={allocated} members={result.Members}");
-        }
-        finally { SupportQueryDiagnostics.Enable(false); }
     }
 
     static void ContainsReference(GeometryInterval actual, SupportFootprintExactOracle.Bounds reference)

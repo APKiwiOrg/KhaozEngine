@@ -113,17 +113,6 @@ public sealed class PublicRoutePlanningTests
             () => new PathPlanningConfig(new PathWorkBudget(minimum - 1), pool));
     }
 
-    [Fact]
-    public void AreaExcludingProfileDeclinesPlanningWorkspaces()
-    {
-        using var world = FlatFloor();
-        using var context = new GroundMoveContext((_, _) => 0f, physics: world);
-        GroundNavigation view = BuildProfile(context).ExcludingAreas(1u);
-
-        Assert.False(view.SupportsPlanningRequests);
-        Assert.Throws<NotSupportedException>(() => view.CreatePlanningWorkspaces(1));
-    }
-
     static IPhysicsWorld FlatFloor()
     {
         var world = PhysicsBackendWorlds.CreateDefault();

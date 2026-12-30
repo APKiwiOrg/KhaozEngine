@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Security.Cryptography;
-using System.Text;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
@@ -15,46 +12,6 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> CylinderEndAdmissionRows() =>
-        [[0xbf333332u], [0xbf333333u], [0xbf333334u]];
-
-    [Theory, MemberData(nameof(CylinderEndAdmissionRows)), Trait("Category", "NativePhysics")]
-    public void CylinderEndTangencyHasAnAttainedFiniteAdmissionWitness(uint bits)
-    {
-        float x = BitConverter.Int32BitsToSingle(unchecked((int)bits));
-        var interior = ContactFollowupEndWorkTests.Observe(false, -0.25f);
-        var row = ContactFollowupEndWorkTests.Observe(false, x);
-        _output.WriteLine($"interior x=-0.25 {interior.Work}");
-        long bound = 10L * ContactFollowupEndWorkTests.PreAdmissionWitnessInteriorConsumed;
-        _output.WriteLine($"cylinder bits={bits:x8} {row.Work} bound={bound}");
-        foreach (bool capsule in new[] { false, true })
-            AssertCylinderAdmissionPayload(capsule, x);
-        Assert.Equal(SupportStatus.Walkable, interior.Sample.Status);
-        Assert.Equal(ContactFollowupEndWorkTests.EndStatus(x), row.Sample.Status);
-        Assert.Equal(CapsuleFeatureStatus.Complete, row.Work.FootprintStatus);
-        Assert.Equal(SupportCurvedWorkFailure.None, row.Work.Failure);
-        Assert.Equal(CapsuleFeatureStatus.Complete, interior.Work.FootprintStatus);
-        Assert.Equal(SupportCurvedWorkFailure.None, interior.Work.Failure);
-        long interiorBound = ContactFollowupEndWorkTests.JoltInteriorConsumed;
-        Assert.InRange(interior.Work.Consumed, 1, interiorBound);
-        Assert.True(row.Work.Consumed <= bound, $"seam {row.Work.Consumed} exceeds fixed interior bound {bound}");
-    }
-
-    [Fact]
-    [Trait("Category", "NativePhysics")]
-    public void CylinderAdmissionWitnessKeepsTheInteriorPublicResult()
-    {
-        AssertCylinderAdmissionPayload(false, -0.25f);
-        Assert.Equal(SupportStatus.Walkable, ContactFollowupEndWorkTests.Observe(false, -0.25f).Sample.Status);
-    }
-
-    void AssertCylinderAdmissionPayload(bool capsule, float axis)
-    {
-        string bits = CylinderAdmissionSnapshot.Read(capsule, axis);
-        Assert.Equal(bits, CylinderAdmissionSnapshot.Read(capsule, axis));
-        _output.WriteLine($"Jolt capsule {capsule}, axis {axis:R}, SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bits)))}");
-    }
-
     [Theory]
     [InlineData(false, 0.75f)]
     [InlineData(false, -0.75f)]

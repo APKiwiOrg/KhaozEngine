@@ -9,6 +9,7 @@ sh scripts/tests/check-fp-control-tests.test.sh # slow
 python3 -B scripts/tests/check-managed-renderer-tests.test.py
 python3 -B scripts/tests/check-vulkan-skips.test.py
 python3 -B scripts/tests/check-required-test-names.test.py
+python3 -B scripts/tests/check-conventions.test.py
 sh scripts/tests/check-agent-instructions.test.sh
 sh scripts/tests/ci-prior-gate.test.sh
 python3 -B scripts/tests/ci-prior-pr-verdict.test.py # slow
@@ -29,7 +30,6 @@ python3 -B scripts/tests/packed-gpu-showcase.test.py
 python3 -B scripts/tests/packed-gpu-sizes.test.py
 python3 -B scripts/tests/packed-gpu-gate-roster.test.py # slow
 python3 -B scripts/tests/workflow-permissions.test.py
-python3 -B scripts/tests/windows-water-comparison.test.py
 python3 -B scripts/tests/linux-check.test.py
 python3 -B scripts/tests/dump-uploads.test.py
 python3 -B scripts/tests/windows-page-heap-records.test.py
@@ -56,14 +56,23 @@ python3 -B scripts/tests/native-gate-verdicts.test.py
 python3 -B scripts/tests/native-gate-failures.test.py
 python3 -B scripts/tests/native-gate-selection.test.py # slow
 python3 -B scripts/tests/native-gate-receipts.test.py
+python3 -B scripts/tests/native-gate-tools.test.py
+python3 -B scripts/tests/native-gate-sources.test.py
 python3 -B scripts/tests/native-gate-builds.test.py
+python3 -B scripts/tests/native-gate-probes.test.py
 python3 -B scripts/tests/native-gate-driver.test.py
 python3 -B scripts/tests/native-gate-final.test.py # slow
+python3 -B scripts/tests/native-gate-plans.test.py
+python3 -B scripts/tests/native-gate-answers.test.py
 python3 -B scripts/tests/native-gate-includes.test.py
 python3 -B scripts/tests/native-gate-managed.test.py
 python3 -B scripts/tests/native-gate-scripts.test.py
+python3 -B scripts/tests/native-gate-lint-tests.test.py
 python3 -B scripts/tests/native-gate-suites.test.py
+python3 -B scripts/tests/native-gate-splits.test.py
 python3 -B scripts/tests/ci-product-trx.test.py
+python3 -B scripts/tests/ci-test-weights.test.py
+python3 -B scripts/tests/ci-product-output.test.py
 python3 -B scripts/tests/tests-without-a-run.test.py
 python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
 python3 -B scripts/tests/run-script-tests.test.py

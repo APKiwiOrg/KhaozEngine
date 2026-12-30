@@ -184,7 +184,8 @@ public class TileWorldBuildQueueScopedPrimeTests
 
         queue.PrimeForCapture(default);
 
-        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, applied.ConvertAll(result => result.Key.Region.Rx));
+        // Nearest first, with the ground of every distance ahead of the cover.
+        Assert.Equal(new[] { 2, 3, 5, 1, 4 }, applied.ConvertAll(result => result.Key.Region.Rx));
         Assert.Equal(5, built.Count);
         Assert.All(built, key => Assert.True(key.Kind is TileWorldBuildKind.FullGround or TileWorldBuildKind.CoarseGround or TileWorldBuildKind.Cover));
         Assert.Equal(1, queue.TrackedCount);

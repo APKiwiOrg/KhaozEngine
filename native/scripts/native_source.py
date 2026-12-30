@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 
 NATIVE = Path(__file__).resolve().parents[1]
+GROUND_CORPUS_SETS = "KhaozEngine.Movement.Tests/GroundCorpus/Sets"
 BUILD_OUTPUTS = ("/native/out/", "__pycache__/")
 
 
@@ -83,8 +84,11 @@ def pack_source_identity(native=NATIVE):
 def export_snapshot(native, commit, destination):
     destination.mkdir()
     git = git_command(native)
+    paths = ["native"]
+    if subprocess.check_output([*git, "ls-tree", commit, "--", GROUND_CORPUS_SETS]):
+        paths.append(GROUND_CORPUS_SETS)
     with tempfile.TemporaryFile() as archive:
-        subprocess.run([*git, "archive", "--format=tar", commit, "native"], stdout=archive, check=True)
+        subprocess.run([*git, "archive", "--format=tar", commit, *paths], stdout=archive, check=True)
         archive.seek(0)
         with tarfile.open(fileobj=archive) as snapshot:
             for member in snapshot:

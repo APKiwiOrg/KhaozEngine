@@ -1,5 +1,3 @@
-// Frozen allocating reference after the #1712 spatial-bound ruling for 23.3.0.
-// Keep independent of production scratch. Change only with an evidenced reference update.
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -10,12 +8,11 @@ namespace KhaozEngine.Tests.Navigation;
 
 internal sealed partial class ReferenceGridPathPlanner
 {
-    /// <summary>
-    /// Finds a reachable region member through one bounded search over surface-height grids.
-    /// Membership uses actual cell-centre feet positions. Returned routes keep every cell edge and
-    /// link endpoint without smoothing. Guarded starts must occupy admitted raw-passable own cells.
-    /// </summary>
     public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
+        => Ask(start, goal, agentRadius, budget).Path;
+
+    /// <summary>The route to the nearest cell of a region with the facts of its search. It keeps every cell.</summary>
+    internal ReferenceRoute Ask(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
     {
         ArgumentNullException.ThrowIfNull(goal);
         ValidateTraversalRadius(agentRadius);
@@ -27,10 +24,9 @@ internal sealed partial class ReferenceGridPathPlanner
         NavGrid startGrid = _space.Layers[startLayer];
         Vector2? startPoint = SnapToPassable(startLayer, startGrid, new Vector2(start.X, start.Z),
             agentRadius, budget.SnapRadius, out _);
-        if (startPoint is null) return NavPath.Unreachable;
+        if (startPoint is null) return new(NavPath.Unreachable, 0d, 0);
 
         var isMember = new bool[_totalNodes];
-        var memberLayers = new bool[_space.Layers.Count];
         var members = new List<Vector3>();
         var memberBounds = ReferencePlannerRegionBounds.Empty;
         for (int layer = 0; layer < _space.Layers.Count; layer++)
@@ -45,12 +41,11 @@ internal sealed partial class ReferenceGridPathPlanner
                         Math.Abs((double)feet.Z - goal.Anchor.Z) > goal.HorizontalExtent) continue;
                     if (!goal.Contains(feet)) continue;
                     isMember[_layerOffset[layer] + z * grid.Width + x] = true;
-                    memberLayers[layer] = true;
                     members.Add(feet);
                     memberBounds = memberBounds.Include(x, z);
                 }
         }
-        if (members.Count == 0) return NavPath.Unreachable;
+        if (members.Count == 0) return new(NavPath.Unreachable, 0d, 0);
 
         var anchorXz = new Vector2(goal.Anchor.X, goal.Anchor.Z);
         double Priority(int layer, int x, int z)

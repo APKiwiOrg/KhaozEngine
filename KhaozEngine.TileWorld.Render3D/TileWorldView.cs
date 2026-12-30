@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
@@ -225,9 +226,14 @@ public sealed partial class TileWorldView : IDisposable
         RememberInteriorLayers(validatedPropLayers);
         _interiorBuilds = new TileWorldBuildQueue<TileInteriorBuildInput, TileInteriorBuildOutput>(
             BuildInteriorCpu, ApplyInteriorBuild,
-            (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher);
+            (buildQueueOptions ?? new TileWorldBuildQueueOptions()) with { MaxConcurrentBuilds = 1 }, dispatcher,
+            input => input.Lease.Dispose());
         _profileBuilds = new TileWorldBuildQueue<TileProfileBuildInput, TileProfileBuildOutput>(
-            BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher);
+            BuildProfileCpu, ApplyProfileBuild, buildQueueOptions, dispatcher, ReleaseProfileInput)
+        {
+            UploadBytes = UploadBytesOf,
+            UploadByteLimit = ProfileUploadByteLimit,
+        };
 
         // A throw part way through frees the sets already uploaded, because a constructor that throws never
         // produces the object whose Dispose would have freed them. The resolver is caller code and the upload is a
@@ -403,6 +409,7 @@ public sealed partial class TileWorldView : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var call = EnterExplicitCall();
         using var releases = _release.Enter();
+        AskForWorld();
         UnloadRegion(region);
         try
         {
@@ -421,15 +428,18 @@ public sealed partial class TileWorldView : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var releases = _release.Enter();
-        _interiorInputsDirty = true;
         if (residency == TileRegionResidencyState.Unloaded)
         {
+            _interiorInputsDirty = true;
             UnloadRegion(region);
             return;
         }
-        if (_loaded.TryGetValue(region, out RegionHandles? existing))
+        bool loaded = _loaded.TryGetValue(region, out RegionHandles? existing);
+        if (!loaded || existing!.Residency != residency) AskForWorld();
+        _interiorInputsDirty = true;
+        if (loaded)
         {
-            if (existing.Residency == residency) return;
+            if (existing!.Residency == residency) return;
             if (residency == TileRegionResidencyState.Decor)
             {
                 DemoteToDecor(region, existing);
@@ -612,7 +622,7 @@ public sealed partial class TileWorldView : IDisposable
         float dx = at.X - focus.X;
         float dz = at.Z - focus.Z;
         if (dx * dx + dz * dz > _options.PropDrawRadius * _options.PropDrawRadius) return;
-        Matrix4x4 world = Matrix4x4.CreateRotationY(TileObjectProps.YawRadians(archetype, o.Rotation))
+        Matrix4x4 world = PortableTurn.Matrix(TileObjectProps.YawRadians(archetype, o.Rotation))
             * Matrix4x4.CreateTranslation(at);
         bool cutInsideInteriors = CutArchetypeIds.Contains(archetypeId);
         for (int i = 0; i < parts.Count; i++)

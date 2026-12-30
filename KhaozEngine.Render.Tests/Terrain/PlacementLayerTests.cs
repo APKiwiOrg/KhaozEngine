@@ -500,7 +500,7 @@ namespace KhaozEngine.Tests.Terrain
 
                 Assert.NotNull(scatterCpu.HlodMeshes![0]);
                 Assert.NotNull(placementCpu.HlodMeshes![0]);
-                AssertMeshByteIdentical(scatterCpu.HlodMeshes[0]!, placementCpu.HlodMeshes[0]!);
+                AssertMeshByteIdentical(scatterCpu.HlodMeshes[0]!.Mesh, placementCpu.HlodMeshes[0]!.Mesh);
             }
         }
 
@@ -525,7 +525,7 @@ namespace KhaozEngine.Tests.Terrain
             Assert.Single(decor.LayerProps);
             Assert.Empty(decor.LayerProps[0]);
             Assert.NotNull(decor.HlodMeshes![0]);
-            AssertMeshByteIdentical(gameplay.HlodMeshes![0]!, decor.HlodMeshes[0]!);
+            AssertMeshByteIdentical(gameplay.HlodMeshes![0]!.Mesh, decor.HlodMeshes[0]!.Mesh);
         }
 
         [Fact]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.MapDoc;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
@@ -584,7 +585,7 @@ public sealed partial class ViewportWorld : IDisposable
     {
         if (!_propMeshes.TryGetValue(ep.Prop.Id, out IReadOnlyList<MeshHandle>? parts)) return;
         Matrix4x4 world = Matrix4x4.CreateScale(ep.Prop.Scale)
-                          * Matrix4x4.CreateRotationY(ep.Prop.Yaw)
+                          * PortableTurn.Matrix(ep.Prop.Yaw)
                           * Matrix4x4.CreateTranslation(ep.Prop.X, ep.Prop.Y, ep.Prop.Z);
         foreach (MeshHandle mesh in parts) _scene.Draw(mesh, world, tint);
     }

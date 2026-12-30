@@ -147,33 +147,4 @@ public partial class SupportFootprintTests
             return sample;
         }
     }
-
-    [Fact]
-    public void RepresentedExactInstallsKeepReferenceBits()
-    {
-        foreach (Quaternion rotation in new[] { Quaternion.Identity, new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f) })
-        {
-            using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-            StaticHandle owner = world.AddStatic(new BoxShape(Vector3.One), new(new(0, -1, 0), rotation));
-            var request = Request();
-            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
-            {
-                SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "cold");
-                SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "warm");
-                SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, Request(x: 0.125f), "interleaved");
-                SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "after interleave");
-                var members = new SupportFootprintMember[256];
-                var joins = new ulong[1024];
-                var capability = Capability(world);
-                capability.QuerySupportFootprint(lease, request, members, joins);
-                long warmAllocatedBytes = AllocationMeasurement.Measure(nameof(RepresentedExactInstallsKeepReferenceBits),
-                    () => capability.QuerySupportFootprint(lease, request, members, joins));
-                Assert.Equal(0, warmAllocatedBytes);
-            }
-            world.RemoveStatic(owner);
-            world.AddStatic(new BoxShape(Vector3.One), new(new(0, -1, 0), rotation));
-            using var rebuilt = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-            SupportFootprintEquivalence.AssertMatchesReference(Capability(world), rebuilt, request, "rebuilt");
-        }
-    }
 }

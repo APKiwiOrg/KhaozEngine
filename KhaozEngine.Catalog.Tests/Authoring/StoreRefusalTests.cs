@@ -293,7 +293,7 @@ public abstract partial class StoreRefusalTests : IDisposable
         await ApplyAsync(store, [Add()]);
         var publisher = new ContentPublisher(store, (IContentIdPersistence)store, TextRegistry());
         ContentPublishPlan plan = await publisher.PrepareAsync(Request(0), await store.ReadPublishBaselineAsync());
-        var request = new ContentPublishRequest(Actor, Operator, "", 0) { Upgrade = stamp };
+        var request = new ContentPublishRequest(Actor, Operator, "", 0) { ExpectedDraftHash = null, Upgrade = stamp };
         ContentAuthoringException refused = await Assert.ThrowsAsync<ContentAuthoringException>(() =>
             store.CommitPublishAsync(plan, request, null));
         Assert.Equal(ContentAuthoringRefusal.UpgradeAlreadyRecorded, refused.Refusal);

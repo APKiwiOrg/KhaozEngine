@@ -85,10 +85,10 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 A precompiled header gives a source file includes that it does not name, so the file builds here and fails in a shipping
 build. The machine code is the same, so a final gate builds with this preset and takes the missing check from
-`Build: native-osx-arm64` of Product CI, which compiles the same commit without the headers. See
-[Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and
-no other build reads the headers in `cmake/precompiled`. Shipping, hosted and qualified builds never use them. A
-qualified build refuses the variable, and its receipt names the preset it used.
+`Build: native-osx-arm64` of Product CI, which compiles that commit without the headers, in a pull request as its merge
+into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
+qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
 
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
@@ -454,7 +454,9 @@ its imports and shared binding attributes once. Optional domains register source
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
 `khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
-`khaoz_native_warnings` to first-party targets.
+`khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
+another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
+parameters that are named like their field.
 
 CMake derives the linker allowlist from the selected areas. The ABI checker compares the linked
 exports with that same selection. Pass its `--domains` argument the configured
@@ -2720,6 +2722,76 @@ for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are 
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.
 
+### Producers area
+
+A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of
+several per vertex or instance. The sources are in [`src/render/producers`](src/render/producers) and belong to the
+`render` domain. The doors are in [`khaoz_producers.h`](include/khaoz/khaoz_producers.h), the `producers` area. A
+producer that reads the world does so through the C++ headers in `khaoz/worlddata` and compiles only when
+`worlddata` is selected too. A render library without it still exports every door, and each of those answers
+`KHAOZ_ERROR_UNSUPPORTED` and writes nothing. `render.Cpu.ProducersUnsupported` proves that in every build. A door
+that reads no world data works in every render library.
+
+Every door takes a sized, versioned descriptor. All pointers, counts and strides are checked before use and no
+exception leaves a call. A refusal writes nothing, except that `KHAOZ_ERROR_INSUFFICIENT_CAPACITY` writes the counts
+the buffers need. A door may run on any thread. A door that reads the world takes a lease token and its own share of
+the leased version, so the caller may release the lease once the call returns.
+
+`khaoz_producers_terrain_chunk` meshes one streamed terrain chunk: the surface grid, the four skirts, the splat mix
+and ramp colour of each vertex, the indices and the bounds, with the same bits as the managed loop of
+`TerrainChunkBuilder`. The ramp colours and the biome tilts come from the descriptor, so their one source stays in C#.
+A field that needs managed sampling is refused. The call owns its `chunk_sample_cache`, so no sample outlives the
+mesh that was made from it.
+
+`khaoz_producers_foliage_patches` reads no world data. It sorts foliage instances into square cells and into one patch
+per cell, mesh and shadow policy, ordered by thinning rank with equal ranks in input order, and packs the 96 byte
+instances of the vertex stream. `Scene3D.CreateFoliageBatch` and the map's foliage preparation both go through it. A
+refused instance writes a `khaoz_producers_foliage_refusal` with the reason and the index of the first one in input
+order, from which the facade raises its `ArgumentException`. The order of the instances, the packed bytes and the
+patch table are those of the C# code it replaced. The one exception is the patch bounds. .NET fuses the multiply and
+add of `Vector3.Transform` on processors that can and not on others, so the library computes both and keeps the box
+around them. A bound can therefore be a few units in the last place wider than the managed one and never narrower.
+
+`khaoz_producers_prop_cluster` reads no world data. It merges the placed props of one cluster into one world-space
+mesh, thins it when a cell is given and returns what the upload copies: the vertices, their outline normals and the
+indices in their final width, with the bounds, a flag that every first attribute component is finite and the number of
+corners that named a missing vertex. The rules are those of `PropHlod`, with one difference. No sum fuses, so every
+system gives the same mesh, while `Vector3.Transform` fuses on processors that can. A vertex can therefore differ from
+`PropHlod` by its last bits, and one that lies on the border of a cell can join the next cell. The turn is that of
+`PortableTurn`. A caller sizes its buffers by the source counts, or guesses for a thinned cluster and calls again with
+the counts that a short buffer reports. A cell is looked up in a fixed number of probes and then in a tree, and one
+pass over the merged vertices is all that a thinning does. `render.Cpu.ProducersProps` runs both paths on props built
+by hand. The tile ground and the merged props share [`outline_normals.cpp`](src/render/producers/outline_normals.cpp).
+
+`khaoz_producers_tile_ground` meshes the ground of one tile region and plane, full or coarse, from the `ground`,
+`height` and `materials` channels, with the same bits as the managed rules that the test reference of
+`TileGroundMesher` holds. Only the last region of the signed tile range differs: the managed rules wrapped to the
+region on the other side for the material and jitter of its far corners, and the channel reads nothing there. The host keeps the material slot map and passes it as a table sorted by material, so a
+material without a row is refused. Besides the mesh in triangle order the call returns what the upload copies: the
+vertices merged by every byte of vertex and outline normal, in the order of their first use, and an index for each
+mesh vertex. One range per tile or coarse cell says which vertices are whose, which is what the managed surface audit
+replays. A call that lacks room ends before the merge and writes the counts of vertices and ranges. The merge looks a vertex up in a fixed number of probes and
+then in a tree, so no set of positions makes it quadratic.
+
+The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
+as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
+`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
+geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
+needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
+call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
+triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+[package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
+`render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
+
+`khaoz_producers_ground_cover` expands the cover of one tile region, every foliage layer in document order, from the
+`cover` or `cover_flat` channel: each plant's transform, position, thinning rank and model, and the model names as
+UTF-16. Six values of a transform, its rotation and scale, may differ from the managed build by four units in the
+last place of the scale. Every other value has the same bits. Inputs that only the managed build serves, such as tiles
+outside 0.01 to 1000 metres or a layer that the channel refuses, answer `KHAOZ_ERROR_UNSUPPORTED`, and a call with
+`KHAOZ_PRODUCERS_GROUND_COVER_CHECK_ONLY` answers the same without reading a row.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -3002,6 +3074,91 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 [trace tooling tests](../tools/PhysicsTrace.Tests/) run in tooling validation without a native library.
 
 ## World data domain
+
+Ground navigation maps copy row-major layer and capture data into native storage. Layers use
+64 by 64 cell pages and leave fully blocked pages unallocated. Each cell retains its directed
+exits and the order of its outgoing links. Release the opaque map token with
+`khaoz_nav_map_release` when the caller is finished. A view returned by `khaoz_nav_map_exclude`
+shares the map and holds its own token. The first view to request an area builds its refusal bits
+once, retaining only pages with refusals. Every nonzero exclusion also refuses cells and edges
+where the captured footprint is missing. An integral image over the captured columns clears
+unaffected cells and exits before the exact footprint check.
+
+`khaoz_nav_check_segments` checks a swept capsule footprint against the captured surface bands.
+Its walk rule also resolves both endpoints and follows the directed exits or a cross-layer stair.
+Within the engine the same checks can be advanced one operation at a time for quota-based work.
+`khaoz_nav_list_cells` returns admitted goal candidates in layer, Z and X order, and
+`khaoz_nav_read_columns` returns the column prefixes and surface rows for an in-bounds rectangle.
+Both report the required count before writing when capacity is insufficient. Additional exclusions,
+segment checks and column reads require a capture. The native parity test reads the committed Managed
+GroundCorpus sets directly.
+Qualified source snapshots include those sets from the same commit.
+
+What a map holds makes one of three kinds, and one search class serves them all:
+
+| Kind | Layers | Columns | Ends of a question | Radius | Route of a point question |
+| --- | --- | --- | --- | --- | --- |
+| Baked | `accepted`, `exits` | Yes | Admitted by the footprint, then their own cell | The baked one | Cell centres, straightened when asked |
+| Guarded | `accepted`, `exits` | No | Their own cell | The baked one | Cell centres |
+| Plain | Neither | No | Snapped to an open cell | Any, for each question | Pulled tight |
+
+A map without columns may have layers of different origin, cell size or yaw. Its price bound then counts
+metres in the world and not steps. The map measures every step and link once when it is made, because
+rounded centres can lie farther apart than a step costs. A cheap link lowers the bound to the next double
+below its ratio, also when it ends on a closed cell. A link of infinite price turns the bound off.
+Between layers of one frame a region is bounded by its members, otherwise by the square around its anchor.
+A baked map refuses layers of different frames.
+
+A plain map answers every question of `GridPathPlanner`. Its rules, down to the rounding:
+
+- An end snaps ring by ring around its own cell, up to the snap radius in cells, rounded up. The first ring
+  with an open cell wins, in it the nearest centre, and on a tie the earlier cell in Z then X. A goal whose
+  own cell wins keeps its exact position. A snap radius below minus one cell finds nothing, and one that is
+  not a number looks only at the own cell.
+- A goal on the start's layer in a clear line needs no search while the bound is one, so no link is cheaper
+  than its length. Such an answer has no opened cells, and its price is the length of the line.
+- The pull keeps the farthest cell in sight within a run of walked cells. It never passes a link. A stair
+  or hop landing in the goal's cell moves to the exact goal. A drop keeps its landing, and the goal follows.
+- Far from the origin the centre of a snapped start can round into another cell, which the search then
+  starts from, even when it is closed. A cell past the end of its row is the next one in the map's order.
+  Past the last cell the answer is unreachable.
+
+A goal of chosen cells walks its square like any other region on a map without columns, so it costs the
+same units.
+
+The internal ground search uses the same cursor for bounded slices and an uninterrupted request.
+It follows directed exits and the stored link order, keeps exact accumulated prices and returns raw
+cell-center routes. It resolves start and point-goal layers in map order, and tests reach membership
+in the goal's bounded window on each layer. Each map builds
+weak components from every admitted exit and link once. Excluding areas leaves those labels valid
+because it only removes edges. Components above 32,768 cells omit the member list.
+
+Each search takes a reusable workspace of 16 by 16 cell blocks. Discovery and reconstruction touch
+the blocks reached by the request. The open queue orders by estimated price and then by insertion.
+Each search returns an answer backed by workspace storage, valid until the next request on that
+workspace.
+
+`khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
+with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the
+body's footprint and resting layer. A refusal there answers unreachable. It then searches and, when
+asked, straightens: a waypoint goes only where the walk rule admits the centre line and both side
+lines, 0.499 cells to each side. Side lines along an axis stay inside their cells, oblique ones also
+judge the neighbour rows. The last waypoint and both ends of a hop, a drop or a layer change always
+stay. Nothing is moved or added.
+
+A `work_limit` stops a question between two operations and `resume` goes on with it, in the work units
+and the order of the managed requests. Every goal and every view can be stopped this way. A point question
+of a plain map has no managed units. It pays the units of the search, 2 for each cell that a line of sight
+tests, 3 for each line that the pull tries and 1 for each cell of its runs. A search
+holds one question at a time and a new start gives it up. It keeps its view alive while it computes,
+so the caller may release the view in between. A second call on a search that is in use is refused,
+never queued. A route that does not fit the waypoint buffer waits in its search, and a resume with
+more room copies it without new work. A refused question names its reason in its answer and leaves
+the rest of the batch alone. A warmed search allocates nothing for an equal batch.
+
+`khaoz_nav_find_starts` gives for each point the cell in which a search from there would start and
+whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
+body that has moved.
 
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
@@ -7204,8 +7361,8 @@ The triangle's overlay flag is the raw triangulation flag, and a `Full` cut sets
 triangles even without an overlay. A triangle paints the overlay only when `cell.overlay` is
 not zero and its flag is set. Otherwise it paints ground from the underlay. There the managed
 mesher blends the materials of the tile's four corners, so the cell's own underlay is not its full
-look. See the [overlay](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Overlays.cs) and
-[corner material](../KhaozEngine.TileWorld.Render3D/TileGroundMesher.Materials.cs) sources.
+look. See the [mesher](src/render/producers/tile_ground_mesher.cpp) and
+[corner material](src/render/producers/tile_ground_source.cpp) sources.
 
 #### Walk rows and frames
 
@@ -7490,11 +7647,9 @@ pays for it. A version that fails is looked at again by every read.
 
 ##### From the rows to an interior cut
 
-These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. Line
-numbers are those of [TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is
-named. Today's view first [rebuilds the catalog from JSON](../KhaozEngine.TileWorld.Render3D/TileWorldBuildSnapshot.cs),
-which finds an archetype by the id in its record and refuses an invalid footprint. The two differ only after a live edit
-of such a record.
+These steps give a renderer the result of `Collect` on the live catalog, except for the broken rooms of step 3. The
+view's [producer](#producers-area) follows them. Line numbers are those of
+[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
 
 1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
    far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
@@ -7525,9 +7680,8 @@ of such a record.
    distant roof hides a near one.
 
 `Collect` runs again when the window moves or the generation changes. The generation follows every region block, so
-any edit and any region that loads changes it. Today's view compares a digest of the interior inputs first ([lines 111
-and 128 to 144](../KhaozEngine.TileWorld.Render3D/TileWorldView.InteriorCut.cs)). Here a reader compares the tables,
-the cell size and the text of the new product with those it holds and keeps its field when they are equal.
+any edit and any region that loads changes it. A reader therefore compares what it makes with what it holds, and
+keeps its field when they are equal.
 
 #### Indoor fill
 
@@ -7799,13 +7953,22 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
-run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
-two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
-platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
-landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
-for any other reason reports no difference.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+
+The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
+such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
+request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
+library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
+one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
+library run counts only while no newer one is done. One job works at a time.
+
+It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
+entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
+before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
+every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
+no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -7829,8 +7992,9 @@ honest partner. Once the artifact of the landing has expired, after seven days, 
 compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
 issue still holds reuse off until someone closes it.
 
-The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
-Only the trimming and that message depend on `native-library.yml`.
+The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
+record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
+run that ends.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

@@ -11,7 +11,7 @@ public static class TileObjectPlacement
     public const float DegreesPerRotation = 90f;
 
     /// <summary>The yaw in radians for an instance rotation, NEGATIVE per quarter turn. That sign is what makes
-    /// <c>Matrix4x4.CreateRotationY</c> turn clockwise seen from above with north up: north is -z in world space
+    /// the turn about +Y run clockwise seen from above with north up: north is -z in world space
     /// (<see cref="TileWorldSpace"/>), and a row-vector rotation by t sends the west point (-0.5, 0, 0) to
     /// (-0.5 cos t, 0, +0.5 sin t), which only reaches the north point (0, 0, -0.5) at t of -90 degrees. Under
     /// rotation 1 a mesh point on the WEST side of the tile centre therefore lands on the NORTH side, which is
@@ -40,19 +40,8 @@ public static class TileObjectPlacement
 
     /// <summary>Rotates by <see cref="YawRadians"/> and translates to <see cref="AnchorPosition"/> at unit scale.</summary>
     public static Matrix4x4 LocalToWorld(TileWorldDocument doc, TileObjectArchetype archetype, TileObject o) =>
-        RotationY(YawRadians(archetype, (o ?? throw new ArgumentNullException(nameof(o))).Rotation))
+        PortableTurn.Matrix(YawRadians(archetype, (o ?? throw new ArgumentNullException(nameof(o))).Rotation))
         * Matrix4x4.CreateTranslation(AnchorPosition(doc, archetype, o));
-
-    private static Matrix4x4 RotationY(float yawRadians)
-    {
-        float sin = PortableMath.Sin(yawRadians);
-        float cos = PortableMath.Cos(yawRadians);
-        return new Matrix4x4(
-            cos, 0f, -sin, 0f,
-            0f,  1f, 0f,   0f,
-            sin, 0f, cos,  0f,
-            0f,  0f, 0f,   1f);
-    }
 
     // The planar half of AnchorPosition, with no height read. A caller that culls by position first (the walk
     // surface query) pays the four-corner lattice sample only for the objects that survive the cull.
@@ -86,16 +75,8 @@ public static class TileObjectPlacement
                 default: cos = 0f; sin = 1f; return;
             }
         }
-        cos = PortableMath.Cos(yawRadians);
-        sin = PortableMath.Sin(yawRadians);
+        (sin, cos) = PortableTurn.SinCos(yawRadians);
     }
 
-    internal static Quaternion YawOrientation(float yawRadians)
-    {
-        float halfYaw = yawRadians * 0.5f;
-        float sin = PortableMath.Sin(halfYaw);
-        float cos = PortableMath.Cos(halfYaw);
-        // Multiplying the unused axis components preserves the signed zeros of CreateFromAxisAngle.
-        return new Quaternion(Vector3.UnitY * sin, cos);
-    }
+    internal static Quaternion YawOrientation(float yawRadians) => PortableTurn.Orientation(yawRadians);
 }

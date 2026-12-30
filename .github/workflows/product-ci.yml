@@ -84,6 +84,7 @@ jobs:
       group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
       test-parts: ${{ steps.plan.outputs.test-parts }}
+      ready-build: ${{ steps.plan.outputs.ready-build }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
       native: ${{ steps.plan.outputs.native }}
@@ -267,6 +268,9 @@ jobs:
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
+            # Whether one job compiles for the product jobs while the native library builds. Decided here only,
+            # because a stage miss above can still turn the native build on.
+            echo "ready-build=$(jq -r '.reuse != true and .group_reuse == null and .native and (.test_parts | length > 1)' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
@@ -413,10 +417,11 @@ jobs:
 
   linux:
     name: Linux x64 product
-    needs: [scope, native-build-linux-x64]
+    needs: [scope, native-build-linux-x64, product-test-output]
     if: >-
       ${{ !inputs.native-library && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           needs.scope.outputs.group-reuse != 'true' &&
+          (needs.scope.outputs.ready-build != 'true' || needs.product-test-output.result == 'success') &&
           (needs.scope.outputs.native == 'false' || needs.native-build-linux-x64.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 75
@@ -430,20 +435,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - name: 'Test: conventions'
-        run: |
-          test -f .prose-baseline
-          test -f .filesize-baseline
-          sh scripts/check-dashes.sh --tree
-          sh scripts/check-prose.sh --tree
-          sh scripts/check-home-paths.sh --tree
-          sh scripts/check-file-size.sh --tree
-          sh scripts/check-agent-instructions.sh --tree
-          sh scripts/check-scratch.sh --tree
-          sh scripts/check-fp-control-tests.sh --tree
-          python3 -B scripts/check-managed-renderer-tests.py
-          python3 -B scripts/check-vulkan-skips.py
-          python3 -B scripts/check-required-test-names.py
-          bash scripts/check-doc-versions.sh
+        run: python3 -B scripts/check_conventions.py
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'
@@ -452,6 +444,7 @@ jobs:
           full: ${{ needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          output: ${{ needs.scope.outputs.ready-build == 'true' && 'take' || '' }}
       - name: 'Test: native physics canary'
         if: needs.scope.outputs.physics == 'true'
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
@@ -500,12 +493,38 @@ jobs:
           if-no-files-found: ignore
           overwrite: ${{ github.run_attempt > 1 }}
 
+  product-test-output:
+    name: 'Build: product test output'
+    # It compiles without the library, so it runs beside the native build that the product jobs wait for.
+    needs: scope
+    if: >-
+      ${{ !inputs.native-library && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' &&
+          needs.scope.outputs.ready-build == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+      KHAOZ_REQUIRE_SPIRV_VAL: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Build
+        uses: ./.github/actions/product-build
+        with:
+          full: ${{ needs.scope.outputs.full }}
+          segments: ${{ needs.scope.outputs.segments }}
+          output: pack
+
   product-tests:
     name: 'Test: product (${{ matrix.part }})'
-    needs: [scope, native-build-linux-x64]
+    needs: [scope, native-build-linux-x64, product-test-output]
     if: >-
       ${{ !inputs.native-library && !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.test-parts != '[]' &&
+          (needs.scope.outputs.ready-build != 'true' || needs.product-test-output.result == 'success') &&
           (needs.scope.outputs.native == 'false' || needs.native-build-linux-x64.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -529,6 +548,7 @@ jobs:
           segments: ${{ needs.scope.outputs.segments }}
           test-part: ${{ matrix.part }}/${{ strategy.job-total }}
           stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          output: ${{ needs.scope.outputs.ready-build == 'true' && 'take' || '' }}
       - name: 'Test: product'
         run: bash scripts/ci-product-test.sh product
       - name: 'Keep test results: product-ci-linux-x64-${{ matrix.part }}'
@@ -2473,7 +2493,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, base-checks, linux, product-tests, tooling, gpu-test-output, metal-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
+    needs: [test-secrets, scope, base-checks, linux, product-test-output, product-tests, tooling, gpu-test-output, metal-test-output, water-x64, water-arm64, native-build-linux-x64, native-build-linux-arm64, native-build-osx-arm64, native-build-win-x64, native-managed-linux-x64, native-managed-linux-arm64, native-managed-osx-arm64, native-managed-win-x64, native-worlddata, native-physics, native-lint, native-tidy, native-sanitized, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-faults-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, gpu-pr-metal, terrain-pr, terrain-pr-macos, tooling-pr, tooling-pr-macos, native-object-bytes-linux-x64, native-object-bytes-linux-arm64]
     if: ${{ always() && !inputs.tooling-only }}
     runs-on: ubuntu-26.04
     # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
@@ -2586,9 +2606,10 @@ jobs:
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 steps.carried-skips.outputs.jobs ||
                 inputs.native-library && steps.library-skips.outputs.jobs ||
-                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16}',
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled' || needs.scope.outputs.test-parts == '[]') && 'product-tests' || '',
+                (needs.scope.outputs.ready-build != 'true' || github.event.action == 'unlabeled') && 'product-test-output' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build-linux-x64 native-build-linux-arm64 native-build-osx-arm64 native-build-win-x64 native-managed-linux-x64 native-managed-linux-arm64 native-managed-osx-arm64 native-managed-win-x64 native-worlddata' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-tidy native-sanitized native-pack native-smoke native-smoke-unsupported' || '',

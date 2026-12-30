@@ -48,7 +48,7 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
             CheckAgainstSchema(changes.RowEdits[i], i);
         }
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             (scope, token) => ApplyChangesInAsync(scope, changes, actor, operatorId, note, token),
             cancellationToken);
     }
@@ -101,14 +101,14 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
         => FreezeCompleteAsync(expectedBaseVersion, null, cancellationToken);
 
     Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
-        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
-        => FreezeCompleteAsync(expectedBaseVersion, expected, cancellationToken);
+        int expectedBaseVersion, string expectedDraftHash, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expectedDraftHash, cancellationToken);
 
     async Task<ContentTextPublishSnapshot> FreezeCompleteAsync(
-        int expectedBaseVersion, ContentDraft? expected, CancellationToken cancellationToken)
+        int expectedBaseVersion, string? expectedDraftHash, CancellationToken cancellationToken)
     {
         await ClearStaleFreezeAsync(cancellationToken).ConfigureAwait(false);
-        return await WriteAsync(
+        return await WriteInTurnAsync(
             async (scope, token) =>
             {
                 int active = await ReadActiveVersionAsync(scope, token).ConfigureAwait(false);
@@ -129,7 +129,7 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
                         ContentAuthoringException.NoOpenDraftReason);
                 }
 
-                ContentDraftFreezeRefusals.RequireExpected(expected, open, expectedBaseVersion);
+                ContentDraftFreezeRefusals.RequireExpected(expectedDraftHash, open, expectedBaseVersion);
 
                 // Read BEFORE the marker, so a base whose text is unknown refuses with nothing written.
                 ContentVersionTextSnapshot baselineText = await ReadTextSnapshotAtAsync(scope, active, token)
@@ -180,9 +180,9 @@ public sealed partial class SqlServerContentAuthoringStore : IContentTextAuthori
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(operatorId);
 
-        // The comparison and the delete share ONE Serializable transaction, so a rival that reads or writes the
-        // draft in between waits for it or is chosen as the deadlock victim, and nothing lands between them.
-        return WriteAsync(
+        // The comparison and the delete share ONE Serializable transaction, so a rival writer waits for its turn
+        // and nothing lands between them.
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 if (await ReadDraftAsync(scope, token).ConfigureAwait(false) is not ContentDraft open

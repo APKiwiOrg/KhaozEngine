@@ -12,7 +12,7 @@ namespace KhaozEngine.Movement;
 public sealed class GroundPursuit
 {
     private readonly GroundNavigation? _navigation;
-    private readonly RouteStraightener _planner;
+    private readonly IRegionPathPlanner _planner;
     private readonly NavSpace _space;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly PathFollowConfig _follow;
@@ -28,20 +28,17 @@ public sealed class GroundPursuit
     /// and resolved context binding must match the profile. Follower defaults supply query and replan policy.</summary>
     /// <exception cref="ArgumentException"><paramref name="follow"/> enables fixed-quota planning.</exception>
     public GroundPursuit(GroundNavigation navigation, PathFollowConfig? follow = null)
-        : this((navigation ?? throw new ArgumentNullException(nameof(navigation))).Planner,
+        : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true),
             navigation.Space, navigation.AllowsSegment, follow)
     {
         _navigation = navigation;
     }
 
-    /// <summary>The caller supplies equivalent guarded region planning, surface heights and segment admission,
-    /// including runtime profile compatibility. Hop, Drop and unknown waypoint kinds are still refused even
-    /// if this planner ignores PathQueryBudget.WalkOnly. The supplied follower configuration is immutable.</summary>
-    /// <exception cref="ArgumentException"><paramref name="follow"/> enables fixed-quota planning.</exception>
-    public GroundPursuit(IRegionPathPlanner planner, NavSpace space,
+    // Friend tests give their own planner. Hop, Drop and unknown waypoint kinds are still refused.
+    internal GroundPursuit(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null)
     {
-        ArgumentNullException.ThrowIfNull(planner);
+        _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _space = space ?? throw new ArgumentNullException(nameof(space));
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _follow = follow ?? PathFollowConfig.Default;
@@ -49,7 +46,6 @@ public sealed class GroundPursuit
             throw new ArgumentException("Ground pursuit requires synchronous route planning.", nameof(follow));
         ValidateFollow(_follow);
         _budget = _follow.Budget with { WalkOnly = true };
-        _planner = new RouteStraightener(planner, space, allowsSegment);
     }
 
     /// <summary>Starts a fresh pursuit. Current exact 3D reach precedes the shape-distance trigger check.

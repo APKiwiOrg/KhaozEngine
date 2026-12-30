@@ -25,6 +25,8 @@ SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
+# The required cases of each renderer suite. The number catches a test that is lost without notice.
+RENDERER_CASES = 1177
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -33,6 +35,7 @@ LOADER_NAMES = [
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
         "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+        "ProducersBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -513,7 +516,9 @@ class NativeCiTests(unittest.TestCase):
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent
-        registration = (native / "src/render/CMakeLists.txt").read_text(encoding="utf-8")
+        render = native / "src/render"
+        registration = "".join(path.read_text(encoding="utf-8")
+                               for path in (render / "CMakeLists.txt", *sorted(render.rglob("*.cmake"))))
         registered = set(re.findall(r"khaoz_add_doctest\((render\.[\w.]+)", registration))
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
@@ -762,16 +767,18 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
                            "SettingsDrawNativelyWithinThePairedPixelBar(row: 32)")
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
-        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
-                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
-                                      ("windows-vulkan-native-renderer", 1175)):
+        tile_edit = ("KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests."
+                     "AnEditOfALoadedWorldReachesTheNativeImage(width: 80, height: 56)")
+        for suite in ("metal-native-renderer", "vulkan-native-renderer", "windows-vulkan-native-renderer"):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertEqual(len(cases), RENDERER_CASES,
+                                 f"{suite} now holds {len(cases)} required cases. When the change means to add or remove "
+                                 f"tests, set RENDERER_CASES in native/scripts/test_native_ci.py to {len(cases)}")
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
-                for contract in (settings_parity, temporal_settings_parity, tile_tracking):
+                for contract in (settings_parity, temporal_settings_parity, tile_edit):
                     self.assertTrue(contract in cases, contract)
                     with self.subTest(contract=contract), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)
@@ -782,11 +789,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
                     with self.subTest(effect=effect), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
-                self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
                 self.assertIn(packed_image_alternate, cases)
-                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
+                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
 
                 without_alternate = [name for name in cases if name != alternate]
                 with self.assertRaises(ValueError):

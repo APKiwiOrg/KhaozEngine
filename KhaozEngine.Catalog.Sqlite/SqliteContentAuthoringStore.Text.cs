@@ -106,11 +106,11 @@ public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringS
         => FreezeCompleteAsync(expectedBaseVersion, null, cancellationToken);
 
     Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
-        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
-        => FreezeCompleteAsync(expectedBaseVersion, expected, cancellationToken);
+        int expectedBaseVersion, string expectedDraftHash, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expectedDraftHash, cancellationToken);
 
     async Task<ContentTextPublishSnapshot> FreezeCompleteAsync(
-        int expectedBaseVersion, ContentDraft? expected, CancellationToken cancellationToken)
+        int expectedBaseVersion, string? expectedDraftHash, CancellationToken cancellationToken)
     {
         using SqliteStoreLease lease = await _connection.EnterAsync(cancellationToken).ConfigureAwait(false);
         await ClearStaleFreezeAsync(cancellationToken).ConfigureAwait(false);
@@ -133,7 +133,7 @@ public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringS
                 ContentAuthoringException.NoOpenDraftReason);
         }
 
-        ContentDraftFreezeRefusals.RequireExpected(expected, open, expectedBaseVersion);
+        ContentDraftFreezeRefusals.RequireExpected(expectedDraftHash, open, expectedBaseVersion);
 
         // Read BEFORE the marker, so a base whose text is unknown refuses with nothing written.
         ContentVersionTextSnapshot baselineText = await ReadTextSnapshotAtAsync(active, transaction, cancellationToken)

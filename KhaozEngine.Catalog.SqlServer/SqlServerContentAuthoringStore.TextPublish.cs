@@ -43,7 +43,7 @@ public sealed partial class SqlServerContentAuthoringStore
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(request);
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 string epoch = await ReadEpochAsync(scope, token).ConfigureAwait(false);

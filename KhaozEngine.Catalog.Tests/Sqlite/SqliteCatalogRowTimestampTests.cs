@@ -199,10 +199,10 @@ public sealed partial class SqliteCatalogRowTimestampTests
             await store.ClearDraftFreezeAsync();
             Assert.Equal((t2, t7), DraftTimes(database));
 
-            // A marker naming a base the catalog no longer stands at is a dead publish's leftover, and the next
+            // A marker naming a base the catalog no longer stands at is an older server's leftover, and the next
             // baseline read clears it.
             clock.Tick();
-            await store.FreezeDraftAsync(0);
+            database.Execute("UPDATE catalog_draft SET frozen_for_base_version = 0;");
             long cleared = clock.Tick();
             await store.ReadPublishBaselineAsync();
             Assert.Null(Value(database, "SELECT frozen_for_base_version FROM catalog_draft;"));
@@ -225,8 +225,8 @@ public sealed partial class SqliteCatalogRowTimestampTests
             Assert.Equal((metadataCreated, t9), Pair(database, "SELECT created_at_utc, updated_at_utc FROM catalog_metadata;"));
             Assert.Equal(0L, database.Scalar("SELECT COUNT(*) FROM catalog_draft;"));
 
-            // A publish whose draft outlives it. An edit that arrived after the freeze was released is carried
-            // forward, and the rebase is a change to the draft row at the publish time.
+            // A commit takes its draft with it, and an edit saved afterwards opens the next one on the version it
+            // just published.
             long t10 = clock.Tick();
             await store.ApplyEditsAsync(
                 [ContentEdit.Update(Thing, 1, new ContentKey("one"), PublishFixtures.Fields(15))],
@@ -238,17 +238,17 @@ public sealed partial class SqliteCatalogRowTimestampTests
             ContentPublishPlan plan = PublishFixtures.AssertValid(
                 await publisher.PrepareAsync(Request(2), await store.ReadPublishBaselineAsync()));
             Assert.Equal((t10, t11), DraftTimes(database));
+            clock.Tick();
+            await store.CommitPublishAsync(plan, Request(2), null);
+            Assert.Null(await store.GetOpenDraftAsync());
             long t12 = clock.Tick();
-            await store.ClearDraftFreezeAsync();
             await store.ApplyEditsAsync(
                 [ContentEdit.Add(Thing, new ContentKey("four"), PublishFixtures.Fields(44))],
                 Actor,
                 Operator,
                 string.Empty);
-            long t13 = clock.Tick();
-            await store.CommitPublishAsync(plan, Request(2), null);
             Assert.Equal(3L, database.Scalar("SELECT base_version FROM catalog_draft;"));
-            Assert.Equal((t10, t13), DraftTimes(database));
+            Assert.Equal((t12, t12), DraftTimes(database));
             Assert.Equal((t12, t12), EditTimes(database, "four"));
 
             await store.RecordUpgradeAsync(

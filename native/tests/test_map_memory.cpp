@@ -299,7 +299,8 @@ TEST_SUITE("map_memory") {
             surface_index_entry entry{};
             entry.key = {"s", 0, 0};
             return surface_storage_index::make({{"s", {0, 0, 2, 2}, digest}, {"s", {2, 0, 4, 2}, digest}}, surfaces,
-                                               {{digest, {{{0, 0, 2, 2}, digest, 1}}}}, {{digest, {entry}}});
+                                               {{digest, "s", {0, 0, 2, 2}, {{{0, 0, 2, 2}, digest, 1}}}},
+                                               {{digest, "s", {0, 0, 2, 2}, {entry}}});
         };
         // The arguments are built before the failure is armed, since only the callee answers for memory.
         std::optional<std::vector<directory_page_ref>> manifest;
@@ -312,8 +313,9 @@ TEST_SUITE("map_memory") {
                 surface_index_entry entry{};
                 entry.key = {"s", 0, 0};
                 manifest.emplace({directory_page_ref{"s", {0, 0, 2, 2}, digest}, {"s", {2, 0, 4, 2}, digest}});
-                directories.emplace({resident_surface_directory{digest, {{{0, 0, 2, 2}, digest, 1}}}});
-                indexes.emplace({resident_surface_index{digest, {entry}}});
+                directories.emplace({resident_surface_directory{
+                    digest, entry.key.surface_id, {0, 0, 2, 2}, {{{0, 0, 2, 2}, digest, 1}}}});
+                indexes.emplace({resident_surface_index{digest, entry.key.surface_id, {0, 0, 2, 2}, {entry}}});
             },
             [&] {
                 bool reported = false;

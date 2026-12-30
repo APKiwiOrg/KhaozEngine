@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Foliage;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Terrain;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Foliage;
@@ -52,6 +55,55 @@ public sealed class MapFoliageBudgetTests
         var complete = MapFoliageDistribution.Query(context, "cover-a", new(2, -2, 18, 2));
         Assert.Equal(MapFoliageStatus.Complete, complete.Status);
         Assert.Equal(first.Work.RetainedBytes + second.Work.RetainedBytes, complete.Work.RetainedBytes);
+    }
+
+    [Fact]
+    public void AreaClearanceSharesOneAllowanceAcrossWholeChunks()
+    {
+        var fixture = FoliageComparisonFixtures.TwoSamplesPerChunk();
+        var placed = FoliageFixtures.ClearingPlacement("clearing-tree", "floor", 10, 0);
+        placed.NumericId = MapNumericIds.Allocate(fixture.Document);
+        fixture.Document.Placements.Add(placed);
+        FoliageFixtures.WithClearance(fixture, layer => FoliageFixtures.ClearanceLayer(layer, solid: true,
+            rules: [new("wide-floor", "tree", null, MapFoliageClearanceKind.Solid, new(-8, -2, 8, 2))]));
+        var context = FoliageFixtures.Context(fixture);
+        var layer = context.Foliage!.Layers[0];
+        var first = Chunk(new(0, 0)).Used;
+        var second = Chunk(new(1, 0)).Used;
+        Assert.True(first > 0);
+        Assert.True(second > 0);
+        var left = MapFoliageDistribution.Rectangle(layer, new(0, 0));
+        var right = MapFoliageDistribution.Rectangle(layer, new(1, 0));
+        var area = new RectArea(left.MinX, left.MinZ, right.MaxX, right.MaxZ);
+        int combined = first + second;
+        var atLimit = Area(combined);
+        Assert.Equal(MapFoliageStatus.Complete, atLimit.Result.Status);
+        Assert.Equal(combined, atLimit.Used);
+        var over = Area(combined - 1);
+        Assert.Equal(MapFoliageStatus.CapacityExceeded, over.Result.Status);
+        Assert.Equal(new MapSceneCapacity(MapFoliageClearanceWork.Name, combined, combined - 1), over.Result.Capacity);
+        Assert.Empty(over.Result.Batches);
+
+        var copiedRefusal = Chunk(new(0, 0), first - 1).Result with { };
+        Assert.Equal((new MapSceneCapacity(MapFoliageClearanceWork.Name, first, first - 1), Chunk(new(0, 0), first - 1).Result),
+            (copiedRefusal.Capacity, copiedRefusal));
+
+        (MapFoliageSampleBatch Result, int Used) Chunk(MapFoliageChunkKey key, int? allowance = null)
+        {
+            var work = allowance is { } limit ? new MapFoliageClearanceWork(limit) : new MapFoliageClearanceWork();
+            using var observing = new MapFoliageEvaluationWork { ClearanceForTests = work }.ObserveForTests();
+            var result = MapFoliageDistribution.Generate(context, layer.Id, key);
+            if (allowance is null) Assert.Equal(MapFoliageStatus.Complete, result.Status);
+            return (result, work.Used);
+        }
+
+        (MapFoliageQueryResult Result, int Used) Area(int allowance)
+        {
+            var work = new MapFoliageClearanceWork(allowance);
+            using var observing = new MapFoliageEvaluationWork { ClearanceForTests = work }.ObserveForTests();
+            var result = MapFoliageDistribution.Query(context, layer.Id, area);
+            return (result, work.Used);
+        }
     }
 
     [Fact]

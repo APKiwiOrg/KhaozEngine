@@ -24,10 +24,9 @@ public static class MapSurfaceSemantics
         foreach (MapSurfaceRef surface in document.Surfaces.Refs.OrderBy(s => s.Id, StringComparer.Ordinal))
         {
             MapSurfaceStorageIndex? index = document.Tiles?.Surfaces;
-            bool unknown = index is not null && (index.Directory.Any(d => d.SurfaceId == surface.Id &&
-                !index.DirectoryPages.ContainsKey(d.Sha256)) || index.Directory.Where(d => d.SurfaceId == surface.Id)
-                .Where(d => index.DirectoryPages.ContainsKey(d.Sha256)).SelectMany(d => index.DirectoryPages[d.Sha256])
-                .Any(p => !index.IndexPages.ContainsKey(p.Sha256)));
+            bool unknown = index is not null && index.Directory.Any(d => d.SurfaceId == surface.Id &&
+                (index.DirectoryCacheStatus(d) != MapPatchStatus.Present ||
+                    index.DirectoryPages[d.Sha256].Any(p => index.IndexCacheStatus(d.SurfaceId, p) != MapPatchStatus.Present)));
             var digests = new SortedDictionary<MapPatchKey, string>();
             if (index is not null)
                 foreach (MapSurfaceIndexEntry entry in index.Entries.Where(e => e.Key.SurfaceId == surface.Id && !e.Loaded))

@@ -53,8 +53,9 @@ public sealed class MapAssetClosure
     // discriminant are decoded, once, at construction.
     internal bool HasSupport(string id) => _supports.ContainsKey(id);
     internal bool HasLight(string id) => _lights.ContainsKey(id);
-    public MapResolvedAsset GetAsset(string assetId) => _assets.TryGetValue(assetId, out var asset)
-        ? asset : throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"Native asset '{assetId}' is not in the verified closure.")
+    internal MapResolvedAsset? FindAsset(string assetId) => _assets.GetValueOrDefault(assetId);
+    public MapResolvedAsset GetAsset(string assetId) => FindAsset(assetId)
+        ?? throw new MapDocumentException(MapDocumentRefusal.ReferenceMissing, $"Native asset '{assetId}' is not in the verified closure.")
         { AssetId = assetId, SubjectKind = "asset" };
 
     public MapResolvedResource GetResource(string resourceId) => _resources.TryGetValue(resourceId, out var resource)

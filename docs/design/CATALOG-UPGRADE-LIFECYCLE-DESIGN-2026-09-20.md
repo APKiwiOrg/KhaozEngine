@@ -139,7 +139,8 @@ ordinals.
    definition as `baseline`. A crash between the two is safe: the next run finds each definition satisfied and
    records it as `adopted`.
 3. A ledger id the shipped set does not know means the catalog is ahead of this build. Outcome
-   `CatalogAheadOfBuild`, nothing changed.
+   `CatalogAheadOfBuild`, nothing changed. The active version is read again after the ledger, and the gates start
+   over when it moved, so no upgrade is planned on a version older than the ledger knows.
 4. Pending means shipped and not in the ledger. None pending gives `UpToDate` with zero writes. No draft, no
    version, no audit row.
 5. An open draft is the runner's own only when the actor matches, the note names a pending upgrade AND the
@@ -159,7 +160,9 @@ ordinals.
    sets out.
 6. A pin on another version gives `PinnedElsewhere`. A pin on the active version does not block the publish.
    The pin is never moved, and the report carries a `PinHeld` diagnostic naming the version to repin to.
-7. A supplied expected version that differs from the active version gives `BaselineMoved`.
+7. A supplied expected version that differs from the active version gives `BaselineMoved`, unless each version
+   since, without a gap, has exactly one `applied` ledger row with an id this build ships. The ledger knows an
+   upgrade only by its id, so a shipped definition never changes its content and a correction is a new id.
 8. Each pending definition runs in ascending order and publishes as its own version, so immutable history
    shows each upgrade separately and an interruption between two upgrades resumes at the second. The minimum
    builds rise to at least the running build and never fall.
@@ -169,8 +172,7 @@ ordinals.
    the draft is left alone and the run stands off. A refusal over a draft that is NOT this plan says nothing
    about this plan, so that draft is resolved and the upgrade is tried again rather than blamed. An exception after the commit point is resolved the same way,
    by reading the ledger rather than assuming. Every re-read of the active version re-checks a supplied
-   expected version: a version that is neither the expected one nor one this run published is `BaselineMoved`
-   with nothing further changed. The stand-off gives up only when the ledger, the active version and the open
+   expected version by the rule of step 7. The stand-off gives up only when the ledger, the active version and the open
    draft are all unchanged across a whole attempt budget, so a loaded machine cannot turn a correct run into a
    failure.
 10. `Preview` writes nothing. It plans the first pending definition exactly and says which disposition an
@@ -215,12 +217,10 @@ Three windows sit between a run's reads and its writes. One is closed and two ar
    published. The marker rule is stated in full: the runner freezes only a draft it has just read as exactly
    its own plan, and it releases the marker on every attempt that froze and did not publish, including a
    cancelled token and a fault of a type this package does not report on, because a run that stops for an
-   operator must not hand back a draft they can neither edit nor discard. What it releases is not always what
-   it set. `FreezeDraftAsync` OVERWRITES and carries no identity, so a publisher that froze the same draft in
-   the gap between the runner's read and the runner's own freeze has already lost its marker to the runner's.
-   A rival RUNNER loses nothing by that, because its own re-proof under its own freeze refuses a contaminated
-   draft exactly as this one did. The admin console's publish takes whatever is drafted with no plan proof at
-   all, and that is residue 3 below.
+   operator must not hand back a draft they can neither edit nor discard. `FreezeDraftAsync` refuses a base
+   version that is not active, so a runner that fell behind cannot take a later publisher's marker. Publishers
+   of the same version share one marker, so what the runner releases can be a rival's, whose commit then
+   refuses with nothing written.
 2. **The discard window is NARROWED and not closed.** `DiscardDraftAsync` is refused while a freeze stands,
    so the marker that closes the publish window is the one thing that cannot guard this one, and the proof
    stays check then act. It is made as narrow as the seam allows: the run re-reads the draft and re-proves
@@ -232,19 +232,12 @@ Three windows sit between a run's reads and its writes. One is closed and two ar
    A draft the run may not publish is resolved before it is judged, so only a draft it cannot prove is
    classified as a rival's to wait out or an operator's to report.
 
-Three residues remain. The first two are one store round trip wide.
+Two residues remain, each one store round trip wide.
 
 1. An operator edit landing between the known-work proof and the discard it authorised is lost.
 2. An operator edit on the SAME target under the SAME operation as one of the run's planned edits, written
    into the window where the run had seen no draft, is replaced by the run's own apply. A change set holds
    one pending intent per row, so the second write of a target takes the first one's place.
-3. A CONSOLE publish that froze the same draft in the gap between the runner's read and the runner's own
-   freeze loses its marker. The runner reads the draft as exactly its own plan, an operator edit lands, the
-   console's publish freezes the draft, the runner freezes over that marker, re-reads, fails its re-proof on
-   the changed draft and releases what stands. A further operator edit on a target inside the console
-   publish's own frozen edit set is then accepted, and that publish's commit deletes it unpublished. It is
-   reachable only through the admin console, because a rival runner's own re-proof refuses the same
-   contaminated draft.
 
 They are accepted rather than closed because of where the runner runs. A hosted upgrade runs in a maintenance
 window with editing AND console publishing stopped, and a local automatic boot has no operator at the

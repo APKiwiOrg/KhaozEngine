@@ -1,0 +1,245 @@
+{
+  "formatVersion": 9,
+  "id": "inventory-growth",
+  "displayName": "",
+  "bounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [
+    {
+      "id": "roof",
+      "kind": "cosmetic",
+      "x": 1,
+      "z": 1,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "1",
+      "assetId": "branch"
+    }
+  ],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [
+      {
+        "id": "link-0",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-1",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-2",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-3",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-4",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-5",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-6",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      },
+      {
+        "id": "link-7",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "room"
+          }
+        ],
+        "groups": [],
+        "aboveY": 2
+      }
+    ],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [],
+    "roofs": [
+      {
+        "scope": "World",
+        "kind": "Placement",
+        "id": "roof"
+      }
+    ],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "storey",
+        "name": "Storey",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "12879ebcd0afef54a3ab5e6d28cf6209845ecd7a103fd84da1a0693d6a4bc4b7"
+    }
+  ],
+  "surfacePatches": [{"key":{"surfaceId":"floor","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[{"type":"space","id":"outside","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"prism","id":"prism","payloadVersion":1,"space":{"id":"room","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"parent":{"id":"outside","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"instanceId":"","storeyId":"storey","footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"0","minZ":"0","maxX":"1","maxZ":"1"}],"rings":[]},"lowerY":0,"upperY":2},{"type":"space","id":"room","kind":2,"parent":{"id":"outside","anchor":{"surfaceId":"floor","slotX":"0","slotZ":"0"}},"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}]}
+  ],
+  "playableBounds": {
+    "minX": -64,
+    "minZ": -64,
+    "maxX": 2048,
+    "maxZ": 64
+  },
+  "nativeAssets": [
+    {
+      "id": "root",
+      "path": "assets/root",
+      "sha256": "1bd59bd1bc9315c10b9dfb9d8b47b00e900160f2854ad0715d3e7c08d480f8fa",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "32",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

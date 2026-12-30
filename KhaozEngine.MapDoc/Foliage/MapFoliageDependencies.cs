@@ -9,6 +9,8 @@ namespace KhaozEngine.MapDoc.Foliage;
 /// whole-context identity participates, so unrelated edits do not invalidate a batch.</summary>
 public static class MapFoliageDependencies
 {
+    const string BatchScheme = "kemap/foliage-batch/2";
+
     public static string Compute(MapPreparedFoliageSupport support, MapPreparedFoliageClearance clearance,
         MapFoliageLayer layer, MapFoliageChunkKey chunk)
     {
@@ -19,7 +21,7 @@ public static class MapFoliageDependencies
         return MapCanonical.HashHex(w =>
         {
             var resources = new HashSet<string>(StringComparer.Ordinal);
-            w.WriteStartArray(); w.WriteStringValue("kemap/foliage-batch/1");
+            w.WriteStartArray(); w.WriteStringValue(BatchScheme);
             w.WriteStringValue(layer.Id); w.WriteNumberValue(chunk.X); w.WriteNumberValue(chunk.Z);
             w.WriteNumberValue(1);
             // Clearance parts already hold every support part.
@@ -68,7 +70,7 @@ public static class MapFoliageDependencies
     /// that decide off-raster status. Growing or moving the raster changes it. Support, clearance and model inputs do not.</summary>
     internal static string OffRaster(MapFoliageLayer layer, MapFoliageChunkKey chunk) => MapCanonical.HashHex(w =>
     {
-        w.WriteStartArray(); w.WriteStringValue("kemap/foliage-batch/1");
+        w.WriteStartArray(); w.WriteStringValue(BatchScheme);
         w.WriteStringValue(layer.Id); w.WriteNumberValue(chunk.X); w.WriteNumberValue(chunk.Z);
         w.WriteNumberValue(1);
         w.WriteStringValue("off-raster");

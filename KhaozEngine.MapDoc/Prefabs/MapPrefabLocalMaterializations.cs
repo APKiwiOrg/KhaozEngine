@@ -19,11 +19,13 @@ public sealed record MapPrefabLocalMaterialization(MapPrefabReference Placement,
 public static class MapPrefabLocalMaterializations
 {
     /// <summary>Checks rows against the asset and the verified closure edge each owner advertises.</summary>
-    public static void Validate(MapPrefabAsset asset, MapAssetClosure assets)
+    public static void Validate(MapPrefabAsset asset, MapAssetClosure assets) => Validate(asset, assets, null);
+
+    internal static void Validate(MapPrefabAsset asset, MapAssetClosure assets, MapPrefabReuse? reuse)
     {
         ArgumentNullException.ThrowIfNull(asset);
         ArgumentNullException.ThrowIfNull(assets);
-        RequireStructure(asset);
+        RequireStructure(asset, reuse);
         var children = asset.Children.ToDictionary(c => c.Key);
         foreach (MapPrefabLocalMaterialization row in asset.MaterializedAttachments)
         {
@@ -51,7 +53,7 @@ public static class MapPrefabLocalMaterializations
     }
 
     /// <summary>The closure-free checks the payload codec applies to every row.</summary>
-    internal static void RequireStructure(MapPrefabAsset asset)
+    internal static void RequireStructure(MapPrefabAsset asset, MapPrefabReuse? reuse = null)
     {
         if (asset.MaterializedAttachments is null)
             throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "Materialized attachment rows must not be null.")
@@ -159,7 +161,7 @@ public static class MapPrefabLocalMaterializations
                         FieldPath = childPath + ".child"
                     };
                 Pose(captured.OwnerLocalPose, asset.Id, row, captured.Child, childPath + ".ownerLocalPose");
-                string digest = MapPrefabIdentity.ChildDigest(definition);
+                string digest = reuse?.Digest(definition) ?? MapPrefabIdentity.ChildDigest(definition);
                 if (captured.SourceDigest != digest)
                     throw new MapDocumentException(MapDocumentRefusal.DigestMismatch, $"Materialized child '{captured.Child.Id}' does not match its captured definition.")
                     {

@@ -1,4 +1,9 @@
+using System;
+using System.IO;
+using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Interiors;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Water;
 using Xunit;
@@ -40,6 +45,32 @@ public sealed class MapPrismFragmentWorkTests
         Assert.Equal(19, error.Limit);
         Assert.Equal(0, work.Clips);
         Assert.True(fragments.HasUncovered);
+    }
+
+    [Fact]
+    public void NativeFragmentReceiptKeepsTheInclusiveLimitAndClippingCount()
+    {
+        var rows = new StringBuilder();
+        foreach (int seed in new[] { 1_048_556, 1_048_557 })
+        {
+            var admission = new MapSceneAdmission(new());
+            using var validation = new MapPrismValidationWorkspace(admission, new MapRoofPreparationCounts(), 0);
+            long baseline = admission.WorkspaceBytes;
+            using var fragments = new MapPrismUncoveredFragments([P(0, 0), P(2, 0), P(2, 2), P(0, 2)]);
+            var work = new MapPrismFragmentWork();
+            work.Clip(seed, 1);
+            fragments.Subtract([P(4, 4), P(5, 4), P(5, 5)], MapWaterPolygons.Bounds.Of(P(4, 4), P(5, 5)), work);
+            var refusal = Record.Exception(() =>
+                fragments.Subtract([P(0, 0), P(1, 0), P(1, 1)], MapWaterPolygons.Bounds.Of(P(0, 0), P(1, 1)), work));
+            var finding = refusal is null ? null : Assert.IsType<MapDocumentException>(refusal);
+            rows.Append(FormattableString.Invariant(
+                $"{seed}\t{work.Charged}\t{finding?.Reason.ToString() ?? "-"}\t{finding?.Budget ?? "-"}\t{finding?.ActualCount ?? 0}\t{finding?.Limit ?? 0}\t{admission.PeakBytes - baseline}\n"));
+        }
+        const string file = "prism-fragment-work.tsv";
+        if (Environment.GetEnvironmentVariable("KE_PRISM_FRAGMENT_WORK_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, file), rows.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)).ReplaceLineEndings("\n"), rows.ToString());
     }
 
     static MapWideXz P(long x, long z) => new(MapWideRational.From(x), MapWideRational.From(z));

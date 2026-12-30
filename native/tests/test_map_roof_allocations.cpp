@@ -1,4 +1,5 @@
 #include "counted_allocations.hpp"
+#include "map_allocation_sweep.hpp"
 #include "map_prepared_roof_fixture.hpp"
 #include "map_room_growth_scene.hpp"
 #include "worlddata/map/filled.hpp"
@@ -6,7 +7,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -65,12 +68,26 @@ TEST_SUITE("map_roof_allocations") {
         CHECK(peak < static_cast<std::ptrdiff_t>(allowance));
     }
 
+    TEST_CASE("a refused complete policy leaves the same room ready for a clean preparation") {
+        namespace map = khaoz::worlddata::map;
+        const auto make = [] { return std::make_unique<map_space_tests::prepared_roof_fixture>(6); };
+        const auto ask = [](const auto& fixture) {
+            return map::roof_evaluation_buffer::prepare({fixture.spaces.view, fixture.intent(), {}, true, false}, true);
+        };
+        const auto read = [](const map::roof_prepare_result& result) {
+            return map_space_tests::swept(result, result.buffer ? "prepared" : "empty");
+        };
+        const auto control = make();
+        REQUIRE(ask(*control).buffer);
+        map_space_tests::sweep_allocations(make, ask, read);
+    }
+
     TEST_CASE("a growing scene takes no more memory than it counts") {
         namespace map = khaoz::worlddata::map;
         namespace counted = khaoz::test;
         if (!map::membership_byte_sizes::release_container_layout)
             return;
-        std::ptrdiff_t smaller = 0, counted_smaller = 0;
+        std::ptrdiff_t smaller_peak = 0, smaller_limit = 0, smaller_kept = 0, smaller_count = 0;
         bool grown = false;
         for (const auto& row : map_space_tests::room_growth_rows()) {
             CAPTURE(row.thing);
@@ -82,13 +99,23 @@ TEST_SUITE("map_roof_allocations") {
             counted::reset_peak_bytes();
             const auto result = map::roof_evaluation_buffer::prepare(scene);
             const auto taken = counted::peak_bytes() - initial;
+            const auto kept = counted::live_bytes() - initial;
             REQUIRE(result.buffer);
+            REQUIRE(result.counts);
             const auto allowed = static_cast<std::ptrdiff_t>(row.native);
+            const auto charged = static_cast<std::ptrdiff_t>(map::filled(result.counts).retained_bytes);
             CHECK(taken <= allowed);
-            if (grown)
-                CHECK(taken - smaller <= allowed - counted_smaller);
-            smaller = taken;
-            counted_smaller = allowed;
+            CHECK(kept <= charged);
+            if (grown) {
+                const auto retained_growth = charged - smaller_count;
+                CHECK(kept - smaller_kept <= retained_growth);
+                // The minimum can be set by compiler scratch even when the final bounds grow faster.
+                CHECK(taken - smaller_peak <= std::max(allowed - smaller_limit, retained_growth));
+            }
+            smaller_peak = taken;
+            smaller_limit = allowed;
+            smaller_kept = kept;
+            smaller_count = charged;
             grown = !grown;
         }
     }

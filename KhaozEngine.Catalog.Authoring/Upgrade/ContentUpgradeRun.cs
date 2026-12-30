@@ -38,7 +38,7 @@ sealed partial class ContentUpgradeRun
     /// </summary>
     readonly List<ContentUpgradeStepResult> _steps = [];
     readonly List<ContentUpgradeDiagnostic> _diagnostics = [];
-    readonly HashSet<int> _published = [];
+    readonly ContentUpgradeSet _shipped;
     IReadOnlyList<ContentUpgradeDefinition> _pending = [];
     ContentUpgradeOutcome? _stopped;
 
@@ -46,10 +46,12 @@ sealed partial class ContentUpgradeRun
         IContentAuthoringStore store,
         IContentUpgradeLedger ledger,
         ContentTypeRegistry registry,
+        ContentUpgradeSet shipped,
         ContentUpgradeOptions options,
         int activeVersion,
         CancellationToken cancellationToken)
     {
+        _shipped = shipped;
         Store = store;
         Route = new ContentUpgradeTextRoute(store);
         Ledger = ledger;
@@ -105,13 +107,8 @@ sealed partial class ContentUpgradeRun
         return Report(ContentUpgradeOutcome.Failed);
     }
 
-    /// <summary>One version this run itself published, which is the only way the version may move under it.</summary>
-    /// <param name="versionNumber">The version the publish assigned.</param>
-    internal void RecordPublished(int versionNumber)
-    {
-        _published.Add(versionNumber);
-        Active = versionNumber;
-    }
+    /// <summary>One version this run itself published.</summary>
+    internal void RecordPublished(int versionNumber) => Active = versionNumber;
 
     /// <summary>
     /// Re-reads the active version and answers whether the run may CARRY ON. Every path that stands off and
@@ -120,8 +117,8 @@ sealed partial class ContentUpgradeRun
     /// otherwise publish onto a baseline nobody previewed, which is the one thing the hosted arm names a
     /// version to prevent.
     /// <para>
-    /// A version THIS run published is not a move. Nothing else is accepted, because two runners of one
-    /// deploy write the same actor and the ledger cannot tell their rows apart.
+    /// A version is not a move when the ledger shows that an upgrade this build ships published it, whichever
+    /// runner did. The preview that named the expected version listed exactly those upgrades.
     /// </para>
     /// </summary>
     internal async Task<bool> RereadActiveAsync()
@@ -129,7 +126,16 @@ sealed partial class ContentUpgradeRun
         Operation = "read the active version";
         int active = await Store.GetActiveVersionAsync(CancellationToken).ConfigureAwait(false);
         Active = active;
-        if (Options.ExpectedVersion is not int expected || active == expected || _published.Contains(active))
+        if (Options.ExpectedVersion is not int expected || active == expected)
+        {
+            return true;
+        }
+
+        Operation = "read the upgrade ledger";
+        IReadOnlyList<ContentUpgradeRecord> ledger = await Ledger
+            .ListUpgradesAsync(CancellationToken)
+            .ConfigureAwait(false);
+        if (ContentUpgradeVersionTrail.FirstUnexplained(expected, active, _shipped, ledger) is not int unexplained)
         {
             return true;
         }
@@ -144,7 +150,7 @@ sealed partial class ContentUpgradeRun
         Add(
             ContentUpgradeCodes.BaselineMoved,
             FormattableString.Invariant(
-                $"this run expected catalog version {expected} and version {active} is now active, published by neither this run nor the preview it was given, so the baseline moved under it. Preview again and rerun with the new version. Nothing further was changed."));
+                $"this run {ContentUpgradeVersionTrail.Refusal(expected, active, unexplained)}, so the baseline moved under it. Preview again and rerun with the new version. Nothing further was changed."));
         _stopped = ContentUpgradeOutcome.BaselineMoved;
         return false;
     }
@@ -232,10 +238,14 @@ sealed partial class ContentUpgradeRun
         {
             ContentUpgradeDefinition definition = pending[i];
             var standOff = new ContentUpgradeStandOff();
+            // Only the first attempt of a run follows straight after the gates read the ledger.
+            bool ledgerIsFresh = i == 0;
             bool settled = false;
             while (!settled)
             {
-                settled = await AttemptAsync(definition, standOff).ConfigureAwait(false);
+                settled = (!ledgerIsFresh && await AdoptLandedAsync(definition).ConfigureAwait(false))
+                    || await AttemptAsync(definition, standOff).ConfigureAwait(false);
+                ledgerIsFresh = false;
             }
 
             if (_stopped is ContentUpgradeOutcome stopped)

@@ -10,6 +10,7 @@
 #include "khaoz_gltf.h"
 #include "khaoz_gpu.h"
 #include "khaoz_image.h"
+#include "khaoz_map.h"
 #include "khaoz_platform.h"
 #include "khaoz_render.h"
 #include "khaoz_shapes.h"

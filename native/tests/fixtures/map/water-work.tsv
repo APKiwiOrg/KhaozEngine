@@ -1,0 +1,17 @@
+complete	-	2	7	2	18	1	4	5	13	7	2	18
+pieces-first	103	MaxPieces	2	1	2	2	0	0	0	0	0	0	0	0	0	0
+vertices-after-pieces	103	MaxPieceVertices	7	6	7	2	7	0	0	0	0	0	0	0	0	0
+footprint-prefix	103	MaxFootprintCells	5	4	5	0	0	0	4	0	0	0	0	0	0	0
+read-prefix	103	MaxBoundFaces	5	4	5	0	0	0	0	1	4	0	0	0	0	0
+traversal-prefix	103	MaxBoundCells	6	4	6	0	0	0	0	0	0	0	0	0	2	4
+pair-attempt	103	MaxPairChecks	5	4	5	0	0	0	0	0	0	0	5	0	0	0
+triangle-prefix	103	MaxTriangles	5	4	5	0	0	0	0	0	0	0	0	4	0	0
+traversal-int64	103	MaxBoundCells	9223372036854775807	4194304	9223372036854775807	0	0	0	0	0	0	0	0	0	1	2147483647
+traversal-wider-than-int64	103	MaxBoundCells	-	4194304	9223372036854775808	0	0	0	0	0	0	0	0	0	1	2147483647
+traversal-decimal	103	MaxBoundCells	-	4194304	79228162514264337593543950335	0	0	0	0	0	0	0	0	0	1	2147483647
+traversal-wider-than-decimal	103	MaxBoundCells	-	4194304	-	0	0	0	0	0	0	0	0	0	1	2147483647
+traversal-wider-than-128-bits	103	MaxBoundCells	-	4194304	-	0	0	0	0	0	0	0	0	0	2147483647	6
+parent-first	103	MaxPairChecks	5	3	5	5	5
+validation-child	103	WaterDomainPairChecks	5	4	-	5	5
+negative-body-first	MaxPieces
+negative-nested-first	Reads.MaxPairChecks

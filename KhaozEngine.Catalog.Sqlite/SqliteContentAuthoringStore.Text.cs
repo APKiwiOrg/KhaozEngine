@@ -135,7 +135,10 @@ public sealed partial class SqliteContentAuthoringStore : IContentTextAuthoringS
             await ReadEpochAsync(transaction, cancellationToken).ConfigureAwait(false),
             await ReadBaselineAsync(transaction, cancellationToken).ConfigureAwait(false),
             baselineText,
-            await RequireDraftAsync(transaction, cancellationToken).ConfigureAwait(false));
+            await RequireDraftAsync(transaction, cancellationToken).ConfigureAwait(false))
+        {
+            FoundFrozen = open.IsFrozen,
+        };
         transaction.Commit();
         return snapshot;
     }

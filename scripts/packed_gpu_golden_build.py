@@ -32,6 +32,7 @@ SOURCE_INPUTS = (
     "KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs",
     "KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs",
+    "native/tests/fixtures/map/placement-cell-*", "native/tests/fixtures/map/terrain-*",
     "scripts/processor-facts.cs",
     "scripts/windows-vulkan-leg-driver.json",
 )

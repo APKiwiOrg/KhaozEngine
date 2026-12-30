@@ -1,0 +1,12 @@
+first-source	a,0,0,4,2,0,0,4,2|a,0,2,1,3,0,2,1,3|b,2,2,4,3,2,2,4,3|a,3,3,5,4,3,3,5,4|a,0,4,2,5,0,4,2,5
+other-source-first	b,0,0,4,2,0,0,4,2|a,0,2,1,3,0,2,1,3|b,2,2,4,3,2,2,4,3|a,3,3,5,4,3,3,5,4|a,0,4,2,5,0,4,2,5
+full-fast	full,64,128,128,192,64,128,128,192
+lowest-rows	lowest,0,-9223372036854775808,64,-9223372036854775807,0,-9223372036854775808,64,-9223372036854775807|lowest,0,-9223372036854775807,64,-9223372036854775744,0,-9223372036854775807,64,-9223372036854775744
+lowest-overflow	overflow
+negative-z-slot-edge	west,63,0,65,2,63,-2,65,0
+missing-next-row	detached,-1,-64,0,-62,-1,-64,0,-62|detached,-1,-61,0,-60,-1,-61,0,-60|detached,-1,-58,0,-57,-1,-58,0,-57
+no-cells	-
+scoped-owner	1,6,1	a-alias
+scoped-alias	1,4,1	a-alias
+scoped-first-refusal	MaxFootprintCells,4,2,0
+scoped-unplaced-lattice	0,6,1	a-alias

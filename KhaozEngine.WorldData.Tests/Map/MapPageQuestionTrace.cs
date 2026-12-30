@@ -171,7 +171,7 @@ internal static class MapPageQuestionTrace
         }
     }
 
-    // A page read for one surface counts as read for both surfaces that name its hash.
+    // Residency belongs to the verified surface and range.
     static void SharedPage(StringBuilder groups)
     {
         var covers = new MapSlotRect(0, 0, 2, 2);
@@ -181,7 +181,7 @@ internal static class MapPageQuestionTrace
         MapSurfaceStorageIndex index = IndexOf([first, second]);
         index.AddDirectory(first, [page]);
         index.AddDirectory(second, [page]);
-        index.AddIndex(page, [new(new(Surfaces[0], 0, 0), default, 0, 0, "", "", [], [], [], [], false)]);
+        index.AddIndex(first.SurfaceId, page, [new(new(Surfaces[0], 0, 0), default, 0, 0, "", "", [], [], [], [], false)]);
         var row = new Row("S");
         row.Number((int)index.StatusOf(new(Surfaces[1], 0, 0)));
         row.Number((int)index.StatusOf(new(Surfaces[0], 1, 1)));
@@ -213,7 +213,7 @@ internal static class MapPageQuestionTrace
         foreach (var (directory, page, entry) in resident)
         {
             index.AddDirectory(directory, [page]);
-            if (entry is not null) index.AddIndex(page, [entry]);
+            if (entry is not null) index.AddIndex(directory.SurfaceId, page, [entry]);
         }
         return index;
     }

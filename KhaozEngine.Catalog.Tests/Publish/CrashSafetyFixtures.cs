@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Catalog;
 using KhaozEngine.Catalog.Authoring;
 using KhaozEngine.Catalog.Sqlite;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace KhaozEngine.Tests.Catalog.Publish;
@@ -113,6 +114,23 @@ internal sealed class CrashSafetyHarness : IDisposable
     /// <param name="edits">The edits.</param>
     public Task<ContentDraft> ApplyAsync(params ContentEdit[] edits)
         => Store.ApplyEditsAsync(edits, PublishFixtures.Actor, "oid:tests", "crash safety");
+
+    /// <summary>Plants a marker for any version, which the stores themselves refuse to write for one they have left.</summary>
+    public void PlantFreeze(int baseVersion)
+    {
+        if (Store is InMemoryContentAuthoringStore memory)
+        {
+            memory.PlantFreezeForTests(baseVersion);
+            return;
+        }
+
+        using var connection = new SqliteConnection("Data Source=" + Path.Combine(Root, "catalog.db"));
+        connection.Open();
+        using SqliteCommand plant = connection.CreateCommand();
+        plant.CommandText = "UPDATE catalog_draft SET frozen_for_base_version = $base;";
+        plant.Parameters.AddWithValue("$base", baseVersion);
+        plant.ExecuteNonQuery();
+    }
 
     /// <summary>Every live row of the fixture type at the current version.</summary>
     public Task<ContentRowPage> RowsAsync()

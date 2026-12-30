@@ -7,6 +7,7 @@
 #include "space_geometry.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <memory_resource>
 #include <utility>
 
@@ -59,6 +60,22 @@ int winding(const fp::FpScope& scope, std::span<const exact_xz> ring) noexcept {
 }
 
 } // namespace
+
+std::optional<refusal> prism_payload_refusal(std::string_view id, const prism_domain& prism) noexcept {
+    const bool lower_finite = std::isfinite(prism.lower_y);
+    const bool both_finite = lower_finite && std::isfinite(prism.upper_y);
+    if (both_finite && prism.lower_y < prism.upper_y)
+        return std::nullopt;
+    auto finding =
+        refusal(both_finite ? refusal_reason::space_prism_separation_invalid : refusal_reason::value_nonfinite)
+            .record_id(id)
+            .resolution_status(invalid_resolution)
+            .field_path(lower_finite ? "UpperY" : "LowerY")
+            .actual_number(static_cast<double>(lower_finite ? prism.upper_y : prism.lower_y));
+    if (both_finite)
+        finding.minimum_number(static_cast<double>(prism.lower_y)).maximum_number(static_cast<double>(prism.upper_y));
+    return finding;
+}
 
 std::size_t prism_vertex_count(const water_domain& domain) noexcept {
     std::size_t total = 4 * domain.rects.size();
@@ -117,15 +134,18 @@ membership_prism_storeys::membership_prism_storeys(const map_effective_view& vie
     }
 }
 
+const space_storey* membership_prism_storeys::find(std::string_view id) const noexcept {
+    const auto row = std::ranges::lower_bound(rows_, id, {}, &named_storey::id);
+    return row == rows_.end() || row->id != id ? nullptr : row->first;
+}
+
 bool membership_prism_storeys::fits(const map_effective_view& view, const prism_domain& prism) const noexcept {
     if (!view.has_effective_context || !prism.storey_id)
         return false;
-    const auto row = std::ranges::lower_bound(rows_, *prism.storey_id, {}, &named_storey::id);
-    if (row == rows_.end() || row->id != *prism.storey_id || row->first == nullptr)
-        return false;
+    const auto* storey = find(*prism.storey_id);
     // A prism without an instance id never fits, while a storey without one fits an empty id.
-    const auto& storey = *row->first;
-    return storey.version == 1 && prism.instance_id && storey.instance.value_or("") == *prism.instance_id;
+    return storey != nullptr && storey->version == 1 && prism.instance_id &&
+           storey->instance.value_or("") == *prism.instance_id;
 }
 
 bool membership_prism_rings::contains(const fp::FpScope& scope, exact_xz point) const noexcept {

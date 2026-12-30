@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using KhaozEngine.Diagnostics;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Primitives;
+using KhaozEngine.Tests.WorldData.MapScenes;
+using Xunit;
+
+namespace KhaozEngine.Tests.WorldData.MapReading;
+
+[Collection("Scene trace demand observers")]
+public sealed partial class MapSceneAcquisitionTraceTests
+{
+    [Theory]
+    [InlineData("cave")]
+    [InlineData("river")]
+    [InlineData("rooms")]
+    [InlineData("shore")]
+    [InlineData("stacked")]
+    public void Shipped_scene_windows(string name)
+    {
+        string folder = Path.Combine(MapScenesStorage.Fixtures, name);
+        var doc = MapDocumentFile.Load(Path.Combine(folder, "whole.json"));
+        var assets = MapScenesStorage.ReadAssets(folder, doc);
+        var trace = new StringBuilder();
+        foreach (string storage in new[] { "whole", "tiled", "tiled-resident" })
+        {
+            using var source = Open(folder, doc, storage);
+            var capture = MapSceneSource.Capture(source, assets);
+            Row(trace, "O", storage, MapSceneTraceRow.Capture(capture));
+            var scene = Assert.IsType<MapSceneSource>(capture.Source);
+            foreach (var (label, scope) in Windows(name, doc, source.Tiles.TileSize, storage))
+                Window(trace, storage, label, scene, scope, full: (name is "river" or "stacked") && storage == "whole" && label == "all");
+        }
+        Compare("scene-windows-" + name + ".tsv", trace);
+    }
+
+    static MapDocumentSource Open(string folder, MapDocument doc, string storage)
+    {
+        string tiled = Path.Combine(folder, "tiled");
+        return storage switch
+        {
+            "whole" => MapDocumentSource.FromDocument(doc),
+            "tiled" => MapDocumentSource.OpenTiled(tiled, MapScenesStorage.Verify()),
+            "tiled-resident" => MapDocumentSource.FromDocument(MapDocumentFile.LoadTiled(tiled, MapScenesStorage.Verify())),
+            _ => throw new ArgumentOutOfRangeException(nameof(storage)),
+        };
+    }
+
+    static IEnumerable<(string Label, MapSceneScope Scope)> Windows(string map, MapDocument doc, float tileSize, string storage)
+    {
+        var bounds = doc.Bounds;
+        yield return ("all", Scope(bounds.MinX - 1, bounds.MinZ - 1, bounds.MaxX + 1, bounds.MaxZ + 1));
+        yield return ("building", MapScenesWindow.Border(map));
+        if (storage == "tiled-resident") yield break;
+        yield return ("corner", Scope(bounds.MinX - 1, bounds.MinZ - 1, bounds.MinX + 1, bounds.MinZ + 1));
+        float seam = MathF.Ceiling(bounds.MinX / tileSize) * tileSize;
+        yield return ("seam", Scope(seam - 0.25f, -4, seam + 0.25f, 4));
+        yield return ("empty", Scope(bounds.MaxX + 30, bounds.MaxZ + 30, bounds.MaxX + 31, bounds.MaxZ + 31));
+        var local = MapScenesWindow.Full;
+        if (storage == "whole")
+            foreach (var channel in Enum.GetValues<MapSceneChannels>().Where(c => c != MapSceneChannels.All))
+                yield return (channel.ToString(), local with { Channels = channel });
+        yield return ("height", local with { Surfaces = local.Surfaces with { MinY = 0, MaxY = 3 } });
+        yield return ("rooms", local with { Surfaces = local.Surfaces with { SpaceIds = ["outside", "west/room", "east/room"] } });
+    }
+
+    static MapSceneScope Scope(float x, float z, float endX, float endZ) =>
+        new(new(WorldFrame.Origin, new(x, z), new(endX, endZ), null, null, Enum.GetValues<MapSurfaceRole>(), null, new()),
+            new(x, -128, z, endX, 128, endZ), MapSceneChannels.All);
+
+    static MapScopedSceneResult Window(StringBuilder text, string storage, string label, MapSceneSource scene,
+        MapSceneScope scope, bool full = false, MapSceneAdmission? admission = null)
+    {
+        long prepared = 0;
+        MapScopedSceneResult result;
+        int thread = Environment.CurrentManagedThreadId;
+        using (CapacityDemandDiagnostics.Observe(demand =>
+        {
+            if (Environment.CurrentManagedThreadId == thread && demand.LimitName == nameof(MapSceneLimits.MaxPreparedBytes) &&
+                demand.Lifetime != CapacityDemandLifetime.FinalInventory)
+                prepared = Math.Max(prepared, (long)demand.Requested);
+        }))
+            result = admission is null ? scene.Acquire(scope) : MapSceneAcquisition.Run(scene, scope, admission);
+        try
+        {
+            Row(text, "W", storage, label, (int)scope.Channels, MapSceneTraceRow.Json(scope.DrawBounds),
+                MapSceneTraceRow.Json(scope.MotionPaddingMetres), MapSceneTraceRow.Json(scope.Surfaces.LocalMin),
+                MapSceneTraceRow.Json(scope.Surfaces.LocalMax), MapSceneTraceRow.Json(scope.Surfaces.MinY),
+                MapSceneTraceRow.Json(scope.Surfaces.MaxY), MapSceneTraceRow.Json(scope.Surfaces.SpaceIds),
+                MapSceneTraceRow.Window(result, prepared, full));
+            return result;
+        }
+        finally { result.Scene?.PreparationOwnership?.Dispose(); }
+    }
+
+    static void Row(StringBuilder text, params object[] fields) =>
+        text.AppendJoin('\t', fields.Select(field => Convert.ToString(field, CultureInfo.InvariantCulture))).Append('\n');
+
+    static void Compare(string fixture, StringBuilder text)
+    {
+        if (Environment.GetEnvironmentVariable("KE_MAP_SCENE_OUTPUT") is { } output)
+            File.WriteAllText(Path.Combine(output, fixture), text.ToString());
+        else
+            Assert.Equal(File.ReadAllText(MapPageTrace.Fixture(fixture)).ReplaceLineEndings("\n"), text.ToString());
+    }
+}
+
+[CollectionDefinition("Scene trace demand observers", DisableParallelization = true)]
+public sealed class MapSceneTraceDemandObservers;

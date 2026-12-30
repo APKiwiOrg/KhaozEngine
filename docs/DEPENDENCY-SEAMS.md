@@ -1217,8 +1217,9 @@ The renderer reads terrain chunk samples through this C++ interface. Tile region
 so far. Neither of them is part of the C ABI.
 The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`worldmath`](../native/include/khaoz/khaoz_worldmath.h),
-[`terrain`](../native/include/khaoz/khaoz_terrain.h) and
-[`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
+[`terrain`](../native/include/khaoz/khaoz_terrain.h),
+[`tiles`](../native/include/khaoz/khaoz_tiles.h) and
+[`map`](../native/include/khaoz/khaoz_map.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
 ground cover instance.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
@@ -1234,7 +1235,9 @@ and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 MapDoc reaches the native worldmath routines through Terrain's existing Native reference. Native grants MapDoc
 friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and MapDoc.Physics use the shared yaw
-routines through their existing MapDoc friend access.
+routines through their existing MapDoc friend access. MapDoc's internal `MapReader` calls the
+[`map`](../native/include/khaoz/khaoz_map.h) exports over the same reference. Only comparison tests reach it, and no
+load of a map goes through it.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
 strokes, and Terrain for public sampling parity.

@@ -90,7 +90,7 @@ public sealed partial class SqliteContentAuthoringStore
                 insert.Type, KeyOf(plan.RowPlan, insert), insert.FieldName, insert.Language));
         }
 
-        var text = new ContentTextCommit(plan.Languages, plan.TextCloses, plan.TextInserts, plan.FrozenText);
+        var text = new ContentTextCommit(plan.Languages, plan.TextCloses, plan.TextInserts);
         ContentVersionRecord record = await CommitCoreAsync(
             plan.RowPlan, request, pointers, text, held, transaction, cancellationToken).ConfigureAwait(false);
         transaction.Commit();
@@ -108,10 +108,10 @@ public sealed partial class SqliteContentAuthoringStore
         SqliteTransaction transaction,
         CancellationToken cancellationToken)
     {
-        await RequireRowOnlyRepresentableAsync(
-            await ReadDraftAsync(transaction, cancellationToken).ConfigureAwait(false), member, transaction, cancellationToken)
-            .ConfigureAwait(false);
+        ContentDraft? draft = await ReadDraftAsync(transaction, cancellationToken).ConfigureAwait(false);
+        await RequireRowOnlyRepresentableAsync(draft, member, transaction, cancellationToken).ConfigureAwait(false);
         await RequireNoTextForkAsync(plan.FrozenEdits, member, transaction, cancellationToken).ConfigureAwait(false);
+        ContentDraftFreezeRefusals.RequireFrozenPlan(plan, draft);
 
         int active = await ReadActiveAsync(transaction, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ContentTextLanguage> languages = (await ReadTextSnapshotAtAsync(
@@ -132,7 +132,7 @@ public sealed partial class SqliteContentAuthoringStore
             { MemberName = member, VersionNumber = active, ActualCount = plan.Languages.Count, ExpectedCount = languages.Count };
         }
 
-        return new ContentTextCommit(languages, [], [], null);
+        return new ContentTextCommit(languages, [], []);
     }
 
     /// <summary>
@@ -249,41 +249,6 @@ public sealed partial class SqliteContentAuthoringStore
             revision.Language,
             cancellationToken);
 
-    /// <summary>
-    /// The text intents and introductions a commit published, deleted by exact match, so an intent the commit
-    /// did not freeze survives by the same rule the rows follow. The caller owns the transaction.
-    /// </summary>
-    async Task DeletePublishedTextAsync(
-        ContentDraftTextState published,
-        SqliteTransaction transaction,
-        CancellationToken cancellationToken)
-    {
-        foreach (ContentTextEdit edit in published.Edits)
-        {
-            using SqliteCommand command = Command(
-                """
-                DELETE FROM catalog_draft_text_edit
-                WHERE type_id = $type AND content_key = $key AND field_name = $field AND language_tag = $language
-                  AND operation = $operation AND text_value IS $value;
-                """,
-                transaction);
-            BindTarget(command, edit.Target);
-            Bind(command, "$operation", (long)edit.Operation);
-            Bind(command, "$value", edit.Value);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach (ContentTextLanguageDeclaration introduction in published.Introductions)
-        {
-            using SqliteCommand command = Command(
-                "DELETE FROM catalog_draft_text_language WHERE language_tag = $language AND wire_tag = $wire;",
-                transaction);
-            Bind(command, "$language", introduction.Language);
-            Bind(command, "$wire", introduction.WireTag);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
-
     static void BindRevision(SqliteCommand command, ContentTextRevision revision)
     {
         Bind(command, "$type", (long)revision.Type.Value);
@@ -349,10 +314,8 @@ public sealed partial class SqliteContentAuthoringStore
     /// <param name="Languages">The new version's complete language record, in manifest order.</param>
     /// <param name="Closes">The baseline revisions the version replaces.</param>
     /// <param name="Inserts">The revisions the version adds.</param>
-    /// <param name="PublishedText">The frozen text state the commit consumes from the draft, or null on a row-only commit.</param>
     sealed record ContentTextCommit(
         IReadOnlyList<ContentTextLanguage> Languages,
         IReadOnlyList<ContentTextRevision> Closes,
-        IReadOnlyList<ContentTextRevision> Inserts,
-        ContentDraftTextState? PublishedText);
+        IReadOnlyList<ContentTextRevision> Inserts);
 }

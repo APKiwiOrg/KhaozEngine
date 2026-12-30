@@ -70,6 +70,9 @@ public sealed class ContentTextPublishSnapshot
     /// <summary>The base version the draft is frozen for.</summary>
     public int BaseVersion => Baseline.VersionNumber;
 
+    /// <summary>Whether a marker for this base already stood when this freeze was taken, a dead publisher's or a live one's.</summary>
+    internal bool FoundFrozen { get; init; }
+
     /// <summary>The frozen draft's complete text state.</summary>
     public ContentDraftTextState TextState => Draft.TextState!;
 }

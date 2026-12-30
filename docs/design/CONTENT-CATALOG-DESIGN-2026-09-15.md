@@ -1751,8 +1751,9 @@ the marker under its gate. Draft edits or discards while frozen are refused with
 
 The marker is not a row lock held across the pipeline. SQLite leases its connection per call, and SQL
 Server's `Serializable` commit transaction covers step 10, not plan construction or step 9's pack writes.
-The publish orchestration calls `ClearDraftFreezeAsync` on every exit path. A later baseline read also
-clears a marker whose base version is no longer active.
+The publish orchestration clears the marker of its own base version on every exit path before the commit, except a
+marker it only found on an empty catalog, which can be a running import's. A later baseline read also
+clears a marker whose base version is no longer active. A freeze for a version that is not active is refused.
 
 The candidate version is `baseline.VersionNumber + 1`, or 1 from an empty baseline at 0. It is chosen
 BEFORE candidate construction, the temporal rows at step 5 and both manifest hashes at step 8. Those rows
@@ -2102,6 +2103,11 @@ previous manifest could not be read (`MapTiledFile.Save.cs:105-107`).
 
 The sweep never deletes a file referenced by ANY version, not just the active one, because a pinned server
 (section 10.7) and a rollback (section 12.3) both need older versions to stay fetchable.
+
+It reads the file list first, then the open draft, then the versions, and it deletes nothing while the draft is
+frozen. A publish freezes before step 9 writes and step 10 removes the marker and adds the version at once, so a
+listed file of a running publish is covered by one of the two. Not covered are a publish that starts later and
+reuses an orphan file already on the list, and one whose shared marker another failing publish released.
 
 ### 6.13 Rollback is a publish
 
@@ -3597,7 +3603,7 @@ characters is a 400.
 
 `catalog-sweep` runs step 11 of the publish alone (section 6.12), for an operator cleaning up after a crashed
 publish. It returns the count deleted and the count skipped and it obeys the same skip-on-listing-failure
-rule.
+rule. A frozen draft is a refusal here, where the publish step only skips.
 
 `catalog-verify` walks the active version's manifest, fetches every chunk and rehashes it, and returns the
 list of chunks that do not match. It is the detection half of section 11 row 1 and it is what an operator runs

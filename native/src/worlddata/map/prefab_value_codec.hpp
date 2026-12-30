@@ -95,7 +95,14 @@ template <> struct dto<prefab_placement> {
         dto_field{"scale", &prefab_placement::scale, false},
         dto_field{"tags", &prefab_placement::tags, false},
         dto_field{"supportBinding", &prefab_placement::support_binding, false, omit_member::absent},
-        dto_field{"numericId", &prefab_placement::numeric_id, false, omit_member::absent},
+        dto_field<prefab_placement, std::optional<std::int64_t>>{
+            "numericId", &prefab_placement::numeric_id, false, omit_member::absent, nullptr,
+            +[](form_writer& out, const std::optional<std::int64_t>& id) {
+                if (id)
+                    with_signed_decimal(*id, [&](std::string_view text) { out.text(text); });
+                else
+                    out.null();
+            }},
         dto_field{"assetId", &prefab_placement::asset_id, false, omit_member::absent},
         dto_field{"displayName", &prefab_placement::display_name, false, omit_member::absent},
     };

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Catalog;
 using KhaozEngine.Catalog.Authoring;
@@ -25,6 +26,28 @@ public sealed class SqlServerCatalogPublishRoundTripsTests
         long spread = await UpgradeAsync(CatalogFixtures.ChunkSlots);
         Assert.True(packed > 0, "No SQL round trips were recorded.");
         Assert.Equal(packed, spread);
+    }
+
+    [Fact]
+    public void AnOpenAfterTheCounterEndsIsNoLongerMeasured()
+    {
+        using var first = new DiagnosticListener(RoundTripCounter.ListenerName);
+        using var second = new DiagnosticListener(RoundTripCounter.ListenerName);
+        using (new RoundTripCounter())
+        {
+            Assert.True(OpenIsMeasured(first));
+            Assert.True(OpenIsMeasured(second));
+        }
+
+        Assert.False(OpenIsMeasured(first));
+        Assert.False(OpenIsMeasured(second));
+    }
+
+    static bool OpenIsMeasured(DiagnosticListener listener)
+    {
+        using var connection = new SqlConnection();
+        listener.Write(RoundTripCounter.Open, new { Connection = connection });
+        return connection.StatisticsEnabled;
     }
 
     async Task<long> UpgradeAsync(int stride)
@@ -78,21 +101,37 @@ public sealed class SqlServerCatalogPublishRoundTripsTests
 
     sealed class RoundTripCounter : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
-        const string Open = "Microsoft.Data.SqlClient.WriteConnectionOpenBefore";
+        public const string ListenerName = "SqlClientDiagnosticListener";
+        public const string Open = "Microsoft.Data.SqlClient.WriteConnectionOpenBefore";
         const string Close = "Microsoft.Data.SqlClient.WriteConnectionCloseBefore";
+        readonly Lock _gate = new();
         readonly HashSet<SqlConnection> _measured = [];
+        readonly List<IDisposable> _events = [];
         readonly IDisposable _listeners;
-        IDisposable? _events;
+        long _roundTrips;
 
         public RoundTripCounter() => _listeners = DiagnosticListener.AllListeners.Subscribe(this);
 
-        public long RoundTrips { get; private set; }
+        public long RoundTrips
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _roundTrips;
+                }
+            }
+        }
 
         public void OnNext(DiagnosticListener listener)
         {
-            if (listener.Name == "SqlClientDiagnosticListener")
+            // SqlClient 6.x has a listener each for connections, commands and transactions, all with this name.
+            if (listener.Name == ListenerName)
             {
-                _events = listener.Subscribe(this, name => name is Open or Close);
+                lock (_gate)
+                {
+                    _events.Add(listener.Subscribe(this, name => name is Open or Close));
+                }
             }
         }
 
@@ -105,14 +144,17 @@ public sealed class SqlServerCatalogPublishRoundTripsTests
                 return;
             }
 
-            if (notification.Key == Open)
+            lock (_gate)
             {
-                connection.StatisticsEnabled = true;
-                _measured.Add(connection);
-            }
-            else if (_measured.Remove(connection))
-            {
-                RoundTrips += (long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+                if (notification.Key == Open)
+                {
+                    connection.StatisticsEnabled = true;
+                    _measured.Add(connection);
+                }
+                else if (_measured.Remove(connection))
+                {
+                    _roundTrips += (long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+                }
             }
         }
 
@@ -122,7 +164,10 @@ public sealed class SqlServerCatalogPublishRoundTripsTests
         public void Dispose()
         {
             _listeners.Dispose();
-            _events?.Dispose();
+            lock (_gate)
+            {
+                _events.ForEach(subscription => subscription.Dispose());
+            }
         }
     }
 }

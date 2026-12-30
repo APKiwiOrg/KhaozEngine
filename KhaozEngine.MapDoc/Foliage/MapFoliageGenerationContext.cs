@@ -290,7 +290,7 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
         }
 
         /// <summary>Every entry meeting <paramref name="query"/>, with the count of distinct entries inspected.</summary>
-        internal List<int> Query(Bounds query, out long candidates)
+        internal List<int> Query(Bounds query, out long candidates, int[]? emitted = null, int layer = 0, Action<int>? visit = null)
         {
             var seen = new HashSet<int>();
             var hits = new List<int>();
@@ -300,7 +300,9 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
                 Dictionary<(long X, long Z), List<int>> cells = _levels[level];
                 if (cells.Count == 0) continue;
                 var (x0, z0, x1, z1) = Range(query, size);
-                if (Cells(x0, z0, x1, z1) > cells.Count)
+                double slots = Cells(x0, z0, x1, z1);
+                visit?.Invoke((int)Math.Min(slots, cells.Count));
+                if (slots > cells.Count)
                 {
                     foreach (var (cell, list) in cells)
                         if (cell.X >= x0 && cell.X <= x1 && cell.Z >= z0 && cell.Z <= z1) foreach (int i in list) Inspect(i);
@@ -316,7 +318,11 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
 
             void Inspect(int i)
             {
-                if (seen.Add(i) && _bounds[i].Meets(query)) hits.Add(i);
+                visit?.Invoke(1);
+                if (emitted is not null && emitted[i] == layer) return;
+                if (!seen.Add(i) || !_bounds[i].Meets(query)) return;
+                if (emitted is not null) emitted[i] = layer;
+                hits.Add(i);
             }
         }
 

@@ -294,14 +294,17 @@ std::string killer_groups(random& prng) {
     return results;
 }
 
-// A page read for one surface counts as read for both surfaces that name its hash.
+// Residency belongs to the verified surface and range.
 std::string shared_page_group() {
     const surface_slot_rect covers{0, 0, 2, 2};
     surface_index_entry entry{};
     entry.key = {std::string(both_surfaces[0]), 0, 0};
     const auto made = surface_storage_index::make(
         {{std::string(both_surfaces[0]), covers, name(1)}, {std::string(both_surfaces[1]), covers, name(2)}},
-        both_surfaces, {{name(1), {{covers, name(3), 1}}}, {name(2), {{covers, name(3), 1}}}}, {{name(3), {entry}}});
+        both_surfaces,
+        {{name(1), std::string(both_surfaces[0]), covers, {{covers, name(3), 1}}},
+         {name(2), std::string(both_surfaces[1]), covers, {{covers, name(3), 1}}}},
+        {{name(3), std::string(both_surfaces[0]), covers, {entry}}});
     const auto& index = std::get<surface_storage_index>(made);
     row result("S");
     result.number(static_cast<std::uint8_t>(index.status_of({both_surfaces[1], 0, 0})));
@@ -438,13 +441,13 @@ std::string question_groups() {
             dirs.push_back({surface, rect, digest});
             if (state % 5U == 0)
                 continue;
-            read_dirs.push_back({digest, {{rect, index_digest, 1}}});
+            read_dirs.push_back({digest, surface, rect, {{rect, index_digest, 1}}});
             if (state % 5U == 1)
                 continue;
             surface_index_entry entry{};
             entry.key = {surface, x, z};
             entry.loaded = state % 5U == 2;
-            read_indexes.push_back({index_digest, {entry}});
+            read_indexes.push_back({index_digest, surface, rect, {entry}});
         }
         const auto index =
             surface_storage_index::make(std::move(dirs), surfaces, std::move(read_dirs), std::move(read_indexes));

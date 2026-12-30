@@ -7,6 +7,7 @@ dynamics physics
 gltf render
 gpu gpu
 image image
+map worlddata
 platform platform
 render render
 shapes physics

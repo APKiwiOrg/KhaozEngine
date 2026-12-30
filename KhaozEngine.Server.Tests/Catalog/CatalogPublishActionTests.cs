@@ -75,9 +75,9 @@ public sealed class CatalogPublishActionTests : IDisposable
                        "fields": { "value": 12000, "stackable": false } } ] }
         """);
 
-        // A marker naming a base version the store no longer stands at, which is what a publish that died
-        // after its commit leaves behind. Every edit against the draft refuses while it is there.
-        await _harness.Store.FreezeDraftAsync(published - 1);
+        // An older server can still leave a marker for a version the store has moved past, and every edit
+        // against the draft refuses while it is there.
+        _harness.Store.PlantFreezeForTests(published - 1);
         Assert.True((await _harness.Store.GetOpenDraftAsync())!.IsFrozen);
 
         await _harness.OkAsync("catalog-validate", null);

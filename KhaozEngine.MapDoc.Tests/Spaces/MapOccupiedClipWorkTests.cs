@@ -1,4 +1,7 @@
+using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
@@ -66,6 +69,64 @@ public sealed class MapOccupiedClipWorkTests
             var result = Assert.Single(MapWaterCompiler.Compile(view, MapRoundRoomFixtures.Water(diameter)));
             Assert.Equal(MapWaterCompileStatus.Complete, result.Status);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NativeOccupiedCutReceiptKeepsTheInclusiveLimit(bool difference)
+    {
+        static MapWideXz P(long x, long z) => new(MapWideRational.From(x), MapWideRational.From(z));
+        const int side = 48;
+        var longOutline = Enumerable.Range(0, 4).SelectMany(edge => Enumerable.Range(0, side).Select(i => edge switch
+        {
+            0 => P(i, 0),
+            1 => P(side, i),
+            2 => P(side - i, side),
+            _ => P(0, side - i),
+        })).ToArray();
+        MapWideXz[] triangle = [P(1, 1), P(2, 1), P(1, 2)];
+        MapWideXz[] enclosing = [P(-1, -1), P(side + 1, -1), P(side + 1, side + 1), P(-1, side + 1)];
+        int corners = longOutline.Length;
+        int cost = difference ? (enclosing.Length + 2 * corners) * (corners + 1) : corners * (triangle.Length + 1);
+        long initial = MapOccupiedClipWork.Limit - cost;
+        var rows = new StringBuilder();
+        foreach (long seed in new[] { initial, initial + 1 })
+        {
+            var work = new MapOccupiedClipWork();
+            work.Charge(checked((int)seed - 1));
+            var refusal = Record.Exception(() =>
+            {
+                if (difference)
+                {
+                    var inside = MapOccupiedPartitions.Intersect(longOutline, enclosing, work);
+                    _ = MapOccupiedPartitions.Difference(longOutline, inside, work).ToArray();
+                }
+                else
+                    _ = MapOccupiedPartitions.Intersect(triangle, longOutline, work);
+            });
+            var finding = refusal is null ? null : Assert.IsType<MapDocumentException>(refusal);
+            if (seed == initial)
+            {
+                Assert.Null(finding);
+                Assert.Equal(MapOccupiedClipWork.Limit, work.Charged);
+            }
+            else
+            {
+                Assert.NotNull(finding);
+                Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, finding.Reason);
+                Assert.Equal("MaxOccupiedClipWork", finding.Budget);
+                Assert.Equal(1_048_577, finding.ActualCount);
+                Assert.Equal(1_048_576, finding.Limit);
+            }
+            rows.Append(FormattableString.Invariant(
+                $"{seed}\t{work.Charged}\t{finding?.Reason.ToString() ?? "-"}\t{finding?.Budget ?? "-"}\t{finding?.ActualCount ?? 0}\t{finding?.Limit ?? 0}\n"));
+        }
+        string file = difference ? "prism-difference-work.tsv" : "prism-intersection-work.tsv";
+        if (Environment.GetEnvironmentVariable("KE_PRISM_CLIP_WORK_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, file), rows.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)).ReplaceLineEndings("\n"), rows.ToString());
     }
 
     [Fact]

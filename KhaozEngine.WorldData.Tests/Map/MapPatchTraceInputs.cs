@@ -52,6 +52,10 @@ internal static class MapPatchTraceInputs
         rows.Add(("over-record-count", WithArray(sample, "records", 43_691)));
         rows.Add(("over-dependency-count", WithArray(sample, "cornerDependencies", 5)));
         rows.Add(("over-edge-count", WithArray(sample, "edgeSubdivisions", 5)));
+        rows.Add(("malformed-records-before-reservation", WithArray(sample, "records", 8192)));
+        string packed = Valid(64, 64, 0, "");
+        rows.Add(("malformed-patch-lists", WithArray(WithArray(WithArray(packed, "cornerDependencies", 4225),
+            "edgeSubdivisions", 16384), "records", 8192)));
         string chain = rows[1].Item2;
         rows.Add(("over-vertex-count", ArrayReplacement(chain, "vertices", 4_098)));
         string opening = rows[4].Item2;

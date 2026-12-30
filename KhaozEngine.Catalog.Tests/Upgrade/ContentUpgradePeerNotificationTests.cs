@@ -21,11 +21,11 @@ public sealed class ContentUpgradePeerNotificationTests
         using ContentAuthoringStoreLease lease = await UpgradeLifetimeCatalog.CreateAsync(files, registry, true, packs);
         using var exercise = new CancellationTokenSource();
         var scenario = new UpgradePublishScenario(lease.Store, registry);
-        packs.BeforeEnumeration = async _ =>
+        packs.BeforeRead = () =>
         {
-            if (await lease.Store.GetActiveVersionAsync() == 2)
+            if (scenario.Sequence.SecondFrozen.Task.IsCompleted)
             {
-                await exercise.CancelAsync();
+                exercise.Cancel();
             }
         };
 
@@ -43,7 +43,7 @@ public sealed class ContentUpgradePeerNotificationTests
             Assert.True(scenario.Sequence.DraftAfterOlderPublish.IsFrozen);
             Assert.Equal(2, scenario.Sequence.DraftAfterOlderPublish.BaseVersion);
             Assert.True((await scenario.Owner.AwaitAsync(next)).Success);
-            Assert.Same(packs.EnumerationCancellation, primary);
+            Assert.True(exercise.IsCancellationRequested, "the older run ended before its sweep read a file");
             cleanup = scenario.Owner.FinishAsync(primary);
             Assert.Same(primary, await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cleanup));
         }

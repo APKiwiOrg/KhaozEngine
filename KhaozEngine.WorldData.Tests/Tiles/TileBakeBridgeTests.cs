@@ -513,7 +513,10 @@ public sealed class TileBakeBridgeTests
             AssertRows(rows, Stored(map));
 
             var expected = RebakeOracle.Rebaked(scene, stored, new(0, dirty.X, dirty.Z, dirty.Width, dirty.Height, plane), out var reached);
-            var managed = Assert.Throws<ArgumentOutOfRangeException>(() => TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane));
+            var open = Assert.Throws<ArgumentOutOfRangeException>(() => TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane));
+            AssertRows(rows, Stored(live));
+            var managed = Assert.Throws<ArgumentOutOfRangeException>(() => TileCollisionBaker.RebakeManaged(live, document, catalogs, dirty, plane));
+            Assert.Equal(expected, TileOutcomeRows.Failure(open));
             var native = Refused<ArgumentOutOfRangeException>(read, world => TileBakeAdapter.Rebake(world, map, dirty, plane));
             Assert.Equal(expected, TileOutcomeRows.Failure(managed));
             Assert.Equal(expected, TileOutcomeRows.Failure(native));
@@ -545,11 +548,13 @@ public sealed class TileBakeBridgeTests
         var regions = map.Regions;
         var rows = Stored(map);
 
-        // Three planes over a world with two. Only the managed rebake takes that, unless there is nothing to do.
+        // Three planes over a world with two are refused, unless there is nothing to do.
         var full = Read(document, catalogs);
         Refused<NotSupportedException>(full, world => TileBakeAdapter.Rebake(world, map, Seam, 0));
-        TileCollisionBaker.Rebake(live, document, catalogs, Seam, 0);
-        Assert.Equal([West, Home], live.Regions);
+        var mismatch = Assert.Throws<TileWorldException>(() => TileCollisionBaker.Rebake(live, document, catalogs, Seam, 0));
+        Assert.Equal((TileWorldRefusal.CollisionPlaneCountMismatch, 3, 2), (mismatch.Reason, mismatch.ActualPlaneCount, mismatch.ExpectedPlaneCount));
+        TileCollisionBaker.Rebake(live, document, catalogs, Seam with { Width = 0 }, 0);
+        AssertRows(rows, Stored(live));
         foreach (var nothing in (TileRect[])[Seam with { Width = 0 }, Seam with { Height = -3 }])
             TileBakeAdapter.Rebake(full, map, nothing, plane: -7);
         full.Dispose();

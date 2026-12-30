@@ -94,6 +94,7 @@ public sealed class TileEditHistory
 
             follower?.Accept();
             step.Keep();
+            follower?.Complete();
             if (joinsMove || game is not null) _undo[^1] = entry;
             else _undo.Add(entry);
             _redo.Clear();
@@ -188,6 +189,7 @@ public sealed class TileEditHistory
 
             follower?.Accept();
             step.Keep();
+            follower?.Complete();
             if (!undo) entry.Record = record;
             if (!undo || follower is not null) entry.Areas = areas;
             from.RemoveAt(from.Count - 1);

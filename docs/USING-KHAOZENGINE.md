@@ -15268,6 +15268,9 @@ edit, and a wall is one edge shared by two tiles (the baker sets the bit on both
 objects. Pass `Rebake` a rect covering the FULL footprint of anything you removed, measured with
 `TileFootprint.Of` before the removal, because a rebake can only re-derive the tiles it clears. Branch on
 `TilePath.Reached`, never on `Tiles.Count`: a partial walk to the nearest reachable tile carries steps too.
+The bake runs in C++. Every region has to have the document's plane count, and a map that you rebake has to have it too.
+Otherwise the call throws `TileWorldException` with `RegionPlaneCountMismatch` or `CollisionPlaneCountMismatch`. A rebake
+that throws leaves the map as it was. Several threads may bake one document while nobody writes or saves it.
 
 The `Bake` overload taking `Func<int, int, int, bool> groundBlocked` replaces only the ground rule. Its arguments
 are absolute world tile X and Z plus a zero-based plane, and it runs once for every tile and plane in every loaded

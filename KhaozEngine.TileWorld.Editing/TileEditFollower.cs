@@ -9,14 +9,15 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
     readonly TileEditingDocument _editing;
     readonly List<TileDirtyRect> _pending;
     readonly TileRebuildAreas _areas = new();
-    TileCollisionDraft? _draft;
+    TileBakeAdapter.Edit? _edit;
+    bool _asked, _accepted, _completed;
     int _regionMargin;
 
     internal TileEditFollower(TileEditingDocument editing, List<TileDirtyRect> pending)
     {
         _editing = editing;
         _pending = pending;
-        TileCollisionMapHold.Hold(editing.Collision, true);
+        editing.Collision.Hold(true);
     }
 
     public IReadOnlyList<TileDirtyRect> PreparedAreas => _areas.Ordered;
@@ -30,6 +31,8 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
                 if (!area.Rect.IsEmpty) _areas.AddNamed(area);
             }
 
+        _edit?.Dispose();
+        _edit = null;
         _regionMargin = 0;
         AddRecord(record);
         if (previous is not null && !ReferenceEquals(record, previous)) AddRecord(previous);
@@ -42,9 +45,8 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
             TileDirtyRect area = ordered[i];
             dirty[i] = (area.Rect, area.Plane);
         }
-        _draft = new(_editing.Collision, dirty);
-        _draft.Rebake(_editing.Document, _editing.Catalogs);
-        _draft.Reserve();
+        _asked = true;
+        _edit = TileBakeAdapter.Stage(_editing.Document, _editing.Catalogs, _editing.Collision, dirty);
         _pending.EnsureCapacity(checked(_pending.Count + ordered.Count));
     }
 
@@ -100,11 +102,32 @@ sealed class TileEditFollower : ITileEditFollower, IDisposable
 
     public void Accept()
     {
-        _draft?.Install();
+        _edit?.Exchange();
+        _accepted = true;
         _pending.AddRange(_areas.Ordered);
     }
 
-    public void Dispose() => TileCollisionMapHold.Hold(_editing.Collision, false);
+    public void Complete() => _completed = true;
+
+    public void Dispose()
+    {
+        try
+        {
+            if (_accepted && !_completed) TakeBack();
+            else if (_completed && _asked) TileNativeWorld.Of(_editing.Document).ShowCompletedStep(_editing.Catalogs);
+        }
+        finally
+        {
+            _edit?.Dispose();
+            _editing.Collision.Hold(false);
+        }
+    }
+
+    void TakeBack()
+    {
+        _pending.RemoveRange(_pending.Count - _areas.Ordered.Count, _areas.Ordered.Count);
+        _edit?.Exchange();
+    }
 
     void RequirePlane(int plane)
     {

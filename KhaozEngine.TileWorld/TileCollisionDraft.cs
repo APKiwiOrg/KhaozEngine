@@ -12,7 +12,7 @@ internal sealed class TileCollisionDraft(TileCollisionMap map, IReadOnlyList<(Ti
     {
         // A union that stopped half way leaves no trace, because each area clears its own tiles again.
         if (TileCollisionUnion.TryRebake(_copy, document, catalogs, dirty)) return;
-        foreach (var (rect, plane) in dirty) TileCollisionBaker.Rebake(_copy, document, catalogs, rect, plane);
+        foreach (var (rect, plane) in dirty) TileCollisionBaker.RebakeManaged(_copy, document, catalogs, rect, plane);
     }
 
     /// <summary>Takes the room that the map and its mirror need. The map takes no other write before <see cref="Install"/>.</summary>

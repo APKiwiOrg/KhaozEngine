@@ -162,7 +162,7 @@ public sealed class TileRebakeParityTests
             Assert.Equal(new TileProductOutcome(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, parameter, KHAOZ_TILES_OUTCOME_FIELD_NONE)
             { Plane = parameter == KHAOZ_TILES_PARAMETER_PLANE ? plane : null }, TileProductOutcome.Read(outcome));
             AssertSameFailure(() => TileCollisionBaker.Rebake(live, document, catalogs, dirty, plane), outcome);
-            AssertRows(halfChanged.Map, Capture(live));
+            AssertRows(rows, Capture(live));
 
             Assert.Equal(keys, regions);
             AssertRows(rows, Capture(map));

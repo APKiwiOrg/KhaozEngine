@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -10,6 +11,7 @@ namespace KhaozEngine.TileWorld;
 internal sealed unsafe partial class TileNativeWorld
 {
     private readonly TileWorldDocument _document;
+    private readonly Lock _asking = new();
     private readonly TileRowWriter _rows = new();
     private TileNativeWriter? _writer;
     private TileVersion? Newest { get; set; }
@@ -19,9 +21,15 @@ internal sealed unsafe partial class TileNativeWorld
     private enum PrepareFault { None, ThrowAfterSuccess, LoseReply }
     private enum NativeEnd { Unknown, Refused, Stale, Accepted }
 
-    private TileNativeWorld(TileWorldDocument document) => _document = document;
+    internal TileNativeWorld(TileWorldDocument document) => _document = document;
 
-    internal static TileNativeWorld Of(TileWorldDocument document) => document.Native ??= new(document);
+    internal static TileNativeWorld Of(TileWorldDocument document) => document.NativeCounterpart();
+
+    /// <summary>Holds the document as it stands, inside a running step too. Only other calls of this may run beside it, no write and no save.</summary>
+    internal TileVersionHold HoldCurrent(TileWorldCatalogs catalogs)
+    {
+        lock (_asking) return (_document.Step is null ? Publish(catalogs) : Ask(catalogs)).Hold();
+    }
 
     /// <summary>Gets a hidden version of the current document for a question on the writing thread.</summary>
     internal TileVersion Ask(TileWorldCatalogs? catalogs = null)

@@ -77,9 +77,6 @@ internal static unsafe class TileBakeAdapter
     internal static TileCollisionMap Bake(TileWorldDocument document, TileWorldCatalogs catalogs,
         Func<int, int, int, bool> groundBlocked)
     {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(catalogs);
-        ArgumentNullException.ThrowIfNull(groundBlocked);
         const int side = TileRegion.Size;
         int planes = document.PlaneCount;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(planes, "planeCount");
@@ -97,7 +94,7 @@ internal static unsafe class TileBakeAdapter
                     masks[row++] = bits;
                 }
         }
-        using var world = TileNativeWorld.Of(document).Ask(catalogs).Hold();
+        using var world = TileNativeWorld.Of(document).HoldCurrent(catalogs);
         return Bake(world, planes, masks);
     }
 
@@ -169,6 +166,21 @@ internal static unsafe class TileBakeAdapter
         Span<(TileRect, int)> areas = stackalloc (TileRect, int)[1] { (dirty, plane) };
         using var edit = Stage(world, map, areas);
         edit?.Exchange();
+    }
+
+    /// <summary>Prepares the rebake of these areas from the document as it stands, inside a running step too.</summary>
+    internal static Edit? Stage(TileWorldDocument document, TileWorldCatalogs catalogs, TileCollisionMap map,
+        ReadOnlySpan<(TileRect Rect, int Plane)> areas)
+    {
+        bool any = false;
+        foreach (var (rect, _) in areas) any |= !rect.IsEmpty;
+        if (!any) return null;
+        if (map.PlaneCount != document.PlaneCount)
+            throw new TileWorldException(TileWorldRefusal.CollisionPlaneCountMismatch,
+                $"The collision map has {map.PlaneCount} planes, the document has {document.PlaneCount}")
+            { ActualPlaneCount = map.PlaneCount, ExpectedPlaneCount = document.PlaneCount };
+        using var world = TileNativeWorld.Of(document).HoldCurrent(catalogs);
+        return Stage(world, map, areas);
     }
 
     /// <summary>Prepares an editable collision delta without changing flags or region membership.</summary>

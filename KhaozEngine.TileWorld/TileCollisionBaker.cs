@@ -14,7 +14,8 @@ public static class TileCollisionBaker
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
-        return BakeCore(doc, catalogs, null);
+        using var world = TileNativeWorld.Of(doc).HoldCurrent(catalogs);
+        return TileBakeAdapter.Bake(world, doc.PlaneCount);
     }
 
     /// <summary>Bakes every loaded region and plane with a caller-owned ground blocking rule, then applies the
@@ -35,11 +36,11 @@ public static class TileCollisionBaker
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(groundBlocked);
-        return BakeCore(doc, catalogs, groundBlocked);
+        return TileBakeAdapter.Bake(doc, catalogs, groundBlocked);
     }
 
-    static TileCollisionMap BakeCore(TileWorldDocument doc, TileWorldCatalogs catalogs,
-        Func<int, int, int, bool>? groundBlocked)
+    internal static TileCollisionMap BakeManaged(TileWorldDocument doc, TileWorldCatalogs catalogs,
+        Func<int, int, int, bool>? groundBlocked = null)
     {
         var map = new TileCollisionMap(doc.PlaneCount);
         foreach (TileRegion region in doc.Regions.Values)
@@ -60,6 +61,12 @@ public static class TileCollisionBaker
         map.ThrowIfHeld();
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
+        using var edit = TileBakeAdapter.Stage(doc, catalogs, map, [(dirty, plane)]);
+        edit?.Exchange();
+    }
+
+    internal static void RebakeManaged(TileCollisionMap map, TileWorldDocument doc, TileWorldCatalogs catalogs, TileRect dirty, int plane)
+    {
         if (dirty.IsEmpty) return;
         TileRect clear = dirty.Expand(1);
         // RegionsTouching names only what the document still has, so storage it lost is looked for by coordinate.

@@ -3354,7 +3354,7 @@ values. Operation 5 `bake-collision` emits these fields, or fields 900 and 901 w
 | 7 | Operation count |
 | 8, 9, 10 | Action, region x and region z of each operation, in order |
 
-The native side asks the kernel. The managed side asks the exports and compares each world with the shipping
+The native side asks the kernel. The managed side asks the exports and compares each world with the bake in place behind
 `TileCollisionBaker` while it is live. An archetype that keeps its id is edited on the live catalogs.
 
 Steps 16300 to 16308 replay the [rebake](src/worlddata/tiles/collision_rebake.hpp) as operation 6 `rebake-collision`.
@@ -3365,8 +3365,8 @@ plane. Every world answers all rebakes in order with the fields of operation 5.
 
 These maps never had a region removed, so the native order is also the order of the managed dictionary. The native side
 asks the kernel and reads every prior map again at the end. The managed side borrows live maps that stay as they are and
-asks the export. It runs the shipping `TileCollisionBaker.Rebake` on copies of them while the world is live. What such a
-copy holds after an exception is not a row.
+asks the export. It runs `TileCollisionBaker.Rebake`, the rebake in place, on copies of them while the world is live. The
+frozen rebake changes a map before some exceptions. What it holds then is not a row, and the rebake in place changes nothing.
 [TileRebakeParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileRebakeParityTests.cs) compares it with the oracle.
 
 Steps 17001 to 17012 and 17100 to 17106 replay the [path search](src/worlddata/tiles/pathfinder.hpp) and its two
@@ -5115,11 +5115,10 @@ region that is only cleared has none. An added region takes the slot that the sa
 in the managed dictionary. A live map can also have a slot that an earlier removal freed. Its published order does not
 show that slot, so only the operations, replayed on the live map, give the order there.
 
-The prior map never changes, while the managed rebake keeps what it changed before an exception. A map with another
-plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the rectangle is empty, and stays with the managed
-rebake. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is copied.
-Only comparison tests call the three exports, directly and through the internal
-[bake adapter](../KhaozEngine.TileWorld/README.md#collision-bake-comparison).
+The prior map never changes. A map with another plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the
+rectangle is empty. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is
+copied. Only comparison tests call these three exports. The product
+[bakes in place](../KhaozEngine.TileWorld/README.md#collision-bakes) with `khaoz_tiles_map_bake` and `khaoz_tiles_map_rebake`.
 
 `find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) answers as `TilePathfinder.FindPath` for a single
 goal and `FindPathToAny` for an ordered list. It floods a square window around the start breadth first, tries the

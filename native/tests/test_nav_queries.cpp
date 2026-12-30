@@ -69,6 +69,11 @@ TEST_SUITE("nav_queries") {
         khaoz_nav_link link{0, 0, 0, 0, 1, 0, 1, 0, KHAOZ_NAV_LINK_STAIR, 0, {}};
         SUBCASE("descriptor size") { --data.input.byte_size; }
         SUBCASE("layer dimensions") { data.grid.width = 0; }
+        SUBCASE("turned layer") {
+            data.grid.yaw_radians = 1.5F;
+            data.grid.cell_yaw_cosine = std::cos(1.5F);
+            data.grid.cell_yaw_sine = std::sin(1.5F);
+        }
         SUBCASE("oversized layer dimensions") {
             data.grid.width = std::numeric_limits<int32_t>::max();
             data.grid.height = std::numeric_limits<int32_t>::max();

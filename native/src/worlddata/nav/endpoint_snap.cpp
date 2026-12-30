@@ -74,11 +74,16 @@ bool endpoint_snap::settle() noexcept {
     const auto right = query_x_ + ring_;
     const auto top = query_z_ - ring_;
     const auto bottom = query_z_ + ring_;
-    for (; z_ <= std::min(bottom, int64_t{grid_->grid.height} - 1); ++z_, x_ = left) {
+    const auto inside = [&](int64_t x) { return x >= 0 && x < grid_->grid.width; };
+    const bool sides = inside(left) || inside(right);
+    while (z_ <= std::min(bottom, int64_t{grid_->grid.height} - 1)) {
         if (x_ < 0)
             x_ = z_ == top || z_ == bottom ? 0 : right;
-        if (x_ >= 0 && x_ <= std::min(right, int64_t{grid_->grid.width} - 1))
+        if (x_ <= right && inside(x_))
             return true;
+        // Between the first and the last row only the two sides can lie in the grid.
+        z_ = sides ? z_ + 1 : std::max(z_ + 1, bottom);
+        x_ = left;
     }
     return false;
 }

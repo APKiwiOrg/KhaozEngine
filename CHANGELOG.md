@@ -32,8 +32,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   of 1000 by 1000 cells, in about 0.1 s, and 59 on a dungeon of 4,320 cells. Planners over the same space or graph with
   the same hop price share the copy, which lives as long as the space. The working memory of a planner no longer grows
   with the map.
-- A path query whose start rounds past the last cell of its space, far from the origin, answers unreachable. Before, it
-  threw `IndexOutOfRangeException`.
+- A path query that has to search from a start which rounds past the last cell of its space, far from the origin, answers
+  unreachable. Before, it threw `IndexOutOfRangeException`.
 - A reach goal over a grid with a standable height that is not finite skips that cell. Before, the query threw
   `ArgumentOutOfRangeException`.
 - **Breaking.** `GridPathPlanner` refuses a grid whose cell size or origin is not finite, and a link of an unknown

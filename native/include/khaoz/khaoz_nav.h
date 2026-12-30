@@ -80,8 +80,9 @@ typedef struct khaoz_nav_body {
 /*   baked    accepted, exits and columns. The baked body and its footprint decide where a question starts and ends. */
 /*   guarded  accepted and exits, no columns. The baked radius, the cell of each end, raw routes on cell centres. */
 /*   plain    neither. Each question brings its radius and its snap radius, and a point route is pulled tight. */
-/* No map mixes accepted layers with plain ones. One without columns may have layers of different origin, cell */
-/* size or yaw. Its links may end on a closed cell or cost infinity. No search takes those, but they bound the price. */
+/* No map mixes accepted layers with plain ones. A baked layer has no yaw. A map without columns may have layers of */
+/* different origin, cell size or yaw. Its links may end on a closed cell or cost infinity. No search takes those, */
+/* but they bound the price. */
 typedef struct khaoz_nav_map_desc {
     uint32_t byte_size;
     uint32_t abi_version;

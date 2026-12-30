@@ -99,6 +99,7 @@ TEST_SUITE("nav_search") {
 
     TEST_CASE("a goal that rounds to a negative cell is priced from there") {
         search_map input(3, 7);
+        input.baked = false;
         input.exits[0][input.index(2, 4)] = 6;
         auto& layer = input.layers[0];
         layer.origin_x = 16'777'216.0F;

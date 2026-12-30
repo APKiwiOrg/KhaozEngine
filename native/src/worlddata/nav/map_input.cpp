@@ -96,6 +96,10 @@ bool copy_layer(const khaoz_nav_layer& src, cell_key first, map& owner, layer& d
           std::abs(src.cell_yaw_sine) <= 1.0F && std::abs(src.box_yaw_cosine) <= 1.0 &&
           std::abs(src.box_yaw_sine) <= 1.0))
         return false;
+    // The columns under a baked layer have no yaw, and a walk crosses their borders in the world.
+    if (baked && (src.yaw_radians != 0.0F || src.cell_yaw_cosine != 1.0F || src.cell_yaw_sine != 0.0F ||
+                  src.box_yaw_cosine != 1.0 || src.box_yaw_sine != 0.0))
+        return false;
     dst.grid = src;
     dst.grid.clearance = nullptr;
     dst.grid.surface_heights = nullptr;

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.GroundCorpus;
@@ -23,48 +22,6 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
     [MemberData(nameof(Sets))]
     public void TheGroundPlannerAnswersLikeTheReference(string name, int seed)
         => Compare(CorpusFixtures.Create(name).Map, 4177 + seed, straightens: name is not ("directed" or "terrain-descent"));
-
-    // The recorded sets hold no rotated layer.
-    [Fact]
-    public void TheGroundPlannerAnswersLikeTheReferenceOnARotatedLayer() => Compare(Rotated(), 977, straightens: true);
-
-    private static GroundNavigation Rotated()
-    {
-        const int side = 12, cover = 32;
-        var options = new PhysicsNavBakeOptions(0, 0, cover, cover, 1, 8, 9, 0.8f, cover * cover, cover * cover);
-        var starts = new int[cover * cover + 1];
-        var surfaces = new PhysicsNavSurface[cover * cover];
-        for (int i = 0; i < surfaces.Length; i++)
-        {
-            starts[i] = i;
-            surfaces[i] = new(0, float.PositiveInfinity, i % 11 == 3 ? 1u : 0u);
-        }
-        starts[^1] = surfaces.Length;
-        var columns = PhysicsNavColumns.Own(options, cover, cover, starts, surfaces, []);
-        var tuning = MoveTuning.Default with { CapsuleRadius = 0.25f };
-        var grid = NavGrid.FromSurfaces(side, side, 1f, 12f, 6f,
-            (x, z) => new NavSurfaceSample((x, z) is not (5, >= 2 and <= 9), 0f, float.PositiveInfinity),
-            stepHeight: 0.4f, agentHeight: 1.5f, yawRadians: 0.6f);
-        var accepted = new bool[side * side];
-        var exits = new byte[side * side];
-        (int X, int Z)[] offsets = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
-        for (int z = 0; z < side; z++)
-            for (int x = 0; x < side; x++)
-                accepted[z * side + x] = grid.ClearanceAt(x, z) != 0;
-        for (int z = 0; z < side; z++)
-            for (int x = 0; x < side; x++)
-                for (int i = 0; i < offsets.Length; i++)
-                {
-                    int nx = x + offsets[i].X, nz = z + offsets[i].Z;
-                    if (accepted[z * side + x] && (uint)nx < side && (uint)nz < side && accepted[nz * side + nx] &&
-                        accepted[z * side + nx] && accepted[nz * side + x])
-                        exits[z * side + x] |= (byte)(1 << i);
-                }
-        var space = new NavSpace([grid]);
-        var graph = new NavTraversalGraph(space, tuning.CapsuleRadius, 2f * tuning.CapsuleHalfHeight,
-            [new NavTraversalLayer(side, side, accepted, exits)], []);
-        return new GroundNavigation(graph, tuning, new NavAreaFootprint(columns, options, tuning, default));
-    }
 
     // On two of the maps every waypoint is needed, so no route there can be shortened.
     private void Compare(GroundNavigation map, int seed, bool straightens)

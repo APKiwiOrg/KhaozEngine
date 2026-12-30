@@ -161,7 +161,10 @@ def run_test(root, test, build_slot=None):
     started = time.monotonic()
     command = test.command
     if build_slot:
-        command = [build_slot, "--kind", "test", "--label", f"script-test:{Path(test.path).name}", "--", *command]
+        name = Path(test.path).name
+        # build-slot refuses a label with this word under any other kind.
+        kind = "break" if "break" in re.split(r"[-.]", name) else "test"
+        command = [build_slot, "--kind", kind, "--label", f"script-test:{name}", "--", *command]
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as output:
         try:
             process = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL,

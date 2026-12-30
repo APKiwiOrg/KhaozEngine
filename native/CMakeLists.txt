@@ -164,3 +164,17 @@ generator=@CMAKE_GENERATOR@
 generator_version=@generator_version@
 ]=] @ONLY)
 endif()
+
+if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    add_executable(map_window_probe EXCLUDE_FROM_ALL tools/map_window_probe.cpp)
+    target_include_directories(map_window_probe PRIVATE include src src/worlddata/include)
+    target_link_libraries(map_window_probe PRIVATE khaoz_native_objects khaoz_native_warnings Threads::Threads)
+    if(MSVC)
+        target_compile_options(map_window_probe PRIVATE /fp:precise /EHsc)
+    else()
+        target_compile_options(map_window_probe PRIVATE -ffp-contract=off -frounding-math)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(map_window_probe PRIVATE -static-libstdc++ -static-libgcc)
+    endif()
+endif()

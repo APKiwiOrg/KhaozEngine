@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The assembly name opens the internal types that the managed renderer path uses. -->
+    <AssemblyName>KhaozEngine.Render.Tests</AssemblyName>
+    <RootNamespace>HostedWindows</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../KhaozEngine.MapDoc.Render3D/KhaozEngine.MapDoc.Render3D.csproj" />
+  </ItemGroup>
+</Project>

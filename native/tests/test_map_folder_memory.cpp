@@ -2,6 +2,8 @@
 #include "map_folder_copy.hpp"
 #include "map_made_world.hpp"
 
+#include "worlddata/map/folder_row_form.hpp"
+#include "worlddata/map/folder_squares.hpp"
 #include "worlddata/map/map_folder.hpp"
 
 #include <doctest/doctest.h>
@@ -11,7 +13,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -36,26 +40,39 @@ template <typename Value> const Value& read_page(const folder_answer<std::option
     return **found;
 }
 
-/// Takes a page out of its answer. A copy would keep views of the bytes of the other one.
-template <typename Value> Value take_page(folder_answer<std::optional<Value>> answer) {
-    static_cast<void>(read_page(answer));
-    auto* found = std::get_if<std::optional<Value>>(&answer);
-    return found == nullptr ? Value{} : std::move(*found).value_or(Value{});
-}
+/// Squares together with what their loading has said.
+struct loaded {
+    std::unique_ptr<folder_squares> squares;
+    std::optional<folder_failure> failure;
+};
 
 template <typename Value> std::optional<folder_fault> fault_of(const folder_answer<Value>& answer) {
     const auto* failure = std::get_if<folder_failure>(&answer);
     return failure == nullptr ? std::nullopt : std::optional(failure->fault);
 }
 
+std::optional<folder_fault> fault_of(const loaded& answer) {
+    return answer.failure ? std::optional(answer.failure->fault) : std::nullopt;
+}
+
+loaded load_window(const map_folder& map, const square_window& window, folder_budget& budget) {
+    loaded all{std::make_unique<folder_squares>(map, budget), std::nullopt};
+    all.failure = all.squares->load(window);
+    if (!all.failure)
+        all.failure = all.squares->load_plants(window, 0);
+    if (all.failure)
+        all.squares.reset();
+    return all;
+}
+
 /// Checks that a piece of work takes no more at any time than it charges, and keeps what it says.
-template <typename Work> void check_charges(const Work& work) {
+template <typename Work> void check_charges(const Work& work, std::optional<folder_fault> expected = std::nullopt) {
     folder_budget budget;
     const auto before = counted::live_bytes();
     counted::reset_peak_bytes();
     const auto kept = work(budget);
     const auto peak = counted::peak_bytes() - before;
-    CHECK_FALSE(fault_of(kept).has_value());
+    CHECK(fault_of(kept) == expected);
     CHECK(peak <= static_cast<std::ptrdiff_t>(budget.peak()) + small_change);
     CHECK(std::abs(counted::live_bytes() - before - static_cast<std::ptrdiff_t>(budget.used())) <= small_change);
 }
@@ -79,14 +96,26 @@ template <typename Work> void check_limit(const Work& work) {
     CHECK(counted::peak_bytes() - before <= small_change);
 }
 
-/// The settings of the yard with many floors that say nothing but their name.
-std::string many_floors(const map_copy& copy, std::size_t count) {
+/// The settings of the yard with many floors, which say everything or nothing but their name.
+std::string many_floors(const map_copy& copy, std::size_t count, bool whole) {
     const auto line = canonical_line(copy.read("map.json"));
     const auto floors = value_of(line, "surfaces");
+    const std::string first(canonical_items(floors).front());
+    const std::string id(value_of(first, "id"));
     std::string many("[");
-    for (std::size_t at = 0; at < count; ++at)
-        many.append(at == 0 ? "" : ",").append(R"({"id":"f)").append(std::to_string(at)).append("\"}");
+    for (std::size_t at = 0; at < count; ++at) {
+        const auto name = "\"f" + std::to_string(at) + "\"";
+        many.append(at == 0 ? "" : ",").append(whole ? changed(first, {id, name}) : R"({"id":)" + name + "}");
+    }
     return indented_form(changed(line, {floors, many.append("]")}));
+}
+
+/// A list of single digits, which gives the most rows for its bytes.
+std::string digits(std::size_t bytes) {
+    std::string list("[0");
+    while (list.size() + 1 < bytes)
+        list.append(",0");
+    return list.append("]");
 }
 
 } // namespace
@@ -121,10 +150,90 @@ TEST_CASE("a map and its pages charge what they take") {
 
 TEST_CASE("settings that are mostly rows charge their rows") {
     const map_copy copy("yard");
-    copy.save("map.json", many_floors(copy, 60'000));
+    copy.save("map.json", many_floors(copy, 3'000, true));
     const auto place = copy.place();
     check_charges([&](folder_budget& budget) { return map_folder::open(place, budget); });
     check_limit([&](folder_budget& budget) { return map_folder::open(place, budget); });
+    copy.save("map.json", many_floors(copy, 60'000, false));
+    check_charges([&](folder_budget& budget) { return map_folder::open(place, budget); }, folder_fault::malformed);
+}
+
+TEST_CASE("a row of another form takes no more than it charges") {
+    const map_files yard_files("yard"), shore_files("shore");
+    struct long_row {
+        const map_files& files;
+        thing_list list;
+        std::string_view name;
+    };
+    const auto check = [](std::string_view row, std::string_view value, const auto& first_wrong) {
+        CAPTURE(value);
+        for (const std::size_t bytes : {std::size_t{1}, std::size_t{40'000}, std::size_t{55'000}}) {
+            const auto text = changed(std::string(row), {value, digits(bytes)});
+            folder_budget budget;
+            const auto before = counted::live_bytes();
+            counted::reset_peak_bytes();
+            CHECK(first_wrong(text, budget));
+            CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(budget.peak()));
+            CHECK(budget.used() == 0);
+        }
+    };
+    for (const auto& [files, list, member] : {long_row{yard_files, thing_list::marker, "tags"},
+                                              {yard_files, thing_list::instance, "overrides"},
+                                              {yard_files, thing_list::area, "tags"},
+                                              {yard_files, thing_list::placement, "tags"},
+                                              {shore_files, thing_list::water, "covers"}}) {
+        const row_form form{canonical_object(files.settings_line)};
+        for (const auto& [at, square] : files.squares)
+            if (const auto& rows = square.of(list); !rows.empty())
+                check(rows.front(), value_of(rows.front(), member), [&](std::string_view text, folder_budget& budget) {
+                    return form.first_wrong(list, std::span(&text, 1), budget) == 0;
+                });
+    }
+    // A record of a patch holds the list that takes the most.
+    const auto& patches = yard_files.squares.at({0, -4}).patches;
+    REQUIRE_FALSE(patches.empty());
+    const auto records = canonical_items(value_of(patches.front(), "records"));
+    check(patches.front(), value_of(records.front(), "walls"),
+          [](std::string_view text, folder_budget& budget) { return !row_form::patch(text, budget); });
+}
+
+TEST_CASE("the squares of a window charge what they take") {
+    folder_budget first;
+    const auto opened = map_folder::open(yard, first);
+    REQUIRE(std::holds_alternative<map_folder>(opened));
+    const auto& map = std::get<map_folder>(opened);
+    for (const auto& window : {square_window{{-1, -1}, {0, 0}}, {{0, -4}, {0, -4}}}) {
+        check_charges([&](folder_budget& budget) { return load_window(map, window, budget); });
+        check_limit([&](folder_budget& budget) { return load_window(map, window, budget); });
+    }
+
+    const made_world world({2, 64});
+    const auto place = world.place();
+    const auto many = map_folder::open(place, first);
+    REQUIRE(std::holds_alternative<map_folder>(many));
+    check_charges(
+        [&](folder_budget& budget) { return load_window(std::get<map_folder>(many), {{0, 0}, {15, 15}}, budget); });
+}
+
+TEST_CASE("a square that found no memory was not looked at") {
+    folder_budget budget(100'000'000);
+    const auto opened = map_folder::open(yard, budget);
+    REQUIRE(std::holds_alternative<map_folder>(opened));
+    const auto& map = std::get<map_folder>(opened);
+    folder_squares squares(map, budget);
+    const auto left = budget.left();
+    REQUIRE(budget.charge(left));
+    const auto failure = squares.load(square_place{0, -1});
+    CHECK((failure && failure->fault == folder_fault::over_budget));
+    CHECK(squares.state({0, -1}) == square_state::not_loaded);
+    // The region page fits now, and the row of one piece does not.
+    budget.release(50'000);
+    const auto later = squares.load(square_place{0, -1});
+    CHECK((later && later->fault == folder_fault::over_budget && later->file.kind == folder_kind::things));
+    CHECK(squares.state({0, -1}) == square_state::not_loaded);
+    budget.release(left - 50'000);
+    CHECK_FALSE(squares.load(square_place{0, -1}).has_value());
+    CHECK(squares.state({0, -1}) == square_state::loaded);
 }
 
 TEST_CASE("memory is refused before it is taken") {
@@ -182,23 +291,11 @@ TEST_CASE("a world costs only the pages that are read, however many squares it h
         costs all;
         all.opening = {{2, 0}, open - before - rows, static_cast<std::int64_t>(budget.used()) - rows};
 
-        // Four squares on the corner of four regions, with all pages and pieces that they need.
+        // Four squares on the corner of four regions. Each is reached from its neighbour, so eight are read.
         const auto charged = static_cast<std::int64_t>(budget.used());
-        std::vector<region_page> regions;
-        std::vector<reach_page> reaches;
-        std::vector<folder_bytes> pieces;
-        for (const square_place region : {square_place{0, 0}, {1, 0}, {0, 1}, {1, 1}}) {
-            regions.push_back(take_page(map.region(region, budget)));
-            reaches.push_back(take_page(map.reach(region, budget)));
-        }
-        for (const square_place square : {square_place{7, 7}, {8, 7}, {7, 8}, {8, 8}}) {
-            const auto& page = regions[(square.z == 8 ? 2U : 0U) + (square.x == 8 ? 1U : 0U)];
-            const auto* entry = page.square(square);
-            REQUIRE(entry != nullptr);
-            auto piece = map.read({folder_kind::things, square}, entry->things.value_or(file_ref{}), budget);
-            REQUIRE(std::holds_alternative<folder_bytes>(piece));
-            pieces.push_back(std::get<folder_bytes>(std::move(piece)));
-        }
+        const auto window = load_window(map, {{7, 7}, {8, 8}}, budget);
+        REQUIRE_FALSE(fault_of(window).has_value());
+        CHECK(window.squares->all().size() == 8);
         const auto after = map.reads();
         all.window = {{after.files - 2, after.bytes - world.opening_bytes},
                       counted::live_bytes() - open,
@@ -209,7 +306,7 @@ TEST_CASE("a world costs only the pages that are read, however many squares it h
     const auto large = measure({12, 64});
     const auto sparse = measure({12, 1});
     CHECK(small.opening.live > 0);
-    CHECK(small.window.reads.files == 12);
+    CHECK(small.window.reads.files == 16);
     for (const auto& other : {large, sparse}) {
         // Beside one row for each region on the start page nothing is larger.
         CHECK(other.opening == small.opening);
@@ -246,6 +343,17 @@ TEST_CASE("a map reports every failed allocation") {
                                   [&] {
                                       folder_budget budget;
                                       return ran_out(map.models(budget));
+                                  });
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      folder_budget budget;
+                                      folder_squares squares(map, budget);
+                                      auto failure = squares.load(square_place{-1, -1});
+                                      if (!failure)
+                                          failure = squares.load(square_window{{0, -4}, {0, -4}});
+                                      if (!failure)
+                                          failure = squares.load_plants({{-1, -1}, {-1, -1}}, 0);
+                                      return ran_out(loaded{nullptr, failure});
                                   });
 }
 

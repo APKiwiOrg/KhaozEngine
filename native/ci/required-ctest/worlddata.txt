@@ -244,4 +244,5 @@ worlddata.TilesTextHash
 worlddata.MapFolderDigests
 worlddata.MapFolderRead
 worlddata.MapFolderDamage
+worlddata.MapFolderSquares
 worlddata.MapFolderMemory

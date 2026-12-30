@@ -6945,6 +6945,8 @@ logging to print a specific underlying render stream.
 | `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
 | `folder_numbers` | which square has given a number |
 | `map_folder` | opens a map, gives its pages and finds a name or a number |
+| `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
+| `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
 
 `map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
@@ -6954,8 +6956,17 @@ the budget as it was. A refusal is a `folder_failure` with the fault, the file, 
 hash, and the line. An empty answer always means that no page names such a file. `staged_files()` counts files that still
 have the name of a save that did not finish, `reads()` the files and bytes that were read.
 
-The rows of pieces are named and hashed but not parsed yet. Of `map.json` the members, their order, the floors, media and
-layers by name and the old number mark are checked. The values inside a floor, a medium or a layer are not.
+`folder_squares::load` reads a window: its squares, then the squares of everything that reaches into them, then the
+squares of the names that these use, as the reach pages say. `load_plants` reads the plants that can stand in it. The
+state of a square is `not_loaded`, `empty`, `loaded` or `damaged`. A damaged square keeps its failure, and its neighbours
+load without it. A square that found no memory is still `not_loaded`. After a window the numbers of all squares that
+were read are checked together: each has one name, at most one thing that lives, and comes from the old mark or from the
+mark of its square. No square is opened just for that, so a number of a square that nobody has read is accepted.
+
+A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
+are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each
+comparison charges 64 bytes for each byte of its text. The most that a text was seen to take is 38, a list of single
+digits in the place of walls. `map.json` goes the same way when the map opens.
 
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
@@ -6963,9 +6974,10 @@ format and gets `kemap/foliage-batch/3`.
 `worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that they
 may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the parts
-of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderDamage`
-damages files, and both expect the fault for each. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every allocation
-fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of them, and the
+of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares` loads their
+squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files. Each expects the
+fault, the file and the line. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
+allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of them, and the
 same window reads the same files, the same bytes and takes the same memory. Only the rows of the start page grow, one for
 each region.
 

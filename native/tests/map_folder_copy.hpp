@@ -67,6 +67,13 @@ class map_copy {
             save(owner, changed(read(owner), {reference(before), reference(text)}));
     }
     void edit(std::string_view name, const text_change& change) const { save(name, changed(read(name), change)); }
+    /// Shows an edited file to a check, then puts the old one back, so that a table of changes needs one copy.
+    template <typename Check> void with(std::string_view name, const text_change& change, const Check& check) const {
+        const auto before = read(name);
+        edit(name, change);
+        check();
+        save(name, before);
+    }
 
     const map_trace::scratch_folder folder;
 

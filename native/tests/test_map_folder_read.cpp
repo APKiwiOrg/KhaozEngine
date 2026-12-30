@@ -459,15 +459,17 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
          malformed,
          7},
     }};
+    std::map<std::string_view, map_copy> copies;
     for (const auto& row : rows) {
         CAPTURE(row.file);
         CAPTURE(row.change.to);
-        const map_copy copy(row.map);
-        copy.edit(row.file, row.change);
-        const auto failure = first_failure(copy, row.file);
-        CHECK(failure.fault == row.fault);
-        CHECK(folder_path(failure.file) == row.file);
-        CHECK(failure.line == row.line);
+        const auto& copy = copies.try_emplace(row.map, row.map).first->second;
+        copy.with(row.file, row.change, [&] {
+            const auto failure = first_failure(copy, row.file);
+            CHECK(failure.fault == row.fault);
+            CHECK(folder_path(failure.file) == row.file);
+            CHECK(failure.line == row.line);
+        });
     }
 }
 
@@ -500,14 +502,15 @@ TEST_CASE("a start page of another form needs a rebuild") {
         {{",3418]", ",4194305]"}, over_limit},
         {{",590]", ",16777217]"}, over_limit},
     }};
+    const map_copy copy("yard");
     for (const auto& row : rows) {
         CAPTURE(row.change.to);
-        const map_copy copy("yard");
-        copy.edit("world.jsonl", row.change);
-        const opened folder(copy);
-        CHECK(refused(folder.answer).fault == row.fault);
-        CHECK((refused(folder.answer).file.kind == folder_kind::world) == (row.fault != over_limit));
-        CHECK(folder.budget.used() == 0);
+        copy.with("world.jsonl", row.change, [&] {
+            const opened folder(copy);
+            CHECK(refused(folder.answer).fault == row.fault);
+            CHECK((refused(folder.answer).file.kind == folder_kind::world) == (row.fault != over_limit));
+            CHECK(folder.budget.used() == 0);
+        });
     }
 }
 
@@ -541,17 +544,17 @@ TEST_CASE("settings of another form are refused") {
         {{"\"media\"", "\"bodies\""}, malformed},
         {{"  }\n}\n", "  }\n}\n\n"}, malformed},
     }};
+    const map_copy copy("yard");
     for (const auto& row : rows) {
         CAPTURE(row.change.to);
-        const map_copy copy("yard");
-        copy.edit("map.json", row.change);
-        const opened folder(copy);
-        const auto& failure = refused(folder.answer);
-        CHECK(failure.fault == row.fault);
-        CHECK(failure.file == folder_file{folder_kind::settings});
-        CHECK(folder.budget.used() == 0);
+        copy.with("map.json", row.change, [&] {
+            const opened folder(copy);
+            const auto& failure = refused(folder.answer);
+            CHECK(failure.fault == row.fault);
+            CHECK(failure.file == folder_file{folder_kind::settings});
+            CHECK(folder.budget.used() == 0);
+        });
     }
-    const map_copy copy("yard");
     copy.edit("map.json", {"HighWaterMark\": \"117\"", "HighWaterMark\": \"4503599627370495\""});
     CHECK(opened(copy).map().settings().old_mark() == 4503599627370495);
     copy.edit("map.json", {"4503599627370495", "4503599627370496"});

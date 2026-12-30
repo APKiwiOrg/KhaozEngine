@@ -3,10 +3,12 @@
 #include "folder_digests.hpp"
 #include "folder_lines.hpp"
 #include "folder_numbers.hpp"
+#include "folder_row_form.hpp"
 #include "map_json.hpp"
 #include "root_surfaces.hpp"
 
 #include "../common/sha256.hpp"
+#include "../json/json_reader.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -165,6 +167,8 @@ folder_settings::folder_settings(const folder_bytes& file, std::string_view map_
         surface_digests_.push_back({text_member(object_of(row), "id"), surface_settings_digest(scope, row)});
     finish(surface_digests_);
     budget.release(working);
+    if (!row_form::settings(members_, budget))
+        refuse(folder_fault::malformed);
 }
 
 void folder_settings::read_members(std::string_view map_id, folder_budget& budget) {
@@ -212,11 +216,19 @@ void folder_settings::read_layers(std::string_view foliage, folder_budget& budge
     const auto set = object_with(foliage, std::array<std::string_view, 2>{"payloadVersion", "layers"});
     const auto rows = list_of(set.at("layers"), 2 * sizeof(settings_layer), budget);
     layers_.reserve(rows.size());
+    const fp::FpScope scope;
     for (const auto row : rows) {
         const auto layer = object_of(row);
         const auto n = whole_member(layer, "number");
         require(n >= 1 && n <= 65535, folder_fault::out_of_range);
-        layers_.push_back({static_cast<std::int32_t>(n), text_member(layer, "id"), row});
+        const auto metres = [&](std::string_view name) {
+            float value = 0;
+            const auto text = layer.find(name).value_or(std::string_view());
+            require(json::parse_number(scope, text, value) == json::number_status::parsed);
+            return value;
+        };
+        layers_.push_back({static_cast<std::int32_t>(n), text_member(layer, "id"), row, metres("originX"),
+                           metres("originZ"), metres("cellSize")});
     }
     auto sorted = layers_;
     const auto twice = [&](const auto part) {

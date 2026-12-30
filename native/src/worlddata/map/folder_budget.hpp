@@ -2,9 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <exception>
 #include <limits>
 
 namespace khaoz::worlddata::map {
+
+/// Leaves work that has no file to name in its answer. Whoever knows the file turns it into one.
+struct budget_exceeded final : std::exception {};
 
 /// The bytes that a caller lets a map take. They are charged before the memory is taken.
 class folder_budget {

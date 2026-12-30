@@ -4,9 +4,8 @@ Map format 10 stores a world as a folder of small files. A change to one place c
 work in one world at the same time, and a game reads only the squares around its players. Two programs that follow this
 text write the same bytes.
 
-The native code computes every digest of section 7, opens a map by section 8 and reads its settings and all its pages.
-It does not read the rows of pieces, and it does not write the format. `rebuild`, the command that makes the pages
-again, does not exist yet. C# reads and writes format 9. Where this text says "in format 9", it means the form that
+The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the pieces
+of a window. It does not write the format. `rebuild`, the command that makes the pages again, does not exist yet. C# reads and writes format 9. Where this text says "in format 9", it means the form that
 `KhaozEngine.MapDoc` writes.
 
 ## 1. The folder
@@ -320,6 +319,8 @@ For every file, in this order:
 2. The stated length is above the limit: `over_limit`. The file has another length: `wrong_length`. Both before a byte is used, and a longer file before one is read.
 3. Hash the bytes. A difference is `wrong_hash`.
 4. Only then parse. The head must name this format, this map and this square, region or number, else the answer is `other_version`, `other_map` or `other_owner`. The bytes must be the canonical form, else it is `malformed` with the line. A name or a row that stands there twice is not the canonical form.
+
+**A row has the bytes that a save writes for it.** A reader takes each row, and each value in `map.json`, through the types of format 9 and writes it again. Other bytes are `malformed`, so both formats take the same values and one thing has one text.
 
 **Names from a page cannot leave the folder, because pages hold no names.** A number outside its range is `out_of_range` before a name is built.
 

@@ -1,0 +1,54 @@
+#pragma once
+
+#include "canonical_text.hpp"
+#include "folder_budget.hpp"
+#include "folder_rows.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+/// Compares rows with the only text that a save writes for them. Each row goes through the reader and the writer that
+/// format 9 has for its type, so both formats accept the same values. Every comparison charges the memory that it needs
+/// and gives it back. It throws budget_exceeded when there is not enough.
+class row_form {
+  public:
+    /// The members of map.json, which give the versions and the layers that the rows belong to.
+    explicit row_form(const canonical_object& settings);
+
+    /// Whether map.json itself holds only values that a save writes.
+    [[nodiscard]] static bool settings(const canonical_object& settings, folder_budget& budget);
+    /// The first row of a list that a save would not write, or nothing.
+    [[nodiscard]] std::optional<std::size_t> first_wrong(thing_list list, std::span<const std::string_view> rows,
+                                                         folder_budget& budget) const;
+    /// Whether a patch has the bytes of its codec. A patch over its size limit has not.
+    [[nodiscard]] static bool patch(std::string_view row, folder_budget& budget);
+    [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
+
+  private:
+    struct layer_text {
+        std::int64_t number;
+        std::string text;
+    };
+    /// What stands around the rows of one list in the block of format 9 that holds them.
+    struct envelope {
+        std::string before;
+        std::string after;
+    };
+
+    [[nodiscard]] envelope envelope_of(thing_list list, std::string_view first) const;
+    [[nodiscard]] bool same(thing_list list, std::span<const std::string_view> rows, folder_budget& budget) const;
+
+    std::string prefabs_;
+    std::string intent_;
+    std::string foliage_;
+    std::vector<layer_text> layers_;
+};
+
+} // namespace khaoz::worlddata::map

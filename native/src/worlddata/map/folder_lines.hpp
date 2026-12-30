@@ -5,6 +5,8 @@
 #include "folder_names.hpp"
 #include "folder_refusal.hpp"
 
+#include "../json/token_reader.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -23,11 +25,18 @@ class folder_lines {
     /// The exact bytes of the layer id, from the head of a plant file.
     [[nodiscard]] std::string_view layer_id() const noexcept { return layer_id_; }
 
-    /// Gives every row as one canonical value. Throws folder_refused at the first line of another form.
+    /// Gives every row as one canonical value. Throws folder_refused at the first line of another form, also when the
+    /// visitor misses a member.
     template <typename Visit> void for_each(Visit&& visit) const {
         std::uint64_t line = first_line_;
-        for (auto rest = rows_; !rest.empty(); line += gap_.size())
-            visit(next(rest, line), line);
+        for (auto rest = rows_; !rest.empty(); line += gap_.size()) {
+            const auto row = next(rest, line);
+            try {
+                visit(row, line);
+            } catch (const json::read_error&) {
+                refuse(folder_fault::malformed, line);
+            }
+        }
     }
     /// The number of rows, found without reading them.
     [[nodiscard]] std::uint64_t count() const noexcept;

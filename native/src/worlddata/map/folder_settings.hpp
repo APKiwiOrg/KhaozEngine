@@ -20,6 +20,10 @@ struct settings_layer {
     /// The exact bytes of the quoted id and of the whole row.
     std::string_view id;
     std::string_view row;
+    /// Where the raster starts, which says in which square each chunk stands.
+    float origin_x;
+    float origin_z;
+    float cell_size;
 };
 
 /// map.json of a map folder. Everything that is needed once for the whole map stands here.

@@ -1,0 +1,401 @@
+#include "folder_squares.hpp"
+
+#include "folder_numbers.hpp"
+#include "folder_refusal.hpp"
+#include "plant_chunk_axis.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iterator>
+#include <utility>
+#include <variant>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+bool before(square_place a, square_place b) noexcept { return place_order(a, b) < 0; }
+
+template <typename Row> auto at_place(const std::vector<std::unique_ptr<Row>>& rows, square_place place) noexcept {
+    return std::ranges::lower_bound(rows, place, before, [](const std::unique_ptr<Row>& row) { return row->place; });
+}
+
+template <typename Row> Row* found_at(const std::vector<std::unique_ptr<Row>>& rows, square_place place) noexcept {
+    const auto found = at_place(rows, place);
+    return found != rows.end() && (*found)->place == place ? found->get() : nullptr;
+}
+
+/// What one more row takes beside its content: the row itself, and its place in a list that grows by doubling.
+template <typename Row> constexpr std::uint64_t row_bytes = sizeof(Row) + 3 * sizeof(std::unique_ptr<Row>);
+
+bool inside(const square_window& window, square_place square) noexcept {
+    return square.x >= window.first.x && square.x <= window.last.x && square.z >= window.first.z &&
+           square.z <= window.last.z;
+}
+
+/// Whether a failure says something about the file. The others say something about this moment.
+bool is_damage(folder_fault fault) noexcept {
+    return fault != folder_fault::over_budget && fault != folder_fault::out_of_memory;
+}
+
+template <typename Value> Value taken(folder_answer<Value>&& answer) {
+    if (const auto* failure = std::get_if<folder_failure>(&answer))
+        throw folder_refused(*failure);
+    return std::get<Value>(std::move(answer));
+}
+
+/// Does work on one file, so that a failure without a name gets the name of this file.
+template <typename Work> auto about(const folder_file& file, const Work& work) {
+    return taken(folder_guarded(file, [&]() -> folder_answer<decltype(work())> { return work(); }));
+}
+
+/// Runs work that has nothing to give but a failure.
+template <typename Work> std::optional<folder_failure> failure_of(const Work& work) noexcept {
+    const auto answer = folder_guarded({folder_kind::world}, [&]() -> folder_answer<bool> {
+        const std::optional<folder_failure> failure = work();
+        if (failure)
+            return *failure;
+        return true;
+    });
+    const auto* failure = std::get_if<folder_failure>(&answer);
+    return failure == nullptr ? std::nullopt : std::optional(*failure);
+}
+
+/// Collects squares that rows name, each of them once in the end.
+class place_list {
+  public:
+    explicit place_list(folder_budget& budget) noexcept : budget_(budget) {}
+    place_list(const place_list&) = delete;
+    place_list& operator=(const place_list&) = delete;
+    ~place_list() { budget_.release(charged_); }
+
+    void add(square_place place) {
+        // Room for the list and for its older half while it grows.
+        constexpr std::uint64_t room = 3 * sizeof(square_place);
+        if (!budget_.charge(room))
+            throw folder_refused({folder_fault::over_budget, {folder_kind::world}});
+        charged_ += room;
+        places_.push_back(place);
+    }
+    [[nodiscard]] const std::vector<square_place>& sorted() {
+        std::ranges::sort(places_, before);
+        const auto twice = std::ranges::unique(places_);
+        places_.erase(twice.begin(), twice.end());
+        return places_;
+    }
+
+  private:
+    folder_budget& budget_;
+    std::uint64_t charged_ = 0;
+    std::vector<square_place> places_;
+};
+
+struct region_range {
+    square_place first;
+    square_place last;
+};
+
+/// The regions that a stretch of metres touches.
+std::optional<region_range> regions_around(const square_window& window, double margin) noexcept {
+    constexpr double region_metres = square_metres * region_squares;
+    const auto region = [](double metres) {
+        return static_cast<std::int32_t>(std::clamp(std::floor(metres / region_metres), -4097.0, 4096.0));
+    };
+    const auto low = [&](std::int32_t square) { return region(square * double{square_metres} - margin); };
+    const auto high = [&](std::int32_t square) { return region((square + 1.0) * square_metres + margin); };
+    if (!(margin >= 0))
+        return std::nullopt;
+    return region_range{{low(window.first.x), low(window.first.z)}, {high(window.last.x), high(window.last.z)}};
+}
+
+} // namespace
+
+const row_form& folder_squares::form() {
+    if (!form_) {
+        budget_scope charged(budget_);
+        // The texts are parts of map.json, and each is built once more.
+        if (!budget_.charge(2 * map_.settings().retained_bytes()))
+            throw folder_refused({folder_fault::over_budget, {folder_kind::settings}});
+        form_.emplace(map_.settings().members());
+        charged.keep(form_->retained_bytes());
+        retained_ += form_->retained_bytes();
+    }
+    return *form_;
+}
+
+loaded_region* folder_squares::region_at(square_place region) {
+    if (auto* known = found_at(regions_, region))
+        return known;
+    budget_scope charged(budget_);
+    if (!budget_.charge(row_bytes<loaded_region>))
+        throw folder_refused({folder_fault::over_budget, {folder_kind::region, region}});
+    auto answer = map_.region(region, budget_);
+    auto row = std::make_unique<loaded_region>();
+    row->place = region;
+    if (const auto* failure = std::get_if<folder_failure>(&answer)) {
+        if (!is_damage(failure->fault))
+            throw folder_refused(*failure);
+        row->damage = *failure;
+    } else {
+        auto& page = std::get<std::optional<region_page>>(answer);
+        if (!page)
+            return nullptr;
+        row->page = *std::move(page);
+    }
+    const auto bytes = row_bytes<loaded_region> + row->page.retained_bytes();
+    auto* added = regions_.insert(at_place(regions_, region), std::move(row))->get();
+    charged.keep(bytes);
+    retained_ += bytes;
+    return added;
+}
+
+void folder_squares::read_content(loaded_square& square, const square_entry& entry) {
+    const auto map_id = std::string_view(map_.start().map_id);
+    const auto read = [&](const folder_file& name, const file_ref& file, const auto& parse) {
+        return about(name, [&] { return parse(taken(map_.read(name, file, budget_))); });
+    };
+    if (entry.things)
+        square.things = read({folder_kind::things, square.place}, *entry.things, [&](folder_bytes file) {
+            return read_things_piece(std::move(file), square.place, map_id, form(), budget_);
+        });
+    if (entry.ground)
+        square.ground = read({folder_kind::ground, square.place}, *entry.ground, [&](folder_bytes file) {
+            return read_ground_piece(std::move(file), square.place, map_id, budget_);
+        });
+}
+
+std::optional<folder_failure> folder_squares::add_square(square_place square) {
+    if (const auto* known = found_at(squares_, square))
+        return known->damage;
+    const auto* region = region_at(region_of(square));
+    if (region == nullptr)
+        return std::nullopt;
+    if (region->damage)
+        return region->damage;
+    const auto* entry = region->page.square(square);
+    if (entry == nullptr)
+        return std::nullopt;
+    static_cast<void>(form());
+
+    budget_scope charged(budget_);
+    if (!budget_.charge(row_bytes<loaded_square>))
+        throw folder_refused({folder_fault::over_budget, {folder_kind::things, square}});
+    auto row = std::make_unique<loaded_square>();
+    row->place = square;
+    auto damage = failure_of([&]() -> std::optional<folder_failure> {
+        read_content(*row, *entry);
+        return std::nullopt;
+    });
+    if (damage && !is_damage(damage->fault))
+        throw folder_refused(*damage);
+    if (damage) {
+        row->things.reset();
+        row->ground.reset();
+        row->damage = damage;
+    }
+    // A row without a file and without a digest only says that something reaches into the square.
+    const bool any = entry->things || entry->ground ||
+                     std::ranges::any_of(entry->digests, [](const auto& digest) { return digest.has_value(); });
+    row->state = damage ? square_state::damaged : any ? square_state::loaded : square_state::empty;
+    const auto bytes = row_bytes<loaded_square> + (row->things ? row->things->retained_bytes() : 0) +
+                       (row->ground ? row->ground->retained_bytes() : 0);
+    squares_.insert(at_place(squares_, square), std::move(row));
+    charged.keep(bytes);
+    retained_ += bytes;
+    return damage;
+}
+
+const reach_page* folder_squares::reach_of(square_place square) {
+    auto* region = region_at(region_of(square));
+    if (region == nullptr || region->damage)
+        return nullptr;
+    if (!region->reach_read) {
+        region->reach = taken(map_.reach(region->place, budget_));
+        region->reach_read = true;
+        retained_ += region->reach ? region->reach->retained_bytes() : 0;
+    }
+    return region->reach ? &*region->reach : nullptr;
+}
+
+template <typename Visit> void folder_squares::each_square(const square_window& window, const Visit& visit) {
+    const auto low = region_of(window.first), high = region_of(window.last);
+    for (const auto& entry : map_.start().regions) {
+        const auto at = entry.place;
+        if (at.x < low.x || at.x > high.x || at.z < low.z || at.z > high.z)
+            continue;
+        const auto* region = region_at(at);
+        if (region == nullptr)
+            continue;
+        if (region->damage)
+            throw folder_refused(*region->damage);
+        for (const auto& row : region->page.squares)
+            if (inside(window, row.place))
+                visit(row.place);
+    }
+}
+
+std::optional<folder_failure> folder_squares::load(square_place square) noexcept {
+    return failure_of([&] { return add_square(square); });
+}
+
+std::optional<folder_failure> folder_squares::load(const square_window& window) noexcept {
+    return failure_of([&]() -> std::optional<folder_failure> {
+        std::optional<folder_failure> first;
+        {
+            const auto add_all = [&](place_list& places) {
+                for (const auto square : places.sorted())
+                    if (const auto failure = add_square(square); failure && !first)
+                        first = failure;
+            };
+            place_list squares(budget_), owners(budget_), names(budget_);
+            each_square(window, [&](square_place square) { squares.add(square); });
+            add_all(squares);
+            for (const auto square : squares.sorted())
+                if (const auto* reach = reach_of(square))
+                    for (const auto& thing : reach->things_of(square))
+                        owners.add(thing.owner);
+            add_all(owners);
+            for (const auto owner : owners.sorted())
+                squares.add(owner);
+            for (const auto square : squares.sorted())
+                if (const auto* reach = reach_of(square))
+                    for (const auto& name : reach->names_of(square))
+                        names.add(name.owner);
+            add_all(names);
+        }
+        if (!first)
+            check_numbers();
+        return first;
+    });
+}
+
+void folder_squares::read_plants(loaded_region& region, const settings_layer& layer, const file_ref& file) {
+    using layer_plants = loaded_region::layer_plants;
+    const auto at = std::ranges::lower_bound(region.plants, layer.number, {}, &layer_plants::layer);
+    if (at != region.plants.end() && at->layer == layer.number)
+        return;
+    budget_scope charged(budget_);
+    const folder_file name{folder_kind::plants, region.place, layer.number};
+    if (!budget_.charge(3 * sizeof(layer_plants)))
+        throw folder_refused({folder_fault::over_budget, name});
+    auto piece = about(name, [&] {
+        return read_plants_piece(taken(map_.read(name, file, budget_)), region.place, map_.start().map_id, layer,
+                                 budget_);
+    });
+    foliage::layer raster{};
+    raster.origin_x = layer.origin_x;
+    raster.origin_z = layer.origin_z;
+    raster.cell_size = layer.cell_size;
+    const plant_chunk_axis xs(raster, plant_axis::x), zs(raster, plant_axis::z);
+    for (std::size_t row = 0; row < piece.chunks.size(); ++row) {
+        const auto square_at = [](float metres) {
+            return static_cast<std::int32_t>(
+                std::clamp(std::floor(metres / float{square_metres}), -32769.0F, 32768.0F));
+        };
+        const square_place square{square_at(xs.edge(piece.chunks[row].x)), square_at(zs.edge(piece.chunks[row].z))};
+        if (!square_in_range(square) || region_of(square) != region.place) {
+            folder_failure failure{folder_fault::other_owner, name, file};
+            failure.line = 3 + 2 * std::uint64_t{row};
+            throw folder_refused(failure);
+        }
+    }
+    const auto bytes = 3 * sizeof(layer_plants) + piece.retained_bytes();
+    region.plants.insert(at, {layer.number, std::move(piece)});
+    charged.keep(bytes);
+    retained_ += bytes;
+}
+
+std::optional<folder_failure> folder_squares::load_plants(const square_window& window, float reach) noexcept {
+    return failure_of([&]() -> std::optional<folder_failure> {
+        for (const auto& layer : map_.settings().layers()) {
+            // A chunk belongs to the region of its first corner, so one that begins next door can stand in the window.
+            const auto range = regions_around(window, 32.0 * layer.cell_size + reach);
+            if (!range)
+                continue;
+            for (const auto& entry : map_.start().regions) {
+                const auto at = entry.place;
+                if (at.x < range->first.x || at.x > range->last.x || at.z < range->first.z || at.z > range->last.z)
+                    continue;
+                auto* region = region_at(at);
+                if (region == nullptr)
+                    continue;
+                if (region->damage)
+                    return region->damage;
+                const auto file = std::ranges::find(region->page.plants, layer.number, &numbered_file::n);
+                if (file != region->page.plants.end())
+                    read_plants(*region, layer, file->file);
+            }
+        }
+        return std::nullopt;
+    });
+}
+
+square_state folder_squares::state(square_place square) const noexcept {
+    if (const auto* known = find(square))
+        return known->state;
+    const auto place = region_of(square);
+    const auto* entry = map_.start().region(place);
+    if (entry == nullptr || !entry->region)
+        return square_state::empty;
+    const auto* known = region(place);
+    if (known == nullptr)
+        return square_state::not_loaded;
+    if (known->damage)
+        return square_state::damaged;
+    return known->page.square(square) == nullptr ? square_state::empty : square_state::not_loaded;
+}
+
+const loaded_square* folder_squares::find(square_place square) const noexcept { return found_at(squares_, square); }
+
+const loaded_region* folder_squares::region(square_place region) const noexcept { return found_at(regions_, region); }
+
+void folder_squares::check_numbers() const {
+    struct owner {
+        const held_number* held;
+        square_place square;
+    };
+    const auto refuse = [](const owner& row) {
+        folder_failure failure{folder_fault::number_refused, {folder_kind::things, row.square}};
+        failure.line = row.held->line;
+        failure.number = row.held->number;
+        throw folder_refused(failure);
+    };
+    std::size_t count = 0;
+    for (const auto& square : squares_)
+        count += square->things ? square->things->numbers.size() : 0;
+    const budget_scope charged(budget_);
+    if (!budget_.charge(count * sizeof(owner)))
+        throw folder_refused({folder_fault::over_budget, {folder_kind::world}});
+    std::vector<owner> owners;
+    owners.reserve(count);
+    for (const auto& square : squares_)
+        if (square->things)
+            for (const auto& held : square->things->numbers) {
+                const owner row{&held, square->place};
+                if (const auto given = given_by(held.number)) {
+                    // Only a square that has been read can say how many numbers it has given.
+                    const auto* maker = find(given->square);
+                    const auto known = state(given->square) != square_state::not_loaded;
+                    if (known && given->count > (maker != nullptr && maker->things ? maker->things->mark : 0))
+                        refuse(row);
+                } else if (held.number < 1 || held.number > map_.settings().old_mark()) {
+                    refuse(row);
+                }
+                owners.push_back(row);
+            }
+    std::ranges::sort(owners, {}, [](const owner& row) { return row.held->number; });
+    for (auto at = owners.begin(); at != owners.end();) {
+        const auto end = std::ranges::find_if(at, owners.end(),
+                                              [&](const owner& row) { return row.held->number != at->held->number; });
+        // A number has one name, and at most one thing that lives.
+        bool alive = false;
+        for (auto row = at; row != end; ++row) {
+            if (row->held->name != at->held->name || (alive && !row->held->kept))
+                refuse(*row);
+            alive = alive || !row->held->kept;
+        }
+        at = end;
+    }
+}
+
+} // namespace khaoz::worlddata::map

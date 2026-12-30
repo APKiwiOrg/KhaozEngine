@@ -1,6 +1,7 @@
 #pragma once
 
 #include "folder_answers.hpp"
+#include "folder_budget.hpp"
 
 #include "../json/token_reader.hpp"
 
@@ -24,6 +25,8 @@ template <typename Work> auto folder_guarded(const folder_file& file, const Work
         return refused.detail;
     } catch (const json::read_error&) {
         return folder_failure{folder_fault::malformed, file};
+    } catch (const budget_exceeded&) {
+        return folder_failure{folder_fault::over_budget, file};
     } catch (const std::bad_alloc&) {
         return folder_failure{folder_fault::out_of_memory, file};
     } catch (const std::length_error&) {

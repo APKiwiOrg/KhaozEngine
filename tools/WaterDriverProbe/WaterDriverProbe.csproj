@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <StartupObject>KhaozEngine.WaterProbe.DriverVersions</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../scripts/processor-facts.cs" Link="processor-facts.cs" />
+    <Compile Include="../WaterProbe/MesaReport.cs;../WaterProbe/ProbeProcess.cs" Link="%(Filename)%(Extension)" />
+    <None Include="../../native/probes/water-draw/data/*.*" Exclude="../../native/probes/water-draw/data/.gitattributes" Link="draw/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../scripts/setup-windows-vulkan-leg.ps1;../../scripts/windows-vulkan-drivers.ps1;../../scripts/windows-vulkan-leg-driver.json"
+          Link="setup/scripts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../native/probes/window-system/windows-loader-witness.ps1"
+          Link="setup/native/probes/window-system/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

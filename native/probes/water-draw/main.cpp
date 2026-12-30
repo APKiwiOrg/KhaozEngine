@@ -21,7 +21,7 @@ using namespace water;
 constexpr uint32_t probe_column = 119;
 constexpr uint32_t probe_row = 213;
 constexpr std::size_t probe = std::size_t{probe_row} * side + probe_column;
-constexpr std::chrono::seconds single_value_time{100};
+constexpr std::chrono::seconds single_value_time{220};
 
 struct distance {
     std::size_t pixels{};

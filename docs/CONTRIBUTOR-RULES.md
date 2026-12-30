@@ -691,7 +691,8 @@ the updated graph.
 
 The outside-solution [`Items.Benchmark.Tests`](../tools/Items.Benchmark.Tests/README.md) project owns
 the process-memory-sensitive Items quick acceptance fact. Its only direct reference is Benchmarks.
-Five Items structural methods and four resident-memory instrument methods remain in Server.Tests.
+Five Items structural methods and four resident-memory instrument methods remain in Server.Tests. The four read
+`KhaozEngine.Benchmarks --resident-memory-check`, which measures in a process of its own.
 The free tooling workflow selects suite `items` on hosted Ubuntu and requires the named Release fact
 to pass with zero skips in its own process. Require a passing run at the exact benchmark code commit
 before publishing new Items evidence, recording its run URL and code SHA beside that evidence.

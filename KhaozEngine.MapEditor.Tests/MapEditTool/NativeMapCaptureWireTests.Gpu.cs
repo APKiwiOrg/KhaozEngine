@@ -53,7 +53,7 @@ public sealed partial class NativeMapCaptureWireTests(ITestOutputHelper testOutp
             try { return await call; }
             catch (TimeoutException error)
             {
-                // Snapshot before harness disposal can wait for the timed-out capture to finish.
+                // The phases are read here, because the capture that timed out may still be running and add to them.
                 throw new TimeoutException($"{error.Message}{Environment.NewLine}{PhaseTable()}", error);
             }
         }

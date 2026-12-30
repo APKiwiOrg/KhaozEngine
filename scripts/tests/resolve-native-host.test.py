@@ -640,7 +640,8 @@ sys.exit(main())
                         self.assertEqual(proof["recovered_from"], source)
                     else:
                         self.assertIn("No successful Product CI run has an available stage", result)
-                        self.assertIn("Dispatch Product CI (product-ci.yml)", result)
+                        # Without the opt-in only a library from nothing serves, so the hint names the run that makes one.
+                        self.assertIn("-f native-library=true", result)
                         self.assertFalse(receipt.exists())
 
     def test_hosted_lookup_stops_after_persistent_transient_error(self):

@@ -1868,7 +1868,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" APPEND PROPERTY COMPILE_OPTIONS
         ${worlddata_fp_environment_options})
-    khaoz_add_doctest(worlddata.MapFolderDigests 5 --test-suite=map_folder_digests)
+    khaoz_add_doctest(worlddata.MapFolderDigests 6 --test-suite=map_folder_digests)
     set_tests_properties(worlddata.MapFolderDigests PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     file(GLOB_RECURSE folder_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10"
         "${PROJECT_SOURCE_DIR}/tests/fixtures/map/format-10/*")

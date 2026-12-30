@@ -58,8 +58,11 @@ square_rows example_square() {
     return square;
 }
 
-std::map<std::string, std::string, std::less<>> written_answers() {
-    std::map<std::string, std::string, std::less<>> answers;
+/// A name with its answer. Three kinds of things have a written answer under one name.
+using named_answers = std::set<std::pair<std::string, std::string>>;
+
+named_answers written_answers() {
+    named_answers answers;
     const auto table = read_bytes("fixtures/map/format-10/examples.tsv");
     for (const auto line : split(table, '\n')) {
         const auto columns = split(line, '\t');
@@ -67,6 +70,39 @@ std::map<std::string, std::string, std::less<>> written_answers() {
         answers.emplace(columns[0], columns[1]);
     }
     return answers;
+}
+
+constexpr std::string_view raised_pose = R"({"x":0,"y":1,"z":0,"yawRadians":0,"scale":1})";
+
+struct chained_digests {
+    std::string lower;
+    std::string upper;
+    std::string strip;
+};
+
+/// The strip of the example patch between a chain on the ground and one that its transform raises.
+chained_digests example_chains(const khaoz::fp::FpScope& scope, std::string_view pose = raised_pose) {
+    const auto chain = [](std::string_view id, std::string_view height) {
+        std::string row(R"({"type":"chain","id":")");
+        row.append(id).append(R"(","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"f","address":)");
+        row.append(R"({"x":"0","z":"0","d":1}},"heightUnits":)").append(height);
+        row.append(R"(},{"vertex":{"surfaceId":"f","address":{"x":"1","z":"0","d":1}},"heightUnits":)");
+        return row.append(height).append("}]}");
+    };
+    const auto transform = std::string(R"({"kind":"Record","ownerId":"b","transform":)").append(pose).append("}");
+    square_rows square;
+    list(square, thing_list::transform).push_back(transform);
+    const thing_digests things(scope, square);
+    const auto still = [](std::string_view) { return std::optional<std::string_view>(); };
+    const auto alone = [](std::string_view) { return std::string("a chain has no chain"); };
+    chained_digests made;
+    made.lower = things.record(chain("a", "0"), {still, alone});
+    made.upper = things.record(chain("b", "300"), {still, alone});
+    made.strip = things.record(canonical_items(value_of(example_patch, "records"))[1],
+                               {still, [&](std::string_view reference) {
+                                    return value_of(reference, "id") == R"("a")" ? made.lower : made.upper;
+                                }});
+    return made;
 }
 
 std::set<std::string> changed_kinds(const square_digests& before, const square_digests& after) {
@@ -130,7 +166,11 @@ TEST_CASE("every digest of a map folder gives its written answer" * doctest::tes
     made["kemap/foliage-batch/3"] = plant_off_raster_digest(scope, layer, {9, 0});
     made["kemap/water-medium/1"] = water_medium_manifest(scope, {"fresh", 1});
 
-    CHECK(made == written_answers());
+    const auto quarry = example_chains(scope);
+    auto all = named_answers(made.begin(), made.end());
+    for (const auto& digest : {quarry.lower, quarry.upper, quarry.strip})
+        all.emplace("kemap/thing/1", digest);
+    CHECK(all == written_answers());
 }
 
 TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite("map_folder_digests")) {
@@ -219,7 +259,7 @@ class map_things {
                 for (const auto record : canonical_items(value_of(patch, "records"))) {
                     const auto id = value_of(record, "id");
                     things_.emplace(std::pair("record", std::string(id)), thing{&square, record});
-                    records_.emplace(std::pair(value_of(patch, "key"), id), record);
+                    records_.emplace(std::pair(value_of(patch, "key"), id), thing{&square, record});
                 }
             }
         }
@@ -241,13 +281,7 @@ class map_things {
             return things.water(row);
         if (kind == "patch")
             return things.patch(row);
-        return things.record(row, {[this](std::string_view floor) {
-                                       const auto moved = floors_.find(floor);
-                                       return moved == floors_.end() ? std::nullopt : std::optional(moved->second);
-                                   },
-                                   [this](std::string_view reference) {
-                                       return records_.at({value_of(reference, "anchor"), value_of(reference, "id")});
-                                   }});
+        return record_digest(scope, found->second);
     }
 
   private:
@@ -256,9 +290,21 @@ class map_things {
         std::string_view row;
     };
 
+    [[nodiscard]] std::string record_digest(const khaoz::fp::FpScope& scope, const thing& record) const {
+        const thing_sources sources{
+            [this](std::string_view floor) {
+                const auto moved = floors_.find(floor);
+                return moved == floors_.end() ? std::nullopt : std::optional(moved->second);
+            },
+            [this, &scope](std::string_view reference) {
+                return record_digest(scope, records_.at({value_of(reference, "anchor"), value_of(reference, "id")}));
+            }};
+        return thing_digests(scope, *record.square).record(record.row, sources);
+    }
+
     std::map<std::pair<std::string, std::string>, thing> things_;
     std::map<std::string_view, std::string_view> floors_;
-    std::map<std::pair<std::string_view, std::string_view>, std::string_view> records_;
+    std::map<std::pair<std::string_view, std::string_view>, thing> records_;
 };
 
 /// Holds the rows of a region page against its pieces and gives the region digest that the start page must name.
@@ -397,4 +443,13 @@ TEST_CASE("every thing of the public maps gives its written digest" * doctest::t
     }
     CHECK(made.size() == 159);
     CHECK(made == written);
+}
+
+TEST_CASE("a strip changes when only its chain moves" * doctest::test_suite("map_folder_digests")) {
+    const khaoz::fp::FpScope scope;
+    const auto before = example_chains(scope);
+    const auto after = example_chains(scope, R"({"x":0,"y":2,"z":0,"yawRadians":0,"scale":1})");
+    CHECK(after.lower == before.lower);
+    CHECK(after.upper != before.upper);
+    CHECK(after.strip != before.strip);
 }

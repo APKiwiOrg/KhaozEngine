@@ -18,8 +18,8 @@ namespace khaoz::worlddata::map {
 struct thing_sources {
     /// The transform of a moved floor, or nothing for a floor that nothing moves.
     std::function<std::optional<std::string_view>(std::string_view floor)> floor_transform;
-    /// The row of a chain by its reference with id and anchor.
-    std::function<std::string_view(std::string_view reference)> chain;
+    /// The digest of a chain by its reference with id and anchor. Many strips can name one chain, so keep it.
+    std::function<std::string(std::string_view reference)> chain;
 };
 
 /// The digests of the things of one square, which another square keeps when they reach into it.

@@ -120,20 +120,15 @@ std::string thing_digests::patch(std::string_view row) const {
 
 std::string thing_digests::record(std::string_view row, const thing_sources& sources) const {
     const canonical_object record(row);
-    std::vector<std::string_view> chains;
     std::map<std::string, std::string_view, ordinal_less> floors;
     add_floors(record, floors);
-    for (const auto* name : {"lowerChain", "upperChain", "bandBottom", "bandTop"})
-        if (const auto reference = record.find(name); reference && *reference != "null") {
-            chains.push_back(sources.chain(*reference));
-            add_floors(canonical_object(chains.back()), floors);
-        }
     return thing_digest(scope_, "record", [&](form_writer& out) {
         write_record_shape(out, row);
         write_transform(out, "\"Record\"", record.at("id"));
         out.array([&] {
-            for (const auto chain : chains)
-                write_record_shape(out, chain);
+            for (const auto* name : {"lowerChain", "upperChain", "bandBottom", "bandTop"})
+                if (const auto reference = record.find(name); reference && *reference != "null")
+                    out.text(sources.chain(*reference));
         });
         out.array([&] {
             for (const auto& [name, floor] : floors)

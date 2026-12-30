@@ -4,6 +4,9 @@
 # Bypass with `git push --no-verify`.
 fail=0
 
+# The ref lines move to fd 3, so that nothing this hook sources or starts can read them.
+exec 3<&0 < /dev/null
+
 # Shared release-tag standard (sourced so pre-push and scripts/tag-release.sh agree on one rule).
 if [ -f scripts/tag-standard.sh ]; then . scripts/tag-standard.sh; have_tagstd=1; else have_tagstd=0; fi
 
@@ -91,7 +94,7 @@ while read -r local_ref local_sha remote_ref remote_sha <&3; do
           fi ;;
       esac ;;
   esac
-done 3<&0 < /dev/null
+done
 
 # RELEASE LOCK (issue #1439). While another session holds a fresh lock from scripts/release-lock.sh,
 # refuse any push that updates the remote main, whatever the local ref. Tags and other branches pass.

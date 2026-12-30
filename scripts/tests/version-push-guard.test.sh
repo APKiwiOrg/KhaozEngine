@@ -480,7 +480,25 @@ side_branch() {
 }
 group side_branch
 
+# --- 6. every ref of one push is judged --------------------------------------------------------------
+later_ref() {
+  new_repo
+  git tag -a v1.0.0 -m "release(1.0.0): first" >/dev/null 2>&1
+  echo 'changed' >> src/Engine.cs
+  git commit --quiet -am "engine: a shipped change"
+  # A sourced library that reads standard input must not take the ref lines with it.
+  echo 'cat > /dev/null' >> scripts/tag-standard.sh
+  head=$(git rev-parse HEAD)
+  base=$(git rev-parse refs/remotes/origin/main)
+  if printf 'refs/heads/fix/first %s refs/heads/fix/first %040d\nrefs/heads/main %s refs/heads/main %s\n' \
+    "$head" 0 "$head" "$base" | sh .githooks/pre-push origin ../origin.git > "$OUTFILE" 2>&1; then
+    r=allowed
+  else
+    r=refused
+  fi
+  check "a later ref of the same push is still judged" refused "$r"
+}
+group later_ref
+
 groups_wait
-echo "---"
-echo "version-push-guard.test: $pass passed, $fail failed"
-[ "$fail" -eq 0 ] || exit 1
+groups_summary

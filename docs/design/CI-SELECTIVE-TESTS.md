@@ -229,10 +229,12 @@ factor of two, so a part that takes long says as much about its machine as about
 results of several runs and solves the cost of each project and the slowness of each machine together. It can only do
 that when the runs split the projects in different ways, for example a full landing beside pull requests with a smaller
 selection, and it refuses otherwise. A spread of more than about 10 percent for a large project means that its tests
-changed between the runs. Name such projects with `--changed` and the older runs with `--before`.
+changed between the runs. Name such projects with `--changed` and the older runs with `--before`. Use only runs whose
+parts passed. A test counts as one busy processor while it sleeps or waits for a process of its own, and the setup of a
+fixture does not count, so check the balance of the parts in the next run.
 
 ```sh
-gh run download <run-id> -D /tmp/khaozengine-weights/<run-id>
+gh run download <run-id> -p 'product-ci-linux-x64-*' -D /tmp/khaozengine-weights/<run-id>
 python3 -B scripts/ci-test-weights.py /tmp/khaozengine-weights/<run-id> /tmp/khaozengine-weights/<other-run-id>
 ```
 
@@ -240,7 +242,8 @@ When a run builds the Linux library and has more than one part, `Build: product 
 selected roots once while the native build runs, so the parts and `Linux x64 product` have nothing to compile when
 they start. Scope decides this in its output `ready-build`, after the lookup of retained stages, because a missing
 stage still turns the native build on. In every other run each of these jobs compiles its own roots, and the compile
-job is skipped. `CI passed` accepts that skip only when `ready-build` is false. The compile job builds every root that
+job is skipped. `CI passed` accepts that skip only when `ready-build` is false, or in a run that a removed label
+starts, because it builds nothing. The compile job builds every root that
 `Linux x64 product` builds without it, also those that no test uses, so nothing goes uncompiled.
 
 The job compiles with `KhaozNativeStageLater=true`, and

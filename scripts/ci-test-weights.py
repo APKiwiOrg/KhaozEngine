@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Propose the weights of the product tests from the result files of several Product CI runs.
 
-Each RUN is a folder with the archives of its test parts, as `gh run download` leaves them. Only folders whose name
-ends in the number of a part count."""
+Each RUN is a folder with the archives product-ci-linux-x64-N of its test parts, as `gh run download` leaves them."""
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -19,7 +18,7 @@ WEIGHT_PER_SECOND = 2.5
 DEFAULT_WEIGHT = 30
 # Below this the start of the test host and the clock of the results decide the number.
 SMALLEST_SECONDS = 30
-PART = re.compile(r'(?:^|-)\d+$')
+PART = re.compile(r'product-ci-linux-x64-\d+')
 
 
 def read_cases(path):
@@ -57,7 +56,7 @@ def processor_seconds(cases):
 def read_run(folder):
     """The processor seconds of each project, for every part of a run."""
     parts = {}
-    for part in sorted(path for path in folder.iterdir() if path.is_dir() and PART.search(path.name)):
+    for part in sorted(path for path in folder.iterdir() if path.is_dir() and PART.fullmatch(path.name)):
         cases = [(project, *case) for path in sorted(part.rglob('*.trx'))
                  for project, found in [read_cases(path)] for case in found]
         if cases:
@@ -65,6 +64,13 @@ def read_run(folder):
     if not parts:
         raise ValueError(f'{folder}: no part with test results')
     return parts
+
+
+def read_runs(folders, left_out=frozenset()):
+    """The parts of several runs without the small projects and the ones to leave out."""
+    parts = {part: {project: spent for project, spent in seconds.items() if spent >= SMALLEST_SECONDS and project not in left_out}
+             for folder in folders for part, seconds in read_run(folder).items()}
+    return {part: seconds for part, seconds in parts.items() if seconds}
 
 
 def connected(parts):
@@ -129,16 +135,8 @@ def main():
     parser.add_argument('--before', nargs='+', type=Path, default=[], metavar='RUN', help='Runs from before the projects of --changed changed')
     parser.add_argument('--changed', nargs='+', default=[], metavar='PROJECT', help='Test projects to leave out of the runs of --before')
     args = parser.parse_args()
-    changed = {project.lower() for project in args.changed}
     try:
-        parts = {}
-        for runs, left_out in ((args.runs, set()), (args.before, changed)):
-            for folder in runs:
-                for part, seconds in read_run(folder).items():
-                    large = {project: spent for project, spent in seconds.items()
-                             if spent >= SMALLEST_SECONDS and project not in left_out}
-                    if large:
-                        parts[part] = large
+        parts = read_runs(args.runs) | read_runs(args.before, {project.lower() for project in args.changed})
         print(report(parts, current_weights(json.loads((ROOT / '.github/ci-projects.json').read_text()))))
     except (ET.ParseError, KeyError, OSError, ValueError) as error:
         parser.error(str(error))

@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 module = runpy.run_path(str(ROOT / 'scripts/ci-test-weights.py'))
-processor_seconds, read_run, solve = module['processor_seconds'], module['read_run'], module['solve']
+processor_seconds, read_runs, solve = module['processor_seconds'], module['read_runs'], module['solve']
 START = '2026-01-01T00:00:'
 
 
@@ -50,18 +50,21 @@ class TestWeightTests(unittest.TestCase):
         self.assertEqual(costs.keys(), {'a', 'b'})
         self.assertNotIn('two/2', slowness)
 
-    def test_reads_the_numbered_parts_of_a_downloaded_run_and_no_other_archive(self):
+    def test_reads_the_product_parts_of_a_downloaded_run_and_no_other_archive(self):
         with tempfile.TemporaryDirectory(prefix='test-weights-') as temporary:
             run = Path(temporary) / '100'
-            for folder, text in (('product-ci-linux-x64-1', trx('engine.tests', [(12, 4), (14, 4)])),
-                                 ('product-ci-linux-x64', trx('sql.tests', [(30, 5)]))):
-                (run / folder).mkdir(parents=True)
-                (run / folder / 'suite.trx').write_text(text)
-            parts = read_run(run)
-            self.assertEqual(parts.keys(), {'100/product-ci-linux-x64-1'})
-            self.assertAlmostEqual(parts['100/product-ci-linux-x64-1']['engine.tests'], 8, places=4)
+            for folder, project, length in (('product-ci-linux-x64-1', 'engine.tests', 40), ('product-ci-linux-x64-1', 'map.tests', 35),
+                                            ('product-ci-linux-x64-1', 'small.tests', 5), ('product-ci-linux-x64-2', 'map.tests', 35),
+                                            ('product-ci-linux-x64', 'sql.tests', 40), ('vulkan-render-faults-1', 'render.tests', 40)):
+                (run / folder).mkdir(parents=True, exist_ok=True)
+                (run / folder / f'{project}.trx').write_text(trx(project, [(50, length)]))
+            first, second = (f'100/product-ci-linux-x64-{part}' for part in (1, 2))
+            self.assertEqual({first: {'engine.tests', 'map.tests'}, second: {'map.tests'}},
+                             {part: set(seconds) for part, seconds in read_runs([run]).items()})
+            self.assertAlmostEqual(read_runs([run])[first]['engine.tests'], 40, places=4)
+            self.assertEqual({first: {'engine.tests'}}, {part: set(seconds) for part, seconds in read_runs([run], {'map.tests'}).items()})
             with self.assertRaises(ValueError):
-                read_run(run / 'product-ci-linux-x64')
+                read_runs([run / 'vulkan-render-faults-1'])
 
 
 if __name__ == '__main__':

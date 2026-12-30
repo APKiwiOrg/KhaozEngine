@@ -369,7 +369,7 @@ checks, then enqueue again.
 
 A merge group whose tree and base match a same-repository PR run that passed every route the group
 selects reuses that run. `Test: secrets` scans history on every Product CI run, including a reused tree, except a label removal that carries the prior verdict for the same head.
-The full Metal suite and the macOS renderer tooling row run when their routes are selected. Foliage
+The Metal shards of a landing run when the GPU route is selected. Foliage
 and Windows console skip their test jobs on reuse. A fork PR, a held route the group selects, a
 fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
 in full. The rules are in

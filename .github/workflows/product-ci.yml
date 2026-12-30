@@ -81,7 +81,6 @@ jobs:
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
       group-reuse-run: ${{ steps.plan.outputs.group-reuse-run }}
       group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
-      group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
       test-parts: ${{ steps.plan.outputs.test-parts }}
       ready-build: ${{ steps.plan.outputs.ready-build }}
@@ -179,8 +178,9 @@ jobs:
             --native-base "$BASE_SHA" --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH")
           routes=$(jq -c '[.pr_routes | to_entries[] | select(.value) | .key]' <<< "$plan")
           test_parts=$(jq -c '.test_parts' <<< "$plan")
+          suites=$(jq -c '.pr_tooling_suites' <<< "$plan")
           if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
-            --routes "$routes" --product-test-parts "$test_parts" \
+            --routes "$routes" --tooling-suites "$suites" --product-test-parts "$test_parts" \
             --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
             2> "$RUNNER_TEMP/vouch-refusal"); then
             echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
@@ -248,8 +248,7 @@ jobs:
                 .group_reuse | [
                   "Test: secrets",
                   "Test: against the base",
-                  (if .metal then "the full Metal suite" else empty end),
-                  (if .tooling then "the macOS renderer tooling row" else empty end)
+                  (if .metal then "the Metal suite" else empty end)
                 ] as $lanes
                 | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \($lanes | join(", "))."
               ' <<< "$plan"
@@ -265,7 +264,6 @@ jobs:
             echo "group-reuse=$(jq -r '.group_reuse != null' <<< "$plan")"
             echo "group-reuse-run=$(jq -r '.group_reuse.url // "" | capture("/runs/(?<run>[0-9]+)/").run' <<< "$plan")"
             echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
-            echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "test-parts=$(jq -c 'if .reuse or .group_reuse != null then [] else .test_parts end' <<< "$plan")"
             # Whether one job compiles for the product jobs while the native library builds. Decided here only,
@@ -1574,7 +1572,7 @@ jobs:
     if: >-
       !cancelled() && needs.scope.result == 'success' && !inputs.linux-only && needs.scope.outputs.reuse == 'false' &&
       contains(fromJSON(needs.scope.outputs.pr-tooling-suites), 'renderer') &&
-      (needs.scope.outputs.group-reuse != 'true' || needs.scope.outputs.group-reuse-tooling == 'true') &&
+      needs.scope.outputs.group-reuse != 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build-osx-arm64.result == 'success')
     uses: ./.github/workflows/tooling-validation.yml
     permissions:

@@ -550,8 +550,8 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   reuse, because the PR run that saw the same diff may have stayed partial.
 - Every route the group selects (GPU, terrain, tooling or nav) must have run its required calls in that
   attempt, with a passing job and no failed one. GPU requires both `GPU` and `GPU Metal`. Terrain also
-  requires `Terrain format macOS` when the GPU route is absent. The tooling proof checks the
-  non-macOS call because the landing itself runs the selected macOS renderer row with the headless suite. A hold label skips the wrapper, so a held PR run
+  requires `Terrain format macOS` when the GPU route is absent. Tooling also requires
+  `Tooling validation macOS` when the group selects the renderer suite. A hold label skips the wrapper, so a held PR run
   cannot vouch for a route its hold skipped. Product CI requires `Linux x64 product` and every
   `Test: product (N)` part selected by the group to pass in that attempt. `Build: product test output` must
   have passed or been skipped, because the PR run and the group can differ in whether they build the library.
@@ -564,9 +564,7 @@ output, native GPU jobs and terrain calls are reused.
 A selected GPU route runs only `GPU Metal`, which calls `cross-platform-gpu.yml` with
 `legs: metal-native` and runs the three Metal shards of a landing on the retained `osx-arm64` stage that
 Scope resolves for the tree. Each shard compiles on its Mac so the reused group can start Metal as soon as
-Scope finishes. A selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
-set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
-are reused. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
+Scope finishes. Every tooling suite is reused, the device tests of the renderer suite on a Mac included. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
 jobs Scope names in `group-reuse-required`, and accepts a skip of every other job it needs, because
 the vouching PR run already validated those jobs on the same tree. It reads that list from its own
 `needs`, so a job added to Product CI later is covered. A hand-kept list would fail a reused group in
@@ -777,8 +775,9 @@ root without calling that setup script. `tooling-validation.yml` owns hosted tes
 tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
 requests, merge groups and untested pushes. The selector watches changed paths, including sources
 linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every
-tooling suite. The macOS pull request renderer row runs the device gates. Its headless step runs
-at landing or on explicit renderer validation, including the benchmark prerequisite call. General
+tooling suite. On a Mac, pull requests and merge groups run only the device tests of the renderer suite, because the
+tests of its headless step are the same ones that pass on Linux and Windows. The headless step runs there at night, on a
+dispatch and in the benchmark prerequisite call. General
 scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older

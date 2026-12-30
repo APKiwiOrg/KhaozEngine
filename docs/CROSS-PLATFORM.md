@@ -708,8 +708,8 @@ the hosted renderer benchmarks require a verified Product CI stage for the same 
 days. Provider comparisons record their own receipts.
 
 Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
-Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group only runs the
-macOS renderer tooling row. Standalone runs can qualify a library on the test runner when no retained stage is
+Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group runs no
+tooling. Standalone runs can qualify a library on the test runner when no retained stage is
 available. Items requires `physics` and `worlddata`. Renderer and coverage tooling, foliage conformance and
 Windows console regression also need `render` and `gpu` for CPU mesh preparation.
 
@@ -2204,9 +2204,9 @@ are retained. A new commit needs a fresh set.
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
 | `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
 
-Dispatch `tooling-validation.yml` with `suite=renderer`. A pull request leaves `Test: renderer-headless`
-out on macOS to save macOS time, so the gate takes it from this run. The collector does not read this run.
-Check that it is green yourself.
+Dispatch `tooling-validation.yml` with `suite=renderer`. Pull requests and merge groups leave
+`Test: renderer-headless` out on macOS to save macOS time, so the gate takes it from this run. The collector does not
+read this run. Check that it is green yourself.
 
 The list has the full suite of every backend. A landing can run a test on one backend and skip it on
 another, and this set is where the other backend runs it. The

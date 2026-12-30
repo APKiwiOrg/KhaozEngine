@@ -212,6 +212,8 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
         wrappers = ROUTE_WRAPPERS[route]
         if route == 'terrain' and 'gpu' not in group['routes']:
             wrappers += ('Terrain format macOS',)
+        if route == 'tooling' and 'renderer' in group['tooling_suites']:
+            wrappers += ('Tooling validation macOS',)
         for wrapper in wrappers:
             if problem := route_problem(jobs, run_id, route, wrapper):
                 return problem
@@ -291,6 +293,7 @@ def main():
     parser.add_argument('--merge-group', type=Path, metavar='EVENT',
                         help='Find the pull request run that already passed this merge group event tree')
     parser.add_argument('--routes', default='[]', help='JSON array of the routes the merge group selects')
+    parser.add_argument('--tooling-suites', type=json.loads, help='JSON array of the tooling suites the merge group selects')
     parser.add_argument('--product-test-parts', type=json.loads, help='JSON array of product test parts the group selects')
     parser.add_argument('--scope-full', choices=('true', 'false'), help="Whether the merge group's scope is full")
     parser.add_argument('--scope-reason', default='', help="The merge group scope's reason")
@@ -300,9 +303,11 @@ def main():
     checkout = os.environ.get('GITHUB_SHA', '')
     group = args.merge_group is not None
     routes = json.loads(args.routes)
+    suites = args.tooling_suites
     parts = args.product_test_parts
     if (args.run <= 0 or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)
             or not isinstance(routes, list) or not set(routes) <= ROUTE_WRAPPERS.keys()
+            or not isinstance(suites or [], list) or ('tooling' in routes) and not suites
             or (args.number is None) != group or (routes and not group) or (args.scope_full is None) == group
             or (not group and (args.number <= 0 or not SHA.fullmatch(args.head or '')))):
         parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
@@ -324,7 +329,7 @@ def main():
     try:
         if group:
             number, head, binding, same = merge_group_request(repo, args.merge_group, routes)
-            binding['product_test_parts'] = parts or []
+            binding.update(product_test_parts=parts or [], tooling_suites=suites or [])
             if not same:
                 return refusal(args.workflow, f'PR {number} comes from a fork, so its runs cannot vouch.', 2, group)
         verdict = prior_verdict(repo, number, head, args.run, args.workflow, base, checkout, binding)

@@ -249,7 +249,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         if suite == 'renderer':
             reducer = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['group_reuse']
             reduced = reducer(tooling, dict(routes=['tooling'], url='', attempt=1, tree=head))
-            assert reduced['pr_tooling_rids'] == ['osx-arm64'] and not reduced['pr_physics_rids'], reduced
+            assert not reduced['pr_tooling_rids'] and not reduced['pr_physics_rids'], reduced
 
     check_tooling_stage_handoff(scratch)
     check_vulkan_candidate_stage_handoff(scratch)
@@ -797,7 +797,6 @@ def check_carried_skips(finish, needs, scratch):
 
     jobs = {*needs, 'native-added-later'}
     assert set(carried('scope test-secrets gpu-pr-metal')) == jobs - {'scope', 'test-secrets', 'gpu-pr-metal'}
-    assert set(carried('scope test-secrets gpu-pr-metal tooling-pr-macos')) == jobs - {'scope', 'test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'}
     assert set(carried('scope test-secrets')) == jobs - {'scope', 'test-secrets'}
     assert set(carried('')) == jobs
 
@@ -1299,8 +1298,8 @@ def check_merge_group_reuse(scratch):
     outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
         ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
-    assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
+    assert 'renderer' in json.loads(outputs['pr-tooling-suites']) and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert json.loads(outputs['test-parts']) == [] and outputs['ready-build'] == 'false', outputs
     assert outputs['retained-osx-arm64'] == 'true' and outputs['retained-proof'] == 'true', outputs
@@ -1339,7 +1338,7 @@ def check_ready_build(scratch):
 def check_partial_merge_group_reuse(scratch):
     scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
-    assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
+    assert outputs['group-reuse'] == 'true', outputs
     assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
     outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
@@ -1388,22 +1387,36 @@ def check_merge_group_jobs(scratch):
     gpu = workflow_job(workflow, 'gpu-pr-metal')
     assert 'legs: metal-native' in gpu
     tooling = workflow_job(workflow, 'tooling-pr-macos')
-    assert "group-reuse-tooling == 'true'" in tooling
+    assert "group-reuse != 'true'" in tooling
     assert """renderer-platforms: '["macos-26"]'""" in tooling
     assert """product-pr-suites: '["renderer"]'""" in tooling
 
     jobs = Document('product-ci.yml', workflow).read()['jobs']
     for metal, renderer in ((True, True), (True, False), (False, True), (False, False)):
         outputs = {'native': 'false', 'candidate': 'false', 'group-reuse': 'true',
-                   'ready-build': 'false', 'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
+                   'ready-build': 'false', 'pr-gpu': str(metal).lower(),
                    'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
         results = full_scope_run('merge_group', outputs).with_results(jobs, {})
         expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
-        if renderer:
-            expected.add('tooling-pr-macos')
         assert {name for name, result in results.items() if result == 'success'} == expected
+        # A landing that reuses no run still draws the tooling's device tests on a Mac.
+        results = full_scope_run('merge_group', outputs | {'group-reuse': 'false'}).with_results(jobs, {})
+        assert (results['tooling-pr-macos'] == 'success') == renderer, results
+
+
+def check_headless_tooling():
+    """The headless suite runs on a Mac at night, before a benchmark and by dispatch, and on the other systems always."""
+    steps = Document('tooling-validation.yml', (ROOT / '.github/workflows/tooling-validation.yml').read_text()).read()['jobs']['renderer']['steps']
+    steps = {step['name']: step for step in steps if 'name' in step}
+    for system, runner in (('macos-26', 'macOS'), ('ubuntu-26.04', 'Linux'), ('windows-latest', 'Windows')):
+        for event in ('pull_request', 'merge_group', 'push', 'schedule', 'workflow_dispatch'):
+            run = ScopedRun({'github.event_name': event, 'matrix.os': system, 'runner.os': runner})
+            assert run.holds(run.condition(steps['Test: renderer-headless']['if'])) == (
+                system != 'macos-26' or event not in ('pull_request', 'merge_group')), (system, event)
+            for name in ('Test: renderer-fft', 'Test: renderer-controls'):
+                assert run.holds(run.condition(steps[name]['if'])) == (runner != 'Windows'), (name, system, event)
 
 
 def check_native_reference_growth(matcher, rules, manifest):
@@ -2047,6 +2060,7 @@ def main():
     check_split_calls(matcher, jobs)
     check_linux_check_jobs()
     check_product_test_weights()
+    check_headless_tooling()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path

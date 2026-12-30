@@ -1,5 +1,7 @@
 #include "foliage_patches.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

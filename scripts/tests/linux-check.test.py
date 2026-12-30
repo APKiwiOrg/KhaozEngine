@@ -109,9 +109,9 @@ class LinuxCheckTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.checkout, env=self.env, text=True).strip()
 
-    def launch(self, *, clock=False, **settings):
+    def launch(self, *args, clock=False, **settings):
         launcher = ["-c", FAKE_CLOCK] if clock else []
-        return subprocess.run([sys.executable, "-B", *launcher, str(SCRIPT)], cwd=self.checkout,
+        return subprocess.run([sys.executable, "-B", *launcher, str(SCRIPT), *args], cwd=self.checkout,
                               env={**self.env, **settings}, capture_output=True, text=True)
 
     def assert_no_start(self, result, *, code=None):
@@ -146,6 +146,13 @@ class LinuxCheckTests(unittest.TestCase):
         (self.fixture / "busy").write_text("40")
         self.assert_no_start(self.launch(clock=True), code=75)
         self.assertEqual(20 * 60, int((self.fixture / "elapsed").read_text()))
+
+    def test_arguments_never_start_a_check(self):
+        help_text = self.launch("--help")
+        self.assertEqual(0, help_text.returncode, help_text.stderr)
+        self.assertFalse((self.fixture / "starts").exists())
+        self.assert_no_start(self.launch("--list"))
+        self.assertEqual("", self.git("ls-remote", "--heads", "origin"))
 
     def test_refuses_main(self):
         self.git("switch", "--quiet", "main")

@@ -10,7 +10,8 @@ param(
     [string]$ArchiveCache,
     [string]$MsvcComponent,
     [string]$MsvcArch,
-    [string]$MsvcToolset
+    [string]$MsvcToolset,
+    [string]$Scope
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -24,5 +25,6 @@ Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
     -DevCmdArguments "-arch=$MsvcArch -host_arch=$MsvcArch -vcvars_ver=$MsvcToolset"
 $env:CC = 'cl'
 $env:CXX = 'cl'
-& $Python -B $Builder $Rid $Preset $Build "--domains=$Domains" --cmake $CMake --ninja $Ninja --archive-cache $ArchiveCache
+$libraryOnly = @(if ($Scope -eq 'library') { '--library-only' })
+& $Python -B $Builder $Rid $Preset $Build "--domains=$Domains" --cmake $CMake --ninja $Ninja --archive-cache $ArchiveCache @libraryOnly
 exit $LASTEXITCODE

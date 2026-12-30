@@ -73,7 +73,13 @@ internal sealed class TileMapMirror(TileCollisionMap map) : IDisposable
         // Edits are not tracked any more once the mirror is disposed, so the revision proves nothing then.
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (batch.Revision != _revision) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
-        _changed.EnsureCapacity(_changed.Count + batch.Changes.Length);
+        ReserveChanges(batch.Changes.Length);
+    }
+
+    internal void ReserveChanges(int count)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _changed.EnsureCapacity(checked(_changed.Count + count));
     }
 
     private TileMapRead Refresh()

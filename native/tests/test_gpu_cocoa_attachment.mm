@@ -1,6 +1,7 @@
 #include "gpu/dispatch.hpp"
 #include "gpu/metal/cocoa_frame_drawable.hpp"
 #include "gpu_registry_test_access.hpp"
+#include "gpu_window_close.hpp"
 #include "metal_window_fixture.hpp"
 
 #import <AppKit/AppKit.h>
@@ -585,7 +586,7 @@ TEST_SUITE("GpuCocoaAttachment") {
                         window.contentView = view;
                     view.declinesRollback = NO;
                 }
-                REQUIRE(khaoz_gpu_device_destroy(token, nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz::gpu::test::close_window_device(token) == KHAOZ_OK);
                 CHECK((window.contentView == view));
                 CHECK((backed ? !is_metal_layer(view.layer) : view.layer == nil));
                 CHECK(view.wantsLayer == wanted);

@@ -5,12 +5,11 @@
     <KhaozShaderManifest>Shaders/programs.json</KhaozShaderManifest>
     <PackageId>KhaozEngine.Render3D</PackageId>
     <Version>$(KhaozEngineVersion)</Version>
-    <Description>Stylized 3D rendering through KhaozEngine.Gpu, with System.Numerics math. Orthographic IsoCamera3D (+ IsoCameraController: cursor-anchored scroll-zoom and grab-pan), runtime glTF lit/cel model draw with optional per-mesh albedo textures (UV sampling, 1x1 white default), a procedural starfield, and a PixelPostProcess chain (smooth or retro: swappable palette quantization, Bayer dither, depth/normal edge outline, point-or-linear upscale). Default look is smooth stylized space; retro/pixel is a toggle. All GPU work routes through KhaozEngine.Gpu; SharpGLTF handles model loading.</Description>
+    <Description>Stylized 3D rendering through KhaozEngine.Gpu, with System.Numerics math. Orthographic IsoCamera3D (+ IsoCameraController: cursor-anchored scroll-zoom and grab-pan), runtime glTF lit/cel model draw with optional per-mesh albedo textures (UV sampling, 1x1 white default), a procedural starfield, and a PixelPostProcess chain (smooth or retro: swappable palette quantization, Bayer dither, depth/normal edge outline, point-or-linear upscale). The default look is smooth stylized space. Retro/pixel is a toggle. All GPU work routes through KhaozEngine.Gpu. The native glTF reader handles model loading.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SharpGLTF.Core" />
     <!-- No Ecs edge. Scene3DBinder, Transform3D and MeshInstance live in the KhaozEngine.Render3D.Ecs arm,
          so a render-only consumer does not pull Ecs, Simulation and Serialization. -->
     <None Include="README.md" Pack="true" PackagePath="\" />
@@ -33,6 +32,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Render3D" />
     <InternalsVisibleTo Include="VulkanWindowSmoke" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Render3D" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />

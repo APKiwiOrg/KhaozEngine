@@ -474,7 +474,7 @@ public sealed partial class TileFormatParityTests
             Assert.Equal((ushort)32768, decoded.Region.Planes[0].Underlay![^1]);
             Assert.Null(decoded.Region.Planes[1].Heights);
             Assert.Equal(new short[4096], decoded.Region.Planes[2].Heights);
-            Assert.NotEqual(command.Payload[end..], TileRegionFile.WriteCanonical(decoded.Region));
+            Assert.NotEqual(command.Payload[end..], TileRegionFile.PreviewCanonical(decoded.Region));
         }
         return observed;
     }

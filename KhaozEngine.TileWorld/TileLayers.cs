@@ -32,7 +32,7 @@ public enum TileOverlayShape : byte
 }
 
 /// <summary>The six dense layers of one plane, which belongs to at most one region at a time.</summary>
-public sealed class TilePlaneData
+public sealed partial class TilePlaneData
 {
     internal const int LayerCount = 6;
 
@@ -77,21 +77,21 @@ public sealed class TilePlaneData
     public void Trim(int planeIndex)
     {
         bool ground = Region is { } region ? ReferenceEquals(region.Planes[0], this) : planeIndex == 0;
-        bool removed = ground && DropZero(ref _heights);
-        removed |= DropZero(ref _underlay);
-        removed |= DropZero(ref _overlay);
-        removed |= DropZero(ref _overlayShape);
-        removed |= DropZero(ref _overlayRotation);
-        removed |= DropZero(ref _settings);
-        if (removed) Region?.TouchKeepingFile();
+        if (ground) DropZero(ref _heights);
+        DropZero(ref _underlay);
+        DropZero(ref _overlay);
+        DropZero(ref _overlayShape);
+        DropZero(ref _overlayRotation);
+        DropZero(ref _settings);
     }
 
-    private static bool DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
+    private void DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
     {
-        if (slot is not { } layer || !IsAllZero(layer)) return false;
+        if (slot is not { } layer || !IsAllZero(layer)) return;
+        Region?.World?.NoteLeaving(layer);
         layer.Plane = null;
         slot = null;
-        return true;
+        Region?.TouchKeepingFile();
     }
 
     internal static bool IsAllZero<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>
@@ -114,8 +114,9 @@ public sealed class TilePlaneData
                     Region = owner.Region?.Coord,
                     Plane = owner.Region?.Planes.IndexOf(owner),
                 };
-            value.Plane = this;
         }
+        if (slot is not null) Region?.World?.NoteLeaving(slot);
+        if (value is not null) value.Plane = this;
         if (slot is not null) slot.Plane = null;
         slot = value;
         Region?.Touch();

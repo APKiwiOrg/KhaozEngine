@@ -182,6 +182,7 @@ if(BUILD_TESTING)
             MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite
             MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
+            MetalCocoaFullScreenEntrySkipsDrawablesUntilTheHostRecovers
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
             MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
             MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample

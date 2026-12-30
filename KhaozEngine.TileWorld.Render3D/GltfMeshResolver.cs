@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.TileWorld;
@@ -17,7 +18,8 @@ namespace KhaozEngine.TileWorld;
 /// <para>Content outlives a kit edit, so a missing file, a loader throw, or a mesh reference no path API will
 /// even accept is NOT fatal. A required full mesh logs the archetype, path and reason, then answers with
 /// the fallback resolver's mesh. Optional LOD and flattened loads log the representation they retained or tried
-/// next. NOTHING here throws out of either <c>Resolve</c> overload for bad content. Pass a
+/// next. NOTHING here throws out of either <c>Resolve</c> overload for bad content. A missing or incompatible
+/// native library is not content, and its <see cref="ImageDecodeException"/> does leave. Pass a
 /// <see cref="GreyboxMeshResolver"/> as the fallback and a half-authored kit renders as boxes where the glb is
 /// missing and as the real mesh everywhere else. With no fallback the answer is null, which the view draws as its
 /// placeholder box plus a line of its own. An archetype with an EMPTY mesh reference is not a failure at all (it
@@ -195,7 +197,7 @@ public sealed class GltfMeshResolver : ITileMeshResolver, ITileLodMeshResolver
             // Wrapped before it leaves, so a caller cannot write through the handed-out list into the cache.
             return new ReadOnlyCollection<GltfMeshPart>(GltfLoader.LoadPartsWithMaterials(path).ToArray());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
         {
             // Deliberately broad: a corrupt or unsupported glb, or a ref no path API will accept, surfaces as
             // anything from a format exception to an IO one, and none of them is worth taking the whole world
@@ -218,7 +220,7 @@ public sealed class GltfMeshResolver : ITileMeshResolver, ITileLodMeshResolver
             }
             return GltfLoader.LoadFlattenedAlbedo(path);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
         {
             LogFailure(path, ex.Message, archetype, purpose);
             return null;

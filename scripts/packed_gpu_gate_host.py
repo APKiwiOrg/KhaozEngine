@@ -21,11 +21,13 @@ def api(endpoint):
 
 
 def pages(endpoint, key):
-    result = []
+    result, total = [], 0
     for page in range(1, 101):
         data = api(f"{endpoint}/{key}?per_page=100&page={page}")
         result.extend(data[key])
-        if len(result) == data["total_count"]:
+        total = max(total, data["total_count"])
+        if len(result) == total:
+            require(len({row["id"] for row in result}) == total, "INCOMPLETE_INVENTORY")
             return result
         require(len(data[key]) == 100, "INCOMPLETE_INVENTORY")
     raise ValueError("INCOMPLETE_INVENTORY")

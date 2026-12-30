@@ -22,6 +22,7 @@ from packed_gpu_gate_campaign import Campaign, KIT
 import packed_gpu_gate_samples as samples
 from packed_gpu_refusals import refusal
 from packed_gpu_gate_distribution import cell, showcase, vulkan_pair
+from packed_gpu_gate_host import RESOLVER, pages as pages_of_run
 from packed_gpu_gate_cells import cells, opened, player, probes, write
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json, sha256
 from packed_gpu_gate_cocoa import callback, observation
@@ -161,6 +162,20 @@ class ReceiptTests(unittest.TestCase):
             item["digest"] = "sha256:" + sha256(path)
             with patch.multiple(packed_gpu_gate, **self.other_routes):
                 return campaign.finish(self.runs)
+
+    def test_an_inventory_with_a_repeated_row_or_a_falling_count_is_refused(self):
+        rows = [dict(id=number) for number in range(102)]
+        for case, pages, complete in (
+                ("two pages", [(102, rows[:100]), (102, rows[100:])], True),
+                ("repeated row", [(101, rows[:100]), (101, rows[99:100])], False),
+                ("falling count", [(102, rows[:100]), (101, rows[100:101])], False)):
+            with self.subTest(case=case), patch.dict(RESOLVER, github_object=lambda endpoint: dict(
+                    zip(("total_count", "jobs"), pages[int(endpoint.rpartition("=")[2]) - 1]))):
+                if complete:
+                    self.assertEqual(rows, pages_of_run("runs/7", "jobs"))
+                else:
+                    with self.assertRaises(ValueError):
+                        pages_of_run("runs/7", "jobs")
 
     def test_successful_jobs_do_not_replace_a_missing_windows_verdict(self):
         self.assertEqual("passed", self.complete["outcome"])

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Dispatch the branch's Linux check when hosted runners have room."""
+"""Push this branch and start its Linux check on hosted runners when they have room."""
 
+import argparse
 import re
 import subprocess
 import sys
@@ -83,4 +84,5 @@ def main(pause=time.sleep, now=time.monotonic):
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
     sys.exit(main())

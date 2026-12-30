@@ -14,6 +14,13 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class CoverageImportTests
 {
     [Fact]
+    public void Coverage_import_checks_identity_before_the_map()
+    {
+        Assert.Throws<ArgumentException>("identity", () => GltfLoader.LoadSkinnedPartsWithMaterials(default, " ", null!));
+        Assert.Throws<ArgumentNullException>("hostCoverageMap", () => GltfLoader.LoadSkinnedPartsWithMaterials(default, "host", null!));
+    }
+
+    [Fact]
     public void Material_grouping_retains_exact_source_identity()
     {
         byte[] glb = HostFixture().Build();

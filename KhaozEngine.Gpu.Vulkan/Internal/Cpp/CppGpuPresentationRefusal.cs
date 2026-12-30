@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 using static KhaozEngine.Native.Interop.khaoz_gpu_window_kind;
@@ -6,7 +7,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal static class CppGpuPresentationRefusal
 {
-    internal static VulkanPresentationException Translate(in khaoz_gpu_refusal refusal, string command, string message)
+    internal static VulkanPresentationException Translate(in khaoz_gpu_refusal refusal, string command, string message,
+        GpuWindowKind? windowKind = null)
     {
         var reason = (khaoz_gpu_reason)refusal.reason;
         return new(reason switch
@@ -19,10 +21,17 @@ internal static class CppGpuPresentationRefusal
         }, message)
         {
             Command = command,
+            CloseRefusal = command is nameof(IDisposable.Dispose) or nameof(IGpuCloseDrain.DrainForClose) ? reason switch
+            {
+                KHAOZ_GPU_REASON_WINDOW_THREAD => GpuCloseRefusal.OwnerThreadRequired,
+                KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY => GpuCloseRefusal.DeviceBusy,
+                _ => null,
+            } : null,
             SubjectHandle = refusal.subject != 0 ? refusal.subject : null,
             RecordedSequence = reason == KHAOZ_GPU_REASON_WINDOW_FRAME_STALE ? refusal.dynamic_offset.ring_base : null,
             CurrentSequence = reason == KHAOZ_GPU_REASON_WINDOW_FRAME_STALE ? refusal.limit : null,
-            WindowKind = reason == KHAOZ_GPU_REASON_WINDOW_THREAD ? WindowKind(refusal.actual_kind) : null,
+            WindowKind = reason is KHAOZ_GPU_REASON_WINDOW_THREAD or KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY
+                ? WindowKind(refusal.actual_kind) ?? windowKind : null,
         };
     }
 

@@ -108,8 +108,10 @@ public sealed class TileDocumentPartClockTests
         document.SetMarker("gate", 1, 0, 0);
         TileWorldFile.Save(document, path);
         ulong header = document.ChangedAt(TileWorldPart.Header);
+        ulong savedIndex = document.ChangedAt(TileWorldPart.Index);
+        Assert.True(savedIndex > original);
         Assert.True(source.Unload(default));
-        Assert.Equal(document.Now, document.ChangedAt(TileWorldPart.Index));
+        Assert.Equal(savedIndex, document.ChangedAt(TileWorldPart.Index));
         Assert.Equal(1, source.FindMarker("gate")!.X);
         Assert.True(document.DeleteRegion(default));
         Assert.Equal((header, 0UL, 0UL, document.Now), (document.ChangedAt(TileWorldPart.Header),
@@ -131,15 +133,18 @@ public sealed class TileDocumentPartClockTests
         marker.Name = null!;
         var before = (document.Now, region.EditedAt, document.ChangedAt(TileWorldPart.Index));
 
-        Assert.Throws<ArgumentNullException>(() => source.Unload(default));
+        var refusal = Assert.Throws<TileWorldException>(() => source.Unload(default));
+        Assert.Equal(TileWorldRefusal.RegionDirty, refusal.Reason);
+        Assert.Equal(region.Coord, refusal.Region);
 
         Assert.Same(region, document.GetRegion(default));
         Assert.Same(zero, region.Plane(0).Heights);
         Assert.Equal(before, (document.Now, region.EditedAt, document.ChangedAt(TileWorldPart.Index)));
         Assert.NotNull(source.FindMarker("gate"));
         marker.Name = "gate";
+        TileWorldFile.Save(document, path);
         Assert.True(source.Unload(default));
-        Assert.Null(region.Plane(0).Heights);
+        Assert.Same(zero, region.Plane(0).Heights);
     }
 
     private static void AssertPart(TileWorldDocument document, ulong before, TileWorldPart part)

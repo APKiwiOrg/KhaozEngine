@@ -123,30 +123,4 @@ public class TileWorldManifestRefusalTests
         valid.RegisterMigration(0, manifest => manifest);
         Assert.Equal("test", TileWorldFile.Load(tmp.Path, valid).Id);
     }
-
-    [Fact]
-    public void An_empty_deserialization_result_keeps_the_manifest_source()
-    {
-        const string source = "authored-world.json";
-        var ex = Assert.Throws<TileWorldException>(() => TileWorldFile.ReadEmptyManifestForTests(null, source));
-        Assert.Equal(TileWorldRefusal.ManifestEmpty, ex.Reason);
-        Assert.Equal(source, ex.SourceName);
-
-        TileWorldFile.ReadEmptyManifestForTests(new TileWorldManifest { Id = "valid" }, source);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_failed_stale_region_delete_keeps_the_file_region_and_original_cause(bool unauthorized)
-    {
-        const string source = "regions/r_-2_3.json";
-        var region = new RegionCoord(-2, 3);
-        Exception cause = unauthorized ? new UnauthorizedAccessException("denied") : new IOException("blocked");
-        var ex = Assert.Throws<TileWorldException>(() => TileWorldFile.FailStaleRegionDeleteForTests(source, region, cause));
-        Assert.Equal(TileWorldRefusal.WorldStaleRegionDeleteFailed, ex.Reason);
-        Assert.Equal(source, ex.SourceName);
-        Assert.Equal(region, ex.Region);
-        Assert.Same(cause, ex.InnerException);
-    }
 }

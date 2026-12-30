@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse a landing that has a test which every job skipped or which no job selected."""
+"""Find tests which every job skipped or which no job selected in Product CI."""
 
 import argparse
 from collections import defaultdict
@@ -9,12 +9,14 @@ from http.client import HTTPException
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep, time
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -26,8 +28,11 @@ KEEP = "Keep test results: "
 FULL = "ci-passed-full-"
 NAMES = "test-names.txt"
 MISSING = "The result files of this landing are missing"
+PR_MISSING = "The results of this pull request run are not complete"
 SETUP = "The check for tests without a run is not set up"
 CTEST = "CTest"
+# What vstest leaves beside its results to name the last test of a crashed host.
+BLAME = "TestSequence"
 VERDICT = "CI passed"
 SECONDS = 120
 WAITS = (5, 15, 45)
@@ -35,6 +40,7 @@ WAITS = (5, 15, 45)
 RATE_LIMIT_SECONDS = 60
 # The job has 15 minutes, and has to say what is missing before they end.
 BUDGET_SECONDS = 720
+PR_BUDGET_SECONDS = 180
 CHUNK = 1 << 20
 PAGE = 100
 SHOWN = 10
@@ -52,7 +58,8 @@ class Unavailable(Exception):
 @dataclass
 class Evidence:
     ran: set = field(default_factory=set)
-    skipped: dict = field(default_factory=lambda: defaultdict(dict))
+    skipped: dict = field(default_factory=lambda: defaultdict(lambda: defaultdict(set)))
+    ran_in: dict = field(default_factory=lambda: defaultdict(set))
     listed: set = field(default_factory=set)
     judged: bool = False
 
@@ -85,13 +92,16 @@ def rate_limit_wait(error):
 class GitHub:
     """The answers of GitHub about the runs of this repository, all of them within one budget of time."""
 
-    def __init__(self):
+    def __init__(self, budget=BUDGET_SECONDS):
         self.base = f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{os.environ['GITHUB_REPOSITORY']}/actions/"
         self.token = os.environ["GH_TOKEN"]
-        self.end = monotonic() + BUDGET_SECONDS
+        self.end = monotonic() + budget
 
     def attempt(self, endpoint, take):
-        end = min(self.end, monotonic() + SECONDS)
+        start = monotonic()
+        if start >= self.end:
+            raise TimeoutError("no time left for another request")
+        end = min(self.end, start + SECONDS)
         request = Request(self.base + endpoint, headers={"Accept": "application/vnd.github+json"})
         # An archive is a redirect to another host, which must not get the token.
         request.add_unredirected_header("Authorization", "Bearer " + self.token)
@@ -115,20 +125,52 @@ class GitHub:
                 wait = wait and max(wait, rate_limit_wait(error) or 0)
                 if not wait or monotonic() + wait > self.end:
                     raise Unavailable(problem) from error
-            print(f"Repeating in {wait:.0f} seconds. {problem}", file=sys.stderr)
+            print(f"Repeating in {wait:.0f} seconds. " + " ".join(problem.splitlines()), file=sys.stderr)
             sleep(wait)
 
-    def rows(self, endpoint, key):
+    def pages(self, endpoint, key, *, route=None, **query):
+        found, number = set(), 1
+
         def page(content):
             answer = json.load(content)
-            return list(answer[key]), int(answer["total_count"])
+            rows, total = list(answer[key]), int(answer["total_count"])
+            if not {row["id"] for row in rows} - found and len(found) < total:
+                raise ValueError(f"only {len(found)} of {total} {key} are listed")
+            return rows, total
 
-        found = []
         while True:
-            more, total = self.ask(f"{endpoint}/{key}?per_page={PAGE}&page={len(found) // PAGE + 1}", page)
-            found.extend(more)
-            if len(found) >= total or not more:
-                return found
+            params = urlencode(dict(per_page=PAGE, page=number, **query))
+            more, total = self.ask(f"{endpoint}/{route or key}?{params}", page)
+            yield more, total
+            found.update(row["id"] for row in more)
+            number += 1
+            if len(found) >= total:
+                return
+
+    def rows(self, endpoint, key):
+        """The whole list. A list that changes between two pages can lack a row, so it is read again."""
+        for wait in (*WAITS, None):
+            pages = list(self.pages(endpoint, key))
+            rows = [row for page, _ in pages for row in page]
+            total, distinct = max(total for _, total in pages), len({row["id"] for row in rows})
+            if len(rows) == distinct == total:
+                return rows
+            problem = f"{endpoint}: {len(rows)} rows with {distinct} of {total} {key}"
+            if not wait or monotonic() + wait > self.end:
+                raise Unavailable(problem)
+            print(f"Repeating in {wait} seconds. {problem}", file=sys.stderr)
+            sleep(wait)
+
+    def full_landing(self, before):
+        query = {"created": f"<={before}"} if before else {}
+        for page, _ in self.pages("workflows/product-ci.yml", "workflow_runs", route="runs", event="merge_group", status="success", **query):
+            for run in page:
+                if before and run["updated_at"] > before:
+                    continue
+                artifacts = self.artifacts(run["id"])
+                if any(name.startswith(FULL) and not item["expired"] for name, item in artifacts.items()):
+                    return run["id"], artifacts
+        raise Unavailable("No successful merge group has a full-pass marker.")
 
     def artifacts(self, run):
         """The archives of a run. A repeated job can leave an older one with the same name, and the ids follow no order."""
@@ -155,11 +197,14 @@ class GitHub:
         self.ask(f"artifacts/{artifact['id']}/zip", extract)
 
 
-def fetch(github, run, folder, full):
+def fetch(github, run, folder, full, *, jobs=None, artifacts=None):
     """Put the result files of a run and the names of the jobs that kept them into the folder."""
-    kept = {step["name"].removeprefix(KEEP): job["name"] for job in github.finished_jobs(run) for step in job["steps"]
+    jobs = github.finished_jobs(run) if jobs is None else jobs
+    kept = {step["name"].removeprefix(KEEP): job["name"] for job in jobs for step in job["steps"]
             if step["name"].startswith(KEEP) and step["conclusion"] == "success"}
-    artifacts = github.artifacts(run)
+    if any(not name or name in (".", "..", "run.json") or "/" in name or "\\" in name for name in kept):
+        raise Unavailable(f"Run {run} has an invalid test result archive name.")
+    artifacts = github.artifacts(run) if artifacts is None else artifacts
     folder.mkdir(parents=True)
     (folder / "run.json").write_text(json.dumps(dict(run=run, full=full, kept=kept)))
     present = [artifacts[name] for name in kept if name in artifacts and not artifacts[name]["expired"]]
@@ -194,6 +239,8 @@ def results(path):
         yield from trx_results(root)
     elif root.tag == "testsuite":
         yield from ctest_results(root)
+    elif root.tag != BLAME:
+        raise ValueError(f"{root.tag} is no list of test results")
 
 
 def read(folders):
@@ -214,8 +261,9 @@ def read(folders):
                 for test, passed, reason in tests:
                     if passed:
                         evidence.ran.add(test)
+                        evidence.ran_in[test].add(job)
                     else:
-                        evidence.skipped[test].setdefault(job, " ".join(reason.split()))
+                        evidence.skipped[test][job].add(" ".join(reason.split()))
             if not found:
                 missing.append(f"{name}, from the job {job}")
             for path in (folder / name).rglob(NAMES):
@@ -234,19 +282,31 @@ def covers(entry, test):
     return entry.get("project", project) == project and (name == entry["test"] or name.startswith(entry["test"] + "."))
 
 
+def unlisted_tests(idle, entries):
+    return [test for test in idle if not any(covers(entry, test) for entry in entries)]
+
+
+def title_of(entry):
+    return entry["test"] + (f" ({entry['project']})" if "project" in entry else "")
+
+
+def ran_although_listed(evidence, entry):
+    """What to do about an entry that covers a test which ran, or nothing."""
+    ran = sorted(name for project, name in evidence.ran if covers(entry, (project, name)))
+    return [f"{title_of(entry)} is on the list, but {ran[0]} ran. Remove the entry, name the other tests one by one "
+            "or name the project."] if ran else []
+
+
 def judge(evidence, entries):
     """The tests that nothing ran and no entry names, then the entries that say something untrue."""
     idle = sorted(evidence.known - evidence.ran)
-    unlisted = [test for test in idle if not any(covers(entry, test) for entry in entries)]
+    unlisted = unlisted_tests(idle, entries)
     stale = []
     for entry in entries:
-        title = entry["test"] + (f" ({entry['project']})" if "project" in entry else "")
-        ran = sorted(name for project, name in evidence.ran if covers(entry, (project, name)))
-        if ran:
-            stale.append(f"{title} is on the list, but {ran[0]} ran. Remove the entry, name the other tests one by one "
-                         "or name the project.")
+        if untrue := ran_although_listed(evidence, entry):
+            stale += untrue
         elif not any(covers(entry, test) for test in idle):
-            stale.append(f"{title} is on the list, but no test has this name. Remove the entry.")
+            stale.append(f"{title_of(entry)} is on the list, but no test has this name. Remove the entry.")
     return unlisted, stale
 
 
@@ -257,19 +317,34 @@ def describe(test, evidence):
     if not skips:
         return [*lines, "  no job selects it"]
     by_reason = defaultdict(list)
-    for job, reason in sorted(skips.items()):
-        by_reason[reason].append(job)
+    for job, reasons in sorted(skips.items()):
+        for reason in sorted(reasons):
+            by_reason[reason].append(job)
     return [*lines, *(f"  skipped by {', '.join(jobs)}. {reason}" for reason, jobs in by_reason.items())]
 
 
+def escaped_annotation(text):
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def report(title, lines, error):
-    print(f"\n{title}\n" + "\n".join(lines))
+    print(f"\n{title}")
+    for line in lines:
+        for part in line.split("\n"):
+            print("| " + part if part.lstrip().startswith(("::", "##[")) else part)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             stream.write(f"\n### {title}\n\n```text\n" + "\n".join(lines) + "\n```\n")
     if error:
         shown = [line for line in lines if not line.startswith("  ")][:SHOWN]
-        print(f"::error title={title}::" + "%0A".join(shown))
+        print(f"::error title={title}::" + escaped_annotation("\n".join(shown)))
+
+
+def gap_remedies():
+    return [
+        "1. Let a job run it. Change its filter, or give the job what the skip reason asks for.",
+        f"2. Put it into scripts/{ROSTER.name} with the reason and where it runs instead.",
+    ]
 
 
 def check(folders, entries):
@@ -290,11 +365,165 @@ def check(folders, entries):
         report(f"Tests that ran in no job: {len(unlisted)}", [
             *(line for test in unlisted for line in describe(test, evidence)), "",
             "An earlier landing that ran only some suites can have brought the test in. There are two ways out:",
-            "1. Let a job run it. Change its filter, or give the job what the skip reason asks for.",
-            f"2. Put it into scripts/{ROSTER.name} with the reason and where it runs instead."], True)
+            *gap_remedies()], True)
     if stale:
         report(f"scripts/{ROSTER.name} is out of date", stale, True)
     return int(bool(unlisted or stale))
+
+
+def landing_capabilities(landing):
+    """For each skip reason, find the jobs that overcame it and the projects those jobs tested."""
+    projects = defaultdict(set)
+    overcame = defaultdict(set)
+    still_skips = defaultdict(set)
+    for (project, _), jobs in landing.ran_in.items():
+        for job in jobs:
+            projects[job].add(project)
+    for test, skips in landing.skipped.items():
+        for job, reasons in skips.items():
+            projects[job].add(test[0])
+            still_skips[job].update(reasons)
+            overcame_for_test = reasons - {"", "no reason given"}
+            for passing_job in landing.ran_in.get(test, ()):
+                overcame[passing_job].update(overcame_for_test)
+    by_reason = defaultdict(set)
+    for job, reasons in overcame.items():
+        for reason in reasons - still_skips[job]:
+            by_reason[reason].update(projects[job])
+    return by_reason
+
+
+def warn(title, message):
+    print(f"::warning title={title}::" + escaped_annotation(message))
+
+
+def check_pull_request(current, landing, entries):
+    capabilities = landing_capabilities(landing)
+    projects = {project for project, _ in landing.known}
+    gaps, dropped, unknown_projects = [], [], defaultdict(list)
+    unlisted = unlisted_tests(sorted(current.known - current.ran - landing.ran), entries)
+    for test in unlisted:
+        project, name = test
+        if project not in projects:
+            unknown_projects[project].append(name)
+        elif not any(project in capabilities[reason]
+                     for reasons in current.skipped.get(test, {}).values() for reason in reasons):
+            gaps.append(test)
+        elif test in landing.known:
+            dropped.append(name)
+    for project, tests in sorted(unknown_projects.items()):
+        warn("Project missing from last full landing", f"{project} has no inventory in the last full landing. "
+             f"Skipping {len(tests)} unlisted tests: {', '.join(tests[:SHOWN])}")
+    # Its entry is gone. The condition that kept it from running may be gone too, which only the landing shows.
+    for name in dropped:
+        warn("Test taken off the list", f"No job of the last full landing ran {name}, and scripts/{ROSTER.name} "
+             "no longer names it. The landing of this pull request must run it.")
+    if gaps:
+        report(f"Tests with no run in this pull request or its landing evidence: {len(gaps)}", [
+            *(line for test in gaps for line in describe(test, current)), "", *gap_remedies()], True)
+    if not gaps:
+        print("No unlisted tests lack landing coverage.")
+    return int(bool(gaps))
+
+
+def check_listed_tests(current, entries):
+    """A landing runs every job of a full pull request run, so it refuses these entries as well."""
+    stale = [line for entry in entries for line in ran_although_listed(current, entry)]
+    if stale:
+        report(f"scripts/{ROSTER.name} is out of date", stale, True)
+    return int(bool(stale))
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+
+
+def names_source(entry, path, source):
+    name = entry["test"]
+    if path.suffix != ".cs":
+        return bool(path.parts[:2] == ("native", "tests") and
+                    re.search(r'\bTEST_CASE\s*\(\s*"' + re.escape(name.rsplit(".", 1)[-1]) + r'"', source))
+    if "project" in entry and entry["project"] not in path.parts[:-1]:
+        return False
+    for namespace in re.findall(r"(?m)^\s*namespace\s+([\w.]+)", source):
+        if namespace == name or namespace.startswith(name + "."):
+            return bool(re.search(r"\[\s*(?:[\w.]+\.)?\w*(?:Fact|Theory)(?:Attribute)?\b", source))
+        if not name.startswith(namespace + "."):
+            continue
+        owner, *members = name.removeprefix(namespace + ".").split(".")
+        if re.search(r"\bclass\s+" + re.escape(owner) + r"\b", source) and (
+                not members or re.search(r"\b" + re.escape(members[-1]) + r"\s*\(", source)):
+            return True
+    return False
+
+
+def review_roster(head, entries):
+    base = f"{head}^1"
+    try:
+        diff = git("diff", "--name-status", "--no-renames", "--diff-filter=AMDT", "-z", base, head, "--")
+        changed = iter(os.fsdecode(diff).split("\0")[:-1])
+        remaining = list(entries)
+        for status, name in zip(changed, changed):
+            path = Path(name)
+            if path.suffix != ".cs" and path.parts[:2] != ("native", "tests"):
+                continue
+            revisions = ([base] if status == "D" else [head] if status == "A" else [head, base])
+            for revision in revisions:
+                source = git("show", f"{revision}:{name}").decode("utf-8", errors="replace")
+                for entry in remaining[:]:
+                    if names_source(entry, path, source):
+                        message = (f"{name} changed. {title_of(entry)} is listed in scripts/{ROSTER.name}. "
+                                   f"Reason: {entry['reason']} Runs: {entry['runs']} Does the entry still hold?")
+                        print("::notice title=Review test roster entry::" + escaped_annotation(message))
+                        remaining.remove(entry)
+    except (OSError, subprocess.CalledProcessError):
+        print("Could not read the pull request's changed source files for the roster review.")
+
+
+def pull_request(args, entries):
+    if args.head:
+        review_roster(args.head, entries)
+    if args.full != "true":
+        print("This pull request ran only some suites. Skipping the gap check.")
+        return 0
+    if unset := [name for name in ("GH_TOKEN", "GITHUB_REPOSITORY") if not os.environ.get(name)]:
+        report(SETUP, [f"It needs {' and '.join(unset)}.", "  This says nothing about a test."], True)
+        return 1
+    github = GitHub(PR_BUDGET_SECONDS)
+    args.folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.folder) as scratch:
+        own, reference = Path(scratch) / "pull-request", Path(scratch) / "landing"
+        current, missing = None, []
+        try:
+            jobs = github.finished_jobs(args.run)
+            missing = [f"The job {job['name']} ended as {job['conclusion']}." for job in jobs
+                       if job["name"] != VERDICT and job["conclusion"] not in ("success", "skipped")]
+            if not missing:
+                fetch(github, args.run, own, True, jobs=jobs)
+                current, missing = read([own])
+                if not current.known:
+                    missing.append(f"Run {args.run} kept no test results.")
+        except (Unavailable, *FAULTS) as error:
+            missing = [str(error)]
+        if missing:
+            report(PR_MISSING, [*missing, "  This says nothing about a test."], True)
+            return 1
+        stale = check_listed_tests(current, entries)
+        # The author of a pull request cannot repair the results of a landing.
+        try:
+            run, artifacts = github.full_landing(args.before)
+            print(f"Comparing pull request run {args.run} with full landing run {run}.")
+            fetch(github, run, reference, True, artifacts=artifacts)
+            landing, missing = read([reference])
+            if not landing.known:
+                missing.append(f"Run {run} kept no test results.")
+        except (Unavailable, *FAULTS) as error:
+            missing = [str(error)]
+        if missing:
+            warn("Not checked for tests that no landing runs",
+                 "The results of a full landing cannot be read. " + "\n".join(missing[:SHOWN]))
+            return stale
+    return max(stale, check_pull_request(current, landing, entries))
 
 
 def list_names(projects, groups, output):
@@ -327,6 +556,12 @@ def main():
     command.add_argument("--run", type=int, required=True)
     command.add_argument("--full", choices=("true", "false"), required=True, help="Whether the plan has every suite")
     command.add_argument("--reused", type=int, help="The pull request run that this landing reused")
+    command = commands.add_parser("pull-request", help="Judge a pull request against the last full landing")
+    command.add_argument("folder", type=Path)
+    command.add_argument("--run", type=int, required=True)
+    command.add_argument("--full", choices=("true", "false"), required=True, help="Whether the plan has every PR suite")
+    command.add_argument("--head", help="The PR merge checkout SHA, for reviewing changed roster entries")
+    command.add_argument("--before", help="Only consider landings completed by this UTC time when replaying old results")
     command = commands.add_parser("check", help="Judge results that are here already")
     command.add_argument("folders", type=Path, nargs="+")
     args = parser.parse_args()
@@ -338,6 +573,10 @@ def main():
         return 0
     if args.command == "check":
         return check(args.folders, roster["tests"])
+    if args.command == "pull-request":
+        if args.head and not re.fullmatch(r"[0-9a-f]{40}", args.head):
+            parser.error("--head requires a full commit SHA")
+        return pull_request(args, roster["tests"])
     shutil.rmtree(args.folder, ignore_errors=True)
     judged = args.full == "true"
     if unset := [name for name in ("GH_TOKEN", "GITHUB_REPOSITORY") if not os.environ.get(name)]:

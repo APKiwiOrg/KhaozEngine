@@ -251,6 +251,9 @@ struct document_tables {
     std::vector<material_row> materials;
     std::optional<std::uint32_t> default_scene;
     bool quantized = false; // KHR_mesh_quantization is required
+    bool required_dds = false;
+    bool required_webp = false;
+    bool required_ktx2 = false;
 };
 
 } // namespace khaoz::render::gltf

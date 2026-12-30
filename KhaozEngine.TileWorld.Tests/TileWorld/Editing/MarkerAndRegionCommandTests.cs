@@ -33,6 +33,8 @@ public class MarkerAndRegionCommandTests
         var deletion = new DeleteRegionCommand(region.Coord);
         deletion.Apply(first);
         deletion.Revert(first);
+        TileObject restored = Assert.Single(first.AllObjects());
+        Assert.Equal(item.Id, restored.Id);
         region.Dirty = false;
         var before = (first.Now, second.Now, region.JoinedAt, region.EditedAt);
 
@@ -40,7 +42,7 @@ public class MarkerAndRegionCommandTests
 
         Assert.Equal(before, (first.Now, second.Now, region.JoinedAt, region.EditedAt));
         Assert.Same(region, first.GetRegion(region.Coord));
-        Assert.Same(item, first.FindObject(item.Id));
+        Assert.Same(restored, first.FindObject(item.Id));
         Assert.False(region.Dirty);
         Assert.Empty(second.Regions);
         Assert.Null(second.FindObject(item.Id));

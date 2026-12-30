@@ -29,12 +29,22 @@ auto file_operation(Operation operation, files::operation step) noexcept -> decl
 
 } // namespace
 
-save_step_result locked_save_file_ops::execute(const save_step& step, std::span<const std::byte>) noexcept {
-    if (step.kind == save_file_step::promote_region) {
+save_step_result locked_save_file_ops::execute(const save_step& step, std::span<const std::byte> bytes) noexcept {
+    constexpr files::error invalid_handle{files::io_reason::invalid_state, files::operation::write, 0, {}, {}};
+    if (step.kind == save_file_step::promote_region || step.kind == save_file_step::replace_stage ||
+        step.kind == save_file_step::replace_manifest) {
         using rename = files::result<files::rename_result>;
-        const auto result =
-            file_operation([&]() -> rename { return folder_.promote_region(*step.source, *step.destination); },
-                           files::operation::rename);
+        const auto result = file_operation(
+            [&]() -> rename {
+                if (step.kind == save_file_step::promote_region)
+                    return folder_.promote_region(*step.source, *step.destination);
+                if (!sealed_)
+                    return files::rename_result{files::rename_effect::unchanged, invalid_handle};
+                auto moved = folder_.replace(*sealed_, *step.destination);
+                sealed_.reset();
+                return moved;
+            },
+            files::operation::rename);
         if (const auto* effect = std::get_if<files::rename_result>(&result))
             return {effect->effect, effect->failure};
         return {files::rename_effect::unknown, *std::get_if<files::error>(&result)};
@@ -42,8 +52,34 @@ save_step_result locked_save_file_ops::execute(const save_step& step, std::span<
     const auto result = file_operation(
         [&]() -> files::outcome {
             switch (step.kind) {
+            case save_file_step::create_directory:
+                return folder_.ensure_regions();
+            case save_file_step::create_file: {
+                auto file = folder_.create_fresh(step.folder, *step.source);
+                if (const auto* error = std::get_if<files::error>(&file))
+                    return *error;
+                fresh_.emplace(std::get<files::fresh_file>(std::move(file)));
+                return {};
+            }
+            case save_file_step::write:
+                return fresh_ ? fresh_->write(bytes) : files::outcome{invalid_handle};
             case save_file_step::flush_file:
-                return folder_.flush_existing(step.folder, *step.source, step.guarantee);
+                return fresh_ ? fresh_->flush(step.guarantee)
+                              : folder_.flush_existing(step.folder, *step.source, step.guarantee);
+            case save_file_step::seal_file: {
+                if (!fresh_)
+                    return invalid_handle;
+                auto sealed = std::move(*fresh_).seal();
+                fresh_.reset();
+                if (const auto* error = std::get_if<files::error>(&sealed))
+                    return *error;
+                sealed_.emplace(std::get<files::sealed_file>(std::move(sealed)));
+                return {};
+            }
+            case save_file_step::abandon_file:
+                fresh_.reset();
+                sealed_.reset();
+                return {};
             case save_file_step::flush_directory:
                 return folder_.flush_directory(step.folder, step.guarantee);
             case save_file_step::remove:
@@ -124,12 +160,6 @@ std::string normal_name(region_coord key) {
     return "r_" + std::to_string(key.rx) + "_" + std::to_string(key.rz) + ".json";
 }
 
-struct region_name {
-    region_coord key;
-    std::u16string_view staged_hash;
-    bool exact;
-};
-
 bool coordinate(std::string_view text, std::int32_t& value) noexcept {
     if (text.empty() || text == "-0" || (text.front() == '0' && text.size() != 1) || text.starts_with("-0"))
         return false;
@@ -139,7 +169,7 @@ bool coordinate(std::string_view text, std::int32_t& value) noexcept {
     return parsed.ec == std::errc{} && parsed.ptr == end;
 }
 
-std::optional<region_name> owned_region(std::u16string_view name) {
+std::optional<save_region_name> owned_region(std::u16string_view name) {
     constexpr std::size_t maximum = 2 + 11 + 1 + 11 + 5 + 1 + digest_digits + 4;
     if (name.size() > maximum)
         return {};
@@ -161,13 +191,13 @@ std::optional<region_name> owned_region(std::u16string_view name) {
         return {};
     const auto suffix = text.substr(extension + 5);
     if (suffix.empty())
-        return region_name{key, {}, exact};
+        return save_region_name{key, {}, exact};
     if (suffix.size() != 1 + digest_digits + 4 || suffix.front() != '.' || !suffix.ends_with(".new"))
         return {};
     const auto hash = suffix.substr(1, digest_digits);
     if (hash.find_first_not_of("0123456789abcdef") != hash.npos)
         return {};
-    return region_name{key, name.substr(extension + 6, digest_digits), exact};
+    return save_region_name{key, name.substr(extension + 6, digest_digits), exact};
 }
 
 bool matches_name(std::u16string_view name, std::u16string_view expected) {
@@ -259,8 +289,12 @@ bool recovery::preflight() {
             ++reply_.leftover;
         return !unsafe_root;
     });
-    if (const auto* failure = std::get_if<files::error>(&root))
-        return fail(*failure, folder_part::root, name_of(manifest_name), KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED);
+    if (const auto* failure = std::get_if<files::error>(&root)) {
+        refusal_detail detail;
+        const auto status = refuse_file_read(detail, *failure, KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED,
+                                             file_source(plan_.directory, {}), false);
+        return reject(detail, status);
+    }
     if (unsafe_root)
         return fail(unsafe, folder_part::root, *unsafe_root, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE);
     std::optional<std::pair<entry_name, region_coord>> unsafe_region;
@@ -477,6 +511,14 @@ khaoz_tiles_save_reply recovery::run() {
 }
 
 } // namespace
+
+std::optional<save_region_name> save_region_entry(std::u16string_view name) { return owned_region(name); }
+
+bool save_entry_matches(std::u16string_view name, std::u16string_view expected) { return matches_name(name, expected); }
+
+bool save_scratch_entry(folder_part part, std::u16string_view name) {
+    return part == folder_part::root ? scratch_name(name, u"world.json.") : region_scratch(name);
+}
 
 khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,
                                        save_file_ops& files) noexcept {

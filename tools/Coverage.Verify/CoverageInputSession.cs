@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tools.Coverage;
@@ -53,6 +54,8 @@ internal sealed class CoverageInputSession : IDisposable
         }
         catch (CoverageBuildDataException) { session?.Dispose(); throw; }
         catch (MalformedDataException e) { session?.Dispose(); throw new CoverageBuildDataException(CoverageBuildInputRefusal.AssetBinding, "An input asset was refused.", e) { Identity = path }; }
+        catch (ImageDecodeException e) when (e.Status == ImageDecodeStatus.BackendUnavailable)
+        { session?.Dispose(); throw new CoverageBuildDataException(CoverageBuildInputRefusal.NativeLibraryUnavailable, "The native library that reads the models is missing or incompatible.", e) { Identity = path }; }
         catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException)
         { session?.Dispose(); throw new CoverageBuildDataException(CoverageBuildInputRefusal.InvalidValue, "Invalid input value.", e) { Identity = path }; }
         catch (JsonException e)

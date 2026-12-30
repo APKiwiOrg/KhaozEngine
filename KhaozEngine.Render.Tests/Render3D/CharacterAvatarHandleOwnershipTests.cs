@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -37,7 +38,7 @@ namespace KhaozEngine.Tests.Render3D
 #pragma warning disable CS0618
     public sealed class CharacterAvatarHandleOwnershipTests
     {
-        static Scene3D NewScene(out FakeGpuResourceFactory factory)
+        internal static Scene3D NewScene(out FakeGpuResourceFactory factory)
         {
             var device = new FakeGpuDevice();
             factory = (FakeGpuResourceFactory)device.Factory;
@@ -104,6 +105,25 @@ namespace KhaozEngine.Tests.Render3D
             PumpRetirement(scene);
             foreach (FakeBuffer b in uploaded)
                 Assert.True(b.Disposed, "a failed character load left its skinned mesh upload alive");
+        }
+
+        [Fact]
+        [Trait("Issue", "1996")]
+        public void Compose_WhenTheNativeLibraryIsUnavailable_PassesTheFailureOnAndReleasesTheUpload()
+        {
+            Scene3D scene = NewScene(out FakeGpuResourceFactory factory);
+            int from = factory.Buffers.Count;
+            string? reason = null;
+            var unavailable = new ImageDecodeException(ImageDecodeStatus.BackendUnavailable, "",
+                new NativeImageBackendFailure(NativeImageBackendStatus.AbiMismatch, "test", 2, 1));
+
+            Assert.Same(unavailable, Record.Exception(() => CharacterAvatar.Compose(scene, RiggedTube(), default,
+                () => throw unavailable, Controller(), null, 0.15f, 0f, m => reason = m)));
+
+            Assert.Null(reason);
+            List<FakeBuffer> uploaded = UploadedSince(factory, from);
+            PumpRetirement(scene);
+            Assert.All(uploaded, buffer => Assert.True(buffer.Disposed));
         }
 
         /// <summary>

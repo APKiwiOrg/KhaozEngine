@@ -34,7 +34,7 @@ constexpr std::uint32_t seed = 20261227;
 
 // The reasons no damaged copy meets. Each has a row of its own in the test case named above it, and a reason that is
 // in neither place fails the run.
-constexpr std::array<refusal_reason, 43> rows_elsewhere{
+constexpr std::array<refusal_reason, 44> rows_elsewhere{
     // geometry: ComposedParentMustStillInvert, InstancingAndDegenerateIndexTriplesConsumeTheCornerBudget,
     // AnAdversarialBucketStopsAtItsProbeLimit
     refusal_reason::invalid_world_transform,
@@ -46,6 +46,7 @@ constexpr std::array<refusal_reason, 43> rows_elsewhere{
     refusal_reason::file_too_large,
     refusal_reason::json_too_large,
     // container: EachContainerRuleRefusesWithItsOwnReason
+    refusal_reason::glb_bad_magic,
     refusal_reason::glb_chunk_repeated,
     refusal_reason::glb_binary_not_second,
     // container: ArithmeticOnFileNumbersRefusesInsteadOfWrapping

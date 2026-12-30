@@ -13,7 +13,7 @@ domain)** stylized nature assets by **Quaternius**.
 ## Ingest (how these were prepared)
 
 The originals are meshopt-compressed and use `KHR_mesh_quantization` + `EXT_texture_webp`.
-KhaozEngine's glTF loader (`KhaozEngine.Render3D.GltfLoader`, SharpGLTF-based) loads **plain glTF
+KhaozEngine's glTF loader (`KhaozEngine.Render3D.GltfLoader`) loads **plain glTF
 2.0** and does not decode meshopt. So they were baked to plain glTF offline with
 [`gltf-transform`](https://gltf-transform.dev):
 

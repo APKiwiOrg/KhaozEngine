@@ -25,4 +25,6 @@ void fail_allocation_after(std::size_t count) noexcept;
 
 void cancel_allocation_failure() noexcept;
 
+void on_next_allocation(void (*callback)(void*), void* context) noexcept;
+
 } // namespace khaoz::test

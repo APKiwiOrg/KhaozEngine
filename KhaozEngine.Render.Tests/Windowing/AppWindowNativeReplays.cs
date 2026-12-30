@@ -657,7 +657,8 @@ public sealed partial class AppWindowDisposalTests
     {
         const string title = "GPU close replay";
         var failure = new VulkanResultException(inconclusive ? VulkanResultRefusal.PresentationCloseInconclusive
-            : VulkanResultRefusal.CompletionWaitInconclusive, "Injected close result");
+            : VulkanResultRefusal.CompletionWaitInconclusive, "Injected close result")
+            { CloseRefusal = inconclusive ? GpuCloseRefusal.WorkPending : null };
         bool canClose = false;
         bool gpuHoldsWindow = inconclusive;
         uint id = 0;

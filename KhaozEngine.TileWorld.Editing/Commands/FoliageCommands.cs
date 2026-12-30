@@ -3,12 +3,12 @@ using System;
 namespace KhaozEngine.TileWorld.Editing;
 
 /// <summary>Adds or replaces one immutable cosmetic foliage layer as one reversible edit.</summary>
-public sealed class SetFoliageLayerCommand : TileCommandBase
+public sealed class SetFoliageLayerCommand : TileCommandBase, ITileEngineCommand
 {
+    readonly TileEditRunner _runner;
     readonly TileFoliageLayer _layer;
-    readonly TileFoliageLayer? _old;
 
-    /// <summary>Captures the current layer and the old and new raster extents before the command applies.</summary>
+    /// <summary>Creates a foliage layer replacement.</summary>
     public SetFoliageLayerCommand(TileWorldDocument doc, TileFoliageLayer layer)
         : base("Set foliage layer")
     {
@@ -17,16 +17,34 @@ public sealed class SetFoliageLayerCommand : TileCommandBase
         if ((uint)layer.Plane >= (uint)doc.PlaneCount)
             throw new ArgumentOutOfRangeException(nameof(layer), layer.Plane,
                 $"layer plane {layer.Plane} is outside 0..{doc.PlaneCount - 1}.");
+        _runner = new(this);
         _layer = layer;
-        _old = doc.GetFoliageLayer(layer.Id);
-        TileDirtyRect current = Extent(layer, doc.TileSize);
-        if (_old is null)
+        SetExtents(doc);
+    }
+
+    /// <inheritdoc/>
+    public override void Apply(TileWorldDocument doc) => _runner.Apply(doc, Set);
+
+    /// <inheritdoc/>
+    public override void Revert(TileWorldDocument doc) => _runner.Revert(doc);
+
+    void Set(TileWorldDocument doc)
+    {
+        SetExtents(doc);
+        doc.SetFoliageLayer(_layer);
+    }
+
+    void SetExtents(TileWorldDocument doc)
+    {
+        Dirty.Clear();
+        TileDirtyRect current = Extent(_layer, doc.TileSize);
+        if (doc.GetFoliageLayer(_layer.Id) is not { } old)
         {
             Dirty.Add(current);
         }
         else
         {
-            TileDirtyRect previous = Extent(_old, doc.TileSize);
+            TileDirtyRect previous = Extent(old, doc.TileSize);
             if (previous.Plane == current.Plane)
                 Dirty.Add(new TileDirtyRect(previous.Rect.Union(current.Rect), current.Plane));
             else
@@ -35,16 +53,6 @@ public sealed class SetFoliageLayerCommand : TileCommandBase
                 Dirty.Add(current);
             }
         }
-    }
-
-    /// <inheritdoc/>
-    public override void Apply(TileWorldDocument doc) => doc.SetFoliageLayer(_layer);
-
-    /// <inheritdoc/>
-    public override void Revert(TileWorldDocument doc)
-    {
-        if (_old is null) doc.RemoveFoliageLayer(_layer.Id);
-        else doc.SetFoliageLayer(_old);
     }
 
     internal static TileDirtyRect Extent(TileFoliageLayer layer, float tileSize)
@@ -64,25 +72,36 @@ public sealed class SetFoliageLayerCommand : TileCommandBase
 }
 
 /// <summary>Removes one cosmetic foliage layer as one reversible edit.</summary>
-public sealed class RemoveFoliageLayerCommand : TileCommandBase
+public sealed class RemoveFoliageLayerCommand : TileCommandBase, ITileEngineCommand
 {
-    readonly TileFoliageLayer _old;
+    readonly TileEditRunner _runner;
+    readonly string _id;
 
-    /// <summary>Captures the layer before removal, including the dirty raster extent.</summary>
+    /// <summary>Creates a removal of a foliage layer.</summary>
     public RemoveFoliageLayerCommand(TileWorldDocument doc, string id)
         : base("Remove foliage layer")
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        _old = doc.GetFoliageLayer(id) ?? throw new TileWorldException(TileWorldRefusal.FoliageLayerMissing,
-            $"foliage layer '{id}' does not exist")
-        { LayerId = id };
-        Dirty.Add(SetFoliageLayerCommand.Extent(_old, doc.TileSize));
+        _runner = new(this);
+        _id = id;
+        Dirty.Add(SetFoliageLayerCommand.Extent(RequireLayer(doc), doc.TileSize));
     }
 
     /// <inheritdoc/>
-    public override void Apply(TileWorldDocument doc) => doc.RemoveFoliageLayer(_old.Id);
+    public override void Apply(TileWorldDocument doc) => _runner.Apply(doc, Remove);
 
     /// <inheritdoc/>
-    public override void Revert(TileWorldDocument doc) => doc.SetFoliageLayer(_old);
+    public override void Revert(TileWorldDocument doc) => _runner.Revert(doc);
+
+    void Remove(TileWorldDocument doc)
+    {
+        Dirty.Clear();
+        Dirty.Add(SetFoliageLayerCommand.Extent(RequireLayer(doc), doc.TileSize));
+        doc.RemoveFoliageLayer(_id);
+    }
+
+    TileFoliageLayer RequireLayer(TileWorldDocument doc) =>
+        doc.GetFoliageLayer(_id) ?? throw new TileWorldException(TileWorldRefusal.FoliageLayerMissing,
+            $"Foliage layer '{_id}' does not exist.") { LayerId = _id };
 }

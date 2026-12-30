@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Render3D
 {
@@ -48,7 +49,7 @@ namespace KhaozEngine.Render3D
         static GltfMesh LoadRaw(string file, string id)
         {
             try { return GltfLoader.LoadFlattenedAlbedo(file, id); }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 throw new PropLoadStateException(PropLoadRefusal.AssetLoadFailed,
                     $"PropLoader could not load prop '{id}' from '{file}': {ex.Message}", ex)
@@ -72,7 +73,7 @@ namespace KhaozEngine.Render3D
         static (GltfMesh, GltfMaterialMaps) LoadRawWithMaterial(AssetEntry entry)
         {
             try { return GltfLoader.LoadWithMaterial(entry.File, entry.Id); }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 throw new PropLoadStateException(PropLoadRefusal.AssetLoadFailed,
                     $"PropLoader could not load prop '{entry.Id}' from '{entry.File}': {ex.Message}", ex)
@@ -111,7 +112,7 @@ namespace KhaozEngine.Render3D
         static IReadOnlyList<GltfMeshPart> LoadRawParts(string file, string id)
         {
             try { return GltfLoader.LoadPartsWithMaterials(file, id); }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 throw new PropLoadStateException(PropLoadRefusal.AssetLoadFailed,
                     $"PropLoader could not load prop '{id}' from '{file}': {ex.Message}", ex)

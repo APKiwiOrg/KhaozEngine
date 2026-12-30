@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.TileEdit;
@@ -18,7 +19,12 @@ public sealed record DirtyRectInfo(RectInfo Rect, int Plane);
 public sealed record OpenResult(string Path, string Id, string DisplayName, WorldSummary Summary);
 
 /// <summary>Result of a save: the directory written and the world hash of what landed there.</summary>
-public sealed record SaveResult(string Path, string WorldHash);
+public sealed record SaveResult(string Path, string WorldHash)
+{
+    /// <summary>Catalog references that do not resolve from the copy's directory.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? UnresolvedCatalogPaths { get; init; }
+}
 
 /// <summary>A flat snapshot of the open world: identity, geometry, counts, hash, and the editing state (dirty
 /// flag plus undo and redo depth and labels). Kept flat so it serializes cleanly to the MCP client.</summary>

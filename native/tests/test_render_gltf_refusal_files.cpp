@@ -2,6 +2,7 @@
 #include "gltf_test_json.hpp"
 #include "render/gltf/animations.hpp"
 #include "render/gltf/geometry.hpp"
+#include "render/gltf/glb.hpp"
 #include "render/gltf/refusal.hpp"
 #include "render/gltf/skinned_geometry.hpp"
 
@@ -318,7 +319,7 @@ void build(const loaded_document& document, std::string_view entry, work_count& 
     }
 }
 
-std::optional<refusal> answer(const std::vector<std::byte>& file, const std::filesystem::path& folder,
+std::optional<refusal> answer(std::span<const std::byte> file, const std::filesystem::path& folder,
                               std::string_view entry) {
     return refusal_of([&] {
         work_count work;
@@ -352,12 +353,19 @@ TEST_SUITE("RenderGltfRefusalFiles") {
             if (file.empty())
                 file = read_file(model, limits::file_bytes.most);
             const auto edits = std::span{fields}.subspan(6);
-            const std::optional<refusal> refused = answer(damaged(file, edits), model.parent_path(), fields[2]);
+            const auto damaged_file = damaged(file, edits);
+            const std::optional<refusal> refused = answer(damaged_file, model.parent_path(), fields[2]);
             if (!refused) {
                 FAIL_CHECK("accepted");
                 continue;
             }
             CHECK(std::string_view{reason_names[static_cast<std::size_t>(refused->reason)]} == fields[0]);
+            if (fields[0] == "json_too_deep" || fields[0] == "json_invalid_text" ||
+                fields[0] == "json_duplicate_member") {
+                const auto text = read_glb(damaged_file).json.bytes();
+                const auto text_refusal = answer(text, model.parent_path(), fields[2]);
+                CHECK(text_refusal == refused);
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 #include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 #include "gpu_uniform_scene.hpp"
+#include "gpu_window_close.hpp"
 #include "metal_window_fixture.hpp"
 
 #include <bit>
@@ -64,7 +65,7 @@ struct window_scene {
         ok(khaoz_test_open_metal_layer(&request, &owner, nullptr));
     }
 
-    ~window_scene() { CHECK(khaoz_gpu_device_destroy(owner, nullptr) == KHAOZ_OK); }
+    ~window_scene() { CHECK(close_window_device(owner) == KHAOZ_OK); }
     window_scene(const window_scene&) = delete;
     window_scene& operator=(const window_scene&) = delete;
 

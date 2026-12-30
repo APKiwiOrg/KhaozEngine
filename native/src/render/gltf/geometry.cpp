@@ -189,12 +189,12 @@ void append_mesh(weld_mesh& output, const mesh_plan& mesh, const corner_transfor
 } // namespace
 
 rigid_mesh load_geometry(const loaded_document& document, fp::runtime_math math, work_count& work,
-                         std::span<const frame_vec4> base_colors) {
-    static_cast<void>(budget_geometry(document.tables, document.content, work));
+                         std::span<const frame_vec4> base_colors, std::optional<uint32_t> planned_corners) {
+    if (!planned_corners)
+        static_cast<void>(budget_geometry(document.tables, document.content, work));
     const fp::FpScope scope;
     const geometry_plan plan(scope, document, math, work, base_colors);
-    weld_budget welded;
-    weld_mesh output(work, welded);
+    weld_mesh output(work);
     for (const auto& mesh : plan.meshes)
         if (!mesh.primitives.empty())
             plan.for_instances(
@@ -206,16 +206,16 @@ rigid_mesh load_geometry(const loaded_document& document, fp::runtime_math math,
 }
 
 std::vector<rigid_mesh> load_groups(const loaded_document& document, fp::runtime_math math, work_count& work,
-                                    std::span<const frame_vec4> base_colors) {
-    static_cast<void>(budget_geometry(document.tables, document.content, work));
+                                    std::span<const frame_vec4> base_colors, std::optional<uint32_t> planned_corners) {
+    if (!planned_corners)
+        static_cast<void>(budget_geometry(document.tables, document.content, work));
     const fp::FpScope scope;
     const geometry_plan plan(scope, document, math, work, base_colors);
     std::vector<rigid_mesh> groups;
-    weld_budget welded;
     const auto add_group = [&](const mesh_plan& mesh, const corner_transform& transform) {
         if (mesh.primitives.empty())
             return;
-        weld_mesh output(work, welded);
+        weld_mesh output(work);
         append_mesh(output, mesh, transform, math, work);
         auto group = output.finish();
         if (!group.indices.empty())
@@ -233,8 +233,9 @@ std::vector<rigid_mesh> load_groups(const loaded_document& document, fp::runtime
 }
 
 std::vector<material_part> load_material_parts(const loaded_document& document, fp::runtime_math math, work_count& work,
-                                               std::span<const frame_vec4> base_colors, coverage_source* source) {
-    const auto corners = budget_geometry(document.tables, document.content, work);
+                                               std::span<const frame_vec4> base_colors, coverage_source* source,
+                                               std::optional<uint32_t> planned_corners) {
+    const auto corners = planned_corners ? *planned_corners : budget_geometry(document.tables, document.content, work);
     const fp::FpScope scope;
     const geometry_plan plan(scope, document, math, work, base_colors);
     const auto pieces = index_parts(plan, document.tables);
@@ -243,9 +244,8 @@ std::vector<material_part> load_material_parts(const loaded_document& document, 
         writer.emplace(document.tables, corners);
 
     std::vector<material_part> parts;
-    weld_budget welded;
     for (const auto& piece : pieces) {
-        weld_mesh output(work, welded);
+        weld_mesh output(work);
         for (const auto& mesh : piece.meshes) {
             plan.for_instances(*mesh.mesh, [&](const auto& transform, std::int32_t node) {
                 if (writer) {

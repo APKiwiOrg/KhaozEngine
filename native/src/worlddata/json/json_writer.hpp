@@ -26,12 +26,14 @@ struct writer_options {
 class writer {
   public:
     [[nodiscard]] static std::string write(writer_options options, const std::function<void(writer&)>& body);
+    static void write_to(writer_options options, const std::function<void(writer&)>& body,
+                         const std::function<void(std::string_view)>& sink);
 
     writer(const writer&) = delete;
     writer& operator=(const writer&) = delete;
 
     /// The bytes written so far.
-    [[nodiscard]] std::size_t bytes_written() const noexcept { return text_.size(); }
+    [[nodiscard]] std::size_t bytes_written() const noexcept { return emitted_bytes_ + text_.size(); }
     void begin_object();
     void end_object();
     void begin_array();
@@ -67,6 +69,8 @@ class writer {
     void indent();
     void quoted(std::string_view text);
     void literal(std::string_view text);
+    void drain();
+    void require_complete() const;
 
     template <typename Float> void floating(Float number);
 
@@ -74,6 +78,9 @@ class writer {
     writer_options options_;
     std::string text_;
     std::vector<scope> scopes_;
+    const std::function<void(std::string_view)>* sink_ = nullptr;
+    std::size_t emitted_bytes_ = 0;
+    bool has_root_ = false;
 };
 
 } // namespace khaoz::worlddata::json

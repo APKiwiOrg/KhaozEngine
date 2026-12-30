@@ -319,6 +319,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native ABI 61 adds five producers: `khaoz_producers_foliage_patches`, `khaoz_producers_ground_cover`,
   `khaoz_producers_tile_interiors_generation`, `khaoz_producers_tile_interiors_meshes` and
   `khaoz_producers_tile_interiors`. The first reads no world data, so every render library has it.
+- Native ABI 62 adds the producer `khaoz_producers_prop_cluster`, which merges and thins the props of one cluster. It
+  reads no world data, so every render library has it.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -628,6 +630,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - An interior cut leaves out a room whose ceiling is below its floor (#2280) and a roof with a triangle that is not
   finite, with one log line each. A world that only the managed collector can read has no cut and logs
   `interior.managed-only`.
+- Props turn with the correctly rounded sine and cosine of the native library wherever the engine places them: drawn,
+  merged, outlined, as animated foliage and as the static physics collider of a chunk or a dungeon. A placement has the
+  same bits on every system. A free yaw can move by one float step.
+- Merged prop clusters of tile worlds and terrain chunks are built in the native library with everything their upload
+  needs, so the scene thread only copies. The upload of a cluster of 120 props takes 0.03 ms instead of 0.30 ms on an
+  Apple M2 Max, and 0.3 ms instead of 3.7 ms without thinning, whose worker job takes 3.8 ms instead of 0.4 ms. The
+  merged mesh has the same bits on every system. Its positions can differ from those of `PropHlod.BuildMergedMesh` by
+  their last bits.
+- **Breaking.** A turned prop needs the native library with the world data area, also in `PropHlod` and
+  `DungeonStamp.Build`, which throw `NativeLibraryUnavailableException`, an `InvalidOperationException`, without it.
+  Merged prop clusters need its render area. Without that `PropClusterRenderer` logs one line and keeps the individual
+  props at every distance.
+- `PropClusterCpuBuild.MergedMesh` is made when it is first read.
 - **Breaking.** `Scene3D.CreateFoliageBatch` needs the native library with either renderer, and so do `DrawGroundCover`
   with `UseGpuBatches` and animated foliage.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
@@ -814,7 +829,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 61 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 62 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

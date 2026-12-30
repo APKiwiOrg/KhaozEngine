@@ -9,7 +9,7 @@ namespace {
 constexpr int64_t lowest = std::numeric_limits<int32_t>::lowest();
 constexpr int64_t highest = std::numeric_limits<int32_t>::max();
 // The units of more rings than this would not fit into 64 bits.
-constexpr int64_t most_rings = int64_t{1} << 30;
+constexpr int64_t most_rings = 0x4000'0000;
 
 // The cells of a ring and of all rings inside it.
 uint64_t cells_to(int64_t ring) noexcept {

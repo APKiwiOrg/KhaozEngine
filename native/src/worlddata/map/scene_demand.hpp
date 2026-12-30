@@ -44,13 +44,6 @@ struct scene_foliage_limits {
     std::int32_t paint_targets = 4096;
 };
 
-struct scene_foliage_discovery_work {
-    std::uint64_t source_bytes{};
-    std::uint64_t chunks{};
-    std::uint64_t placements{};
-    std::uint64_t patches{};
-};
-
 struct scene_demand_limits {
     std::int32_t selected_resources = 4096;
     std::int64_t prepared_bytes = 67'108'864;

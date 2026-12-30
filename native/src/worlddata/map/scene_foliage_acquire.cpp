@@ -33,6 +33,7 @@ struct scene_foliage_work {
     scene_demand_limits limits;
     std::uint64_t chunks = 0;
     scene_acquisition_admission::workspace* workspace{};
+    scene_acquisition_admission* shared{};
 
     struct consumption {
         std::uint64_t used;
@@ -58,6 +59,8 @@ struct scene_foliage_work {
     }
 
     void before_input(scene_foliage_result& result, std::uint64_t bytes) {
+        if (shared)
+            shared->require_source(bytes);
         if (limits.foliage)
             require("MaxSourceUtf8Bytes", {result.source_bytes, bytes, limits.foliage->source_bytes});
         require("MaxPreparedBytes", {result.prepared_bytes, bytes, limits.prepared_bytes});
@@ -65,6 +68,8 @@ struct scene_foliage_work {
             workspace->reserve(bytes);
         result.source_bytes += bytes;
         result.prepared_bytes += bytes;
+        if (shared)
+            shared->record_source(bytes);
     }
 };
 
@@ -73,7 +78,7 @@ class scene_foliage_acquisition {
     scene_foliage_acquisition(const scene_demand_result& demand, scene_foliage_result& result,
                               scene_demand_limits limits, scene_acquisition_admission* shared,
                               scene_acquisition_admission::workspace* workspace)
-        : demand_(demand), result_(result), work_{limits, 0, workspace}, shared_(shared),
+        : demand_(demand), result_(result), work_{limits, 0, workspace, shared}, shared_(shared),
           required_(demand.required.begin(), demand.required.end()) {
         result_.prepared_bytes = demand.discovery_bytes;
         result_.source_bytes = demand.source_bytes;

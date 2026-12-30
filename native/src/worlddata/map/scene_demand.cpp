@@ -302,12 +302,16 @@ class scene_discovery {
                 add_key(dependency);
         const auto bytes = 512U * owner.resources.size();
         auto source_bytes = foliage_work_.source_bytes;
+        if (shared_)
+            shared_->require_source(bytes);
         if (limits_.foliage)
             before_foliage("MaxSourceUtf8Bytes", source_bytes, bytes, limits_.foliage->source_bytes);
         else
             source_bytes += bytes;
         reserve(bytes);
         foliage_work_.source_bytes = source_bytes;
+        if (shared_)
+            shared_->record_source(bytes);
         ++result_.payload_reads;
         for (const auto& attachment : owner.attachments)
             for (const auto& child : attachment.children) {

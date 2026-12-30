@@ -225,6 +225,9 @@ worlddata.MapFoliagePackAllocations
 worlddata.MapSceneFoliage
 worlddata.MapSceneFoliageKernelSeeds
 worlddata.MapScenePlantChunkSeeds
+worlddata.MapScenePlantWindowSeeds
+worlddata.MapScenePlantWindow
+worlddata.MapScenePlantWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission

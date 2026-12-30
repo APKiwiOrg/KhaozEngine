@@ -275,7 +275,7 @@ class acquisition {
         auto native = acquire_native(demand.native_patches, work_of(input_work));
         const auto input_payload_bytes = native.retained_payload_bytes;
         scene_surface_admission admission(result_.work.patch_scopes, limits_.patch_scopes, limits_.paint_targets,
-                                          shared_);
+                                          shared_, &result_.work.paint_targets);
         check_paint_targets(native, admission);
         auto input = make_scene_effective_input(generation_, std::move(merged), std::move(native),
                                                 demand.native_surfaces, !request);
@@ -460,6 +460,7 @@ static scene_acquisition_result acquire(const open_map& map, std::shared_ptr<con
             const auto total = shared->counts();
             result.work.patch_scopes = total.patch_scopes;
             result.work.prepared_faces = total.prepared_faces;
+            result.work.foliage = total.foliage;
         }
         return result;
     } catch (const std::bad_alloc&) {

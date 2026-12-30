@@ -9,6 +9,7 @@
 #include "scoped_scene.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -31,6 +32,21 @@ struct resource_less {
     }
 };
 
+struct resource_ceiling {
+    std::string_view kind;
+    std::string_view budget;
+    std::uint64_t scene_foliage_discovery_work::* count;
+    std::int32_t scene_foliage_limits::* maximum;
+};
+
+constexpr std::array resource_ceilings{
+    resource_ceiling{"Foliage", "MaxChunkDescriptors", &scene_foliage_discovery_work::chunks,
+                     &scene_foliage_limits::chunks},
+    resource_ceiling{"Placement", "MaxPlacements", &scene_foliage_discovery_work::placements,
+                     &scene_foliage_limits::placements},
+    resource_ceiling{"Patch", "MaxSurfacePatches", &scene_foliage_discovery_work::patches,
+                     &scene_foliage_limits::patches}};
+
 [[noreturn]] void exhausted(std::string_view budget, uint128 amount, std::int64_t allowance) {
     auto error = refusal(refusal_reason::work_capacity_exceeded).budget(budget).limit(allowance);
     constexpr auto max_count = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
@@ -49,6 +65,7 @@ struct scene_acquisition_admission::state {
     mutable std::recursive_mutex mutex;
     std::set<std::pair<std::string, std::string>, resource_less> resources;
     std::map<const surface_patch*, std::weak_ptr<const retention>> patches;
+    scene_foliage_discovery_work foliage;
     std::int32_t scopes = 0;
     std::uint64_t faces = 0;
     std::uint64_t transient = 0;
@@ -83,10 +100,37 @@ void scene_acquisition_admission::before_resource(std::string_view kind, std::st
     const auto limit = ledger.limits.demand.selected_resources;
     if (ledger.resources.size() >= static_cast<std::size_t>(limit))
         exhausted("MaxSelectedResources", uint128::from(ledger.resources.size() + 1), limit);
+    const auto* row = std::ranges::find(resource_ceilings, kind, &resource_ceiling::kind);
+    const auto counted = row != resource_ceilings.end();
+    if (counted && ledger.limits.demand.foliage) {
+        const auto maximum = (*ledger.limits.demand.foliage).*(row->maximum);
+        const auto used = ledger.foliage.*(row->count);
+        if (maximum < 0 || used >= static_cast<std::uint64_t>(maximum))
+            exhausted(row->budget, uint128::from(used + 1), maximum);
+    }
     ledger.resources.emplace(kind, id);
+    if (counted)
+        ++(ledger.foliage.*(row->count));
 }
 
 void scene_acquisition_admission::before_patch(patch_key_view key) { before_resource("Patch", scene_patch_id(key)); }
+
+void scene_acquisition_admission::require_source(std::uint64_t bytes) const {
+    const auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    if (!ledger.limits.demand.foliage)
+        return;
+    const auto maximum = ledger.limits.demand.foliage->source_bytes;
+    const auto total = uint128::from(ledger.foliage.source_bytes) + uint128::from(bytes);
+    if (maximum < 0 || total > uint128::from(static_cast<std::uint64_t>(maximum)))
+        exhausted("MaxSourceUtf8Bytes", total, maximum);
+}
+
+void scene_acquisition_admission::record_source(std::uint64_t bytes) {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    ledger.foliage.source_bytes += bytes;
+}
 
 scene_acquisition_admission::patch_hold scene_acquisition_admission::retain_patch(const map_root& root,
                                                                                   const surface_patch& patch) {
@@ -128,7 +172,8 @@ const scene_acquisition_limits& scene_acquisition_admission::limits() const noex
 scene_admission_counts scene_acquisition_admission::counts() const {
     const auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);
-    return {ledger.scopes, ledger.faces, ledger.resources.size(), ledger.transient, ledger.retained, ledger.peak};
+    return {ledger.scopes,   ledger.faces, ledger.resources.size(), ledger.transient,
+            ledger.retained, ledger.peak,  ledger.foliage};
 }
 
 std::uint64_t scene_acquisition_admission::peak_transient_bytes() const {

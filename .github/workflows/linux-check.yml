@@ -1,4 +1,5 @@
 name: Linux check
+run-name: ${{ inputs.tooling-only && 'Tooling job only, not a Linux check' || 'Linux check' }}
 
 on:
   workflow_dispatch:

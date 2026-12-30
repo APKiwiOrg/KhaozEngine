@@ -893,10 +893,11 @@ def check_linux_check_jobs():
 
     def dispatch(tooling):
         run = ScopedRun({'inputs.tooling-only': tooling, 'github.ref': 'refs/heads/feature/check'})
-        return run.value(caller['with']), run.text(wrapper['concurrency']['group'])
+        return run.value(caller['with']), run.text(wrapper['concurrency']['group']), run.text(wrapper['run-name'])
 
-    regular, regular_group = dispatch(dispatch_input['default'])
-    tooling, tooling_group = dispatch(True)
+    regular, regular_group, regular_title = dispatch(dispatch_input['default'])
+    tooling, tooling_group, tooling_title = dispatch(True)
+    assert tooling_title != regular_title, 'A run of the tooling job alone must not look like a Linux check'
     assert regular == {'linux-only': True, 'tooling-only': False}
     assert tooling == {'linux-only': True, 'tooling-only': True}
     assert regular_group == 'linux-check-refs/heads/feature/check'

@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -93,10 +94,9 @@ public sealed class TileLiveCollisionTests
     }
 
     [NativeFact]
-    public void Batched_paths_match_managed_steps_ties_and_expansion_counts()
+    public void Batched_paths_match_frozen_steps_ties_and_expansion_counts()
     {
         var random = new Random(45071);
-        var expected = new TilePathfinderScratch();
         var actual = new TileLivePathScratch();
         actual.Reserve(41 * 41, 3);
         var steps = new khaoz_tiles_tile_coord[2 * 41 * 41];
@@ -178,27 +178,27 @@ public sealed class TileLiveCollisionTests
             Span<khaoz_tiles_path_answer> answers = stackalloc khaoz_tiles_path_answer[2];
             Assert.Equal((int)KHAOZ_OK, actual.FindPaths(map, [single, ordered], targets, answers, steps, out var needs));
 
-            long beforeCells = expected.CellsExpanded;
-            int beforeSearches = expected.SearchesRun;
-            TilePath path = TilePathfinder.FindPath(map, plane, start, goal, size, radius, expected);
-            Compare(path, path.Reached ? 0 : -1, answers[0], beforeCells, beforeSearches);
-            beforeCells = expected.CellsExpanded;
-            beforeSearches = expected.SearchesRun;
-            path = TilePathfinder.FindPathToAny(map, plane, start, goals, size, radius, expected, out int winner);
-            Compare(path, winner, answers[1], beforeCells, beforeSearches);
+            var frozen = TileFrozenMaps.Of(map);
+            var found = PathOracle.FindPath(frozen, plane, Judge(start), Judge(goal), size, radius, out var counters);
+            Compare(found, found.Reached ? 0 : -1, counters, answers[0]);
+            var goalTiles = Array.ConvertAll(goals, Judge);
+            found = PathOracle.FindPathToAny(frozen, plane, Judge(start), goalTiles, size, radius, out counters, out int winner);
+            Compare(found, winner, counters, answers[1]);
             Assert.Equal(answers[0].step_count + answers[1].step_count, needs.steps);
         }
 
-        void Compare(TilePath path, int winner, khaoz_tiles_path_answer answer, long beforeCells, int beforeSearches)
+        static PathOracle.Tile Judge(TileCoord tile) => new(tile.X, tile.Z, tile.Plane);
+
+        void Compare(PathOracle.Found path, int winner, PathOracle.Counters counters, khaoz_tiles_path_answer answer)
         {
             Assert.Equal((byte)0, answer.outcome.kind);
             Assert.Equal((path.Reached, winner), (answer.reached == 1, answer.goal_index));
-            Assert.Equal(expected.CellsExpanded - beforeCells, answer.expanded_cells);
-            Assert.Equal((uint)(expected.SearchesRun - beforeSearches), answer.searches);
+            Assert.Equal(counters.CellsExpanded, answer.expanded_cells);
+            Assert.Equal((uint)counters.SearchesRun, answer.searches);
             var actualSteps = steps.AsSpan((int)answer.first_step, (int)answer.step_count);
-            Assert.Equal(path.Tiles.Count, actualSteps.Length);
+            Assert.Equal(path.Tiles.Length, actualSteps.Length);
             for (int i = 0; i < actualSteps.Length; i++)
-                Assert.Equal(path.Tiles[i], new TileCoord(actualSteps[i].x, actualSteps[i].z, actualSteps[i].plane));
+                Assert.Equal(path.Tiles[i], new PathOracle.Tile(actualSteps[i].x, actualSteps[i].z, actualSteps[i].plane));
         }
     }
 }

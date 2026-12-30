@@ -1626,6 +1626,55 @@ typedef struct khaoz_tiles_path_needs {
     uint32_t steps;
 } khaoz_tiles_path_needs;
 
+/* Reach around a footprint. ANCHORS lists the tiles to act on it from, CONTAINS asks about from alone and builds no */
+/* list, and NEAREST walks to the nearest anchor. The policy bits are those of TileInteractionReachPolicy. */
+enum khaoz_tiles_reach_kind {
+    KHAOZ_TILES_REACH_ANCHORS = 0,
+    KHAOZ_TILES_REACH_CONTAINS = 1,
+    KHAOZ_TILES_REACH_NEAREST = 2
+};
+/* The footprint covers x up to x plus width, and z up to z plus height. The radius is that of NEAREST. */
+typedef struct khaoz_tiles_reach_question {
+    khaoz_tiles_tile_coord from;
+    int32_t x;
+    int32_t z;
+    int32_t width;
+    int32_t height;
+    int32_t plane;
+    int32_t agent_size;
+    int32_t radius;
+    uint8_t kind;
+    uint8_t policy;
+    uint8_t reserved[2];
+} khaoz_tiles_reach_question;
+
+/* The anchor buffer and the goal cells of the scratch hold one element for each anchor. */
+typedef struct khaoz_tiles_reach_call {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_reach_question question;
+    uint32_t reserved;
+    khaoz_tiles_tile_coord* anchors;
+    khaoz_tiles_tile_coord* steps;
+    khaoz_tiles_path_scratch scratch;
+    uint32_t anchor_capacity;
+    uint32_t step_capacity;
+} khaoz_tiles_reach_call;
+
+/* Found is the answer of CONTAINS, and for NEAREST that the walk ends on the anchor. A footprint whose far edge does */
+/* not fit 32 bits only sets far_edge, once the question gets as far as its tiles. */
+typedef struct khaoz_tiles_reach_answer {
+    khaoz_tiles_product_outcome outcome;
+    int64_t expanded_cells;
+    khaoz_tiles_tile_coord anchor;
+    uint32_t anchor_count;
+    uint32_t step_count;
+    uint32_t searches;
+    uint8_t found;
+    uint8_t far_edge;
+    uint8_t reserved[6];
+} khaoz_tiles_reach_answer;
+
 /* A live map of its own. The view stays valid until the map is released, and the caller keeps it no longer. The flag */
 /* memory of a region belongs to its block, so whoever holds a share of the block can still read it after a removal */
 /* and after the release of the map. */
@@ -1643,6 +1692,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_can_move(const void* view, con
 /* Runs the searches in order on one hold of the map. Short scratch or a short step buffer reports all needs, and */
 /* then no answer counts. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_paths(const void* view, khaoz_tiles_path_batch* batch,
+                                                         khaoz_tiles_path_needs* needs);
+/* Short buffers report all needs, and then the answer does not count. The needs count anchors as goals. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_find_reach(const void* view, khaoz_tiles_reach_call* call,
+                                                         khaoz_tiles_reach_answer* answer,
                                                          khaoz_tiles_path_needs* needs);
 
 /* A collision flag map is a document of its own family. Lineage and base are zero for its first patch. */

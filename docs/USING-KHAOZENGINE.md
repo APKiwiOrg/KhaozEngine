@@ -15294,14 +15294,13 @@ on it, so an interaction click against a walled-in target costs one window rathe
 Both pathfinder entry points require the window's near and exclusive far edges to fit signed 32-bit tile
 coordinates. A start and radius that cross the boundary throw instead of wrapping to the opposite extreme.
 
-**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The default call allocates the two
-`(2r + 1)^2` window arrays every search, about 83 KB at radius 64, which is nothing for an editor click and is
-the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays plus the BFS queue and
-is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
+**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The search runs in C++. The default
+call allocates its `(2r + 1)^2` distances and parents every time, about 83 KB at radius 64, which is nothing for an
+editor click and is the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays, the queue
+and a step buffer and is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
 bigger radius later grows it once, and `Capacity` reports the window it currently holds. It is one mutable
-buffer set and NOT thread safe, so give each worker its own. The walk does not change: `FindPath` resets the
-window to exactly what fresh arrays hold before every search, so a scratch-fed path is byte identical to the
-allocating one.
+buffer set and NOT thread safe, so give each worker its own. The walk does not change: a scratch-fed path is byte
+identical to the allocating one.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
 lattice. It consumes `TileGroundTriangles` for the canonical cut, authored diagonal split and `TileLatticePoint`

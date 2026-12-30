@@ -78,10 +78,17 @@ internal sealed unsafe class TileLiveCollisionMap
         return status;
     }
 
+    internal int FindReach(khaoz_tiles_reach_call* call, khaoz_tiles_reach_answer* answer, khaoz_tiles_path_needs* needs)
+    {
+        int status = khaoz_tiles_find_reach(_view, call, answer, needs);
+        GC.KeepAlive(this);
+        return status;
+    }
+
     static khaoz_tiles_map_region_block Row(RegionCoord region, TileNativeBlock? flags) =>
         new() { key = new() { rx = region.Rx, rz = region.Rz }, block = flags?.Token ?? 0 };
 
-    static void Check(int status)
+    internal static void Check(int status)
     {
         if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileNativeRefusal.ThrowIfFailed(status, default);

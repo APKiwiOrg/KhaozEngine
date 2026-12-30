@@ -132,7 +132,9 @@ what a failed rebake and a source that writes into its own mesh do.
 ### Collision map comparison reads
 
 A `TileCollisionMap` holds each region in one native block, with its planes laid out consecutively. Managed reads
-and writes use the same flags as live native move and path queries. Native queries hold the region table for one call.
+and writes use the same flags as the live native queries. `TileCollision.CanStand` and `CanStep`, `TilePathfinder` and
+the reach classes of [TileWorld.Netcode](../KhaozEngine.TileWorld.Netcode/README.md) are calls into C++ on those flags,
+so each of their rules exists once. Native queries hold the region table for one call.
 One writer can update the flags while a query reads them, so a query may observe several edits. A region block
 stays alive for as long as its managed holder or native map retains it.
 
@@ -191,26 +193,25 @@ rebake stays valid, and a region that keeps its flags and membership is not mark
 
 `TilePathAdapter.Search` runs one native [path search](../native/README.md#world-data-domain) on a borrowed copy of a
 collision map, in the arrays of a `TilePathfinderScratch`. Only comparison tests call it. The public `TilePathfinder`
-stays managed, and the two can take turns in one scratch. One goal gets the answer of `FindPath`, and its index is 0
+searches the live map in the same scratch, and the two can take turns. One goal gets the answer of `FindPath`, and its index is 0
 when it was reached. A list gets the answer of `FindPathToAny`. Without a scratch the search gets new arrays.
 
-Both searches use the distances and parents of the scratch. The native one also needs a queue with one `int` for each
-window cell and one `int` for each goal of a list. The adapter adds those two arrays to the scratch, so a caller that
-never uses it does not pay for them. At radius 64 the queue takes about 67 KB beside the 83 KB of the window.
+Both searches use the distances and parents of the scratch. Each also needs a queue with one `int` for each window cell
+and one `int` for each goal of a list. The adapter adds its own two arrays to the scratch, so a caller that never uses it
+does not pay for them.
 
 The arrays and the goal list stay pinned from the search until its walk is read. When the native side reports short
 scratch, the adapter ends the pins, grows the arrays to the reported counts and searches again. Only a search that has
 passed its checks and opens a window reports that. So a refused search, a start on its goal and an empty list leave
-`Capacity` as it was. The managed search differs in one case. It sizes its window before it refuses a bad agent size, so
-that refusal can raise `Capacity`.
+`Capacity` as it was.
 
 - Each path owns its steps, so later searches do not change it.
 - `CellsExpanded` and `SearchesRun` grow by what a search reports, once and before its walk is read. A refused search
   adds nothing.
 - The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
-  The walk that the record names ends with the next completed native search, or with the next one that opens a window,
-  native or managed.
-- The adapter checks the radius and the window with the two checks of the managed search, after the borrow and before it
+  The walk that the record names ends with the next completed adapter search, or with the next search of either kind that
+  opens a window.
+- The adapter checks the radius and the window with the two checks of `TilePathfinder`, after the borrow and before it
   allocates or pins anything, so both searches throw the same exception. A bad size comes back from the native search and
   throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
   no window.
@@ -1123,9 +1124,9 @@ footprint. Size 1 is unchanged.
 ## Pathing, raycast, prefabs
 
 `TilePathfinder.FindPath(map, plane, start, goal, agentSize = 1, maxRadius = 64)` is a deterministic BFS over
-the collision map through `CanStep` in the fixed direction order, bounded to a square window around the start,
-so both heads replay identical paths. `maxRadius` must be 1..`MaxSearchRadius` (4096), the window's two scratch
-arrays being `(2r + 1)^2` entries each. `TilePath` carries `Tiles` (the steps AFTER the start), `Reached` and
+the collision map by the rules of `CanStep` in the fixed direction order, bounded to a square window around the start,
+so both heads replay identical paths. The search runs in C++. `maxRadius` must be 1..`MaxSearchRadius` (4096), each
+window array being `(2r + 1)^2` entries. `TilePath` carries `Tiles` (the steps AFTER the start), `Reached` and
 `End`. An unreachable goal yields the walk to the nearest reachable tile, nearest by SQUARED EUCLIDEAN distance
 to the goal, then by BFS distance, then by scan order, and a start on a `Blocked` tile behaves like any other.
 The window's near and exclusive far edges must fit signed 32-bit tile coordinates. A start and radius that would
@@ -1143,11 +1144,12 @@ drift between them. The one difference from `FindPath` is that there is NO neare
 goal set has no single tile to measure nearness to: an empty list, and a list the window cannot reach, both answer
 a not-reached empty path with a `goalIndex` of -1. `TileReach.TryNearest` is the caller it exists for.
 
-`FindPath` takes an optional `TilePathfinderScratch` as its last argument. Without one it allocates both window
-arrays per call, about 83 KB at radius 64. A scratch owns those arrays and the BFS queue across calls, so a
-caller that paths on a tick allocates only the result: `new TilePathfinderScratch(64)` pre-sizes it, a bigger
-radius grows it once, `Capacity` is the window it holds, and it is NOT thread safe, one per worker. The window
-is reset to exactly what fresh arrays hold before every search, so a scratch-fed path is byte identical.
+`FindPath` takes an optional `TilePathfinderScratch` as its last argument. Without one it allocates the distances and
+parents of the window per call, about 83 KB at radius 64, and borrows the queue and the step buffer of its thread for
+a window up to the default radius. A scratch owns all of them across calls, about 163 KB at radius 64, so a caller that
+paths on a tick allocates only the result: `new TilePathfinderScratch(64)` pre-sizes it, a bigger radius grows it once,
+`Capacity` is the window it holds, and it is NOT thread safe, one per worker. A walk longer than the step buffer makes
+the buffer grow and the search run a second time. A scratch-fed path is byte identical.
 
 `TileRaycast.Pick(doc, plane, origin, direction, maxDistance = 2000f)` marches the lattice in XZ and returns the
 first `TileHit(X, Z, Plane, Point, Distance)`, or null. The direction need not be normalised, a plane outside

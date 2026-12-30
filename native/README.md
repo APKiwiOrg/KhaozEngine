@@ -3373,7 +3373,7 @@ Steps 17001 to 17012 and 17100 to 17106 replay the [path search](src/worlddata/t
 [C exports](src/abi/tiles_path_abi.cpp). Their payload has the shape of steps 16100 to 16114, and every published
 version answers all queries in order. A query is the start x, z and plane, the plane to search, the body size and the
 radius, then the goal of operations 1 and 3 or the counted goals of operations 2 and 4 as x, z and plane. The native
-side asks the kernel and the exports. The managed side asks the shipping `TilePathfinder` after each patch and the
+side asks the kernel and the exports. The managed side asks the public `TilePathfinder` after each patch and the
 exports after the last one. Each search keeps one scratch for a whole step, so a small window also runs in storage that
 a larger one has used.
 
@@ -3387,9 +3387,9 @@ Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` 
 query with a bad radius, window or size emits fields 900 and 901 instead. In the case names a tile is absent when no
 stored region holds it, and a goal is outside when the window does not reach it.
 
-The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It has no such
-array for the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
-largest radius take 335 MB, so that side searches with the default radius there and only counts the cells of the largest
+The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It does not
+read the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
+largest radius take about 600 MB, so that side searches with the default radius there and only counts the cells of the largest
 one.
 
 Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
@@ -5021,7 +5021,7 @@ exports. They call them directly in
 [TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the internal
 [mirror of a live collision map](../KhaozEngine.TileWorld/README.md#collision-map-comparison-reads).
 
-`khaoz_tiles_can_stand` and `khaoz_tiles_can_step` repeat `TileCollision.CanStand` and `CanStep` on one flag map
+`khaoz_tiles_can_stand` and `khaoz_tiles_can_step` answer as `TileCollision.CanStand` and `CanStep` on one flag map
 lease. A body covers size by size tiles, with its lowest x and z on the given tile. Tile offsets wrap in signed
 32-bit arithmetic, and a tile without storage is blocked, so a step out of the map is an answer of 0.
 
@@ -5121,7 +5121,7 @@ rebake. So does a result whose flags would need more than 32 bits to count. Both
 Only comparison tests call the three exports, directly and through the internal
 [bake adapter](../KhaozEngine.TileWorld/README.md#collision-bake-comparison).
 
-`find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) repeats `TilePathfinder.FindPath` for a single
+`find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) answers as `TilePathfinder.FindPath` for a single
 goal and `FindPathToAny` for an ordered list. It floods a square window around the start breadth first, tries the
 neighbours in `khaoz_tiles_direction` order and asks `can_step` for every move. The planes on the start and the goals
 are ignored.
@@ -5189,6 +5189,21 @@ and one step array in walk order. The caller keeps the scratch arrays separate a
 The first `clean_cells` distances are -1, and a search restores them after reading out its walk. When scratch
 is too short, the batch reports its largest cell and goal requirements. When scratch fits, it also reports the
 total step count. A capacity failure clears the answers and the caller can retry with the same scratch.
+
+`TileCollision.CanStand` and `CanStep`, `TilePathfinder` and the reach classes are calls into these exports on the live
+map. `khaoz_tiles_find_reach` answers the three reach questions of `TileReach` and `TileInteractionReach`
+([reach.hpp](src/worlddata/tiles/reach.hpp)). `ANCHORS` lists the tiles to act on a footprint from, in the order that
+breaks ties. `CONTAINS` asks about one tile, reads only the tiles that decide it and builds no list. `NEAREST` walks to
+the first of the shortest walks among the anchors, in the same call.
+
+- The arguments are refused before the target is looked at. A tile on another plane, an empty footprint and, for
+  `NEAREST`, a footprint farther than radius plus agent size answer no without reading the map. A client can name a
+  target that it has never seen, so that refusal has to stay cheap.
+- A footprint whose far edge does not fit 32 bits sets `far_edge`, and only when the question gets as far as its tiles.
+- With policy zero an anchor past the range of an int is left out, and a larger body is not asked whether it can stand.
+  With a policy bit the offsets wrap and a larger body has to stand.
+- `ANCHORS` and `NEAREST` write the anchors into the caller's buffer, and `NEAREST` searches it as its goal list. A
+  short buffer reports all needs, which count anchors as goals, and the caller asks again.
 
 `khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
 only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:

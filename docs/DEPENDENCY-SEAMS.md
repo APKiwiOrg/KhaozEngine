@@ -939,7 +939,7 @@ share is the three foundation packages each already depends on (`Primitives`, `S
 `TileWorld` deliberately does NOT reference
 `Terrain` (which `MapDoc` does), because a tile lattice carries its own corner heights and has no analytic
 field to sample, and it does not reference `Navigation` either: per-edge walls cannot be expressed in a
-`NavGrid`'s per-cell blocking model, so `TilePathfinder` is its own BFS over `TileCollisionMap`. An
+`NavGrid`'s per-cell blocking model, so `TilePathfinder` is its own BFS over `TileCollisionMap`, run in C++. An
 `IPathPlanner` adapter over it (tile centres to `Vector3`) is a follow-up for when NPC AI wants `Navigation`'s
 utilities, and would live on the `TileWorld` side, so the non-edge holds either way.
 

@@ -7758,13 +7758,22 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run. When a library
-run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
-two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
-platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
-landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
-for any other reason reports no difference.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+
+The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
+such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
+request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
+library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
+one it is done with. It takes the oldest one after the last mark, and ends there when none is due. One job works
+at a time.
+
+It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
+entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
+before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
+every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
+reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
+no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -7788,8 +7797,9 @@ honest partner. Once the artifact of the landing has expired, after seven days, 
 compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
 issue still holds reuse off until someone closes it.
 
-The first and the last need no write right and no `workflow_run` event. The switch issue is a record and a message.
-Only the trimming and that message depend on `native-library.yml`.
+The first and the last need no write right and do not wait for the job of `native-library.yml`. The switch issue is a
+record and a message. Only the trimming and that message depend on that job, so they come with the next Product CI
+run that ends.
 
 Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
 outside known build output directories. The managed output directories are `bin/` and `obj/`

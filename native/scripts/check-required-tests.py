@@ -2133,7 +2133,7 @@ TIMESTAMP_CTESTS = {
 P9_RENDERER_CASES = {
     *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
       for row in range(56)),
-    "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
+    "KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests.AnEditOfALoadedWorldReachesTheNativeImage"
     "(width: 80, height: 56)",
     *("KhaozEngine.Tests.Gpu.NativeRendererTimingTests."
       f"NativeTimingMeasuresActiveGroupsAndPublishesOnlySuccessfulTimedViews(shadows: {shadows})"

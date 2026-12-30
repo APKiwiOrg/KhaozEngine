@@ -530,11 +530,20 @@ tile_rect rect_of(const khaoz_tiles_map_rebake_area& area) noexcept {
     return {area.rect.x, area.rect.z, area.rect.width, area.rect.height};
 }
 
-bool apply_rebake_objects(const product_view& view, const region_block& body, const auto& selected,
+/// Whether an object with this anchor cannot matter, whatever it is. One near the end of an int still has to refuse.
+bool out_of_reach(const khaoz_tiles_object_slot& row, const tile_rect& reach, std::int32_t margin) noexcept {
+    const auto fits = [margin](std::int32_t at) {
+        return at > INT32_MIN && std::int64_t{at} + margin + 1 <= INT32_MAX;
+    };
+    return fits(row.x) && fits(row.z) &&
+           (row.x < reach.x || row.x >= reach.x + reach.width || row.z < reach.z || row.z >= reach.z + reach.height);
+}
+
+bool apply_rebake_objects(const product_view& view, const region_block& body, const auto& ignored, const auto& selected,
                           rebake_canvas& canvas, product_outcome& outcome) {
     for (std::size_t slot = 0; slot < object_count(body) && !outcome.failed(); ++slot) {
         const auto held = object_at(body, slot, outcome);
-        if (!held)
+        if (!held || ignored(held.row()))
             continue;
         const auto object = borrowed(held);
         const auto* archetype = find_archetype(*view.catalog, object.archetype_id);
@@ -584,9 +593,10 @@ bool rebake_area(const product_view& view, const loaded_bodies& loaded, rebake_c
     return loaded.visit(region_window(*reach), [&](region_coord region, const region_block& body) {
         return apply_rebake_objects(
             view, body,
+            [&](const khaoz_tiles_object_slot& row) {
+                return row.plane != area.plane || out_of_reach(row, *reach, margin);
+            },
             [&](const catalog_archetype& archetype, const object_ref& object, std::size_t slot, auto& target) {
-                if (object.plane != area.plane)
-                    return true;
                 const auto around = expanded(footprint(archetype, object), 1);
                 if (!around)
                     fail(outcome,
@@ -641,7 +651,7 @@ bool rebake_union(const product_view& view, const loaded_bodies& loaded, rebake_
     }
     for (const auto region : objects)
         if (!apply_rebake_objects(
-                view, *view.resident(region),
+                view, *view.resident(region), [](const khaoz_tiles_object_slot&) { return false; },
                 [&](const catalog_archetype& archetype, const object_ref& object, std::size_t, auto& target) {
                     const auto shape = footprint(archetype, object);
                     if (is_empty(shape) || region_of(object.x, object.z) != region)

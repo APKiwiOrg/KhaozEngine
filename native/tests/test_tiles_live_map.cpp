@@ -324,4 +324,39 @@ TEST_SUITE("tiles_live_map") {
         CHECK(edit.token == 0);
         CHECK(edit.changed_count == 0);
     }
+
+    TEST_CASE("A rebake asks an object for its tiles only when its anchor can reach the area or an edge does not fit") {
+        map_owner map;
+        region_owner region;
+        const std::array add{khaoz_tiles_map_region_block{{0, 0}, region.token}};
+        REQUIRE(khaoz_tiles_map_set_regions(map.token, add.data(), 1) == KHAOZ_OK);
+        const std::span flags(static_cast<std::uint16_t*>(region.data), plane_tiles);
+        khaoz::test::product_document document;
+        const auto rebake = [&](khaoz::worlddata::tiles::tile_coord oak, khaoz_tiles_map_bake_edit& edit) {
+            const auto world = document.publish(
+                khaoz::test::world_of({khaoz::test::with_objects(khaoz::test::soil({0, 0}), {khaoz::test::oak(oak)})}));
+            const khaoz_tiles_map_rebake_area area{{22, 20, 1, 1}, 0};
+            khaoz_tiles_product_outcome outcome{};
+            khaoz_tiles_refusal refusal{};
+            REQUIRE(khaoz_tiles_map_rebake(world.lease.token, &world.context, map.token, &area, 1, &edit, &outcome,
+                                           &refusal) == KHAOZ_OK);
+            return outcome.kind;
+        };
+
+        // The solid covers 20 and 21. Only 21 is cleared, by an area that leaves the anchor outside.
+        khaoz_tiles_map_bake_edit edit{};
+        CHECK(rebake({20, 20, 0}, edit) == KHAOZ_TILES_OUTCOME_NONE);
+        REQUIRE(edit.token != 0);
+        CHECK(khaoz_tiles_map_exchange_bake(edit.token) == KHAOZ_OK);
+        CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
+        CHECK(flags[20 * region_edge + 21] == blocked_flags);
+
+        for (const auto [x, z] : {std::pair{INT32_MAX, 9}, std::pair{INT32_MAX - 2, 9}, std::pair{INT32_MIN, 9},
+                                  std::pair{9, INT32_MAX}, std::pair{9, INT32_MIN}}) {
+            CAPTURE(x);
+            CAPTURE(z);
+            CHECK(rebake({x, z, 0}, edit) == KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);
+            CHECK(edit.token == 0);
+        }
+    }
 }

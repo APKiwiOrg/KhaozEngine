@@ -14,6 +14,8 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
     private const int Steps = 3 * StepsPerSecond;
     private const float StepSeconds = 1f / StepsPerSecond;
     private const float MotionStepScale = 0.5f;
+    private const int SweepFrames = 112;
+    private const int SweepSteps = SweepFrames + 2;
 
     private static readonly ColliderCapsule[] RestCapsules =
     [
@@ -38,6 +40,11 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
         new(new(0.14f, -1.32f, -0.03f), new(0.14f, -1.34f, 0.15f), 0.068f),
         new(new(-0.07f, -0.26f, 0.11f), new(0.07f, -0.45f, 0.18f), 0.055f)
     ];
+
+    private static readonly Lazy<Matrix4x4[][]> BoundedProbe = new(() => RecordProbe(bounded: true));
+    private static readonly Lazy<Matrix4x4[][]> UnboundedProbe = new(() => RecordProbe(bounded: false));
+    private static readonly Lazy<Matrix4x4[][]> LayeredSweep = new(() => RecordSweep(CreateLayeredSegmentRig()));
+    private static readonly Lazy<Matrix4x4[][]> SweepWithoutLowerContact = new(() => RecordSweep(CreateNeutralLowerRig()));
 
     [Theory]
     [InlineData(false)]
@@ -178,7 +185,7 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
         // Show the new solution without stepping a second time from different states.
         first.Step([endAnchor], capsules, endWearer, StepSeconds / 2);
         exact.Step([endAnchor], capsules, endWearer, StepSeconds / 2);
-        AssertSettledPose(first, exact, target);
+        AssertSettledPose(rig, first.JointsFromAnchor, exact.JointsFromAnchor, target);
     }
 
     [Theory]
@@ -235,48 +242,90 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
 
     private static void CompareProbe(ChainContactOptimization disabled, bool bounded = true)
     {
-        var rig = bounded ? CreateRig(layered: true) : ChainSwingFixture.CreateRig(capeJoints: 6, layered: true);
-        var optimized = new ChainSimulation(rig, RestCapsules.Length);
-        var control = new ChainSimulation(rig, RestCapsules.Length);
+        var recorded = (bounded ? BoundedProbe : UnboundedProbe).Value;
+        var control = new ChainSimulation(CreateProbeRig(bounded), RestCapsules.Length);
         var capsules = new ColliderCapsule[RestCapsules.Length];
-        Assert.Equal(42, rig.JointCount);
+        Assert.Equal(42, control.Rig.JointCount);
 
         for (int step = 0; step <= Steps; step++)
         {
-            var (anchor, wearer) = Pose(step, capsules);
-            float elapsed = step == 0 ? 0 : StepSeconds;
-            Compare(optimized, control, [anchor], capsules, wearer, elapsed, disabled, step);
+            StepProbe(control, capsules, step, disabled);
+            AssertPose(control.Rig, recorded[step], control.JointsFromAnchor, disabled, step);
         }
     }
 
-    private static void CompareLayeredSweep(ChainContactOptimization disabled)
+    private static Matrix4x4[][] RecordProbe(bool bounded)
     {
-        var rig = CreateLayeredSegmentRig();
-        var optimized = new ChainSimulation(rig, 1);
-        var control = new ChainSimulation(rig, 1);
-        var lowerNeutral = rig.Chains[2] with { Layer = null };
-        var withoutLowerContact = new ChainSimulation(new ChainRig(rig.AnchorCount,
-            [rig.Chains[0], rig.Chains[1], lowerNeutral], rig.Links), 1);
-        const int sweepFrames = 112;
-        Assert.Equal(6, rig.JointCount);
-        bool lowerContactChangedChain = false;
-
-        for (int frame = 0; frame <= sweepFrames + 2; frame++)
+        var simulation = new ChainSimulation(CreateProbeRig(bounded), RestCapsules.Length);
+        var capsules = new ColliderCapsule[RestCapsules.Length];
+        var frames = new Matrix4x4[Steps + 1][];
+        for (int step = 0; step <= Steps; step++)
         {
-            float z = float.Lerp(-0.16f, 0.12f, Math.Min(frame, sweepFrames) / (float)sweepFrames);
-            var lower = SweepLower(z);
-            ColliderCapsule capsule = SweepSolid(z);
-            float elapsed = frame == 0 ? 0 : (frame % 2 == 0 ? 1.5f : 0.5f) * StepSeconds;
-            Compare(optimized, control, [Matrix4x4.Identity, lower], [capsule], Matrix4x4.Identity,
-                elapsed, disabled, frame);
-            withoutLowerContact.Step([Matrix4x4.Identity, lower], [capsule], Matrix4x4.Identity, elapsed);
-            var tip = rig.Chains[0].Tip;
-            lowerContactChangedChain |= Vector3.DistanceSquared(Vector3.Transform(tip, optimized.JointsFromAnchor[1]),
-                Vector3.Transform(tip, withoutLowerContact.JointsFromAnchor[1])) > 0.000001f;
+            StepProbe(simulation, capsules, step, disabled: default);
+            frames[step] = simulation.JointsFromAnchor.ToArray();
         }
 
-        Assert.True(optimized.JointsFromAnchor[3].Translation.Z > 0.02f);
+        return frames;
+    }
+
+    private static void StepProbe(ChainSimulation simulation, ColliderCapsule[] capsules, int step,
+        ChainContactOptimization disabled)
+    {
+        var (anchor, wearer) = Pose(step, capsules);
+        Step(simulation, [anchor], capsules, wearer, step == 0 ? 0 : StepSeconds, disabled);
+    }
+
+    private static ChainRig CreateProbeRig(bool bounded) =>
+        bounded ? CreateRig(layered: true) : ChainSwingFixture.CreateRig(capeJoints: 6, layered: true);
+
+    private static void CompareLayeredSweep(ChainContactOptimization disabled)
+    {
+        var recorded = LayeredSweep.Value;
+        var withoutLowerContact = SweepWithoutLowerContact.Value;
+        var control = new ChainSimulation(CreateLayeredSegmentRig(), 1);
+        var tip = control.Rig.Chains[0].Tip;
+        Assert.Equal(6, control.Rig.JointCount);
+        bool lowerContactChangedChain = false;
+
+        for (int frame = 0; frame <= SweepSteps; frame++)
+        {
+            StepSweep(control, frame, disabled);
+            AssertPose(control.Rig, recorded[frame], control.JointsFromAnchor, disabled, frame);
+            lowerContactChangedChain |= Vector3.DistanceSquared(Vector3.Transform(tip, recorded[frame][1]),
+                Vector3.Transform(tip, withoutLowerContact[frame][1])) > 0.000001f;
+        }
+
+        Assert.True(recorded[^1][3].Translation.Z > 0.02f);
         Assert.True(lowerContactChangedChain, "The lower chain must change the upper chain during the replay.");
+    }
+
+    private static Matrix4x4[][] RecordSweep(ChainRig rig)
+    {
+        var simulation = new ChainSimulation(rig, 1);
+        var frames = new Matrix4x4[SweepSteps + 1][];
+        for (int frame = 0; frame <= SweepSteps; frame++)
+        {
+            StepSweep(simulation, frame, disabled: default);
+            frames[frame] = simulation.JointsFromAnchor.ToArray();
+        }
+
+        return frames;
+    }
+
+    private static void StepSweep(ChainSimulation simulation, int frame, ChainContactOptimization disabled)
+    {
+        float z = SweepDepth(frame);
+        float elapsed = frame == 0 ? 0 : (frame % 2 == 0 ? 1.5f : 0.5f) * StepSeconds;
+        Step(simulation, [Matrix4x4.Identity, SweepLower(z)], [SweepSolid(z)], Matrix4x4.Identity, elapsed, disabled);
+    }
+
+    private static float SweepDepth(int frame) =>
+        float.Lerp(-0.16f, 0.12f, Math.Min(frame, SweepFrames) / (float)SweepFrames);
+
+    private static ChainRig CreateNeutralLowerRig()
+    {
+        var rig = CreateLayeredSegmentRig();
+        return new ChainRig(rig.AnchorCount, [rig.Chains[0], rig.Chains[1], rig.Chains[2] with { Layer = null }], rig.Links);
     }
 
     private static ChainRig CreateLayeredSegmentRig()
@@ -304,39 +353,50 @@ public sealed class ChainPlacementCullTests(ITestOutputHelper output)
         float elapsed, ChainContactOptimization disabled, int frame)
     {
         optimized.Step(anchors, capsules, wearer, elapsed);
+        Step(control, anchors, capsules, wearer, elapsed, disabled);
+        AssertPose(optimized.Rig, optimized.JointsFromAnchor, control.JointsFromAnchor, disabled, frame);
+    }
+
+    private static void Step(ChainSimulation simulation, ReadOnlySpan<Matrix4x4> anchors,
+        ReadOnlySpan<ColliderCapsule> capsules, Matrix4x4 wearer, float elapsed, ChainContactOptimization disabled)
+    {
         ChainContactOptimizations.DisabledForTests = disabled;
         try
         {
-            control.Step(anchors, capsules, wearer, elapsed);
+            simulation.Step(anchors, capsules, wearer, elapsed);
         }
         finally
         {
             ChainContactOptimizations.DisabledForTests = default;
         }
+    }
 
+    private static void AssertPose(ChainRig rig, ReadOnlySpan<Matrix4x4> optimized, ReadOnlySpan<Matrix4x4> control,
+        ChainContactOptimization disabled, int frame)
+    {
         if (disabled == ChainContactOptimization.PassTolerance)
-            AssertSettledPose(optimized, control, frame);
+            AssertSettledPose(rig, optimized, control, frame);
         else
-            Assert.True(MemoryMarshal.AsBytes(optimized.JointsFromAnchor)
-                .SequenceEqual(MemoryMarshal.AsBytes(control.JointsFromAnchor)),
+            Assert.True(MemoryMarshal.AsBytes(optimized).SequenceEqual(MemoryMarshal.AsBytes(control)),
                 $"Joint frame bits diverged at frame {frame} with {disabled} disabled.");
     }
 
-    private static void AssertSettledPose(ChainSimulation optimized, ChainSimulation control, int frame)
+    private static void AssertSettledPose(ChainRig rig, ReadOnlySpan<Matrix4x4> optimized,
+        ReadOnlySpan<Matrix4x4> control, int frame)
     {
-        Assert.Equal(optimized.Rig.JointCount, control.JointsFromAnchor.Length);
+        Assert.Equal(rig.JointCount, control.Length);
         // Each depth has at most eight passes. Compare both the joint and the
         // drawn tip because a tip can move while its last joint stays fixed.
-        for (int chain = 0; chain < optimized.Rig.Chains.Count; chain++)
+        for (int chain = 0; chain < rig.Chains.Count; chain++)
         {
-            var definition = optimized.Rig.Chains[chain];
-            int first = optimized.Rig.FirstJoint(chain);
+            var definition = rig.Chains[chain];
+            int first = rig.FirstJoint(chain);
             int count = definition.Joints.Count;
             double bound = ChainContactPass.Tolerance * ChainSegmentContact.ContactPasses * count;
             for (int joint = first; joint < first + count; joint++)
-                AssertDistance(optimized.JointsFromAnchor[joint].Translation, control.JointsFromAnchor[joint].Translation, bound);
-            AssertDistance(Vector3.Transform(definition.Tip, optimized.JointsFromAnchor[first + count - 1]),
-                Vector3.Transform(definition.Tip, control.JointsFromAnchor[first + count - 1]), bound);
+                AssertDistance(optimized[joint].Translation, control[joint].Translation, bound);
+            AssertDistance(Vector3.Transform(definition.Tip, optimized[first + count - 1]),
+                Vector3.Transform(definition.Tip, control[first + count - 1]), bound);
         }
 
         void AssertDistance(Vector3 actual, Vector3 reference, double bound)

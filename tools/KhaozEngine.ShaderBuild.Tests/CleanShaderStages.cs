@@ -4,7 +4,7 @@ using KhaozEngine.ShaderBuild;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-/// <summary>One class's clean builds: stages shared between its manifests, and the model output bundle it reads twice.</summary>
+/// <summary>The stages one class's builds share, refused manifests included, and the model output bundle it reads twice.</summary>
 public sealed class CleanShaderStages : IDisposable
 {
     private readonly string _folder =
@@ -22,7 +22,7 @@ public sealed class CleanShaderStages : IDisposable
 
     internal (int Exit, string Error, byte[] Bundle) ModelOutputs => _modelOutputs.Value;
 
-    // Each build has a project cache of its own, so a stage is reused only when its arguments and sources are equal.
+    // A build locks its project cache and prunes it to the stages it used, so no two builds share one.
     internal byte[] Build(string manifest)
     {
         var project = Path.Combine(_folder, "projects", Guid.NewGuid().ToString("N"));

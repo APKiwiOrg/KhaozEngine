@@ -16,6 +16,7 @@
 2 paired KhaozEngine.Render.Tests/Gpu/NativeRendererOceanTests.cs the managed arm of a pair
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererPackedImageTests.cs the managed arm of a pair
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererParityTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererPropTests.cs a merged cluster drawn on both renderers
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererSettingsTests.cs the managed arm of a pair
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererUploadTests.cs the managed arm of a pair
 1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererVertexEffectsTests.cs the managed arm of a pair

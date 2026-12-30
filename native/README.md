@@ -7511,6 +7511,11 @@ It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Ter
 in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
 processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
 
+Most factors of the three products are zero or one. Without them six fused sums are left, and each element adds a
+positive zero, because the whole product gives no negative one. A factor of zero counts for nothing only beside a finite
+number. The settings let the largest float through as a scale, which can overflow in the matrix. So a row whose matrix
+is not finite takes the whole product.
+
 ##### What refuses a batch
 
 The managed build throws at the first bad layer and then has no cover for the region. So one bad layer refuses the

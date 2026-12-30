@@ -11,6 +11,7 @@
 #include "tiles_manifest_frame.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
+#include "worlddata/math/portable_math.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/channel_inputs.hpp"
@@ -18,10 +19,12 @@
 #include "worlddata/tiles/cover_settings.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/manifest.hpp"
+#include "worlddata/tiles/vector_math.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -412,9 +415,99 @@ built_batch build(const std::shared_ptr<const version>& snapshot, region_coord r
     return built;
 }
 
+/// SurfaceTransform of GroundCoverCandidateEvaluator.cs with every factor of its three products.
+world_matrix managed_product(const khaoz::fp::FpScope& scope, const cover_instance& row) {
+    const auto times = [](const world_matrix& left, const world_matrix& right) {
+        world_matrix product{};
+        for (std::size_t line = 0; line < 4; ++line)
+            for (std::size_t column = 0; column < 4; ++column) {
+                float sum = right.rows.at(0).at(column) * left.rows.at(line).at(0);
+                for (std::size_t term = 1; term < 4; ++term)
+                    sum = std::fma(right.rows.at(term).at(column), left.rows.at(line).at(term), sum);
+                product.rows.at(line).at(column) = sum;
+            }
+        return product;
+    };
+    const float sine = math::sinf(row.yaw_radians), cosine = math::cosf(row.yaw_radians), size = row.scale;
+    const auto &at = row.position, &up = row.normal;
+    const vec3 reference = std::abs(up.y) > 0.999F ? vec3{0.0F, 0.0F, 1.0F} : vec3{0.0F, 1.0F, 0.0F};
+    const auto right = normalize(scope, cross(scope, reference, up)),
+               forward = normalize(scope, cross(scope, right, up));
+    const world_matrix scaled{{{{size, 0, 0, 0}, {0, size, 0, 0}, {0, 0, size, 0}, {0, 0, 0, 1}}}};
+    const world_matrix turned{{{{cosine, 0, -sine, 0}, {0, 1, 0, 0}, {sine, 0, cosine, 0}, {0, 0, 0, 1}}}};
+    const world_matrix aligned{
+        {{{right.x, right.y, right.z, 0}, {up.x, up.y, up.z, 0}, {forward.x, forward.y, forward.z, 0}, {0, 0, 0, 1}}}};
+    const world_matrix moved{{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {at.x, at.y, at.z, 1}}}};
+    return times(times(times(scaled, turned), aligned), moved);
+}
+
+bool is_finite(const world_matrix& matrix) {
+    return std::ranges::all_of(matrix.rows, [](const auto& row) {
+        return std::ranges::all_of(row, [](float element) { return std::isfinite(element); });
+    });
+}
+
+/// Tells a negative zero from a positive one. Every NaN is the same.
+bool same_elements(const world_matrix& left, const world_matrix& right) {
+    return std::ranges::equal(left.rows, right.rows, [](const auto& row, const auto& other) {
+        return std::ranges::equal(row, other, [](float one, float two) {
+            return std::bit_cast<std::uint32_t>(one) == std::bit_cast<std::uint32_t>(two) ||
+                   (std::isnan(one) && std::isnan(two));
+        });
+    });
+}
+
 } // namespace
 
 TEST_SUITE("tiles_cover_channel") {
+    TEST_CASE("APlantMatrixHasTheBitsOfTheWholeProduct") {
+        constexpr float turn = 6.2831855F;
+        constexpr std::array scales{1.0F,     0.8F,   1000.0F, 0.0F,    -0.0F,    -1.5F,
+                                    smallest, 1e-30F, 1.0e30F, largest, infinite, not_a_number};
+        constexpr std::array yaws{0.0F, -0.0F, smallest, 0.7853982F, 1.5707964F, 2.5F,     3.1415927F,  4.0F,
+                                  5.5F, turn,  -1.0F,    1e6F,       largest,    infinite, not_a_number};
+        const float threshold = 0.999F;
+        const std::vector<vec3> normals{{0.0F, 1.0F, 0.0F},
+                                        {-0.0F, 1.0F, -0.0F},
+                                        {0.0F, -1.0F, 0.0F},
+                                        {0.0447F, threshold, 0.0F},
+                                        {0.0447F, std::nextafter(threshold, 1.0F), 0.0F},
+                                        {0.0F, threshold, -0.0447F},
+                                        {0.70710677F, 0.70710677F, 0.0F},
+                                        {0.0F, 0.70710677F, -0.70710677F},
+                                        {-0.8017837F, 0.26726124F, 0.5345225F},
+                                        {-0.43643578F, 0.8728716F, 0.21821789F},
+                                        {3.0F, 4.0F, -5.0F},
+                                        {smallest, 0.5F, -smallest},
+                                        {0.0F, 0.0F, 0.0F},
+                                        {largest, 1.0F, 0.0F},
+                                        {infinite, 1.0F, 0.0F},
+                                        {0.0F, not_a_number, 1.0F}};
+        const std::vector<vec3> positions{{12.5F, 0.5F, -30.25F},
+                                          {-0.0F, 0.0F, -smallest},
+                                          {largest, -largest, 1.0F},
+                                          {1.0F, infinite, 2.0F},
+                                          {-infinite, 0.0F, not_a_number}};
+        const khaoz::fp::FpScope scope;
+        std::size_t finite = 0, different = 0;
+        for (const float scale : scales)
+            for (const float yaw : yaws)
+                for (const auto& normal : normals)
+                    for (const auto& position : positions) {
+                        cover_instance row{};
+                        row.position = position;
+                        row.normal = normal;
+                        row.scale = scale;
+                        row.yaw_radians = yaw;
+                        const auto whole = managed_product(scope, row);
+                        finite += is_finite(whole) ? 1U : 0U;
+                        different += same_elements(cover_transform(scope, row), whole) ? 0U : 1U;
+                    }
+        CHECK(different == 0);
+        // Rows of both kinds.
+        CHECK((finite > 1000 && finite + 1000 < scales.size() * yaws.size() * normals.size() * positions.size()));
+    }
+
     TEST_CASE("ALayerIsCheckedAsItsConstructorDoes") {
         SUBCASE("names and planes") {
             check_settings({

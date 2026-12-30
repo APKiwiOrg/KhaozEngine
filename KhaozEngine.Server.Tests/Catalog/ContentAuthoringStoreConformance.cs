@@ -161,7 +161,7 @@ public abstract partial class ContentAuthoringStoreConformance
     /// <summary>The request every fixture publish sends, naming the base version it expects.</summary>
     /// <param name="expectedBaseVersion">The base version the caller believes it is publishing onto.</param>
     protected static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(CatalogFixtures.Actor, CatalogFixtures.Operator, "conformance", expectedBaseVersion);
+        => new(CatalogFixtures.Actor, CatalogFixtures.Operator, "conformance", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>Applies edits to the open draft, opening one when none is open.</summary>
     /// <param name="store">The store.</param>

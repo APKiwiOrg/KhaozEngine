@@ -12,13 +12,6 @@ namespace KhaozEngine.Tests.CodeHealth;
 
 internal static class SubnormalFloatHarness
 {
-    private static readonly string[] PlatformReferences =
-        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Where(path => path.Length > 0 &&
-            !Path.GetFileNameWithoutExtension(path).StartsWith("xunit", StringComparison.OrdinalIgnoreCase))
-        .ToArray();
-
     /// <summary>The tracked FloatUlp template, embedded from build/FloatUlp.cs.</summary>
     public static string HelperTemplate()
     {
@@ -45,19 +38,10 @@ internal static class SubnormalFloatHarness
     public static async Task<ImmutableArray<Diagnostic>> Run(string? scope, bool withXunit, bool warningsAsErrors,
         bool checkOverflow, params string[] sources)
     {
-        var referencePaths = withXunit
-            ? PlatformReferences.Concat(new[]
-            {
-                typeof(Xunit.Assert).Assembly.Location,
-                typeof(Xunit.FactAttribute).Assembly.Location,
-            })
-            : PlatformReferences;
-        var references = referencePaths.Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(path => MetadataReference.CreateFromFile(path));
         var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, path: $"/repo/Sample{index}.cs"));
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
             checkOverflow: checkOverflow, generalDiagnosticOption: warningsAsErrors ? ReportDiagnostic.Error : ReportDiagnostic.Default);
-        var compilation = CSharpCompilation.Create("SubnormalFloatHarness", trees, references, options);
+        var compilation = CSharpCompilation.Create("SubnormalFloatHarness", trees, SampleReferences.For(withXunit), options);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length > 0)
             throw new InvalidOperationException("Sample does not compile: " + string.Join("; ", errors.Select(e => e.ToString())));

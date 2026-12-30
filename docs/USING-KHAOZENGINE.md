@@ -23795,6 +23795,9 @@ The renderer-free foundation, one line each (all pure .NET / `System.Numerics`, 
   without inferring the missing name from prose. Root and array-element locations have no property name.
   An unknown property rejected by `additionalProperties` has its full instance path and property name.
   Malformed instance JSON still throws `JsonException`.
+  `JsonSchemaValidator.Prepare(schemaJson)` builds the schema once for checking many instances and gives the same
+  reports through `PreparedJsonSchema.Validate(instanceJson)` when every `$ref` resolves at build. It is not thread
+  safe, so give each parallel worker its own.
 - **`KhaozEngine.Serialization`**: shared `System.Text.Json` baselines. **JSONC (JSON with `//` / `/* */`
   comments and trailing commas) is the engine standard for hand-authored config, manifests, settings, and
   saves**: the `Jsonc` class is the single read policy every engine JSON load routes through (`Jsonc.Deserialize`
@@ -24561,13 +24564,19 @@ ContentDraft draft = await store.ApplyEditsAsync(
     ct);
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion)
+    {
+        ExpectedDraftHash = draft.Hash,             // the draft that was reviewed
+    },
     ct);
 ```
 
 `ExpectedBaseVersion` is required, not optional: two consoles cannot both publish the same draft, and the
 second one is refused with `base-version-moved` rather than producing a second version. The row publisher
 also reports `ContentAuthoringRefusal.BaseVersionMoved`, with `ExpectedBaseVersion` and `ActualBaseVersion`.
+`ExpectedDraftHash` has to be set as well. Give it the `ContentDraft.Hash` of the draft the person reviewed, and the
+store refuses any other draft with `FrozenDraftChanged`, so an edit made in between is not published unseen. Null
+publishes whichever draft stands and belongs in a seed or a test, never in a console.
 The result carries the
 new number, both manifest hashes, and the chunk accounting, so an operator sees that an edit to one row
 rewrote one chunk and reused the rest. `ContentRollback` builds a reviewable draft that restores an earlier
@@ -24612,7 +24621,7 @@ host trigger. `StoredEditOperationUnknown` carries `Type`, `Id`, `ActualOperatio
 need these refusals. A database ordinal is distinct from the submitted batch's zero-based `EditOrdinal`.
 SQL Server additionally reports `DraftEditIdentityMissing` with `Type` and `Id`, and `FamilyIdentityMissing`
 with `Type` and `FamilyKey`, when an insert returns no identity. Its contention adapter reports
-`TransactionContended` with `SqlErrorNumber` 1205 or 3960, while retaining the legacy `base-version-moved`
+`TransactionContended` with `SqlErrorNumber` 1205, 3960 or -2 (a wait past the command timeout), while retaining the legacy `base-version-moved`
 token and the same 409 handling. These provider numbers are typed values, never parsed message text.
 
 Text binding reports `TextBindingRowUnknown` with `Type`, `Id` 0 and `RowKey`. Final-row checks
@@ -24727,7 +24736,7 @@ ContentDraft draft = await text.ApplyChangesAsync(
     ct);
 
 await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion) { ExpectedDraftHash = draft.Hash },
     ct);
 ```
 
@@ -25194,7 +25203,7 @@ The operator adapter forwards a lower provider refusal as the original exception
 identifiers, findings and inner cause intact.
 
 The shared admin refusal adapter keeps its legacy token mappings and payload shapes. `publish-in-progress`,
-`edit-target-collision`, `text-state-mismatch` and `draft-open` map to 409. Other tokens map to 400 there,
+`edit-target-collision`, `text-state-mismatch`, `frozen-draft-changed` and `draft-open` map to 409. Other tokens map to 400 there,
 with a null token rendered as `malformed-request`. Details, remedies and action-specific conflicts retain
 their existing rendering. A consumer-built exception with a null `Refusal` remains supported.
 The admin text reads use the legacy `text-provenance-unknown` and `text-operation-unavailable` tokens to
@@ -25221,7 +25230,8 @@ The sixteen are `catalog-schema`, `catalog-list`, `catalog-get`, `catalog-edit`,
 `catalog-discard`, `catalog-validate`, `catalog-diff`, `catalog-publish`, `catalog-versions`, `catalog-pin`,
 `catalog-rollback`, `catalog-import`, `catalog-export`, `catalog-sweep` and `catalog-verify`. None returns
 202: an edit completes inside the request against the database, so an operator gets the real answer rather
-than an optimistic one. A rejected edit answers one object error carrying a stable reason token and EVERY
+than an optimistic one. A console sends the `draftHash` of the diff the operator saw back to `catalog-publish` as the
+required `expectedDraftHash`, and a draft that changed since then answers 409. A rejected edit answers one object error carrying a stable reason token and EVERY
 `KEC` finding rather than the first. Optimistic concurrency answers 409 naming both the expected and the
 actual base version, and a draft a publish holds frozen answers 409 naming the remedy. A mutating action
 reached by `GET` is refused 405 with `Allow: POST`. What the caller still owns is the console UI: the engine

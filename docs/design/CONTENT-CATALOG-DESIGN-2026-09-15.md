@@ -1319,7 +1319,7 @@ validator compares names.
 The transaction also differs. SQLite serializes IN PROCESS behind the
 `SqliteStoreConnection` gate plus an explicit transaction (`SqliteWalletStore.cs:69-70`). SQL Server takes no
 in-process semaphore and uses `IsolationLevel.Serializable` (`SqlServerWalletStore.cs:11-13`), which is what
-makes two consoles publishing concurrently a deadlock-or-abort rather than a race (section 11, row 4). The
+makes the second of two consoles publishing concurrently wait rather than race (section 11, row 4). The
 conformance suite asserts the OBSERVABLE behaviour, never the mechanism, so one suite covers both.
 
 ### 4.6 The audit, field level, through the schema
@@ -3383,7 +3383,7 @@ discarded draft leaves a trace. It is a 409 while a publish is in flight.
 ```json
 // request  POST /admin/actions/catalog-validate   (no body needed)
 // response 200
-{ "valid": false, "findingCount": 2, "findings": [
+{ "valid": false, "findingCount": 2, "draftHash": "5b1e...", "findings": [
     { "code": "KEC0005", "type": "item", "id": 61, "message": "required field 'tradable' is absent" },
     { "code": "KEC0006", "type": "loot_entry", "id": 418, "message": "field 'item' references item id 25, retired in version 46" } ] }
 ```
@@ -3397,7 +3397,7 @@ green validate followed by a red publish can only mean the draft changed in betw
 { "from": 46, "to": 0 }            // 0 means the draft-applied candidate
 
 // response 200
-{ "from": 46, "to": null, "changes": [
+{ "from": 46, "to": null, "draftHash": "5b1e...", "changes": [
     { "type": "item", "id": 13, "key": "stone_sword", "op": "update",
       "fields": [ { "field": "value", "before": "42", "after": "45" } ] },
     { "type": "item", "id": 61, "key": "iron_sword", "op": "add", "fields": [ ... ] } ],
@@ -3413,7 +3413,7 @@ of the one-item-edit budget (section 14, P6).
 // request  POST /admin/actions/catalog-publish
 { "operator": "oid:8f2c...", "note": "autumn price pass",
   "minimumServerBuild": 4120, "minimumClientBuild": 4118,
-  "expectedBaseVersion": 47 }
+  "expectedBaseVersion": 47, "expectedDraftHash": "5b1e..." }
 
 // response 200
 { "version": 48, "serverManifestHash": "9f3c...", "clientManifestHash": "1a7d...",
@@ -3428,6 +3428,13 @@ of the one-item-edit budget (section 14, P6).
 draft, because the second one's expectation is stale and it gets a 409 naming both numbers. That is the same
 shape as `JournalStreamMutation.ExpectedVersion` (`a-engine.md:424-427`), and it turns section 11 row 4 from a
 race into an error message.
+
+`expectedDraftHash` is REQUIRED too and names the draft that was reviewed. The base version does not move when a second
+person edits the draft, so without it an edit made between the diff and the publish goes out unseen. The diff and the
+dry run each read the draft once and return the hash of exactly that read. The diff does so only against the active
+version, because that is what a publish changes. The store's freeze compares it in the step
+that reads what it publishes. Any other draft is a 409 under `frozen-draft-changed` with a remedy and nothing written,
+and the answer leaves out the hash that now stands, so a console cannot send it back unread.
 
 `minimumServerBuild` and `minimumClientBuild` are CONSUMER-SUPPLIED and the engine never interprets them
 beyond comparing (contracts 7.4). The default when omitted is to carry FORWARD the previous version's values,
@@ -3617,7 +3624,7 @@ deciding which copy is right and only a republish can know that.
 | 1 | A chunk file on the server's disk is corrupt | Hash mismatch at boot step 6, or `catalog-verify` (10.11) on demand | Boot fails closed, exit 3, the hash and reason on stderr (9.6). A running server is unaffected, its bytes are already decoded and in memory. | Delete the file and refetch from the remote store, or republish the version. The chunk is content addressed, so any copy that hashes correctly is the right one. |
 | 2 | A chunk is missing on the client | `missing` is non-empty after the fetch loop (8.7) | The client stays at the connect door showing a fetch-progress notice. It never joins with a partial catalog. | Retry with backoff. If the remote genuinely lacks it, the pack store is broken and an operator runs `catalog-verify` server side. |
 | 3 | The manifest hash does not match | The `CachingPackStore` verify on read (8.4) | The manifest is discarded, refetched once, and a second mismatch leaves the client at the door with `manifest-hash-mismatch`. | Operator side. Either a store wrote bytes under the wrong name, which `PutAsync`'s verify (8.1) makes impossible for the engine's own providers, or a cache or proxy is serving stale bytes for a content address, which is a deployment defect. |
-| 4 | Two consoles publish concurrently | `expectedBaseVersion` optimistic concurrency and the draft freeze marker (6.2), plus commit-time version confirmation (6.10) | The second publish gets 409 naming both version numbers. On SQL Server a `Serializable` transaction may instead abort with a serialization failure, reported as the same 409. | The second operator refreshes, sees the first publish's diff, and decides. No torn version is possible, because the whole commit is one transaction (4.8). |
+| 4 | Two consoles publish concurrently | `expectedBaseVersion` optimistic concurrency and the draft freeze marker (6.2), plus commit-time version confirmation (6.10) | The second publish gets 409 naming both version numbers. On SQL Server its transaction waits for the first one before it reads. | The second operator refreshes, sees the first publish's diff, and decides. No torn version is possible, because the whole commit is one transaction (4.8). |
 | 5 | The authoring database is unreachable at boot | The provider throws on connect at boot step 2 | Boot fails closed, exit 3. | The database is only needed to READ the active version number when the server is configured to take it from the store. A server configured with a pinned version and a pack store needs no database at boot at all, which is the deployment this design recommends for a game server: the authoring database is a TOOLING dependency, not a runtime one. |
 | 6 | A client download is interrupted part way | The next `missing` recomputation (8.7) | Nothing. The chunks that arrived are cached and verified. | Resume by recomputing `missing`. There is no resume state beyond the cache, because a chunk is atomic. |
 | 7 | Client cache poisoning: a local file is replaced with attacker bytes | Hash verify on every read from the cache (8.4) | The entry is discarded and refetched. | Automatic. This is the reason the cache verifies on READ and not only on write. Section 13.5 spends what a local attacker can and cannot achieve. |

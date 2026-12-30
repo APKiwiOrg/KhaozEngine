@@ -39,7 +39,7 @@ public sealed partial class SqlServerContentAuthoringStore
         ArgumentNullException.ThrowIfNull(operatorId);
         ArgumentNullException.ThrowIfNull(note);
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 if (!await VersionExistsAsync(scope, targetVersion, token).ConfigureAwait(false))

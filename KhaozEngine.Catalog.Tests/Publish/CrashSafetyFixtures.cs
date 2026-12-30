@@ -103,7 +103,7 @@ internal sealed class CrashSafetyHarness : IDisposable
     /// <summary>The request a crash publish sends, naming the base version it expects.</summary>
     /// <param name="expectedBaseVersion">The base version the caller believes it is publishing onto.</param>
     public static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(PublishFixtures.Actor, "oid:tests", "crash safety", expectedBaseVersion);
+        => new(PublishFixtures.Actor, "oid:tests", "crash safety", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>The edit every nine-step case publishes: one row repriced, which allocates no id.</summary>
     public static ContentEdit Reprice()

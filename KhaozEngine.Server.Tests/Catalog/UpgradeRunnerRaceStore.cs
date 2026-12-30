@@ -200,10 +200,10 @@ internal sealed class UpgradeRunnerRaceStore : ForwardingContentAuthoringStore,
         => Text.FreezeChangesAsync(expectedBaseVersion, cancellationToken);
 
     public async Task<ContentTextPublishSnapshot> FreezeExpectedChangesAsync(
-        int expectedBaseVersion, ContentDraft expected, CancellationToken cancellationToken)
+        int expectedBaseVersion, string expectedDraftHash, CancellationToken cancellationToken)
     {
         ContentTextPublishSnapshot snapshot = await ((IContentExpectedDraftFreeze)Inner)
-            .FreezeExpectedChangesAsync(expectedBaseVersion, expected, cancellationToken);
+            .FreezeExpectedChangesAsync(expectedBaseVersion, expectedDraftHash, cancellationToken);
         await AtAsync(UpgradeRunnerStep.Frozen);
         return snapshot;
     }

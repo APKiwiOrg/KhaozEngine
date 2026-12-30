@@ -8,7 +8,6 @@ using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public sealed class CertifiedRigidSweepCorrespondenceTests
 {
     [Trait("Category", "NativePhysics")]

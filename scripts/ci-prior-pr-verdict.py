@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 from time import monotonic
@@ -23,6 +24,8 @@ SELECTION_STEPS = {PRODUCT: 'Resolve build and test roots'}
 NATIVE_SCOPE_STEP = 'Run ./.github/actions/native-ci-scope'
 # A label removal reruns only the lanes it releases, so its verdict carries the rest from another tree.
 GROUP_REQUIRED_JOBS = {PRODUCT: ('Linux x64 product',)}
+# A run without a native Linux build, or with one test part, skips this job and compiles in the parts.
+PRODUCT_OUTPUT_JOB = 'Build: product test output'
 ROUTE_WRAPPERS = {'gpu': ('GPU', 'GPU Metal'), 'terrain': ('Terrain format',),
                   'tooling': ('Tooling validation',), 'nav': ('Tooling validation',)}
 QUEUE_REF = re.compile(r'refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40})')
@@ -201,6 +204,10 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
         if (len(matching) != 1 or (matching[0]['run_id'], matching[0]['run_attempt']) != (run_id, attempt)
                 or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
             return f'The prior attempt did not run {name}.'
+    if workflow == PRODUCT:
+        outputs = [(job['run_id'], job['status'], job['conclusion']) for job in jobs if job['name'] == PRODUCT_OUTPUT_JOB]
+        if len(outputs) != 1 or outputs[0] not in ((run_id, 'completed', 'success'), (run_id, 'completed', 'skipped')):
+            return f'The prior attempt did not pass or skip {PRODUCT_OUTPUT_JOB}.'
     for route in group['routes']:
         wrappers = ROUTE_WRAPPERS[route]
         if route == 'terrain' and 'gpu' not in group['routes']:
@@ -301,8 +308,9 @@ def main():
         parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
                      'or a merge group event with known routes and scope')
     if group and args.workflow == PRODUCT:
-        if (not isinstance(parts, list) or len(parts) > 3 or any(type(part) is not int for part in parts)
-                or parts != list(range(1, len(parts) + 1)) or (args.scope_full == 'true' and len(parts) != 3)):
+        full_parts = runpy.run_path(str(Path(__file__).with_name('ci-product-build.py')))['full_test_parts']()
+        if (not isinstance(parts, list) or any(type(part) is not int for part in parts)
+                or parts != full_parts[:len(parts)] or (args.scope_full == 'true' and parts != full_parts)):
             parser.error('Require the complete sequence of selected product test parts')
     elif parts is not None:
         parser.error('Product test parts apply only to Product CI merge groups')

@@ -37,6 +37,7 @@ def dispatched(library, **values):
     """A run with the Scope outputs of a dispatch, which routes no pull request lane."""
     scope = {"full": "true", "reuse": "false", "group-reuse": "false", "native": "true", "candidate": "true",
              "build": "true", "water": "true", "physics": "true", "segments": "[]", "test-parts": "[1,2,3]",
+             "ready-build": "true",
              "pr-tooling-suites": "[]"}
     return ScopedRun({"github.event_name": "workflow_dispatch", "inputs.native-library": library,
                       "needs.scope.result": "success", "github.ref": "refs/heads/main",

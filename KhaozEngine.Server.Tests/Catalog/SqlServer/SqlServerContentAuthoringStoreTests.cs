@@ -36,7 +36,7 @@ public class SqlServerContentAuthoringStoreTests
     static ContentTypeRegistry Registry() => CatalogFixtures.Registry(CatalogFixtures.ThingSpec);
 
     static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "sql server provider tests", expectedBaseVersion);
+        => new(Actor, Operator, "sql server provider tests", expectedBaseVersion) { ExpectedDraftHash = null };
 
     static async Task<SqlServerContentAuthoringStore> OpenAsync(
         SqlServerCatalogDatabase database,

@@ -51,9 +51,9 @@ void verify(const search_result& actual, const nav_corpus::path_answer& expected
     }
 }
 
-std::size_t replay(const std::filesystem::path& path, std::array<bool, 4>& sliced) {
-    INFO(path.filename().string());
-    auto corpus = nav_corpus::read(path);
+std::size_t replay(const std::filesystem::path& file, std::array<bool, 4>& sliced) {
+    INFO(file.filename().string());
+    auto corpus = nav_corpus::read(file);
     nav_test::token map_token;
     const auto descriptor = corpus.descriptor();
     REQUIRE(khaoz_nav_map_create(&descriptor, &map_token.value) == KHAOZ_OK);

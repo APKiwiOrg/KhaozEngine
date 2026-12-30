@@ -233,7 +233,7 @@ TEST_SUITE("nav_grids") {
             map.add(9, 1);
             map.join({0, 4, 0}, {1, 5, 0}, 4.0F, kind);
             const grid_world world(map);
-            const auto landing = kind == KHAOZ_NAV_LINK_HOP ? hop : kind == KHAOZ_NAV_LINK_DROP ? drop : walk;
+            const uint32_t landing = kind == KHAOZ_NAV_LINK_HOP ? hop : kind == KHAOZ_NAV_LINK_DROP ? drop : walk;
             check_route(ask(world.to({0.5F, 3.0F, 0.5F}, {8.75F, 0.0F, 0.5F})), complete,
                         {{4.5F, 0.5F, 0, walk}, {5.5F, 0.5F, 1, landing}, {8.75F, 0.5F, 1, walk}});
             // The goal beside a drop's landing makes up for the waypoint that the pull took.

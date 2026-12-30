@@ -1,4 +1,6 @@
 using System;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_tiles_move_kind;
 
 namespace KhaozEngine.TileWorld;
 
@@ -18,6 +20,13 @@ public static class TileCollision
     /// BOTH of its tiles, the way <see cref="CanStep"/> reads the edge it crosses, so a wall set on one side only
     /// still refuses. For a one tile agent this is exactly <see cref="IsBlocked"/> negated.</summary>
     public static bool CanStand(TileCollisionMap map, int x, int z, int plane, int agentSize = 1)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        if (agentSize < 1) throw new ArgumentOutOfRangeException(nameof(agentSize));
+        return map.Live.CanMove(new(x, z, plane), agentSize, (byte)KHAOZ_TILES_MOVE_STAND, default);
+    }
+
+    internal static bool ManagedCanStand(TileCollisionMap map, int x, int z, int plane, int agentSize = 1)
     {
         ArgumentNullException.ThrowIfNull(map);
         if (agentSize < 1) throw new ArgumentOutOfRangeException(nameof(agentSize));
@@ -47,6 +56,31 @@ public static class TileCollision
     {
         ArgumentNullException.ThrowIfNull(map);
         if (agentSize < 1) throw new ArgumentOutOfRangeException(nameof(agentSize));
+        _ = TileDirections.Delta(dir); // refuses a value that names no direction
+        return map.Live.CanMove(new(x, z, plane), agentSize, (byte)KHAOZ_TILES_MOVE_STEP, dir);
+    }
+
+    /// <summary>The four cardinal steps of a one tile body from a tile, asked in one native call.</summary>
+    internal static (bool N, bool E, bool S, bool W) CardinalSteps(TileCollisionMap map, int x, int z, int plane)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        Span<khaoz_tiles_move_question> questions = stackalloc khaoz_tiles_move_question[4];
+        Span<byte> answers = stackalloc byte[4];
+        ReadOnlySpan<TileDirection> directions = [TileDirection.N, TileDirection.E, TileDirection.S, TileDirection.W];
+        for (int i = 0; i < questions.Length; i++)
+            questions[i] = new()
+            {
+                tile = TileMapRead.Coord(new(x, z, plane)), size = 1, kind = (byte)KHAOZ_TILES_MOVE_STEP,
+                direction = (byte)directions[i],
+            };
+        map.Live.CanMove(questions, answers);
+        return (answers[0] != 0, answers[1] != 0, answers[2] != 0, answers[3] != 0);
+    }
+
+    internal static bool ManagedCanStep(TileCollisionMap map, int x, int z, int plane, TileDirection dir, int agentSize = 1)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        if (agentSize < 1) throw new ArgumentOutOfRangeException(nameof(agentSize));
         for (int dz = 0; dz < agentSize; dz++)
             for (int dx = 0; dx < agentSize; dx++)
                 if (!CanStep1(map, x + dx, z + dz, plane, dir)) return false;
@@ -54,7 +88,7 @@ public static class TileCollision
         // The per-tile steps cross every internal edge along the axis of travel but not the perpendicular ones, so a
         // body could otherwise straddle a wall it walks beside.
         (int ddx, int ddz) = TileDirections.Delta(dir);
-        return CanStand(map, x + ddx, z + ddz, plane, agentSize);
+        return ManagedCanStand(map, x + ddx, z + ddz, plane, agentSize);
     }
 
     static bool CanStep1(TileCollisionMap map, int x, int z, int plane, TileDirection dir)

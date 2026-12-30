@@ -61,9 +61,17 @@ public static class TilePathfinder
         ArgumentNullException.ThrowIfNull(map);
         RequireRadius(maxRadius);
         RequireRepresentableWindow(start, maxRadius);
+        return TileLiveSearch.ToGoal(map, plane, start, goal, agentSize, maxRadius, scratch);
+    }
+
+    internal static TilePath ManagedFindPath(TileCollisionMap map, int plane, TileCoord start, TileCoord goal, int agentSize = 1, int maxRadius = DefaultMaxRadius, TilePathfinderScratch? scratch = null)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        RequireRadius(maxRadius);
+        RequireRepresentableWindow(start, maxRadius);
         if (start.X == goal.X && start.Z == goal.Z) return TilePath.Empty(new TileCoord(start.X, start.Z, plane));
 
-        var window = new SearchWindow(start, maxRadius, scratch);
+        var window = new SearchWindow(start, maxRadius);
         int endIndex = Flood(map, plane, agentSize, window, scratch, goals: null, goal, out _);
         bool reached = endIndex >= 0;
         if (!reached) endIndex = NearestReachable(window, goal);
@@ -106,12 +114,23 @@ public static class TilePathfinder
         ArgumentNullException.ThrowIfNull(goals);
         RequireRadius(maxRadius);
         RequireRepresentableWindow(start, maxRadius);
+        return TileLiveSearch.ToAny(map, plane, start, goals, agentSize, maxRadius, scratch, out goalIndex);
+    }
+
+    internal static TilePath ManagedFindPathToAny(TileCollisionMap map, int plane, TileCoord start,
+        IReadOnlyList<TileCoord> goals, int agentSize, int maxRadius, TilePathfinderScratch? scratch,
+        out int goalIndex)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(goals);
+        RequireRadius(maxRadius);
+        RequireRepresentableWindow(start, maxRadius);
 
         goalIndex = -1;
         var origin = new TileCoord(start.X, start.Z, plane);
         if (goals.Count == 0) return new TilePath(Array.Empty<TileCoord>(), reached: false, origin);
 
-        var window = new SearchWindow(start, maxRadius, scratch);
+        var window = new SearchWindow(start, maxRadius);
         int endIndex = Flood(map, plane, agentSize, window, scratch, goals, default, out goalIndex);
         if (endIndex < 0) return new TilePath(Array.Empty<TileCoord>(), reached: false, origin);
         if (endIndex == window.StartIndex) return TilePath.Empty(origin);
@@ -189,7 +208,7 @@ public static class TilePathfinder
                     int wx = (int)windowX, wz = (int)windowZ;
                     int ni = wz * side + wx;
                     if (dist[ni] >= 0) continue;
-                    if (!TileCollision.CanStep(map, cx, cz, plane, d, agentSize)) continue;
+                    if (!TileCollision.ManagedCanStep(map, cx, cz, plane, d, agentSize)) continue;
                     dist[ni] = dist[cur] + 1;
                     parent[ni] = (byte)d;
                     if (goalCells is null && nx == single.X && nz == single.Z) { goalIndex = 0; endIndex = ni; break; }
@@ -283,91 +302,67 @@ public static class TilePathfinder
         internal readonly int OriginZ;
         internal readonly int StartIndex;
 
-        internal SearchWindow(TileCoord start, int maxRadius, TilePathfinderScratch? scratch)
+        internal SearchWindow(TileCoord start, int maxRadius)
         {
             Side = 2 * maxRadius + 1;
             Cells = Side * Side;
             OriginX = start.X - maxRadius;
             OriginZ = start.Z - maxRadius;
             StartIndex = maxRadius * Side + maxRadius;
-            if (scratch is null)
-            {
-                Dist = new int[Cells];
-                Parent = new byte[Cells];
-                Array.Fill(Dist, -1);
-                Queue = new Queue<int>();
-            }
-            else
-            {
-                scratch.Reset(Cells);
-                Dist = scratch.Dist;
-                Parent = scratch.Parent;
-                Queue = scratch.Queue;
-            }
+            Dist = new int[Cells];
+            Parent = new byte[Cells];
+            Array.Fill(Dist, -1);
+            Queue = new Queue<int>();
         }
-
     }
 }
 
 /// <summary>Reusable working memory for <see cref="TilePathfinder.FindPath"/> and
-/// <see cref="TilePathfinder.FindPathToAny"/>: the two <c>(2r + 1)^2</c> window
-/// arrays and the BFS queue, kept across calls so a caller that paths on a tick stops allocating about 83 KB per
-/// search at the default radius. Hand the same instance to every call on one thread.
+/// <see cref="TilePathfinder.FindPathToAny"/>: the window arrays and buffers that the native search borrows, kept
+/// across calls so a caller that paths on a tick stops allocating them. Hand the same instance to every call on one
+/// thread.
 /// <para>NOT thread safe, and deliberately so: it is one mutable buffer set. A server gives each worker its own,
 /// and two searches sharing one instance corrupt each other's window. It also holds its arrays for as long as it
 /// lives, so a scratch sized for a huge radius keeps that memory resident.</para>
-/// <para>It changes NOTHING about the walk. <see cref="TilePathfinder.FindPath"/> resets the window to exactly
-/// what freshly allocated arrays hold before every search, so a scratch-fed path is byte identical to the
-/// allocating one, which server-authoritative movement relies on.</para></summary>
+/// <para>It changes NOTHING about the walk. A scratch-fed path is byte identical to the allocating one, which
+/// server-authoritative movement relies on.</para></summary>
 public sealed class TilePathfinderScratch
 {
-    // Internal rather than properties: TilePathfinder reads them directly on the hot path, and nothing outside
-    // this assembly has any business seeing a half-reset window.
-    internal int[] Dist = Array.Empty<int>();
-    internal byte[] Parent = Array.Empty<byte>();
-    internal readonly Queue<int> Queue = new();
+    internal readonly TileLivePathScratch Live;
+    internal int[] Dist => Live.Distances;
+    internal byte[] Parent => Live.Parents;
     /// <summary>Null until <see cref="TilePathAdapter"/> searches here.</summary>
     internal TilePathWorkspace? Native;
 
-    // Test seam (InternalsVisibleTo), and the reason it is not a public diagnostic is that a game has no use for
-    // it. Cells dequeued and searches run through this instance, ACCUMULATED and never cleared by Reset, because
-    // what a multi-goal search is worth is the TOTAL across a call that used to run one flood per candidate, which
-    // a per-search number cannot show. The flood counts into a local and folds it in once, so the loop itself
-    // carries no branch for this.
+    // What a multi-goal search is worth is the TOTAL across a call, so both only ever accumulate.
     internal long CellsExpanded;
     internal int SearchesRun;
 
     /// <summary>An empty scratch that sizes itself on its first search.</summary>
-    public TilePathfinderScratch() { }
+    public TilePathfinderScratch() => Live = new();
+
+    private TilePathfinderScratch(bool borrows) => Live = new(borrows);
+
+    /// <summary>The scratch of one search whose caller gave none.</summary>
+    internal static TilePathfinderScratch OneOff() => new(borrows: true);
 
     /// <summary>A scratch pre-sized for searches up to <paramref name="maxRadius"/>, so the first search does not
     /// allocate either. A bigger radius later still works, growing the arrays once.</summary>
     /// <param name="maxRadius">Half width of the largest window this scratch should hold, 1..<see
     /// cref="TilePathfinder.MaxSearchRadius"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxRadius"/> is outside that range.</exception>
-    public TilePathfinderScratch(int maxRadius)
+    public TilePathfinderScratch(int maxRadius) : this()
     {
         if (maxRadius < 1 || maxRadius > TilePathfinder.MaxSearchRadius)
             throw new ArgumentOutOfRangeException(nameof(maxRadius), maxRadius, $"maxRadius must be 1..{TilePathfinder.MaxSearchRadius}");
         int side = 2 * maxRadius + 1;
-        Reserve(side * side);
+        Live.Reserve(side * side, 64);
+        Live.ReserveTargets(64);
     }
 
     /// <summary>Window cells this scratch can hold without growing, <c>(2r + 1)^2</c> for the radius it was sized
     /// to and 0 for one that has never searched.</summary>
-    public int Capacity => Dist.Length;
-
-    // Both arrays are put back into their freshly-allocated state over the cells this search will touch: dist
-    // filled with -1, parent zeroed. Zeroing parent is not strictly needed, since a cell's parent is written
-    // before anything walks back through it, but it costs a quarter of the fill that is already happening and it
-    // makes "identical to fresh arrays" true of the whole buffer rather than of an argument about read order.
-    internal void Reset(int cells)
-    {
-        Reserve(cells);
-        Array.Fill(Dist, -1, 0, cells);
-        Array.Clear(Parent, 0, cells);
-        Queue.Clear();
-    }
+    public int Capacity => Live.Distances.Length;
 
     internal void ClearCounters()
     {
@@ -378,7 +373,7 @@ public sealed class TilePathfinderScratch
     /// <summary>Makes room for a new window of this many cells, which gives up the walk of an earlier native search.</summary>
     internal void Reserve(int cells)
     {
-        if (Dist.Length < cells) (Dist, Parent) = (new int[cells], new byte[cells]);
+        Live.Reserve(cells, 0);
         Native?.Active = default;
     }
 }

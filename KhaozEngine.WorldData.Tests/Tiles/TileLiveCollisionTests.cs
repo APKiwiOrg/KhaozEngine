@@ -180,11 +180,11 @@ public sealed class TileLiveCollisionTests
 
             long beforeCells = expected.CellsExpanded;
             int beforeSearches = expected.SearchesRun;
-            TilePath path = TilePathfinder.FindPath(map, plane, start, goal, size, radius, expected);
+            TilePath path = TilePathfinder.ManagedFindPath(map, plane, start, goal, size, radius, expected);
             Compare(path, path.Reached ? 0 : -1, answers[0], beforeCells, beforeSearches);
             beforeCells = expected.CellsExpanded;
             beforeSearches = expected.SearchesRun;
-            path = TilePathfinder.FindPathToAny(map, plane, start, goals, size, radius, expected, out int winner);
+            path = TilePathfinder.ManagedFindPathToAny(map, plane, start, goals, size, radius, expected, out int winner);
             Compare(path, winner, answers[1], beforeCells, beforeSearches);
             Assert.Equal(answers[0].step_count + answers[1].step_count, needs.steps);
         }

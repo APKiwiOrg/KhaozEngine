@@ -130,7 +130,8 @@ with open("hosts.jsonl", "a") as log:
 if listing:
     print("The following Tests are available:", *os.environ["LISTED"].split(), sep=chr(10) + "    ")
 else:
-    pathlib.Path("filter").write_text(sys.argv[sys.argv.index("--filter") + 1])
+    with open("filters", "a") as log:
+        log.write(sys.argv[sys.argv.index("--filter") + 1] + chr(10))
 sys.exit(not listing and os.environ["FAILS"] in names)
 """
     EDITOR, RENDER, LISTING = ["KhaozEngine.MapEditor.Tests"], ["KhaozEngine.Render.Tests"], ["listing"]
@@ -138,7 +139,7 @@ sys.exit(not listing and os.environ["FAILS"] in names)
     PLAN = runpy.run_path(str(REPO / "scripts/gpu-test-shards.py"))
 
     def hosts(self, shard, fails="", listed=True, **inputs):
-        """Whether the step passed, the test projects of each host it started and the last filter it gave one."""
+        """Whether the step passed, the test projects of each host it started and the filter of each one that runs tests."""
         call = NativeLibraryTests().call("cross-platform-gpu.yml", legs="metal-native", **inputs)
         row, = (row for row in call.matrices("gpu-golden") if row["shard"] == shard)
         context = Context(call, "gpu-golden", row)
@@ -159,7 +160,7 @@ sys.exit(not listing and os.environ["FAILS"] in names)
             run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", suite["run"]], cwd=root,
                                  env=env, capture_output=True, text=True)
             started = [json.loads(line) for line in (root / "hosts.jsonl").read_text().splitlines()]
-            return run.returncode == 0, started, (root / "filter").read_text()
+            return run.returncode == 0, started, (root / "filters").read_text().splitlines()
 
     def test_projects_1_runs_map_editor_alone_and_first_then_its_projects_then_its_guarded_slice(self):
         every = [self.EDITOR, self.MOVED, self.LISTING, self.RENDER]
@@ -172,10 +173,20 @@ sys.exit(not listing and os.environ["FAILS"] in names)
             ("the candidate", {"metalImplementation": "candidate"}, True, every[2:]),
         ):
             with self.subTest(label):
-                passed, started, selection = self.hosts("projects-1", **options)
+                passed, started, filters = self.hosts("projects-1", **options)
                 self.assertEqual((passes, stages), (passed, started))
                 self.assertEqual(stages[-1] == self.RENDER,
-                                 self.PLAN["slice_filter"]("metal-native", "projects-1") in selection)
+                                 self.PLAN["slice_filter"]("metal-native", "projects-1") in filters[-1])
+                self.assertFalse([text for text in filters if "MacLanding" in text], "only a landing leaves tests out")
+
+    def test_a_landing_takes_from_the_ordinary_projects_only_what_needs_a_mac(self):
+        landing = {Path(path).stem for path in self.PLAN["landing_projects"](REPO / "KhaozEngine.slnx")}
+        passed, started, filters = self.hosts("projects-1", planFor="merge_group")
+        self.assertEqual((True, [self.EDITOR, sorted(landing - set(self.EDITOR)), self.LISTING, self.RENDER]), (passed, started))
+        self.assertEqual([True, True, False], [self.PLAN["LANDING_FILTER"] in text for text in filters])
+        self.assertTrue(all(self.PLAN["FULL_FILTER"] in text for text in filters))
+        self.assertIn(self.PLAN["slice_filter"](self.PLAN["METAL_LANDING"], "projects-1"), filters[-1])
+        self.assertEqual((True, [self.LISTING, self.RENDER]), self.hosts("render-1", planFor="merge_group")[:2])
 
     def test_a_single_job_runs_map_editor_alone_and_then_every_other_project(self):
         tests = {Path(path).stem for path in self.PLAN["solution_test_projects"](REPO / "KhaozEngine.slnx").values()}

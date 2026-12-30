@@ -324,6 +324,11 @@ In this repository:
   with the reason and where it runs instead. A job that runs tests uploads its result files in a step named
   `Keep test results: ARCHIVE`. See
   [the check](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs).
+- A landing runs an ordinary test on a Mac only when it draws or has the trait `MacLanding`. Shipped code for macOS needs
+  `[Trait("MacLanding", "KhaozEngine.Project")]` on the test class that covers it, or a convention check is red. Keep the
+  marked tests short, since the whole set has two minutes. A new attribute for tests that draw gives the trait
+  `GpuDevice=Required`, as `GpuFact` does. See
+  [the set](design/CI-SELECTIVE-TESTS.md#the-tests-of-a-landing-that-need-a-mac).
 
 Mark headless physics conformance cases that must run on every shipping native RID with
 `[Trait("Category", "NativePhysics")]`, and build their worlds through `test-shared/PhysicsBackendWorlds.cs`,

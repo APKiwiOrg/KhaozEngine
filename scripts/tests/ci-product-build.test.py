@@ -1440,7 +1440,7 @@ def scope_inputs(workflow, rules):
 NON_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|("{3,}).*?\1|@"(?:""|[^"])*"|'
                       r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
 FACT_TYPE = re.compile(r'\bclass\s+(\w+Attribute)\s*:\s*(?:[\w.]+\.)?'
-                       r'(?:FactAttribute|TheoryAttribute)\s*\{')
+                       r'(?:FactAttribute|TheoryAttribute)\s*(?:,\s*[\w.]+\s*)*\{')
 TEST_GATE = re.compile(r'\b(?:GpuTestGate\s*\.\s*SkipReason\s*\(|'
                        r'Environment\s*\.\s*GetEnvironmentVariable\(\s*"KE_GPU_TESTS"\s*\))')
 
@@ -1492,6 +1492,18 @@ def device_tests(canonical, manifest):
         if root and root not in roots and use.search(source_code(path)):
             roots.add(root)
     return roots, use
+
+
+def check_gpu_traits(canonical, manifest):
+    """A landing selects by the trait, so an attribute that needs a device has to give it in every ordinary project."""
+    roots = {str(Path(path).parent) for entry in manifest.values() if entry['role'] == 'test' for path in entry['roots'] if path in canonical}
+    for path in sources_naming('GpuTestGate'):
+        if path.parts[0] not in roots - {'KhaozEngine.Render.Tests'} and path.parts[0] != 'KhaozEngine.TestSupport.Gpu':
+            continue
+        code = (ROOT / path).read_text()
+        for declaration in FACT_TYPE.finditer(code):
+            if TEST_GATE.search(class_body(code, declaration.end())):
+                assert re.search(r'\[TraitDiscoverer\([^\]]*\)\]\s*(?:\w+\s+)*$', code[:declaration.start()]), (path, declaration[1])
 
 
 def runs_path(matcher, rules, requested, path):
@@ -1598,6 +1610,11 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     assert all(manifest[segment]['role'] == 'test' for segment in requested), requested
     selected = {path for segment in requested for path in manifest[segment]['roots']}
     assert selected == gpu_roots, f'GPU segment roots differ from device tests: {sorted(selected ^ gpu_roots)}'
+    shards = runpy.run_path(str(ROOT / 'scripts/gpu-test-shards.py'))
+    drawn = shards['gpu_test_projects'](ROOT / 'KhaozEngine.slnx')
+    assert drawn == gpu_roots, f'A landing finds other projects that draw: {sorted(drawn ^ gpu_roots)}'
+    assert gpu_roots - {shards['RENDER_PROJECT']} <= shards['landing_projects'](ROOT / 'KhaozEngine.slnx')
+    check_gpu_traits(canonical, manifest)
     outside = 'tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfWaterOpticsRecipeTests.cs'
     assert use.search(source_code(outside)) and not any(
         outside.startswith(str(Path(project).parent) + '/') for project in canonical
@@ -1624,7 +1641,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     output = scratch / 'gpu-leg-output'
     for event, metal_shards in (
         ('pull_request', {''}),
-        ('merge_group', {'rest', 'projects-1', 'render-1', 'render-2'}),
+        ('merge_group', {'projects-1', 'render-1', 'render-2'}),
         ('push', {''}),
     ):
         output.write_text('')
@@ -1662,8 +1679,18 @@ def check_metal_test_output(matcher, scratch):
     assert producer in product["gpu-pr-metal"]["needs"] and producer in gpu["gpu-golden"]["needs"]
     assert not {producer} & {*product["gpu-pr"]["needs"], *product["gpu-pr"]["with"]}, "only Metal waits for its test output"
     assert product[producer]["steps"][-1]["uses"] == gpu[producer]["steps"][-1]["uses"]
+    landing = runpy.run_path(str(ROOT / "scripts/gpu-test-shards.py"))["METAL_LANDING"]
+    assert product[producer]["steps"][-1]["with"] == {"plan": landing}
+    uploads = [step for step in Document("action.yml", (ROOT / ".github/actions/metal-test-output/action.yml").read_text())
+               .read()["runs"]["steps"] if "upload-artifact" in step.get("uses", "")]
+    archives = runpy.run_path(str(ROOT / "scripts/metal-test-output.py"))["archives"]
+    for plan in (landing, "metal-native"):
+        run = ScopedRun({"inputs.plan": plan})
+        kept = {step["with"]["name"] for step in uploads if "if" not in step or run.holds(run.condition(step["if"]))}
+        assert kept == {f"metal-tests-{name}" for name in archives(plan)}, (plan, kept)
     pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
-    selected = {"render-1": "render", "render-2": "render", "rest": "rest", "projects-1": "projects-1"}
+    landed = {"render-1": "render", "render-2": "render", "projects-1": "projects-1"}
+    selected = {**landed, "rest": "rest"}
 
     def matrix(event, source, carried, use_output, plan_for, provider, renderer, expected):
         output = scratch / "metal-gpu-plan"
@@ -1685,6 +1712,9 @@ def check_metal_test_output(matcher, scratch):
             assert context.holds(context.condition(gpu["gpu-golden"]["if"])) == (
                 not standalone or result == "success"
             ), (event, result)
+        assert values["metal_plan"] == (landing if "merge_group" in (event, plan_for) else "metal-native"), (event, provider)
+        context.values["needs.legs.outputs.metal_plan"] = values["metal_plan"]
+        assert context.value(gpu[producer]["steps"][-1]["with"]["plan"]) == values["metal_plan"]
         actual = {}
         for row in json.loads(values["matrix"])["include"]:
             context.values["matrix.metalOutput"] = row.get("metalOutput")
@@ -1696,9 +1726,9 @@ def check_metal_test_output(matcher, scratch):
     for case in (
         ("pull_request", "current", False, False, "", "stock", "ordinary", {}),
         ("push", "retained", False, False, "", "stock", "ordinary", {}),
-        ("merge_group", "current", False, True, "", "stock", "ordinary", selected),
+        ("merge_group", "current", False, True, "", "stock", "ordinary", landed),
         ("merge_group", "retained", True, False, "", "stock", "ordinary", {}),
-        ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", selected),
+        ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", landed),
         ("workflow_dispatch", "", False, False, "", "both", "ordinary", {}),
         ("workflow_dispatch", "", False, False, "", "stock", "native", {}),
         ("schedule", "", False, False, "", "stock", "both", selected),

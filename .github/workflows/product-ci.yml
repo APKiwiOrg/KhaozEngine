@@ -667,6 +667,8 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/metal-test-output
+        with:
+          plan: metal-landing
 
   water-x64:
     name: Linux x64 water

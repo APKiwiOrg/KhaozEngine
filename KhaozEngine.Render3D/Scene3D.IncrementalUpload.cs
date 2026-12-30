@@ -155,7 +155,13 @@ public sealed partial class Scene3D
     }
 
     /// <summary>Validate and claim borrowed inputs before allocating detached payloads or synthesized images.</summary>
-    public SceneResourceUpload PrepareResourceUpload(SceneUploadDescription description, ISceneUploadReservation reservation)
+    public SceneResourceUpload PrepareResourceUpload(SceneUploadDescription description, ISceneUploadReservation reservation) =>
+        PrepareDescribedUpload(description, reservation, borrowPlantRows: false);
+    // Plant rows are not detached, so their owner keeps them unchanged until this returns.
+    internal SceneResourceUpload PrepareBorrowedResourceUpload(SceneUploadDescription description, ISceneUploadReservation reservation) =>
+        PrepareDescribedUpload(description, reservation, borrowPlantRows: true);
+    SceneResourceUpload PrepareDescribedUpload(SceneUploadDescription description, ISceneUploadReservation reservation,
+        bool borrowPlantRows)
     {
         RequireUploadOwnerThread();
         ArgumentNullException.ThrowIfNull(reservation);
@@ -166,8 +172,12 @@ public sealed partial class Scene3D
         SceneUploadData data;
         try
         {
-            data = description.Detach();
-            if (MeasureResourceUpload(data) != demand) throw new ArgumentException("Borrowed upload inputs changed during detachment.", nameof(description));
+            if (borrowPlantRows && description.Foliage is not null) data = new(description, demand.InputDigest);
+            else
+            {
+                data = description.Detach();
+                if (MeasureResourceUpload(data) != demand) throw new ArgumentException("Borrowed upload inputs changed during detachment.", nameof(description));
+            }
         }
         catch { reservation.Retiring(); reservation.Released(); throw; }
         return PrepareClaimedResourceUpload(data, demand, reservation);

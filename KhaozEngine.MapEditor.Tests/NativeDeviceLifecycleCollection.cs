@@ -16,12 +16,8 @@ namespace KhaozEngine.Tests;
 /// that contention on lavapipe, where the full suite is ALREADY serialised at roughly twenty-odd minutes, which
 /// is why the copy lands with the leg rather than after someone reads a first scheduled run as a hang.</para>
 ///
-/// <para><b>FOUR DEVICES IN THIS ASSEMBLY, ACROSS TWO CLASSES, AND THEY ARE NOT OBVIOUS FROM THE CALL SITES.</b>
-/// <c>ViewportWorldDisposeOrderGpuTests</c> calls <c>GpuDeviceContext.CreateHeadless</c> outright, so that one
-/// reads as what it is. The three <c>RenderServiceTests</c> rows do not: each calls a <c>RenderService</c> render
-/// method, which reaches <c>Render3DSnapshot.Capture</c>, which creates and disposes a headless device of its
-/// own per call. A reader looking for device work by grepping this assembly for <c>CreateHeadless</c> finds one
-/// hit and misses three.</para>
+/// <para>A test that builds a device does not always say so. <c>RenderServiceTests</c> and
+/// <c>NativeMapCaptureWireTests</c> reach <c>Render3DSnapshot.Capture</c>, which creates a headless device per call.</para>
 /// </summary>
 [CollectionDefinition("NativeDeviceLifecycle", DisableParallelization = true)]
 public sealed class NativeDeviceLifecycleCollection { }

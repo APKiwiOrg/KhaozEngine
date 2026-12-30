@@ -90,6 +90,10 @@ into main. See [Include check](../docs/CONTRIBUTOR-RULES.md#native-gate). Only t
 `KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. Shipping, hosted and
 qualified builds never use them. A qualified build refuses the variable, and its receipt names the preset it used.
 
+Pass the objects of an object library on with `target_sources(<target> INTERFACE $<TARGET_OBJECTS:...>)` and never with
+`target_link_libraries`. On macOS CMake opens each link item to look for an install name, so a configure of a finished
+build folder would take minutes longer.
+
 The local working and final gates can [reuse SDL compiler and SDK probe answers](../docs/CONTRIBUTOR-RULES.md#native-gate)
 between Mac worktrees. For a fresh probe from an existing folder, configure it directly with `--fresh`. CMake then deletes
 the objects of the top folder as well, so the next build compiles them again.
@@ -113,7 +117,8 @@ changed file that the build reads. An ignored input outside this build folder is
 lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
-- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- Ninja's dependency log names the units that read a file, whatever kind of file it is. The hash of a file for the
+  [checkpoint identity](#checkpoint-area) counts as no reader.
 - A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
   every unit.
 - The includes and the build files of the whole folder name the readers that this build does not compile, such as the
@@ -163,10 +168,48 @@ The checkout comparison excludes its top-level `.worktrees/` folder. Check any r
 since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
 packages and exits after writing the results, even if a foreground thread is still running.
 
+A C++ fault is compiled with the dev build's own commands and an overlay that names the changed copy of its file.
+Only objects that a named test links and that read the file are compiled. A fault counts as `not built` only when one
+of those does not compile with it, or an image does not link with it. An error in a step of the runner itself ends the
+run without a verdict. The first line of a run gives the number of objects to compile. More follow when a guard does not
+build, when an object does not compile and when a fault changes what an object includes.
+
+The clean side of a fault with a build of its own is the dev build's own objects, so a fault that changes neither code
+nor line information gives the same bytes. Ninja calls an object current by its command and by the modification times
+of its files, which leaves cases where the command would give something else now. The runner therefore compiles these
+objects again without the fault, and ends the run when the bytes differ:
+
+- The smallest object of each kind of command, which is one language, compiler, set of options and precompiled header.
+- Each object that is older than the last change (`ctime`) of a file it read, of its compiler or of a symbolic link on
+  the way to either. A file that is moved in or copied with its time looks old to Ninja. The message names the file.
+- Each object that read other files with the fault than Ninja recorded, as when an include now finds a new file.
+
+A change of one of these files while the faults compile ends the run as well.
+
+It refuses to run while a variable is set that Clang reads for include folders or options and that no command shows,
+such as `CPATH` or `CCC_OVERRIDE_OPTIONS`. `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` count too, unless every command
+names the SDK or the target. The commands of the dev build name only the target.
+
+The marks that tell whether a process loaded a changed object and ended normally are an object of their own, linked in
+front of the first changed one. An object in an archive gets them by a partial link instead, because a program takes
+only what it needs from an archive.
+
+Objects use their precompiled header as in the dev build. A header that itself holds the changed file cannot show the
+fault, so the objects that use it are compiled without it, once with the fault and once clean. An object without a
+header takes several times as long, because it opens about a thousand library headers and each of them can take 10 ms
+or more on a busy Mac. Eight compilers run at a time, since they wait for files more than for the processor. The runner
+makes no header of its own for such objects, because one changes what the compiler inlines.
+
 Limits on the evidence include the following.
 
 - A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
   test cases ran. None of these guarantees that a particular line executed.
+- A library that a program loads at run time by a path in its own code is not linked again. The verdict is `survived`
+  although the fault never ran.
+- A folder that was renamed into place after the dev build is not seen when its files are older than the build. Clean
+  the dev build first.
+- A dev build made with a variable that is gone now passes as clean when neither the compiled objects nor the list of
+  files that an object read shows it.
 - Fixed ports, external services, absolute paths and processes that escape the test can still share state.
 - Tests that search parent directories of the output for the repository can fail on the clean run and give
   `unclear` because the working folder is outside the checkout.
@@ -404,6 +447,11 @@ fallback for invalid UTF-8. C++ status-returning entry points use the ABI guard 
 exceptions. Domain APIs use sized, versioned descriptors and checked opaque handles owned by the
 native allocator. Core queries initialize no domain state. A call that answers "too small" has either
 not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
+
+The maps, sets and lists of the Microsoft library allocate when they are built empty and when they are moved. A
+`noexcept` constructor or function that builds one outside a `try` ends the process on Windows when that allocation
+fails, and every test on a Mac still passes. So leave `noexcept` off a constructor that holds such a container, and
+build it where the guard can turn the failure into a refusal.
 
 Changes to the public headers, export lists or area manifest require `KHAOZ_NATIVE_ABI_VERSION` to
 rise above the base. Product CI compares each pull request and merge group commit with the commit it
@@ -3032,6 +3080,20 @@ ideal box face planes for every authored quarter turn.
 The checkpoint area captures a world between steps for restore by the same native build identity and
 schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
 configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+
+The inputs are all headers and C++ sources under `include`, `src` and Jolt, and the CMake files that go with them. The
+[rules](src/physics/checkpoint/CMakeLists.txt) sort their names during the configure and cut the list into pieces of 50
+files. The build hashes each piece ([`hash_inputs.cmake`](src/physics/checkpoint/hash_inputs.cmake)) and joins the pieces
+with the compiler and the settings of the configure into `checkpoint_build.hpp`
+([`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)). An edit hashes one piece again, compiles
+`checkpoint.cpp` and runs no configure. A new, renamed or deleted file runs one, because the glob notices it.
+[`test_checkpoint_identity.py`](scripts/test_checkpoint_identity.py) holds the identity of a small tree. The order and
+form of what is hashed must not change, because a checkpoint stores the result.
+
+Only `checkpoint.cpp` includes the header, so an object cache loses that one object to an edit. A tool that parses the
+sources of a folder that was only configured has to build the target `khaoz_checkpoint_identity` first, as the lint jobs
+of Product CI do. A qualified build accepts exactly these commands in the library's closure and refuses any other text.
+
 The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each

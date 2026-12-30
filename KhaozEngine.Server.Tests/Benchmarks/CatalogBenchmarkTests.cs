@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -365,7 +364,7 @@ public sealed class CatalogBenchmarkTests
     [Fact]
     public async Task The_crash_probe_run_recovers_every_step_and_exits_zero()
     {
-        ProbeRun run = await RunCrashProbeAsync();
+        BenchmarkRun run = await BenchmarkProcess.RunAsync("--catalog-crash-probe");
 
         string[] lines = ReportLines(run.Output);
 
@@ -424,45 +423,6 @@ public sealed class CatalogBenchmarkTests
     }
 
     /// <summary>
-    /// The probe runs OUT OF PROCESS here, the way the journal's kill test spawns its own. In process it
-    /// would write the harness's report to the shared console and set <c>Environment.ExitCode</c>, which is
-    /// process-global state a test has no business moving.
-    /// </summary>
-    private static async Task<ProbeRun> RunCrashProbeAsync()
-    {
-        string benchmarks = typeof(CatalogCrashProbe).Assembly.Location;
-        string runtimeConfig = Path.ChangeExtension(benchmarks, ".runtimeconfig.json");
-        Assert.True(File.Exists(runtimeConfig), $"Benchmark runtime config is missing beside {benchmarks}.");
-
-        var start = new ProcessStartInfo
-        {
-            FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        start.ArgumentList.Add(benchmarks);
-        start.ArgumentList.Add("--catalog-crash-probe");
-
-        using Process process = Process.Start(start)
-            ?? throw new InvalidOperationException("The catalog crash probe did not start.");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        try
-        {
-            Task<string> output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
-            return new ProbeRun(process.ExitCode, await output, await error);
-        }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            throw;
-        }
-    }
-
-    /// <summary>
     /// The probe's own report lines only. Anything the host prints around them (a first-run SDK notice, a
     /// runtime warning) is not the probe talking and would make a line count a lie.
     /// </summary>
@@ -477,6 +437,4 @@ public sealed class CatalogBenchmarkTests
 
         return lines.ToArray();
     }
-
-    private readonly record struct ProbeRun(int ExitCode, string Output, string Error);
 }

@@ -4,7 +4,7 @@ This non-packable, outside-solution project owns the single Items end-to-end qui
 It directly references only `KhaozEngine.Benchmarks`, with friendship for its internal benchmark types.
 No engine or engine test project references this suite. Five Items option, limit, field-fence, JSON
 and atomic-output methods and four resident-memory calibration and regression methods remain in
-`KhaozEngine.Server.Tests` and gate default engine CI.
+`KhaozEngine.Server.Tests` and gate default engine CI. The four measure in a benchmark process of their own.
 
 Run this explicit Release suite from the repository root in its own test process.
 

@@ -1723,6 +1723,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
         self.assertIn(configure, tidy)
+        # These jobs parse checkpoint.cpp without a build, which writes the header with its identity.
+        generate = 'cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity'
+        for job in (lint, tidy):
+            lines = [line.strip() for line in job.splitlines()]
+            self.assertEqual(lines[lines.index(configure) + 1], generate)
         self.assertIn("bash native/scripts/build-sanitized.sh", sanitized)
         build = (SCRIPTS / "build-sanitized.sh").read_text(encoding="utf-8").replace("\\\n", " ")
         cached = next(line for line in build.splitlines() if line.startswith("cmake --preset "))

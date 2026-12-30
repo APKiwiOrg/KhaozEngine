@@ -173,6 +173,142 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_ground(khaoz_worldstore_t
                                                               const khaoz_producers_tile_ground_buffers* buffers,
                                                               khaoz_producers_tile_ground_result* result);
 
+/* A range of UTF-16 code units in the text of the same call. */
+typedef struct khaoz_producers_text_range {
+    uint32_t offset;
+    uint32_t count;
+} khaoz_producers_text_range;
+
+/* Flag of khaoz_producers_interiors_state. The world needs the managed collector, so it has no interiors here. */
+#define KHAOZ_PRODUCERS_INTERIORS_MANAGED_ONLY 1u
+
+typedef struct khaoz_producers_interiors_state {
+    /* It changes with every edit and every region that loads or unloads. Zero with the flag above. */
+    uint64_t generation;
+    uint32_t flags;
+    uint32_t reserved0;
+} khaoz_producers_interiors_state;
+
+/* Which interiors the leased version has, without building them. The lease holds a tile world whose catalog is the */
+/* one of the context. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_generation(khaoz_worldstore_token lease,
+                                                                            const khaoz_tiles_read_context* context,
+                                                                            khaoz_producers_interiors_state* state);
+
+typedef struct khaoz_producers_interior_meshes_buffers {
+    khaoz_producers_text_range* names;
+    uint16_t* text;
+    uint32_t name_capacity;
+    uint32_t text_capacity;
+} khaoz_producers_interior_meshes_buffers;
+
+typedef struct khaoz_producers_interior_meshes_result {
+    uint32_t name_count;
+    uint32_t text_count;
+} khaoz_producers_interior_meshes_result;
+
+/* The mesh keys that the roofs of the world name, each once and in the order of their first roof. A roof without a */
+/* key names the empty text. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors_meshes(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
+    const khaoz_producers_interior_meshes_buffers* buffers, khaoz_producers_interior_meshes_result* result);
+
+/* The geometry of one name, as ranges of the positions and indices of the call. No index means that the host could */
+/* not read the mesh. Indices count from the first position of their own mesh. */
+typedef struct khaoz_producers_interior_mesh {
+    uint32_t first_position;
+    uint32_t position_count;
+    uint32_t first_index;
+    uint32_t index_count;
+} khaoz_producers_interior_mesh;
+
+typedef struct khaoz_producers_tile_interiors_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_tiles_read_context context;
+    /* The window as KhaozEngine.Primitives.InteriorWindow. */
+    float window_min_x;
+    float window_min_z;
+    float cell_metres;
+    int32_t cells;
+    /* 1 when the caller's runtime fuses the sums of a vector transform. */
+    uint32_t fused_transforms;
+    /* One mesh for each name of the meshes call on the same lease, in its order. */
+    uint32_t mesh_count;
+    const khaoz_producers_interior_mesh* meshes;
+    /* Three floats for each position. */
+    const float* positions;
+    const int32_t* indices;
+    uint32_t position_count;
+    uint32_t index_count;
+} khaoz_producers_tile_interiors_desc;
+
+/* Kinds of khaoz_producers_interior_issue. */
+#define KHAOZ_PRODUCERS_INTERIOR_DIAGONAL_WALL 1u
+#define KHAOZ_PRODUCERS_INTERIOR_WALL_INNER_EDGE 2u
+#define KHAOZ_PRODUCERS_INTERIOR_ROOF_MESH 3u
+#define KHAOZ_PRODUCERS_INTERIOR_STEP 4u
+#define KHAOZ_PRODUCERS_INTERIOR_ROOM_LEFT_OUT 5u
+
+/* Reasons of an unreadable roof. */
+#define KHAOZ_PRODUCERS_ROOF_NOT_GIVEN 1u
+#define KHAOZ_PRODUCERS_ROOF_REFUSED 2u
+#define KHAOZ_PRODUCERS_ROOF_PITCH 3u
+#define KHAOZ_PRODUCERS_ROOF_TOO_MANY_SAMPLES 4u
+#define KHAOZ_PRODUCERS_ROOF_NOT_FINITE 5u
+
+/* Reasons of a room that is left out. */
+#define KHAOZ_PRODUCERS_ROOM_CEILING_BELOW_FLOOR 1u
+#define KHAOZ_PRODUCERS_ROOM_FLAT 2u
+
+/* What the host logs. A wall or roof row has its object, anchor tile and archetype key, a roof row also its mesh */
+/* name. A step row has the source height bounds. A room row has its tiles and planes. Other fields are zero. */
+typedef struct khaoz_producers_interior_issue {
+    uint32_t kind;
+    uint32_t reason;
+    int64_t object_id;
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+    int32_t width;
+    int32_t height;
+    int32_t top_plane;
+    khaoz_producers_text_range archetype;
+    uint32_t mesh;
+    float lowest;
+    float highest;
+    uint32_t reserved0;
+} khaoz_producers_interior_issue;
+
+typedef struct khaoz_producers_tile_interiors_buffers {
+    /* Four bytes for each cell, floor code then top code, high byte first, rows along positive Z. */
+    uint8_t* texels;
+    khaoz_producers_interior_issue* issues;
+    uint16_t* text;
+    uint32_t texel_capacity;
+    uint32_t issue_capacity;
+    uint32_t text_capacity;
+    uint32_t issue_stride;
+} khaoz_producers_tile_interiors_buffers;
+
+typedef struct khaoz_producers_tile_interiors_result {
+    float base_y;
+    float step_y;
+    int32_t merged_cells;
+    int32_t out_of_range_cells;
+    uint32_t issue_count;
+    uint32_t text_count;
+} khaoz_producers_tile_interiors_result;
+
+/* Makes the interior height field of a window from the rows of the whole world, as TileWorldInteriors.Collect and */
+/* InteriorHeightFieldBuilder define it. A room whose ceiling is below its floor or with two equal sides is left out, */
+/* and a roof with a triangle that is not finite once placed counts as unreadable. Heights without an encoding are */
+/* refused with KHAOZ_ERROR_INVALID_ARGUMENT. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_producers_tile_interiors(khaoz_worldstore_token lease,
+                                                                 const khaoz_producers_tile_interiors_desc* desc,
+                                                                 const khaoz_producers_tile_interiors_buffers* buffers,
+                                                                 khaoz_producers_tile_interiors_result* result);
+
 #ifdef __cplusplus
 }
 #endif

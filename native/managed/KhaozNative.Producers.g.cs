@@ -293,6 +293,190 @@ internal partial struct khaoz_producers_tile_ground_result
     public uint reserved0;
 }
 
+internal partial struct khaoz_producers_text_range
+{
+    [NativeTypeName("uint32_t")]
+    public uint offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint count;
+}
+
+internal partial struct khaoz_producers_interiors_state
+{
+    [NativeTypeName("uint64_t")]
+    public ulong generation;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal unsafe partial struct khaoz_producers_interior_meshes_buffers
+{
+    public khaoz_producers_text_range* names;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint name_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+}
+
+internal partial struct khaoz_producers_interior_meshes_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint name_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_count;
+}
+
+internal partial struct khaoz_producers_interior_mesh
+{
+    [NativeTypeName("uint32_t")]
+    public uint first_position;
+
+    [NativeTypeName("uint32_t")]
+    public uint position_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+}
+
+internal unsafe partial struct khaoz_producers_tile_interiors_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_tiles_read_context context;
+
+    public float window_min_x;
+
+    public float window_min_z;
+
+    public float cell_metres;
+
+    [NativeTypeName("int32_t")]
+    public int cells;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh_count;
+
+    [NativeTypeName("const khaoz_producers_interior_mesh *")]
+    public khaoz_producers_interior_mesh* meshes;
+
+    [NativeTypeName("const float *")]
+    public float* positions;
+
+    [NativeTypeName("const int32_t *")]
+    public int* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint position_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+}
+
+internal partial struct khaoz_producers_interior_issue
+{
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("int64_t")]
+    public long object_id;
+
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("int32_t")]
+    public int width;
+
+    [NativeTypeName("int32_t")]
+    public int height;
+
+    [NativeTypeName("int32_t")]
+    public int top_plane;
+
+    public khaoz_producers_text_range archetype;
+
+    [NativeTypeName("uint32_t")]
+    public uint mesh;
+
+    public float lowest;
+
+    public float highest;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+}
+
+internal unsafe partial struct khaoz_producers_tile_interiors_buffers
+{
+    [NativeTypeName("uint8_t *")]
+    public byte* texels;
+
+    public khaoz_producers_interior_issue* issues;
+
+    [NativeTypeName("uint16_t *")]
+    public ushort* text;
+
+    [NativeTypeName("uint32_t")]
+    public uint texel_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint issue_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_capacity;
+
+    [NativeTypeName("uint32_t")]
+    public uint issue_stride;
+}
+
+internal partial struct khaoz_producers_tile_interiors_result
+{
+    public float base_y;
+
+    public float step_y;
+
+    [NativeTypeName("int32_t")]
+    public int merged_cells;
+
+    [NativeTypeName("int32_t")]
+    public int out_of_range_cells;
+
+    [NativeTypeName("uint32_t")]
+    public uint issue_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_count;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -302,6 +486,18 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_producers_tile_ground([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_producers_tile_ground_desc *")] khaoz_producers_tile_ground_desc* desc, [NativeTypeName("const khaoz_producers_tile_ground_buffers *")] khaoz_producers_tile_ground_buffers* buffers, khaoz_producers_tile_ground_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_tile_interiors_generation([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, khaoz_producers_interiors_state* state);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_tile_interiors_meshes([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_tiles_read_context *")] khaoz_tiles_read_context* context, [NativeTypeName("const khaoz_producers_interior_meshes_buffers *")] khaoz_producers_interior_meshes_buffers* buffers, khaoz_producers_interior_meshes_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_producers_tile_interiors([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_producers_tile_interiors_desc *")] khaoz_producers_tile_interiors_desc* desc, [NativeTypeName("const khaoz_producers_tile_interiors_buffers *")] khaoz_producers_tile_interiors_buffers* buffers, khaoz_producers_tile_interiors_result* result);
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_SPLAT_CHANNELS 5u")]
     public const uint KHAOZ_PRODUCERS_SPLAT_CHANNELS = 5U;
@@ -335,4 +531,43 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_PRODUCERS_RANGE_TILE_SHIFT 16u")]
     public const uint KHAOZ_PRODUCERS_RANGE_TILE_SHIFT = 16U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIORS_MANAGED_ONLY 1u")]
+    public const uint KHAOZ_PRODUCERS_INTERIORS_MANAGED_ONLY = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_DIAGONAL_WALL 1u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_DIAGONAL_WALL = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_WALL_INNER_EDGE 2u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_WALL_INNER_EDGE = 2U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_ROOF_MESH 3u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_ROOF_MESH = 3U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_STEP 4u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_STEP = 4U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_INTERIOR_ROOM_LEFT_OUT 5u")]
+    public const uint KHAOZ_PRODUCERS_INTERIOR_ROOM_LEFT_OUT = 5U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_NOT_GIVEN 1u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_NOT_GIVEN = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_REFUSED 2u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_REFUSED = 2U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_PITCH 3u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_PITCH = 3U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_TOO_MANY_SAMPLES 4u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_TOO_MANY_SAMPLES = 4U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOF_NOT_FINITE 5u")]
+    public const uint KHAOZ_PRODUCERS_ROOF_NOT_FINITE = 5U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOM_CEILING_BELOW_FLOOR 1u")]
+    public const uint KHAOZ_PRODUCERS_ROOM_CEILING_BELOW_FLOOR = 1U;
+
+    [NativeTypeName("#define KHAOZ_PRODUCERS_ROOM_FLAT 2u")]
+    public const uint KHAOZ_PRODUCERS_ROOM_FLAT = 2U;
 }

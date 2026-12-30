@@ -1,2 +1,5 @@
 khaoz_producers_terrain_chunk
 khaoz_producers_tile_ground
+khaoz_producers_tile_interiors
+khaoz_producers_tile_interiors_generation
+khaoz_producers_tile_interiors_meshes

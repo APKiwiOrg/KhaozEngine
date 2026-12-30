@@ -101,6 +101,71 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_producers_tile_ground_result.merged_count),
                  nameof(khaoz_producers_tile_ground_result.range_count),
                  nameof(khaoz_producers_tile_ground_result.reserved0)]);
+            CheckNativeLayout<khaoz_producers_text_range>(native, ref member,
+                [nameof(khaoz_producers_text_range.offset),
+                 nameof(khaoz_producers_text_range.count)]);
+            CheckNativeLayout<khaoz_producers_interiors_state>(native, ref member,
+                [nameof(khaoz_producers_interiors_state.generation),
+                 nameof(khaoz_producers_interiors_state.flags),
+                 nameof(khaoz_producers_interiors_state.reserved0)]);
+            CheckNativeLayout<khaoz_producers_interior_meshes_buffers>(native, ref member,
+                [nameof(khaoz_producers_interior_meshes_buffers.names),
+                 nameof(khaoz_producers_interior_meshes_buffers.text),
+                 nameof(khaoz_producers_interior_meshes_buffers.name_capacity),
+                 nameof(khaoz_producers_interior_meshes_buffers.text_capacity)]);
+            CheckNativeLayout<khaoz_producers_interior_meshes_result>(native, ref member,
+                [nameof(khaoz_producers_interior_meshes_result.name_count),
+                 nameof(khaoz_producers_interior_meshes_result.text_count)]);
+            CheckNativeLayout<khaoz_producers_interior_mesh>(native, ref member,
+                [nameof(khaoz_producers_interior_mesh.first_position),
+                 nameof(khaoz_producers_interior_mesh.position_count),
+                 nameof(khaoz_producers_interior_mesh.first_index),
+                 nameof(khaoz_producers_interior_mesh.index_count)]);
+            CheckNativeLayout<khaoz_producers_tile_interiors_desc>(native, ref member,
+                [nameof(khaoz_producers_tile_interiors_desc.byte_size),
+                 nameof(khaoz_producers_tile_interiors_desc.abi_version),
+                 nameof(khaoz_producers_tile_interiors_desc.context),
+                 nameof(khaoz_producers_tile_interiors_desc.window_min_x),
+                 nameof(khaoz_producers_tile_interiors_desc.window_min_z),
+                 nameof(khaoz_producers_tile_interiors_desc.cell_metres),
+                 nameof(khaoz_producers_tile_interiors_desc.cells),
+                 nameof(khaoz_producers_tile_interiors_desc.fused_transforms),
+                 nameof(khaoz_producers_tile_interiors_desc.mesh_count),
+                 nameof(khaoz_producers_tile_interiors_desc.meshes),
+                 nameof(khaoz_producers_tile_interiors_desc.positions),
+                 nameof(khaoz_producers_tile_interiors_desc.indices),
+                 nameof(khaoz_producers_tile_interiors_desc.position_count),
+                 nameof(khaoz_producers_tile_interiors_desc.index_count)]);
+            CheckNativeLayout<khaoz_producers_interior_issue>(native, ref member,
+                [nameof(khaoz_producers_interior_issue.kind),
+                 nameof(khaoz_producers_interior_issue.reason),
+                 nameof(khaoz_producers_interior_issue.object_id),
+                 nameof(khaoz_producers_interior_issue.x),
+                 nameof(khaoz_producers_interior_issue.z),
+                 nameof(khaoz_producers_interior_issue.plane),
+                 nameof(khaoz_producers_interior_issue.width),
+                 nameof(khaoz_producers_interior_issue.height),
+                 nameof(khaoz_producers_interior_issue.top_plane),
+                 nameof(khaoz_producers_interior_issue.archetype),
+                 nameof(khaoz_producers_interior_issue.mesh),
+                 nameof(khaoz_producers_interior_issue.lowest),
+                 nameof(khaoz_producers_interior_issue.highest),
+                 nameof(khaoz_producers_interior_issue.reserved0)]);
+            CheckNativeLayout<khaoz_producers_tile_interiors_buffers>(native, ref member,
+                [nameof(khaoz_producers_tile_interiors_buffers.texels),
+                 nameof(khaoz_producers_tile_interiors_buffers.issues),
+                 nameof(khaoz_producers_tile_interiors_buffers.text),
+                 nameof(khaoz_producers_tile_interiors_buffers.texel_capacity),
+                 nameof(khaoz_producers_tile_interiors_buffers.issue_capacity),
+                 nameof(khaoz_producers_tile_interiors_buffers.text_capacity),
+                 nameof(khaoz_producers_tile_interiors_buffers.issue_stride)]);
+            CheckNativeLayout<khaoz_producers_tile_interiors_result>(native, ref member,
+                [nameof(khaoz_producers_tile_interiors_result.base_y),
+                 nameof(khaoz_producers_tile_interiors_result.step_y),
+                 nameof(khaoz_producers_tile_interiors_result.merged_cells),
+                 nameof(khaoz_producers_tile_interiors_result.out_of_range_cells),
+                 nameof(khaoz_producers_tile_interiors_result.issue_count),
+                 nameof(khaoz_producers_tile_interiors_result.text_count)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

@@ -2,7 +2,8 @@
 if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
     set(producer_sources producers/terrain_chunk.cpp producers/terrain_chunk_abi.cpp producers/tile_ground_abi.cpp
         producers/tile_ground_feather.cpp producers/tile_ground_mesher.cpp producers/tile_ground_source.cpp
-        producers/tile_ground_streams.cpp)
+        producers/tile_ground_streams.cpp producers/tile_interior_raster.cpp producers/tile_interiors.cpp
+        producers/tile_interiors_abi.cpp)
     target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/worlddata/include")
     set_source_files_properties(${producer_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
 else()
@@ -14,6 +15,8 @@ if(BUILD_TESTING)
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp")
         khaoz_add_doctest(render.Cpu.ProducersTerrain 3 --test-suite=RenderProducersTerrain)
+        target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_interiors.cpp")
+        khaoz_add_doctest(render.Cpu.ProducersInteriors 3 --test-suite=RenderProducersInteriors)
     endif()
 
     # The stub has its own executable, so every build proves it, with or without the world data.

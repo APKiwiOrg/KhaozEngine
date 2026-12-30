@@ -2704,6 +2704,18 @@ mesh vertex. One range per tile or coarse cell says which vertices are whose, wh
 replays. A call that lacks room writes only the counts. The merge looks a vertex up in a fixed number of probes and
 then in a tree, so no set of positions makes it quadratic.
 
+The three `khaoz_producers_tile_interiors` calls make the interior height field of one window, with the same texels
+as `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, from the rows of
+[`read_world_interiors`](#world-interiors). Roof meshes stay with the host, so a build is two calls on one lease:
+`khaoz_producers_tile_interiors_meshes` names the mesh keys and `khaoz_producers_tile_interiors` takes their
+geometry. `khaoz_producers_tile_interiors_generation` builds nothing and is what a frame asks first. A world that
+needs the managed collector is an answer of that call and not a refusal. A mesh is checked and sampled once per
+call. The sums of a placed vertex are fused when `fused_transforms` says that the caller's `Vector3.Transform`
+fuses them. The raster is written for rectangles: a room fills the cells that lie whole inside it, and each roof
+triangle visits only the cells of its own bounds. Where the result differs from the managed path is listed in the
+[package README](../KhaozEngine.TileWorld.Render3D/README.md#static-interior-cuts).
+`render.Cpu.ProducersInteriors` runs the planner and the raster on rows built by hand.
+
 ## Audio and image domains
 
 ### Device-free audio mixer

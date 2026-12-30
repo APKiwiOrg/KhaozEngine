@@ -9829,6 +9829,10 @@ DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 // steps per stair) - register each with physicsWorld.AddStatic(shape, pose)
 ```
 
+`DungeonStamp.Build` needs `khaoz_native` with the worlddata domain as soon as a static is turned, by the plot's yaw
+or by the direction of a stair. Without the library it throws `NativeLibraryUnavailableException`, an
+`InvalidOperationException`. A layout with nothing turned still stamps, so the failure depends on the seed.
+
 Dungeons are open-top by default. Set `config.CeilingMode = DungeonCeilingMode.Roofed` (optionally
 `CeilingHeightMeters`, default the floor height) for turnkey roofed interiors: both sinks then roof every
 walkable cell - and each stair shaft's `StairVoid` headroom cutout - at that cell's `floorY + ceiling height`,
@@ -12914,12 +12918,13 @@ they sample different world positions (#1296). The transition remains determinis
 per-frame randomness (a `crossfadeWidth` of 0 is a hard swap). `weldCell` is the vertex-cluster weld size (metres): bigger cells decimate harder (trunks go
 blobby, canopy shape and colour hold), 0 keeps the full-detail merge. Decor-ring chunks show the merged mesh too,
 so the far field is visible forest rather than bare terrain, while staying render-only for physics (no scatter, no
-prop colliders). The bake is a **runtime** merge+weld at chunk load (`PropHlod.BuildMergedMesh`, pure and
-deterministic), built through `PropClusterRenderer.BuildCpu` without GPU access and applied on the scene thread.
+prop colliders). The bake is a **runtime** merge+weld at chunk load, pure and deterministic, built through
+`PropClusterRenderer.BuildCpu` in the native library without GPU access. The scene thread only uploads the result.
 Flattening preserves coincident corners with distinct flat material colours. Equal flat colours still weld.
 There is no offline artifact to generate and no manifest field to stamp. Everything defaults off, so a layer
 without `WithHlod` draws its props at every distance exactly as before. `PropHlod.Merge` / `Weld` /
-`CrossfadeAt` are public if you want the pieces directly (a bake tool, a custom sink).
+`CrossfadeAt` are public if you want the pieces directly (a bake tool, a custom sink). They follow the same rules in
+C#, and their positions can differ from the drawn mesh by the last bits.
 
 `PropClusterBuildRequest` carries detached placements, `PropClusterKey`, content generation, cluster area and
 `PropLayer`. The owner retains accepted HLOD handles across focus movement and pure ground re-LOD. Apply rejects
@@ -16262,7 +16267,7 @@ for opted-in archetypes using `AppliedInteriorCut`. `TryHeightAt` and physics su
 
 **Two conventions carry over from the document.** World z is MINUS tile z (`TileWorldSpace`), so a region-local
 ground mesh runs from 0 to minus 64 tiles on z and `TileGroundMesher.WorldMatrix` translates it into place, and
-an object's yaw is NEGATIVE per quarter turn, which is what makes `Matrix4x4.CreateRotationY` turn clockwise seen
+an object's yaw is NEGATIVE per quarter turn, which is what makes the turn about +Y run clockwise seen
 from above with north up. Both are the price of one thing worth having: (east, north, up) = (+x, -z, +y) is a
 right-handed triple, so a single top-down view has north UP and east RIGHT instead of trading one for the other.
 
@@ -23484,7 +23489,8 @@ and the default dissolved method calls the plain method, so older custom scene i
 The convenience overloads remain on `Scene3D` because the tile-world seam supplies the group.
 Clustered tile objects reuse the live prop renderer's full and LOD1 dissolve decisions. Their selected HLOD
 mask is built on demand with `PropHlod.BuildPlacementMesh`, which performs the whole cluster weld before
-retaining the chosen placement's triangles, so shared-cell averages match the live merged mesh.
+retaining the chosen placement's triangles, so shared-cell averages match the live merged mesh to the last bits of
+its positions.
 
 `DrawMeshSilhouette` remains a separate compatibility API. Its width is in world metres and it expands an
 inverted hull, which is useful when world-space growth is intentional.

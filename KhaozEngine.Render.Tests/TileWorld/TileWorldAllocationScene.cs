@@ -17,9 +17,10 @@ internal sealed class TileWorldAllocationScene : ITileWorldScene, ITileWorldProp
     public bool RequiresVisibility { get; private set; }
 
     public TileWorldAllocationScene() => _renderer = new PropClusterRenderer(this,
-        PropHlod.BuildMergedMeshMeasured, static (_, _) => { });
+        PropClusterNative.Build, static (_, _) => { });
     public ITileWorldPropClusterOwner CreatePropClusterOwner() => this;
     public MeshHandle LoadMesh(GltfMesh mesh) => new(++_nextMesh);
+    MeshHandle IPropClusterRenderBackend.LoadMesh(PropClusterMesh mesh) => new(++_nextMesh);
     public void UnloadMesh(MeshHandle handle) { }
     public void DrawMesh(MeshHandle handle, Matrix4x4 world) { }
     public IReadOnlyList<MeshHandle> LoadPropMeshes(IReadOnlyList<GltfMeshPart> parts)

@@ -33,7 +33,7 @@ public sealed partial class RecordingTileWorldScene
         public RecordingClusterOwner(RecordingTileWorldScene scene)
         {
             _scene = scene;
-            _renderer = new PropClusterRenderer(new ClusterBackend(scene), PropHlod.BuildMergedMeshMeasured,
+            _renderer = new PropClusterRenderer(new ClusterBackend(scene), PropClusterNative.Build,
                 static (_, _) => { });
         }
 
@@ -68,9 +68,9 @@ public sealed partial class RecordingTileWorldScene
         readonly RecordingTileWorldScene _scene;
         public ClusterBackend(RecordingTileWorldScene scene) => _scene = scene;
 
-        public MeshHandle LoadMesh(GltfMesh mesh)
+        public MeshHandle LoadMesh(PropClusterMesh mesh)
         {
-            MeshHandle handle = _scene.LoadMesh(mesh);
+            MeshHandle handle = _scene.LoadMesh(mesh.Mesh);
             _scene.ClusterMeshLoads.Add(handle);
             _scene._liveClusterMeshes.Add(handle.Index);
             return handle;

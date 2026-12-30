@@ -106,6 +106,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/RefusalConstructorFence.cs" Link="Shared/RefusalConstructorFence.cs" />
+    <Compile Include="../test-shared/PortableMathGuard.cs" Link="Shared/PortableMathGuard.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />

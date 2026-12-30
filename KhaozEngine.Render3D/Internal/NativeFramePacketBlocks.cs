@@ -5,14 +5,13 @@ using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Rendering;
 using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
-using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
 
 namespace KhaozEngine.Render3D.Internal;
 
 internal sealed unsafe class NativeFramePacketBlocks
 {
     internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
-        ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
+        NativeRigidRows rigid, in NativeFrameSettings settings, NativeFrameFeatures features,
         ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
         in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals,
         NativeWater water, NativeDebugEffects debugEffects)
@@ -20,7 +19,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
         internal readonly ref readonly NativeFrameSettings Settings = ref settings;
-        internal readonly ReadOnlySpan<NativeRigidDraw> Draws = draws;
+        internal readonly NativeRigidRows Rigid = rigid;
         internal readonly ReadOnlySpan<LineRenderer.LineVertex> Lines = lines;
         internal readonly ReadOnlySpan<ModelRenderer.PointLightData> Lights = lights;
         internal readonly ref readonly khaoz_render_point_cluster_view PointClusterView = ref pointClusterView;
@@ -57,8 +56,9 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_required_features>(KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES,
             static (Span<byte> bytes, in Inputs input) =>
                 MemoryMarshal.Write(bytes, new khaoz_render_required_features { bits = input.Features.Bits })),
-        Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, WriteRigid,
-            count: static (in Inputs input) => input.Draws.Length),
+        Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_RIGID_INSTANCES,
+            static (Span<byte> bytes, in Inputs input) => input.Rigid.Write(bytes),
+            count: static (in Inputs input) => input.Rigid.Count),
         Block.Of<khaoz_render_shadow_settings>(KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Shadow),
             revision: static (NativeFramePacketBlocks state, in Inputs input) => state._shadowRevision.For(in input.Settings.Shadow),
@@ -109,7 +109,8 @@ internal sealed unsafe class NativeFramePacketBlocks
                 new khaoz_render_debug_settings { mode = (uint)input.Viewport.DebugView }),
             present: static (in Inputs input) => input.Viewport.DebugView != SceneDebugView.None),
         Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_PREVIOUS_RIGID,
-            static (Span<byte> bytes, in Inputs input) => WriteRows(bytes, CollectionsMarshal.AsSpan(input.Viewport.PreviousRigid)),
+            static (Span<byte> bytes, in Inputs input) =>
+                new NativeRigidRows(CollectionsMarshal.AsSpan(input.Viewport.PreviousRigid)).Write(bytes),
             count: static (in Inputs input) => input.Viewport.PreviousRigid!.Count,
             present: static (in Inputs input) => input.Viewport.PreviousRigid is { Count: > 0 }),
         Block.Of<khaoz_render_transition_settings>(KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS,
@@ -315,15 +316,6 @@ internal sealed unsafe class NativeFramePacketBlocks
             entries[i] = colors[i].ToVector4();
     }
 
-    private static void WriteRigid(Span<byte> bytes, in Inputs input) => WriteRows(bytes, input.Draws);
-
-    private static void WriteRows(Span<byte> bytes, ReadOnlySpan<NativeRigidDraw> draws)
-    {
-        var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(bytes);
-        for (int i = 0; i < instances.Length; i++)
-            instances[i] = PackRigid(in draws[i]);
-    }
-
     private static khaoz_render_frame_view PackView(in FrameView view, in NativeFrameViewInputs inputs)
     {
         var packed = new khaoz_render_frame_view
@@ -351,42 +343,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         return packed;
     }
 
-    private static khaoz_render_rigid_instance PackRigid(in NativeRigidDraw input)
-    {
-        var draw = input.Draw;
-        RenderAnchor anchor = input.Anchor.GetValueOrDefault();
-        khaoz_render_rigid_flags flags = input.Anchor.HasValue ? KHAOZ_RENDER_RIGID_ANCHORED : 0;
-        if (draw.CastsShadows) flags |= KHAOZ_RENDER_RIGID_CASTS_SHADOWS;
-        if (draw.ShadowOnly) flags |= KHAOZ_RENDER_RIGID_SHADOW_ONLY;
-        if (draw.InvertShadowDissolve) flags |= KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE;
-        if (draw.ShadowMobility == ShadowCasterMobility.Dynamic) flags |= KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW;
-        if (draw.CutInsideInteriors) flags |= KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
-        if (input.SkipMotionWrite) flags |= KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE;
-        if (input.EarlyCulled) flags |= KHAOZ_RENDER_RIGID_EARLY_CULLED;
-        if (input.MainPassCulled) flags |= KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED;
-
-        var packed = new khaoz_render_rigid_instance
-        {
-            mesh_key = input.MeshKey,
-            motion_key = draw.Motion.Value,
-            anchor_x = anchor.X,
-            anchor_y = anchor.Y,
-            anchor_z = anchor.Z,
-            specular = draw.Material.Specular,
-            shininess = draw.Material.Shininess,
-            dissolve = draw.Dissolve,
-            dissolve_edge_width = draw.DissolveEdgeWidth,
-            dissolve_complement = draw.DissolveComplement,
-            flags = (uint)flags,
-        };
-        WriteFloats(packed.transform, draw.World);
-        WriteFloats(packed.tint, draw.Tint.ToVector4());
-        WriteFloats(packed.emissive, draw.Material.Emissive.ToVector4());
-        WriteFloats(packed.dissolve_edge_color, draw.DissolveEdgeColor.ToVector4());
-        return packed;
-    }
-
-    private static void WriteFloats<T>(Span<float> target, in T value) where T : unmanaged
+    internal static void WriteFloats<T>(Span<float> target, in T value) where T : unmanaged
         => MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
 
     private struct BlockRevision<T> where T : unmanaged

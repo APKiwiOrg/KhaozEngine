@@ -106,7 +106,7 @@ public sealed partial class SqlServerContentAuthoringStore : IContentUpgradeLedg
             CheckAgainstSchema(changes.RowEdits[i], i);
         }
 
-        return WriteAsync(
+        return WriteInTurnAsync(
             async (scope, token) =>
             {
                 await RequireNoDraftAsync(scope, token).ConfigureAwait(false);
@@ -127,21 +127,13 @@ public sealed partial class SqlServerContentAuthoringStore : IContentUpgradeLedg
             cancellationToken);
     }
 
-    /// <summary>Refuses while any draft is open, and keeps the draft closed to every other opener until the commit.</summary>
+    /// <summary>Refuses while any draft is open.</summary>
     static async Task RequireNoDraftAsync(SqlServerCatalogScope scope, CancellationToken cancellationToken)
     {
-        // UPDLOCK makes a second opener wait here. With shared locks both would read no row and deadlock on the insert.
-        await using (SqlCommand command = Command(
-            scope, "SELECT 1 FROM dbo.catalog_draft WITH (UPDLOCK, HOLDLOCK) WHERE draft_key = 1;"))
+        if (await ReadDraftAsync(scope, cancellationToken).ConfigureAwait(false) is ContentDraft open)
         {
-            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
-            {
-                return;
-            }
+            throw ContentBundleTextCompatibility.DraftOpen(open, nameof(OpenUpgradeDraftAsync));
         }
-
-        ContentDraft open = await RequireDraftAsync(scope, cancellationToken).ConfigureAwait(false);
-        throw ContentBundleTextCompatibility.DraftOpen(open, nameof(OpenUpgradeDraftAsync));
     }
 
     /// <summary>

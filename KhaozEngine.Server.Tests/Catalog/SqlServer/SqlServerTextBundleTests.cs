@@ -150,7 +150,7 @@ public sealed class SqlServerTextBundleTests
     }
 
     /// <summary>A seed carrying a family whose block holds one named row, beside a plain row and an empty language.</summary>
-    static ContentBundle FamilySeed()
+    internal static ContentBundle FamilySeed()
         => new(
             ContentBundle.TextFormatVersion,
             "seed",

@@ -99,7 +99,7 @@ public sealed partial class SqlServerContentAuthoringStore
         try
         {
             // The check, staging, draft and freeze share one Serializable scope.
-            await WriteAsync(
+            await WriteInTurnAsync(
                 async (scope, token) =>
                 {
                     int active = await ReadActiveVersionAsync(scope, token).ConfigureAwait(false);
@@ -145,7 +145,7 @@ public sealed partial class SqlServerContentAuthoringStore
             staged = true;
 
             ContentPublishResult published = await RequireCommit().PublishImportAsync(
-                new ContentPublishRequest(actor, operatorId, note, 0) { PublishPolicy = publishPolicy }, cancellationToken).ConfigureAwait(false);
+                new ContentPublishRequest(actor, operatorId, note, 0) { ExpectedDraftHash = null, PublishPolicy = publishPolicy }, cancellationToken).ConfigureAwait(false);
 
             await WriteAsync(
                 (scope, token) => AppendAuditAsync(
@@ -510,7 +510,7 @@ public sealed partial class SqlServerContentAuthoringStore
     /// </para>
     /// </summary>
     Task ResetToEmptyAsync(CancellationToken cancellationToken)
-        => WriteAsync(
+        => WriteInTurnAsync(
             async (scope, token) =>
             {
                 if (await ReadIntAsync(scope, "SELECT COUNT(*) FROM dbo.catalog_version;", token).ConfigureAwait(false) > 0)

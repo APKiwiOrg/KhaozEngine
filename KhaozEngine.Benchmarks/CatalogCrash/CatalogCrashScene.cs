@@ -98,7 +98,7 @@ internal static class CatalogCrashScene
     /// <summary>The request a probe publish sends.</summary>
     /// <param name="expectedBaseVersion">The base version the caller believes it is publishing onto.</param>
     internal static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, "oid:probe", "catalog crash probe", expectedBaseVersion);
+        => new(Actor, "oid:probe", "catalog crash probe", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>
     /// A probe root with version 1 published AND the reprice staged in the open draft, so the child process

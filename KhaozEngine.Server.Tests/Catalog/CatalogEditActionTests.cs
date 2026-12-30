@@ -296,6 +296,7 @@ public sealed class CatalogEditActionTests : IDisposable
         await Assert.ThrowsAsync<ContentAuthoringException>(() => _harness.Store.PublishAsync(
             new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "second", 0)
             {
+                ExpectedDraftHash = null,
                 PublishPolicy = new RejectEveryRow(CatalogActionHarness.Thing),
             }));
 
@@ -308,7 +309,7 @@ public sealed class CatalogEditActionTests : IDisposable
         Assert.Contains("IContentAuthoringStore.ClearDraftFreezeAsync", remedy, StringComparison.Ordinal);
 
         await _harness.Store.PublishAsync(
-            new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "third", 0));
+            new ContentPublishRequest(CatalogAdminActions.Actor, CatalogActionHarness.Operator, "third", 0) { ExpectedDraftHash = null });
         Assert.Equal(1, await _harness.Store.GetActiveVersionAsync());
         Assert.Null(await _harness.Store.GetOpenDraftAsync());
     }

@@ -52,7 +52,7 @@ public class LosingPublisherPointerTests
                 }));
 
         var loserRequest = new ContentPublishRequest(
-            PublishFixtures.Actor, "oid:tests", "the other build", 1, MinimumServerBuild: 7);
+            PublishFixtures.Actor, "oid:tests", "the other build", 1, MinimumServerBuild: 7) { ExpectedDraftHash = null };
         ContentAuthoringException refused = await Assert.ThrowsAsync<ContentAuthoringException>(
             () => Task.Run(() => loser.PublishAsync(loserRequest)));
 

@@ -242,6 +242,15 @@ TEST_SUITE("tiles_bake") {
                 check_height(world);
         }
 
+        test::product_document wide;
+        const auto no_regions = wide.publish_drafted(world_of({}, limit));
+        khaoz_tiles_map_bake_counts planes{};
+        khaoz_tiles_product_outcome no_outcome{};
+        khaoz_tiles_refusal no_refusal{};
+        CHECK(khaoz_tiles_map_bake(no_regions.lease.token, &no_regions.context, nullptr, 0, nullptr, 0, &planes,
+                                   &no_outcome, &no_refusal) == KHAOZ_OK);
+        CHECK((planes.plane_count == limit && planes.regions == 0 && all_zero(no_outcome)));
+
         for (const auto& input : {world_of({}), world_of({soil({last_key - 1, 0}), soil({0, last_key - 1})})}) {
             test::product_document document;
             const auto world = document.publish_drafted(input);
@@ -379,6 +388,13 @@ TEST_SUITE("tiles_bake") {
         const auto oversized = bake(vast.lease.token, vast.context);
         check_clear(oversized, KHAOZ_ERROR_UNSUPPORTED);
         CHECK(all_zero(oversized.refusal));
+        khaoz_tiles_map_baked_region vast_block{};
+        khaoz_tiles_map_bake_counts vast_counts{};
+        khaoz_tiles_product_outcome vast_outcome{};
+        khaoz_tiles_refusal vast_refusal{};
+        CHECK(khaoz_tiles_map_bake(vast.lease.token, &vast.context, nullptr, 0, &vast_block, 1, &vast_counts,
+                                   &vast_outcome, &vast_refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK((all_zero(vast_block) && all_zero(vast_counts)));
 
         check_clear(bake(document.token(), world.context), KHAOZ_ERROR_WRONG_KIND);
         const auto released = world.lease.token;

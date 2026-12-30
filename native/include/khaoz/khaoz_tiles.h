@@ -553,7 +553,7 @@ enum khaoz_tiles_outcome_presence {
 };
 
 /* An identifier counts only with its presence bit, zero included. Index is a layer element, or a slot over the whole */
-/* unsigned range that a request can name. */
+/* unsigned range that a request can name. For KHAOZ_TILES_PARAMETER_N without a field it is the refused growth. */
 typedef struct khaoz_tiles_product_outcome {
     uint8_t kind;
     uint8_t parameter;
@@ -1675,12 +1675,13 @@ typedef struct khaoz_tiles_reach_answer {
     uint8_t reserved[6];
 } khaoz_tiles_reach_answer;
 
-/* A live map of its own. The view stays valid until the map is released, and the caller keeps it no longer. The flag */
+/* A live map of its own. The view belongs to the map, and a call with a released view is not detected. The flag */
 /* memory of a region belongs to its block, so whoever holds a share of the block can still read it after a removal */
 /* and after the release of the map. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_create(int32_t plane_count, khaoz_worldstore_token* map,
                                                          const void** view);
-/* Waits for active searches. The caller prevents any new call from using the view during release. */
+/* Release the map only after every call with its view has returned, on every thread. A call that has begun is not */
+/* safe from a release, because it checks its rows before it holds the map. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_release(khaoz_worldstore_token map);
 /* Applies all rows in order or none. Waits for active searches. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_set_regions(khaoz_worldstore_token map,
@@ -2025,6 +2026,7 @@ typedef struct khaoz_tiles_map_bake_counts {
 } khaoz_tiles_map_bake_counts;
 
 /* Bakes the region blocks of a live map, in world order. Each block is released with khaoz_tiles_block_release. */
+/* The flags of one block have to fit 32 bits, not those of all of them. */
 /* Ground rows are optional. If present, there are 64 masks per plane, in world order and then plane order. */
 /* A short region buffer reports the required count and receives no shares. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_map_bake(

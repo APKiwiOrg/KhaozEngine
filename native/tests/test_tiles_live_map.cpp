@@ -332,9 +332,12 @@ TEST_SUITE("tiles_live_map") {
         REQUIRE(khaoz_tiles_map_set_regions(map.token, add.data(), 1) == KHAOZ_OK);
         const std::span flags(static_cast<std::uint16_t*>(region.data), plane_tiles);
         khaoz::test::product_document document;
-        const auto rebake = [&](khaoz::worlddata::tiles::tile_coord oak, khaoz_tiles_map_bake_edit& edit) {
-            const auto world = document.publish(
-                khaoz::test::world_of({khaoz::test::with_objects(khaoz::test::soil({0, 0}), {khaoz::test::oak(oak)})}));
+        const auto rebake = [&](khaoz::worlddata::tiles::tile_coord oak, khaoz_tiles_map_bake_edit& edit,
+                                khaoz::worlddata::tiles::tile_dimensions size = {2, 1}, std::int32_t rotation = 0) {
+            auto input = khaoz::test::world_of(
+                {khaoz::test::with_objects(khaoz::test::soil({0, 0}), {khaoz::test::oak(oak, rotation)})});
+            input.catalog = khaoz::test::oak_catalog(size);
+            const auto world = document.publish(input);
             const khaoz_tiles_map_rebake_area area{{22, 20, 1, 1}, 0};
             khaoz_tiles_product_outcome outcome{};
             khaoz_tiles_refusal refusal{};
@@ -351,11 +354,18 @@ TEST_SUITE("tiles_live_map") {
         CHECK(khaoz_tiles_map_release_bake(edit.token) == KHAOZ_OK);
         CHECK(flags[20 * region_edge + 21] == blocked_flags);
 
-        for (const auto [x, z] : {std::pair{INT32_MAX, 9}, std::pair{INT32_MAX - 2, 9}, std::pair{INT32_MIN, 9},
-                                  std::pair{9, INT32_MAX}, std::pair{9, INT32_MIN}}) {
+        for (const auto& [x, z] : {std::pair{INT32_MAX, 9}, std::pair{INT32_MAX - 2, 9}, std::pair{INT32_MIN, 9},
+                                   std::pair{9, INT32_MAX}, std::pair{9, INT32_MIN}}) {
             CAPTURE(x);
             CAPTURE(z);
             CHECK(rebake({x, z, 0}, edit) == KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);
+            CHECK(edit.token == 0);
+        }
+        for (const auto rotation : {0, 1}) {
+            CAPTURE(rotation);
+            CHECK(rebake({-5, 9, 0}, edit,
+                         rotation == 0 ? tile_dimensions{INT32_MIN, 1} : tile_dimensions{1, INT32_MIN},
+                         rotation) == KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE);
             CHECK(edit.token == 0);
         }
     }

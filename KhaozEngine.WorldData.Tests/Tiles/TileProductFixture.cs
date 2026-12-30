@@ -74,6 +74,7 @@ internal static class TileProductFixture
         Assert.NotNull(actual);
         Assert.Equal(expected.GetType(), actual.GetType());
         Assert.Equal((expected as ArgumentException)?.ParamName, (actual as ArgumentException)?.ParamName);
+        Assert.Equal((expected as ArgumentOutOfRangeException)?.ActualValue, (actual as ArgumentOutOfRangeException)?.ActualValue);
     }
 
     /// <summary>Runs one attempt on a borrow, which no lambda can capture, and returns its failure.</summary>

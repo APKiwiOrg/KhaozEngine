@@ -214,7 +214,8 @@ khaoz_status KHAOZ_CALL khaoz_tiles_map_bake(khaoz_worldstore_token lease, const
             return status;
         const auto view = product_view_of(*owner, product_need::catalog);
         const auto planes = view.geometry.plane_count;
-        if (planes > 0 && !copy_sizes(view.order.size(), planes))
+        // Every region gets a block of its own, so the flags of all of them may count past 32 bits.
+        if (planes > 0 && !view.order.empty() && !copy_sizes(1, planes))
             return KHAOZ_ERROR_UNSUPPORTED;
         if (row_count != 0 &&
             (planes < 1 || std::uint64_t{static_cast<uint32_t>(planes)} * region_edge * view.order.size() != row_count))

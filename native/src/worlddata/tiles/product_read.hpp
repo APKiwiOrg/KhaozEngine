@@ -96,7 +96,7 @@ struct product_outcome {
     khaoz_tiles_outcome_field field = KHAOZ_TILES_OUTCOME_FIELD_NONE;
     std::optional<region_coord> region;
     std::optional<std::int32_t> plane;
-    /// A layer element or a slot.
+    /// A layer element, a slot, or the refused growth of a rectangle in tiles.
     std::optional<std::uint32_t> index;
 
     [[nodiscard]] bool failed() const noexcept { return kind != KHAOZ_TILES_OUTCOME_NONE; }

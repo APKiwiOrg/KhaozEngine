@@ -5882,7 +5882,8 @@ step. Only comparison tests call the two exports.
 
 `khaoz_tiles_map_bake` puts the same flags directly into blocks for a live map. It returns independent shares in world
 order that the caller releases with `khaoz_tiles_block_release`. An optional mask replaces the ground rule with one
-bit per tile, in world, plane and row order. The object pass follows ground with or without a mask.
+bit per tile, in world, plane and row order. The object pass follows ground with or without a mask. The flags of one
+block have to fit 32 bits, not those of all blocks together. A world without regions bakes with any positive plane count.
 
 `khaoz_tiles_map_rebake` builds a delta from dirty rectangles, by region and plane. It resets ground under the joined
 masks and applies nearby objects. World and map membership changes, coordinate refusals and malformed region data
@@ -5894,7 +5895,7 @@ using the same delta, with no allocation on either exchange. Restoring nested ed
 map revision to its predecessor. The caller allows one writer and makes no direct flag writes between staging and
 publication. A release drops the token in any state and leaves the map as it stands.
 
-`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` with its default ground rule. It
+`khaoz_tiles_bake_collision` repeats the frozen managed `TileCollisionBaker.Bake` with its default ground rule. It
 needs the exact catalog of the context. The [kernel](src/worlddata/tiles/collision_bake.hpp) adds and bakes every
 resident region in captured order and only then applies the objects by region and slot. That order decides which failure
 is reported when a world holds more than one.
@@ -5926,8 +5927,8 @@ found the result finishes, and every later one gets `KHAOZ_ERROR_STALE_HANDLE`. 
 32 bits to count returns `KHAOZ_ERROR_UNSUPPORTED` before the bake allocates anything.
 
 A full request leaves the prior map, its context, the dirty rectangle, the plane and the reserved bytes zero. One with
-`KHAOZ_TILES_COLLISION_INCREMENTAL` repeats `TileCollisionBaker.Rebake` on a copy of a flag map, which the request names
-by its lease and its own context. The request record is checked first. The world is admitted next and the map last, and
+`KHAOZ_TILES_COLLISION_INCREMENTAL` repeats the frozen managed `TileCollisionBaker.Rebake` on a copy of a flag map, which
+the request names by its lease and its own context. The request record is checked first. The world is admitted next and the map last, and
 both publications are held until the call ends. The [kernel](src/worlddata/tiles/collision_rebake.hpp) keeps the managed
 order:
 
@@ -5946,7 +5947,7 @@ objects that a rebake reads. It adds these:
 
 | Reached value | Outcome |
 | --- | --- |
-| The dirty or the grown rectangle, when growing it leaves the signed range | Argument out of range, `n` |
+| The dirty or the grown rectangle, when growing it leaves the signed range | Argument out of range, `n`, with the growth as the index |
 | A plane outside the map | Argument out of range, `plane`, with the plane |
 | A footprint, when growing it leaves the signed range | Argument out of range, `n`, with the region and the slot |
 
@@ -6019,8 +6020,8 @@ Only comparison tests call the two exports, directly and through the internal
 `khaoz_tiles_map_create` owns a live collision map. Each region retains one block of 16-bit flags, with every
 4096-cell plane stored consecutively. `khaoz_tiles_map_set_regions` changes the region table as a batch. A block
 holder can read its flags after a region is removed or the map is released. A search holds the table and its block
-owners once, while the writer can still update individual flags atomically. Start no new reads when releasing the
-map and keep its owner alive until a call has acquired its hold.
+owners once, while the writer can still update individual flags atomically. Release the map only after every
+call with its view has returned, because a call checks its rows before it takes its hold.
 
 `khaoz_tiles_map_can_move` answers a span of stand and step questions under one hold. The whole span must be valid
 before it writes an answer. `khaoz_tiles_find_paths` runs a span of searches, with per-search argument outcomes

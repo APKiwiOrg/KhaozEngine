@@ -154,11 +154,17 @@ std::int32_t anchor_margin(const catalog_data& catalog) noexcept {
     return margin;
 }
 
+void fail_growth(product_outcome& outcome, std::int32_t tiles) noexcept {
+    fail(outcome, {KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_N, KHAOZ_TILES_OUTCOME_FIELD_NONE,
+                   std::nullopt, std::nullopt, static_cast<std::uint32_t>(tiles)});
+}
+
 void apply_objects_near(const product_view& view, const tile_rect& cleared, std::int32_t plane, flag_canvas& canvas,
                         product_outcome& outcome) {
-    const auto reach = expanded(cleared, anchor_margin(*view.catalog));
+    const auto margin = anchor_margin(*view.catalog);
+    const auto reach = expanded(cleared, margin);
     if (!reach)
-        return fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
+        return fail_growth(outcome, margin);
     for (const auto region : touched(view.order, *reach))
         if (!outcome.failed())
             apply_near(view, region, cleared, plane, canvas, outcome);
@@ -187,7 +193,7 @@ collision_result rebake_collision(const fp::FpScope&, const version& snapshot, c
         throw std::logic_error("A rebake needs one plane count for the world and the map");
     const auto cleared = expanded(dirty, 1);
     if (!cleared) {
-        fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
+        fail_growth(outcome, 1);
         return {};
     }
     auto [order, operations] = change_regions(view, prior, *cleared);
@@ -530,12 +536,25 @@ tile_rect rect_of(const khaoz_tiles_map_rebake_area& area) noexcept {
     return {area.rect.x, area.rect.z, area.rect.width, area.rect.height};
 }
 
-/// Whether an object with this anchor cannot matter, whatever it is. One near the end of an int still has to refuse.
-bool out_of_reach(const khaoz_tiles_object_slot& row, const tile_rect& reach, std::int32_t margin) noexcept {
-    const auto fits = [margin](std::int32_t at) {
-        return at > INT32_MIN && std::int64_t{at} + margin + 1 <= INT32_MAX;
+/// How far an object of the catalog can lie from its anchor.
+struct object_extent {
+    std::int32_t margin;
+    /// A game can set one in memory. It lets a footprint end far below its anchor.
+    bool negative_side;
+};
+
+object_extent extent_of(const catalog_data& catalog) noexcept {
+    return {anchor_margin(catalog), std::ranges::any_of(catalog.archetypes, [](const catalog_archetype& archetype) {
+                return std::min(archetype.size_x, archetype.size_z) < 0;
+            })};
+}
+
+/// Whether an object with this anchor cannot matter, whatever it is. One whose tiles may not fit still has to refuse.
+bool out_of_reach(const khaoz_tiles_object_slot& row, const tile_rect& reach, const object_extent& objects) noexcept {
+    const auto fits = [&](std::int32_t at) {
+        return at > INT32_MIN && std::int64_t{at} + objects.margin + 1 <= INT32_MAX;
     };
-    return fits(row.x) && fits(row.z) &&
+    return !objects.negative_side && fits(row.x) && fits(row.z) &&
            (row.x < reach.x || row.x >= reach.x + reach.width || row.z < reach.z || row.z >= reach.z + reach.height);
 }
 
@@ -554,13 +573,13 @@ bool apply_rebake_objects(const product_view& view, const region_block& body, co
 }
 
 bool rebake_area(const product_view& view, const loaded_bodies& loaded, rebake_canvas& canvas,
-                 const khaoz_tiles_map_rebake_area& area, std::int32_t margin, product_outcome& outcome) {
+                 const khaoz_tiles_map_rebake_area& area, const object_extent& objects, product_outcome& outcome) {
     const auto dirty = rect_of(area);
     if (is_empty(dirty))
         return true;
     const auto clear = expanded(dirty, 1);
     if (!clear) {
-        fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
+        fail_growth(outcome, 1);
         return false;
     }
 
@@ -585,16 +604,16 @@ bool rebake_area(const product_view& view, const loaded_bodies& loaded, rebake_c
             return !outcome.failed();
         }))
         return false;
-    const auto reach = expanded(*clear, margin);
+    const auto reach = expanded(*clear, objects.margin);
     if (!reach) {
-        fail_argument(outcome, KHAOZ_TILES_PARAMETER_N);
+        fail_growth(outcome, objects.margin);
         return false;
     }
     return loaded.visit(region_window(*reach), [&](region_coord region, const region_block& body) {
         return apply_rebake_objects(
             view, body,
             [&](const khaoz_tiles_object_slot& row) {
-                return row.plane != area.plane || out_of_reach(row, *reach, margin);
+                return row.plane != area.plane || out_of_reach(row, *reach, objects);
             },
             [&](const catalog_archetype& archetype, const object_ref& object, std::size_t slot, auto& target) {
                 const auto around = expanded(footprint(archetype, object), 1);
@@ -679,16 +698,16 @@ product_view local_bake_view(const version& snapshot) {
 
 live_collision_delta stage_rebake(const product_view& view, live_map& map,
                                   std::span<const khaoz_tiles_map_rebake_area> areas, product_outcome& outcome) {
-    const auto margin = anchor_margin(*view.catalog);
+    const auto extent = extent_of(*view.catalog);
     const loaded_bodies loaded(view);
     if (areas.size() > 1) {
         rebake_canvas joined(map);
-        if (rebake_union(view, loaded, joined, areas, margin))
+        if (rebake_union(view, loaded, joined, areas, extent.margin))
             return std::move(joined).finish();
     }
     rebake_canvas canvas(map);
     for (const auto& area : areas)
-        if (!rebake_area(view, loaded, canvas, area, margin, outcome))
+        if (!rebake_area(view, loaded, canvas, area, extent, outcome))
             return {};
     return std::move(canvas).finish();
 }

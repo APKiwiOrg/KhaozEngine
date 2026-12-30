@@ -3108,6 +3108,65 @@ the rest of the batch alone. A warmed search allocates nothing for an equal batc
 whether the body may stand there. A plain map reads the radius and the snap radius of the question for it. A caller uses it to decide whether a finished route still serves a
 body that has moved.
 
+### Squares and blocks of a path map
+
+`khaoz_nav_square_write` cuts a square of 256 by 256 columns out of baked maps and gives it as bytes.
+`khaoz_nav_square_read` checks such a file and makes the chosen ones of its 16 blocks of 64 by 64 columns, the
+unit in memory. `khaoz_nav_blocks_facts` reads a block back. No search uses blocks yet.
+
+**The version of the file is open.** It stays 1 while the format changes, until the sections for the inputs of
+a bake and for descents are filled. Do not keep files of today.
+
+A block never names a layer, because layer numbers belong to a whole map:
+
+- A surface has a **rank**, counted from below among those of its column that the body may stand on.
+- For each of the 8 neighbour columns a stand knows the rank there that lies in the same layer, or that none
+  does. A **note** is written only where the answer is not "the same rank". Inside a block a missing note also
+  covers a neighbour without a stand of that rank. Across the edge of a block "none" is always written, so a
+  block says it without the other one.
+- The raw steps are stored beside the notes. A diagonal step needs both cells beside it in the same layer, and
+  the check of a straight line reads the raw step without that rule.
+
+| Section | Content |
+| --- | --- |
+| Head | `KENP`, version, columns for each side, square, cell size and origin, rules version, number of bodies, length, SHA-256 over all other bytes, then the length of each section |
+| Blocks | A digest for each block, and the blocks of other squares that this one relied on with the digest that it saw |
+| Inputs | Empty, for what the bake read |
+| Ground | The captured columns with height, headroom and areas of each surface, and the water |
+| Body | Its numbers and the caller's digest of what shaped it, then where it stands, raw steps, notes, heights at rest, links and refusals |
+| Own columns | Only the columns in which the body does not have the captured ones |
+| Descents | Empty |
+
+The last three repeat for each body. A height is the difference of its bits to a height before it, with the
+sign in the lowest bit, and the four byte positions of a number lie apart, so that Brotli finds what repeats.
+The caller packs the file.
+
+**Digest of a block.** It covers the columns, where the bodies stand and rest, and the notes, steps and links
+that lead into another square. A block without anything has a zero digest, whether its square exists or not. The
+relied blocks are those around the square and every one on the way of a link that leaves it, because the
+refusals of a step or a link are read from the columns beside it. They are in no digest, so a change does not
+run on through the world.
+
+**Refusals of areas.** There is a plane for each area that refuses something in the square, and one for every
+view with exclusions, which also refuses where the footprint finds an empty column. An area's plane leaves out
+what that one holds already.
+
+**Own columns.** A body that swims stands on a float surface which its footprint reads too. A body can also
+stand on heights that no captured surface has. Then its own columns only carry the ranks, and the footprint
+keeps to the captured ones.
+
+**Connected areas** of a block are worked out when it is made, from its own steps and links alone. They have
+one label for each surface and a list of the stands in other blocks that each area leads to. From the 255th
+area on they share a label, which then says nothing about what is connected.
+
+**What is refused.** A call that refuses its file or its maps returns `KHAOZ_OK` with a reason, the section, the
+body and the column. The reader checks size and hash first and takes memory only for what the file is long
+enough to hold. It holds at most 32 MiB, 8 bodies and 524,288 surfaces for the ground and for the own columns
+of each body. A stair leads to a neighbour column, and a hop or drop at most 1,024 columns far. No link costs
+less than its distance, so the search over blocks can keep a price bound of one. The writer also refuses maps
+of different frames, an open cell that is not accepted, two stands of one height in a column, and an origin
+from which a cell centre rounds to another place than in the path world.
+
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
 The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a caller-selected path

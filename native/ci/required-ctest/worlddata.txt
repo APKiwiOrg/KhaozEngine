@@ -28,6 +28,8 @@ worlddata.MapPages
 worlddata.NavMap
 worlddata.NavCorpus
 worlddata.NavGrids
+worlddata.NavPieces
+worlddata.NavPiecesCorpus
 worlddata.NavQueries
 worlddata.NavRoute
 worlddata.NavRouteCorpus
@@ -35,6 +37,7 @@ worlddata.NavSearch
 worlddata.NavSearchAllocations
 worlddata.NavSearchCorpus
 worlddata.NavSearchPrices
+worlddata.NavSquareFile
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage

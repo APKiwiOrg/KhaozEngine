@@ -1,8 +1,12 @@
 add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp"
+    nav/block.cpp
+    nav/block_components.cpp
+    nav/block_digest.cpp
     nav/column_interest.cpp
     nav/endpoint_snap.cpp
     nav/exclusions.cpp
@@ -11,6 +15,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/goal_cells.cpp
     nav/link_order.cpp
     nav/map.cpp
+    nav/map_cut.cpp
     nav/map_input.cpp
     nav/route_pull.cpp
     nav/route_query.cpp
@@ -24,6 +29,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/search_workspace.cpp
     nav/segment.cpp
     nav/sight_line.cpp
+    nav/square_check.cpp
+    nav/square_read.cpp
+    nav/square_write.cpp
     nav/straightening.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -419,7 +427,7 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp"
     map/asset_graph.cpp map/asset_manifest.cpp map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
     map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/generation_identity.cpp map/ground_compile.cpp
@@ -638,6 +646,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_grids.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_pieces.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_pieces_corpus.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_pieces_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_route.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_route_corpus.cpp"
@@ -646,7 +657,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_prices.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_square_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
@@ -879,13 +892,16 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavMap 2 --test-suite=nav_map)
     khaoz_add_doctest(worlddata.NavCorpus 1 --test-suite=nav_corpus)
     khaoz_add_doctest(worlddata.NavGrids 22 --test-suite=nav_grids)
+    khaoz_add_doctest(worlddata.NavPieces 8 --test-suite=nav_pieces)
+    khaoz_add_doctest(worlddata.NavPiecesCorpus 1 --test-suite=nav_pieces_corpus)
     khaoz_add_doctest(worlddata.NavQueries 11 --test-suite=nav_queries)
     khaoz_add_doctest(worlddata.NavSearch 10 --test-suite=nav_search)
     khaoz_add_doctest(worlddata.NavSearchCorpus 1 --test-suite=nav_search_corpus)
     khaoz_add_doctest(worlddata.NavSearchPrices 2 --test-suite=nav_search_prices)
     khaoz_add_doctest(worlddata.NavRoute 12 --test-suite=nav_route)
     khaoz_add_doctest(worlddata.NavRouteCorpus 1 --test-suite=nav_route_corpus)
-    set_tests_properties(worlddata.NavCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus PROPERTIES
+    khaoz_add_doctest(worlddata.NavSquareFile 5 --test-suite=nav_square_file)
+    set_tests_properties(worlddata.NavCorpus worlddata.NavPiecesCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus PROPERTIES
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/../KhaozEngine.Movement.Tests/GroundCorpus/Sets")
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
     khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)

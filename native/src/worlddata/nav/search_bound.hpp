@@ -8,6 +8,10 @@ struct walking_price {
     float orthogonal{}, diagonal{};
 };
 
+/// The price of the walking steps between two cells of one grid.
+[[nodiscard]] double walked_span(walking_price price, int dx, int dz) noexcept;
+/// The walking prices on a grid of this cell size.
+[[nodiscard]] walking_price walking_prices(float cell_size) noexcept;
 [[nodiscard]] double world_distance(ground_point from, ground_point to) noexcept;
 
 /// The walking prices of each layer and the lower bound of the price for a metre, in one metric for all layers.

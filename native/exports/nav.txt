@@ -1,3 +1,5 @@
+khaoz_nav_blocks_facts
+khaoz_nav_blocks_release
 khaoz_nav_check_segments
 khaoz_nav_find_paths
 khaoz_nav_find_starts
@@ -8,3 +10,5 @@ khaoz_nav_map_release
 khaoz_nav_read_columns
 khaoz_nav_search_create
 khaoz_nav_search_release
+khaoz_nav_square_read
+khaoz_nav_square_write

@@ -37,20 +37,6 @@ bool valid_cells(const khaoz_nav_layer& grid, output_range output) noexcept {
            valid(grid.surface_heights, true) && valid(grid.resting_heights, true);
 }
 
-bool valid_columns(const khaoz_nav_columns& columns, output_range output) noexcept {
-    if (columns.reserved != 0)
-        return false;
-    if (!columns.starts)
-        return columns.width == 0 && columns.height == 0 && columns.surfaces == nullptr;
-    const auto size = cell_count(columns.width, columns.height);
-    const output_range starts(columns.starts, size + 1);
-    if (!size || size >= static_cast<std::size_t>(std::numeric_limits<int32_t>::max()) || !starts.valid ||
-        starts.intersects(output) || columns.starts[0] != 0)
-        return false;
-    const output_range surfaces(columns.surfaces, columns.starts[size]);
-    return surfaces.valid && !surfaces.intersects(output);
-}
-
 bool copy_columns(const khaoz_nav_columns& src, capture& dst) {
     if (!src.starts)
         return true;
@@ -210,6 +196,20 @@ std::optional<map_kind> kind_of(const khaoz_nav_map_desc& input) noexcept {
 }
 
 } // namespace
+
+bool valid_columns(const khaoz_nav_columns& columns, output_range output) noexcept {
+    if (columns.reserved != 0)
+        return false;
+    if (!columns.starts)
+        return columns.width == 0 && columns.height == 0 && columns.surfaces == nullptr;
+    const auto size = cell_count(columns.width, columns.height);
+    const output_range starts(columns.starts, size + 1);
+    if (!size || size >= static_cast<std::size_t>(std::numeric_limits<int32_t>::max()) || !starts.valid ||
+        starts.intersects(output) || columns.starts[0] != 0)
+        return false;
+    const output_range surfaces(columns.surfaces, columns.starts[size]);
+    return surfaces.valid && !surfaces.intersects(output);
+}
 
 bool valid_map_spans(const khaoz_nav_map_desc& input, output_range output) noexcept {
     const output_range layers(input.layers, input.layer_count);

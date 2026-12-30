@@ -30,11 +30,16 @@ struct scene_acquisition_work {
     std::int32_t patch_scopes = 0;
     std::uint64_t native_queries = 0;
     std::uint64_t resolutions = 0;
+    /// What the shared admission counted against the context ceilings, zero without one.
+    scene_foliage_discovery_work foliage{};
+    std::uint64_t paint_targets = 0;
 };
 
 struct scene_acquisition_foliage {
     scene_foliage_demand demand;
     std::span<const scene_foliage_chunk_request> chunks;
+    /// The caller compares map.json after its own last step, so the acquisition leaves its end comparison out.
+    bool caller_checks_manifest = false;
 };
 
 struct scene_acquisition_result {

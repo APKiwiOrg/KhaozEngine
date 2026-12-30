@@ -16,8 +16,8 @@ template <typename Index> auto find(const Index& index, std::string_view id) noe
 }
 
 payload_source source_of(const verified_asset_resource& resource) noexcept {
-    const auto bytes = resource.bytes();
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): A char view can alias the owned byte snapshot.
+    const auto bytes = resource.payload();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): A char view can alias the held payload.
     return {std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
             resource.declaration().reference.id};
 }

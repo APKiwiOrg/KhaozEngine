@@ -154,7 +154,7 @@ void check_effective_attachments(const map_root& root, const effective_authored_
                 const auto record = records.find(key.key);
                 if (record == records.end())
                     reject(attachment_failure(attachment, child));
-                descriptor.value = prefab_record_child{retain_remapped_record(*record->second, memory), anchor};
+                descriptor.value = prefab_record_child{retain_remapped_record(*record->second), anchor};
             } else if (key.kind == "Light") {
                 const auto light = lights.find(key.key);
                 if (light == lights.end())

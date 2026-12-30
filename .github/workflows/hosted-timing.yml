@@ -156,6 +156,8 @@ jobs:
   time:
     name: 'Time: ${{ matrix.rid }} ${{ matrix.repeat }}'
     needs: build
+    # A system is timed even if the build of the other one failed. Its own failed build leaves it red, without a program.
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.rid == 'win-x64' && 'windows-2025' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
@@ -216,7 +218,7 @@ jobs:
   report:
     name: Report
     needs: time
-    if: ${{ !cancelled() && needs.time.result != 'skipped' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -231,3 +233,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
+      - name: Name every system without a result
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPEATS: ${{ inputs.repeats || '1' }}
+          SYSTEMS: ${{ inputs.systems == 'linux' && 'linux-x64' || inputs.systems == 'windows' && 'win-x64' || 'linux-x64 win-x64' }}
+        run: |
+          missing=()
+          for system in $SYSTEMS; do
+            for ((repeat = 1; repeat <= REPEATS; repeat++)); do
+              [[ -s "results/timing-$system-$repeat/timing.txt" ]] || missing+=("$system $repeat")
+            done
+          done
+          for run in "${missing[@]}"; do
+            echo "::error::$run gave no result. Look at its build and at its timing job."
+            echo "- **$run gave no result**" >> "$GITHUB_STEP_SUMMARY"
+          done
+          (( ${#missing[@]} == 0 ))

@@ -4565,7 +4565,7 @@ The result borrows descriptors in first-arrival order and holds each verified pa
 and digest in key order. Directory, index and payload cells keep their usual generation
 ownership. The reader makes no additional cache of completed windows.
 
-`worlddata.MapSceneNative` compares 42 managed answers on five public maps, a dense tiled map
+`worlddata.MapSceneNative` compares 44 managed answers on six public maps, a dense tiled map
 and a resident record chain. It checks three patch damages and their precedence, keys
 covered by one window, and tight scope, page, patch and record allowances. The allocation
 suite sweeps the native reader and checks that another call can still use the same generation.
@@ -4578,7 +4578,8 @@ one outward representable step, and leaves Y unbounded. Placement discovery unio
 and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
 verified collision or selection resource. The traversal checks counts against remaining bytes,
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
-Dependency visitation preserves declared order and repetitions.
+Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
+`nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
@@ -4587,10 +4588,14 @@ then charge the same index metadata. Tile metadata charges the file size before 
 reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
 of each sculpt delta array, which the metadata scan charges in tile Z then X order.
 
-Published scenes keep their descriptors, transforms, storey text and child payloads in counted
-arrays. Generated child payload arrays keep their addresses for the life of the scene. The scene
+Published scenes keep their descriptors, transforms and storey text in counted arrays. The scene
 admission charges the owned source rows, published view and lookup storage with fixed native row
-sizes. Generation and asset storage stays shared across scene acquisitions.
+sizes. The child rows of placed buildings belong to the enumeration and are freed with it as soon as
+the annotations, markers, seats and roofs are built. The product keeps only what its views still
+read of them: the patches with their records, the names and the lists. These stay charged from then
+until the publication takes them over. A child row leaves out its reference list, which
+`remapped_prefab_slots` makes again. Generation and asset storage stays shared across scene
+acquisitions.
 The storage check compares the owned rows with their debit and the modeled cost of copied
 immutable text and fixed owners, which the managed inventory excludes.
 Decoded tiled patches share a payload debit while their owners share the decoded bytes.
@@ -4739,8 +4744,10 @@ surface bounds required by seating.
 
 The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
 generation, keeps the first selected pose and water medium per key, filters roof references
-through the selected resources, and includes the root storeys. Placement seats run before support-marker seats. A support-marker point is converted to exact
-coordinates when its owner is visited. Foliage metadata still validates marker points during
+through the selected resources, and includes the root storeys. Placement seats run before
+support-marker seats. A seat charges the faces of the cells that it compiles to the scene admission,
+in patch order and before each compile. A support-marker point is converted to exact coordinates when
+its owner is visited. Foliage metadata still validates marker points during
 capture. Once a generated surface names a native surface dependency, the bounds query admits
 patches whose surfaces match any dependency ID. The managed trace includes zero-channel foliage
 requests, resource limits, delayed marker refusals and a record that shares a native surface ID.
@@ -4814,8 +4821,8 @@ The map reader admits payload-1 manifests with exact member and resource-kind sp
 asset metadata and dependency lists in authored order during validation. Each round requests the
 lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
 sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
-Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
-manifest. Two IDs with the same path and digest still produce separate reads.
+Paths are opaque to the graph. The reader hashes the lent bytes of each reply and parses a manifest
+from them, without a copy. Two IDs with the same path and digest still produce separate reads.
 
 After all reads, the reader checks descriptor references and dependencies, then removes nodes with
 no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
@@ -4882,7 +4889,8 @@ Allocation sweeps cover child remapping, asset annotations and support splits.
 
 **Verified prefab assets**
 
-A verified asset graph retains the submitted resource bytes and their manifest declarations.
+A verified asset graph retains the manifest declarations and the bytes of the resources that a later
+step decodes: colliders, selections, surfaces, lights and prefabs.
 The typed closure opens support and light leaves in asset ID order, using each descriptor's
 authored attachment order. It then admits prefab definitions in resource registration order.
 Each definition passes closure-free checks before resolving its implicit support and light
@@ -5262,6 +5270,15 @@ cell center and a door search with targeted doors each charge 1 plus one unit fo
 prepared rows. Both readers charge one unit before evaluating a hit in the original level and rank order
 and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
 pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
+
+`scene_plant_window` makes the plants of one window, one chunk per call, all under one byte allowance. The
+inputs go with the last chunk and the finished rows stay. A refused chunk ends the window: its rows and inputs
+go, and every later call returns the same refusal. The capture compares `map.json` with the opened map at its
+start and again after its last read, so a change in between refuses the window.
+
+`summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
+bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers
+equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chunk without plants has no summary.
 
 **Ground shapes and answers**
 
@@ -6870,7 +6887,7 @@ checks both passes.
 
 ### Public map oracles
 
-`tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic
+`tests/fixtures/map/maps/` holds six generated scenes. Each scene has a monolithic
 `whole.json`, a paged `tiled/` directory and the shared asset root at the scene
 directory. The managed builder also supplies the original in-memory document.
 WorldData.Tests checks the bytes regenerated by that builder, reads the same
@@ -6903,7 +6920,10 @@ The point queries run in world frame zero. Ground selection allows a 60 m drop
 and zero step up. The grid visits X first, then Z, then elevation. Exact border
 probes follow the grid. The scenes cover a portal, shaft and room in a cave
 column, a river spanning four patches, rotated two-storey prefab copies with a
-roof group, shore plants on two supports and a flooded cave below a river.
+roof group, shore plants on two supports and a flooded cave below a river. Yard holds what the others
+lack: lights, spawns, areas, attachments, transfers, an indoor floor, every cell flag, changed and
+unpacked buildings and water that was moved with one. Its full window is larger, and two more windows
+lie on the moved pool and on the place it left.
 
 Each answer row starts with map, product and part. Both tables sort all rows
 by that key using ordinal comparison at each level, including refusals.

@@ -83,19 +83,22 @@ void identify_cold_part(const membership_cold_view& view, membership_occupied_pa
 void query_cold_membership(const membership_cold_view& view, membership_frame_point presentation,
                            std::optional<exact_point> exact, std::span<const membership_bound_request> extra,
                            const membership_bound_context* shared, bool column, bool point_budget,
-                           membership_cold_scratch& scratch, membership_cold_result& into);
+                           membership_cold_scratch& scratch, membership_cold_result& into,
+                           membership_context_preparation preparation = {});
 void query_cold_membership(const membership_cold_view&&, membership_frame_point, std::optional<exact_point>,
                            std::span<const membership_bound_request>, const membership_bound_context*, bool, bool,
-                           membership_cold_scratch&, membership_cold_result&) = delete;
+                           membership_cold_scratch&, membership_cold_result&,
+                           membership_context_preparation = {}) = delete;
 
 [[nodiscard]] membership_cold_result
 query_cold_membership(const membership_cold_view& view, membership_frame_point presentation,
                       std::optional<exact_point> exact = {}, std::span<const membership_bound_request> extra = {},
-                      const membership_bound_context* shared = nullptr, bool column = false, bool point_budget = false);
+                      const membership_bound_context* shared = nullptr, bool column = false, bool point_budget = false,
+                      membership_context_preparation preparation = {});
 membership_cold_result query_cold_membership(const membership_cold_view&&, membership_frame_point,
                                              std::optional<exact_point> = {},
                                              std::span<const membership_bound_request> = {},
-                                             const membership_bound_context* = nullptr, bool = false,
-                                             bool = false) = delete;
+                                             const membership_bound_context* = nullptr, bool = false, bool = false,
+                                             membership_context_preparation = {}) = delete;
 
 } // namespace khaoz::worlddata::map

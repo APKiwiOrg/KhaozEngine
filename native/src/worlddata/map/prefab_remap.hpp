@@ -16,6 +16,7 @@ class prefab_child_product {
   public:
     ~prefab_child_product();
     [[nodiscard]] std::span<const prefab_child> children() const noexcept { return children_; }
+    [[nodiscard]] std::uint64_t retained_bytes() const noexcept;
 
   private:
     friend struct prefab_remap_draft;
@@ -24,6 +25,9 @@ class prefab_child_product {
     std::unique_ptr<prefab_remap_storage> storage_;
     std::vector<prefab_child> children_;
 };
+
+/// What the children own. The patches of a surface child count as patches of the scene.
+[[nodiscard]] std::uint64_t retained_children_bytes(const std::vector<prefab_child>& children) noexcept;
 
 using prefab_remap_result = std::variant<std::unique_ptr<const prefab_child_product>, refusal>;
 

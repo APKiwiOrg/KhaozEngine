@@ -19,6 +19,8 @@ WORKFLOW = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml'
 ACTION = Document('action.yml', (ROOT / '.github/actions/product-build/action.yml').read_text()).read()
 A, B, C, D = (f'{name}.Tests/{name}.Tests.csproj' for name in ('Alpha', 'Beta', 'Gamma', 'Delta'))
 PARTS = [[A, B], [C]]
+ENGINE = 'Engine/Engine.csproj'
+ASSEMBLIES = [f'Engine/bin/Release/{framework}/Engine.dll' for framework in ('net10.0', 'netstandard2.0')]
 
 
 def library(project):
@@ -33,11 +35,20 @@ class ArchiveTests(unittest.TestCase):
         self.checkout, self.archives = self.scratch / 'checkout', self.scratch / 'archives'
         self.checkout.mkdir()
         self.git('init', '-q')
-        self.git('commit', '-q', '--allow-empty', '-m', 'the tested commit')
+        for project in (A, B, C, D, ENGINE, 'NotBuilt/NotBuilt.csproj'):
+            path = self.checkout / project
+            path.parent.mkdir()
+            path.touch()
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'the tested commit')
         for project in (A, B, C, D):
-            dll = self.checkout / library(project)
-            dll.parent.mkdir(parents=True)
-            dll.write_text(f'compiled {project}')
+            self.compile(library(project), f'compiled {project}')
+        for path in (*ASSEMBLIES, 'Engine/bin/Release/net10.0/Dependency.dll'):
+            self.compile(path, 'compiled Engine')
+
+    def compile(self, path, text):
+        (self.checkout / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.checkout / path).write_text(text)
 
     def git(self, *arguments):
         subprocess.run(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null',
@@ -56,11 +67,14 @@ class ArchiveTests(unittest.TestCase):
         self.clear()
 
     def clear(self):
-        for project in (A, B, C, D):
-            shutil.rmtree(self.checkout / Path(project).parent, ignore_errors=True)
+        for project in (A, B, C, D, ENGINE):
+            shutil.rmtree(self.checkout / Path(project).parent / 'bin', ignore_errors=True)
 
     def unpacked(self, checkout=None):
         return {project for project in (A, B, C, D) if ((checkout or self.checkout) / library(project)).is_file()}
+
+    def unpacked_assemblies(self):
+        return sorted(str(path.relative_to(self.checkout)) for path in (self.checkout / 'Engine').rglob('*.dll'))
 
     def refused(self, named, *arguments, **options):
         result = self.output('take', *arguments, **options)
@@ -77,6 +91,7 @@ class ArchiveTests(unittest.TestCase):
                 self.assertEqual(0, taken.returncode, taken.stderr)
                 self.assertEqual(expected, self.unpacked())
                 self.assertEqual(f'compiled {roots[0]}', (self.checkout / library(roots[0])).read_text())
+                self.assertEqual(ASSEMBLIES, self.unpacked_assemblies(), 'the package boundary checks read every compiled package')
                 self.clear()
 
     def test_a_job_refuses_archives_that_differ_from_its_plan_and_unpacks_nothing(self):
@@ -100,7 +115,7 @@ class ArchiveTests(unittest.TestCase):
     def test_a_job_refuses_an_archive_that_is_missing_or_is_another_one(self):
         self.pack()
         for suffix in ('json', 'tar.zst'):
-            for name in ('product', 'part-2'):
+            for name in ('product', 'part-2', 'packages'):
                 moved = self.archives / f'{name}.{suffix}'
                 moved.rename(self.scratch / 'aside')
                 with self.subTest(f'no {name}.{suffix}'):
@@ -123,12 +138,21 @@ class ArchiveTests(unittest.TestCase):
                 shutil.rmtree(self.archives)
                 (self.checkout / library(project)).write_text('')
         self.pack()
-        for archive, roots in (('part-1', PARTS[0]), ('product', [A, C, D])):
+        for archive, roots, missing in (('part-1', PARTS[0], B), ('product', [A, C, D], D), ('packages', PARTS[0], ASSEMBLIES[1])):
+            whole = (self.archives / f'{archive}.tar.zst').read_bytes()
             subprocess.run(['sh', '-c', 'tar -cf - -T /dev/null | zstd -q -f -o "$0"', str(self.archives / f'{archive}.tar.zst')], check=True)
             taken = self.output('take', roots)
             self.assertEqual(1, taken.returncode)
-            self.assertIn(roots[-1], taken.stderr)
+            self.assertIn(missing, taken.stderr)
+            (self.archives / f'{archive}.tar.zst').write_bytes(whole)
             self.clear()
+
+    def test_a_compiled_package_without_its_own_assembly_fails_the_pack(self):
+        for path in ASSEMBLIES:
+            (self.checkout / path).unlink()
+        packed = self.output('pack', [A, C, D])
+        self.assertEqual(1, packed.returncode)
+        self.assertIn(ENGINE, packed.stderr)
 
 
 class StepTests(unittest.TestCase):

@@ -250,11 +250,16 @@ every test project, `tools/` included, because it lists their test names. The pl
 Its own archive, `product`, holds only the ones that no part has, and the job unpacks the archives of the parts for the
 rest. An archive of all of them would hold every part a second time.
 
+The archive `packages` holds the own assembly of every other project that the job compiled, and every job that takes an
+output unpacks it. The Render tests search all compiled packages for a shader compiler or a shader bundle, and they skip
+a package that is not there. Without this archive they would check only the packages beside their own output and stay green.
+A new test that reads other files from the build output of another project needs them in this archive.
+
 All archives are in one artifact, `product-test-output`, because a workflow cannot repeat an upload
 step and a list of uploads would name the number of parts again. It lives for one day, so rerunning only failed
-jobs works for that long, and a rerun of the compile job replaces it. A job reads the artifact of its own run. It
+jobs works for that long. After that, rerun all jobs. A rerun of the compile job replaces it. A job reads the artifact of its own run. It
 refuses an archive whose manifest has another commit, run, name, number of parts, project list or checkout path than
-its own plan, and an archive that is missing or lacks a project. The path counts because tests find their fixtures
+its own plan, and an archive that is missing or lacks a project or an assembly. The path counts because tests find their fixtures
 through `CallerFilePath`. The manifest leaves out the run attempt, because a rerun of some jobs alone uses the output
 of the first attempt.
 

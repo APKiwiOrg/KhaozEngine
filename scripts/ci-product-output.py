@@ -7,6 +7,14 @@ from pathlib import Path
 import subprocess
 
 OUTPUT = Path('bin/Release/net10.0')
+PACKAGES = 'packages'
+
+
+def this_run(selection):
+    return {'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+            'run': os.environ['GITHUB_RUN_ID'], 'parts': len(selection['test_part_roots']),
+            # Tests find their fixtures through CallerFilePath, which keeps the path of the compile.
+            'workspace': str(Path.cwd())}
 
 
 def planned_archives(selection):
@@ -15,11 +23,23 @@ def planned_archives(selection):
     archives = {f'part-{number}': projects for number, projects in enumerate(parts, 1)}
     if rest := set(selection['output_roots']).difference(*parts):
         archives['product'] = rest
-    run = {'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
-           'run': os.environ['GITHUB_RUN_ID'], 'parts': len(parts),
-           # Tests find their fixtures through CallerFilePath, which keeps the path of the compile.
-           'workspace': str(Path.cwd())}
+    run = this_run(selection)
     return {name: {**run, 'archive': name, 'projects': sorted(projects)} for name, projects in archives.items()}
+
+
+def package_assemblies(selection):
+    """The own assembly of every compiled project that no job runs. The checks of the package boundary read them."""
+    run = set(selection['output_roots']).union(*selection['test_part_roots'])
+    assemblies = []
+    for project in map(Path, subprocess.check_output(['git', 'ls-files', '*.csproj'], text=True).splitlines()):
+        output = project.parent / OUTPUT.parent
+        if str(project) in run or not output.is_dir():
+            continue
+        own = [str(path) for path in output.rglob(f'{project.stem}.dll')]
+        if not own:
+            raise ValueError(f'No compiled Release output of {project}')
+        assemblies += own
+    return sorted(assemblies)
 
 
 def output_folders(projects):
@@ -39,18 +59,26 @@ def pipe(source, sink):
 
 def pack(selection, folder):
     folder.mkdir(parents=True)
-    for name, manifest in planned_archives(selection).items():
+    archives = [(manifest, output_folders(manifest['projects'])) for manifest in planned_archives(selection).values()]
+    assemblies = package_assemblies(selection)
+    archives.append(({**this_run(selection), 'archive': PACKAGES, 'assemblies': assemblies}, assemblies))
+    for manifest, paths in archives:
+        name = manifest['archive']
         archive = folder / f'{name}.tar.zst'
-        pipe(['tar', '-cf', '-', *output_folders(manifest['projects'])], ['zstd', '-q', '-T0', '--long=27', '-o', archive])
+        pipe(['tar', '-cf', '-', *paths], ['zstd', '-q', '-T0', '--long=27', '-o', archive])
         (folder / f'{name}.json').write_text(json.dumps(manifest, indent=2) + '\n')
-        print(f'{name}: {len(manifest["projects"])} projects, {archive.stat().st_size} bytes')
+        print(f'{name}: {len(paths)} paths, {archive.stat().st_size} bytes')
 
 
 def take(selection, folder):
     roots = selection['output_roots']
     needed = {name: manifest for name, manifest in planned_archives(selection).items() if set(roots).intersection(manifest['projects'])}
+    needed[PACKAGES] = {**this_run(selection), 'archive': PACKAGES}
+    assemblies = []
     for name, expected in needed.items():
         packed = json.loads((folder / f'{name}.json').read_text())
+        if name == PACKAGES:
+            assemblies = packed.pop('assemblies')
         if packed != expected:
             wrong = sorted(key for key in packed.keys() | expected.keys() if packed.get(key) != expected.get(key))
             raise ValueError(f'The archive {name} is not the one this job planned. It differs in {", ".join(wrong)}')
@@ -58,6 +86,8 @@ def take(selection, folder):
         pipe(['zstd', '-q', '--long=27', '-dc', folder / f'{name}.tar.zst'], ['tar', '-xf', '-'])
         print(f'Unpacked {name}')
     output_folders(roots)
+    if missing := [path for path in assemblies if not Path(path).is_file()]:
+        raise ValueError(f'The archive {PACKAGES} does not hold {", ".join(missing)}')
 
 
 def main():

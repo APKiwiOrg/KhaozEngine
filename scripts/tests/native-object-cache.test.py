@@ -44,6 +44,15 @@ else:
     sys.exit(2)
 """
 
+# The resolver waits between its reads of a job listing, which no fixture needs.
+PROMPT = """import runpy, sys, time
+wait = time.sleep
+time.sleep = lambda seconds: wait(min(seconds, 0.01))
+sys.argv = sys.argv[1:]
+sys.path.insert(0, sys.argv[0].rpartition('/')[0])
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+
 
 class Fixture(unittest.TestCase):
     def setUp(self):
@@ -112,23 +121,30 @@ class Fixture(unittest.TestCase):
         self.publish_listing()
         return jobs
 
-    def publish_pull_request(self, stage, *, run_id, day=3):
+    def publish_pull_request(self, stage, *, run_id, day=3, head=None):
         """A pull request run tests GitHub's merge of its branch into main, from a branch of this repository."""
-        head = self.git("commit-tree", "HEAD^{tree}", "-p", self.commit, "-m", f"Branch {run_id}")
+        head = head or self.git("commit-tree", "HEAD^{tree}", "-p", self.commit, "-m", f"Branch {run_id}")
         merge = self.git("commit-tree", "HEAD^{tree}", "-p", self.commit, "-p", head, "-m", f"Merge {run_id}")
         self.git("update-ref", f"refs/remotes/origin/feature/{run_id}", head)
         inventory = read_inventory(stage)
         for entry in inventory.values():
             entry["source"]["commit"] = merge
         write_inventory(stage, inventory)
-        self.publish(stage, run_id=run_id, event="pull_request", commit=head, checkout=merge, day=day)
+        return self.publish(stage, run_id=run_id, event="pull_request", commit=head, checkout=merge, day=day)
+
+    def another_tree(self):
+        """A commit after a change outside native/, so the native inputs stay and the tree does not."""
+        (self.repo / "notes.md").write_text("notes")
+        self.git("add", "notes.md")
+        self.git("commit", "-qm", "Docs")
 
     def spoil(self, jobs, how):
         """Change what GitHub serves for a published run, as an outage or a changed format would."""
         package = jobs["Package: native"]
         log = self.host / f"actions_jobs_{package}_logs"
         archive = self.host / f"actions_artifacts_{package + 100}_zip"
-        listing = next(self.host.glob("actions_runs_*_jobs?per_page=100"),  None)
+        listing = next(path for path in self.host.glob("actions_runs_*_jobs?per_page=100")
+                       if package in [job["id"] for job in json.loads(path.read_text())["jobs"]])
         if how == "log answers 404":
             log.unlink()
         elif how == "log words its upload differently":
@@ -157,7 +173,8 @@ class Fixture(unittest.TestCase):
         (self.host / "runs.json").write_text(json.dumps(self.runs))
 
     def run_script(self, *args, code=0, **environment):
-        result = subprocess.run([sys.executable, "-B", str(self.repo / "scripts/native-object-cache.py"), *args],
+        result = subprocess.run([sys.executable, "-B", "-c", PROMPT, str(self.repo / "scripts/native-object-cache.py"),
+                                 *args],
                                 cwd=self.repo, env={**self.env, **environment}, capture_output=True, text=True,
                                 timeout=60)
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
@@ -251,7 +268,22 @@ class SwitchTests(Fixture):
 
 
 class CompareTests(Fixture):
-    def compare(self, fresh, *, code=0, rid=RID, **environment):
+    def setUp(self):
+        """The native inputs land as on main, by a merge commit whose second parent is the head of the pull request."""
+        super().setUp()
+        base = self.commit
+        self.git("switch", "-q", "--detach")
+        (self.repo / "native/input.txt").write_text("landed")
+        self.git("add", "native/input.txt")
+        self.git("commit", "-qm", "Change native")
+        self.head = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "--detach", base)
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request", self.head)
+        self.commit = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
+
+    def compare(self, fresh, *, code=0, rid=RID, reused=None, **environment):
+        """Run the check. Its count of reused objects is that of the partner unless the case names another."""
         finding = self.temp / "finding" / f"{rid}.json"
         outputs = self.run_script("compare", "--rid", rid, "--stage", str(self.part(fresh, rid)),
                                   "--finding", str(finding), code=code, **environment)
@@ -259,7 +291,9 @@ class CompareTests(Fixture):
             return None
         record = json.loads(finding.read_text())
         self.assertEqual(record["status"], outputs["status"])
-        self.assertEqual(str(record["partner"]["reused_objects"] if record["partner"] else 0), outputs["reused"])
+        if reused is None:
+            reused = record["partner"]["reused_objects"] if record["partner"] else 0
+        self.assertEqual(str(reused), outputs["reused"])
         self.assertEqual((rid, self.commit), (record["rid"], record["commit"]))
         return record
 
@@ -273,18 +307,60 @@ class CompareTests(Fixture):
                 self.assertEqual((42, 7), (finding["partner"]["run"], finding["partner"]["reused_objects"]))
 
     def test_equal_bytes_are_green(self):
-        self.publish_pull_request(self.stage("partner", reused=7), run_id=42)
+        self.publish_pull_request(self.stage("partner", reused=7), run_id=42, head=self.head)
         finding = self.compare(self.stage("fresh"))
         self.assertEqual(("equal", []), (finding["status"], finding["differences"]))
 
-    def test_the_partner_is_the_newest_pull_request_or_merge_group_run(self):
-        changed = self.stage("changed", changed=[library_path(RID)])
-        self.publish(changed, run_id=40, event="merge_group", day=1)
-        self.publish_pull_request(self.stage("landing"), run_id=41, day=2)
-        # A newer library run compiled from nothing too, so it says nothing about the cache.
-        self.publish(changed, run_id=42, event="workflow_dispatch", day=3)
+    def test_a_difference_of_the_landing_stays_red_whatever_runs_later(self):
+        self.publish_pull_request(self.stage("landing", reused=7, changed=[library_path(RID)]), run_id=41, day=1,
+                                  head=self.head)
+
+        def another_pull_request(run_id, day, reused):
+            self.publish_pull_request(self.stage(f"other-{run_id}", reused=reused), run_id=run_id, day=day)
+
+        def later_commit():
+            self.another_tree()
+            self.commit = self.git("rev-parse", "HEAD")
+
+        for case, happen in (
+            ("nothing else ran", lambda: None),
+            ("a later pull request compiled everything", lambda: another_pull_request(40, 2, 0)),
+            ("a later pull request reused objects", lambda: another_pull_request(39, 3, 3)),
+            ("the library run is on a later commit without a native change", later_commit),
+        ):
+            with self.subTest(case):
+                happen()
+                finding = self.compare(self.stage(f"fresh-{case}"), code=1)
+                self.assertEqual(("different", 41), (finding["status"], finding["partner"]["run"]))
+
+    def test_a_library_run_is_no_partner(self):
+        self.publish_pull_request(self.stage("landing"), run_id=41, day=2, head=self.head)
+        # It compiled from nothing too, so it says nothing about the cache.
+        self.publish(self.stage("changed", changed=[library_path(RID)]), run_id=42, event="workflow_dispatch", day=3)
         finding = self.compare(self.stage("fresh"))
         self.assertEqual(("equal", 41), (finding["status"], finding["partner"]["run"]))
+
+    def test_another_run_stands_in_only_where_the_landing_has_no_library(self):
+        library = [library_path(RID)]
+        for case, landing, changed, spoiled, expected in (
+            ("equal after expiry", "artifact expired", [], None, ("equal", 40)),
+            ("equal where the landing built none", "built no library", [], None, ("equal", 40)),
+            ("different", "artifact expired", library, None, ("different", 40)),
+            ("unreadable", "artifact expired", [], "log answers 404", ("unreadable", None)),
+            ("the landing holds one that cannot be read", "log answers 404", [], None, ("unreadable", None)),
+        ):
+            with self.subTest(case):
+                self.withdraw_runs()
+                self.spoil(self.publish_pull_request(self.stage(f"landing-{case}", reused=7), run_id=41, day=3,
+                                                     head=self.head), landing)
+                other = self.publish_pull_request(self.stage(f"other-{case}", reused=5, changed=changed), run_id=40, day=2)
+                if spoiled:
+                    self.spoil(other, spoiled)
+                elif not changed:
+                    self.publish_pull_request(self.stage(f"older-{case}", changed=library), run_id=39, day=1)
+                finding = self.compare(self.stage(f"fresh-{case}"), code=0 if expected[0] == "equal" else 1, reused=0)
+                partner = finding["partner"]
+                self.assertEqual(expected, (finding["status"], partner and partner["run"]))
 
     def test_no_partner_is_green_and_says_so(self):
         for case in ("no run", "artifact expired", "built no library", "other native inputs"):
@@ -296,7 +372,7 @@ class CompareTests(Fixture):
                     for entry in inventory.values():
                         entry["source"]["native_inputs"] = "0" * 40
                     write_inventory(partner, inventory)
-                    self.publish_pull_request(partner, run_id=42)
+                    self.publish_pull_request(partner, run_id=42, head=self.head)
                 elif case != "no run":
                     self.spoil(self.publish(partner, run_id=42), case)
                 finding = self.compare(self.stage(f"fresh-{case}"))
@@ -313,15 +389,27 @@ class CompareTests(Fixture):
                 self.assertEqual(("unreadable", None, []),
                                  (finding["status"], finding["partner"], finding["differences"]))
 
-    def test_an_older_partner_behind_an_unreadable_run_can_only_report_a_difference(self):
-        for case, changed, status in (("equal", [], "unreadable"), ("different", [library_path(RID)], "different")):
+    def test_every_run_of_the_landing_counts(self):
+        lost, library = "log answers 404", [library_path(RID)]
+        for case, pull_request, merge_group, expected in (
+            ("both are equal", ([], None), ([], None), ("equal", 40)),
+            ("the merge group reused the pull request", ([], None), ([], "built no library"), ("equal", 40)),
+            ("only the older differs", (library, None), ([], None), ("different", 40)),
+            ("only the newer differs", ([], None), (library, None), ("different", 42)),
+            ("the older cannot be read", ([], lost), ([], None), ("unreadable", 42)),
+            ("the newer cannot be read", ([], None), ([], lost), ("unreadable", 40)),
+            ("one differs beside one that cannot be read", (library, None), ([], lost), ("different", 40)),
+        ):
             with self.subTest(case):
                 self.withdraw_runs()
-                self.publish(self.stage(f"older-{case}", reused=2, changed=changed), run_id=40, day=1)
-                newer = self.publish(self.stage(f"newer-{case}"), run_id=42, day=2)
-                self.spoil(newer, "log answers 404")
-                finding = self.compare(self.stage(f"fresh-{case}"), code=1)
-                self.assertEqual((status, 40), (finding["status"], finding["partner"]["run"]))
+                older = self.publish_pull_request(self.stage(f"older-{case}", reused=2, changed=pull_request[0]),
+                                                  run_id=40, day=1, head=self.head)
+                newer = self.publish(self.stage(f"newer-{case}", reused=1, changed=merge_group[0]), run_id=42, day=2)
+                for jobs, how in ((older, pull_request[1]), (newer, merge_group[1])):
+                    if how:
+                        self.spoil(jobs, how)
+                finding = self.compare(self.stage(f"fresh-{case}"), code=0 if expected[0] == "equal" else 1)
+                self.assertEqual(expected, (finding["status"], finding["partner"]["run"]))
 
     def test_a_listing_that_fails_is_an_error_and_no_missing_partner(self):
         self.assertIsNone(self.compare(self.stage("fresh"), code=1, FIXTURE_LISTING_FAILS="1"))
@@ -339,12 +427,6 @@ class TakeOverTests(Fixture):
 
     def verify(self, stage, rid, producers, code=0):
         self.run_script("verify-takeover", "--rid", rid, "--producers", json.dumps(producers), str(stage), code=code)
-
-    def another_tree(self):
-        """A commit after a change outside native/, so the native inputs stay and the tree does not."""
-        (self.repo / "notes.md").write_text("notes")
-        self.git("add", "notes.md")
-        self.git("commit", "-qm", "Docs")
 
     def test_a_stage_of_the_same_tree_is_taken_over_into_the_package_of_this_commit(self):
         self.publish_pull_request(self.stage("landing", reused=5), run_id=42)

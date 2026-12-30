@@ -91,6 +91,32 @@ def differing_files(fresh, partner, rid):
                   if path not in listed[0] or path not in listed[1] or sha256(fresh / path) != sha256(partner / path))
 
 
+def commit_and_parents(commit):
+    return set(subprocess.check_output([*git_command(NATIVE), "rev-list", "--parents", "-n", "1", commit],
+                                       text=True).split())
+
+
+def landing_heads():
+    """The heads of the runs that tested the landing of these native inputs."""
+    # HEAD can be a later commit that left native/ alone. The parents of a merge hold the head of its pull request.
+    landing = subprocess.check_output([*git_command(NATIVE), "rev-list", "--first-parent", "-n", "1", "HEAD", "--",
+                                       "native"], text=True).strip()
+    return commit_and_parents(landing)
+
+
+def library_of(runs, folder, domains, source, rid, refused):
+    """The library of the newest of these runs that holds one, with its record. An unreadable run joins the refused."""
+    folder = Path(tempfile.mkdtemp(dir=folder))
+    try:
+        return hosted_stage(folder / "stage", domains, source, rid, folder / "partner.json", runs,
+                            allow_reused_objects=True, refused=refused)
+    except StageUnavailable:
+        return None
+    except RESOLVER["GitHubTransientFailure"] as error:
+        refused.append({"run": None, "reason": str(error)})
+        return None
+
+
 def compare(args):
     rid = args.rid
     source = pack_source_identity()
@@ -98,28 +124,33 @@ def compare(args):
     fresh = args.stage.resolve(strict=True)
     require_fresh_objects(validate(fresh, domains, {rid}, source, require_current_commit=True))
     # A listing that fails raises here, so it never reads as a run without a partner.
-    candidates = [run for run in RESOLVER["successful_runs"]() if run["event"] in REUSE_EVENTS]
+    runs = [run for run in RESOLVER["successful_runs"]() if run["event"] in REUSE_EVENTS]
+    heads = landing_heads()
+    landing = [run for run in runs if run["headSha"] in heads]
+    others = [run for run in runs if run["headSha"] not in heads]
     finding = {"rid": rid, "status": "no-partner", "commit": source["commit"], "differences": [], "partner": None}
-    refused = []
+    refused, compared = [], []
     with tempfile.TemporaryDirectory() as temp:
-        try:
-            partner, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "partner.json",
-                                           candidates, allow_reused_objects=True, refused=refused)
-        except StageUnavailable:
-            partner = None
-        except RESOLVER["GitHubTransientFailure"] as error:
-            partner = None
-            refused.append({"run": None, "reason": str(error)})
-        if partner:
+        # Another pull request can have built the same inputs, so a run beside the landing never speaks for it.
+        libraries = [library_of([run], temp, domains, source, rid, refused) for run in landing]
+        stands_in = not any(libraries) and not refused
+        if stands_in:
+            libraries = [library_of(others, temp, domains, source, rid, refused)]
+        for stage, record in filter(None, libraries):
             producer, reused = record["producer"], record["reused_objects"] or 0
-            differences = differing_files(fresh, partner, rid)
-            finding.update(status="different" if differences else "equal", differences=differences, partner={
+            differences = differing_files(fresh, stage, rid)
+            compared.append((differences, {
                 "run": producer["run"], "attempt": producer["attempt"], "commit": record["producer_source"]["commit"],
-                "reused_objects": reused})
+                "reused_objects": reused}))
             verdict = f"differs in {', '.join(differences)}" if differences else "is byte for byte equal"
             summarize(f"`{rid}`: the library from nothing {verdict} to that of {run_url(producer['run'])}, "
                       f"which reused {reused} objects.")
-    # A newer run that cannot be read may hold another library, so only a difference stands without it.
+    if compared:
+        if stands_in:
+            summarize(f"`{rid}`: that is not the library the landing tested. No run of the landing holds one.")
+        differences, partner = max(compared, key=lambda item: (bool(item[0]), item[1]["reused_objects"]))
+        finding.update(status="different" if differences else "equal", differences=differences, partner=partner)
+    # A run that cannot be read may hold another library, so only a difference stands without it.
     if refused and finding["status"] != "different":
         finding["status"] = "unreadable"
         causes = "".join(f"\n- {run_url(item['run']) if item['run'] else 'GitHub'}: {item['reason']}" for item in refused)
@@ -130,15 +161,14 @@ def compare(args):
     args.finding.parent.mkdir(parents=True, exist_ok=True)
     args.finding.write_text(json.dumps(finding, indent=2) + "\n", encoding="utf-8")
     output("status", finding["status"])
-    # Only a comparison with a build that reused objects says something about the cache.
-    output("reused", finding["partner"]["reused_objects"] if finding["partner"] else 0)
+    # Only a comparison with a build of the landing that reused objects says something about the cache.
+    output("reused", 0 if stands_in or not compared else finding["partner"]["reused_objects"])
     return 1 if finding["status"] in ("different", "unreadable") else 0
 
 
 def landing_runs_first():
     """The successful runs, those of this commit and its parents first, where the run that tested a landing is."""
-    near = set(subprocess.check_output([*git_command(NATIVE), "rev-list", "--parents", "-n", "1", "HEAD"],
-                                       text=True).split())
+    near = commit_and_parents("HEAD")
     return sorted(RESOLVER["successful_runs"](), key=lambda run: run["headSha"] not in near)
 
 

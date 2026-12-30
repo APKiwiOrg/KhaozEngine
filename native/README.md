@@ -7720,17 +7720,22 @@ or merge group saves. Windows and macOS have no object cache.
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
 and `CI passed`. Linux compiles everything with `--objects DIR --compile-all`. `Test: native-object-bytes-linux-<arch>`
-then compares the library and symbols from nothing byte for byte with those of the newest pull request or merge
-group run of the same native inputs, which can have reused objects. When they are equal, or no such run exists,
-the job saves the objects of that platform, on `main` only. When they differ the job is red, saves nothing and
-names the files in its `native-object-compare-<rid>` artifact.
+then compares the library and symbols from nothing byte for byte with those that the landing tested, which can
+hold reused objects. The landing is the newest first-parent commit that changed `native/`, and its runs are the
+pull request and merge group runs whose head is that commit or one of its parents. Every one of them that holds a
+library is compared, and one that differs makes the result `different`. When they are equal, or no run has such a
+library, the job saves the objects of that platform, on `main` only. When one differs the job is red, saves
+nothing and names the files in its `native-object-compare-<rid>` artifact.
 
-`no-partner` means that no run holds such a library. A run that built none and one whose artifact expired hold
-none. A run that does hold one and cannot be read, such as after a missing log, a changed log format or an
-artifact that differs from its logged digest, makes the result `unreadable`. The job is then red and saves
-nothing, but no cache is deleted and no switch opens. An older run is still compared, and a difference from it
-stands as `different`. An equal result behind an unreadable run stays `unreadable`. Rerun the failed job to
-repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+Another pull request can build the same native inputs, so its run says nothing about the library that landed. It
+stands in only where no run of the landing holds a library, because it built none or its artifact expired after
+seven days. The newest such run is taken, and the summary says that it is not the library the landing tested.
+
+`no-partner` means that no run holds such a library. A run that built none and one whose artifact expired
+hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
+format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
+differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
+to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
 
 ```sh
 gh workflow run product-ci.yml --ref main -f native-library=true
@@ -7755,9 +7760,9 @@ GitHub takes it from `main`. A push to `main` that changes `native/` dispatches 
 run on `main` completes, its second job reads the `native-object-compare-<rid>` artifacts as data. It keeps the
 two newest cache entries of each job and platform. When a `status` says `different` it deletes all entries of that
 platform and opens the switch issue, or comments on the open one, with the differing files and every landing
-since the last good comparison of a library run. A comparison is good when the bytes were equal to those of a
-build that reused objects, since any other says nothing about the cache. A job that fails for any other reason
-reports no difference.
+since the last good comparison of a library run. A comparison is good when the bytes were equal to those of the
+landing and a run of the landing reused objects, since any other says nothing about the cache. A job that fails
+for any other reason reports no difference.
 
 Two things turn reuse off, and `Scope` reads both in each pull request and merge group run.
 
@@ -7770,9 +7775,12 @@ Two things turn reuse off, and `Scope` reads both in each pull request and merge
   A title that names none turns off both. Only people with write access can set the label.
 
 A run that cannot read either compiles everything. The way back is a green library run and, for an open issue,
-its closing. After a real difference, a library run for the same native inputs stays red against the old partner,
-so reuse stays off until a later native landing has a green comparison. The pull request run of that landing
-compiled everything, since reuse was off, so it is an honest partner.
+its closing. After a real difference, every library run for the same native inputs stays red while the artifact of
+the landing exists, whatever other pull requests build. Reuse then stays off until a later native landing has a
+green comparison. The pull request run of that landing compiled everything, since reuse was off, so it is an
+honest partner. Once the artifact of the landing has expired, after seven days, the wrong library can no longer be
+compared. A library run then takes another run or finds no partner, can end green and allows reuse again. The
+issue still holds reuse off until someone closes it.
 
 The first of the two needs no write right and no `workflow_run` event. The switch issue is a record and a message.
 Only the trimming and that message depend on `native-library.yml`.

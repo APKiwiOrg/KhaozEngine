@@ -617,7 +617,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestMigrationReturnedNull` | A migration that returns no JSON object | `SourceName`, `MigrationFrom`, `MigrationTo` |
 | `ManifestEmpty` | A manifest that deserializes to no value | `SourceName` |
 | `ManifestPlaneCountInvalid` | A manifest whose plane count is below one | `SourceName`, `Field` = `planeCount`, `PlaneCount` |
-| `ManifestTileSizeInvalid` | A manifest whose tile size is not positive when read, or is not finite when saved | `SourceName`, `Field` = `tileSize`, `TileSize` |
+| `ManifestTileSizeInvalid` | A manifest whose tile size is not finite and positive, when read or saved | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |

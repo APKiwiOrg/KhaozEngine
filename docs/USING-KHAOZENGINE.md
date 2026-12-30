@@ -761,7 +761,7 @@ constructor argument. `Render3DSnapshot` captures have no argument, so only the 
 differences before repinning:
 
 - A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
-- A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
+- A golden bake draws with the native renderer, like every other capture. It needs no variable of its own.
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
 - A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
   quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
@@ -27390,8 +27390,7 @@ GoldenResult result = GoldenImage.Check(
     captureBackend: capture.Backend);
 ```
 
-Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Set `KE_RENDERER=managed` as well
-when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or
+Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Only the exact value `1` enables a write. Every other value follows the normal compare or
 missing-golden path. A read, parse or write failure returns
 `Pass = false`, leaves `SkipReason` null, and includes the path plus the concrete failure in `Detail`.
 

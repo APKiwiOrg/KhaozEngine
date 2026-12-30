@@ -197,7 +197,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan and Metal backends do. A device without one, such as a test double, keeps the managed renderer and logs
   that once.
   - The way back is `GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`.
-  - A `Render3DSnapshot` capture of one frame draws two, a golden bake needs `KE_RENDERER=managed`, a refused frame
+  - A `Render3DSnapshot` capture of one frame draws two, a golden bake draws with the native renderer, a refused frame
     throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
     `UnsupportedAdapter`. [Moving to the native renderer](docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
     lists the rest.

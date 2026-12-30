@@ -24,7 +24,6 @@ public enum NativeRendererRefusal
     NativeLibraryUnavailable,
     HostTokenUnavailable,
     FrameNotPrepared,
-    GoldenBakeRequiresManaged,
     DescriptorBackend,
     ResourceRetirement,
     ProgramMalformed,

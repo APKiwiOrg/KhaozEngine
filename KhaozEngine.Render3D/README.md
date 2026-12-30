@@ -295,7 +295,7 @@ A textured billboard whose texture is
 unloaded before recording is skipped by native. Managed throws if its queued draw reaches that texture.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
-golden bake requires the managed renderer.
+golden bake draws with the same renderer as every other capture.
 
 ### Cameras and scene features
 

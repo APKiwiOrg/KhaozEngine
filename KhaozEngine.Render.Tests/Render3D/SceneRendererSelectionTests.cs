@@ -52,26 +52,6 @@ public sealed class SceneRendererSelectionTests
         });
     }
 
-    [Fact]
-    public void NativeSelectionRefusesAGoldenWrite()
-    {
-        WithRenderer("native", () =>
-        {
-            string? prior = Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS");
-            try
-            {
-                Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", "1");
-                var refusal = Assert.Throws<NativeRendererException>(() =>
-                    Render3DSnapshot.Capture(1, 1, _ => { }, _ => { }));
-                Assert.Equal(NativeRendererRefusal.GoldenBakeRequiresManaged, refusal.Reason);
-            }
-            finally
-            {
-                Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", prior);
-            }
-        });
-    }
-
     [Theory]
     [InlineData(null, null, RendererKind.Native)]
     [InlineData("unknown", null, RendererKind.Native)]

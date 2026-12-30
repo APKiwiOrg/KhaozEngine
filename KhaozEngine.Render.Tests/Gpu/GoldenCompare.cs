@@ -207,7 +207,7 @@ namespace KhaozEngine.Tests.Gpu
                 // Write the captured frame so a brand-new scene can be eyeballed before its first bake.
                 string gotPath = WriteEvidence(evidenceDir, name, backend, "got", rgba, w, h);
                 return new GoldenComparisonFailure(GoldenComparisonRefusal.MissingGolden,
-                    $"golden '{name}' missing at {path}. Run with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 to generate it. For a 3D bake, set KE_RENDERER to managed. " +
+                    $"golden '{name}' missing at {path}. Run with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 to generate it. " +
                     $"Captured frame written to: {gotPath}")
                 {
                     GotPath = gotPath,
@@ -215,8 +215,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             float[] golden = Deserialize(File.ReadAllText(path));
             Assert.True(golden.Length == grid.Length,
-                $"golden '{name}' has {golden.Length / 3} cells, expected {grid.Length / 3}. Re-bake with KE_UPDATE_GOLDENS=1. " +
-                "For a 3D bake, set KE_RENDERER to managed.");
+                $"golden '{name}' has {golden.Length / 3} cells, expected {grid.Length / 3}. Re-bake with KE_UPDATE_GOLDENS=1.");
 
             // Collect the worst offenders for a useful failure message.
             var comparison = KhaozEngine.Imaging.GoldenGrid.Compare(grid, golden, Tolerance);
@@ -255,7 +254,7 @@ namespace KhaozEngine.Tests.Gpu
                   .Append("  got:  ").Append(gotPath).Append('\n')
                   .Append("  want: ").Append(wantPath).Append('\n')
                   .Append("  diff: ").Append(diffPath).Append('\n');
-                sb.Append("Re-bake intentionally with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 if the change is expected. For a 3D bake, set KE_RENDERER to managed.");
+                sb.Append("Re-bake intentionally with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 if the change is expected.");
                 return new GoldenComparisonFailure(GoldenComparisonRefusal.ImageRegressed, sb.ToString())
                 {
                     GotPath = gotPath,

@@ -35,14 +35,17 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [GpuTheory]
-        [InlineData(null)]
-        [InlineData("managed")]
-        public void SnapshotsAndPreviewsDrawNativeWithATokenUnlessAskedForManaged(string? renderer)
+        [InlineData(null, null)]
+        [InlineData("managed", null)]
+        [InlineData(null, "1")]
+        public void SnapshotsAndPreviewsDrawNativeWithATokenUnlessAskedForManaged(string? renderer, string? bake)
         {
             string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
+            string? previousBake = Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS");
             try
             {
                 Environment.SetEnvironmentVariable("KE_RENDERER", renderer);
+                Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", bake);
                 using var context = GpuDeviceContext.CreateHeadless();
                 RendererKind expected = renderer is null && context.GpuDevice is INativeGpuToken
                     ? RendererKind.Native : RendererKind.Managed;
@@ -55,6 +58,7 @@ namespace KhaozEngine.Tests.Gpu
             finally
             {
                 Environment.SetEnvironmentVariable("KE_RENDERER", previous);
+                Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", previousBake);
             }
         }
 

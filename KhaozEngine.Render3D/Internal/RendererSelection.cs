@@ -44,11 +44,4 @@ internal static class RendererSelection
         }
         return Default;
     }
-
-    internal static void RequireManagedForGoldenBake(RendererKind? renderer)
-    {
-        if (renderer == RendererKind.Native && Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
-            throw new NativeRendererException(NativeRendererRefusal.GoldenBakeRequiresManaged,
-                "Golden bakes require the managed renderer. Set KE_RENDERER=managed for a bake.");
-    }
 }

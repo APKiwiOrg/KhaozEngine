@@ -191,7 +191,6 @@
 1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfOutlineTraceTests.cs managed command trace
 2 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfSceneWorkload.cs the workload measures managed recording
 1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfWaterUploadTraceTests.cs managed upload trace
-1 tests-the-choice KhaozEngine.Render.Tests/Gpu/GoldenBakeRendererScopeTests.cs a bake is allowed on managed
 2 tests-the-choice KhaozEngine.Render.Tests/Gpu/ManagedRendererReceiptTests.cs the weekly row draws managed
 4 tests-the-choice KhaozEngine.Render.Tests/Gpu/Render3DSnapshotBackendGpuTests.cs captures name the renderer that drew
 8 tests-the-choice KhaozEngine.Render.Tests/Render3D/GameRendererDiagnosticsTests.cs the app option reaches previews and reports

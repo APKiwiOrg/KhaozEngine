@@ -133,6 +133,25 @@ class WindowsSetupTests(unittest.TestCase):
                                      capture_output=True, text=True, check=True)
                 self.assertIn(f"asked={asked}", run.stdout.splitlines())
 
+    def test_the_windows_driver_leaves_out_avx512_in_every_later_step(self):
+        calls = ("[Management.Automation.Language.Parser]::ParseFile("
+                 "(Resolve-Path ./scripts/setup-windows-vulkan-leg.ps1).ProviderPath, [ref]$null, [ref]$null)"
+                 ".EndBlock.Statements.Extent.Text")
+        setup = subprocess.run(["pwsh", "-NoProfile", "-Command", calls], cwd=ROOT, capture_output=True, text=True,
+                               check=True)
+        self.assertIn("Disable-DriverAvx512", setup.stdout.splitlines())
+        for reported, status in (("0", 0), ("1", 1), (None, 1)):
+            line = "" if reported is None else f"util_cpu_caps.has_avx512f = {reported}"
+            with self.subTest(reported=reported), tempfile.TemporaryDirectory() as directory:
+                later = Path(directory) / "later-steps"
+                script = (". ./scripts/windows-vulkan-drivers.ps1; Disable-DriverAvx512 "
+                          f"{{ '{line}'; \"started with $env:GALLIUM_OVERRIDE_CPU_CAPS\" > '{directory}/driver' }}")
+                run = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=ROOT, text=True,
+                                     env=dict(os.environ, GITHUB_ENV=str(later)), capture_output=True)
+                self.assertEqual(status, run.returncode, run.stderr)
+                self.assertEqual("started with avx", (Path(directory) / "driver").read_text(encoding="utf-8").strip())
+                self.assertEqual("GALLIUM_OVERRIDE_CPU_CAPS=avx", later.read_text(encoding="utf-8").strip())
+
     def test_the_leg_reads_the_layer_pin_of_the_window_system_probe(self):
         probe = "native/probes/window-system/setup-windows.ps1"
         script = (f". ./scripts/windows-vulkan-drivers.ps1; "

@@ -2393,6 +2393,14 @@ probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from th
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
 
+The driver runs without AVX-512, through `GALLIUM_OVERRIDE_CPU_CAPS=avx`. With AVX-512 its LLVM 21.1.4 makes wrong
+code for the Intel Xeon 8573C, one of the processors of the hosted machines, and a water frame came out wrong
+there ([#2337](https://github.com/APKiwiOrg/KhaozEngine/issues/2337)). AVX2 and FMA stay on, so every machine uses
+the same instruction sets. The setup prints the processor and the features that the driver reports, and it fails if
+AVX-512 is still on. The setting belongs to this pin. Before it goes with a newer version, draw that frame with the new
+version on an 8573C. The program for it is on the branch `probe/water-2337`. The window-system probe and the other users
+of 26.1.5 do not have the setting, and that version has not been tried on an 8573C.
+
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
 providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin

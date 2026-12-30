@@ -8,6 +8,27 @@ bundled `KhaozEngine.Content.Validator` tool and a `buildTransitive` target that
 
 The validator is bundled inside this package and is not a separate consumer package.
 
+## Several instances of one schema
+
+`JsonSchemaValidator.Validate` builds the schema on every call, which costs far more than checking a small instance.
+Build it once for a loop:
+
+```csharp
+PreparedJsonSchema schema = JsonSchemaValidator.Prepare(File.ReadAllText("item.schema.json"));
+foreach (string json in items)
+{
+    ValidationReport report = schema.Validate(json);
+}
+```
+
+The reports are the ones that `JsonSchemaValidator.Validate` gives, in the same order. A schema that does not build gives
+its `invalid schema:` report for every instance, and malformed instance JSON still throws `JsonException`. Each prepared
+schema has its own registry, so two schemas may carry the same `$id`. The engine keeps no cache of them, the instance
+lives as long as the caller holds it.
+
+A `PreparedJsonSchema` is not thread safe. Several threads may use it one after the other but never at the same time, so
+give each parallel worker its own.
+
 ## Schema findings
 
 `JsonSchemaValidator.Validate(instanceJson, schemaJson)` returns `ValidationReport`. Its positional

@@ -224,6 +224,18 @@ equal weights by project path. This keeps long assemblies from accumulating on o
 outputs. Each test part keeps solution-level parallelism and verifies a TRX for every selected
 assembly. The filter excludes LiveSocket, Diagnostic and tests that require a native GPU fixture.
 
+Set the weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
+factor of two, so a part that takes long says as much about its machine as about its tests. The tool reads the test
+results of several runs and solves the cost of each project and the slowness of each machine together. It can only do
+that when the runs split the projects in different ways, for example a full landing beside pull requests with a smaller
+selection, and it refuses otherwise. A spread of more than about 10 percent for a large project means that its tests
+changed between the runs. Name such projects with `--changed` and the older runs with `--before`.
+
+```sh
+gh run download <run-id> -D /tmp/khaozengine-weights/<run-id>
+python3 -B scripts/ci-test-weights.py /tmp/khaozengine-weights/<run-id> /tmp/khaozengine-weights/<other-run-id>
+```
+
 When a run builds the Linux library and has more than one part, `Build: product test output` compiles the
 selected roots once while the native build runs, so the parts and `Linux x64 product` have nothing to compile when
 they start. Scope decides this in its output `ready-build`, after the lookup of retained stages, because a missing

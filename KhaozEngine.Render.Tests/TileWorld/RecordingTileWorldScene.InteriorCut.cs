@@ -44,9 +44,11 @@ public sealed partial class RecordingTileWorldScene
 internal sealed class InteriorTestMeshes : ITileMeshGeometry
 {
     public List<int> Threads { get; } = new();
+    public Exception? Failure { get; set; }
     public bool TryLoad(string meshRef, [NotNullWhen(true)] out ClearanceMesh? mesh,
         [NotNullWhen(false)] out string? error)
     {
+        if (Failure is not null) throw Failure;
         Threads.Add(Environment.CurrentManagedThreadId);
         mesh = null;
         error = "missing test roof";

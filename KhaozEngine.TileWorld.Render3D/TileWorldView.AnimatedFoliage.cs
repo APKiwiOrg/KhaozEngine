@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Terrain;
 
 namespace KhaozEngine.TileWorld;
@@ -126,7 +127,7 @@ public sealed partial class TileWorldView
                 }
                 var position = new Vector3(prop.X, prop.Y, prop.Z);
                 Matrix4x4 transform = Matrix4x4.CreateScale(prop.Scale) *
-                    Matrix4x4.CreateRotationY(prop.Yaw) * Matrix4x4.CreateTranslation(position);
+                    PortableTurn.Matrix(prop.Yaw) * Matrix4x4.CreateTranslation(position);
                 foliage.Add(new GroundCoverInstance(prop.Id, position, transform, 0f));
             }
             Ordinary = foliage.Count == 0 ? source : ordinary.ToArray();

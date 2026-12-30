@@ -1221,7 +1221,12 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) and
 [`map`](../native/include/khaoz/khaoz_map.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
-ground cover instance.
+ground cover instance. `KhaozEngine.Terrain.Render3D`, `KhaozEngine.TileWorld.Render3D`, `KhaozEngine.Dungeon` and
+`KhaozEngine.MapEditor` reach that turn, the internal `PortableTurn`, through the references they already have. A
+drawn prop, its merged mesh and its static physics collider all take it. The colliders and walkable tops of
+`KhaozEngine.Collision` and the picking of `RayMath` turn with .NET's sine and cosine, whose last bits can differ from
+it and between systems. `KhaozEngine.Terrain.Render3D` also merges its prop clusters through the `producers` area,
+which belongs to the `render` domain and reads no world data.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
 World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the SHA-256
 instructions of the processor where it has them, and else the scalar HACL* implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
@@ -1238,6 +1243,13 @@ friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and 
 routines through their existing MapDoc friend access. MapDoc's internal `MapReader` calls the
 [`map`](../native/include/khaoz/khaoz_map.h) exports over the same reference. Only comparison tests reach it, and no
 load of a map goes through it.
+Native also grants friend access to `KhaozEngine.Terrain.Render3D` and `KhaozEngine.TileWorld.Render3D` for the
+[`producers`](../native/README.md#producers-area) doors, which make drawable data from a leased version. Both reach
+Native through their Terrain and TileWorld edges, so no package edge is new. `KhaozEngine.Render3D` uses the foliage
+layout door of the same area through its existing Native reference. TileWorld.Render3D's ground cover takes the cover
+door through that same edge. `KhaozEngine.Primitives` grants friend access to `KhaozEngine.TileWorld.Render3D`, which
+builds an `InteriorHeightField` around the texels of the interior producer and reports a refused sample pitch in the
+words of the managed sampler.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
 strokes, and Terrain for public sampling parity.

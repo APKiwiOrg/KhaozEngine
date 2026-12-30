@@ -55,6 +55,8 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
     readonly Action<TileWorldBuildResult<TOutput>> _apply;
     readonly TileWorldBuildQueueOptions _options;
     readonly IChunkBuildDispatcher _dispatcher;
+    // Ends what a request's input holds. It has to accept a second call for one input.
+    readonly Action<TInput>? _release;
     readonly Queue<TileWorldBuildRequest<TInput>> _pending = new();
     readonly Dictionary<TileWorldBuildKey, Slot> _tracked = new();
     readonly Dictionary<TileWorldBuildKey, TileWorldBuildResult<TOutput>> _ready = new();
@@ -76,7 +78,12 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int _claimed;
 
-        public ScheduledWork(Action body) => _body = body;
+        public ScheduledWork(TInput input, Action body) => (Input, _body) = (input, body);
+
+        public TInput Input { get; }
+
+        // True when the body never ran and now never will.
+        public bool TryAbandon() => Interlocked.CompareExchange(ref _claimed, 1, 0) == 0;
 
         public void Run()
         {
@@ -95,8 +102,10 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
     public TileWorldBuildQueue(Func<TileWorldBuildRequest<TInput>, TOutput> build,
                                Action<TileWorldBuildResult<TOutput>> apply,
                                TileWorldBuildQueueOptions? options = null,
-                               IChunkBuildDispatcher? dispatcher = null)
+                               IChunkBuildDispatcher? dispatcher = null,
+                               Action<TInput>? release = null)
     {
+        _release = release;
         _build = build ?? throw new ArgumentNullException(nameof(build));
         _apply = apply ?? throw new ArgumentNullException(nameof(apply));
         _options = options ?? new TileWorldBuildQueueOptions();
@@ -122,8 +131,9 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
 
     public void Request(TileWorldBuildRequest<TInput> request)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         if (request is null) throw new ArgumentNullException(nameof(request));
+        if (_disposed) _release?.Invoke(request.Input);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         _tracked[request.Key] = new Slot(request.Generation, WorkState.Pending);
         _ready.Remove(request.Key);
         RemovePending(request.Key);
@@ -152,6 +162,12 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         DispatchAvailable();
     }
 
+    /// <summary>What one result uploads when it applies. Null charges nothing.</summary>
+    internal Func<TOutput, long>? UploadBytes { get; set; }
+
+    /// <summary>The most one pump uploads, except that its first piece applies whatever its size.</summary>
+    internal long UploadByteLimit { get; set; } = long.MaxValue;
+
     public void Pump(RegionCoord focus, Func<TileWorldBuildKey, bool>? eligible = null)
     {
         CollectCompleted();
@@ -160,7 +176,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             _options.MaxCoarseGroundAppliesPerPump,
             _options.MaxHlodAppliesPerPump,
             _options.MaxCoverAppliesPerPump,
-            _options.MaxInteriorCutAppliesPerPump, eligible);
+            _options.MaxInteriorCutAppliesPerPump, UploadByteLimit, eligible);
     }
 
     public void PrimeGameplay(RegionCoord focus, IReadOnlySet<RegionCoord> regions)
@@ -181,7 +197,8 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         FinishScheduled(selected);
         RunPendingInline(selected);
         CollectCompletedCore(reportFailures: true);
-        ApplyReady(focus, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, selected);
+        ApplyReady(focus, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, long.MaxValue,
+            selected);
     }
 
     void RunPendingInline(Func<TileWorldBuildKey, bool> selected)
@@ -208,10 +225,13 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
     }
 
     void ApplyReady(RegionCoord focus, int fullBudget, int coarseBudget, int hlodBudget, int coverBudget, int interiorBudget,
-                    Func<TileWorldBuildKey, bool>? selected = null)
+                    long byteLimit, Func<TileWorldBuildKey, bool>? selected = null)
     {
         if (_ready.Count == 0) return;
         var ordered = TileWorldBuildOrder<TOutput>.Sort(_ready.Values, focus);
+        long uploaded = 0;
+        bool full = false;
+        (RegionCoord, TileWorldBuildKind)? piece = null;
         for (int i = 0; i < ordered.Count; i++)
         {
             TileWorldBuildResult<TOutput> result = ordered[i];
@@ -223,6 +243,19 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             {
                 _ready.Remove(result.Key);
                 continue;
+            }
+            // The planes of a region are one piece. Once a piece does not fit, none behind it goes, so that cover never
+            // passes the ground ahead of it.
+            long bytes = UploadBytes?.Invoke(result.Payload) ?? 0;
+            if (bytes > 0)
+            {
+                if (piece != (result.Key.Region, result.Key.Kind))
+                {
+                    full |= uploaded > 0 && bytes > byteLimit - uploaded;
+                    if (full) continue;
+                    piece = (result.Key.Region, result.Key.Kind);
+                }
+                uploaded += bytes;
             }
             _ready.Remove(result.Key);
             _tracked.Remove(result.Key);
@@ -248,6 +281,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         {
             TileWorldBuildRequest<TInput> pending = _pending.Dequeue();
             if (pending.Key != key) _pending.Enqueue(pending);
+            else _release?.Invoke(pending.Input);
         }
     }
 
@@ -258,9 +292,12 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             TileWorldBuildRequest<TInput> request = _pending.Dequeue();
             if (!_tracked.TryGetValue(request.Key, out Slot slot) || slot.Generation != request.Generation ||
                 slot.State != WorkState.Pending)
+            {
+                _release?.Invoke(request.Input);
                 continue;
+            }
 
-            var work = new ScheduledWork(() => Build(request, countsWorker: true));
+            var work = new ScheduledWork(request.Input, () => Build(request, countsWorker: true));
             _tracked[request.Key] = slot with { State = WorkState.Running };
             _scheduled.Add((request.Key, request.Generation), work);
             _running++;
@@ -270,6 +307,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
             }
             catch
             {
+                if (work.TryAbandon()) _release?.Invoke(request.Input);
                 _running--;
                 _scheduled.Remove((request.Key, request.Generation));
                 if (_tracked.TryGetValue(request.Key, out Slot current) && current.Generation == request.Generation)
@@ -285,6 +323,7 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         Exception? error = null;
         try { payload = _build(request); }
         catch (Exception ex) { error = ex; }
+        finally { _release?.Invoke(request.Input); }
         _completed.Enqueue(new Completion(request.Key, request.Generation, payload, error, countsWorker));
     }
 
@@ -327,11 +366,17 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        foreach (TileWorldBuildRequest<TInput> pending in _pending) _release?.Invoke(pending.Input);
         _pending.Clear();
         _tracked.Clear();
         _ready.Clear();
-        _dispatcher.Drain();
-        _scheduled.Clear();
+        try { _dispatcher.Drain(); }
+        finally
+        {
+            foreach (ScheduledWork work in _scheduled.Values)
+                if (work.TryAbandon()) _release?.Invoke(work.Input);
+            _scheduled.Clear();
+        }
         while (_completed.TryDequeue(out Completion completion))
             if (completion.CountsWorker) _running--;
         while (_completed.TryDequeue(out _)) { }

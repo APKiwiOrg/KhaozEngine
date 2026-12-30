@@ -129,8 +129,11 @@ public sealed class TileWorldProfilePrimeTests
         MeshHandle ground = Assert.Single(scene.Drawn, d => d.World == world).Handle;
         IReadOnlyList<GroundCoverInstance> cover = view.CoverIn(region);
 
-        doc.SetCornerHeightCm(10, 10, 0, 200);
-        view.MarkDirty(new TileRect(10, 10, 1, 1), 0);
+        // A raised patch wider than the plant spacing, so that plants move and the cover is replaced.
+        for (int z = 8; z <= 12; z++)
+            for (int x = 8; x <= 12; x++)
+                doc.SetCornerHeightCm(x, z, 0, 200);
+        view.MarkDirty(new TileRect(8, 8, 5, 5), 0);
         view.SettleForCapture(region);
 
         Assert.Equal(0, view.TrackedProfileBuilds);

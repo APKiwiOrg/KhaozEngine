@@ -2,19 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Render3D;
+using KhaozEngine.TileWorld;
 
-namespace KhaozEngine.TileWorld;
+namespace KhaozEngine.Tests.TileWorld;
 
-// The vertex half of the tile triangulation. Which triangles a tile is cut into, and where their lattice points
-// sit, is TileGroundTriangles' business, shared with the raycast and headless readers so a click lands on the
-// triangle that is drawn. What else each of their lattice points carries, its normal, slots, weights and jitter,
-// is this file's. Both parts of a cut tile are built from the same points, so the cut edge carries one position
-// and one normal on each side and the parts meet without a crack.
-public static partial class TileGroundMesher
+internal static partial class TileGroundReference
 {
-    /// <summary>Emits one tile's <paramref name="triangles"/>, cut by the shared ground rule as
-    /// <paramref name="shape"/>, painting each triangle with the overlay's slot or leaving it to the tile's own
-    /// four corner materials.</summary>
     static void AddCutTile(
         MeshAccumulator mesh,
         in TileMeshContext c,
@@ -27,8 +20,8 @@ public static partial class TileGroundMesher
     {
         bool feather = overlaySlot.HasValue
             && (c.Doc.GetSettings(c.OriginX + lx, c.OriginZ + lz, c.Plane) & TileSettings.FeatherOverlay) != 0;
-        TileOverlayBoundary? boundary = feather
-            ? new TileOverlayBoundary(c.Doc, c.OriginX + lx, c.OriginZ + lz, c.Plane) : null;
+        TileGroundReferenceBoundary? boundary = feather
+            ? new TileGroundReferenceBoundary(c.Doc, c.OriginX + lx, c.OriginZ + lz, c.Plane) : null;
 
         // A full overlay paints every triangle, so the tile's own corner materials are never read there and the
         // four walks that find them are skipped. A cut tile always needs them, because it always keeps some
@@ -48,7 +41,7 @@ public static partial class TileGroundMesher
             int? paint = t.Overlay ? overlaySlot : null;
             if (paint.HasValue && boundary is not null)
             {
-                TileOverlayFeatherMesh.Add(mesh, c, boundary, paint.Value, featherWidth,
+                TileGroundReferenceFeather.Add(mesh, c, boundary, paint.Value, featherWidth,
                     At(t.A, sw, se, nw, ne), At(t.B, sw, se, nw, ne), At(t.C, sw, se, nw, ne));
                 continue;
             }
@@ -60,9 +53,6 @@ public static partial class TileGroundMesher
                 At(t.C, sw, se, nw, ne).ToVertex(paint));
         }
     }
-
-    /// <summary>The vertex data at one lattice point of the tile: a corner as it stands, a mid-edge point as the
-    /// average of the two corners it lies between.</summary>
     static LatticePoint At(TileLatticePoint point, in LatticePoint sw, in LatticePoint se, in LatticePoint nw, in LatticePoint ne)
     {
         TileTriangulation.Ends(point, out TileLatticePoint first, out TileLatticePoint second);
@@ -80,10 +70,6 @@ public static partial class TileGroundMesher
             TileLatticePoint.Ne => ne,
             _ => sw,
         };
-
-    /// <summary>One corner of the tile at region-local (lx, lz), offset by a 0 or 1 corner step on each axis, over
-    /// the tile's four <paramref name="slots"/>. Its weights are one-hot on its own corner and its jitter is the
-    /// corner's own, both of which every tile touching that corner computes identically.</summary>
     static LatticePoint Corner(in TileMeshContext c, int lx, int lz, int dx, int dz, in TileCornerSlots slots)
         => CellCorner(c, lx, lz, dx, dz, dx, dz, slots);
 
@@ -180,11 +166,6 @@ public static partial class TileGroundMesher
                         out float jitter);
         return new LatticePoint(position, normal, slots, CornerWeights(weightZ * 2 + weightX), jitter);
     }
-
-    /// <summary>The mid-edge point between two corners: position, weights and jitter averaged, the normal
-    /// averaged then renormalised so a cut edge lights as the whole tile's surface does there, and the tile's
-    /// slots carried through unchanged (both ends already hold the same four). Averaging two one-hot corners is
-    /// what puts 0.5 on each of the two materials the edge runs between.</summary>
     static LatticePoint Midpoint(in LatticePoint a, in LatticePoint b)
     {
         Vector3 normal = (a.Normal + b.Normal) * 0.5f;
@@ -195,9 +176,6 @@ public static partial class TileGroundMesher
             (a.Weights + b.Weights) * 0.5f,
             (a.Jitter + b.Jitter) * 0.5f);
     }
-
-    /// <summary>What one lattice point of a tile carries: one of its corners, or a mid-edge point averaged from
-    /// two of them.</summary>
     internal readonly struct LatticePoint
     {
         internal LatticePoint(Vector3 position, Vector3 normal, TileCornerSlots slots, Vector4 weights, float jitter)
@@ -208,24 +186,11 @@ public static partial class TileGroundMesher
             Weights = weights;
             Jitter = jitter;
         }
-
-        /// <summary>Region-local position (z negative, see <see cref="TileWorldSpace"/>), absolute Y in metres.</summary>
         public Vector3 Position { get; }
-        /// <summary>The lattice normal here.</summary>
         public Vector3 Normal { get; }
-        /// <summary>The tile's four corner material slots, identical on every point of the tile.</summary>
         public TileCornerSlots Slots { get; }
-        /// <summary>This point's weights over those four slots: one-hot at a corner, 0.5 and 0.5 at a mid-edge
-        /// point, a quarter each at the tile centre.</summary>
         public Vector4 Weights { get; }
-        /// <summary>The brightness multiplier here, which the shader applies to the blended albedo.</summary>
         public float Jitter { get; }
-
-        /// <summary>This point as a vertex for the tile-ground pipeline, painted with
-        /// <paramref name="overlaySlot"/> when the triangle using it is an overlay one: colour carries the four
-        /// weights, <c>Uv</c> the first two slots, <c>Tangent</c> the other two then the jitter then 0. An
-        /// overlay point puts the overlay's material in all four slots and all of its weight on the first, so the
-        /// painted triangle reads one material flat however the tile underneath it blends.</summary>
         public ModelVertex ToVertex(int? overlaySlot)
         {
             TileCornerSlots slots = overlaySlot is int slot ? TileCornerSlots.Uniform(slot) : Slots;

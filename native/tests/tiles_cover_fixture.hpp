@@ -1,7 +1,7 @@
 #pragma once
 
 #include "khaoz/worlddata/tiles_read.hpp"
-#include "tiles_product_fixture.hpp"
+#include "tiles_product_input.hpp"
 #include "worlddata/tiles/collision_bake.hpp"
 #include "worlddata/tiles/manifest_foliage.hpp"
 

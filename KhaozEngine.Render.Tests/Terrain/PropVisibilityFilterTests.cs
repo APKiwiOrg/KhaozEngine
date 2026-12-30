@@ -148,11 +148,11 @@ public sealed class PropVisibilityFilterTests
         Assert.Equal(1, backend.VisibleIndividuals);
     }
 
-    static GltfMesh Merge(IReadOnlyList<PropPlacement> placements,
+    static PropClusterMesh Merge(IReadOnlyList<PropPlacement> placements,
         IReadOnlyDictionary<string, GltfMesh> meshes, float weldCell, out long dropped)
     {
         dropped = 0;
-        return MeshPrimitives.Box(1f);
+        return new PropClusterMesh(MeshPrimitives.Box(1f));
     }
 
     sealed class RecordingBackend : IPropClusterRenderBackend
@@ -162,7 +162,7 @@ public sealed class PropVisibilityFilterTests
         public int DrawCalls;
         public bool LastCastsShadows = true;
 
-        public MeshHandle LoadMesh(GltfMesh mesh) => new(99);
+        public MeshHandle LoadMesh(PropClusterMesh mesh) => new(99);
         public void UnloadMesh(MeshHandle handle) { }
         public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus,
             float dissolveFloor)

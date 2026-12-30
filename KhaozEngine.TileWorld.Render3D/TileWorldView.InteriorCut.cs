@@ -12,8 +12,7 @@ public sealed partial class TileWorldView
 {
     static readonly TileWorldBuildKey InteriorFieldKey = new(default, -1, TileWorldBuildKind.InteriorCut);
     readonly TileWorldBuildQueue<TileInteriorBuildInput, TileInteriorBuildOutput> _interiorBuilds;
-    readonly TileInteriorRoofSamples _interiorSamples = new();
-    readonly Dictionary<(RegionCoord Region, int Plane), long> _interiorDigests = new();
+    readonly TileInteriorTexels _interiorTexels = new();
     readonly HashSet<string> _reportedInteriorIssues = new(StringComparer.Ordinal);
     readonly ITileMeshResolver _propLayerResolver;
     readonly TileWorldBuildQueueOptions? _propLayerQueueOptions;
@@ -23,7 +22,9 @@ public sealed partial class TileWorldView
     FrozenSet<string> _cutArchetypeIds = Array.Empty<string>().ToFrozenSet(StringComparer.Ordinal);
     ITileMeshGeometry? _interiorMeshes;
     InteriorWindow? _requestedInteriorWindow;
+    TileInteriorState? _requestedInteriorState;
     long _interiorGeneration;
+    long _settledInteriorGeneration;
     bool _interiorInputsDirty = true;
     bool _interiorWindowLogged;
 
@@ -45,6 +46,9 @@ public sealed partial class TileWorldView
     public InteriorHeightField? AppliedInteriorCut { get; private set; }
 
     internal IReadOnlySet<string> CutArchetypeIds => _cutArchetypeIds;
+
+    /// <summary>Test seam that sees every lease an interior pump takes.</summary>
+    internal Action<TileRendererLease>? InteriorLeaseTaken { get; set; }
 
     void RememberInteriorLayers(TileWorldPropClusters.ValidatedLayers validated)
     {
@@ -89,7 +93,9 @@ public sealed partial class TileWorldView
         }
     }
 
-    void PumpInteriorCut(Vector3 focus)
+    // A world that changes in every frame would overtake each build, so a frame lets the last one land first.
+    // A capture asks for the newest world instead.
+    void PumpInteriorCut(Vector3 focus, bool newest = false)
     {
         if (_interiorMeshes is null || _cutArchetypeIds.Count == 0)
         {
@@ -109,58 +115,78 @@ public sealed partial class TileWorldView
         var horizontalFocus = new Vector2(focus.X, focus.Z);
         bool recentre = _requestedInteriorWindow is not { } window || window.CellSize != cellSize ||
             window.Cells != cells || window.NeedsRecentre(horizontalFocus, 64f);
-        bool changed = _interiorInputsDirty && RefreshInteriorDigests();
-        _interiorInputsDirty = false;
+        bool changed = newest ? _interiorInputsDirty || InteriorBuildFailed
+            : _interiorInputsDirty && !_interiorBuilds.IsTracked(InteriorFieldKey, _interiorGeneration);
         if (recentre || changed)
         {
-            InteriorWindow next = recentre
-                ? InteriorWindow.Centred(horizontalFocus, cellSize, cells) : _requestedInteriorWindow!.Value;
-            TileWorldDocument detached = TileWorldBuildSnapshot.CaptureInteriors(_doc, next);
-            TileWorldCatalogs catalogs = TileWorldBuildSnapshot.CaptureInteriorCatalogs(_catalogs);
-            _requestedInteriorWindow = next;
-            _interiorBuilds.Request(new TileWorldBuildRequest<TileInteriorBuildInput>(InteriorFieldKey,
-                ++_interiorGeneration, new TileInteriorBuildInput(detached, catalogs, _interiorMeshes, next,
-                    _interiorSamples)));
+            RequestInteriorBuild(recentre
+                ? InteriorWindow.Centred(horizontalFocus, cellSize, cells) : _requestedInteriorWindow!.Value, recentre);
+            _interiorInputsDirty = false;
         }
-        // Request before pumping, so even a completed old generation cannot publish after an edit or re-centre.
+        // Request before pumping, so even a completed old window cannot publish after a re-centre.
         _interiorBuilds.Pump(default);
     }
 
-    bool RefreshInteriorDigests()
+    // The queue forgets a build that failed, so the next mark or capture asks for the same world again.
+    bool InteriorBuildFailed => _settledInteriorGeneration != _interiorGeneration &&
+        !_interiorBuilds.IsTracked(InteriorFieldKey, _interiorGeneration);
+
+    // Takes one lease and hands it to a build. It ends here when the world and the window are the ones asked for.
+    void RequestInteriorBuild(InteriorWindow window, bool recentre)
     {
-        bool changed = false;
-        var next = new Dictionary<(RegionCoord Region, int Plane), long>();
-        foreach (RegionCoord region in _doc.Regions.Keys)
-            for (int plane = 0; plane < _doc.PlaneCount; plane++)
+        TileRendererLease lease = TileGroundLease.Take(_doc, _catalogs);
+        bool handedOver = false;
+        try
+        {
+            InteriorLeaseTaken?.Invoke(lease);
+            TileInteriorState state = TileInteriorNative.State(lease);
+            if (!recentre && state == _requestedInteriorState && !InteriorBuildFailed) return;
+            _requestedInteriorWindow = window;
+            _requestedInteriorState = state;
+            _interiorGeneration++;
+            if (state.ManagedOnly)
             {
-                long digest = TileInteriorInputs.Digest(_doc, _catalogs, region, plane);
-                var key = (region, plane);
-                next.Add(key, digest);
-                if (!_interiorDigests.TryGetValue(key, out long previous) || previous != digest) changed = true;
+                DropManagedOnlyInterior();
+                return;
             }
-        if (next.Count != _interiorDigests.Count) changed = true;
-        _interiorDigests.Clear();
-        foreach (var entry in next) _interiorDigests.Add(entry.Key, entry.Value);
-        return changed;
+            _interiorBuilds.Request(new TileWorldBuildRequest<TileInteriorBuildInput>(InteriorFieldKey,
+                _interiorGeneration, new TileInteriorBuildInput(lease, _interiorMeshes!, window, AppliedInteriorCut,
+                    _interiorTexels)));
+            handedOver = true;
+        }
+        finally
+        {
+            if (!handedOver) lease.Dispose();
+        }
+    }
+
+    // A field from an older world could hide the wrong floor, so it goes.
+    void DropManagedOnlyInterior()
+    {
+        _interiorBuilds.Cancel(InteriorFieldKey);
+        if (AppliedInteriorCut is not null) PublishInteriorCut(null);
+        _settledInteriorGeneration = _interiorGeneration;
+        ReportInterior("interior.managed-only: the world needs the managed interior collector, so nothing is cut");
     }
 
     TileInteriorBuildOutput BuildInteriorCpu(TileWorldBuildRequest<TileInteriorBuildInput> request)
     {
         _onCpuBuild?.Invoke(request.Key);
-        TileInteriorBuildInput input = request.Input;
-        var source = new TileWorldInteriors(input.Document, input.Catalogs, input.Meshes, input.Samples);
-        InteriorSourceResult collected = source.Collect(input.Window);
-        return new TileInteriorBuildOutput(
-            InteriorHeightFieldBuilder.Build(collected.Volumes, input.Window, collected.Encoding), collected.Issues);
+        return TileInteriorBuild.Run(request.Input);
     }
 
     void ApplyInteriorBuild(TileWorldBuildResult<TileInteriorBuildOutput> result)
     {
         if (_disposed || _interiorMeshes is null || _cutArchetypeIds.Count == 0 ||
             result.Generation != _interiorGeneration) return;
-        PublishInteriorCut(result.Payload.Field);
-        foreach (string issue in result.Payload.Issues)
-            if (_reportedInteriorIssues.Add(issue)) _options.Log?.Invoke(issue);
+        if (result.Payload.Field is { } field) PublishInteriorCut(field);
+        _settledInteriorGeneration = result.Generation;
+        foreach (string issue in result.Payload.Issues) ReportInterior(issue);
+    }
+
+    void ReportInterior(string issue)
+    {
+        if (_reportedInteriorIssues.Add(issue)) _options.Log?.Invoke(issue);
     }
 
     void PublishInteriorCut(InteriorHeightField? field)
@@ -174,8 +200,9 @@ public sealed partial class TileWorldView
         _interiorGeneration++;
         _interiorBuilds.Cancel(InteriorFieldKey);
         _requestedInteriorWindow = null;
+        _requestedInteriorState = null;
         _interiorInputsDirty = true;
-        _interiorDigests.Clear();
+        _interiorTexels.Keep(null);
         if (AppliedInteriorCut is not null) PublishInteriorCut(null);
     }
 

@@ -81,9 +81,12 @@ public class ContentTests
     [InlineData("{ \"type\": 5 }")]               // a keyword whose value is the wrong shape
     public void ValidateReportsAnUnparseableSchemaInsteadOfThrowing(string schemaJson)
     {
-        var report = JsonSchemaValidator.Validate("{ \"name\":\"x\" }", schemaJson);
-        Assert.False(report.IsValid);
-        Assert.Contains(report.Errors, e => e.StartsWith("invalid schema:", StringComparison.Ordinal));
+        PreparedJsonSchema prepared = JsonSchemaValidator.Prepare(schemaJson);
+        foreach (var report in new[] { JsonSchemaValidator.Validate("{ \"name\":\"x\" }", schemaJson), prepared.Validate("{}"), prepared.Validate("{}") })
+        {
+            Assert.False(report.IsValid);
+            Assert.Contains(report.Errors, e => e.StartsWith("invalid schema:", StringComparison.Ordinal));
+        }
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.MapDoc
 {
     /// <summary>The schema and the native loader agree on every canonical numeric identity string, so a
     /// schema-only consumer never accepts a document the engine then refuses, or the reverse.</summary>
-    public class NativeNumericSchemaTests
+    public class NativeNumericSchemaTests(PreparedMapSchema schema) : IClassFixture<PreparedMapSchema>
     {
         public static TheoryData<string?, bool> HighWaterMarkCases => new()
         {
@@ -94,9 +94,9 @@ namespace KhaozEngine.Tests.MapDoc
 
         private static JsonNode? Node(string? value) => value is null ? null : JsonValue.Create(value);
 
-        private static void AssertParity(string json, bool valid)
+        private void AssertParity(string json, bool valid)
         {
-            ValidationReport report = JsonSchemaValidator.Validate(json, MapDocumentSchema.GetJson());
+            ValidationReport report = schema.Document.Validate(json);
             Exception? loadError = Record.Exception(() => MapDocumentFile.LoadText(json));
             Assert.True(report.IsValid == valid, $"schema valid={report.IsValid}, expected {valid}: {string.Join("\n", report.Errors)}");
             Assert.True((loadError is null) == valid, $"loader valid={loadError is null}, expected {valid}: {loadError?.Message}");

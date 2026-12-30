@@ -30,7 +30,7 @@ public sealed class WaterProjectionMapTests(ITestOutputHelper output)
     [InlineData("unsplit-lower-clipped")]
     public void CapturedFaceMapsExactParentOperandsAndOrderedBasisTuples(string kind)
     {
-        // #2480. Flat, sloped and mixed beds change which parent planes are parallel.
+        // Flat, sloped and mixed beds change which parent planes are parallel.
         foreach (var (sloped, neighborSloped) in new[] { (false, false), (true, true), (true, false) })
         {
             var capture = WaterKernelTraceFixture.RealFaceTypes(diagonalNeighbor: kind == "unsplit-lower-clipped",
@@ -49,6 +49,17 @@ public sealed class WaterProjectionMapTests(ITestOutputHelper output)
             Assert.NotEmpty(faces);
             foreach (var face in faces) Check(capture.Prisms[face.Prism].Shape, face.Shape);
         }
+    }
+
+    [Fact]
+    public void AParentWithSevenDirectionsLeavesThePlaneSetsUnchanged()
+    {
+        P[] planes = [P.Point(1, 0, 0, 1), P.Point(0, 1, 0, 1), P.Point(0, 0, 1, 1), P.Point(1, 1, 0, 1),
+            P.Point(1, 0, 1, 1), P.Point(0, 1, 1, 1), P.Point(1, -1, 0, 1)];
+        var fresh = new TileWaterConvexShape(planes);
+
+        Assert.DoesNotContain(new B(0, 1, 6), fresh.Bases.ToArray());
+        Assert.Equal(fresh.Bases.ToArray(), new TileWaterConvexShape(planes, projectionParent: fresh).Bases.ToArray());
     }
 
     [Fact]

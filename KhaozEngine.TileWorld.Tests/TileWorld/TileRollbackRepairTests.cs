@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.TileWorld;
 [Collection("AllocSensitive")]
 public sealed class TileRollbackRepairTests
 {
-    public enum Part { Tile, Object, Marker, Region, Header, Foliage, Return, ManyRegions, ManyMarkers, ManyArrivals }
+    public enum Part { Tile, Object, Marker, Region, Header, Foliage, Return, ManyRegions, ManyMarkers, ManyArrivals, ManyReplaced, ManyFromTheOuterStep }
 
     [NativeTheory]
     [InlineData(Part.Tile)]
@@ -23,6 +23,8 @@ public sealed class TileRollbackRepairTests
     [InlineData(Part.ManyRegions)]
     [InlineData(Part.ManyMarkers)]
     [InlineData(Part.ManyArrivals)]
+    [InlineData(Part.ManyReplaced)]
+    [InlineData(Part.ManyFromTheOuterStep)]
     public void DiscardingAStepDoesNotAllocate(Part part)
     {
         BeginChangedStep().Dispose();
@@ -42,7 +44,7 @@ public sealed class TileRollbackRepairTests
             world.SetFoliageLayer(Foliage("first", 1));
             const int many = 100;
             var others = Marked(1, part >= Part.ManyRegions ? many : 0);
-            var later = Marked(1 + many, part == Part.ManyArrivals ? 2 * many : 0);
+            var later = Marked(1 + many, part is Part.ManyArrivals or Part.ManyFromTheOuterStep ? 2 * many : 0);
             foreach (var region in others)
             {
                 world.AttachRegion(region);
@@ -62,6 +64,17 @@ public sealed class TileRollbackRepairTests
                         region.Markers[0].Name += " new";
                         world.FindMarker("gate");
                     }
+                    break;
+                case Part.ManyReplaced:
+                    foreach (var region in others) world.DeleteRegion(region.Coord);
+                    world.GetOrCreateRegion(new(0, 1));
+                    world.SetMarker("new", 1, TileRegion.Size + 1, 0);
+                    break;
+                case Part.ManyFromTheOuterStep:
+                    foreach (var region in later) world.AttachRegion(region);
+                    world.FindMarker("gate");
+                    edit = TileWorldStep.Begin(world);
+                    foreach (var region in later) world.DeleteRegion(region.Coord);
                     break;
                 case Part.Tile: world.SetUnderlay(0, 0, 0, 4); break;
                 case Part.Object: world.RemoveObject(id); break;

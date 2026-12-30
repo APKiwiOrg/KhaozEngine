@@ -23,6 +23,21 @@ class Selection(GateCase):
         self.assertEqual(self.selected(), {
             *lint("src/gpu/gpu.cpp"), "managed build 1", *DOCUMENTS, *ON_NATIVE, *SUITES} - {"Plain.Tests ordinary"})
 
+    def test_checks_guards_and_lint_come_before_everything_else(self):
+        self.fixture.append("native/src/gpu/gpu.cpp", "int more = 1;\n")
+        for final, early in ((False, {"checks", "lint"}), (True, {"checks", "guards", "lint"})):
+            with self.subTest(final=final):
+                self.build(final)
+                parts = {part.name: part for part in self.fixture.plan(final=final).parts}
+                kind = {name: name.rstrip("-0123456789") for name in parts}
+                first = {name for name in parts if kind[name] in early}
+                self.assertEqual({kind[name] for name in first}, early)
+                self.assertLessEqual({"native-tests", "managed-build", "gpu"}, set(kind.values()))
+                for name, part in parts.items():
+                    self.assertEqual(first.intersection(part.needs), set() if name in first else first, name)
+                self.assertFalse([part.name for part in self.fixture.plan(final=final, go_on="the library is the same").parts
+                                  if first.intersection(part.needs)])
+
     def test_a_native_area_that_few_tests_reach_selects_those(self):
         loads = {*ORDINARY, "Physics.Tests native"} - {"Plain.Tests ordinary"}
         for source, suites in (("audio/audio.cpp", {"Audio.Tests ordinary"}), ("physics/world.cpp", loads)):

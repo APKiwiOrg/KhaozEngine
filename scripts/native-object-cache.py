@@ -54,7 +54,7 @@ def confirmed_rids():
             continue
         jobs = RESOLVER["jobs_in_attempt"](run["id"], run["run_attempt"], run["head_sha"])
         # A run that a newer one replaced while it waited has no job and judged nothing.
-        if not jobs and run["conclusion"] == "cancelled":
+        if not jobs and run["conclusion"] == "cancelled" and run["run_attempt"] == 1:
             continue
         return {rid for rid in LINUX_RIDS if byte_check_passed(jobs, rid, run["conclusion"])}
     if listing["total_count"] > len(listing["workflow_runs"]):
@@ -98,20 +98,27 @@ def commit_and_parents(commit):
 
 def landing_heads():
     """The heads of the runs that tested the landing of these native inputs."""
-    # HEAD can be a later commit that left native/ alone. The parents of a merge hold the head of its pull request.
-    landing = subprocess.check_output([*git_command(NATIVE), "rev-list", "--first-parent", "-n", "1", "HEAD", "--",
-                                       "native"], text=True).strip()
-    return commit_and_parents(landing)
+    # HEAD can be a later commit that left native/ alone. A merge names main before it first, then its pull request.
+    git = git_command(NATIVE)
+    landing = subprocess.check_output([*git, "rev-list", "--first-parent", "-n", "1", "HEAD", "--", "native"],
+                                      text=True).strip()
+    commit, _, *merged = subprocess.check_output([*git, "rev-list", "--parents", "-n", "1", landing], text=True).split()
+    return {commit, *merged}
 
 
-def rerun_runs(heads):
-    """The runs with these heads that a rerun took out of the successful ones, whose library may have landed."""
+def rerun_runs(heads, listed):
+    """The runs with these heads that a rerun took out of the listed ones, whose library may have landed."""
+    since = RESOLVER["run_window_start"]().isoformat()
     for head in sorted(heads):
         listing = RESOLVER["github_object"](
             f"actions/workflows/{RESOLVER['WORKFLOW']}/runs?head_sha={head}&per_page=100")
         for run in listing["workflow_runs"]:
-            if run["event"] in REUSE_EVENTS and run["run_attempt"] > 1 and run["conclusion"] != "success":
-                yield {"run": run["id"], "reason": f"Attempt {run['run_attempt']} of it has not passed"}
+            if run["event"] not in REUSE_EVENTS or run["id"] in listed or run["created_at"] < since:
+                continue
+            attempts = (RESOLVER["github_object"](f"actions/runs/{run['id']}/attempts/{number}")
+                        for number in range(1, run["run_attempt"]))
+            if any(attempt["conclusion"] == "success" for attempt in attempts):
+                yield {"run": run["id"], "reason": "It was rerun after it had passed"}
 
 
 def library_of(runs, folder, domains, source, rid, refused):
@@ -143,8 +150,7 @@ def compare(args):
     with tempfile.TemporaryDirectory() as temp:
         # Another pull request can have built the same inputs, so a run beside the landing never speaks for it.
         libraries = [library_of([run], temp, domains, source, rid, refused) for run in landing]
-        if not any(libraries) and not refused:
-            refused.extend(rerun_runs(heads))
+        refused.extend(rerun_runs(heads, {run["databaseId"] for run in runs}))
         stands_in = not any(libraries) and not refused
         if stands_in:
             libraries = [library_of(others, temp, domains, source, rid, refused)]

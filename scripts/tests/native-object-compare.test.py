@@ -5,7 +5,7 @@ import json
 import unittest
 
 from side_by_side import SideBySide
-from native_object_fixture import RID, Fixture
+from native_object_fixture import RID, TODAY, Fixture
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
 
@@ -35,7 +35,8 @@ class CompareTests(Fixture):
         """Run the check. Its count of reused objects is that of the partner unless the case names another."""
         finding = self.temp / "finding" / f"{rid}.json"
         for head in self.git("rev-list", "--all", "HEAD").split():
-            finished = [{"id": run["databaseId"], "event": run["event"], "run_attempt": 1, "conclusion": "success"}
+            finished = [{"id": run["databaseId"], "event": run["event"], "run_attempt": 1, "conclusion": "success",
+                         "created_at": TODAY}
                         for run in self.runs if run["headSha"] == head]
             path = f"actions_workflows_product-ci.yml_runs?head_sha={head}&per_page=100"
             (self.host / path).write_text(json.dumps(
@@ -113,6 +114,7 @@ class CompareTests(Fixture):
             ("the landing holds one that cannot be read", "log answers 404", [], None, ("unreadable", None)),
             ("the run of the landing is being rerun", "is being rerun", [], None, ("unreadable", None)),
             ("the run of the landing failed when rerun", "failed when rerun", [], None, ("unreadable", None)),
+            ("its rerun passed meanwhile", "passed again after the first list", [], None, ("unreadable", None)),
         ):
             with self.subTest(case):
                 self.withdraw_runs()
@@ -164,6 +166,7 @@ class CompareTests(Fixture):
             ("the older cannot be read", ([], lost), ([], None), ("unreadable", 42)),
             ("the newer cannot be read", ([], None), ([], lost), ("unreadable", 40)),
             ("one differs beside one that cannot be read", (library, None), ([], lost), ("different", 40)),
+            ("the newer is being rerun", ([], None), (library, "is being rerun"), ("unreadable", 40)),
         ):
             with self.subTest(case):
                 self.withdraw_runs()
@@ -175,6 +178,18 @@ class CompareTests(Fixture):
                         self.spoil(jobs, how)
                 finding = self.compare(code=0 if expected[0] == "equal" else 1)
                 self.assertEqual(expected, (finding["status"], finding["partner"]["run"]))
+
+    def test_a_rerun_that_cannot_have_held_the_landed_library_does_not_count(self):
+        before = self.git("rev-parse", "HEAD^1")
+        for case, run in (
+            ("no attempt ever passed", dict(run=30, head=self.head, first="failure")),
+            ("its artifacts have expired", dict(run=30, head=self.head, created="2026-01-01T00:00:00Z")),
+            ("it tested the landing before", dict(run=30, head=before, event="merge_group")),
+        ):
+            with self.subTest(case):
+                self.withdraw_runs()
+                self.rerun(**run)
+                self.assertEqual("no-partner", self.compare()["status"])
 
     def test_a_listing_that_fails_is_an_error_and_no_missing_partner(self):
         self.assertIsNone(self.compare(code=1, FIXTURE_LISTING_FAILS="1"))

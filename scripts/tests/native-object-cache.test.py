@@ -83,6 +83,7 @@ class SwitchTests(Fixture):
             ("replaced while it waited", [failed, ("cancelled", ())], ["linux-arm64"]),
             ("another dispatch is no verdict", [passed, ("failure", red, {"display_title": "Product CI"})], LINUX),
             ("a red one is being rerun", [passed, (None, (None, "success"), {"run_attempt": 2})], []),
+            ("the rerun of a red one was replaced while it waited", [passed, ("cancelled", (), {"run_attempt": 2})], []),
             ("a newer one runs for the first time", [failed, (None, (None, "success"))], ["linux-arm64"]),
         ):
             with self.subTest(case):

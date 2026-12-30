@@ -1,5 +1,6 @@
 """Owned stages and a fake GitHub for the tests of the native object cache."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ from native_stage import read_inventory, sha256, write_inventory
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 RID = "linux-x64"
+TODAY = datetime.now(timezone.utc).isoformat()
+RERUNS = {"is being rerun": None, "failed when rerun": "failure", "passed again after the first list": "success"}
 
 GH = """#!{python}
 import json, os, sys
@@ -158,19 +161,24 @@ class Fixture(unittest.TestCase):
             run = json.loads(listing.read_text())["jobs"][0]["run_id"]
             for path in (self.host / f"actions_runs_{run}", self.host / f"actions_runs_{run}_attempts_1"):
                 path.write_text(json.dumps({**json.loads(path.read_text()), "head_repository": {"id": 77}}))
-        elif how in ("is being rerun", "failed when rerun"):
+        elif how in RERUNS:
             run = json.loads(listing.read_text())["jobs"][0]["run_id"]
             taken = next(item for item in self.runs if item["databaseId"] == run)
             self.runs.remove(taken)
             self.publish_listing()
-            self.reruns.append({"id": run, "event": taken["event"], "head_sha": taken["headSha"], "run_attempt": 2,
-                                "conclusion": "failure" if how == "failed when rerun" else None})
+            self.rerun(run, taken["headSha"], taken["event"], conclusion=RERUNS[how])
         elif how == "built no library":
             recorded = json.loads(listing.read_text())
             next(job for job in recorded["jobs"] if job["id"] == package)["conclusion"] = "skipped"
             listing.write_text(json.dumps(recorded))
         else:
             raise ValueError(how)
+
+    def rerun(self, run, head, event="pull_request", *, conclusion="failure", first="success", created=TODAY):
+        """List a second attempt of a run, after a first one that ended as named."""
+        self.reruns.append({"id": run, "event": event, "head_sha": head, "run_attempt": 2, "created_at": created,
+                            "conclusion": conclusion})
+        (self.host / f"actions_runs_{run}_attempts_1").write_text(json.dumps({"id": run, "conclusion": first}))
 
     def withdraw_runs(self):
         self.runs, self.reruns = [], []

@@ -301,6 +301,37 @@ sys.exit(main())
                 self.resolve(*suite, *packed, "--allow-reused-objects", hosted_only=True, code=2)
                 self.assertFalse(qualification.exists())
 
+        commit = self.commit_native("scripts/check-native-package.py",
+                                    (ROOT / "native/scripts/check-native-package.py").read_text())
+        package = self.temp / "KhaozEngine.Native.1.0.0.nupkg"
+        for reused in ("osx-arm64", RID, None):
+            with self.subTest(reused=reused):
+                stage = self.temp / f"packed {reused}"
+                fixtures["write_stage"](self.repo, stage)
+                entries = read_inventory(stage)
+                if reused:
+                    entries[reused]["reused_objects"] = 5
+                write_inventory(stage, entries)
+                self.add_package(self.publish(stage=stage, commit=commit)["Package: native"], stage, package.name)
+                self.resolve(*suite, "--gpu-suite-package", str(package), hosted_only=True, code=22 if reused else 0,
+                             FIXTURE_HOSTED="true", FIXTURE_COMMIT=commit)
+                self.assertEqual([not reused] * 2, [qualification.exists(), package.exists()])
+
+    def add_package(self, job, stage, name):
+        """Put a package of this stage with its receipt into the uploaded artifact, and log the new digest."""
+        archive = self.hosted / f"actions_artifacts_{job + 100}_zip"
+        log = self.hosted / f"actions_jobs_{job}_logs"
+        package = self.temp / "packing.nupkg"
+        with ZipFile(package, "w") as content:
+            for rid, library in LIBRARIES.items():
+                content.write(stage / library_path(rid), f"runtimes/{rid}/native/{library}")
+        before = sha256(archive)
+        with ZipFile(archive, "a") as artifact:
+            artifact.write(package, f"feed/{name}")
+            artifact.writestr("receipt.json", json.dumps(dict(
+                archive=name, sha256=sha256(package), source=read_inventory(stage)[RID]["source"])))
+        log.write_text(log.read_text().replace(before, sha256(archive)))
+
     def test_existing_full_stage_cache_supplies_host_rid(self):
         cache = self.temp / "cache/khaozengine/native-stage" / self.source
         shutil.copytree(self.stage, cache)

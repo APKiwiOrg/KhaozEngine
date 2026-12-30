@@ -581,7 +581,8 @@ def check_stage(stage, domains, source):
 
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
-                           pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False, refused=None):
+                           pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False, refused=None,
+                           whole_package=False):
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
 
@@ -622,7 +623,7 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         return None
 
     if not allow_reused_objects:
-        require_fresh_objects(match[0] if rid is None else {rid: match[0][rid]})
+        require_fresh_objects(match[0] if rid is None or whole_package else {rid: match[0][rid]})
     parts = scratch / "parts"
     parts.mkdir()
     artifacts = {}
@@ -697,7 +698,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
                 provenance = {}
                 match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
                                                provenance=provenance, allow_reused_objects=allow_reused_objects,
-                                               refused=refused)
+                                               refused=refused, whole_package=gpu_package is not None)
                 if match is None:
                     continue
                 inventory, origin = match

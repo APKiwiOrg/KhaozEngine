@@ -347,10 +347,13 @@ internal sealed class TileWorldBuildQueue<TInput, TOutput> : IDisposable
         _pending.Clear();
         _tracked.Clear();
         _ready.Clear();
-        _dispatcher.Drain();
-        foreach (ScheduledWork work in _scheduled.Values)
-            if (work.TryAbandon()) _release?.Invoke(work.Input);
-        _scheduled.Clear();
+        try { _dispatcher.Drain(); }
+        finally
+        {
+            foreach (ScheduledWork work in _scheduled.Values)
+                if (work.TryAbandon()) _release?.Invoke(work.Input);
+            _scheduled.Clear();
+        }
         while (_completed.TryDequeue(out Completion completion))
             if (completion.CountsWorker) _running--;
         while (_completed.TryDequeue(out _)) { }

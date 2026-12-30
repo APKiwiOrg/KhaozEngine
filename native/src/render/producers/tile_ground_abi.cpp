@@ -84,6 +84,8 @@ khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease
     std::vector<material_slot> slots;
     slots.reserve(desc.slot_count);
     for (const auto& slot : std::span(desc.slots, desc.slot_count)) {
+        if (slot.reserved0 != 0)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (!slots.empty() && slot.material <= slots.back().material) {
             khaoz::abi::set_last_error("Tile ground: the slot table has to be sorted by material");
             return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -126,17 +128,16 @@ khaoz_status build(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease
     }
     if (mesh.vertices.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
         return KHAOZ_ERROR_OUT_OF_MEMORY;
-    ground_streams streams;
-    if (const auto status = prepare_ground_streams(scope, mesh.vertices, streams); status != KHAOZ_OK)
-        return status;
-
-    const khaoz_producers_tile_ground_result counts{static_cast<std::uint32_t>(mesh.vertices.size()),
-                                                    static_cast<std::uint32_t>(streams.vertices.size()),
-                                                    static_cast<std::uint32_t>(mesh.ranges.size()), 0};
+    khaoz_producers_tile_ground_result counts{static_cast<std::uint32_t>(mesh.vertices.size()), 0,
+                                              static_cast<std::uint32_t>(mesh.ranges.size()), 0};
     if (counts.vertex_count > targets.vertex_capacity || counts.range_count > targets.range_capacity) {
         result = counts;
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     }
+    ground_streams streams;
+    if (const auto status = prepare_ground_streams(scope, mesh.vertices, streams); status != KHAOZ_OK)
+        return status;
+    counts.merged_count = static_cast<std::uint32_t>(streams.vertices.size());
     copy_rows(mesh.vertices, targets.vertices);
     copy_rows(streams.vertices, targets.merged_vertices);
     if (!streams.outline_normals.empty())

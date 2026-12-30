@@ -37,9 +37,15 @@ public sealed class TileWorldProfilePromotionLifetimeTests
         view.LoadRegion(east, TileRegionResidencyState.Decor);
 
         Assert.True(captures.Count > 3);
-        Assert.Contains(captures, capture => !capture.IsReleased);
+        Assert.Contains(captures, HoldsItsLease);
         view.Dispose();
-        Assert.All(captures, capture => Assert.True(capture.IsReleased));
+        Assert.DoesNotContain(captures, HoldsItsLease);
+    }
+
+    static bool HoldsItsLease(TileGroundCapture capture)
+    {
+        try { return capture.Lease!.Token != 0; }
+        catch (ObjectDisposedException) { return false; }
     }
 
     [Fact]
@@ -84,7 +90,7 @@ public sealed class TileWorldProfilePromotionLifetimeTests
 
         ulong published = TileNativeWorld.Of(doc).Shown!.Generation;
         Assert.NotEmpty(captures);
-        Assert.All(captures, capture => Assert.Equal(published, capture.Generation));
+        Assert.All(captures, capture => Assert.Equal(published, capture.Lease!.Generation));
     }
 
     [Fact]

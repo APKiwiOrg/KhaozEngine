@@ -160,6 +160,7 @@ typedef struct khaoz_producers_tile_ground_buffers {
 
 typedef struct khaoz_producers_tile_ground_result {
     uint32_t vertex_count;
+    /* At most vertex_count. Zero after a short buffer, which ends the call before the merge. */
     uint32_t merged_count;
     uint32_t range_count;
     uint32_t reserved0;

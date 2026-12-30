@@ -152,7 +152,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void EachStretchOfRowsContributesTheFeaturesOfItsOwnMesh(bool live)
+    public void EachLiveMeshOfTheQueueContributesItsFeaturesInEveryFrame(bool live)
     {
         using var rig = new MotionTestScene();
         Scene3D scene = rig.Scene;
@@ -160,17 +160,20 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
         MeshHandle ground = scene.LoadMesh(GroundLayerImages.FlatTileMesh(),
             scene.LoadSplatMaterial(1, 1, GroundLayerImages.FlatSplatLayers(1)));
         MeshHandle stale = scene.LoadMesh(MeshPrimitives.Box());
-        scene.Begin();
-        scene.Draw(new RigidInstanceDraw(stale, Matrix4x4.Identity) { Dissolve = .4f });
         scene.UnloadMesh(stale);
         MeshHandle replacement = scene.LoadMesh(MeshPrimitives.Box());
         Assert.Equal(stale.Index, replacement.Index);
-        scene.Draw(new RigidInstanceDraw(replacement, Matrix4x4.Identity) { Dissolve = live ? .4f : 0f });
-        if (live) scene.Draw(ground, Matrix4x4.Identity);
+        for (int frame = 0; frame < 2; frame++)
+        {
+            scene.Begin();
+            scene.Draw(new RigidInstanceDraw(stale, Matrix4x4.Identity) { Dissolve = .4f });
+            scene.Draw(new RigidInstanceDraw(replacement, Matrix4x4.Identity) { Dissolve = live ? .4f : 0f });
+            if (live) scene.Draw(ground, Matrix4x4.Identity);
 
-        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+            scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
 
-        Assert.Equal((live, live), (RequiresFeature(scene, Feature.Dissolve), RequiresFeature(scene, Feature.Terrain)));
+            Assert.Equal((live, live), (RequiresFeature(scene, Feature.Dissolve), RequiresFeature(scene, Feature.Terrain)));
+        }
     }
 
     [Fact]

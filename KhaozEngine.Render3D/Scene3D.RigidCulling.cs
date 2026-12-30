@@ -8,6 +8,7 @@ namespace KhaozEngine.Render3D
     {
         bool[] _retainedInstances = Array.Empty<bool>();
         bool[] _packetMainPass = Array.Empty<bool>();
+        readonly MeshWalk<CullVolume> _cullVolumes = new();
         int _earlyCulledInstances;
 
         NativeRigidVisibility CapturePacketVisibility()
@@ -21,42 +22,34 @@ namespace KhaozEngine.Render3D
             if (_packetMainPass.Length < rows.Length)
                 _packetMainPass = new bool[Math.Max(rows.Length, _packetMainPass.Length * 2)];
 
-            StretchVolume volume = default;
+            _cullVolumes.Begin(_slots.SlotCount);
             for (int i = 0; i < rows.Length; i++)
             {
                 ref readonly var instance = ref rows[i];
                 bool inside = retained[i];
                 if (inside && ClassifyCaster(in instance) != ShadowCastKind.None)
-                    inside = volume.Intersects(this, in instance, in frustum);
+                    inside = IntersectsMainPass(in instance, in frustum);
                 _packetMainPass[i] = ClassifyMainPassSlot(instance.ShadowOnly, inside) == MainPassSlot.Drawn;
             }
 
             return new(retained, _packetMainPass.AsSpan(0, rows.Length));
         }
 
-        /// <summary>The cull volume of a stretch of rows with one mesh handle, looked up once for the stretch.</summary>
-        struct StretchVolume
+        /// <summary>The bounds that a row of the queue is culled by. Generation 0 is not looked up yet, -1 is no live mesh.</summary>
+        readonly record struct CullVolume(int Generation, MeshBounds Bounds, bool Ground);
+
+        bool IntersectsMainPass(in SceneInstances.Instance row, in FrustumPlanes frustum)
         {
-            MeshHandle _mesh;
-            MeshBounds _bounds;
-            bool _started, _live, _ground;
-
-            internal bool Intersects(Scene3D scene, in SceneInstances.Instance row, in FrustumPlanes frustum)
-            {
-                if (!_started || !row.Mesh.Equals(_mesh)) Enter(scene, row.Mesh);
-                // A stale handle stays conservative, exactly like the later main-pass mask. The draw loop
-                // skips it by generation, so culling never borrows bounds from a replacement slot occupant.
-                return !_live || IntersectsMainPass(in _bounds, row.World, _ground, in frustum);
-            }
-
-            void Enter(Scene3D scene, MeshHandle handle)
-            {
-                (_mesh, _started, _live) = (handle, true, false);
-                if (!scene._slots.IsValid(handle.Index, handle.Generation) || scene._meshes[handle.Index] is not { } mesh) return;
-                _live = true;
-                _bounds = mesh.Bounds;
-                _ground = mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0;
-            }
+            MeshHandle handle = row.Mesh;
+            // A stale handle stays conservative, exactly like the later main-pass mask. The draw loop
+            // skips it by generation, so culling never borrows bounds from a replacement slot occupant.
+            if ((uint)handle.Index >= (uint)_slots.SlotCount) return true;
+            ref CullVolume volume = ref _cullVolumes[handle.Index];
+            if (volume.Generation == 0)
+                volume = _slots.LiveGeneration(handle.Index) is { } generation && _meshes[handle.Index] is { } mesh
+                    ? new(generation, mesh.Bounds, mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0) : new(-1, default, false);
+            return volume.Generation != handle.Generation
+                || IntersectsMainPass(volume.Bounds, row.World, volume.Ground, in frustum);
         }
 
         /// <summary>This frame's main-pass visibility, one entry per grouped instance. Test seam for the proof that
@@ -80,11 +73,11 @@ namespace KhaozEngine.Render3D
             if (_retainedInstances.Length < rows.Length)
                 _retainedInstances = new bool[Math.Max(rows.Length, _retainedInstances.Length * 2)];
 
-            StretchVolume volume = default;
+            _cullVolumes.Begin(_slots.SlotCount);
             for (int i = 0; i < rows.Length; i++)
             {
                 ref readonly var instance = ref rows[i];
-                bool keep = instance.CastsShadows || volume.Intersects(this, in instance, in frustum);
+                bool keep = instance.CastsShadows || IntersectsMainPass(in instance, in frustum);
                 _retainedInstances[i] = keep;
                 if (!keep) _earlyCulledInstances++;
             }

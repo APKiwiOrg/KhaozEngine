@@ -3257,9 +3257,11 @@ The process-exit guarantee applies on supported platforms. Power-loss durability
 local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
 the same ordering with no power-loss guarantee.
 
-`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
-visible and durable state distinct. It checks region selection after each stop, each modeled
-power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+Ten doctest cases run the production transaction against a disk model that keeps visible and
+durable state distinct. `worlddata.TilesSaveModelRetries` checks region selection after each
+stop, each modeled power cut and a second interrupted save. `worlddata.TilesSaveModelBarriers`
+checks what each omitted barrier can lose. `worlddata.TilesSaveModel` runs the other eight save
+contracts. The entries run independently under Windows page heap.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
 with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. Product CI sets it where the world data tests run, in
 `Test: native-worlddata-<rid>` for Linux and Windows and in the build job for macOS, and refuses a skip there through
@@ -8030,8 +8032,7 @@ them mapped, and windows share the window server and the pasteboard. `khaoz_add_
 `khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
 folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way
 on Windows. It is set for the program and not for one process, Windows names each dump after its process, and the
-largest case keeps about 315,000 blocks alive, under 3 GB at two pages each. The presets stop a case after 300 s. On
-Windows `worlddata.TilesSaveModel` has 600 s, because it takes over four minutes there even alone.
+largest case keeps about 315,000 blocks alive, under 3 GB at two pages each. The presets stop a case after 300 s.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

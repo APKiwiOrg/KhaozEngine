@@ -1154,11 +1154,14 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesSaveRecovery 6 --test-suite=tiles_save_recovery)
     khaoz_add_doctest(worlddata.TilesSavePlan 13 --test-suite=tiles_save_plan)
     khaoz_add_doctest(worlddata.TilesSaveCommit 3 --test-suite=tiles_save_commit)
-    khaoz_add_doctest(worlddata.TilesSaveModel 10 --test-suite=tiles_save_model)
-    if(WIN32)
-        # It needs over four minutes there even alone, too close to the 300 s of the preset with other cases beside it.
-        set_tests_properties(worlddata.TilesSaveModel PROPERTIES TIMEOUT 600)
-    endif()
+    set(tiles_save_retry_case "A stop and a second stop preserve the complete revision selected by the manifest")
+    set(tiles_save_barrier_case "Removing each save barrier produces a power-cut witness or a redundant barrier")
+    khaoz_add_doctest(worlddata.TilesSaveModelRetries 1 --test-suite=tiles_save_model
+        "--test-case=${tiles_save_retry_case}")
+    khaoz_add_doctest(worlddata.TilesSaveModelBarriers 1 --test-suite=tiles_save_model
+        "--test-case=${tiles_save_barrier_case}")
+    khaoz_add_doctest(worlddata.TilesSaveModel 8 --test-suite=tiles_save_model
+        "--test-case-exclude=${tiles_save_retry_case},${tiles_save_barrier_case}")
     add_executable(khaoz_native_save_kill_child "${PROJECT_SOURCE_DIR}/tests/tiles_save_kill_child.cpp")
     set_target_properties(khaoz_native_save_kill_child PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_include_directories(khaoz_native_save_kill_child PRIVATE "${PROJECT_SOURCE_DIR}/src")

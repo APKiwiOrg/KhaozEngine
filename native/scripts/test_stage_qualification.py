@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import runpy
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from native_source import NATIVE, pack_source_identity
 from native_build_recipe import needs_pinned_llvm
@@ -161,6 +163,25 @@ class StageQualificationTests(unittest.TestCase):
             self.assertEqual({Path(command["file"]).name for command in commands}, {"core.c", "vendor.c"})
             self.assertTrue(all((build.resolve() / "source/native") in Path(command["file"]).parents
                                 for command in commands))
+
+    def test_a_failed_build_shows_the_errors_of_every_source(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryFile() as output:
+            native, rid = native_project(Path(temp))
+            for source in ("core.c", "third_party/fixture/vendor.c"):
+                (native / source).write_text(f"#error {Path(source).stem} is broken\n")
+            git(temp, "commit", "-qam", "two errors")
+            shown = os.dup(1)
+            os.dup2(output.fileno(), 1)
+            try:
+                with mock.patch.dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL="1"), self.assertRaises(subprocess.CalledProcessError):
+                    BUILD(rid, "fixture", Path(temp) / "build", [], native)
+            finally:
+                os.dup2(shown, 1)
+                os.close(shown)
+            output.seek(0)
+            errors = output.read().decode()
+            for name in ("core", "vendor"):
+                self.assertIn(f"{name} is broken", errors)
 
     def test_a_library_only_build_gives_the_same_library_without_the_test_programs(self):
         with tempfile.TemporaryDirectory() as temp:

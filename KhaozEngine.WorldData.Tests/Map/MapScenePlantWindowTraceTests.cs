@@ -125,6 +125,7 @@ public sealed class MapScenePlantWindowTraceTests
     {
         long faces = Least(generation, window, Faces);
         Assert.True(faces > 0);
+        Window(trace, generation, window, With(Faces, faces - 1));
         Window(trace, generation, window, With(Placements, Least(generation, window, Placements) - 1));
         long[] least = With(Faces, faces);
         least[Bytes] = Least(generation, window, Bytes);

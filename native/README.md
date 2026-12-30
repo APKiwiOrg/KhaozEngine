@@ -4544,8 +4544,10 @@ surface bounds required by seating.
 
 The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
 generation, keeps the first selected pose and water medium per key, filters roof references
-through the selected resources, and includes the root storeys. Placement seats run before support-marker seats. A support-marker point is converted to exact
-coordinates when its owner is visited. Foliage metadata still validates marker points during
+through the selected resources, and includes the root storeys. Placement seats run before
+support-marker seats. A seat charges the faces of the cells that it compiles to the scene admission,
+in patch order and before each compile. A support-marker point is converted to exact coordinates when
+its owner is visited. Foliage metadata still validates marker points during
 capture. Once a generated surface names a native surface dependency, the bounds query admits
 patches whose surfaces match any dependency ID. The managed trace includes zero-channel foliage
 requests, resource limits, delayed marker refusals and a record that shares a native surface ID.

@@ -1795,7 +1795,8 @@ endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/scene_acquisition.cpp map/scene_effective_input.cpp
     map/scene_witness.cpp map/scoped_scene.cpp
-    map/scene_acquisition_admission.cpp map/scene_preparation_inventory.cpp map/scene_dependency_store.cpp)
+    map/scene_acquisition_admission.cpp map/scene_preparation_inventory.cpp map/scene_dependency_store.cpp
+    map/scene_bound_preparation.cpp)
 target_sources(khaoz_native_worlddata_objects PRIVATE map/placement_cell_scene.cpp)
 set_property(SOURCE map/scene_acquisition.cpp map/placement_cell_scene.cpp APPEND PROPERTY COMPILE_OPTIONS
     ${worlddata_fp_environment_options})

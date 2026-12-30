@@ -699,7 +699,7 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/metal-suite-native"
           mkdir -p "$evidence"
-          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --allow-reused-objects --gpu-suite-rid osx-arm64 \
+          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid --allow-reused-objects --gpu-suite-rid osx-arm64 \
             --gpu-suite-qualification "$evidence/qualification.json")
           cp "$stage/lib/osx-arm64/libkhaoz_native.dylib" "$evidence/"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

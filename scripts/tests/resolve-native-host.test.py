@@ -265,6 +265,33 @@ sys.exit(main())
                 self.resolve(*suite, "--allow-reused-objects", hosted_only=True, FIXTURE_HOSTED="true")
                 self.assertEqual(json.loads(qualification.read_text())["reused_objects"], reuse.get("reused_objects"))
 
+    def test_only_a_single_rid_gpu_stage_passes_beside_reused_objects_of_another_platform(self):
+        entries = read_inventory(self.stage)
+        entries[RID]["reused_objects"] = 5
+        write_inventory(self.stage, entries)
+        self.publish()
+        suite = ("--gpu-suite-rid", "osx-arm64", "--gpu-suite-qualification", str(self.temp / "qualification.json"),
+                 "--allow-reused-objects")
+        # A four-platform stage can be packed, so it takes no reused object from any of them.
+        self.resolve(*suite, hosted_only=True, code=22, FIXTURE_HOSTED="true")
+        self.resolve("--single-rid", *suite, hosted_only=True, FIXTURE_HOSTED="true")
+
+    def test_the_metal_candidate_stage_resolves_beside_reused_linux_objects(self):
+        entries = read_inventory(self.stage)
+        entries[RID]["reused_objects"] = 5
+        write_inventory(self.stage, entries)
+        self.publish()
+        workflow = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text()
+        job = workflow.split("\n  metal-stage:\n", 1)[1]
+        step = job.split("      - name: Resolve the matching Product CI stage\n", 1)[1].split("\n      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        runner = self.temp / "metal-runner"
+        runner.mkdir()
+        result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                                env={**self.env, "FIXTURE_HOSTED": "true", "RUNNER_TEMP": str(runner)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((runner / "metal-suite-native/libkhaoz_native.dylib").is_file())
+
     def test_packed_gpu_options_refuse_reused_objects(self):
         qualification = self.temp / "qualification.json"
         suite = ("--single-rid", "--gpu-suite-rid", "osx-arm64", "--gpu-suite-qualification", str(qualification))

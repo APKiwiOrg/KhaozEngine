@@ -1,5 +1,8 @@
 #include "khaoz/khaoz_producers.h"
 #include "khaoz/khaoz_terrain.h"
+// The producers declare acquire_leased_version by hand. Both headers together make the compiler compare the two.
+#include "render/producers/producer_lease.hpp"
+#include "worlddata/store/document_registry.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <doctest/doctest.h>

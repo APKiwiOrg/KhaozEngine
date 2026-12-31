@@ -212,6 +212,28 @@ public sealed class GroundPiecesRequestTests
         route.LetGo();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACancelledQuestionKeepsNoOldSearchBlocks(bool lostItsStartToAChange)
+    {
+        using var pieces = Edge();
+        using var pool = pieces.Navigation.CreatePlanningWorkspaces(1);
+        IIncrementalRegionPathPlanner planner = new GroundPlanner(pieces.Navigation, false, MissingBlocks.Wait);
+        using var request = planner.BeginPath(Start, SegmentAdmissionFixture.Goal(new(80.5f, 0, 50.5f)),
+            Tuning.CapsuleRadius, PathQueryBudget.Default, pool);
+        if (lostItsStartToAChange)
+            using (pieces.World.Revision.BeginChange()) request.Advance(new(1));
+        else
+            request.Advance(new(1));
+        Assert.Equal(PathPlanState.Pending, request.State);
+
+        request.Cancel();
+        pieces.Unload(new NavBlockPlace(1, 0));
+
+        Assert.Equal(0ul, pieces.OldBlocks.searches);
+    }
+
     [Fact]
     public void AStoppedPursuitKeepsNoOldSearchBlocks()
     {

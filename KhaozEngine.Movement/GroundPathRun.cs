@@ -10,16 +10,13 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     // A question that finds the map changed again and again leaves the rest to the next tick.
     private const int MostStarts = 4;
 
-    private bool _started;
+    private bool _goesOn;
     private long _revision;
     private NavBlockPlace? _lacking;
 
     internal GroundPathMap Map => map;
 
     internal GroundQuestion Question => question;
-
-    /// <summary>Whether a search holds a part of this question.</summary>
-    internal bool Started => _started;
 
     /// <summary>Whether the question waits for a block that is not loaded.</summary>
     [MemberNotNullWhen(true, nameof(_lacking))]
@@ -41,7 +38,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     }
 
     /// <summary>Forgets what the search did, which another question now uses.</summary>
-    internal void StartOver() => _started = false;
+    internal void StartOver() => _goesOn = false;
 
     /// <summary>Spends up to a limit of work, or all it needs for zero. Null means that it is not done.</summary>
     internal NavNativeRoute? Advance(NavNativeSearch search, uint workLimit, ref int spent)
@@ -51,7 +48,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
             // Read first, so a change during the call makes the question look again.
             _revision = map.World.Revision.Now;
             NavWorldAnswer answer;
-            if (_started)
+            if (_goesOn)
                 answer = search.ResumeWorld(map.World, workLimit);
             else
             {
@@ -62,7 +59,7 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
                     query.ReturnCells();
                     return Lack(place);
                 }
-                _started = true;
+                _goesOn = true;
                 answer = search.StartWorld(map.World, view, query, missing == MissingBlocks.Close, workLimit);
                 // The search takes the newest map, where the ranks of the chosen cells can name other places.
                 if (query.NamesCells && !map.World.Revision.IsStill(_revision))
@@ -75,14 +72,14 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
             switch (answer.State)
             {
                 case NavWorldState.Ready:
-                    _started = false;
+                    _goesOn = false;
                     return answer.Route;
                 case NavWorldState.WorkLimit:
                     return null;
                 case NavWorldState.Missing:
                     return Lack(answer.Missing);
                 default:
-                    _started = false;
+                    _goesOn = false;
                     if (workLimit != 0) return null;
                     break;
             }

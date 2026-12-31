@@ -1152,6 +1152,36 @@ TEST_SUITE("nav_world") {
         }
     }
 
+    TEST_CASE("a search whose closed route lost a block on the way holds no list") {
+        // The body only touches the third block, so the search goes on without it after the step beside it.
+        level_map map(140, 14);
+        map.fill(0, 0.0F);
+        for (int x = 0; x < 127; ++x)
+            map.at({0, x, 6}) = nav_test::gap;
+        const loaded_world loaded(map);
+        auto question = loaded.question({0, 120, 3}, {0, 120, 9});
+        question.close_missing = true;
+        const std::array touched{block_place{2, 0}};
+        bool lost = false;
+        for (uint64_t before = 100; !lost; before += 100) {
+            const auto budget = std::make_shared<nav::world_budget>(nav::default_old_block_bytes);
+            const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
+            const auto search = std::make_shared<nav::route_query>();
+            search->begin(store->select(0, 0, search), {question, {}, false});
+            search->run(before);
+            REQUIRE(search->state() == nav::route_state::running);
+            REQUIRE(store->change({}, touched));
+            search->take_list(store->select(0, 0, search), true);
+            REQUIRE(search->state() == nav::route_state::running);
+            search->run(0);
+            lost = search->state() == nav::route_state::changed;
+
+            const std::array read{block_place{1, 0}};
+            REQUIRE(store->change({}, read));
+            CHECK(budget->counts().searches == (lost ? 0 : 1));
+        }
+    }
+
     TEST_CASE("two worlds that start on one list count their distinct retired blocks") {
         level_map flat(90, 5);
         flat.fill(0, 0.0F);

@@ -145,6 +145,8 @@ class route_query {
 
   private:
     void evict_world(const class world_hold& held) noexcept;
+    /// A question that has to start over only keeps which world it asked.
+    void drop_list() noexcept;
 
     std::atomic_flag claimed_;
     ground_route<map_ground> map_;

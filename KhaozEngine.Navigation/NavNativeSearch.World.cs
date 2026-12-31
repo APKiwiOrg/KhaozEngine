@@ -89,7 +89,8 @@ internal sealed unsafe partial class NavNativeSearch
                     EndWorld();
                     return new(NavWorldState.Changed, default, default, spent);
                 case KHAOZ_NAV_STATE_REFUSED when answer.answer.reason == (uint)khaoz_nav_reason.KHAOZ_NAV_REASON_SEARCH_BUSY:
-                    // The loader takes the old list from this search right now, and what it had read goes with that.
+                    // The loader looks at the list of this search right now, so whether it still has one is unknown.
+                    ReturnCells();
                     return new(NavWorldState.Changed, default, default, spent);
                 default:
                     throw new InvalidOperationException(
@@ -100,9 +101,14 @@ internal sealed unsafe partial class NavNativeSearch
 
     private void EndWorld()
     {
+        ReturnCells();
+        _stopped = null;
+    }
+
+    private void ReturnCells()
+    {
         if (_query.Cells is not null) _query.ReturnCells();
         _query = default;
-        _stopped = null;
     }
 
     private NavPath WorldPath(NavPathWorld world, in khaoz_nav_answer answer, NavNativeHandle hold)

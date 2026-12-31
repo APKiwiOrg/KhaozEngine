@@ -24,9 +24,9 @@ internal sealed class GroundWorldRequest(GroundPlanningWorkspaces pool, GroundPl
 
     private protected override void ClearLease()
     {
-        if (!run.Started) return;
         run.StartOver();
-        pool.GiveUp(Slot);
+        // A question that starts over can still hold its last list there.
+        if (HasLease) pool.GiveUp(Slot);
     }
 }
 

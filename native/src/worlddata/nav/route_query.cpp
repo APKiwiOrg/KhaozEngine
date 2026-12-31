@@ -362,10 +362,8 @@ void route_query::take_list(const world_view& selected, bool close_missing) {
     world_->take_list(selected, close_missing);
     if (world_->state() != route_state::changed)
         held_world_ = selected;
-    else {
-        held_world_.owner.reset();
-        held_world_.pin.reset();
-    }
+    else
+        drop_list();
 }
 
 void route_query::unclaim() noexcept {
@@ -390,9 +388,13 @@ void route_query::evict_world(const world_hold& held) noexcept {
     if (held_world_.pin.get() == &held) {
         world_->invalidate();
         change_reported_ = false;
-        held_world_.owner.reset();
-        held_world_.pin.reset();
+        drop_list();
     }
+}
+
+void route_query::drop_list() noexcept {
+    held_world_.owner.reset();
+    held_world_.pin.reset();
 }
 
 uint64_t route_query::run(uint64_t quota) {
@@ -403,6 +405,8 @@ uint64_t route_query::run(uint64_t quota) {
     const auto spent = world_->run(quota, meter_);
     if (held_world_.pin && held_world_.pin->changed())
         evict_world(*held_world_.pin);
+    else if (world_->state() == route_state::changed)
+        drop_list();
     return spent;
 }
 

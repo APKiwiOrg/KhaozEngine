@@ -33,6 +33,21 @@ first read that needs a new view takes the lock. If the catalog selection has ch
 values and packs a replacement as a whole when needed. Foliage has its own block, so an edit elsewhere does not send
 its raster data again. Use a batch when the caller needs a rectangle of heights.
 
+| Question on an unchanged world | 36 loaded regions | 4,096 loaded regions |
+| --- | --- | --- |
+| Interpolated height | 0.08 to 0.26 us | 0.08 to 0.26 us |
+| Height for a body, with walk surfaces | 0.11 to 0.32 us | 0.13 to 0.34 us |
+| World and catalog hash after an edit | 0.19 to 0.31 ms | 2.3 to 3.7 ms |
+
+| Pick | 9 regions in play | 225 regions in play |
+| --- | --- | --- |
+| Tile under the cursor | 8.7 to 13.3 us | 9.2 to 14.0 us |
+| Objects within 64 m | 10.8 to 15.1 us | 11.2 to 15.3 us |
+| Reach of the camera | 6.3 to 9.6 us | 6.5 to 9.8 us |
+
+Each range holds the medians of five hosted Linux x64 machines, taken on 31 December 2026 at `58cd569ab0`. The
+heights include the call from C#. They show the size of a cost and are no limit.
+
 The live collision map uses a separate read path. Native movement, path and reach calls hold its region table for the
 call and read the existing flag blocks. One writer can update flags while readers use the table, so a search may see
 flags from several edits.

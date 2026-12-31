@@ -9,6 +9,7 @@ namespace khaoz::worlddata::tiles {
 
 /// Whether a tile draws and its underlay is the key of a water material. An overlay plays no part.
 [[nodiscard]] bool is_water(const version& snapshot, tile_coord tile, product_outcome& outcome);
+[[nodiscard]] bool is_water(const product_view& view, tile_coord tile, product_outcome& outcome);
 
 /// The water of one region and plane in world tiles, each surface 2 cm under the highest corner of its body. Beside its
 /// own region it depends on the ones to the east, north and northeast, resident or not, and on the northwest one while

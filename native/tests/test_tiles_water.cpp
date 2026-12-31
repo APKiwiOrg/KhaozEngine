@@ -15,12 +15,14 @@
 #include "worldstore_checks.hpp"
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -195,6 +197,84 @@ struct bodies_call {
 } // namespace
 
 TEST_SUITE("tiles_water") {
+    TEST_CASE("MapSurfaceKeepsItsWaterAndGroundAfterTheLeaseEnds") {
+        struct surface_owner {
+            khaoz_worldstore_token token{};
+            ~surface_owner() {
+                if (token)
+                    static_cast<void>(khaoz_tiles_release_map_surface(token));
+            }
+        };
+        surface_owner before, after;
+        {
+            test::product_document document;
+            auto input = water_world({pools_at(home, {tile_index(1, 2)})});
+            const auto open = [&](surface_owner& into) {
+                const auto world = document.publish(input);
+                khaoz_tiles_refusal refusal{};
+                REQUIRE(khaoz_tiles_open_map_surface(world.lease.token, &world.context, 0, &into.token, &refusal) ==
+                        KHAOZ_OK);
+                REQUIRE_FALSE(refusal.present);
+                REQUIRE(into.token != 0);
+            };
+            open(before);
+            test::set_tile(input.residents.front().planes.front().heights, tile_index(2, 3), 300);
+            open(after);
+        }
+
+        struct sample {
+            khaoz_status status{};
+            std::array<khaoz_tiles_map_cell, 2> cells{};
+            khaoz_tiles_product_outcome outcome{};
+        };
+        const auto read = [](khaoz_worldstore_token token) {
+            sample result;
+            result.status =
+                khaoz_tiles_read_map_surface(token, {65, -62, 1, 2, 1}, result.cells.data(), 2, &result.outcome);
+            return result;
+        };
+        const auto check = [](const sample& result, khaoz_tiles_map_cell expected) {
+            REQUIRE(result.status == KHAOZ_OK);
+            REQUIRE(all_zero(result.outcome));
+            CHECK(result.cells[0].material == expected.material);
+            CHECK(result.cells[0].height == expected.height);
+            CHECK(result.cells[0].water == expected.water);
+            CHECK(result.cells[1].material == UINT32_MAX);
+            CHECK(std::bit_cast<std::uint32_t>(result.cells[1].height) == 0xffc00000U);
+            CHECK(std::bit_cast<std::uint32_t>(result.cells[1].water) == 0xffc00000U);
+        };
+        sample worker;
+        {
+            const std::jthread sample_old([&] { worker = read(before.token); });
+            check(read(before.token), {4, 1.0F, 0.98F});
+        }
+        check(worker, {4, 1.0F, 0.98F});
+        check(read(after.token), {4, 1.5F, 2.98F});
+    }
+
+    TEST_CASE("MapSurfaceRejectsCentreOverflowBeforeWritingCells") {
+        test::product_document document;
+        const auto world = document.publish(water_world({}));
+        khaoz_worldstore_token token{};
+        khaoz_tiles_refusal refusal{};
+        REQUIRE(khaoz_tiles_open_map_surface(world.lease.token, &world.context, 0, &token, &refusal) == KHAOZ_OK);
+        REQUIRE_FALSE(refusal.present);
+        REQUIRE(token != 0);
+
+        std::array<khaoz_tiles_map_cell, 2> cells{{{4, 1.0F, 1.0F}, {4, 1.0F, 1.0F}}};
+        khaoz_tiles_product_outcome outcome{};
+        constexpr auto edge = INT32_MAX / 2;
+        const auto invalid = khaoz_tiles_read_map_surface(token, {edge, 0, 2, 2, 1}, cells.data(), 2, &outcome);
+        const auto untouched = cells;
+        const auto valid = khaoz_tiles_read_map_surface(token, {edge, 0, 2, 1, 1}, cells.data(), 1, &outcome);
+        REQUIRE(khaoz_tiles_release_map_surface(token) == KHAOZ_OK);
+        CHECK(invalid == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(untouched[0].material == 4);
+        CHECK(untouched[1].material == 4);
+        CHECK(valid == KHAOZ_OK);
+        CHECK(cells[0].material == UINT32_MAX);
+    }
+
     TEST_CASE("RimTracksUnloadedNeighborOnANewLease") {
         constexpr region_coord south{-2, 3}, north{-2, 4};
         auto input = water_world({pools_at(south, {tile_index(20, 30), tile_index(20, 63)})});

@@ -15,14 +15,6 @@ namespace {
 
 constexpr float surface_drop_metres = 0.02F;
 
-/// The view needs its catalog.
-bool holds_water(const product_view& view, tile_coord tile, product_outcome& outcome) {
-    if (!is_drawable(view, tile, outcome))
-        return false;
-    const auto* material = find_material(*view.catalog, tile_value(view, tile, underlay_layer, outcome));
-    return material && material->kind == material_kind::water;
-}
-
 /// The highest corner of the rectangles in centimetres, with their far edges. The tiles count from the origin.
 std::int32_t rim_cm(const fp::FpScope& scope, const product_view& view, tile_coord origin,
                     std::span<const water_rectangle> body, product_outcome& outcome) {
@@ -41,7 +33,14 @@ std::int32_t rim_cm(const fp::FpScope& scope, const product_view& view, tile_coo
 } // namespace
 
 bool is_water(const version& snapshot, tile_coord tile, product_outcome& outcome) {
-    return holds_water(product_view_of(snapshot, product_need::catalog), tile, outcome);
+    return is_water(product_view_of(snapshot, product_need::catalog), tile, outcome);
+}
+
+bool is_water(const product_view& view, tile_coord tile, product_outcome& outcome) {
+    if (!is_drawable(view, tile, outcome))
+        return false;
+    const auto* material = find_material(*view.catalog, tile_value(view, tile, underlay_layer, outcome));
+    return material && material->kind == material_kind::water;
 }
 
 water_product collect_water(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
@@ -57,7 +56,7 @@ water_product region_water(const fp::FpScope& scope, const product_view& view, r
     bool any = false;
     for (std::int32_t z = 0; z < region_edge; ++z)
         for (std::int32_t x = 0; x < region_edge; ++x) {
-            const bool water = holds_water(view, {origin.x + x, origin.z + z, plane}, outcome);
+            const bool water = is_water(view, {origin.x + x, origin.z + z, plane}, outcome);
             cells.at(next++) = static_cast<std::uint8_t>(water ? 1 : 0);
             any = any || water;
             if (outcome.failed())

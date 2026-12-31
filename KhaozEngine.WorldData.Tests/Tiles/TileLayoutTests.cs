@@ -27,6 +27,11 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_byte_view.bytes), 8), (nameof(khaoz_tiles_byte_view.count), 16),
             (nameof(khaoz_tiles_byte_view.reserved), 20));
         CheckLayout<khaoz_tiles_digest256>(32, 1, (nameof(khaoz_tiles_digest256.bytes), 0));
+        CheckLayout<khaoz_tiles_map_grid>(20, 4, (nameof(khaoz_tiles_map_grid.left), 0),
+            (nameof(khaoz_tiles_map_grid.bottom), 4), (nameof(khaoz_tiles_map_grid.stride), 8),
+            (nameof(khaoz_tiles_map_grid.width), 12), (nameof(khaoz_tiles_map_grid.height), 16));
+        CheckLayout<khaoz_tiles_map_cell>(12, 4, (nameof(khaoz_tiles_map_cell.material), 0),
+            (nameof(khaoz_tiles_map_cell.height), 4), (nameof(khaoz_tiles_map_cell.water), 8));
         CheckVocabulary<khaoz_tiles_action>(2, "37c7417be6ee85e6158afd3d967476610ca7dcb261a0c99e51b4b7b59ed3a085");
         CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
         CheckVocabulary<khaoz_tiles_membership>(3, "fa2c14b0beb90ec8e7b0fb64cf502e71e62c1bea3e2796d164a142104bd7cf99");

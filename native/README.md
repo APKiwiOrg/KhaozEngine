@@ -7510,6 +7510,24 @@ managed query. They lose precision far from the origin, so never place anything 
 The [builder](src/worlddata/tiles/walk_channel.cpp) keeps the rows of `khaoz_tiles_read_walk_rows` as they are and adds the
 origin. A region key whose origin wraps measures its local anchors from the wrapped tile.
 
+#### World map surface
+
+`khaoz_tiles_open_map_surface` takes a catalog-bound lease on the source's owner thread.
+The returned handle holds the version and caches water surfaces for the life of that source.
+`khaoz_tiles_read_map_surface` can sample the held version concurrently after the original
+lease and document are released. A read covers the caller's stride-aligned grid in south-to-north
+row order. It returns a material key, the four-corner mean height and the water surface per cell.
+The caller resolves colours through its own palette. A void cell has material `UINT32_MAX` and
+NaN heights. A dry cell has a NaN water surface. The cell buffer must match the grid size and
+stays intact if the grid or a sampled value is refused.
+
+#### World identity
+
+`khaoz_tiles_hash_manifest_regions` composes the scheme 2 terrain identity from a supplied
+header and region hashes. A held version optionally adds the foliage identity for a saved world.
+Only the supplied hashes count toward the terrain identity. The call sorts by row and then column,
+keeps input order for repeated keys and reports the first missing or repeated hash.
+
 #### Reach sources
 
 The [builder](src/worlddata/tiles/reach_channel.cpp) looks for decks in the regions that `inputs_of` lists for the stamp,

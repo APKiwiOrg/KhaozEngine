@@ -316,6 +316,10 @@ is written. Missing or unloaded owner metadata refuses capture rather than certi
 `MapScopedScene` only when every selected resource and dependency is available within the captured allowances.
 `Surfaces` contains detached selected surface payloads and `SurfaceView` carries the acquired physical query witness.
 Placements, exact transforms, paint regions, water, building intent and foliage remain separate channels.
+A scene lists each of its placements as a roof that the map or any standing building of the map names, also when that
+building is outside of the window, so a placement has one role in every window. Removed buildings name nothing. Capture
+charges 64 retained bytes for each name. Rooms, roof links and roof groups still come only from the buildings that the
+window selects.
 `MapEffectiveAnnotations.Lights(scene)` and `Markers(scene)` read the captured annotations.
 The complete prefab, world and foliage builders still require complete documents.
 

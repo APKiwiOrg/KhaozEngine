@@ -1,0 +1,118 @@
+{
+  "formatVersion": 9,
+  "id": "invented-native-scene",
+  "displayName": "",
+  "bounds": {
+    "minX": -32000,
+    "minZ": -32000,
+    "maxX": 32000,
+    "maxZ": 32000
+  },
+  "tileSize": 64,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "placements": [
+    {
+      "id": "tree-1011",
+      "kind": "prop",
+      "x": 1011,
+      "z": 0.5,
+      "y": 1,
+      "yaw": 0,
+      "scale": 1,
+      "tags": [],
+      "numericId": "1",
+      "assetId": "tree"
+    }
+  ],
+  "spawns": [],
+  "playerSpawns": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "distant",
+        "resourceId": "placement-union-prefab",
+        "resourceSha256": "fe3320209c12b4674a041d011fe4e50def217ced01d0a74525c314e28d8ff461",
+        "transform": {
+          "position": {
+            "x": 900,
+            "y": 0,
+            "z": 0.5
+          },
+          "yawRadians": 0,
+          "scale": 1
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "leaf"
+              },
+              "worldId": "leaf",
+              "numericId": "2",
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [],
+  "playableBounds": {
+    "minX": -32000,
+    "minZ": -32000,
+    "maxX": 32000,
+    "maxZ": 32000
+  },
+  "nativeAssets": [
+    {
+      "id": "root-a",
+      "path": "assets/root-a",
+      "sha256": "0f68a3035a464cb8b1d0026201efb141205ab31f58099adca92d70e2c1e6d35b",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-b",
+      "path": "assets/root-b",
+      "sha256": "560aa5f234e4c7c6dc07f42c63f1c04c6c5b9add811a1d9411c1bcd334586e34",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-scene",
+      "path": "assets/root-scene",
+      "sha256": "64e51dbe1272fbff067d5c6c9d33bc7667bb0548154a0b1f766dd9dbacdc270c",
+      "payloadVersion": 1
+    },
+    {
+      "id": "placement-union-root",
+      "path": "assets/placement-union-root",
+      "sha256": "04266e890cc0012a1033e30a4e2c872e4710f2c777b8541a9050c7a2660872b5",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "2",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  }
+}

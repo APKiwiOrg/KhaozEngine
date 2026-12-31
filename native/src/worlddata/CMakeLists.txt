@@ -1123,6 +1123,9 @@ if(BUILD_TESTING)
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv room-byte-growth.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             placement-cell-routing.tsv placement-cell-routing-open.json
             placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv placement-cell-roof-union.json
+            placement-cell-roof-across.json placement-cell-roof-alone.json placement-cell-roof-border.json placement-cell-roof-gone.json
+            placement-cell-roof-inside.json placement-cell-roof-lost.json placement-cell-roof-nowhere.json placement-cell-roof-removed.json
+            placement-cell-roof-scope.json placement-cell-roof-single.json placement-cell-roof-thrice.json
             placement-cell-chain.json placement-cell-shore-two-layers.json placement-cell-shore-moved-member.json placement-cell-shore-painted.json
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
@@ -1815,7 +1818,8 @@ endif()
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_capture_checks.cpp map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
     map/scene_foliage_index.cpp map/scene_foliage_metadata.cpp map/scene_foliage_window.cpp
-    map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp map/scene_spatial_index.cpp)
+    map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp map/scene_roofs.cpp
+    map/scene_spatial_index.cpp)
 foreach(source map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
                map/scene_owner_capture.cpp map/scene_spatial_index.cpp map/scene_foliage_window.cpp)
     set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})

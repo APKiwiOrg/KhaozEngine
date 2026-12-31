@@ -45,11 +45,20 @@ TEST_CASE("a plant batch charges a shared text reference only once" *
 
 TEST_CASE("a refused capture drops its draft and the same map can be captured again" *
           doctest::test_suite("map_scene_generation_allocations")) {
-    const auto opened = open_map::from_file("fixtures/map/maps/rooms/whole.json");
+    // The second map has a building that names a roof in a removed one.
+    std::string path = "fixtures/map/maps/rooms/whole.json";
+    float x = 0;
+    SUBCASE("a map with rooms") {}
+    SUBCASE("a map with a distant roof name") {
+        path = "fixtures/map/placement-cell-roof-gone.json";
+        x = 1010;
+    }
+    const auto opened = open_map::from_file(path);
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
     const auto lease = map.lease();
-    const auto verified = verify_assets(source(*lease.picture().root, "rooms"));
+    const auto verified =
+        verify_assets(x == 0 ? source(*lease.picture().root, "rooms") : placement_union_graph(*lease.picture().root));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
     const auto baseline = scene_generation::capture(map, assets);
@@ -76,9 +85,9 @@ TEST_CASE("a refused capture drops its draft and the same map can be captured ag
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(after));
     CHECK(std::get<std::shared_ptr<const scene_generation>>(after)->digest() == generation.digest());
     scene_scope scope{};
-    scope.surfaces.minimum = {-2, -2};
-    scope.surfaces.maximum = {2, 2};
-    scope.draw = {-2, -2, -2, 2, 2, 2};
+    scope.surfaces.minimum = {x - 2, -2};
+    scope.surfaces.maximum = {x + 2, 2};
+    scope.draw = {x - 2, -2, -2, x + 2, 2, 2};
     scope.channels = scene_channels::placements;
     const auto selected = std::get<std::shared_ptr<const scene_generation>>(after);
     const auto demand = [&] { return discover_scene(map, selected, scope); };

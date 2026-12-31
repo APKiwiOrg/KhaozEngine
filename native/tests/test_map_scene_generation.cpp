@@ -78,12 +78,15 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
     const auto scene = row[1];
     const auto form = row[2];
     const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
-    const auto opened = form == "whole" ? open_map::from_file((folder / "whole.json").string())
-                                        : open_map::from_folder((folder / "tiled").string());
+    const bool united = scene == "roof-thrice";
+    const auto opened = united            ? open_map::from_file("fixtures/map/placement-cell-roof-thrice.json")
+                        : form == "whole" ? open_map::from_file((folder / "whole.json").string())
+                                          : open_map::from_folder((folder / "tiled").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
     const auto lease = map.lease();
-    const auto verified = verify_assets(source(*lease.picture().root, scene));
+    const auto verified =
+        verify_assets(united ? placement_union_graph(*lease.picture().root) : source(*lease.picture().root, scene));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto limits = limits_from(row[3], integer(row[4]));
     const auto result =

@@ -152,6 +152,7 @@ public sealed class NativeMapPlacementTests
         var scene = Scene(NativeRenderAssetFixtures.Placements());
         var result = MapPlacementRouting.Create(scene, new([], 100), new HashSet<string> { "cap-a" });
         Assert.Equal(MapSceneStatus.Invalid, result.Status); Assert.Null(result.Routing);
+        Assert.Equal(("roof-a", "cap-a"), (result.RoofPlacementId, result.RoofAssetId));
     }
 
     [Fact]

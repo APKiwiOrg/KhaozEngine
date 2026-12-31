@@ -105,7 +105,9 @@ released queue, culling and zero-origin upload behavior.
 `MapPlacementPolicy` freezes disjoint caller asset selections and increasing positive LOD thresholds.
 An empty threshold list keeps base geometry. Otherwise each asset needs one threshold per declared far tier.
 `MapPlacementRouting.Create` freezes one ordinary, cluster or animated route for every placement. Cluster and
-animated selections cannot overlap. Animated roofs refuse. Roof and ordinary members of a shared asset
+animated selections cannot overlap. Animated roofs refuse, and `RoofPlacementId` and `RoofAssetId` name the roof on
+the result, on the thrown `MapRenderAssetRefusal` and on `MapRenderTransition`. A building outside of the window can be
+the one that calls the placement a roof. Roof and ordinary members of a shared asset
 enter distinct canonical cohorts and retain Roof versus Placement resource kinds.
 Invalid policies refuse before preparation. Pass the same partition object to the rigid and animated producers.
 Explicit animated placements use `MapPlacementPolicy.DefaultDrawRadius`, independently of generated cover's

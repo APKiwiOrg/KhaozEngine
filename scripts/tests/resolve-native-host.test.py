@@ -16,11 +16,12 @@ from zipfile import ZipFile
 from side_by_side import SideBySide
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
-from native_stage import LIBRARIES, library_path, read_inventory, sha256, write_inventory
+from native_stage import LIBRARIES, abi_version, library_path, read_inventory, sha256, write_inventory
 
 RID = "linux-x64"
 ROOT = Path(__file__).resolve().parents[2]
 UPLOAD = fixtures["UPLOAD"]
+LOCAL_INCREMENTAL = ("--allow-local-build", "--allow-reused-objects")
 
 
 class ResolveHostTests(unittest.TestCase):
@@ -211,6 +212,9 @@ def fake_sleep(seconds):
 sys.argv = sys.argv[1:]
 sys.path.insert(0, str(Path(sys.argv[0]).parent))
 main = runpy.run_path(sys.argv[0])['main']
+if host := os.environ.get('FIXTURE_HOST_RID'):
+    import native_host_stage
+    native_host_stage.host_rid = lambda: host
 main.__globals__.update(sleep=fake_sleep, monotonic=lambda: now, time=lambda: 1000 + now,
                         run_window_start=lambda: date(2026, 11, 25))
 subprocess.run = timed_run
@@ -949,6 +953,86 @@ sys.exit(main())
                 self.assertEqual(self.resolve("--allow-local-build", rid=rid, FIXTURE_PRESET=preset), cache / "lib" / rid)
                 self.assertEqual(self.resolve("--allow-local-build", rid=rid, FIXTURE_BUILD_REFUSED="1"), cache / "lib" / rid)
                 self.resolve(rid=rid, code=22)
+
+    def incremental_cache(self):
+        scripts = ROOT / "scripts"
+        module = scripts / "native_incremental_stage.py"
+        if module.exists():
+            shutil.copy2(module, self.repo / "scripts")
+            shutil.copytree(scripts / "native_gate", self.repo / "scripts/native_gate",
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        native = self.repo / "native"
+        presets = native / "CMakePresets.json"
+        entries = json.loads(presets.read_text())
+        entries["configurePresets"].append({"name": f"{RID}-dev"})
+        presets.write_text(json.dumps(entries))
+        self.git("add", "native")
+        self.git("commit", "-qm", "Provide a development preset")
+        tree = self.git("rev-parse", "HEAD:native")
+        original = self.temp / "cache/khaozengine/native-host" / tree / f"{RID}-incremental"
+        library = original / library_path(RID)
+        library.parent.mkdir(parents=True)
+        shutil.copyfile(self.part / library_path(RID), library)
+        (original / "incremental-build.json").write_text(json.dumps(dict(
+            native_inputs=tree, rid=RID, preset=f"{RID}-dev", domains=fixtures["shipping_domains"](self.repo),
+            abi=abi_version(native), library_sha256=sha256(library), incremental=True,
+        )))
+        self.env["FIXTURE_HOST_RID"] = RID
+        return original
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_requires_both_local_flags(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        self.toolchain()
+        qualified = self.resolve("--allow-local-build")
+        self.assertNotEqual(qualified, stage / "lib" / RID)
+        self.resolve("--allow-reused-objects", code=22)
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_refuses_a_stage_copied_from_another_native_tree(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        self.commit_native("input.txt", "New native inputs")
+        tree = self.git("rev-parse", "HEAD:native")
+        shutil.copytree(stage, stage.parent.parent / tree / stage.name)
+        self.resolve(*LOCAL_INCREMENTAL, code=21)
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_cannot_supply_hosted_or_pack_stages(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        self.resolve(*LOCAL_INCREMENTAL, GITHUB_ACTIONS="true", code=22)
+        qualified = self.resolve(*LOCAL_INCREMENTAL, "--allow-ci-build", GITHUB_ACTIONS="true")
+        self.assertNotEqual(qualified, stage / "lib" / RID)
+        self.resolve(hosted_only=True, code=22)
+        self.resolve_local_pack(code=21, KHAOZ_NATIVE_STAGE=str(stage), FIXTURE_HOSTED="false")
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_incremental_cache_requires_clean_native_inputs(self):
+        stage = self.incremental_cache()
+        self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+        native = self.repo / "native"
+        tracked = native / "areas.txt"
+        original = tracked.read_text()
+        tracked.write_text(original + "\n")
+        self.resolve(*LOCAL_INCREMENTAL, code=21)
+        tracked.write_text(original)
+        if os.name == "posix":
+            self.assertEqual(self.resolve(*LOCAL_INCREMENTAL), stage / "lib" / RID)
+            before = tracked.stat()
+            self.git("update-index", "--assume-unchanged", "native/areas.txt")
+            tracked.write_text(original.replace("animation render", "animatioo render", 1))
+            os.utime(tracked, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.resolve(*LOCAL_INCREMENTAL, code=21)
+            tracked.write_text(original)
+            self.git("update-index", "--no-assume-unchanged", "native/areas.txt")
+            mode = tracked.stat().st_mode
+            tracked.chmod(mode | 0o111)
+            self.resolve(*LOCAL_INCREMENTAL, code=21)
+            tracked.chmod(mode)
+        (native / "untracked.cpp").touch()
+        self.resolve(*LOCAL_INCREMENTAL, code=21)
 
     def test_world_data_fallback_cannot_reuse_a_physics_only_stage(self):
         self.toolchain()

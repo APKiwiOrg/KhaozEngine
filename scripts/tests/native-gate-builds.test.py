@@ -2,14 +2,17 @@
 
 from contextlib import contextmanager
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from native_gate_fixture import DEV_BUILD, RENDER_CPP, GateCase
+from native_gate_fixture import DEV_BUILD, RENDER_CPP, ROOT, GateCase, Inside, without
 from native_gate.configure_probes import CAPTURE, ProbeAnswers
 from native_gate.native_steps import NativeCompile
 from native_gate.steps import StepFailed
+
+sys.path.insert(0, str(ROOT / "native/scripts"))
 
 
 class Builds(GateCase):
@@ -72,6 +75,70 @@ class Builds(GateCase):
                 self.assertEqual((built(), self.configured()), (objects, False))
         self.fixture.append("native/CMakeLists.txt", "# more\n")
         self.assertEqual((built(final=True), self.configured()), (objects, True))
+
+
+class LocalStageBuilds(GateCase):
+    def setUp(self):
+        super().setUp()
+        header = "native/include/khaoz/khaoz_abi_version.h"
+        self.fixture.write(header, (ROOT / header).read_text())
+        self.fixture.append(RENDER_CPP, "int stage_input = 1;\n")
+        self.fixture.commit("Stage inputs")
+        self.enterContext(self.fixture.inside())
+        self.enterContext(mock.patch("native_gate.jobs.choose_runner", lambda root, ci, stdout: Inside(root, stdout)))
+        self.enterContext(mock.patch("native_incremental_stage.check_binary_identity"))
+
+    def stage(self):
+        from native_incremental_stage import IncrementalStage, checked_source
+
+        native = self.fixture.root / "native"
+        source = checked_source(native)
+        cache = self.fixture.folder / "stages" / source["native_inputs"]
+        domains = ["audio", "gpu", "physics", "render"]
+        return IncrementalStage(cache, "osx-arm64", source, domains, native, "macos-arm64-dev")
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_and_working_gate_share_the_native_build(self):
+        stage = self.stage()
+        library = stage.build() / "libkhaoz_native.dylib"
+        self.assertIn("int stage_input = 1;", library.read_text())
+        gate = self.fixture.gate(*without("native"))
+        self.assertIn("native build", gate.states("unchanged"), gate.output)
+
+        self.fixture.replace(RENDER_CPP, "stage_input = 1", "stage_input = 2")
+        self.fixture.commit("Change a native source")
+        gate = self.fixture.gate(*without("native"))
+        self.assertIn("native build", gate.states("passed"), gate.output)
+        with mock.patch.object(NativeCompile, "perform", side_effect=StepFailed("Build cannot run again")):
+            library = self.stage().build() / "libkhaoz_native.dylib"
+        self.assertIn("int stage_input = 2;", library.read_text())
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_refuses_native_inputs_changed_during_the_build(self):
+        self.assertTrue(self.stage().build().is_dir())
+        perform = NativeCompile.perform
+        for commit in (False, True):
+            with self.subTest(commit=commit):
+                previous = self.fixture.git("rev-parse", "HEAD")
+                self.fixture.append(RENDER_CPP, f"int before_{commit} = 1;\n")
+                self.fixture.commit("New starting tree")
+                stage = self.stage()
+
+                def change(step, log):
+                    result = perform(step, log)
+                    if commit:
+                        self.fixture.append(RENDER_CPP, "int moved = 1;\n")
+                        self.fixture.commit("Move the committed native tree")
+                    else:
+                        self.fixture.write("native/untracked.cpp", "int untracked = 1;\n")
+                    return result
+
+                try:
+                    with mock.patch.object(NativeCompile, "perform", change), self.assertRaises(ValueError):
+                        stage.build()
+                    self.assertFalse(stage.path.exists())
+                finally:
+                    self.fixture.restore(previous)
 
 
 class ProbePublication(GateCase):

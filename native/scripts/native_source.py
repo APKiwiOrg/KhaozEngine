@@ -59,7 +59,7 @@ def verify_contents(root, tracked):
             raise ValueError(f"Native inputs must match the committed tree: {name}")
 
 
-def pack_source_identity(native=NATIVE):
+def pack_source_identity(native=NATIVE, *, verify=verify_contents):
     source = source_identity(native)
     git = git_command(native)
     tracked = committed_files(native, source["commit"])
@@ -75,7 +75,7 @@ def pack_source_identity(native=NATIVE):
     if changes:
         paths = os.fsdecode(b"\n".join(changes))
         raise ValueError(f"Native inputs must match the committed tree:\n{paths}")
-    verify_contents(native.parent.resolve(), tracked)
+    verify(native.parent.resolve(), tracked)
     if source_identity(native) != source:
         raise ValueError("Native pack provenance changed while checking the working tree")
     return source

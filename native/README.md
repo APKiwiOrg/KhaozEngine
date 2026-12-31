@@ -8003,10 +8003,21 @@ loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
 `KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
-cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
-can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
-qualifiers have separate cache receipts. The wrapper stops if it cannot provide the required
-stage for a physics or world-data suite. Shared physics fixtures always construct a Jolt world.
+cache entry, or a matching hosted RID part. On a hosted miss, `--allow-local-build` and
+`--allow-reused-objects` allow a local stage from the native gate's dev preset for the host RID.
+The wrapper passes both flags. The resolver takes the gate's working build receipt if it still
+stands, or runs its `native-build` part with all domains. Both use the same worktree build folder and lock.
+
+Incremental staging requires the committed `native/` tree and checks it again before publishing.
+It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.
+It checks the linked exports and binary identity, then saves a copy in `khaozengine/native-host/<native-tree>/<rid>-incremental/`
+under `XDG_CACHE_HOME` (default `~/.cache`). The receipt records the tree, RID, preset, domains, ABI,
+library SHA-256 and incremental build marker. Packing and hosted jobs use qualified stages.
+
+The qualified local fallback builds the requested domains in a fresh snapshot. It covers hosts without
+a dev preset, requests for other RIDs and callers who omit `--allow-reused-objects`. These local builds
+need CMake, Ninja and a C++ compiler. The wrapper stops if it cannot provide a required stage for a
+physics or world-data suite. Shared physics fixtures always construct a Jolt world.
 Missing or incompatible native physics fails through the typed loader refusal.
 
 ## Verified staging and packaging

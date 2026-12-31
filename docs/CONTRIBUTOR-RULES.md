@@ -413,8 +413,11 @@ The Release wrapper stages a verified host `khaoz_native` library before buildin
 require the `physics` domain. Test projects that reach Terrain, TileWorld or MapDoc through project
 references also require `worlddata`. Test projects that reach Render3D require `render` for CPU operations
 such as preparing rigid meshes. The `render` domain depends on `gpu`. Use the wrapper or set
-`KhaozNativeLibPath` to a verified host library directory for a direct build. A qualified local fallback
-builds the required domains and only the library, not the native test programs.
+`KhaozNativeLibPath` to a verified host library directory for a direct build. On a hosted miss the wrapper
+allows a local build with reused objects. Where the host has a dev preset, it runs the working gate's
+`native-build` part with all domains, unless its receipt still stands. The gate and resolver share the
+worktree's build folder and lock. A qualified fallback on other hosts builds the required domains and only
+the library. See [local stages](../native/README.md#native-backed-managed-tests).
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
 

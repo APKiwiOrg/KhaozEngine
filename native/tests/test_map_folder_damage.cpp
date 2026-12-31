@@ -24,13 +24,16 @@ using namespace khaoz::worlddata::map::test_folder;
 TEST_SUITE_BEGIN("map_folder_damage");
 
 TEST_CASE("a damaged file is named with what the page expects and what is there") {
-    constexpr std::array<std::string_view, 7> files{"map.json",
-                                                    "pages/models.jsonl",
-                                                    "pages/r_0_-1.region.jsonl",
-                                                    "pages/r_0_-1.reach.jsonl",
-                                                    "pieces/s_0_-1.things.jsonl",
-                                                    "pieces/s_0_-1.ground.jsonl",
-                                                    "pieces/r_-1_-1.p1.plants.jsonl"};
+    constexpr std::array<std::string_view, 10> files{"map.json",
+                                                     "pages/models.jsonl",
+                                                     "pages/r_0_-1.region.jsonl",
+                                                     "pages/r_0_-1.reach.jsonl",
+                                                     "pages/r_0_-1.places.jsonl",
+                                                     "pages/numbers_0.jsonl",
+                                                     "pages/ids_0.jsonl",
+                                                     "pieces/s_0_-1.things.jsonl",
+                                                     "pieces/s_0_-1.ground.jsonl",
+                                                     "pieces/r_-1_-1.p1.plants.jsonl"};
     const map_copy copy("yard");
     for (const auto file : files) {
         CAPTURE(file);
@@ -171,6 +174,36 @@ TEST_CASE("a start page is read up to its limit and no further") {
     const opened full(copy);
     CHECK(refused(full.answer).fault == folder_fault::rebuild_needed);
     CHECK(full.budget.peak() >= limit);
+}
+
+TEST_CASE("a page cannot name a piece over its limit") {
+    struct limit_row {
+        std::string_view file;
+        std::string_view page;
+        folder_kind kind;
+        square_place region;
+    };
+    constexpr std::string_view east = "pages/r_0_-1.region.jsonl", west = "pages/r_-1_-1.region.jsonl";
+    for (const auto& row : {limit_row{"pieces/s_0_-1.things.jsonl", east, folder_kind::things, {0, -1}},
+                            {"pieces/s_0_-1.ground.jsonl", east, folder_kind::ground, {0, -1}},
+                            {"pieces/r_-1_-1.p1.plants.jsonl", west, folder_kind::plants, {-1, -1}}}) {
+        CAPTURE(row.file);
+        const map_copy copy("yard");
+        const auto named = reference(copy.read(row.file));
+        const auto stated = [&](std::uint64_t bytes) {
+            return named.substr(0, named.find(',') + 1) + std::to_string(bytes) + "]";
+        };
+        const auto most = folder_limit(row.kind);
+        copy.with(row.page, {named, stated(most + 1)}, [&] {
+            folder_budget budget;
+            const auto failure = refused(opened(copy).map().region(row.region, budget));
+            CHECK(failure.fault == folder_fault::over_limit);
+            CHECK(folder_path(failure.file) == row.file);
+        });
+        // At the limit the page is good, and the file is the one that is wrong.
+        copy.edit(row.page, {named, stated(most)});
+        CHECK(first_failure(copy, row.file).fault == folder_fault::wrong_length);
+    }
 }
 
 TEST_CASE("a link or a folder in the place of a file is refused, also when it leads to the right bytes") {

@@ -54,8 +54,8 @@ class made_world {
     static std::string head(std::string_view page) {
         return R"({"formatVersion":10,"map":"yard","page":")" + std::string(page) + "\"";
     }
-    static std::string at(square_place place) {
-        return "\"x\":" + std::to_string(place.x) + ",\"z\":" + std::to_string(place.z);
+    static std::string at(square_place square) {
+        return "\"x\":" + std::to_string(square.x) + ",\"z\":" + std::to_string(square.z);
     }
     static std::string id_of(square_place square) {
         return "\"p_" + std::to_string(square.x) + "_" + std::to_string(square.z) + "\"";

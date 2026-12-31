@@ -24,7 +24,7 @@ struct opened {
     folder_budget budget;
     folder_answer<map_folder> answer;
 
-    explicit opened(std::string_view place) : answer(map_folder::open(place, budget)) {}
+    explicit opened(std::string_view directory) : answer(map_folder::open(directory, budget)) {}
     explicit opened(const map_copy& copy) : opened(std::string_view(copy.place())) {}
 
     [[nodiscard]] const map_folder& map() const {

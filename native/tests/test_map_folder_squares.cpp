@@ -32,7 +32,7 @@ using namespace khaoz::worlddata::map::test_folder;
 /// An open map with the squares that a test has asked for.
 class loaded_map {
   public:
-    explicit loaded_map(const std::string& place) : opened_(map_folder::open(place, budget_)) {
+    explicit loaded_map(const std::string& directory) : opened_(map_folder::open(directory, budget_)) {
         const auto* found = std::get_if<map_folder>(&opened_);
         if (found == nullptr)
             throw std::runtime_error(describe(std::get<folder_failure>(opened_)));
@@ -240,7 +240,16 @@ TEST_CASE("every row of a piece has one form, and another one is refused at its 
     constexpr std::string_view ground = "pieces/s_-1_-1.ground.jsonl";
     constexpr std::string_view plants = "pieces/r_-1_-1.p1.plants.jsonl";
     constexpr std::string_view shore = "pieces/s_0_0.things.jsonl";
-    constexpr std::array<change_row, 35> rows{{
+    constexpr std::array<change_row, 43> rows{{
+        // The page names the bytes, and the head says that they are not of this map or not of this place.
+        {things, {"\"map\":\"yard\"", "\"map\":\"farm\""}, other_map, 1},
+        {ground, {"\"map\":\"yard\"", "\"map\":\"farm\""}, other_map, 1},
+        {plants, {"\"map\":\"yard\"", "\"map\":\"farm\""}, other_map, 1},
+        {things, {"Version\":10", "Version\":11"}, other_version, 1},
+        {ground, {"Version\":10", "Version\":11"}, other_version, 1},
+        {things, {"\"x\":0,\"z\":-1}", "\"x\":1,\"z\":-1}"}, other_owner, 1},
+        {ground, {"\"x\":-1,\"z\":-1}", "\"x\":-1,\"z\":0}"}, other_owner, 1},
+        {ground, {"\"piece\":\"ground\"", "\"piece\":\"things\""}, other_owner, 1},
         {post, {",\"z\":-1}\n", ",\"z\":-1,\"mark\":0}\n"}, malformed, 1},
         {post, {",\"z\":-1}\n", ",\"z\":-1,\"mark\":1048576}\n"}, malformed, 1},
         // Between two rows stands one empty line.

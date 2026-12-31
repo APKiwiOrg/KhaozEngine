@@ -288,8 +288,8 @@ internal static unsafe partial class KhaozNative
     [NativeTypeName("#define KHAOZ_CANVAS_DESCRIPTOR_VERSION 1u")]
     public const uint KHAOZ_CANVAS_DESCRIPTOR_VERSION = 1U;
 
-    [NativeTypeName("#define KHAOZ_CANVAS_NO_ROW UINT32_MAX")]
-    public const uint KHAOZ_CANVAS_NO_ROW = 4294967295U;
+    [NativeTypeName("#define KHAOZ_CANVAS_NO_ROW 0xffffffffu")]
+    public const uint KHAOZ_CANVAS_NO_ROW = 0xffffffffU;
 
     [NativeTypeName("#define KHAOZ_CANVAS_MAX_ROWS 65536u")]
     public const uint KHAOZ_CANVAS_MAX_ROWS = 65536U;

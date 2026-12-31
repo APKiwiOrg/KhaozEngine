@@ -70,6 +70,9 @@ The scheduled edits move and lift an authored floor, reshape ground beside
 a square edge and corner, and move, raise and reshape water. They also move
 plant owners, alter masks and clearance, edit roof links and cross-square
 lights, and add, change or remove placements, buildings and child overrides.
+The transformed pool crosses a square edge. Half the placement and building
+seeds put the stool or annex at an edge, where the neighbouring square's
+incoming and reach digests cover the edits.
 The foliage witness uses the owners and the read area of the format 9 foliage
 planner. It compares them with format 10 settings, the plant digests in squares
 the chunks read with their halo, the home digests and rows of incoming plants,
@@ -90,3 +93,4 @@ place in the last addressable square.
 - Edits to storeys, areas, spawns or player spawns
 - Disc or ring water shapes
 - Openings or seams
+- Ground or reach at the edge of the address range

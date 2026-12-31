@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace map_random {
 namespace {
@@ -54,9 +55,8 @@ map_edit edit_water(row& document, std::size_t step) {
     auto& pool = item(bodies, "bath/pool-water");
     auto& rectangle = pool.get("domain").get("rects").elements().front();
     if (step == 0) {
-        // Negative-Z raster coordinates place this rectangle over the x=64 boundary.
-        rectangle.set("minX", row::text("59"));
-        rectangle.set("maxX", row::text("67"));
+        // The rotated NegativeZ rectangle straddles z=0 without moving its home.
+        rectangle.set("minZ", row::text("-26"));
         return describe(edit_kind::pool_move);
     }
     if (step == 1) {
@@ -72,9 +72,8 @@ map_edit edit_water(row& document, std::size_t step) {
     return describe(edit_kind::pool_add);
 }
 
-map_edit edit_plants(row& document, std::uint64_t seed, std::size_t step) {
+map_edit edit_plants(row& document, std::size_t step, bool distant_home) {
     auto& layer = document.get("foliage").get("layers").elements().front();
-    const auto distant_home = seed % 16 == 3;
     if (step == 0) {
         auto mask = row::read(R"({"id":"cross-square-mask",
             "owner":{"scope":"World","kind":"Placement","id":"plant-mask-owner"},
@@ -145,11 +144,14 @@ map_edit edit_light(row& document, std::size_t step) {
     return describe(edit_kind::lamp_owner);
 }
 
-map_edit edit_placement(row& document, std::size_t step) {
+map_edit edit_placement(row& document, std::size_t step, bool near_border) {
     auto& placements = document.get("placements");
     if (step == 0) {
-        placements.elements().push_back(row::read(R"({"id":"edit-stool","kind":"item","assetId":"item",
-            "x":22.5,"y":0,"z":-17,"yaw":0,"scale":1,"tags":[]})"));
+        auto stool = row::read(R"({"id":"edit-stool","kind":"item","assetId":"item",
+            "x":22.5,"y":0,"z":-17,"yaw":0,"scale":1,"tags":[]})");
+        if (near_border)
+            stool.set("x", row::number(0.0625));
+        placements.elements().push_back(std::move(stool));
         return describe(edit_kind::placement_add);
     }
     if (step == 1) {
@@ -163,14 +165,14 @@ map_edit edit_placement(row& document, std::size_t step) {
     return describe(edit_kind::placement_remove);
 }
 
-map_edit edit_building(row& document, std::size_t step) {
+map_edit edit_building(row& document, std::size_t step, bool near_border) {
     auto& instances = document.get("prefabs").get("instances");
     if (step == 0) {
         auto annex = item(instances, "tower");
         annex.set("id", row::text("draft-annex"));
         annex.set("removed", row::flag(false));
         auto& position = annex.get("transform").get("position");
-        position.set("x", row::number(20.25));
+        position.set("x", row::number(near_border ? 0.25 : 20.25));
         position.set("z", row::number(-30.125));
         auto& changes = annex.get("overrides").elements();
         changes.front().get("value").get("value").set("name", row::text("Annex entry"));
@@ -232,15 +234,15 @@ map_edit planned_edit(row& document, std::uint64_t seed, std::size_t edit) {
     case 2:
         return edit_water(document, edit);
     case 3:
-        return edit_plants(document, seed, edit);
+        return edit_plants(document, edit, seed % 16 == 3);
     case 4:
         return edit_roofs(document, edit);
     case 5:
         return edit_light(document, edit);
     case 6:
-        return edit_placement(document, edit);
+        return edit_placement(document, edit, (seed / 8) % 2 == 0);
     case 7:
-        return edit_building(document, edit);
+        return edit_building(document, edit, (seed / 8) % 2 == 0);
     default:
         throw std::logic_error("Unassigned fixture edit family");
     }

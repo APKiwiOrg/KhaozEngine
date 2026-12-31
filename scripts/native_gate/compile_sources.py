@@ -37,6 +37,12 @@ class CompileSources:
         self.last = {"run": self.gate.run.name, "started": time_ns(), "before": self._state()[LOG], "end": None}
         write_json(self.record, self.last)
 
+    def resume(self):
+        """Go on with a compile that gave its slot back, unless something changed in the meantime."""
+        self.check()
+        if self.last.get("paused") != self._state():
+            raise StepFailed("Something else configured or built in the native build folder during the compile. Run it again.")
+
     def check(self):
         if path := next(self._changed(), None):
             raise StepFailed(f"{path} changed during the native compile. Commit or restore the native changes and run it again.")
@@ -48,6 +54,7 @@ class CompileSources:
             yield
         except Unfinished:
             self.check()
+            self._note("paused")
             raise
         except StepFailed:
             self._finish()
@@ -56,10 +63,12 @@ class CompileSources:
 
     def _finish(self):
         self.check()
-        end = self._state()
-        if end[LOG] != self.last["before"] and (strange := self.gate.build_folder.strangers(self.last["started"])):
+        if self._state()[LOG] != self.last["before"] and (strange := self.gate.build_folder.strangers(self.last["started"])):
             raise StepFailed(f"The native compile read {min(strange)}, which Git does not know. Run it again without that file.")
-        self.last["end"] = end
+        self._note("end")
+
+    def _note(self, moment):
+        self.last[moment] = self._state()
         write_json(self.record, self.last)
 
     def _changed(self):

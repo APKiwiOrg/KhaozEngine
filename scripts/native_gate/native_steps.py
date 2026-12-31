@@ -56,7 +56,7 @@ class NativeCompile(Step):
         paths = [path for path in gate.tree.files if path.startswith("native/")]
         sources = CompileSources(gate, paths)
         if sources.started:
-            sources.check()
+            sources.resume()
         else:
             doubtful = sources.doubtful()
             if not sources.configure_stands():

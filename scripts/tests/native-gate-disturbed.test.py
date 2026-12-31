@@ -38,6 +38,15 @@ class DisturbedBuilds(StageCase):
         with mock.patch.object(NativeCompile, "call", disturb):
             yield
 
+    def by_hand(self, *command):
+        subprocess.run(["cmake", *command, "--preset", "macos-arm64-dev"], cwd=self.fixture.root / "native", check=True,
+                       env=self.fixture.environment(), capture_output=True)
+
+    def configure_other_flags(self):
+        cache = self.fixture.root / DEV_BUILD / "CMakeCache.txt"
+        cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
+        self.by_hand("-DKHAOZ_NATIVE_DOMAINS=audio;gpu;physics;render")
+
     def undisturbed(self):
         """The library of a branch with two headers, one of which hides another."""
         for name in ("shadowed", "found"):
@@ -50,23 +59,17 @@ class DisturbedBuilds(StageCase):
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_a_folder_that_somebody_else_built_in_is_brought_back(self):
         right, folder = self.undisturbed(), self.fixture.root / DEV_BUILD
-        header, cache = self.fixture.root / SHADOW, folder / "CMakeCache.txt"
+        header = self.fixture.root / SHADOW
         record = self.fixture.root / STATE / "compiling-macos-arm64-dev.json"
-
-        def by_hand(*command):
-            subprocess.run(["cmake", *command, "--preset", "macos-arm64-dev"], cwd=self.fixture.root / "native", check=True,
-                           env=self.fixture.environment(), capture_output=True)
-
         for name in ("other flags", "a header that was away", "a header that was away under a gate without this record"):
             with self.subTest(name):
                 if name == "other flags":
-                    cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
-                    by_hand("-DKHAOZ_NATIVE_DOMAINS=audio;gpu;physics;render")
-                    by_hand("--build")
+                    self.configure_other_flags()
+                    self.by_hand("--build")
                 else:
                     text = header.read_text()
                     header.unlink()
-                    by_hand("--build")
+                    self.by_hand("--build")
                     header.write_text(text)
                     os.utime(header, (1, 1))
                     if name.endswith("record"):
@@ -104,13 +107,13 @@ class DisturbedBuilds(StageCase):
                     self.assertEqual(other.stat().st_mtime_ns, compiled, "the change cost the objects it could not reach")
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
-    def test_a_build_in_two_slices_sees_an_edit_in_between_and_nothing_else(self):
+    def test_a_build_in_two_slices_sees_what_happened_in_between_and_nothing_else(self):
         call, start = NativeCompile.call, Inside.start
         header, path = "native/src/render/render.hpp", self.fixture.root / RENDER_CPP
         os.link(self.fixture.root / header, self.fixture.root / "native/src/render/render_again.hpp")
         self.fixture.commit("One file under two names")
         self.stage().build()
-        for edited in (False, True):
+        for number, change in enumerate(("nothing", "an edit", "a configure by hand")):
             slices = 0
 
             def yield_after_compile(step, log, *command, **options):
@@ -122,7 +125,9 @@ class DisturbedBuilds(StageCase):
             def between_slices(runner, part, plan):
                 nonlocal slices
                 result = start(runner, part, plan)
-                if edited and slices == 0:
+                if change == "a configure by hand" and slices == 0:
+                    self.configure_other_flags()
+                if change == "an edit" and slices == 0:
                     original, stamp = path.read_bytes(), path.stat()
                     path.write_bytes(original + b"\n")
                     path.write_bytes(original)
@@ -130,19 +135,22 @@ class DisturbedBuilds(StageCase):
                 slices += 1
                 return result
 
-            with self.subTest(edited=edited):
-                self.fixture.move_in(RENDER_CPP, f"int moved_in_{edited} = 1;\n")
+            with self.subTest(change):
+                self.fixture.move_in(RENDER_CPP, f"int moved_in_{number} = 1;\n")
                 os.utime(self.fixture.root / header, ns=(1, 1))
                 self.fixture.commit("Files that keep an old time")
                 stage = self.stage()
                 with mock.patch.object(NativeCompile, "call", yield_after_compile), mock.patch.object(Inside, "start", between_slices):
-                    if edited:
+                    if number:
                         with self.assertRaises(ValueError):
                             stage.build()
                         self.assertFalse(stage.path.exists())
                     else:
-                        self.assertIn("int moved_in_False = 1;", (stage.build() / "libkhaoz_native.dylib").read_text())
-                self.assertEqual(slices, 2)
+                        stage.build()
+                    self.assertEqual(slices, 2)
+                library = (self.stage().build() / "libkhaoz_native.dylib").read_text()
+                self.assertIn(f"int moved_in_{number} = 1;", library)
+                self.assertNotIn("BY_HAND", library)
 
 
 if __name__ == "__main__":

@@ -2044,8 +2044,14 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference(shape: "{shape}")'
             for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
-                          "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer")
+                          "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
+                          "fill-modes", "picture-corners")
         ),
+        *(
+            f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasMatchesTheSpriteBatchContract(item: "{item}")'
+            for item in ("box", "picture", "tinted", "rounded", "clip", "additive")
+        ),
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
@@ -2060,8 +2066,14 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasShapesMatchCpuReference(shape: "{shape}")'
             for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
-                          "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer")
+                          "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
+                          "fill-modes", "picture-corners")
         ),
+        *(
+            f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasMatchesTheSpriteBatchContract(item: "{item}")'
+            for item in ("box", "picture", "tinted", "rounded", "clip", "additive")
+        ),
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",

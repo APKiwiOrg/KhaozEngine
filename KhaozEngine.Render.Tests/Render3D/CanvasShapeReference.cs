@@ -21,6 +21,8 @@ internal static partial class CanvasShapeReference
         "arc" => Arc(rows),
         "triangle" => Triangle(rows, texture),
         "fills" => Fills(rows, texture),
+        "fill-modes" => FillModes(rows, texture),
+        "picture-corners" => PictureCorners(rows, texture),
         "clips" => Clips(rows),
         "transforms" => Transforms(rows),
         "snapping" => Snapping(rows),
@@ -166,6 +168,43 @@ internal static partial class CanvasShapeReference
             var uv = (p - new Vector2(8, 1)) / new Vector2(1.7f, 1.9f);
             uv -= new Vector2(MathF.Floor(uv.X), MathF.Floor(uv.Y));
             return Premultiply(Vector4.Lerp(radial[low].Color, radial[low + 1].Color, t - low) * Texel(uv, false));
+        };
+    }
+
+    static Func<int, int, Vector4> FillModes(CanvasRows rows, IGpuTexture texture)
+    {
+        var left = new Vector4(1, 1, 5, 8);
+        var right = new Vector4(8, 1, 5, 8);
+        var tile = new Vector4(0.15f, 0.35f, 2.3f, 1.9f);
+        uint picture = rows.Tables.Picture(texture, linear: false);
+        uint solid = rows.Tables.Fill(KHAOZ_CANVAS_FILL_SOLID, default, [new(0, Red)], picture, tile);
+        uint linear = rows.Tables.Fill(KHAOZ_CANVAS_FILL_LINEAR, new Vector4(8, 1, 5, 0),
+            [new(0, Green), new(1, Blue)], picture, tile);
+        rows.Box(left, Vector4.One, fill: solid);
+        rows.Box(right, Vector4.One, fill: linear);
+        return (x, y) =>
+        {
+            var p = new Vector2(x + 0.5f, y + 0.5f);
+            bool gradient = InRect(right, p);
+            if (!gradient && !InRect(left, p)) return Vector4.Zero;
+            var uv = (p - new Vector2(tile.X, tile.Y)) / new Vector2(tile.Z, tile.W);
+            uv -= new Vector2(MathF.Floor(uv.X), MathF.Floor(uv.Y));
+            var color = gradient ? Vector4.Lerp(Green, Blue, (p.X - 8) / 5) : Red;
+            return Premultiply(color * Texel(uv, false));
+        };
+    }
+
+    static Func<int, int, Vector4> PictureCorners(CanvasRows rows, IGpuTexture texture)
+    {
+        var bounds = new Vector4(2, 2, 8, 8);
+        var radii = new Vector4(4, 0, 2, 1);
+        uint picture = rows.Tables.Picture(texture, linear: true);
+        rows.Picture(bounds, new Vector4(0, 0, 1, 1), Vector4.One, picture, radii);
+        return (x, y) =>
+        {
+            Vector2 uv = (new Vector2(x + 0.5f, y + 0.5f) - new Vector2(2)) / 8;
+            Vector4 color = Premultiply(Texel(uv, true));
+            return Integrate(x, y, point => InRounded(bounds, radii, point) ? color : Vector4.Zero);
         };
     }
 

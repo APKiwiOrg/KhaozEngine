@@ -31,6 +31,8 @@ public sealed partial class NativeSceneRendererTests
     [InlineData("layers")]
     [InlineData("mask")]
     [InlineData("inline-layer")]
+    [InlineData("fill-modes")]
+    [InlineData("picture-corners")]
     public void VulkanCanvasShapesMatchCpuReference(string shape)
     {
         using var device = new CppVulkanProvider().CreateHeadless().Device;
@@ -55,6 +57,8 @@ public sealed partial class NativeSceneRendererTests
     [InlineData("layers")]
     [InlineData("mask")]
     [InlineData("inline-layer")]
+    [InlineData("fill-modes")]
+    [InlineData("picture-corners")]
     public void MetalCanvasShapesMatchCpuReference(string shape)
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
@@ -91,8 +95,8 @@ public sealed partial class NativeSceneRendererTests
             Vector4 sample = expected(x, y) * 255;
             int offset = (y * CanvasWidth + x) * 4;
             Vector4 pixel = new(actual[offset], actual[offset + 1], actual[offset + 2], actual[offset + 3]);
-            // Boundary coverage uses an 8 by 8 GPU grid against a 16 by 16 CPU grid. Interior pixels have only byte rounding.
-            bool onCoverageGrid = shape is "arc" or "corners" or "clips" or "transforms" or "arc-modes"
+            // Allow a sampling row of edge coverage plus byte rounding against the denser CPU reference.
+            bool onCoverageGrid = shape is "arc" or "corners" or "clips" or "transforms" or "arc-modes" or "picture-corners"
                 || shape.StartsWith("shadow-", StringComparison.Ordinal);
             float tolerance = onCoverageGrid ? 18f : 2f;
             Assert.True(Vector4.Abs(sample - pixel).MaxChannel() <= tolerance,

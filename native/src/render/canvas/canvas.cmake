@@ -6,4 +6,12 @@ set_source_files_properties(canvas/canvas_plan.cpp canvas/canvas_primitive.cpp c
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_canvas_plan.cpp")
     khaoz_add_doctest(render.Cpu.CanvasPlan 8 --test-suite=CanvasPlan)
+
+    add_executable(khaoz_canvas_memory_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_canvas_memory.cpp")
+    set_target_properties(khaoz_canvas_memory_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_canvas_memory_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_canvas_memory_tests PRIVATE khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+    khaoz_add_doctest(render.Cpu.CanvasWarmMemory 1 TARGET khaoz_canvas_memory_tests --test-suite=CanvasMemory)
 endif()

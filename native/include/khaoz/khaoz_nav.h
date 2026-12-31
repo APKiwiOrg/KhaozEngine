@@ -507,8 +507,8 @@ typedef struct khaoz_nav_rest {
     uint32_t state;
 } khaoz_nav_rest;
 
-/* The height changes evenly between cells that a step or a stair joins, and no other cell has a part in it. So it */
-/* does not jump on a way that a body can walk. The areas of a view have no part in it either. */
+/* With headroom checks, the height changes evenly between cells joined by a step or stair. Without them, stands */
+/* closer together vertically than the body is high can give different heights at a border. Areas do not affect it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_rest_heights(khaoz_worldstore_token world,
                                                          const khaoz_nav_rest_point* points, uint32_t count,
                                                          khaoz_nav_rest* rests);

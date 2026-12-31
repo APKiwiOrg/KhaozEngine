@@ -237,4 +237,22 @@ TEST_SUITE("nav_world_rest") {
             CHECK_FALSE(admitted);
         }
     }
+
+    TEST_CASE("a step and a stair into one column choose distinct ranks without headroom checks") {
+        level_map map(6, 4, 2);
+        map.at({0, 2, 1}) = 0.0F;
+        map.at({0, 3, 1}) = 0.0F;
+        map.at({1, 3, 1}) = 0.35F;
+        map.stair({0, 2, 1}, {1, 3, 1});
+        resting_world world(map, {61, 62});
+
+        const auto along_step = world.near_stand({0, 2, 1}, 0.75F, 0.375F);
+        const auto along_stair = world.near_stand({1, 3, 1}, 0.75F, 0.375F);
+        REQUIRE(along_step.state == KHAOZ_NAV_REST_FOUND);
+        REQUIRE(along_stair.state == KHAOZ_NAV_REST_FOUND);
+        CHECK(along_step.stand.rank == 0);
+        CHECK(along_stair.stand.rank == 1);
+        CHECK(along_step.height == 0.0F);
+        CHECK(along_stair.height == doctest::Approx(0.175F));
+    }
 }

@@ -3332,7 +3332,10 @@ by the raw step, where a route also asks the two cells beside it.
 
 **Heights between the centres.** `khaoz_nav_rest_heights` tells at which height a body rests at a point, for a mover
 that walks on the path map alone. It takes the stand where the body is or was last. The point can lie in the next column,
-and the answer names the stand there. Each cell is cut into four quarters, and the height is bilinear in each:
+and the answer names the stand there. Headroom checks keep stands far enough apart vertically for the heights to
+match at a shared border. Without those checks, a step and a stair to different stands of one column can give
+different border heights. The same applies when a series of stairs turns around a corner and reaches another stand
+above the first. Each cell is cut into four quarters, and the height is bilinear in each:
 
 | Corner of a quarter | Height |
 | --- | --- |

@@ -720,6 +720,7 @@ jobs:
       contents: read
       actions: read
     outputs:
+      available: ${{ steps.stage.outputs.available }}
       source: ${{ steps.stage.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -742,6 +743,7 @@ jobs:
           stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid --allow-reused-objects --gpu-suite-rid osx-arm64 \
             --gpu-suite-qualification "$evidence/qualification.json" ${early[@]+"${early[@]}"})
           cp "$stage/lib/osx-arm64/libkhaoz_native.dylib" "$evidence/"
+          echo "available=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: metal-suite-native-osx-arm64
@@ -2290,11 +2292,13 @@ jobs:
       - name: Look at the source runs once more
         env:
           GH_TOKEN: ${{ github.token }}
-          LINUX: ${{ needs.vulkan-stage.outputs.source }}
-          MACOS: ${{ needs.macos-physics-stage.outputs.source }}
-          WINDOWS: ${{ needs.windows-physics-stage.outputs.source }}
-          METAL: ${{ needs.metal-stage.outputs.source }}
-        run: python3 -B scripts/gpu_test_library.py "$LINUX" "$MACOS" "$WINDOWS" "$METAL"
+          LINUX: ${{ toJSON(needs.vulkan-stage) }}
+          MACOS: ${{ toJSON(needs.macos-physics-stage) }}
+          WINDOWS: ${{ toJSON(needs.windows-physics-stage) }}
+          METAL: ${{ toJSON(needs.metal-stage) }}
+        run: >-
+          python3 -B scripts/gpu_test_library.py "vulkan-stage=$LINUX" "macos-physics-stage=$MACOS"
+          "windows-physics-stage=$WINDOWS" "metal-stage=$METAL"
 
   # ONE CHECK PER SHARDED BACKEND (#1438), named `<os> / <backend> / full suite`. A sharded full suite is three to
   # fourteen jobs per leg, and this is the one that answers for all of them: it is red when any shard is red, missing

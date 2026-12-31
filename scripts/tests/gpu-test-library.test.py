@@ -159,6 +159,11 @@ class FindTests(Fixture):
         _, told = self.take(FIXTURE_RUNS="[41]", **working)
         self.assertEqual((41, False, COMPILE_MATCH), (told["run"], told["open"], told["match"]))
 
+    def test_a_run_that_turns_green_during_the_search_is_found(self):
+        self.publish(stage=self.stage)
+        _, told = self.take(FIXTURE_UNFINISHED='{"in_progress": [42]}', FIXTURE_ENDS="true")
+        self.assertEqual((42, False), (told["run"], told["open"]))
+
     def test_an_exact_match_goes_first(self):
         self.publish(run_id=41, stage=self.stage)
         head = self.commit_native("README.md", "second\n")
@@ -395,12 +400,21 @@ class SourceRunTests(unittest.TestCase):
 
     def test_the_job_ends_like_its_look_and_leaves_finished_runs_alone(self):
         source = dict(rid=RID, run=42, attempt=1, job=100, match=EXACT_MATCH, open=True)
-        finished = {**source, "open": False}
-        for name, sources, jobs, code in (("open and green", (source, finished), self.GREEN, 0),
-                                          ("open and red", (finished, source), {**self.GREEN, self.MANAGED: "failure"}, 1),
-                                          ("finished", (finished,), {}, 0), ("no library", (), {}, 0)):
+
+        def stage(record=None, result="success"):
+            return dict(result=result, outputs=dict(available="true", source=json.dumps(record)) if record else {})
+
+        works, ended, absent = stage(source), stage({**source, "open": False}), stage(result="skipped")
+        red = {**self.GREEN, self.MANAGED: "failure"}
+        for name, stages, jobs, code in (
+                ("open and green", (works, ended, absent), self.GREEN, 0), ("open and red", (ended, works), red, 1),
+                ("finished", (ended,), {}, 0), ("no library", (absent, stage()), {}, 0),
+                ("a library without a source", (dict(result="success", outputs=dict(available="true")),), {}, 1),
+                *((f"a stage job that ended with {result}", (ended, stage(record, result)), {}, 1)
+                  for result in ("failure", "cancelled") for record in (None, {**source, "open": False}))):
+            arguments = [f"stage-{number}={json.dumps(needs)}" for number, needs in enumerate(stages)]
             with self.subTest(name), mock.patch.object(library, "load_resolver", lambda: self.resolver), \
-                    mock.patch.object(sys, "argv", ["gpu_test_library.py", "", *map(json.dumps, sources)]), \
+                    mock.patch.object(sys, "argv", ["gpu_test_library.py", *arguments]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.now, self.polls = 0, [({}, jobs)]
                 self.assertEqual(code, library.main())
@@ -493,10 +507,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertLessEqual(users | STAGE_JOBS, set(job["needs"]))
         self.assertEqual({"contents": "read", "actions": "read"}, job["permissions"])
         look = job["steps"][-1]
-        sources = {value for name, value in look["env"].items() if name != "GH_TOKEN"}
-        self.assertEqual({f"${{{{ needs.{stage}.outputs.source }}}}" for stage in STAGE_JOBS}, sources)
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "python3").write_text('#!/bin/sh\nshift 2\nprintf "%s\\n" "$@"\n')
+            Path(directory, "python3").chmod(0o755)
+            told = self.run_step(look, {**look["env"], "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}, directory)
+        self.assertEqual({f"{stage}=${{{{ toJSON(needs.{stage}) }}}}" for stage in STAGE_JOBS}, set(told.stdout.splitlines()))
         for stage in STAGE_JOBS:
-            self.assertEqual("${{ steps.stage.outputs.source }}", self.jobs[stage]["outputs"]["source"])
+            for output in ("available", "source"):
+                self.assertEqual(f"${{{{ steps.stage.outputs.{output} }}}}", self.jobs[stage]["outputs"][output])
         self.assertGreater(job["timeout-minutes"] * 60, library.WAIT_SECONDS)
         self.assertTrue(self.call(legs="vulkan-native").runs("library-source"))
 

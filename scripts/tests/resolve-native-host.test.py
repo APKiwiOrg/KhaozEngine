@@ -87,8 +87,13 @@ if args[:2] == ['run', 'list']:
     heads = json.loads(os.environ.get('FIXTURE_HEADS', '{{}}'))
     events = json.loads(os.environ.get('FIXTURE_EVENTS', '{{}}'))
     status = args[args.index('--status') + 1]
-    runs = (json.loads(os.environ.get('FIXTURE_RUNS', '[42]')) if status == 'success'
-            else json.loads(os.environ.get('FIXTURE_UNFINISHED', '{{}}')).get(status, []))
+    unfinished = json.loads(os.environ.get('FIXTURE_UNFINISHED', '{{}}'))
+    runs = json.loads(os.environ.get('FIXTURE_RUNS', '[42]')) if status == 'success' else unfinished.get(status, [])
+    if os.environ.get('FIXTURE_ENDS'):
+        ended = host / 'ended'
+        if ended.exists():
+            runs = sum(unfinished.values(), []) if status == 'success' else []
+        ended.touch()
     print(json.dumps([dict(databaseId=run, createdAt='2026-12-03T00:00:00Z', event=events.get(str(run), 'push'),
                            headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in runs]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))

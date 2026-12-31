@@ -105,8 +105,9 @@ class GpuTestLibrary:
         matches = ((EXACT_MATCH, self.resolver["exactly"](source["native_inputs"])),
                    (COMPILE_MATCH, partial(self.compiles_alike, source, native)))
         search = dict(domains=domains, source=source, rid=rid, native=native)
-        for look in (self.finished, self.unfinished):
-            candidates = look()
+        # Listed first, so a run that turns green during the search is in one of the two lists.
+        unfinished = self.unfinished()
+        for candidates in (self.finished(), unfinished):
             for match, accepts in matches:
                 if found := candidates(destination, accepts, **search):
                     return self.keep(destination, *found, match, qualified)
@@ -249,13 +250,27 @@ def confirm(resolver, sources, *, wait=WAIT_SECONDS, poll=POLL_SECONDS):
         sleep(min(poll, max(0, deadline - monotonic())))
 
 
+def recorded_sources(stages):
+    """The source of every library. After a failed stage job a rerun can still test the archive of an earlier attempt."""
+    sources = []
+    for name, stage in stages.items():
+        if stage["result"] not in ("success", "skipped"):
+            raise Unconfirmed(f"The stage job {name} ended with '{stage['result']}'")
+        source = stage["outputs"].get("source")
+        if source:
+            sources.append(json.loads(source))
+        elif stage["outputs"].get("available") == "true":
+            raise Unconfirmed(f"The stage job {name} does not say where its library came from")
+    return sources
+
+
 def main():
-    # A stage job without a library gives an empty source.
-    sources = [json.loads(text) for text in sys.argv[1:] if text]
-    for source in sources:
-        print(f"{source['rid']}: {run_url(source['run'])}/attempts/{source['attempt']}, {source['match']}, "
-              f"{'taken before the run had a result' if source['open'] else 'taken from a finished green run'}.")
+    stages = {name: json.loads(needs) for name, _, needs in (argument.partition("=") for argument in sys.argv[1:])}
     try:
+        sources = recorded_sources(stages)
+        for source in sources:
+            print(f"{source['rid']}: {run_url(source['run'])}/attempts/{source['attempt']}, {source['match']}, "
+                  f"{'taken before the run had a result' if source['open'] else 'taken from a finished green run'}.")
         confirm(load_resolver(), [source for source in sources if source["open"]])
     except Unconfirmed as error:
         print(f"::error title=Library source::{error}. The results of this GPU run do not count.")

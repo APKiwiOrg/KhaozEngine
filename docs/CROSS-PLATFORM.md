@@ -715,7 +715,7 @@ beside a package and beside a pinned run. The routes of that workflow that pack,
 still need the same tree from a Product CI run that is green as a whole.
 
 - **The match.** The same `native/` tree goes first. Without one, a tree matches when it differs only in `*.md` and
-  `native/scripts/test_*`, because no compiler and no build of the library reads those. Native tests, `ci/`, `notices/`,
+  `native/scripts/test_*`, because no byte of the library depends on those. Native tests, `ci/`, `notices/`,
   `exports/` and all other scripts count. Both trees are listed whole, here or by GitHub, and a list that is cut short
   is no match. The two licence texts in `native/third_party/` that end in `.md` reach only the notices of a package.
 - **The run.** A finished green run goes first. Without one, the library comes from a run that still works once its
@@ -734,10 +734,12 @@ jobs of that run have ended, and only green ones count:
 | macOS | `Build: native-osx-arm64`, `Test: native-managed-osx-arm64` |
 
 It is red when one of them is red, cancelled, skipped or missing, when the run was cancelled, when a newer attempt
-replaced it, or when a job is still open after 90 minutes. A red managed product test or a red package of that run does
-not matter. The `full suite` and `receipt` jobs need this job, so a script that reads one of them by its name never
-takes a result with an unconfirmed library. After a red one that only ran out of time, rerun the failed jobs of the
-GPU run.
+replaced it, or when a job is still open after 90 minutes. It is also red when a stage job of the GPU run did not end
+well, because the test jobs of a rerun can still take the library of an earlier attempt. A red managed product test or a
+red package of the Product CI run does not matter. The `full suite` and `receipt` jobs need this job, so a script that
+reads one of them by its name never takes a result with an unconfirmed library. After a red one that only ran out of
+time, rerun the failed jobs of the GPU run. A Vulkan suite receipt names the tree of its checkout, and its digest names
+the library.
 
 Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
 Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group runs no

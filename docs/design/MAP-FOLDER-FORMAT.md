@@ -228,7 +228,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 - **The floors, rooms and lights that the model of an object brings are targets too,** under `<object>/<resource>/<child>` as in format 9, unless an attachment row took them over. They stand in the square of the object, and `ref` names that square. **They are in no row of `ids`,** because `ids` holds what the files of the map say. A name out of a model would make a page wrong when only the model changes.
 - **A `roof` row may name an object that is gone,** as long as its name is kept. Format 9 leaves it in the list, so it gets no `ref` row and is no error. Every other row needs a target that lives.
-- **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant, and reads the plant files of the regions that it then touches.
+- **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant. It reads the plant files of the regions that this wider window touches, and the things of all squares that it touches, because a mask that stays inside one square has no row in another one.
 - A placement, light, marker, roof link, roof group or water body standing on its own owns its resource. A standing building owns its effective children in its own square. The children of an attachment are rows of their own, not effective children of its placement. A native surface in `map.json` or `things` has no owner, also when an attachment names it. Its native patches and records have none either.
 - **A `back` row follows a dependency from its target's owner to its source's owner.** Both resources must have owners in different squares. The row stands in the target's square and names the target and source resources, then the source square. A dependency with an anchor can have a `back` row without a `ref` row. The reader checks the allowed source and target kinds and requires the source square to differ from the row's square.
 
@@ -326,9 +326,9 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 | `kemap/world/1` | settings digest, `[x,z,region digest]` by z, x | the authored identity, tools | file form, display names |
 | `kemap/native-authored/3` | as `/2`, but `worldDigest` in place of `rootDigest`, `contentDigest` and `patches` | `MapResolverV2`, the edit tool | file form |
 | `kemap/foliage-batch/3` | as `/2`, but the raster part ends with the samples that this chunk can read | plant batches, in memory | growth of the world elsewhere |
-| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` by z, x of the squares whose density the window can read and of the home squares of the plant rows in them, each square once | `foliage-context/1` | plants elsewhere |
+| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` by z, x of every square that the area touches which the plant chunks of the window read, and of the home squares of the plant rows in them, each square once | `foliage-context/1` | plants elsewhere |
 
-**Why the plants of a window ask for squares outside of it.** A mask or an owner support stands in the square of its owner. A change that keeps its rectangle is seen only in the digest of that square, not in the plant rows that reach into the window.
+**Why the plants of a window ask for squares outside of it.** A chunk reads the cells around it too, so its area can touch several squares. A mask that stays inside one of them has no row anywhere else. A mask or an owner support from further away stands in the square of its owner, and a change that keeps its rectangle is seen only in the digest of that square, not in the plant rows that reach into the window.
 
 **A transform** goes in as `[kind,ownerId,transform]`, **an attachment** as `[placementId,resourceId,resourceSha256,retired,[[kind,key,worldId,anchor,ownerLocalPose]]]`. Their `sourceDigest` stays out, because it also covers looks.
 

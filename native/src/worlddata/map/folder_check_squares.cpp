@@ -1,4 +1,6 @@
 #include "folder_check_facts.hpp"
+#include "folder_check_links.hpp"
+#include "folder_check_values.hpp"
 #include "folder_convert_rows.hpp"
 #include "folder_links.hpp"
 #include "folder_name_pages.hpp"
@@ -14,14 +16,13 @@
 #include "scene_capture_checks.hpp"
 #include "water_block.hpp"
 
-#include "../json/json_reader.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +37,9 @@ std::int32_t square_at(double metres) {
     return static_cast<std::int32_t>(std::floor(std::clamp(metres / square_metres, -most, most)));
 }
 square_place square_at(double x, double z) { return {square_at(x), square_at(z)}; }
+std::int32_t region_at(std::int32_t square) {
+    return static_cast<std::int32_t>(std::floor(static_cast<double>(square) / region_squares));
+}
 
 /// The square of the lower corner of some points.
 class lower_corner {
@@ -95,10 +99,10 @@ template <typename Visit> void each_patch(const map_expansion_input& input, cons
 class old_squares {
   public:
     old_squares(fact_list& facts, const map_expansion_input& input, const map_links& links, const outline_moves& moves,
-                const fp::FpScope& scope, conversion::conversion_memory& memory)
-        : facts_(facts), input_(input), root_(*input.lease.picture().root), links_(links), moves_(moves), scope_(scope),
-          stands_(&memory), kept_(&memory), left_(&memory), gone_(&memory), poses_(&memory), floors_(&memory),
-          first_patches_(&memory), storeys_(&memory) {
+                const fp::FpScope& scope, conversion::conversion_memory& memory, folder_places& places)
+        : facts_(facts), places_(places), input_(input), root_(*input.lease.picture().root), links_(links),
+          moves_(moves), scope_(scope), stands_(&memory), kept_(&memory), left_(&memory), gone_(&memory),
+          poses_(&memory), floors_(&memory), settings_floors_(&memory), first_patches_(&memory), storeys_(&memory) {
         if (const auto* transforms = root_.resource_transforms())
             for (const auto& row : transforms->rows())
                 poses_.emplace(link_name{kind_of(row.kind), row.owner_id}, row.pose);
@@ -264,6 +268,12 @@ class old_squares {
                 follow.emplace_back(link_name{check_kind::surface, id}, *anchor);
         for (const auto& [name, anchor] : follow)
             own_row(name, patch_square(anchor));
+        // They keep the order that they have among themselves.
+        std::string_view last;
+        for (const auto& surface : root_.surfaces())
+            if (surface.id && settings_floors_.contains(*surface.id))
+                facts_.add(check_kind::square, {*surface.id, name_of(check_kind::surface)},
+                           fact_values{}.add("map.json").add(std::exchange(last, *surface.id)));
         each_patch(input_, [&](const surface_patch_view& patch) {
             row({patch.key.surface_id, name_of(check_kind::patch), std::to_string(patch.key.slot_x),
                  std::to_string(patch.key.slot_z)},
@@ -291,7 +301,7 @@ class old_squares {
         if (const auto moved = pose(name)) {
             own_row(name, square_at(moved->x, moved->z));
         } else if (!surface.indoor_span) {
-            in_settings({name.id, name_of(name.kind)});
+            settings_floors_.insert(name.id);
         } else if (const auto first = first_patches_.find(name.id); first != first_patches_.end()) {
             own_row(name, slot_square(first->second));
         } else if (const auto& room = surface.indoor_span->parent_space; room && room->anchor) {
@@ -400,36 +410,15 @@ class old_squares {
                         .value_or(square_at(transform.pose.x, transform.pose.z)));
     }
 
-    /// Areas have no type here, so their numbers are read from the text.
     void areas() {
-        const auto number = [&](std::string_view text) {
-            float value = 0;
-            if (json::parse_number(scope_, text, value) != json::number_status::parsed)
-                reject(refusal(refusal_reason::schema_malformed).field_path("regions"));
-            return double{value};
-        };
-        const auto text = conversion::typed_member(scope_, root_, "regions");
         std::size_t order = 0;
-        for (const auto area : canonical_items(text)) {
-            const canonical_object shape(conversion::field(area, "shape"));
-            const auto member = [&](std::string_view name) { return number(shape.at(name)); };
+        visit_areas(scope_, root_, [&](std::string_view name, std::span<const area_corner> corners) {
             lower_corner corner;
-            if (const auto type = shape.at("type"); type == R"("disc")") {
-                corner.add({member("centerX") - member("radius"), 0, member("centerZ") - member("radius")});
-            } else if (type == R"("rect")") {
-                corner.add({member("minX"), 0, member("minZ")});
-                corner.add({member("maxX"), 0, member("maxZ")});
-            } else {
-                for (const auto point : canonical_items(shape.at("points"))) {
-                    std::array<std::string_view, 2> cells{};
-                    static_cast<void>(canonical_cells(point, cells));
-                    corner.add({number(cells[0]), 0, number(cells[1])});
-                }
-            }
-            const auto name = canonical_decoded(conversion::field(area, "name"));
+            for (const auto& [x, z] : corners)
+                corner.add({x, 0, z});
             row({name, name_of(check_kind::area), std::to_string(order++)}, corner.square());
             add_place(facts_, {place_kind::area, {}, name, {}, {}, true, {}, corner.square()});
-        }
+        });
     }
 
     void plants() {
@@ -466,7 +455,8 @@ class old_squares {
                 const square_place square{edge(layer.origin_x, chunk.key.x), edge(layer.origin_z, chunk.key.z)};
                 row({layer.id, name_of(check_kind::plant_chunk), std::to_string(chunk.key.x),
                      std::to_string(chunk.key.z)},
-                    region_of(square));
+                    {region_at(square.x), region_at(square.z)});
+                places_.add_chunk(layer.id, square);
             }
         }
     }
@@ -516,6 +506,7 @@ class old_squares {
     }
 
     fact_list& facts_;
+    folder_places& places_;
     const map_expansion_input& input_;
     const map_root& root_;
     const map_links& links_;
@@ -530,6 +521,7 @@ class old_squares {
     std::pmr::map<std::string_view, square_place, ordinal_less> gone_;
     std::pmr::map<link_name, effective_transform, link_name_less> poses_;
     std::pmr::map<std::string_view, const root_surface*, ordinal_less> floors_;
+    std::pmr::set<std::string_view, ordinal_less> settings_floors_;
     std::pmr::map<std::string_view, patch_key_view, ordinal_less> first_patches_;
     std::pmr::map<std::string_view, named_storey, ordinal_less> storeys_;
     std::map<std::int64_t, std::string_view> numbers_;
@@ -560,8 +552,9 @@ void add_buckets(fact_list& facts, std::int32_t buckets) {
 }
 
 void add_old_squares(fact_list& facts, const map_expansion_input& input, const map_links& links,
-                     const outline_moves& moves, const fp::FpScope& scope, conversion::conversion_memory& memory) {
-    old_squares(facts, input, links, moves, scope, memory).read();
+                     const outline_moves& moves, const fp::FpScope& scope, conversion::conversion_memory& memory,
+                     folder_places& places) {
+    old_squares(facts, input, links, moves, scope, memory, places).read();
 }
 
 } // namespace khaoz::worlddata::map::check

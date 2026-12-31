@@ -18,6 +18,7 @@
 #include <memory>
 #include <memory_resource>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -109,7 +110,7 @@ struct linked_marker {
 struct map_links {
     explicit map_links(conversion::conversion_memory& memory)
         : texts(&memory), links(&memory), backs(&memory), boxes(&memory), markers(&memory), plants(&memory),
-          homes(&memory) {}
+          homes(&memory), models(&memory) {}
 
     std::pmr::monotonic_buffer_resource texts;
     std::pmr::vector<map_link> links;
@@ -120,6 +121,8 @@ struct map_links {
     std::pmr::vector<linked_plants> plants;
     /// The row that has a thing: itself, or the building or the object that brings it.
     std::pmr::map<link_name, link_name, link_name_less> homes;
+    /// What the capture finds in use, and what stands in the files of the buildings: models and those files.
+    std::pmr::set<link_name, link_name_less> models;
     /// The names that the capture of format 9 follows as well, and those that only one of the two knows.
     check_count followed;
     std::optional<check_target> unknown{};

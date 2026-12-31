@@ -32,6 +32,8 @@ class map_root;
 
 namespace check {
 
+class folder_places;
+
 /// The values of one fact in bytes that no other list of values has.
 class fact_values {
   public:
@@ -124,10 +126,6 @@ void add_unordered(fact_values& values, const Rows& rows, const Describe& descri
         values.add(digest);
 }
 
-/// The plants and the water by their types, because the text of both maps comes from one writer that no other fact
-/// looks behind.
-void add_types(fact_list& facts, const map_root& root);
-
 struct place_fact {
     place_kind kind;
     std::string_view id;
@@ -152,9 +150,11 @@ void add_rows(fact_list& facts, const map_expansion_input& input, const fact_sid
 /// The plant chunks of a map of format 9.
 void add_old_rows(fact_list& facts, const map_expansion_input& input);
 /// The square of every row of a map of format 9 by the table of the format, and the rows of the pages that list names,
-/// numbers and places. It takes them from the types of format 9 and from the capture.
+/// numbers and places. It takes them from the types of format 9 and from the capture. The places get the squares of
+/// the plant chunks.
 void add_old_squares(fact_list& facts, const map_expansion_input& input, const map_links& links,
-                     const outline_moves& moves, const fp::FpScope& scope, conversion::conversion_memory& memory);
+                     const outline_moves& moves, const fp::FpScope& scope, conversion::conversion_memory& memory,
+                     folder_places& places);
 /// What the whole map resolves to: every effective object, where it stands, on what, and under which roof.
 void add_products(fact_list& facts, const complete_map_expansion& expanded, const fact_side& side,
                   const fp::FpScope& scope);

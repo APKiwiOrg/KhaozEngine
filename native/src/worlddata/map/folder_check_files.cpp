@@ -1,5 +1,6 @@
 #include "folder_check_files.hpp"
 
+#include "folder_homes.hpp"
 #include "folder_name_pages.hpp"
 #include "folder_pages.hpp"
 #include "folder_pieces.hpp"
@@ -60,8 +61,9 @@ void add_member(std::string& object, std::string_view name, std::string_view val
 
 class old_form {
   public:
-    old_form(finished_files& files, fact_list& facts, folder_places& places, folder_budget& budget)
-        : files_(files), facts_(facts), places_(places), budget_(budget),
+    old_form(finished_files& files, fact_list& facts, folder_places& places, const verified_assets* models,
+             folder_budget& budget)
+        : files_(files), facts_(facts), places_(places), models_(models), budget_(budget),
           start_(read_start_page(bytes_of_text(files.text({folder_kind::world}, std::nullopt)), budget)),
           settings_(bytes_of_text(files.text({folder_kind::settings}, start_.settings)), start_.map_id, budget),
           form_(settings_.members()), patches_(std::make_shared<map_expansion_patches>()),
@@ -71,8 +73,10 @@ class old_form {
         places_.add_settings(settings_);
         settings_facts();
         if (start_.models)
-            static_cast<void>(read_models_page(bytes_of_text(files_.text({folder_kind::models}, start_.models)),
-                                               start_.map_id, budget_));
+            for (const auto& model : read_models_page(bytes_of_text(files_.text({folder_kind::models}, start_.models)),
+                                                      start_.map_id, budget_)
+                                         .models)
+                places_.add_model({model.prefab ? check_kind::prefab : check_kind::asset, canonical_decoded(model.id)});
         for (const auto& page : start_.ids)
             names(read_ids_page(bytes_of_text(files_.text({folder_kind::ids, {}, page.n}, page.file)), page.n,
                                 start_.map_id, budget_),
@@ -122,8 +126,12 @@ class old_form {
         const auto stands = [&](std::initializer_list<std::string_view> name) {
             facts_.add(check_kind::square, name, fact_values{}.add("map.json"));
         };
-        for (const auto row : settings_.surfaces())
-            stands({canonical_decoded(canonical_object(row).at("id")), "surface"});
+        std::string last;
+        for (const auto row : settings_.surfaces()) {
+            auto id = canonical_decoded(canonical_object(row).at("id"));
+            facts_.add(check_kind::square, {id, "surface"}, fact_values{}.add("map.json").add(last));
+            last = std::move(id);
+        }
         const auto& members = settings_.members();
         if (const auto water = members.find("water"))
             for (const auto medium : canonical_items(canonical_object(*water).at("media")))
@@ -195,6 +203,7 @@ class old_form {
         const auto page = read_region_page(bytes_of_text(files_.text({folder_kind::region, place}, entry.region)),
                                            place, start_.map_id, budget_);
         for (const auto& square : page.squares) {
+            places_.add_entry(square.place);
             if (square.things)
                 things(square.place, *square.things);
             if (square.ground)
@@ -205,8 +214,12 @@ class old_form {
     }
 
     void things(square_place square, const file_ref& file) {
-        const auto piece = read_things_piece(bytes_of_text(files_.text({folder_kind::things, square}, file)), square,
-                                             start_.map_id, form_, budget_);
+        const square_pieces here{square,
+                                 read_things_piece(bytes_of_text(files_.text({folder_kind::things, square}, file)),
+                                                   square, start_.map_id, form_, budget_),
+                                 {}};
+        const auto& piece = *here.things;
+        brought(here);
         if (piece.mark != 0)
             // Nothing has been made in the new map yet.
             facts_.add(check_kind::number, {"mark"}, fact_values{}.add(piece.mark));
@@ -249,6 +262,19 @@ class old_form {
                     .add(opened(canonical_object(row), std::array<std::string_view, 1>{"layer"}) + "}");
             }
         tile(square, piece);
+    }
+
+    /// What the models of the objects in a square bring, by the code that the pages are made with.
+    void brought(const square_pieces& square) {
+        if (models_ == nullptr)
+            return;
+        const auto before = budget_.used();
+        const auto names = find_names({settings_, start_.settings, {&square, 1}, {}}, *models_, budget_);
+        const auto charged = budget_.used() - before;
+        for (const auto& name : names.ids)
+            if (!name.object.empty())
+                places_.add_brought(name);
+        budget_.release(charged);
     }
 
     /// Format 9 has to have the digest over all patches, and nothing that is compared here reads it.
@@ -302,7 +328,6 @@ class old_form {
         const auto piece =
             read_plants_piece(bytes_of_text(files_.text(name, file)), name.place, start_.map_id, layer, budget_);
         for (const auto& row : piece.chunks) {
-            places_.add_chunk(canonical_decoded(layer.id), square_of_chunk(layer, row));
             facts_.add(check_kind::square,
                        {canonical_decoded(layer.id), "plantChunk", std::to_string(row.x), std::to_string(row.z)},
                        values_of(name.place));
@@ -385,6 +410,7 @@ class old_form {
     finished_files& files_;
     fact_list& facts_;
     folder_places& places_;
+    const verified_assets* models_;
     folder_budget& budget_;
     start_page start_;
     folder_settings settings_;
@@ -442,8 +468,9 @@ void finished_files::require_all_read() const {
         throw folder_refused({folder_fault::other_owner, lost->file->name});
 }
 
-reopened_map reopen(finished_files& files, fact_list& facts, folder_places& places, folder_budget& budget) {
-    return old_form(files, facts, places, budget).read();
+reopened_map reopen(finished_files& files, fact_list& facts, folder_places& places, const verified_assets* models,
+                    folder_budget& budget) {
+    return old_form(files, facts, places, models, budget).read();
 }
 
 std::optional<square_place> square_of(std::span<const written_file> files, std::string_view id,

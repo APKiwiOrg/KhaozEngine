@@ -10,6 +10,8 @@
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/root_table.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -84,6 +86,18 @@ std::vector<written_file> written(const open_map& map, const std::shared_ptr<con
 }
 
 /// The names of a map and what the pages of its finished folder say about them.
+/// Reads the finished files as the check does.
+void read_places(const open_map& map, const map_links& links, std::span<const written_file> files,
+                 const std::shared_ptr<const verified_assets>& models, check::folder_places& places,
+                 conversion::conversion_memory& memory, folder_budget& budget) {
+    const khaoz::fp::FpScope scope;
+    check::fact_list facts(memory);
+    const auto input = load_expansion_input(map.lease(), false);
+    check::add_old_squares(facts, *input, links, check::moves_of(*input), scope, memory, places);
+    check::finished_files finished(files, budget);
+    static_cast<void>(check::reopen(finished, facts, places, models.get(), budget));
+}
+
 class linked_map {
   public:
     explicit linked_map(const std::string& text) {
@@ -94,9 +108,7 @@ class linked_map {
         for (const auto& file : files)
             if (file.name.kind == folder_kind::reach)
                 pages_.push_back(read_reach_page(folder_bytes_of(file.text), file.name.place, R"("yard")", budget_));
-        check::finished_files finished(files, budget_);
-        check::fact_list facts(memory_);
-        static_cast<void>(check::reopen(finished, facts, places_, budget_));
+        read_places(*map, *links_, files, models, places_, memory_, budget_);
     }
 
     [[nodiscard]] map_links& links() noexcept { return *links_; }
@@ -233,11 +245,10 @@ TEST_CASE("the names of each small map that C# has written agree with its pages"
         const auto files = whole_folder(folder, *made);
         folder_budget budget;
         conversion::conversion_memory memory(budget);
-        check::finished_files finished(files, budget);
-        check::fact_list facts(memory);
+        const auto map = map_in(whole_map(views));
+        const auto links = names_of(*map, models, budget, memory);
         check::folder_places places(memory);
-        static_cast<void>(check::reopen(finished, facts, places, budget));
-        const auto links = names_of(*map_in(whole_map(views)), models, budget, memory);
+        read_places(*map, *links, files, models, places, memory, budget);
         check_report report;
         const auto failure = places.compare(*links, report);
         CHECK(report.ways.sum() == links->links.size());
@@ -463,12 +474,12 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
               {"record", "a/room"},
               [](linked_map& map) {
                   const link_name thing{roof_link, "canopy"};
-                  map.links().homes.insert_or_assign(thing, link_name{placement, "post"});
+                  map.links().homes.insert_or_assign(thing, link_name{instance, "b"});
                   map.links().backs.push_back({thing, {record, "a/room"}});
               },
               row_fault::missing,
               {3, 2},
-              {-1, -1}},
+              {0, -1}},
         wrong{
             "box",
             "placement post",
@@ -498,6 +509,45 @@ TEST_CASE("a page that does not lead to a name, or a name that is new, makes the
               row_fault::other_box,
               {0, 0},
               {0, -1}},
+        wrong{"surface",
+              "surface post/deck-support/floor",
+              {"placement", "post"},
+              [](linked_map& map) {
+                  map.links().homes.emplace(link_name{surface, "post/deck-support/floor"},
+                                            link_name{placement, "post"});
+              },
+              row_fault::lost_thing,
+              {},
+              {}},
+        // A chunk on the far side of a border needs the rows of its layer there.
+        wrong{"link",
+              "plantLayer moss",
+              {"surface", "ledge"},
+              [](linked_map& map) { map.places().add_chunk("moss", {9, 9}); },
+              row_fault::missing,
+              {9, 9},
+              {-1, -1}},
+        wrong{"asset",
+              "asset deck",
+              {},
+              [](linked_map& map) { map.links().models.erase(link_name{asset, "deck"}); },
+              row_fault::spare,
+              {},
+              {}},
+        wrong{"prefab",
+              "prefab nobody",
+              {},
+              [](linked_map& map) { map.links().models.insert(link_name{prefab, "nobody"}); },
+              row_fault::missing,
+              {},
+              {}},
+        wrong{"region",
+              "nothing",
+              {},
+              [](linked_map& map) { map.places().add_entry({9, 9}); },
+              row_fault::spare,
+              {9, 9},
+              {9, 9}},
         wrong{"name",
               "record",
               {"record", "lattice only in the walk"},

@@ -7534,7 +7534,7 @@ logging to print a specific underlying render stream.
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
 | `folder_links` | every name in a format 9 map with the place of what it means, and what each thing covers |
-| `folder_check`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, then the square of each row by the table of the format, then the names and boxes with what the pages say |
+| `folder_check`, `folder_check_rows`, `folder_check_squares`, `folder_check_links` | opens finished files as one whole map and compares it with the format 9 map that they come from, value by value, then the square of each row by the table of the format, then the names and boxes with what the pages say |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
 | `folder_child_links` | every name that a child of a building or of a model holds |
@@ -7604,18 +7604,22 @@ one with an indoor floor in a room that nobody has.
 `convert_folder` gives its files only after `check_folder` has compared them with the old map. The check takes nothing
 from the converter but the files. It reads every page and every piece from the start page on, refuses a file that no
 page names, and puts the rows into a map of format 9 again. Then `expand_map_input` resolves the old and the new map as
-a whole, one after the other. The check compares the rows that people wrote, the numbers with their names and marks, the
-digest of every patch, record and plant chunk, and what each map adds up to: every object with its pose, its seat, its
-attachments and its roof, and every floor, room and painted region. Lists that format 9 keeps in the order of the file
-and a save sorts are compared without their order.
+a whole, one after the other. The check compares the rows that people wrote, the numbers with their names and marks,
+every patch and record, the hash of every plant chunk, and what each map adds up to: every object with its pose, its
+seat, its attachments and its roof, and every floor, room and painted region. Lists that format 9 keeps in the order of
+the file and a save sorts are compared without their order.
 
 `folder_check_squares` works out from the types of format 9 where each row, patch and chunk has to stand, by the table
 of the format and not by the routing of the converter. Every row of the `ids`, `numbers` and `places` pages is compared
 with the same answer, with its square, its kind and whether the name is only kept. A name can be kept in more than one
-square, and then each of them is right. Objects and spawns are compared by their typed values, because the text of both
-maps comes from the same writer. The digest that an outline has in a transform or in an attachment is worked out from
-the old map: made again when it fits there, and the old bytes when it does not. Plants and water are compared by their
-typed values beside their text for the same reason.
+square, and then each of them is right. The floors of `map.json` keep their order. The digest that an outline has in a
+transform or in an attachment is worked out from the old map: made again when it fits there, and the old bytes when it
+does not.
+
+**No row is compared by its text**, because the text of both maps comes from the same writer, and a value that it loses
+would be gone on both sides. The digest of a patch is made from that text too, so it counts as little. `folder_check_types` compares a row with a typed record member by member. A new member does
+not compile there before it is compared. `folder_check_values` reads settings, areas and floors out of the JSON of both
+maps by the type table. A member that a file leaves out has the value that C# gives it.
 
 `converted_folder::checked` counts the facts of each kind that are equal, that differ in an agreed way and that differ.
 Agreed are the digest over the whole map that a floor held in format 9, and the new anchor and digest of a moved
@@ -7639,6 +7643,12 @@ What no transform moves has its exact corners, and everything else has the widen
 whole centimetres it has to be the box of the row, and each square that it touches needs one row. The page and the
 capture add the same numbers, so there is no margin. The `plant` rows are held against the rectangles of the capture, bit
 by bit.
+
+What the model of an object brings stands on no page. For these things the owner of the capture has to be the one that
+the page writer finds. The first corners of a plant chunk give its exact square, and the names of its layer have to lead
+there. The `models` page names what the capture finds in use and what the files of the standing buildings hold. Every
+square with a row, a patch or a chunk, and every square that a row of a `reach` page names, has an entry in its region,
+and no other square has one.
 
 **The check does not cover the digests on the pages, nor the boxes of the `models` page.** The same functions would make
 them a second time and could not find a fault. `worlddata.MapFolderDigests` holds the digests against written answers of
@@ -7688,6 +7698,8 @@ maps with the independent format writer, including a number above 2^43 on its le
 empty reached regions, and the named plant fan-out refusal.
 `worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, moves rows into
 other squares, changes the pages of names, numbers and places, and damages files.
+`worlddata.MapFolderValueSeeds` changes and removes the values of a map one by one. The check has to see a change exactly
+when format 9 writes the map in another way.
 `worlddata.MapFolderLinks` runs the link check over every small map of `folder-names.tsv` whose pages can be made. For
 each map that C# opens and the pages refuse, the list of names that nobody has must hold the refused name and no other.
 It also changes the names and boxes of one map and the members of its rows, and each change has to be found with its

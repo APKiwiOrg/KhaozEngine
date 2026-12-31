@@ -139,7 +139,6 @@ struct difference {
     std::string_view name;
     std::vector<text_change> changes;
     std::optional<square_place> square{};
-    /// Plants and water are compared by their text and by their types.
     std::uint64_t count = 1;
     /// How many facts of other kinds differ, for a change that several rows have to take together.
     std::vector<std::pair<check_kind, std::uint64_t>> also{};
@@ -154,8 +153,8 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
     constexpr square_place hut{0, -1}, corner{-1, -1};
     const std::vector<difference> rows{
         {settings, "displayName", {{R"("displayName":"")", R"("displayName":"Yard")"}}},
-        {medium, "bath/water", {{R"("wadeSpeedScale":1})", R"("wadeSpeedScale":0.5})"}}, hut, 2},
-        {plant_layer, "moss", {{R"("seed":23)", R"("seed":24)"}}, {}, 2},
+        {medium, "bath/water", {{R"("wadeSpeedScale":1})", R"("wadeSpeedScale":0.5})"}}, hut},
+        {plant_layer, "moss", {{R"("seed":23)", R"("seed":24)"}}},
         {area, "green", {{R"("tags":["safe"])", R"("tags":[])"}}},
         {area,
          "green",
@@ -208,15 +207,14 @@ TEST_CASE("a row that both formats do not give alike is named with its kind and 
            R"({"id":"spare","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"role":"Ceiling","presencePolicy":"Native","semanticSha256":"9e7765bd7f00f7cda3f1410c3c4143f4e0339bcc98f80ef395eed0b4af2c2a4e"},{"id":"cave-floor","frame")"}},
          {},
          1,
-         {{square, 1}}},
-        {water, "bath/pool-water", {{R"("surfaceY":0.5)", R"("surfaceY":0.6)"}}, hut, 2},
-        {plant_mask, "added moss", {{R"("kind":"Solid")", R"("kind":"Door")"}}, {}, 2},
+         {{square, 2}}},
+        {water, "bath/pool-water", {{R"("surfaceY":0.5)", R"("surfaceY":0.6)"}}, hut},
+        {plant_mask, "added moss", {{R"("kind":"Solid")", R"("kind":"Door")"}}},
         {plant_owner,
          "post Placement World moss",
          {{R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"ledge")",
            R"("ownerSupports":[{"owner":{"scope":"World","kind":"Placement","id":"post"},"support":{"kind":"Surface","surfaceId":"exterior")"}},
-         corner,
-         2},
+         corner},
         {plant_chunk, "moss 0,0", {{R"("density":"//)", R"("density":"/v)"}}},
         {patch, "cave-floor 0,0", {{R"("heights":"DP7//wz+)", R"("heights":"Df7//wz+)"}}},
         {record,

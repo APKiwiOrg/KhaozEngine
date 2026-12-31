@@ -236,7 +236,7 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
             moves = check::moves_of(*input);
             check::add_rows(old_facts, *input, {moves, false}, scope);
             check::add_old_rows(old_facts, *input);
-            check::add_old_squares(old_facts, *input, links, moves, scope, memory);
+            check::add_old_squares(old_facts, *input, links, moves, scope, memory, places);
             add_products(old_facts, input, false);
             old_facts.sort();
         }))
@@ -253,7 +253,7 @@ check_answer check_folder(std::shared_ptr<const map_lease> source, const map_lin
             const auto map = [&] {
                 const budget_room work(budget, sizes.reading());
                 check::finished_files finished(files, budget);
-                return check::reopen(finished, new_facts, places, budget);
+                return check::reopen(finished, new_facts, places, models.get(), budget);
             }();
             check::add_rows(new_facts, *map.input, {moves, true}, scope);
             new_facts.sort();
@@ -290,6 +290,7 @@ check_answer check_folder_links(const open_map& source, std::span<const written_
     conversion::conversion_memory memory(budget);
     std::unique_ptr<map_links> links;
     fact_list old_facts(memory);
+    check::folder_places places(memory);
     if (auto failure = opened(true, [&] {
             link_reader reader(budget, memory, source);
             const check::text_sizes sizes(files);
@@ -317,7 +318,7 @@ check_answer check_folder_links(const open_map& source, std::span<const written_
                     add(tile->lists);
             });
             if (links->missing.names.empty())
-                check::add_old_squares(old_facts, *input, *links, check::moves_of(*input), scope, memory);
+                check::add_old_squares(old_facts, *input, *links, check::moves_of(*input), scope, memory, places);
             old_facts.sort();
         }))
         return *failure;
@@ -332,8 +333,7 @@ check_answer check_folder_links(const open_map& source, std::span<const written_
     if (auto failure = opened(false, [&] {
             check::finished_files finished(files, budget);
             fact_list facts(memory);
-            check::folder_places places(memory);
-            static_cast<void>(check::reopen(finished, facts, places, budget));
+            static_cast<void>(check::reopen(finished, facts, places, models.get(), budget));
             facts.sort();
             const auto* row = compare(page_part_of(old_facts.rows()), page_part_of(facts.rows()), report);
             different = places.compare(*links, report);

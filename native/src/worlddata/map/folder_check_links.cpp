@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "canonical_text.hpp"
+#include "folder_homes.hpp"
 #include "scene_generation.hpp"
 #include "surface_patch.hpp"
 
@@ -152,11 +153,13 @@ void folder_places::add_settings(const folder_settings& settings) {
 }
 
 void folder_places::add_row(thing_list list, std::string_view row, square_place square, std::string_view layer) {
+    squares_.insert(square);
     if (const auto kind = kind_of_list(list))
         homes_.push_back({{*kind, text(name_of_row(list, canonical_object(row), layer))}, square});
 }
 
 void folder_places::add_patch(const surface_patch& patch, square_place square) {
+    squares_.insert(square);
     const auto& data = patch.data();
     const auto own = text(scene_patch_id(data.key));
     homes_.push_back({{check_kind::patch, own}, square, {}, own});
@@ -168,6 +171,13 @@ void folder_places::add_patch(const surface_patch& patch, square_place square) {
 void folder_places::add_chunk(std::string_view layer, square_place square) {
     used_.push_back({{check_kind::plant_layer, text(layer)}, square});
 }
+
+void folder_places::add_brought(const home_row& name) {
+    brought_.try_emplace({kind_of(name.entry.kind), text(canonical_decoded(name.entry.id))},
+                         text(canonical_decoded(name.object)));
+}
+void folder_places::add_model(link_name model) { models_.insert({model.kind, text(model.id)}); }
+void folder_places::add_entry(square_place square) { entries_.insert(square); }
 
 void folder_places::add_reach(const reach_page& page) {
     const auto name = [&](thing_kind kind, std::string_view id) {
@@ -236,6 +246,82 @@ std::optional<check_failure> folder_places::compare_things(const map_links& link
     for (const auto& row : homes_)
         if (std::ranges::find(things, row.thing.kind) != things.end() && !links.homes.contains(row.thing))
             differs(row.thing, row_fault::new_thing);
+    return first;
+}
+
+std::optional<check_failure> folder_places::compare_brought(const map_links& links, check_report& report) const {
+    std::optional<check_failure> first;
+    const auto differs = [&](row_fault fault, link_name thing, std::string_view object) {
+        ++report.kinds[static_cast<std::size_t>(thing.kind)].different;
+        if (!first)
+            first = failure_of({thing.kind,
+                                fault,
+                                thing.kind,
+                                std::string(thing.id),
+                                check_kind::placement,
+                                std::string(object),
+                                {},
+                                {}});
+    };
+    for (const auto& [thing, home] : links.homes) {
+        if (thing == home || home.kind != check_kind::placement)
+            continue;
+        const auto found = brought_.find(thing);
+        if (found == brought_.end() || found->second != home.id)
+            differs(row_fault::lost_thing, thing, home.id);
+    }
+    for (const auto& [thing, object] : brought_)
+        if (!links.homes.contains(thing))
+            differs(row_fault::new_thing, thing, object);
+    return first;
+}
+
+std::optional<check_failure> folder_places::compare_models(const map_links& links, check_report& report) const {
+    std::optional<check_failure> first;
+    const auto differs = [&](row_fault fault, link_name model) {
+        ++report.kinds[static_cast<std::size_t>(model.kind)].different;
+        if (!first)
+            first = failure_of(model, fault);
+    };
+    for (const auto& model : links.models)
+        if (models_.contains(model))
+            ++report.kinds[static_cast<std::size_t>(model.kind)].equal;
+        else
+            differs(row_fault::missing, model);
+    for (const auto& model : models_)
+        if (!links.models.contains(model))
+            differs(row_fault::spare, model);
+    return first;
+}
+
+/// The rows of the other pages count as they are, because they are compared by themselves.
+std::optional<check_failure> folder_places::compare_entries(check_report& report) const {
+    auto asked = squares_;
+    for (const auto& use : used_)
+        asked.insert(use.square);
+    const auto reaches = [&](const auto& rows) {
+        for (const auto& row : rows)
+            asked.insert(row.square);
+    };
+    reaches(reached_);
+    reaches(names_);
+    reaches(backs_);
+    reaches(plants_);
+    auto& count = report.kinds[static_cast<std::size_t>(check_kind::region)];
+    std::optional<check_failure> first;
+    const auto differs = [&](row_fault fault, square_place square) {
+        ++count.different;
+        if (!first)
+            first = failure_of({check_kind::region, fault, {}, {}, std::nullopt, {}, square, square});
+    };
+    for (const auto square : asked)
+        if (entries_.contains(square))
+            ++count.equal;
+        else
+            differs(row_fault::missing, square);
+    for (const auto square : entries_)
+        if (!asked.contains(square))
+            differs(row_fault::spare, square);
     return first;
 }
 
@@ -498,9 +584,9 @@ std::optional<check_failure> folder_places::compare(const map_links& links, chec
         first = check_failure{false, "name", links.unknown->kind, {}, {}, {}, {}, {}, {}, {}};
         first->target = links.unknown;
     }
-    for (auto next : {compare_names(check_kind::link, names, names_, links, report),
+    for (auto next : {compare_brought(links, report), compare_names(check_kind::link, names, names_, links, report),
                       compare_names(check_kind::back_link, backs, backs_, links, report), compare_boxes(links, report),
-                      compare_plants(links, report)})
+                      compare_plants(links, report), compare_models(links, report), compare_entries(report)})
         if (!first)
             first = std::move(next);
     if (first)

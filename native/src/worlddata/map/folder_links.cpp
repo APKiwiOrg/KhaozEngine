@@ -507,6 +507,8 @@ class link_reader::work {
                             from.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z},
                            thing.pose});
         }
+        if (const auto* object = std::get_if<prefab_placement>(&child.value))
+            use_model(*object);
         if (const auto* marker = std::get_if<prefab_marker>(&child.value)) {
             const fp::FpScope scope;
             const auto& [x, y, z] = marker->position;
@@ -522,6 +524,10 @@ class link_reader::work {
         walk(child);
         follow(thing.followed);
         add_links(row, own);
+    }
+    void use_model(const prefab_placement& object) {
+        if (object.asset_id && !object.asset_id->empty())
+            result_->models.insert(name({check_kind::asset, *object.asset_id}));
     }
     void add_roofs(std::string_view instance, std::span<const prefab_reference> roofs) {
         const auto own = name({check_kind::instance, instance});
@@ -670,8 +676,16 @@ class link_reader::work {
         add_links(own, own);
     }
     void add_prefabs(const prefab_set_records& set) {
-        for (const auto& instance : set.instances)
+        for (const auto& instance : set.instances) {
             has(check_kind::instance, instance.id);
+            if (instance.removed || models_ == nullptr)
+                continue;
+            result_->models.insert(name({check_kind::prefab, instance.resource_id}));
+            if (const auto* file = models_->find_prefab(instance.resource_id))
+                for (const auto& child : file->children)
+                    if (const auto* object = std::get_if<prefab_placement>(&child.value))
+                        use_model(*object);
+        }
         visit_gone_placements(std::span(set.instances), set.transfers,
                               [this](std::string_view id) { gone_.insert(name({check_kind::placement, id})); });
         for (const auto& transfer : set.transfers) {

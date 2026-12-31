@@ -65,16 +65,19 @@ enum class check_kind : std::uint8_t {
     box,
     /// The rectangle of plants that an owner in another square clears.
     plant_reach,
-    /// The model of an object or the file of a building, for a row that asks for one that is not there.
+    /// The model of an object or the file of a building, on the page of the models and for a row that asks for one that
+    /// is not there.
     asset,
-    prefab
+    prefab,
+    /// The entry of a square on the page of its region.
+    region
 };
-inline constexpr std::array<std::string_view, 39> check_kind_names{
+inline constexpr std::array<std::string_view, 40> check_kind_names{
     "settings",  "medium",  "plantLayer", "area",       "placement",   "instance",   "transfer", "attachment",
     "transform", "light",   "marker",     "spawn",      "playerSpawn", "roof",       "roofLink", "roofGroup",
     "storey",    "surface", "water",      "plantOwner", "plantMask",   "plantChunk", "patch",    "record",
     "number",    "square",  "id",         "place",      "object",      "seat",       "floor",    "roofPlan",
-    "paint",     "link",    "backLink",   "box",        "plantReach",  "asset",      "prefab"};
+    "paint",     "link",    "backLink",   "box",        "plantReach",  "asset",      "prefab",   "region"};
 [[nodiscard]] constexpr std::string_view name_of(check_kind kind) noexcept {
     return check_kind_names[static_cast<std::size_t>(kind)];
 }

@@ -58,9 +58,9 @@ struct reopened_map {
 };
 
 /// Reads every page and every piece from the start page on. It gives the numbers and the plant chunks as facts, and
-/// where every thing stands.
+/// where every thing stands. Without models it cannot say what those of the objects bring.
 [[nodiscard]] reopened_map reopen(finished_files& files, fact_list& facts, folder_places& places,
-                                  folder_budget& budget);
+                                  const verified_assets* models, folder_budget& budget);
 
 /// The square that the name pages give for a thing. When things of several kinds have the name, the first of the given
 /// kinds counts, and else the first one on the page.

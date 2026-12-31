@@ -230,6 +230,33 @@ TEST_CASE("the squares and the box of an area") {
     check(area(square, effective_transform{0, 0, 0, 0, 1}), {-1, -1}, {1, 1}, {-1, -1, 6401, 6401});
 }
 
+TEST_CASE("floor patches beyond either world edge never reach back across it") {
+    const map_copy copy("shore");
+    const auto models = models_of("shore");
+    constexpr std::string_view file = "pieces/s_0_0.ground.jsonl";
+    constexpr std::string_view upper = R"("surfaceId":"upper","slotX":"0")";
+    const auto before = copy.read(file);
+    for (const std::int64_t slot : {-4'294'967'296LL, -32769LL, -32768LL, 32767LL, 32768LL, 4'294'967'296LL}) {
+        CAPTURE(slot);
+        const auto x = std::to_string(slot);
+        copy.write({file, changed(before, {upper, R"("surfaceId":"upper","slotX":")" + x + "\""})});
+        const loose_pieces pieces(copy.path(""));
+        folder_budget budget(4ULL * 1024 * 1024);
+        const auto answer = write_pages(pieces.pieces(), models, budget);
+        if (const auto* failed = std::get_if<folder_failure>(&answer)) {
+            FAIL_CHECK(describe(*failed));
+            continue;
+        }
+        const auto reaches = rows_with(answer, folder_kind::reach, R"("patch","upper")");
+        if (slot == -32768 || slot == 32767) {
+            REQUIRE(reaches.size() == 1);
+            CHECK(reaches.front().starts_with("[\"in\"," + x + ",0,"));
+        } else {
+            CHECK(reaches.empty());
+        }
+    }
+}
+
 TEST_CASE("a transform keeps its binary64 value, and an object carries its light along") {
     const map_copy copy("yard");
     const auto models = models_of("yard");

@@ -7098,7 +7098,10 @@ disk. The code of format 9 says what a building, an object with floors or a ligh
 `MapEffectiveTransform.Compose` does it, from the binary32 numbers of the rows, so packing or unpacking a building
 changes no place. A name of nothing that lives is `missing_target`, and a name or a number that is there twice is
 `number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
-for them, for what stays of every row and for the text of each page before it grows.
+for them, for what stays of every row and for the text of each page before it grows. It makes the pages of the whole
+map at once, so its time and memory grow with the world. A world of 4,200 dense squares without plants, 9,165 files,
+takes 15 to 21 s on a hosted Linux runner and 32 to 40 s on Windows, with less than 0.8 GB of memory. Only a conversion
+or a rebuild does that, never a player who opens a map.
 
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.

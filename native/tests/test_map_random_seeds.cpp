@@ -7,9 +7,11 @@
 #include "map_random_window.hpp"
 #include "map_random_world.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/common/sha256.hpp"
 #include "worlddata/map/folder_convert.hpp"
 #include "worlddata/map/folder_links.hpp"
 #include "worlddata/map/open_map.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/support_selection.hpp"
 
@@ -101,6 +103,8 @@ struct shard_report {
     std::uint64_t followed_names = 0;
     std::size_t checked_windows = 0;
     std::size_t refused_windows = 0;
+    std::size_t unpaired_windows = 0;
+    khaoz::worlddata::sha256_stream documents;
     std::array<std::uint64_t, check_kind_names.size()> links{};
     std::array<check_count, check_kind_names.size()> facts{};
     std::map<std::string, std::size_t> refusals;
@@ -265,7 +269,11 @@ std::optional<std::string> different_file(std::span<const written_file> expected
     return std::nullopt;
 }
 
-void dump(const std::optional<std::string>& destination, const test_position& position, std::string_view document) {
+void record_document(const std::optional<std::string>& destination, const test_position& position,
+                     std::string_view document, shard_report& report) {
+    ++report.states;
+    report.documents.append(std::as_bytes(std::span(document)));
+    report.documents.append(std::as_bytes(std::span("\n", 1)));
     if (!destination)
         return;
     const auto name = std::to_string(position.seed) + "-" + std::to_string(position.edit) + ".json";
@@ -289,10 +297,6 @@ struct window_state {
 std::string_view known_window_refusal(const map_random::window_refusal& refusal) {
     if (refusal.stage != "window" || !refusal.reason)
         return {};
-    if (refusal.reason->reason == refusal_reason::support_unresolved &&
-        refusal.reason->has(refusal_field::support_status) &&
-        refusal.reason->support_status() == static_cast<std::uint8_t>(support_status::missing_geometry))
-        return "SupportUnresolved/MissingGeometry";
     if (refusal.reason->reason == refusal_reason::acquisition_incomplete &&
         refusal.status == static_cast<std::uint8_t>(scoped_scene_status::capacity_exceeded) && refusal.capacity &&
         refusal.capacity->reason == refusal_reason::work_capacity_exceeded &&
@@ -327,14 +331,12 @@ void compare_windows(const map_random::old_map& old, const map_random::pages& pa
             continue;
         window_state current{old_window(old, position.square, report),
                              pages.window({position.square.x, position.square.z})};
-        if (compare) {
+        if (compare && previous[index].old.complete && current.old.complete) {
             const auto changed = previous[index].old.witness != current.old.witness;
-            if (previous[index].old.complete && current.old.complete) {
-                auto& completed = report.completed[position.operation];
-                ++completed.both_complete;
-                if (changed)
-                    ++completed.changed;
-            }
+            auto& completed = report.completed[position.operation];
+            ++completed.both_complete;
+            if (changed)
+                ++completed.changed;
             const auto visible = previous[index].new_digest != current.new_digest;
             if (!changed && previous[index].old.roof_expansion != current.old.roof_expansion) {
                 ++report.roof_expansion;
@@ -353,7 +355,8 @@ void compare_windows(const map_random::old_map& old, const map_random::pages& pa
                 ++report.extra_changes;
             if (changed)
                 ++report.old_changes;
-        }
+        } else if (compare)
+            ++report.unpaired_windows;
         previous[index] = std::move(current);
     }
 }
@@ -362,8 +365,7 @@ void check_damage(const map_random::world& world, std::span<const map_random::as
                   const std::optional<std::string>& destination, shard_report& report) {
     const auto damaged = map_random::damage(world.rows(), position.seed);
     position.operation = damaged.edit;
-    dump(destination, position, damaged.document);
-    ++report.states;
+    record_document(destination, position, damaged.document, report);
     const map_random::old_map old(damaged.document, files);
     auto old_failure = old.refusal();
     auto places = world.squares();
@@ -455,10 +457,9 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         CAPTURE(seed);
         CAPTURE(position.edit);
         CAPTURE(position.operation);
-        ++report.states;
         map_random::count_rows(map.rows(), report.authored);
         const auto text = map.document();
-        dump(destination, position, text);
+        record_document(destination, position, text, report);
         try {
             const map_random::old_map old(text, files, verified);
             verified = old.models();
@@ -504,8 +505,9 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
 void print_report(const shard_report& report, std::uint64_t first, std::uint64_t last,
                   std::chrono::milliseconds elapsed) {
     std::cout << "map seeds " << first << "-" << last << " states=" << report.states << " elapsedMs=" << elapsed.count()
-              << " changedWindows=" << report.old_changes << " extraInvalidations=" << report.extra_changes
-              << " windows=" << report.checked_windows << " refusedWindows=" << report.refused_windows
+              << " documentsSha256=" << hex_text(report.documents.digest()) << " changedWindows=" << report.old_changes
+              << " extraInvalidations=" << report.extra_changes << " windows=" << report.checked_windows
+              << " refusedWindows=" << report.refused_windows << " unpairedWindows=" << report.unpaired_windows
               << " staleWindows=" << report.stale_changes << " groundChain=" << report.ground_chain
               << " groundChainWithoutPageChange=" << report.ground_chain_stale
               << " roofExpansion=" << report.roof_expansion

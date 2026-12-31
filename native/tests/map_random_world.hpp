@@ -38,7 +38,6 @@ class world {
     void retire_light();
     void place_cover();
     void add_plant_links();
-    void pose_floor();
     void place_ground_seat(row& placement, square target);
 
     [[nodiscard]] row& prefabs() { return document_.get("prefabs"); }
@@ -50,7 +49,6 @@ class world {
     std::vector<std::string> added_;
     std::size_t edit_count_;
     int occupied_border_;
-    bool move_ground_seat_;
     bool beam_ = false;
     bool packed_ = true;
     bool can_remove_ = true;

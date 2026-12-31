@@ -18,9 +18,9 @@ are counted alongside the checked links and authored rows. Regular windows
 allow at most five percent named refusals. The final hand edit exercises an
 expected refusal or a retained row without a live owner.
 
-Regular format 9 windows count `SupportUnresolved/MissingGeometry` and
-`AcquisitionIncomplete` with a typed `MaxPageReads` capacity refusal. Any other
-reason fails the test.
+Regular format 9 windows allow `AcquisitionIncomplete` with a typed
+`MaxPageReads` capacity refusal. An edit with a refused before or after
+window still gets page checks. Its window comparison is counted separately.
 
 A failure prints `KE_RANDOM_MAP_REPLAY=seed,edit,x,z`. Run the same CTest case
 with that variable set. The replay applies the preceding edits and checks the
@@ -34,6 +34,9 @@ Set `KE_RANDOM_MAP_DUMP` to an existing scratch directory to save the format 9
 documents for a managed open probe. Use an empty directory for each probe so
 its counts cover that run. The test prints the first ten failing seeds and
 the counts by edit, authored kind, link kind and refusal reason.
+Each part prints the SHA-256 of its generated documents in seed and edit
+order, including the deliberate final states, with a newline after each
+document. Compare it across platforms before using results from the same seeds.
 
 The directed ground strip covers [#2570](https://github.com/APKiwiOrg/KhaozEngine/issues/2570).
 Twelve touching footprints in separate patches currently refuse at

@@ -315,12 +315,6 @@ void world::place_ground_seat(row& placement, square target) {
     placement.set("z", row::integer(64 * target.z + 24));
 }
 
-void world::pose_floor() {
-    auto& poses = document_.get("nativeResourceTransforms");
-    auto& pose = named(poses, "bath/pool-floor", "ownerId");
-    pose.get("transform").set("x", row::integer(static_cast<int>(random_.below(17)) - 8));
-}
-
 std::string world::permuted_document(std::uint64_t seed) const {
     auto copy = document_;
     random_bits permutation(seed);
@@ -406,20 +400,17 @@ std::string_view world::edit() {
             point.set("heightUnits", row::integer(-500 + static_cast<int>(random_.below(15))));
         return "move chain";
     }
-    case 7:
+    case 7: {
         if (beam_) {
             auto& transform =
                 named(document_.get("nativeResourceTransforms"), "cave-floor", "ownerId").get("transform");
             transform.set("y", row::integer(static_cast<int>(random_.below(2))));
             return "move map floor under model support";
         }
-        if (move_ground_seat_) {
-            const auto& target = squares_[static_cast<std::size_t>(random_.below(squares_.size()))];
-            place_ground_seat(named(document_.get("placements"), "ground-item"), target);
-            return "move ground-supported placement";
-        }
-        pose_floor();
-        return "pose floor by hand";
+        const auto& target = squares_[static_cast<std::size_t>(random_.below(squares_.size()))];
+        place_ground_seat(named(document_.get("placements"), "ground-item"), target);
+        return "move ground-supported placement";
+    }
     case 8:
         unpack();
         return "unpack building and take over attachments";

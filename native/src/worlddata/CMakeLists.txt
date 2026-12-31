@@ -1953,7 +1953,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
     map/flat_array_digest.cpp)
 set_property(SOURCE map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp
-    map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
+    map/plant_chunk_summary.cpp map/plant_row_bounds.cpp map/window_plants.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     set(foliage_kernel_test "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage_kernel.cpp")

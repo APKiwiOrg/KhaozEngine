@@ -22,6 +22,8 @@ struct scene_scan_work {
     std::int64_t memberships = 0;
     std::int64_t scanned_bytes = 0;
     std::int64_t retained_bytes = 0;
+    /// The index of the roof names. It is counted, and no limit refuses it.
+    std::int64_t roof_name_bytes = 0;
 };
 
 class scene_scan {
@@ -34,6 +36,7 @@ class scene_scan {
     [[nodiscard]] std::optional<refusal> retain_bytes(std::uint64_t bytes) noexcept;
     [[nodiscard]] std::optional<refusal> retain(std::uint64_t bytes, std::uint64_t memberships = 1) noexcept;
     void read_tile() noexcept { ++work_.tile_reads; }
+    void count_roof_name(std::string_view name) noexcept;
     [[nodiscard]] const scene_scan_limits& limits() const noexcept { return limits_; }
     [[nodiscard]] scene_scan_work work(bool accepted) const noexcept;
 

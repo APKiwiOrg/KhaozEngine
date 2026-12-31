@@ -81,7 +81,7 @@ public sealed class SqlServerJournalResetContentionTests
             await using SqlTransaction held = (SqlTransaction)await holder.BeginTransactionAsync();
             Assert.True(await TakeAsync(holder, held, SchemaLock, "Exclusive") >= 0, "The holder must get the lock before the reset runs.");
 
-            Task<JournalResetResult> reset = Task.Run(
+            Task<JournalResetResult> reset = DedicatedThread.Run(
                 () => SqlServerJournalReset.ResetAsync(SqlServerJournalResetHarness.ConnectionString, ShortLockTimeout));
             try
             {
@@ -118,7 +118,7 @@ public sealed class SqlServerJournalResetContentionTests
             Assert.True(await TakeAsync(holder, held, SchemaLock, "Exclusive") >= 0, "The holder must get the lock before the reset runs.");
 
             using var cancel = new CancellationTokenSource();
-            Task<JournalResetResult> reset = Task.Run(
+            Task<JournalResetResult> reset = DedicatedThread.Run(
                 () => SqlServerJournalReset.ResetAsync(SqlServerJournalResetHarness.ConnectionString, LongLockTimeout, cancel.Token));
             try
             {

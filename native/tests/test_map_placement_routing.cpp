@@ -56,7 +56,8 @@ std::string routed(const map::scoped_scene& roofs, const map::scoped_scene& plai
     const auto routes = map::route_placements(scene, {layers, animated});
     if (const auto* fail = std::get_if<map::refusal>(&routes)) {
         CHECK(fail->reason != map::refusal_reason::out_of_memory);
-        return "Invalid\t-";
+        const auto roof = fail->placement_id().view();
+        return "Invalid\t" + (roof.empty() ? "-" : std::string(roof).append("/").append(fail->asset_id().view()));
     }
     return ready_routes(std::get<std::vector<map::routed_placement>>(routes));
 }

@@ -4,6 +4,7 @@ KhaozEngine.Movement.Tests/KhaozEngine.Movement.Tests.csproj physics
 KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj physics
 KhaozEngine.MapDoc.Physics.Tests/KhaozEngine.MapDoc.Physics.Tests.csproj
 KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj
+KhaozEngine.TileWorld.WorldMap.Tests/KhaozEngine.TileWorld.WorldMap.Tests.csproj
 KhaozEngine.TileEdit.Tests/KhaozEngine.TileEdit.Tests.csproj
 KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj
 KhaozEngine.Physics.HeadlessLoaderTests/KhaozEngine.Physics.HeadlessLoaderTests.csproj

@@ -74,16 +74,19 @@ scene_scan_limits limits_from(std::string_view name, std::int64_t limit) {
     return limits;
 }
 
-std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 15> row) {
+std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 16> row) {
     const auto scene = row[1];
     const auto form = row[2];
     const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
-    const auto opened = form == "whole" ? open_map::from_file((folder / "whole.json").string())
-                                        : open_map::from_folder((folder / "tiled").string());
+    const bool united = scene == "roof-thrice";
+    const auto opened = united            ? open_map::from_file("fixtures/map/placement-cell-roof-thrice.json")
+                        : form == "whole" ? open_map::from_file((folder / "whole.json").string())
+                                          : open_map::from_folder((folder / "tiled").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
     const auto lease = map.lease();
-    const auto verified = verify_assets(source(*lease.picture().root, scene));
+    const auto verified =
+        verify_assets(united ? placement_union_graph(*lease.picture().root) : source(*lease.picture().root, scene));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto limits = limits_from(row[3], integer(row[4]));
     const auto result =
@@ -103,6 +106,7 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
     CHECK(work.memberships == integer(row[9]));
     CHECK(work.scanned_bytes == integer(row[10]));
     CHECK(work.retained_bytes == integer(row[11]));
+    CHECK(work.roof_name_bytes == integer(row[15]));
     if (row[12] != "-") {
         REQUIRE(error != nullptr);
         REQUIRE(error->detail.has_value());
@@ -149,7 +153,7 @@ TEST_CASE("generation capture publishes the managed rows, bounds and work" *
             line.pop_back();
         if (line.starts_with("S\t")) {
             finish();
-            const auto row = columns<15>(line, '\t');
+            const auto row = columns<16>(line, '\t');
             CAPTURE(row[1]);
             CAPTURE(row[2]);
             generation = capture(row);

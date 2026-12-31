@@ -100,7 +100,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMotionClarityScene.cs resolve resource sets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalOffByteIdentityGoldenTests.cs history state after temporal is off
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalOutlineGpuTests.cs outline pass state
-3 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalPerspectiveFollowRuns.cs history targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalPerspectiveFollowRuns.cs history targets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCaptureAllocationGpuTests.cs post targets of a capture
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCostPathShareGpuTests.cs managed resolve programs
 6 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveSceneGpuTests.cs history and post targets

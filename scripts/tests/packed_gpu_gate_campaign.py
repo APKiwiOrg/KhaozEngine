@@ -120,7 +120,8 @@ class Campaign:
                 self.job("product", f"Test: native-worlddata-{rid}", [f"Test: native world data on {system}"])
             managed = ["Test: managed native"]
             if rid == "osx-arm64":
-                managed.append("Test: native physics")
+                managed += ["Test: native physics", "Test: managed native render packet on Metal",
+                            "Test: native Metal renderer programs"]
             self.job("product", f"Test: native-managed-{rid}", managed)
             steps = ["Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime"]
             if rid.startswith("linux-"):
@@ -142,8 +143,6 @@ class Campaign:
         self.job("product", "Test: native-gpu-sanitized-linux-x64", ["Build native GPU sanitizer binaries",
                  "Test: sanitized native GPU resource lifetimes", "Test: textured Vulkan golden with ASan and UBSan",
                  "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-sanitized-results"])
-        self.job("product", "Test: native-gpu-osx-arm64", ["Test: managed native render packet on Metal",
-                                                        "Test: native Metal renderer programs"])
         self.job("product", "CI passed")
 
     def stage(self, rid):

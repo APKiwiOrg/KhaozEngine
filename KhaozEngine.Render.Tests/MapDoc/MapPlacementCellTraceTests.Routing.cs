@@ -53,7 +53,7 @@ public sealed partial class MapPlacementCellTraceTests
             var result = MapPlacementRouting.Create(scene, policy, animated.ToHashSet(StringComparer.Ordinal));
             string routes = result.Routing is { } accepted
                 ? string.Join(',', scene.Placements.Select(p => p.PlacementId + "/" + accepted.Entries[p.PlacementId]))
-                : "-";
+                : result.RoofPlacementId is { } roof ? $"{roof}/{result.RoofAssetId}" : "-";
             rows.Add(FormattableString.Invariant($"{label}\t{asset}\t{result.Status}\t{routes}"));
         }
     }

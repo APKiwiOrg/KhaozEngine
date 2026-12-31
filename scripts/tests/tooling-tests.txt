@@ -20,6 +20,7 @@ sh scripts/tests/gpu-test-shards.test.sh # slow
 sh scripts/tests/hooks-file-change-guard.test.sh
 sh scripts/tests/hooks-filesize-guard.test.sh
 sh scripts/tests/ledger.test.sh
+python3 -B scripts/tests/session-context.test.py
 sh scripts/tests/pack-local-feed.test.sh # slow
 python3 -B scripts/tests/desktop-feed.test.py
 python3 -B scripts/tests/packed-gpu-cell.test.py
@@ -52,6 +53,7 @@ sh scripts/tests/release-lock.test.sh
 sh scripts/tests/tag-collision-guard.test.sh
 sh scripts/tests/version-push-guard.test.sh # slow
 python3 -B scripts/tests/resolve-native-host.test.py
+python3 -B scripts/tests/gpu-test-library.test.py
 python3 -B scripts/tests/native-object-cache.test.py
 python3 -B scripts/tests/native-object-compare.test.py
 python3 -B scripts/tests/native-object-workflow.test.py
@@ -63,6 +65,9 @@ python3 -B scripts/tests/native-gate-receipts.test.py
 python3 -B scripts/tests/native-gate-tools.test.py
 python3 -B scripts/tests/native-gate-sources.test.py
 python3 -B scripts/tests/native-gate-builds.test.py
+python3 -B scripts/tests/native-gate-local-stage.test.py
+python3 -B scripts/tests/native-gate-disturbed.test.py
+python3 -B scripts/tests/native-gate-by-hand.test.py
 python3 -B scripts/tests/native-gate-probes.test.py
 python3 -B scripts/tests/native-gate-driver.test.py
 python3 -B scripts/tests/native-gate-final.test.py # slow

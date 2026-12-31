@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_held_view.hpp"
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
@@ -186,6 +187,80 @@ struct lattice_call {
 } // namespace
 
 TEST_SUITE("tiles_lattice") {
+    TEST_CASE("CornerRowsCrossASeam") {
+        test::product_document document;
+        auto draft = test::empty_world(2);
+        draft.header.plane_height = 3.0F;
+        draft.residents = {flat_region({0, 0}, 100), flat_region({1, 0}, 200)};
+        for (auto& region : draft.residents)
+            region.planes.resize(2);
+        std::array<std::int16_t, 4096> west_heights{};
+        west_heights.fill(100);
+        west_heights.back() = 115;
+        draft.residents.front().planes.front().heights.emplace(west_heights);
+        const auto world = document.publish_drafted(draft);
+        const auto view = test::hold(world, world.context);
+        khaoz_tiles_product_outcome outcome{};
+        const std::array points{khaoz_tiles_height_point{64.5F, -10.0F}, khaoz_tiles_height_point{1.5F, -10.0F}};
+        std::array<float, points.size()> answers{};
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            REQUIRE(khaoz_tiles_query_lattice_height(view.get(), 1, points.at(i), &answers.at(i), &outcome) ==
+                    KHAOZ_OK);
+            REQUIRE(all_zero(outcome));
+        }
+        CHECK((answers == std::array{5.0F, 4.0F}));
+
+        const khaoz_tiles_tile_rect rect{63, 62, 3, 3};
+        std::array<std::int16_t, 9> corners{};
+        REQUIRE(khaoz_tiles_query_corners(view.get(), 1, &rect, corners.data(), 9, &outcome) == KHAOZ_OK);
+        REQUIRE(all_zero(outcome));
+        CHECK((corners == std::array<std::int16_t, 9>{400, 500, 500, 415, 500, 500, 415, 500, 500}));
+        const auto saved = corners;
+        CHECK(khaoz_tiles_query_corners(view.get(), 1, &rect, corners.data(), 8, &outcome) ==
+              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(corners == saved);
+
+        draft.residents.pop_back();
+        const auto reduced = document.publish_drafted(draft);
+        const auto smaller = test::hold(reduced, reduced.context);
+        REQUIRE(khaoz_tiles_query_corners(smaller.get(), 1, &rect, corners.data(), 9, &outcome) == KHAOZ_OK);
+        REQUIRE(all_zero(outcome));
+        CHECK((corners == std::array<std::int16_t, 9>{400, 400, 300, 415, 415, 300, 415, 415, 300}));
+    }
+
+    TEST_CASE("HeightsAroundTheOnlyRegionReadTheCornersThatItSupplies") {
+        test::product_document document;
+        auto draft = test::empty_world(2);
+        draft.residents = {flat_region({0, 0}, 0)};
+        draft.residents.front().planes.resize(2);
+        std::array<std::int16_t, 4096> ground{};
+        for (std::size_t i = 0; i < ground.size(); ++i)
+            ground.at(i) = static_cast<std::int16_t>(i * 37 % 991 + 1);
+        draft.residents.front().planes.front().heights.emplace(ground);
+        const auto world = document.publish_drafted(draft);
+        const auto view = test::hold(world, world.context);
+
+        for (const std::int32_t west : {-3, -2, -1, 0, 62, 63, 64, 65, 66})
+            for (const std::int32_t south : {-3, -2, -1, 0, 62, 63, 64, 65, 66})
+                for (const std::int32_t plane : {0, 1}) {
+                    CAPTURE(west);
+                    CAPTURE(south);
+                    CAPTURE(plane);
+                    const auto metres = [&](std::int32_t x, std::int32_t z) {
+                        return corner_at(world, {x, z, plane}, KHAOZ_TILES_CORNER_LEGACY).legacy.height_metres;
+                    };
+                    const float sw = metres(west, south), nw = metres(west, south + 1);
+                    const float low = sw + (metres(west + 1, south) - sw) * 0.5F;
+                    const float high = nw + (metres(west + 1, south + 1) - nw) * 0.5F;
+                    const khaoz_tiles_height_point middle{static_cast<float>(west) + 0.5F,
+                                                          -(static_cast<float>(south) + 0.5F)};
+                    float answer = 0.F;
+                    khaoz_tiles_product_outcome outcome{};
+                    REQUIRE(khaoz_tiles_query_lattice_height(view.get(), plane, middle, &answer, &outcome) == KHAOZ_OK);
+                    CHECK(answer == low + (high - low) * 0.5F);
+                }
+    }
+
     TEST_CASE("StrictOwnerStopsAtKnownUnloaded") {
         constexpr region_coord owner{2, 1}, west{1, 1};
         test::product_document document;
@@ -205,6 +280,13 @@ TEST_SUITE("tiles_lattice") {
         CHECK(control.strict.authored == 0);
         CHECK(control.blocking_owner.rx == 0);
         CHECK(control.blocking_owner.rz == 0);
+
+        const auto stepped = corner_at(resident, {192, 70, 0}, KHAOZ_TILES_CORNER_STRICT);
+        CHECK(stepped.availability == KHAOZ_TILES_CORNER_AVAILABLE);
+        CHECK(stepped.inspected_count == 2);
+        CHECK(stepped.inspected[0].rx == owner.rx + 1);
+        CHECK(stepped.inspected[1].rx == owner.rx);
+        CHECK(stepped.strict.owner.rx == owner.rx);
 
         check_blocked(corner_at(unloaded, {128, 70, 0}, KHAOZ_TILES_CORNER_STRICT), KHAOZ_TILES_CORNER_KNOWN_UNLOADED,
                       owner);

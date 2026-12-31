@@ -122,6 +122,26 @@ TEST_SUITE("nav_world_route") {
         }
     }
 
+    TEST_CASE("a footprint spends its block limit only on the blocks it touches") {
+        const nav_test::loaded_world loaded(open_ground(70, 70));
+        const std::array removed{nav::block_place{1, 0}};
+        const auto without_corner = loaded.world->with({}, removed);
+        const khaoz_nav_vector feet{15.8125F, 0.0F, 16.1875F};
+        for (const bool walk : {false, true}) {
+            for (const auto& list : {loaded.world, without_corner}) {
+                CAPTURE(walk);
+                CAPTURE(list == loaded.world);
+                nav::block_reads reads;
+                reads.begin(3, false);
+                const nav::world_ground ground({list, 0, 0, &reads});
+                nav::segment_request request(ground, {feet, feet}, walk);
+                request.advance();
+                CHECK_FALSE(ground.waits());
+                CHECK(request.accepted());
+            }
+        }
+    }
+
     TEST_CASE("a straight line runs along a border and through a corner of blocks as over one map") {
         auto map = open_ground(14, 14);
         map.at({0, 6, 10}) = nav_test::gap;

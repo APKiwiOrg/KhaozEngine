@@ -1168,6 +1168,10 @@ REQUIRED = {
     },
     "managed-tileworld-physics": {
         "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes",
+        "KhaozEngine.Tests.TileWorld.Physics.WaterKernelFloatingPointTests.ConfiguredHostedArchitecturesHaveANativeControlToken",
+    },
+    "managed-physics-jolt": {
+        "KhaozEngine.Tests.Physics.Jolt.RigidMotionTuningTests.InitialVelocitySurvivesTheFirstStepWithoutForces",
     },
     "managed-render-steep": {
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",

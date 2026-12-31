@@ -91,7 +91,11 @@ public sealed partial class TileProductReadTests
         layers.PlaneCount = 2;
         Assert.Equal(0, layers.GetUnderlay(64, 0, 1));
         AssertSameFailure(() => layers.GetUnderlay(0, 0, 1), Argument(KHAOZ_TILES_PARAMETER_P));
-        AssertSameFailure(() => layers.CornerHeightCm(0, 0, 1), Argument(KHAOZ_TILES_PARAMETER_P));
+        AssertSameFailure(() => _ = layers.GetRegion(default)!.Plane(1).Heights![0], Argument(KHAOZ_TILES_PARAMETER_P));
+        Assert.IsType<ArgumentException>(TileProductOutcome.Read(new()
+        {
+            kind = (byte)KHAOZ_TILES_OUTCOME_ARGUMENT,
+        }).ToException());
 
         const int last = int.MaxValue / TileRegion.Size;
         Assert.Equal(last * TileRegion.Size, new RegionCoord(last - 1, 0).Rect.X1);
@@ -156,7 +160,7 @@ public sealed partial class TileProductReadTests
     {
         khaoz_tiles_product_outcome[] malformed =
         [
-            new() { kind = 5 },
+            new() { kind = byte.MaxValue },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, parameter = 9 },
             new() { kind = (byte)KHAOZ_TILES_OUTCOME_NULL_REFERENCE, parameter = (byte)KHAOZ_TILES_PARAMETER_PLANE },

@@ -113,8 +113,10 @@ public static partial class TileGroundMesher
     public static Vector3 CornerNormal(TileWorldDocument doc, int worldX, int worldZ, int plane)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        float hx = doc.CornerHeight(worldX + 1, worldZ, plane) - doc.CornerHeight(worldX - 1, worldZ, plane);
-        float hz = doc.CornerHeight(worldX, worldZ + 1, plane) - doc.CornerHeight(worldX, worldZ - 1, plane);
+        Span<short> heights = stackalloc short[9];
+        TileWorldRowReader.ReadCorners(doc, new TileRect(worldX - 1, worldZ - 1, 3, 3), plane, heights);
+        float hx = heights[5] * 0.01f - heights[3] * 0.01f;
+        float hz = heights[7] * 0.01f - heights[1] * 0.01f;
         float span = 2f * doc.TileSize;
         // The normal is WORLD space, and hz is a difference in TILE z, which runs opposite to world z. So the
         // world-z gradient of the surface is -hz/span, and negating that for the normal leaves +hz/span: ground

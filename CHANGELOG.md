@@ -10,6 +10,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
+- An object is a roof in every window of a map as soon as the map or any standing building names it. Before, a window
+  asked only the buildings that it had loaded, so one object could be a roof in one window and an ordinary object in
+  the next.
+  - A window that worked before is now refused when a distant building names an animated object as a roof. The refusal
+    names the object and its asset.
+  - `map_validate` answers invalid when a roof name hits an animated object or none, and when the check itself fails.
+    Without the render policy of the game it says that animated objects were not checked. That alone does not make the
+    map invalid.
+  - `map_save` writes as before. Animated roofs and what was not checked stand in its `Warnings`, and a name without
+    an object still refuses the save. The editor says why a view is empty or old.
+  - `MapRoofCheck` and `MapRoofReport` give a program the same check. A host that knows its render policy without
+    preparing the map implements `IMapNativeRenderHost.ResolvePolicy`.
 - `MapScene3DSink` lends the plant rows of a map to the upload without a copy. Callers of `SceneFoliageSource` see no
   change.
 - Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,
@@ -119,6 +131,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
 - **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
   only.
+- Heights, rays, picks and water of a tile world are decided in C++ alone, and so are the placed collision boxes, the
+  clearance check, the picture of the world map and the hashes of a world and its catalogs. Names, parameters and hashes
+  stay as they are. Every one of these questions loads `khaoz_native`.
+- **Breaking.** These questions refuse a document with a loaded region that has another plane count, with
+  `TileWorldException` and the reason `RegionPlaneCountMismatch`. The exception names the region and both counts. Set
+  `PlaneCount` before you add regions. Questions that need a catalog also refuse one that was loaded without a source label.
+- **Breaking.** A pick asks its `BoundsSource` once for each archetype near the ray and uses that box for all objects of the
+  archetype. A source that answers differently for two calls with one archetype gives another result.
+- **Breaking.** A pick and a `TileWorldClearance.Check` answer for the document as it was when the call began. What a bounds
+  source or a mesh source edits counts from the next call on, and so does what the `blocks` function of a
+  `TileWorldCameraProbe` edits.
+- **Breaking.** `TileWalkSurfaces.Raycast` asks its two filters about the surfaces that the ray lands on, from near to far, and
+  stops at the first one that both accept. Before, `include` was asked about every object near the ray and `acceptPoint`
+  about every covered point. Let an answer depend on the object and the point only. A caller that collected objects in
+  a filter walks `TileWorldDocument.ObjectsIn` instead.
+- **Breaking.** `TileWorldClearance.Check` throws a `NotSupportedException` that names the mesh when an obstacle needs more
+  than 2,147,483,591 samples.
+- The distance of an object pick can differ in its last bits, because the ray turns with the sine and cosine of the drawn
+  model. On 336 rays, 9 of 334 distances changed by at most two steps of a float, and no hit came, went or moved.
+- Picks follow water that a draw collected again, and a pick that failed while it collected water is answered the next time.
+- The terrain and water of a `TileWorldMapSource` stay as they were when the source was created. Footprints and markers
+  still read the document, so keep it and its catalogs unchanged while a source is in use.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
@@ -413,6 +447,27 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Links of one cell are tried by kind and then by the place and height of their target, no longer by layer number.
     That decides between routes of one price. No recorded route changed.
   - `khaoz_nav_read_columns` answers `KHAOZ_ERROR_UNSUPPORTED` when a rectangle holds more than 4,294,967,295 surfaces.
+- Native ABI 67 lets the blocks of a ground path world come, change and go. `khaoz_nav_world_change` adds, replaces
+  and removes blocks in one publication and takes the place of `khaoz_nav_world_put`.
+  - `khaoz_nav_world_budget_create`, `_counts`, `_drain` and `_release` limit the old blocks that searches, routes and
+    drops still use, across the worlds of a server.
+  - `khaoz_nav_world_path` asks a question that can stop at a missing block and go on later. It can keep the blocks of
+    its route. `khaoz_nav_route_step` is asked before each step. It says whether the route still holds, and lets its
+    blocks go when one of them changed or the budget called them in. `khaoz_nav_route_release` ends the route.
+    `khaoz_nav_drop_hold` keeps one or two blocks for a body in the air until `khaoz_nav_drop_release`.
+  - `khaoz_nav_world_find_starts`, `khaoz_nav_world_check_segments`, `khaoz_nav_world_list_cells` and
+    `khaoz_nav_world_read_columns` name the block that an answer lacks.
+  - No public managed type uses them yet.
+- Native ABI 68 answers heights, rays and picks about a version of a tile world that the caller holds, from
+  `khaoz_tiles_hold_query_view` to `khaoz_tiles_release_query_view`.
+  - `khaoz_tiles_query_corner`, `_corner_cm`, `_corners`, `_lowest_corner`, `_lattice_height`, `_walk_height` and
+    `_body_height` read heights. `khaoz_tiles_query_supplied_box` places a collision box.
+  - `khaoz_tiles_query_ground_ray`, `_walk_ray` and `_walk_hits` follow a ray. `khaoz_tiles_pick_object_candidates` lists
+    the objects near a ray, and `khaoz_tiles_pick` finds what it hits.
+  - `khaoz_tiles_open_map_surface`, `khaoz_tiles_read_map_surface` and `khaoz_tiles_release_map_surface` sample a world
+    for a map picture. `khaoz_tiles_hash_manifest_regions` joins the hashes of regions into the hash of their world.
+  - Path world creation, square writing and square reading refuse a body whose height is less than its step, with
+    `KHAOZ_NAV_PIECE_REASON_LOW_BODY`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted

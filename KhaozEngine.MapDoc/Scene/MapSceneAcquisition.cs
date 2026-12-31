@@ -360,7 +360,8 @@ internal static class MapSceneAcquisition
         // Native descriptors and payloads are added only from the admitted dependency acquisitions.
         var transforms = inputs.SelectMany(i => i.NativeResourceTransforms ?? []).DistinctBy(t => (t.Kind, t.OwnerId)).ToArray();
         return new(placements, new(1, 1, instances, transfers) { Attachments = attachments }, intent, transforms,
-            surfaces, water.Bodies.Count == 0 && water.Media.Count == 0 ? null : water, data.RootDigest);
+            surfaces, water.Bodies.Count == 0 && water.Media.Count == 0 ? null : water, data.RootDigest)
+        { MapRoofs = data.MapRoofs };
     }
 
     static MapFoliageSet? AcquireFoliage(MapSceneData data, IReadOnlyList<MapSceneResourceKey> selected, MapSceneAdmission admission,

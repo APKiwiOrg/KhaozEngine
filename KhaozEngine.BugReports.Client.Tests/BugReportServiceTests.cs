@@ -142,30 +142,32 @@ public sealed partial class BugReportServiceTests : BugReportFlowHarness
         var sink = new BlockingSink();
         var queue = new BugReportOfflineQueue(Path.Combine(_root, "pending"), _time);
         BugReportService service = await SignedInService(sink, queue);
+        using var entered = new ManualResetEventSlim();
         using var finish = new ManualResetEventSlim();
-        var finishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool released = false;
         service.Flow.FinishStarting = () =>
         {
-            finishing.TrySetResult();
-            finish.Wait(TimeSpan.FromSeconds(30));
+            entered.Set();
+            Volatile.Write(ref released, finish.Wait(TimeSpan.FromSeconds(30)));
         };
         Run(service, Frame(pressed: [Key.F10]));
         Run(service, Frame(held: [Key.F10]));
         Run(service, Frame(text: "Fell through"));
         Run(service, Frame(pressed: [Key.Enter], held: [Key.LeftControl]));
         Task send = service.Flow.PendingWork!;
-        await finishing.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(await DedicatedThread.Run(() => entered.Wait(TimeSpan.FromSeconds(30))), "The build never started.");
         Assert.Equal(0, queue.Count);
 
-        Task release = Task.Run(async () =>
+        Task release = DedicatedThread.Run(() =>
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            Thread.Sleep(300);
             finish.Set();
         });
         service.Dispose();
 
         // Dispose returned only once the build had written the report to the queue.
         Assert.Equal(1, queue.Count);
+        Assert.True(Volatile.Read(ref released), "The build went on without its release.");
         await release;
         await send.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(1, queue.Count);

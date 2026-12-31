@@ -1,9 +1,11 @@
 #pragma once
 
 #include "open_exits.hpp"
+#include "route_blocks.hpp"
 #include "search_bound.hpp"
 #include "search_question.hpp"
 #include "segment.hpp"
+#include "world_area.hpp"
 #include "world_columns.hpp"
 
 #include <tuple>
@@ -15,6 +17,9 @@ struct world_view {
     std::shared_ptr<const path_world> owner;
     uint32_t body{};
     uint32_t areas{};
+    block_reads* reads{};
+    std::shared_ptr<const class path_world_store> stream{};
+    std::shared_ptr<class world_hold> pin{};
 };
 
 class world_ground;
@@ -42,43 +47,32 @@ class world_ground {
 
     struct footing {
         const block_body* body{};
+        const loaded_block* loaded{};
         bool guarded{}; ///< Whether the view refuses anything in this block.
+        uint8_t rim{};  ///< The directions in which a block is closed for not being loaded.
+        mutable bool observed{};
     };
     struct stand {
         const block_body* body{};
         uint32_t surface{};
         stand_place at{};
         bool noted{}, guarded{};
+        bool leans{}; ///< Whether a step from here can touch a block that is closed for not being loaded.
     };
-    /// Finds the cells of a small area, one column of its blocks at a time.
-    class area_walk {
-      public:
-        area_walk() = default;
-        area_walk(const world_view& view, uint32_t area) noexcept;
-        /// Looks at no more than so many columns, and adds those that it took.
-        [[nodiscard]] std::optional<node> next(uint64_t most, uint64_t& columns) noexcept;
-        [[nodiscard]] bool over() const noexcept { return body_ == nullptr; }
-
-      private:
-        void enter(uint32_t part) noexcept;
-
-        const path_world* world_{};
-        const block_body* body_{};
-        uint32_t index_{}, area_{}, part_{};
-        direction first_{};
-        std::size_t column_{};
-        uint32_t surface_{}, end_{};
-        uint8_t rank_{}, label_{};
-    };
+    using area_walk = world_area;
 
     world_ground() = default;
     explicit world_ground(const world_view& chosen, float radius = 0.0F) noexcept { select(chosen, radius); }
     void select(const world_view& chosen, float /*radius*/) noexcept {
         view_ = chosen;
-        columns_ = world_columns(world(), view_.body);
+        columns_ = world_columns(world(), view_.body, view_.reads);
         centers_ = world().centers();
         price_ = walking_prices(centers_.cell_size);
+        closes_ = view_.reads && view_.reads->closes_missing() && world().has_rim();
     }
+    void take_list(const world_view& chosen) noexcept { select(chosen, 0.0F); }
+    [[nodiscard]] bool limited() const noexcept { return columns_.limited(); }
+    [[nodiscard]] bool observe(std::span<const area_part> parts) const noexcept;
     [[nodiscard]] static search_state refusal(const search_request& request) noexcept;
     [[nodiscard]] static constexpr bool empty() noexcept { return false; }
     [[nodiscard]] const path_world& world() const noexcept { return *view_.owner; }
@@ -106,8 +100,8 @@ class world_ground {
                 visit(cell, feet(cell));
     }
     template <class Visit> void for_open(int32_t sheet, const goal_box& box, Visit visit) const {
-        for (int z = box.z0; z <= box.z1; ++z)
-            for (int x = box.x0; x <= box.x1; ++x)
+        for (int z = box.z0; z <= box.z1 && !waits(); ++z)
+            for (int x = box.x0; x <= box.x1 && !waits(); ++x)
                 for_open({sheet, x, z}, visit);
     }
     [[nodiscard]] static bool before(node a, node b) noexcept {
@@ -121,7 +115,9 @@ class world_ground {
     /// How many stands lie in the column of a point.
     [[nodiscard]] int32_t level_count(khaoz_nav_vector point) const noexcept;
     [[nodiscard]] level_cell on_level(khaoz_nav_vector point, int32_t rank) const noexcept;
-    [[nodiscard]] static constexpr bool accepted(node /*cell*/) noexcept { return true; }
+    /// Whether a stand counts, which it does not when the body on it touches a block that is closed for not being
+    /// loaded.
+    [[nodiscard]] bool accepted(node cell) const noexcept { return steps_clear(cell, cell); }
     [[nodiscard]] cell_axes axes(node /*cell*/) const noexcept {
         const auto& extent = world().extent();
         return {{extent.min_x, extent.cell_size}, {extent.min_z, extent.cell_size}, world().first_column()};
@@ -145,14 +141,7 @@ class world_ground {
     /// The water sampled in a column, or minus infinity.
     [[nodiscard]] float water_height(direction column) const noexcept;
 
-    [[nodiscard]] uint32_t area_of(node cell) const noexcept;
-    [[nodiscard]] std::size_t small_area(uint32_t area) const noexcept {
-        return world().areas(view_.body).small_area(area);
-    }
-    [[nodiscard]] uint64_t columns_of(uint32_t area) const noexcept {
-        return uint64_t{world().areas(view_.body).at(area).parts} * block_columns;
-    }
-    [[nodiscard]] area_walk walk(uint32_t area) const noexcept { return {view_, area}; }
+    [[nodiscard]] area_part area_of(node cell) const noexcept;
 
     [[nodiscard]] bool allowed(node cell) const noexcept;
     [[nodiscard]] khaoz_nav_vector feet(node cell) const noexcept;
@@ -169,16 +158,22 @@ class world_ground {
         if (!there)
             return {};
         const auto& body = there->bodies[view_.body];
-        return {&body, view_.areas != 0 && body.refuses(view_.areas)};
+        return {&body, there, view_.areas != 0 && body.refuses(view_.areas), closes_ ? there->rim : uint8_t{0}};
     }
     [[nodiscard]] stand open(const footing& footing, node cell) const noexcept {
-        if (!footing.body) {
-            columns_.miss(block_of(cell.x, cell.z));
-            return {};
+        if (!footing.observed) {
+            if (!columns_.require(footing.loaded, cell.x, cell.z))
+                return {};
+            footing.observed = true;
         }
         const auto at = place_in_block(cell);
         const auto surface = footing.body->surface_of(at);
-        return {footing.body, surface, at, footing.body->noted(surface), footing.guarded};
+        return {footing.body,
+                surface,
+                at,
+                footing.body->noted(surface),
+                footing.guarded,
+                footing.rim != 0 && (footing.rim & touched_from(at)) != 0};
     }
     [[nodiscard]] khaoz_nav_vector feet(const stand& at, node cell) const noexcept {
         const auto [x, z] = centers_.at(cell.x, cell.z);
@@ -190,13 +185,20 @@ class world_ground {
             exits &= ~unsigned{at.body->refused(at.surface, view_.areas).exits};
         if (exits == 0)
             return 0;
-        // A step says that its layer goes on there, and its footprint covers the one at its end. So only the cells
-        // beside a diagonal are asked.
-        return open_exits(exits, true, [&](unsigned to) {
+        exits = open_exits(exits, true, [&](unsigned to) {
             const auto rank = at.body->same_layer(at.surface, at.at, to);
             return rank != no_rank && (view_.areas == 0 || !refused(beside(cell, to, rank)));
         });
+        // When a diagonal crosses only one border, opening its target also checks the companion's block.
+        if (exits > orthogonal_exits && static_cast<unsigned>(at.at.x - 1) >= block_side - 2 &&
+            static_cast<unsigned>(at.at.z - 1) >= block_side - 2)
+            exits = loaded_corner(at.at, cell, exits);
+        return at.leans ? supported(cell, exits) : static_cast<uint8_t>(exits);
     }
+    /// Of the exits of a start's cell, those whose first line from the point itself stays clear too.
+    [[nodiscard]] uint8_t first_steps(node cell, khaoz_nav_vector from, unsigned exits) const noexcept;
+    /// Whether a body stays clear along a line of every block that is closed for not being loaded.
+    [[nodiscard]] bool supported(khaoz_nav_segment line) const noexcept { return !closes_ || no_missing(line); }
     [[nodiscard]] static node neighbour(const stand& at, node cell, std::size_t to) noexcept {
         return beside(cell, to, at.noted ? at.body->same_layer(at.surface, at.at, to) : at.at.rank);
     }
@@ -208,11 +210,25 @@ class world_ground {
     }
     [[nodiscard]] static float price(const link_row& link) noexcept { return link.price; }
     /// The refusal of a link covers its landing too.
-    [[nodiscard]] bool enters(const stand& at, node /*cell*/, const link_row& link) const noexcept {
-        return !at.guarded || !at.body->refuses_link(link, view_.areas);
+    [[nodiscard]] bool enters(const stand& at, node cell, const link_row& link) const noexcept {
+        return (!at.guarded || !at.body->refuses_link(link, view_.areas)) && (!closes_ || lands(cell, link));
     }
 
   private:
+    [[nodiscard]] uint8_t loaded_corner(stand_place at, node cell, unsigned exits) const noexcept;
+    /// Of some exits, those on which the body and what a diagonal passes stay clear.
+    [[nodiscard]] uint8_t supported(node cell, unsigned exits) const noexcept;
+    [[nodiscard]] bool no_missing(khaoz_nav_segment line) const noexcept;
+    [[nodiscard]] bool steps_clear(node from, node to) const noexcept {
+        return !closes_ || no_missing({center(from), center(to)});
+    }
+    [[nodiscard]] bool lands(node cell, const link_row& link) const noexcept;
+    /// The directions in which a step from here can touch another block.
+    [[nodiscard]] unsigned touched_from(stand_place at) const noexcept;
+    [[nodiscard]] khaoz_nav_vector center(node cell) const noexcept {
+        const auto [x, z] = centers_.at(cell.x, cell.z);
+        return {x, 0.0F, z};
+    }
     [[nodiscard]] static node beside(node cell, std::size_t to, uint8_t rank) noexcept {
         return {rank, cell.x + directions[to].x, cell.z + directions[to].z};
     }
@@ -231,6 +247,8 @@ class world_ground {
     world_columns columns_;
     column_centers centers_{};
     walking_price price_{};
+    /// Whether a block that is not loaded has no ground for a stand or a footprint.
+    bool closes_{};
 };
 
 } // namespace khaoz::worlddata::nav

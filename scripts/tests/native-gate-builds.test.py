@@ -131,7 +131,7 @@ class ProbePublication(GateCase):
 
     def test_a_configure_cannot_publish_answers_for_a_changed_sdl_snapshot(self):
         with self.configure_captures(lambda: self.fixture.write(self.vendor, "changed\n")):
-            self.build(final=True)
+            self.assertFalse(self.fixture.build(final=True))
         self.assertTrue(self.capture.is_file())
         self.assertFalse(any(self.probes.store.glob("*.json")))
 

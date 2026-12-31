@@ -86,6 +86,7 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         const auto live = live_ids(seating);
         const auto instances = authored.instances.value_or(effective_authored_instances{});
         const auto transfers = selected(authored.transfers);
+        const auto* map_roofs = authored.map_roofs;
         const effective_roof_input roof_input{
             {},        selected(authored.roof_links), selected(authored.roof_groups), {}, {}, {}, enumeration.children,
             transforms};
@@ -108,10 +109,15 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         std::optional<scene_acquisition_admission::workspace> roof_work;
         if (request.product_rows) {
             roof_work.emplace(request.product_rows->subscope());
-            roof_work->reserve(64U * captured_roof_count(*roofs));
+            const auto own =
+                map_roofs ? std::ranges::count_if(live, [&](auto id) { return map_roofs->is_roof(id); }) : 0;
+            roof_work->reserve(64U * (captured_roof_count(*roofs) + static_cast<std::uint64_t>(own)));
         }
         output.roof_.roofs = materialize_effective_roofs(*roofs);
-        select_roof_inventory(output.roof_.roofs, instances, transfers, live);
+        if (map_roofs)
+            select_scene_roofs(output.roof_.roofs, *map_roofs, live);
+        else
+            select_roof_inventory(output.roof_.roofs, instances, transfers, live);
         auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
                                                       output.markers_.intent, live, output.context().source().patches);
         if (auto* error = std::get_if<findings_refusal>(&checked))

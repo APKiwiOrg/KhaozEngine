@@ -29,7 +29,7 @@ GPU_CALLS = ('GPU', 'GPU Metal')
 GPU_NON_TEST_SKIPS = (
     'Build: Linux x64 native stage', 'Build: macOS ARM64 native stage',
     'Build: Windows x64 native stage', 'Build: Metal test output',
-    'Verify native stage for the Metal candidate',
+    'Verify native stage for the Metal candidate', 'Confirm the library source',
     'Vulkan sync workflow', 'vulkan-window-system-probe', 'metal-window-system-probe',
     'vulkan-headless-linux-arm64', 'vulkan-headless-windows', 'metal-packed-macos-15',
     'desktop-packed',

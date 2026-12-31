@@ -7,42 +7,13 @@ namespace KhaozEngine.TileWorld.Netcode;
 /// <summary>Policy-aware interaction reach built on the default <see cref="TileReach"/> contract.</summary>
 public static class TileInteractionReach
 {
-    static readonly (TileDirection Direction, int X, int Z)[] Corners =
-    {
-        (TileDirection.SW, -1, -1),
-        (TileDirection.SE, 1, -1),
-        (TileDirection.NW, -1, 1),
-        (TileDirection.NE, 1, 1),
-    };
-
     /// <summary>Every interaction anchor admitted by <paramref name="policy"/>, in deterministic order.</summary>
     public static IReadOnlyList<TileCoord> Set(TileCollisionMap map, TileRect footprint, int plane, int agentSize,
         TileInteractionReachPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentOutOfRangeException.ThrowIfLessThan(agentSize, 1);
-        if (!Has(policy, TileInteractionReachPolicy.IncludeDiagonals)
-            && !Has(policy, TileInteractionReachPolicy.IncludeOverlap))
-            return TileReach.Set(map, footprint, plane, agentSize);
-
-        IReadOnlyList<TileCoord> oneTile = OneTileSet(map, footprint, plane, policy);
-        if (agentSize == 1) return oneTile;
-        var anchors = new List<TileCoord>();
-        var seen = new HashSet<TileCoord>();
-        for (int i = 0; i < oneTile.Count; i++)
-        {
-            TileCoord point = oneTile[i];
-            for (int dz = 0; dz < agentSize; dz++)
-                for (int dx = 0; dx < agentSize; dx++)
-                {
-                    var anchor = new TileCoord(point.X - dx, point.Z - dz, plane);
-                    bool overlaps = Overlaps(anchor, agentSize, footprint);
-                    if (overlaps && !Has(policy, TileInteractionReachPolicy.IncludeOverlap)) continue;
-                    if (!TileCollision.CanStand(map, anchor.X, anchor.Z, plane, agentSize)) continue;
-                    if (seen.Add(anchor)) anchors.Add(anchor);
-                }
-        }
-        return anchors;
+        return TileLiveReach.Anchors(map, footprint, plane, agentSize, (byte)policy);
     }
 
     /// <summary>Whether an actor anchor is admitted by the interaction reach policy.</summary>
@@ -51,13 +22,7 @@ public static class TileInteractionReach
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentOutOfRangeException.ThrowIfLessThan(agentSize, 1);
-        if (!Has(policy, TileInteractionReachPolicy.IncludeDiagonals)
-            && !Has(policy, TileInteractionReachPolicy.IncludeOverlap))
-            return TileReach.Contains(map, footprint, plane, from, agentSize);
-        if (from.Plane != plane) return false;
-        IReadOnlyList<TileCoord> set = Set(map, footprint, plane, agentSize, policy);
-        for (int i = 0; i < set.Count; i++) if (set[i].Equals(from)) return true;
-        return false;
+        return TileLiveReach.Contains(map, footprint, plane, from, agentSize, (byte)policy);
     }
 
     /// <summary>Finds the nearest reachable interaction anchor admitted by the policy.</summary>
@@ -69,23 +34,8 @@ public static class TileInteractionReach
         ArgumentOutOfRangeException.ThrowIfLessThan(agentSize, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRadius, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxRadius, TilePathfinder.MaxSearchRadius);
-        if (!Has(policy, TileInteractionReachPolicy.IncludeDiagonals)
-            && !Has(policy, TileInteractionReachPolicy.IncludeOverlap))
-            return TileReach.TryNearest(map, footprint, plane, from, agentSize, maxRadius,
-                out reachTile, out path, scratch);
-
-        reachTile = default;
-        path = TilePath.Empty(from);
-        if (from.Plane != plane || footprint.IsEmpty) return false;
-        if (TileReach.FootprintDistance(footprint, from) > (long)maxRadius + agentSize) return false;
-        IReadOnlyList<TileCoord> candidates = Set(map, footprint, plane, agentSize, policy);
-        if (candidates.Count == 0) return false;
-        TilePath found = TilePathfinder.FindPathToAny(map, plane, from, candidates, agentSize, maxRadius, scratch,
-            out int index);
-        if (!found.Reached) return false;
-        reachTile = candidates[index];
-        path = found;
-        return true;
+        return TileLiveReach.TryNearest(map, footprint, plane, from, agentSize, maxRadius, (byte)policy, scratch,
+            out reachTile, out path);
     }
 
     /// <summary>The deterministic eight-way facing from an admitted anchor toward the target.</summary>
@@ -118,37 +68,8 @@ public static class TileInteractionReach
         return Direction(Math.Sign(dx), Math.Sign(dz));
     }
 
-    static IReadOnlyList<TileCoord> OneTileSet(TileCollisionMap map, TileRect footprint, int plane,
-        TileInteractionReachPolicy policy)
-    {
-        var found = new List<TileCoord>(TileReach.Set(map, footprint, plane));
-        if (footprint.IsEmpty) return found;
-        if (Has(policy, TileInteractionReachPolicy.IncludeDiagonals))
-        {
-            for (int i = 0; i < Corners.Length; i++)
-            {
-                (TileDirection direction, int sx, int sz) = Corners[i];
-                int x = sx < 0 ? footprint.X : footprint.X1 - 1;
-                int z = sz < 0 ? footprint.Z : footprint.Z1 - 1;
-                if (!TileCollision.CanStep(map, x, z, plane, direction)) continue;
-                found.Add(new TileCoord(x + sx, z + sz, plane));
-            }
-        }
-        if (Has(policy, TileInteractionReachPolicy.IncludeOverlap))
-            for (int z = footprint.Z; z < footprint.Z1; z++)
-                for (int x = footprint.X; x < footprint.X1; x++)
-                    if (TileCollision.CanStand(map, x, z, plane)) found.Add(new TileCoord(x, z, plane));
-        return found;
-    }
-
     static bool Has(TileInteractionReachPolicy policy, TileInteractionReachPolicy value) =>
         (policy & value) != 0;
-
-    static bool Overlaps(TileCoord anchor, int size, TileRect footprint) =>
-        (long)anchor.X < (long)footprint.X + footprint.Width
-        && (long)anchor.X + size > footprint.X
-        && (long)anchor.Z < (long)footprint.Z + footprint.Height
-        && (long)anchor.Z + size > footprint.Z;
 
     static TileDirection Direction(int dx, int dz) => (dx, dz) switch
     {

@@ -72,6 +72,7 @@ internal static unsafe class TilePathAdapter
             khaoz_tiles_refusal refusal;
             int status = khaoz_tiles_find_path(lease, &context, &request, &lent, &needed, &found, &outcome, &refusal);
             (workspace.Active, workspace.Used) = (lent.active, lent.used);
+            scratch.Live.Dirty();
             (required, goalIndex) = (needed, found.goal_index);
             if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) return null;
             TileProductOutcome.ThrowIfFailed(status, outcome, refusal);

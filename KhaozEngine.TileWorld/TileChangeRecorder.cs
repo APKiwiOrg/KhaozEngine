@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KhaozEngine.TileWorld;
 
@@ -13,17 +14,17 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
     private readonly List<TileChangedArea> _areas = [];
 
     internal static TileWorldChange Record(TileWorldDocument world, TileWorldStart start,
-        Dictionary<TileRegion, TileRegionJoin>? joined) =>
-        world.Now == start.At ? new() { Document = world, Regions = [], RecordedAreas = [] } : new TileChangeRecorder(world, start).Read(joined);
+        IEnumerable<TileRegionStart> starts, Dictionary<TileRegion, TileRegionJoin>? joined) =>
+        world.Now == start.At ? new() { Document = world, Regions = [], RecordedAreas = [] } : new TileChangeRecorder(world, start).Read(starts, joined);
 
-    private TileWorldChange Read(Dictionary<TileRegion, TileRegionJoin>? joined)
+    private TileWorldChange Read(IEnumerable<TileRegionStart> starts, Dictionary<TileRegion, TileRegionJoin>? joined)
     {
         if (world.RegionMembershipVersion == start.RegionMembership)
         {
-            foreach (var previous in start.Starts)
+            foreach (var previous in starts)
                 if (previous.Region.NeedsRollback(previous)) ReadRegion(previous.Region, previous.Mark);
         }
-        else ReadMembership(joined);
+        else ReadMembership(starts, joined);
 
         var objects = _objects.Finish();
         var markers = _markers.Finish();
@@ -39,18 +40,22 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
         };
     }
 
-    private void ReadMembership(Dictionary<TileRegion, TileRegionJoin>? joined)
+    private void ReadMembership(IEnumerable<TileRegionStart> starts, Dictionary<TileRegion, TileRegionJoin>? joined)
     {
-        var before = new Dictionary<RegionCoord, TileRegionStart>(start.Starts.Length);
-        foreach (var previous in start.Starts) before.Add(previous.Region.Coord, previous);
+        var before = new Dictionary<RegionCoord, TileRegionStart>();
+        foreach (var previous in starts) before.Add(previous.Region.Coord, previous);
         if (joined is not null)
             foreach (var join in joined.Values)
-                if (join.Arrival == TileArrival.Loaded && start.Known.Known.ContainsKey(join.Start.Region.Coord))
+                if (join.Arrival == TileArrival.Loaded && start.Known.State.Contains(join.Start.Region.Coord))
                     before.TryAdd(join.Start.Region.Coord, join.Start);
 
-        foreach (var (key, _) in start.Known.Order)
-            if (!before.ContainsKey(key) && (world.GetRegion(key) is not null || !world.UnloadedRegionHashes.ContainsKey(key)))
-                throw TileEditConflicts.Unloaded(key);
+        TileKnownEntry? conflict = null;
+        foreach (var key in world.UnloadedRegionHashes.Affected(start.Known))
+            if (start.Known.State.Entries.TryGetValue(key, out var row) && row.Row.Known &&
+                (conflict is null || row.Order < conflict.Value.Order) && !before.ContainsKey(key) &&
+                (world.GetRegion(key) is not null || !world.UnloadedRegionHashes.ContainsKey(key)))
+                conflict = row;
+        if (conflict is { } refused) throw TileEditConflicts.Unloaded(refused.Key);
 
         foreach (var (key, previous) in before)
         {
@@ -69,8 +74,9 @@ internal sealed class TileChangeRecorder(TileWorldDocument world, TileWorldStart
             else AddWhole(key, (previous.Region, previous.Mark), current.Mark());
         }
 
-        foreach (var region in world.LoadedRegions)
-            if (!before.ContainsKey(region.Coord)) AddWhole(region.Coord, null, region.Mark());
+        if (joined is null) return;
+        foreach (var region in joined.Keys.OrderBy(static region => region.JoinedAt))
+            if (region.World == world && !before.ContainsKey(region.Coord)) AddWhole(region.Coord, null, region.Mark());
     }
 
     private void ReadRegion(TileRegion region, TileRegionMark before)

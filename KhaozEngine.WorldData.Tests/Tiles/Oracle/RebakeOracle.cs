@@ -175,7 +175,7 @@ internal static class RebakeOracle
         }
     }
 
-    private static void Rebake(Map map, Scene scene, Rect dirty, int plane, List<TileRow> operations)
+    internal static void Rebake(Map map, Scene scene, Rect dirty, int plane, List<TileRow> operations)
     {
         if (IsEmpty(dirty)) return;
         Rect clear = Expand(dirty, 1);

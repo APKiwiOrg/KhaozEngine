@@ -10,8 +10,6 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-using resident_order = std::vector<region_coord>;
-
 product_check deny(khaoz_tiles_admission_reason reason, std::string_view field = {},
                    std::optional<region_coord> region = std::nullopt) {
     product_check result;
@@ -21,7 +19,7 @@ product_check deny(khaoz_tiles_admission_reason reason, std::string_view field =
     return result;
 }
 
-bool lists_the_residents(const resident_order& order, const version& snapshot) {
+bool lists_the_residents(resident_order_view order, const version& snapshot) {
     const auto resident = [&](region_coord coord) { return state_of(snapshot, coord) == KHAOZ_TILES_RESIDENT; };
     return std::cmp_equal(order.size(), std::ranges::distance(loaded_regions(snapshot))) &&
            std::ranges::all_of(order, resident);
@@ -36,7 +34,7 @@ const admission* tiles_state(const version& snapshot) {
 product_check find_gap(const version& snapshot) {
     if (!tile_part<manifest>(snapshot, geometry_kind))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
-    const auto* order = tile_part<resident_order>(snapshot, order_kind);
+    const auto order = order_of(snapshot);
     if (!order || !lists_the_residents(*order, snapshot) || order_has_repeats(snapshot))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
 
@@ -111,9 +109,10 @@ std::uint32_t product_view::membership(region_coord coord) const {
 
 product_view product_view_of(const version& snapshot, product_need need) {
     const auto& geometry = admitted(tile_part<manifest>(snapshot, geometry_kind));
+    const auto order = order_of(snapshot);
     product_view view{&snapshot,
                       {geometry.tile_size, geometry.plane_count, geometry.plane_height},
-                      admitted(tile_part<resident_order>(snapshot, order_kind)),
+                      admitted(order ? &*order : nullptr),
                       nullptr,
                       nullptr,
                       {}};

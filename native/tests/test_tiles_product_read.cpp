@@ -71,9 +71,7 @@ TEST_SUITE("tiles_product_read") {
         const auto state = [&]() -> admission& {
             return writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value;
         };
-        const auto order = [&]() -> std::vector<region_coord>& {
-            return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
-        };
+        const auto order = [&]() -> std::vector<region_coord>& { return test::draft_broken_order(*writer); };
         const auto remove = [&](tile_kind kind, region_coord coord = {}) {
             writer->remove(tile_key(kind, coord), change_cause::edit);
         };

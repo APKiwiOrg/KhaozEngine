@@ -95,11 +95,12 @@ bool same_deltas(const tile_block& previous, const sculpt_tile& next) noexcept {
 using tile_edits = std::map<block_key, const sculpt_tile*>;
 
 bool retains_sculpt(const version& snapshot, const tile_edits& edits) {
-    const auto entries = snapshot.entries();
     constexpr auto tile = sculpt_tile_key({});
-    return std::ranges::any_of(entries, [&](const version_entry& entry) {
-        return entry.key.area == tile.area && entry.key.kind == tile.kind && !edits.contains(entry.key);
-    });
+    const auto existing = snapshot.entries(tile).size();
+    if (existing > edits.size())
+        return true;
+    const auto touched = std::ranges::count_if(edits, [&](const auto& edit) { return snapshot.find(edit.first); });
+    return existing > static_cast<std::size_t>(touched);
 }
 
 } // namespace

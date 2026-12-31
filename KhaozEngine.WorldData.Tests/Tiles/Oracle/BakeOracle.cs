@@ -239,30 +239,33 @@ internal static class BakeOracle
         return new(new Dictionary<MapOracle.RegionCoord, ushort[][]>(), planeCount);
     }
 
-    private static Map Bake(Scene scene, List<TileRow> operations)
+    internal static Map Bake(Scene scene, List<TileRow> operations, bool gameRule = false)
     {
         Map map = NewMap(scene.World.Heights.PlaneCount);
         Region[] regions = scene.World.Heights.Regions;
-        for (int i = 0; i < regions.Length; i++) AddRegionWithGround(map, scene.World, regions[i].Coord, operations);
+        for (int i = 0; i < regions.Length; i++) AddRegionWithGround(map, scene.World, regions[i].Coord, operations, gameRule);
         for (int i = 0; i < regions.Length; i++)
             for (int slot = 0; slot < scene.Objects[i].Length; slot++) ApplyObject(map, scene.Archetypes, scene.Objects[i][slot]);
         return map;
     }
 
-    internal static void AddRegionWithGround(Map map, Cells world, Key coord, List<TileRow> operations)
+    /// <summary>A ground rule as a game can bring one. It asks nothing of the world.</summary>
+    internal static bool GameBlocks(int x, int z, int plane) => ((x * 17 + z * 7 + plane * 13) & 31) < 9;
+
+    internal static void AddRegionWithGround(Map map, Cells world, Key coord, List<TileRow> operations, bool gameRule = false)
     {
         var added = new MapOracle.RegionCoord(coord.Rx, coord.Rz);
         Record(operations, AddAction, added);
         MapOracle.EnsureRegion(map.Regions, map.PlaneCount, added);
         var rect = new Rect(added.Rx * Size, added.Rz * Size, Size, Size);
-        for (int p = 0; p < world.Heights.PlaneCount; p++) BakeGround(map, world, rect, p);
+        for (int p = 0; p < world.Heights.PlaneCount; p++) BakeGround(map, world, rect, p, gameRule);
     }
 
-    private static void BakeGround(Map map, Cells world, Rect rect, int plane)
+    private static void BakeGround(Map map, Cells world, Rect rect, int plane, bool gameRule)
     {
         for (int z = rect.Z; z < rect.Z1; z++)
             for (int x = rect.X; x < rect.X1; x++)
-                if (IsGroundBlocked(world, x, z, plane)) map.Or(x, z, plane, Blocked);
+                if (gameRule ? GameBlocks(x, z, plane) : IsGroundBlocked(world, x, z, plane)) map.Or(x, z, plane, Blocked);
     }
 
     internal static bool IsGroundBlocked(Cells world, int x, int z, int plane) =>

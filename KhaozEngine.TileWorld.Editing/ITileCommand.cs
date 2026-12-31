@@ -7,7 +7,11 @@ namespace KhaozEngine.TileWorld.Editing;
 /// renderer invalidation work in.</summary>
 /// <param name="Rect">The world tile rect, far edges exclusive.</param>
 /// <param name="Plane">The plane the rect applies to.</param>
-public readonly record struct TileDirtyRect(TileRect Rect, int Plane);
+public readonly record struct TileDirtyRect(TileRect Rect, int Plane)
+{
+    /// <summary>The foliage layer whose change this area reports, or null for ground and objects. Collision ignores foliage.</summary>
+    public string? FoliageLayerId { get; init; }
+}
 
 /// <summary>One reversible edit to a <see cref="TileWorldDocument"/>.</summary>
 public interface ITileCommand
@@ -29,6 +33,12 @@ public interface ITileCommand
 }
 
 interface ITileEngineCommand : ITileCommand { }
+
+/// <summary>A command whose declared areas belong to one foliage layer.</summary>
+interface ITileFoliageCommand : ITileEngineCommand
+{
+    string LayerId { get; }
+}
 
 /// <summary>Shared base for the concrete tile commands: carries the label, the accumulated dirty rects, and a
 /// no-merge default, so a command only writes the mutation itself.</summary>

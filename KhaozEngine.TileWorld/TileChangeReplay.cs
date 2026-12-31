@@ -161,22 +161,39 @@ internal sealed class TileChangeReplay
                 !_objects.Removes(entry.Region, entry.Item)) ids.Retain(id, entry.Region.Coord);
         }
         _repairIds = scan;
-        if (scan is not null || names.Any)
+        if (scan is not null)
             foreach (var region in _world.LoadedRegions)
             {
                 if (_remove.Contains(region.Coord)) continue;
-                if (scan is not null)
-                    foreach (var item in region.Objects.Items)
-                        if (scan.Contains(item.Id) && !_objects.Removes(region, item)) ids.Retain(item.Id, region.Coord);
-                if (names.Any)
-                    foreach (var marker in region.Markers.Items)
-                        if (!_markers.Removes(region, marker)) names.Retain(TileFileText.Spelling(marker.Name), region.Coord);
+                foreach (var item in region.Objects.Items)
+                    if (scan.Contains(item.Id) && !_objects.Removes(region, item)) ids.Retain(item.Id, region.Coord);
             }
+        RetainMarkers(names);
         var memory = _world.EditMemory!;
         memory.CountUnloaded(ids, names);
         memory.CountBrought(ids, names);
         ids.Check(TileEditConflicts.Object);
         names.Check(TileEditConflicts.Marker);
+    }
+
+    private void RetainMarkers(TileReplayKeys<string> names)
+    {
+        foreach (string name in names.Keys)
+        {
+            int count = 0;
+            TileRegion? last = null;
+            foreach (var region in _world.MarkerDirectory.Holding(_world, name))
+            {
+                if (_remove.Contains(region.Coord)) continue;
+                foreach (var marker in region.Markers.Items)
+                {
+                    if (TileFileText.Spelling(marker.Name) != name || _markers.Removes(region, marker)) continue;
+                    count++;
+                    if (last is null || last.JoinedAt < region.JoinedAt) last = region;
+                }
+            }
+            if (last is not null) names.Retain(name, last.Coord, count);
+        }
     }
 
     private void Apply()

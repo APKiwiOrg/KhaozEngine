@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -56,6 +57,8 @@ public class TileWorldManifestRefusalTests
     [InlineData("formatVersion", null, TileWorldRefusal.ManifestFormatVersionMissing)]
     [InlineData("planeCount", "0", TileWorldRefusal.ManifestPlaneCountInvalid)]
     [InlineData("tileSize", "0", TileWorldRefusal.ManifestTileSizeInvalid)]
+    [InlineData("tileSize", "-1", TileWorldRefusal.ManifestTileSizeInvalid)]
+    [InlineData("tileSize", "1e39", TileWorldRefusal.ManifestTileSizeInvalid)]
     [InlineData("id", "\" \"", TileWorldRefusal.ManifestIdMissing)]
     public void Load_identifies_an_invalid_manifest_field(string field, string? value, TileWorldRefusal reason)
     {
@@ -73,7 +76,8 @@ public class TileWorldManifestRefusalTests
         Assert.Equal(path, ex.SourceName);
         Assert.Equal(field, ex.Field);
         if (reason == TileWorldRefusal.ManifestPlaneCountInvalid) Assert.Equal(0, ex.PlaneCount);
-        if (reason == TileWorldRefusal.ManifestTileSizeInvalid) Assert.Equal(0f, ex.TileSize);
+        if (reason == TileWorldRefusal.ManifestTileSizeInvalid)
+            Assert.Equal(float.Parse(value!, CultureInfo.InvariantCulture), ex.TileSize);
 
         File.WriteAllText(path, original);
         Assert.Equal("test", TileWorldFile.Load(tmp.Path).Id);

@@ -4,6 +4,7 @@
 #include "byte_codec.hpp"
 #include "marker_index.hpp"
 #include "region_write.hpp"
+#include "resident_order.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,7 +34,7 @@ region_hashes complete_hashes(const version& snapshot, const std::vector<manifes
         if (!listed || !hashes.emplace(std::pair(row.rz, row.rx), row.hash).second)
             throw invalid_manifest_row{};
     }
-    const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
+    const auto order = order_of(snapshot);
     if (!order) {
         error.admission_reason = KHAOZ_TILES_INCOMPLETE_SCOPE;
         throw write_refused{};

@@ -104,6 +104,7 @@ void refuse_caught(const row_place& place, std::string_view list, std::string_vi
             refuse_missing(place, std::move(names));
         }
     } catch (...) {
+        refuse_caught(place);
     }
     refuse_caught(place);
 }

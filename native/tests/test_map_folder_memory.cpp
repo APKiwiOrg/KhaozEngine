@@ -836,6 +836,7 @@ TEST_CASE("many rows and long rows of each list charge what they take") {
     // Every # is the number of the row, and all numbers have as many digits.
     const auto many = [](std::string_view row, int count = 2'000) {
         std::vector<std::string> rows;
+        rows.reserve(static_cast<std::size_t>(count));
         for (int n = 0; n < count; ++n)
             rows.push_back(changed_everywhere(std::string(row), {"#", std::to_string(10'000 + n)}));
         return rows;

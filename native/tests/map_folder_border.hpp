@@ -77,7 +77,7 @@ class border_map {
             if (kind == "settings") {
                 continue;
             } else if (kind == "thing") {
-                add_home({number(cells[1]), number(cells[2])}, cells[3], cells[4]);
+                add_home(cells[3], {number(cells[1]), number(cells[2])}, cells[4]);
             } else if (kind == "brought") {
                 brought.emplace_back(cells[2]);
             } else if (kind == "patch") {
@@ -126,7 +126,7 @@ class border_map {
     std::vector<std::string> brought;
 
   private:
-    void add_home(place at, std::string_view list, std::string_view row) {
+    void add_home(std::string_view list, place at, std::string_view row) {
         const std::map<std::string_view, std::string_view> scene_names{
             {"placement", "Placement:"}, {"instance", "Prefab:"}, {"light", "Light:"}, {"water", "WaterBody:"}};
         if (const auto name = scene_names.find(list); name != scene_names.end())

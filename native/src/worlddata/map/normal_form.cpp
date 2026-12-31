@@ -28,7 +28,7 @@ std::string_view first_letters(std::string_view utf8, std::size_t most) noexcept
     auto end = most;
     while (end > 0 && (static_cast<unsigned char>(utf8[end]) & 0xC0U) == 0x80U)
         --end;
-    return utf8.substr(0, end == 0 ? utf8.size() : end);
+    return {utf8.data(), end == 0 ? utf8.size() : end};
 }
 
 } // namespace

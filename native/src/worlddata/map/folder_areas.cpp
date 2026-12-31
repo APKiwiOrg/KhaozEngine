@@ -183,16 +183,20 @@ std::vector<lattice_address> outermost(const lattice_frame& on, std::span<const 
         exact_xz still;
         scene_box moved;
     };
-    using is_farther = bool (*)(const sides&, const sides&);
+    struct compared {
+        const sides& next;
+        const sides& reach;
+    };
+    using is_farther = bool (*)(const compared&);
     constexpr std::array<is_farther, 8> farther{
-        [](const sides& a, const sides& b) { return a.still.x < b.still.x; },
-        [](const sides& a, const sides& b) { return a.still.z < b.still.z; },
-        [](const sides& a, const sides& b) { return a.still.x > b.still.x; },
-        [](const sides& a, const sides& b) { return a.still.z > b.still.z; },
-        [](const sides& a, const sides& b) { return a.moved.min_x < b.moved.min_x; },
-        [](const sides& a, const sides& b) { return a.moved.min_z < b.moved.min_z; },
-        [](const sides& a, const sides& b) { return a.moved.max_x > b.moved.max_x; },
-        [](const sides& a, const sides& b) { return a.moved.max_z > b.moved.max_z; }};
+        [](const compared& both) { return both.next.still.x < both.reach.still.x; },
+        [](const compared& both) { return both.next.still.z < both.reach.still.z; },
+        [](const compared& both) { return both.next.still.x > both.reach.still.x; },
+        [](const compared& both) { return both.next.still.z > both.reach.still.z; },
+        [](const compared& both) { return both.next.moved.min_x < both.reach.moved.min_x; },
+        [](const compared& both) { return both.next.moved.min_z < both.reach.moved.min_z; },
+        [](const compared& both) { return both.next.moved.max_x > both.reach.moved.max_x; },
+        [](const compared& both) { return both.next.moved.max_z > both.reach.moved.max_z; }};
     if (points.size() <= farther.size())
         return {points.begin(), points.end()};
     const ground_frame frame{on, 0};
@@ -215,7 +219,7 @@ std::vector<lattice_address> outermost(const lattice_frame& on, std::span<const 
     for (const auto& address : points) {
         const auto next = sides_of(address);
         for (std::size_t side = 0; side < farther.size(); ++side)
-            if (farther[side](next, found[side].reach))
+            if (farther[side]({next, found[side].reach}))
                 found[side] = {next, address};
     }
     std::vector<lattice_address> kept;

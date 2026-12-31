@@ -201,7 +201,7 @@ class name_finder {
         for (std::size_t at = 0; at < objects.size(); ++at) {
             const canonical_object row(objects[at]);
             if (const auto model = row.find("assetId"))
-                add_brought(row.at("id"), *model, taken, things.row_of(thing_list::placement, at), at);
+                add_brought(row.at("id"), taken, *model, things.row_of(thing_list::placement, at), at);
             if (const auto number = row.find("numericId"))
                 add_number(number_in(*number), row.at("id"), thing_kind::placement,
                            things.row_of(thing_list::placement, at), false);
@@ -243,7 +243,7 @@ class name_finder {
     }
 
     /// The floors, rooms and lights that the model of an object brings, under the names that format 9 gives them.
-    void add_brought(std::string_view object, std::string_view model, const attached& taken, const row_place& at,
+    void add_brought(std::string_view object, const attached& taken, std::string_view model, const row_place& at,
                      std::size_t row) {
         const auto* asset = models_.graph().find_asset(canonical_decoded(model));
         if (asset == nullptr)
@@ -403,7 +403,7 @@ struct loose_name {
 };
 
 /// Whether a record of this type can stand where the member names it.
-bool fits_member(std::string_view member, std::string_view type) {
+bool fits_member(const loose_name& name, std::string_view type) {
     constexpr std::array<std::pair<std::string_view, std::string_view>, 17> types{{{"lowerChain", R"("chain")"},
                                                                                    {"upperChain", R"("chain")"},
                                                                                    {"bandBottom", R"("chain")"},
@@ -422,7 +422,7 @@ bool fits_member(std::string_view member, std::string_view type) {
                                                                                    {"opening", R"("opening")"},
                                                                                    {"openings", R"("opening")"}}};
     const auto rows = std::span(types);
-    if (const auto found = std::ranges::find(rows, member, &std::pair<std::string_view, std::string_view>::first);
+    if (const auto found = std::ranges::find(rows, name.member, &std::pair<std::string_view, std::string_view>::first);
         found != rows.end())
         return found->second == type;
     // What is left names the owner of the shape of a link.
@@ -435,15 +435,15 @@ template <typename Work> class loose_names {
     loose_names(const folder_settings& settings, const Work& work) noexcept : settings_(settings), work_(work) {}
 
     /// The names in the ground, in an indoor floor and the floor of an object are of the map itself.
-    void walk_row(thing_list list, std::string_view row) const { walk(row, {}, list == thing_list::placement); }
-    void walk_patch(std::string_view row) const { walk(row, {}, true); }
-    void walk_settings(std::string_view row) const { walk(row, {}, false); }
+    void walk_row(thing_list list, std::string_view row) const { walk(row, list == thing_list::placement, {}); }
+    void walk_patch(std::string_view row) const { walk(row, true, {}); }
+    void walk_settings(std::string_view row) const { walk(row, false, {}); }
 
   private:
-    void walk(std::string_view text, std::string_view member, bool own) const {
+    void walk(std::string_view text, bool own, std::string_view member) const {
         if (text.starts_with('[')) {
             for (const auto item : canonical_elements(text))
-                walk(item, member, own);
+                walk(item, own, member);
         } else if (text.starts_with('{')) {
             const canonical_object object(text);
             const auto members = object.members();
@@ -455,7 +455,7 @@ template <typename Work> class loose_names {
             add_members(object, member, own);
             // A border of a room holds the name of its record one step deeper.
             for (const auto& next : members)
-                walk(next.value, next.name == "record" ? member : next.name, own || next.name == "indoorSpan");
+                walk(next.value, own || next.name == "indoorSpan", next.name == "record" ? member : next.name);
         }
     }
 
@@ -491,7 +491,7 @@ bool may_name(const loose_name& name, const home_row* home) {
     if (!name.own)
         return true;
     return !home->from_building && home->object.empty() &&
-           (name.anchor.empty() || (home->anchor == name.anchor && fits_member(name.member, home->type)));
+           (name.anchor.empty() || (home->anchor == name.anchor && fits_member(name, home->type)));
 }
 
 /// Whether one building or the model of one object brings both.
@@ -539,11 +539,11 @@ class settings_links {
         : settings_(settings), names_(names), budget_(budget) {
         for (const auto floor : settings.surfaces()) {
             const canonical_object row(floor);
-            if (auto homes = homes_in(floor, "surface", row); !homes.empty())
+            if (auto homes = homes_in("surface", row, floor); !homes.empty())
                 floors_.emplace(row.at("id"), std::move(homes));
         }
         for (const auto& layer : settings.layers())
-            if (auto homes = homes_in(layer.row, "plantLayer", canonical_object(layer.row)); !homes.empty())
+            if (auto homes = homes_in("plantLayer", canonical_object(layer.row), layer.row); !homes.empty())
                 layers_.emplace(layer.number, std::move(homes));
     }
 
@@ -558,8 +558,8 @@ class settings_links {
     }
 
   private:
-    std::vector<const home_row*> homes_in(std::string_view row, std::string_view kind,
-                                          const canonical_object& members) {
+    std::vector<const home_row*> homes_in(std::string_view kind, const canonical_object& members,
+                                          std::string_view row) {
         std::vector<const home_row*> homes;
         const auto add = [&](const loose_name& target) {
             const auto* home = names_.home_for(target.kind, target.id);

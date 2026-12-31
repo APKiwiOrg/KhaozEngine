@@ -147,7 +147,7 @@ TEST_CASE("a window of cells and plants that runs out of memory gives everything
         CAPTURE(start);
         const auto line = std::ranges::find_if(lines, [start](const auto& row) { return row.starts_with(start); });
         REQUIRE(line != lines.end());
-        const auto fields = map_prefab_inventory_trace::columns<23>(*line, '\t');
+        const auto fields = map_prefab_inventory_trace::columns<24>(*line, '\t');
         auto source = map_placement_trace::open_window(fields[0], fields[1] == "border", fields[2]);
         if (fields[0] == "shore") {
             // The smallest window that still has both kinds of cells and a chunk with plants.
@@ -163,7 +163,7 @@ TEST_CASE("the products of a window account for the storage they keep" *
           doctest::test_suite("map_placement_window_allocations")) {
     std::size_t whole = 0;
     for (const auto& line : window_rows()) {
-        const auto fields = map_prefab_inventory_trace::columns<23>(line, '\t');
+        const auto fields = map_prefab_inventory_trace::columns<24>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);

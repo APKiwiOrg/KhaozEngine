@@ -5545,7 +5545,9 @@ canonical cell roof inventories. The optional roof index addresses the row's eva
 contains that placement. A row names its layer by its number in the policy. A cell has the box around its members, and
 where the layer welds its merged mesh, also the place of each member in floats of the map. The routes of all placements
 stand beside the rows, since an animated placement has none.
-`worlddata.MapPlacementWindowSeeds` compares 67 windows with the managed preparation, 44 of
+A cell takes the query limits of its window. Its roofs are read over the whole cell, 1024 m on the public maps, so a
+clustered roof can need more than the default 256 candidate patches: more than 512 on `rooms` and more than 1024 on `yard`.
+`worlddata.MapPlacementWindowSeeds` compares 87 windows of the public maps with the managed preparation, 62 of
 them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
@@ -5553,7 +5555,8 @@ between them, and checks two roof products held concurrently and the peak of an 
 
 The scene of the window, the inputs and the chunks of the plants and the cells count on one ledger. Patch scopes,
 prepared faces, selected resources and paint targets accumulate across them. A chunk asks the ledger before
-each compilation, because its paint takes faces that its own limit does not know. Prepared bytes follow the window,
+each compilation, because its paint takes faces that its own limit does not know. So does each cell of the old tile
+recipe in a support grid: like the managed compile it reserves 768 faces, however few it has. Prepared bytes follow the window,
 cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
 storage before allocation. Roof planning and validation use temporary workspace, and finished roof
 buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed

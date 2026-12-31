@@ -18,9 +18,10 @@ class plant_ledger {
     plant_ledger& operator=(const plant_ledger&) = delete;
     ~plant_ledger() { static_cast<void>(settle()); }
 
-    /// Counts what the chunk has done, or is about to compile, since the last call. False ends the chunk: its paint
-    /// takes faces that its own limit does not know, so the ledger can be full first.
-    [[nodiscard]] bool settle() noexcept;
+    /// Counts what the chunk has done, or is about to compile, since the last call, and the faces that a compilation
+    /// reserves beyond its own. False ends the chunk: its limit knows neither these nor the faces of its paint, so the
+    /// ledger can be full first.
+    [[nodiscard]] bool settle(std::int64_t beyond = 0) noexcept;
     /// Keeps a refusal that the ledger gave to the paint of the chunk.
     void refuse(const refusal& detail) noexcept;
     [[nodiscard]] const std::optional<refusal>& refused() const noexcept { return refused_; }

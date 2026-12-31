@@ -44,24 +44,24 @@ public sealed partial class MapPlacementCellTraceTests
         void Add(string map, string placement, MapResolvedAsset asset, MapEffectiveTransform pose)
         {
             string input = FormattableString.Invariant($"{map}\t{placement}\t{asset.Id}\t{Numbers(Bits(pose.X), Bits(pose.Y), Bits(pose.Z), Bits(pose.YawRadians), Bits(pose.Scale))}\t");
-            try
-            {
-                long x = checked((long)Math.Floor(pose.X)), y = checked((long)Math.Floor(pose.Y)), z = checked((long)Math.Floor(pose.Z));
-                var m = MapRenderTransform.ToLocal(pose, new(x, y, z));
-                var bounds = NativeMapPlacements.Bounds(asset, pose);
-                string matrix = Numbers(Bits(m.M11), Bits(m.M12), Bits(m.M13), Bits(m.M14),
-                    Bits(m.M21), Bits(m.M22), Bits(m.M23), Bits(m.M24), Bits(m.M31), Bits(m.M32), Bits(m.M33), Bits(m.M34),
-                    Bits(m.M41), Bits(m.M42), Bits(m.M43), Bits(m.M44));
-                string extent = Numbers(Bits(bounds.MinX), Bits(bounds.MinY), Bits(bounds.MinZ), Bits(bounds.MaxX),
-                    Bits(bounds.MaxY), Bits(bounds.MaxZ));
-                rows.Add(input + FormattableString.Invariant($"{x},{y},{z},{matrix},{extent}"));
-            }
+            try { rows.Add(input + Geometry(asset, pose)); }
             catch (OverflowException) { rows.Add(input + "NotRepresentable"); }
             catch (MapDocumentException refusal)
             {
                 rows.Add(input + FormattableString.Invariant($"{refusal.Reason},{refusal.FieldPath ?? "-"}"));
             }
         }
+    }
+
+    /// <summary>The anchor, the matrix from there and the box of one placement, bit for bit.</summary>
+    static string Geometry(MapResolvedAsset asset, MapEffectiveTransform pose)
+    {
+        long x = checked((long)Math.Floor(pose.X)), y = checked((long)Math.Floor(pose.Y)), z = checked((long)Math.Floor(pose.Z));
+        var m = MapRenderTransform.ToLocal(pose, new(x, y, z));
+        string matrix = Numbers(Bits(m.M11), Bits(m.M12), Bits(m.M13), Bits(m.M14),
+            Bits(m.M21), Bits(m.M22), Bits(m.M23), Bits(m.M24), Bits(m.M31), Bits(m.M32), Bits(m.M33), Bits(m.M34),
+            Bits(m.M41), Bits(m.M42), Bits(m.M43), Bits(m.M44));
+        return FormattableString.Invariant($"{x},{y},{z},{matrix},{Box(NativeMapPlacements.Bounds(asset, pose))}");
     }
 
     static string Numbers(params ulong[] values) => string.Join(',', values.Select(v => v.ToString(CultureInfo.InvariantCulture)));

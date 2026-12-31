@@ -1,5 +1,6 @@
 #include "map_placement_trace_scene.hpp"
 #include "worlddata/map/filled.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 
 #include <doctest/doctest.h>
 
@@ -46,7 +47,7 @@ std::string refused(const map::window_failure& failure) {
         text << failure.detail->layer_id().view() << ',' << failure.detail->asset_id().view();
     else
         text << '-';
-    text << "\t-\t-\t-\t-\t-\t-";
+    text << "\t-\t-\t-\t-\t-\t-\t-";
     return text.str();
 }
 
@@ -202,6 +203,11 @@ std::string serialized(const map::window_placement_rows& product, const map::win
     add_details(text, product);
     text << '\t';
     add_groups(text, plants);
+    text << '\t';
+    joined(text, product.rows, ',', [&](const map::placement_render_row& row) {
+        const auto bits = map_placement_trace::geometry_text(row.geometry);
+        text << map::hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(bits)))).substr(0, 16);
+    });
     return text.str();
 }
 
@@ -253,7 +259,7 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     std::optional<std::array<map::drawn_stamp, 2>> two_layer_stamps;
     std::optional<map::drawn_stamp> roof_door;
     while (std::getline(input, line)) {
-        const auto fields = trace::columns<23>(line, '\t');
+        const auto fields = trace::columns<24>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
@@ -324,5 +330,5 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(count == 67);
+    CHECK(count == 87);
 }

@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
@@ -24,7 +26,7 @@ public sealed partial class MapPlacementCellTraceTests
     [Fact]
     public void PlacementWindowInventoryMatchesManagedCellsAndMemberOrder()
     {
-        var rows = new List<string> { "map\twindow\tpolicy\tlimits\tpeak\tscopes\tfaces\tresources\tstep\tstatus\tcapacity\tcells\tplacements\troofs\tdomains\troof-indexes\trefusal-ids\tplants\tlayers\twelds\tcell-bounds\troutes\tplant-groups" };
+        var rows = new List<string> { "map\twindow\tpolicy\tlimits\tpeak\tscopes\tfaces\tresources\tstep\tstatus\tcapacity\tcells\tplacements\troofs\tdomains\troof-indexes\trefusal-ids\tplants\tlayers\twelds\tcell-bounds\troutes\tplant-groups\tgeometry" };
         foreach (string name in new[] { "cave", "rooms", "shore" })
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
@@ -35,6 +37,9 @@ public sealed partial class MapPlacementCellTraceTests
             {
                 long faces = Add(name, border, "cluster", Open(documents, assets), Policy("tree", 30, [])).Faces;
                 Add(name, border, "ordinary", Open(documents, assets), new([], 256));
+                // A roof cell of 1024 m asks for 513 patches or more here and for 1025 or more in yard, however small the window is.
+                if (name == "rooms")
+                    Add(name, border, "cluster-wide", Open(documents, assets), Policy("tree", 30, []));
                 if (name == "cave" && !border)
                     Add(name, border, "cluster-faces", Open(documents, assets, new(Faces: (int)faces - 1)), Policy("tree", 30, []));
                 if (name == "shore" && !border)
@@ -48,6 +53,22 @@ public sealed partial class MapPlacementCellTraceTests
             {
                 Joined(documents, assets);
                 Painted(MapDocumentSource.FromDocument(ShoreUnderPaint(folder)), assets);
+            }
+        }
+        foreach (string name in new[] { "river", "stacked", "yard" })
+        {
+            string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
+            var assets = MapAssetClosure.Load(MapDocumentFile.Load(Path.Combine(folder, "whole.json")).NativeAssets, new MapDirectoryAssetSource(folder));
+            using var documents = MapDocumentSource.OpenTiled(Path.Combine(folder, "tiled"), new() { VerifyTileHashes = true });
+            foreach (bool border in new[] { false, true })
+            {
+                var ends = Add(name, border, "ordinary", Open(documents, assets), new([], 256), plants: true).Ends;
+                // A cell of the old tile recipe reserves 768 faces that the limit of its chunk does not know.
+                if (name == "yard" && !border)
+                    foreach (long faces in new[] { ends["placement_cells"].Faces + 768, ends["plant_rows"].Faces - 1 })
+                        Assert.Null(Add(name, border, "ordinary", Open(documents, assets, new(Faces: (int)faces)), new([], 256), plants: true).Whole);
+                foreach (string kind in name == "yard" ? new[] { "item", "roof", "roof-wide" } : ["tree"])
+                    Add(name, border, "cluster-" + kind, Open(documents, assets), Policy(kind.Replace("-wide", "", StringComparison.Ordinal), 30, []), plants: true);
             }
         }
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
@@ -153,7 +174,8 @@ public sealed partial class MapPlacementCellTraceTests
         {
             var source = opened.Source;
             var admission = new MapSceneAdmission(source.Data.Limits);
-            var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Full;
+            var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Whole(name);
+            if (label.EndsWith("wide", StringComparison.Ordinal)) scope = scope with { Surfaces = scope.Surfaces with { Limits = scope.Surfaces.Limits with { MaxCandidatePatches = 2048 } } };
             if (label.Contains("placed", StringComparison.Ordinal)) scope = scope with { MotionPaddingMetres = .25 };
             var ends = new Dictionary<string, WindowEnd>(StringComparer.Ordinal);
             string step = "scene", ids = "-";
@@ -170,7 +192,7 @@ public sealed partial class MapPlacementCellTraceTests
                 return new(admission.PreparedFaces, ends, status == "CompleteForScope" ? answer : null);
             }
             WindowRun Refused(object status, MapSceneCapacity? capacity) =>
-                Row($"{status}", WindowCapacity(capacity), "-\t-\t-\t-\t-", "-", "-\t-\t-\t-\t-");
+                Row($"{status}", WindowCapacity(capacity), "-\t-\t-\t-\t-", "-", "-\t-\t-\t-\t-\t-");
             try
             {
                 var acquired = MapSceneAcquisition.Run(source, scope, admission);
@@ -228,6 +250,9 @@ public sealed partial class MapPlacementCellTraceTests
                     return FormattableString.Invariant($"{anchor.X},{anchor.Y},{anchor.Z},{Bits(area.MinX)},{Bits(area.MinZ)},{Bits(area.MaxX)},{Bits(area.MaxZ)}");
                 }).DefaultIfEmpty("-"));
                 string indices = string.Join(',', selected.Select(p => WindowRoofIndex(p.Placement.PlacementId, p.Roofs)).DefaultIfEmpty("-"));
+                string geometry = string.Join(',', ordinary.Select(p => (Scene: window, Placement: p)).Concat(cells.Cells.SelectMany(c => c.Members.Select(p => (c.Scene, Placement: p))))
+                    .Select(p => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                        Geometry(window.Source.Data.Assets.GetAsset(p.Placement.AssetId), NativeMapPlacements.Pose(p.Scene, p.Placement)))))[..16]).DefaultIfEmpty("-"));
                 string layers = string.Join(',', selected.Select(p => policy.For(p.Placement.AssetId) is { } layer
                     ? FormattableString.Invariant($"{policy.Layers.TakeWhile(l => l != layer).Count()}") : "-").DefaultIfEmpty("-"));
                 string welds = string.Join(';', cells.Cells.Select(c => policy.Layers.Single(l => l.Id == c.Key.LayerId).HlodWeldCell > 0
@@ -236,7 +261,7 @@ public sealed partial class MapPlacementCellTraceTests
                     NativeMapPlacements.Bounds(window.Source.Data.Assets.GetAsset(p.AssetId), NativeMapPlacements.Pose(c.Scene, p))).Aggregate((a, b) => a.Union(b)))).DefaultIfEmpty("-"));
                 string routes = string.Join(',', window.Placements.Select(p => $"{routing.Entries[p.PlacementId]}").DefaultIfEmpty("-"));
                 return Row("CompleteForScope", "-", $"{summaries}\t{placements}\t{roofIds}\t{domains}\t{indices}", rowsOfPlants,
-                    $"{layers}\t{welds}\t{bounds}\t{routes}\t{string.Join(';', groups.Select(g => $"{g.OwnerId}:{g.Digest[..16]}:{Box(g.Bounds)}").DefaultIfEmpty("-"))}");
+                    $"{layers}\t{welds}\t{bounds}\t{routes}\t{string.Join(';', groups.Select(g => $"{g.OwnerId}:{g.Digest[..16]}:{Box(g.Bounds)}").DefaultIfEmpty("-"))}\t{geometry}");
             }
             catch (MapSceneSourceException error) { return Refused(error.Status, error.Capacity); }
             catch (MapSceneCapacityException error) { return Refused(MapSceneStatus.CapacityExceeded, error.Capacity); }

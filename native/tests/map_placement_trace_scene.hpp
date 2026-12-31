@@ -8,11 +8,13 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -97,10 +99,17 @@ inline opened_window open_window(std::string_view name, bool border, std::string
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::scene_generation>>(captured));
     auto scope = full_window();
     if (border) {
-        scope.draw = name == "cave" ? map::scene_box{2, -64, 2.5, 6, 32, 3.5} : map::scene_box{-1, -64, -1, 2, 32, 2};
-        scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
-        scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
+        scope.draw = name == "cave"      ? map::scene_box{2, -64, 2.5, 6, 32, 3.5}
+                     : name == "yard"    ? map::scene_box{-2, -64, -6, 4, 32, -1}
+                     : name == "stacked" ? map::scene_box{6, -64, -3, 8, 32, -1}
+                                         : map::scene_box{-1, -64, -1, 2, 32, 2};
+    } else if (name == "yard") {
+        scope.draw = {-8, -64, -32, 72, 32, 0};
     }
+    scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
+    scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
+    if (policy.find("wide") != std::string_view::npos)
+        scope.surfaces.limits.candidate_patches = 2048;
     if (policy.find("placed") != std::string_view::npos)
         scope.motion_padding = .25;
     return {std::move(document), std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope};
@@ -108,6 +117,10 @@ inline opened_window open_window(std::string_view name, bool border, std::string
 
 inline constexpr std::array<std::string_view, 1> tree{"tree"};
 inline constexpr std::array<std::string_view, 1> ordinary_tree{"ordinary-tree"};
+inline constexpr std::array<std::string_view, 1> item{"item"};
+inline constexpr std::array<std::string_view, 1> roof{"roof"};
+inline constexpr std::array items{map::placement_layer_routing{"props", item, 0, true}};
+inline constexpr std::array roofs{map::placement_layer_routing{"props", roof, 0, true}};
 inline constexpr std::array layers{
     map::placement_layer_routing{"props", tree, 0, true},
     map::placement_layer_routing{"landscape", ordinary_tree, 0, true},
@@ -122,6 +135,10 @@ inline map::placement_routing_policy routing(std::string_view policy) {
     const auto choices = std::span<const map::placement_layer_routing>(layers);
     if (policy == "cluster-two")
         return {choices, {}};
+    if (policy.starts_with("cluster-item"))
+        return {items, {}};
+    if (policy.starts_with("cluster-roof"))
+        return {roofs, {}};
     if (policy == "ordinary-layered")
         return {unclustered, {}};
     if (policy == "cluster-welded")
@@ -132,6 +149,18 @@ inline map::placement_routing_policy routing(std::string_view policy) {
         return {choices.first(1), policy.starts_with("cluster-animated") ? std::span<const std::string_view>(tree)
                                                                          : std::span<const std::string_view>{}};
     return {};
+}
+
+/// The anchor, the matrix from there and the box of one placement, bit for bit.
+inline std::string geometry_text(const map::placement_render_geometry& row) {
+    std::ostringstream text;
+    text << row.anchor.x << ',' << row.anchor.y << ',' << row.anchor.z;
+    for (const auto value : row.matrix)
+        text << ',' << std::bit_cast<std::uint32_t>(value);
+    const auto& box = row.bounds;
+    for (const auto value : {box.min_x, box.min_y, box.min_z, box.max_x, box.max_y, box.max_z})
+        text << ',' << std::bit_cast<std::uint64_t>(value);
+    return text.str();
 }
 
 inline std::uint64_t trace_number(std::string_view field) {

@@ -52,17 +52,6 @@ map::effective_transform input(std::string_view field) {
             from_bits(values[4])};
 }
 
-std::string numbers(const map::placement_render_geometry& result) {
-    std::ostringstream row;
-    row << result.anchor.x << ',' << result.anchor.y << ',' << result.anchor.z;
-    for (float value : result.matrix)
-        row << ',' << std::bit_cast<std::uint32_t>(value);
-    const auto& b = result.bounds;
-    for (double value : {b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z})
-        row << ',' << std::bit_cast<std::uint64_t>(value);
-    return row.str();
-}
-
 std::string placement_geometry(const map::scoped_scene& scene, std::span<const std::string_view, 5> fields) {
     auto pose = input(fields[3]);
     if (fields[1] != "-") {
@@ -87,7 +76,7 @@ std::string placement_geometry(const map::scoped_scene& scene, std::span<const s
             return std::string("GeometryNotRepresentable,").append(refusal->field_path().view());
         return "NotRepresentable";
     }
-    return numbers(std::get<map::placement_render_geometry>(result));
+    return map_placement_trace::geometry_text(std::get<map::placement_render_geometry>(result));
 }
 
 } // namespace

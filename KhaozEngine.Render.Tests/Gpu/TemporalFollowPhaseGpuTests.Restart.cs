@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Gpu
     public sealed partial class TemporalFollowPhaseGpuTests
     {
         /// <summary>Every picture a trail is measured from is the same on a restarted scene as on a new one. The scene
-        /// is used before each picture by the moving box from another start phase.</summary>
+        /// is used before each picture by the moving box from two other start phases.</summary>
         [GpuTheory]
         [TemporalHistoryModeData(false)]
         [TemporalHistoryModeData(true)]
@@ -34,19 +34,23 @@ namespace KhaozEngine.Tests.Gpu
 
             void Compare(string picture, Func<FollowWalk, byte[]> render)
             {
+                const int frames = 7;
+                int whole = PhaseCount(P) - frames;
                 byte[] expected = render(renewed);
-                Use();
-                Assert.True(expected.AsSpan().SequenceEqual(render(restarted)),
-                    $"{picture}: the restarted scene differs from a new one");
+                foreach (int start in new[] { whole, whole / 2 })
+                {
+                    Use(start, frames);
+                    Assert.True(expected.AsSpan().SequenceEqual(render(restarted)),
+                        $"{picture}: the scene restarted after start phase {start} differs from a new one");
+                }
             }
 
-            // An odd number of frames leaves the two history pictures the other way round, and with the start phase
-            // it ends a whole jitter sequence, so the restart skips no frame.
-            void Use()
+            // An odd number of frames leaves the two history pictures the other way round. The first use ends a whole
+            // jitter sequence, so the restart skips no frame. The second ends inside one, so the restart has to.
+            void Use(int start, int frames)
             {
-                const int frames = 7;
                 TemporalFixture used = runs.Scenes.Start(restarted);
-                used.SkipPhases(PhaseCount(P) - frames);
+                used.SkipPhases(start);
                 used.Frames(frames, (s, n) => restarted.Draw(s, n + TemporalFollowCameraRuns.StillFrames));
                 Assert.True(used.Scene.LastTemporalDiagnostics.HistoryValid);
             }

@@ -59,9 +59,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   planning request pays only for those, so near or beyond the edge its route can be ready a call earlier.
 - `TileWorldColliders.Build` reads the ordered collider list, widened bounds, hash, and movement ground capture
   from native worlddata. Collider hashes and movement fingerprints remain compatible with existing navigation bakes.
-  Ground mesh arrays are read-only copies and are rebuilt from captured ground if collected. In the 36-region fixture
-  the list kept 20,431,608 managed bytes after collection, down from 34,609,848. On five Linux x64 runners the median
-  Build plus AddTo changed by -3.9% to +2.2% at 36 regions and -30.2% to -4.8% at four regions.
+  Ground mesh arrays are read-only copies and are rebuilt from captured ground if collected. Retained list bytes fell
+  from 34,609,552 to 20,431,312 at 36 regions, from 37,236,848 to 23,058,608 at 36 dense regions, and from 139,712,160
+  to 82,999,200 at 144 regions. Median Build plus AddTo across five Linux x64 runners changed by -29.8% to -5.3% at four
+  regions, -4.9% to +3.1% at 36 regions, -7.6% to -1.9% at 36 dense regions, and -1.9% to +4.5% at 144 regions.
 - **Breaking.** `TileWorldColliders.Build` refuses a tile size that is zero, negative or nonfinite with
   `ManifestTileSizeInvalid` before it reads regions.
 - **Breaking.** When several inputs are invalid, the automatic-identity collider build refuses invalid thickness

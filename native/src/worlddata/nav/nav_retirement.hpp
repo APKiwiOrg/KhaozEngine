@@ -7,11 +7,11 @@
 
 namespace khaoz::worlddata::nav {
 
+/// The names carry the suffix because MSVC refuses a local in a derived class that hides one.
 struct retired_nav {
-    retired_nav* next{};
-    void (*destroy)(retired_nav*) noexcept {};
-    bool (*ready)(const retired_nav*) noexcept {};
-    uint64_t bytes{};
+    retired_nav* next_retired{};
+    void (*destroy_retired)(retired_nav*) noexcept {};
+    uint64_t retired_bytes{};
 };
 
 /// Pending storage for a loader to destroy outside the publication locks.
@@ -24,8 +24,6 @@ class nav_retirement {
     [[nodiscard]] uint64_t bytes() const noexcept { return bytes_.load(std::memory_order_relaxed); }
 
   private:
-    void push(retired_nav* object) noexcept;
-
     std::atomic<retired_nav*> pending_{};
     std::atomic<uint64_t> bytes_{};
 };
@@ -46,12 +44,12 @@ class block_retirement_scope {
 
 template <class T, class FindQueue> std::shared_ptr<T> retire_nav(T* value, FindQueue queue) {
     std::unique_ptr<T> pending(value);
-    value->destroy = [](retired_nav* base) noexcept { delete static_cast<T*>(base); };
+    value->destroy_retired = [](retired_nav* base) noexcept { delete static_cast<T*>(base); };
     return std::shared_ptr<T>(pending.release(), [queue = std::move(queue)](T* object) noexcept {
         if (const auto retirement = queue(); retirement && !retirement->collecting())
             retirement->put(object, object->storage_bytes());
         else
-            object->destroy(object);
+            object->destroy_retired(object);
     });
 }
 

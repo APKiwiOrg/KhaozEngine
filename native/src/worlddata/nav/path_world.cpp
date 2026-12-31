@@ -1,6 +1,7 @@
 #include "path_world.hpp"
 #include "nav_retirement.hpp"
 #include "piece_refusal.hpp"
+#include "relied_blocks.hpp"
 #include "square_file.hpp"
 
 #include <algorithm>
@@ -84,6 +85,7 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity, st
     grid.box_yaw_cosine = 1.0;
     world->extent_ = {edge.min_x, edge.min_z, edge.max_x, edge.max_z, cell_size};
     world->first_ = {x.first, z.first};
+    world->rim_reach_ = 1 + footprint_reach(identity.bodies, cell_size).value_or(0) / block_side;
     world->identity_ = std::make_shared<const world_identity>(std::move(identity));
     world->index_blocks();
     return world;
@@ -97,6 +99,7 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
     edited_world->grid_ = grid_;
     edited_world->extent_ = extent_;
     edited_world->first_ = first_;
+    edited_world->rim_reach_ = rim_reach_;
     edited_world->generation_ = generation_ + 1;
 
     std::vector<block_place> edited(remove.begin(), remove.end());
@@ -113,12 +116,14 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
     edited_world->blocks_.reserve(blocks_.size() - remove.size() + put.size());
     for (const auto& row : blocks_)
         if (!std::ranges::binary_search(edited, row.place))
-            edited_world->blocks_.push_back({row.place, row.facts->bodies().data(), row.facts, row.joined, row.since});
+            edited_world->blocks_.push_back(
+                {row.place, row.facts->bodies().data(), row.facts, row.joined, row.since, row.rim});
     for (const auto& added : put) {
         const auto place = added->place();
         const auto* old = stored(place);
         if (old && old->facts->source().hash == added->source().hash) {
-            edited_world->blocks_.push_back({place, old->facts->bodies().data(), old->facts, old->joined, old->since});
+            edited_world->blocks_.push_back(
+                {place, old->facts->bodies().data(), old->facts, old->joined, old->since, old->rim});
         } else {
             check_block(*added);
             edited_world->blocks_.push_back({place, added->bodies().data(), added, nullptr, edited_world->generation_});
@@ -135,6 +140,7 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
             changed.push_back(row.place);
     }
     std::ranges::sort(changed);
+    edited_world->find_rim(changed);
     for (auto& row : edited_world->blocks_) {
         if (!row.bodies)
             row.joined.reset();
@@ -142,6 +148,31 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
             row.joined = std::make_shared<const joined_block>(join_block(*edited_world, *row.facts));
     }
     return edited_world;
+}
+
+uint8_t path_world::rim_of(block_place place) const noexcept {
+    const auto sign = [](int distance) { return static_cast<int>(distance > 0) - static_cast<int>(distance < 0); };
+    unsigned rim = 0;
+    for (int z = -rim_reach_; z <= rim_reach_; ++z)
+        for (int x = -rim_reach_; x <= rim_reach_; ++x)
+            if (const block_place beside{place.x + x, place.z + z}; beside != place && !find(beside) && exists(beside))
+                rim |= 1U << direction_to({sign(x), sign(z)});
+    return static_cast<uint8_t>(rim);
+}
+
+void path_world::find_rim(std::span<const block_place> changed) {
+    std::vector<block_place> around;
+    for (const auto [x, z] : changed)
+        for (int dz = -rim_reach_; dz <= rim_reach_; ++dz)
+            for (int dx = -rim_reach_; dx <= rim_reach_; ++dx)
+                around.push_back({x + dx, z + dz});
+    std::ranges::sort(around);
+    const auto twice = std::ranges::unique(around);
+    around.erase(twice.begin(), twice.end());
+    for (const auto place : around)
+        if (const auto* row = stored(place))
+            blocks_[static_cast<std::size_t>(row - blocks_.data())].rim = rim_of(place);
+    has_rim_ = std::ranges::any_of(blocks_, [](const loaded_block& row) { return row.bodies && row.rim != 0; });
 }
 
 void path_world::check_block(const block& added) const {

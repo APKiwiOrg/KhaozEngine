@@ -151,7 +151,7 @@ enum khaoz_nav_state {
     KHAOZ_NAV_STATE_WORK_LIMIT = 1, /* stopped, the question waits in the search for a resume */
     KHAOZ_NAV_STATE_ROUTE_ROOM = 3, /* finished, the route waits in the search for a resume with more room */
     KHAOZ_NAV_STATE_REFUSED = 4,
-    KHAOZ_NAV_STATE_MISSING_BLOCK = 5, /* a path world question stopped at a block it needs */
+    KHAOZ_NAV_STATE_MISSING_BLOCK = 5, /* a path world question or its found route needs a block */
     KHAOZ_NAV_STATE_CHANGED = 6,       /* a path world question starts again on its next resume */
     KHAOZ_NAV_STATE_BLOCK_LIMIT = 7    /* a path world question reached its limit on distinct blocks */
 };
@@ -159,7 +159,8 @@ enum khaoz_nav_status { KHAOZ_NAV_STATUS_COMPLETE = 0, KHAOZ_NAV_STATUS_PARTIAL 
 enum khaoz_nav_reason {
     KHAOZ_NAV_REASON_NONE = 0,
     KHAOZ_NAV_REASON_SEARCH = 1,            /* the token names no live search */
-    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search */
+    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search, or the loader takes an old list */
+                                            /* from it. Repeat the call */
     KHAOZ_NAV_REASON_NOTHING_TO_RESUME = 3, /* the search holds no question */
     KHAOZ_NAV_REASON_VIEW = 4,              /* the token names no live view */
     KHAOZ_NAV_REASON_MAP = 5,               /* columns over layers of different frames, or straighten without columns */
@@ -489,16 +490,21 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_columns(khaoz_worldstore_
 typedef struct khaoz_nav_old_blocks {
     uint64_t bytes, blocks;
     uint64_t searches, routes, drops; /* holds with at least one old block */
-    uint64_t waiting_changes;                  /* cumulative attempts that exceeded the limit */
-    uint64_t deferred_bytes;                   /* queued allocations, outside the held-block limit */
+    uint64_t waiting_changes;         /* cumulative attempts that exceeded the limit */
+    uint64_t deferred_bytes;          /* waits to be freed, outside the held-block limit. A block that only a waiting */
+                                      /* list still keeps is not in it */
 } khaoz_nav_old_blocks;
 
 /* Worlds that use the same budget share its byte limit. Zero bytes allows no old blocks. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_create(uint64_t bytes, khaoz_worldstore_token* budget);
+/* Zero uses the default budget. Call it beside the loader and not in the tick, because it waits for a change that is */
+/* being counted. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token budget,
                                                                 khaoz_nav_old_blocks* counts);
 /* Frees pending storage on the loader, outside publication locks. Zero uses the default budget. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_drain(khaoz_worldstore_token budget);
+/* Release the budget last and on the loader's thread, after its worlds, searches, routes and drops. Its last holder */
+/* frees everything that still waits. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_release(khaoz_worldstore_token budget);
 
 typedef struct khaoz_nav_world_desc {
@@ -557,7 +563,7 @@ typedef struct khaoz_nav_world_question {
     khaoz_nav_waypoint_stand* stands; /* optional */
     uint32_t cell_count, waypoint_capacity;
     uint32_t block_limit;  /* zero uses KHAOZ_NAV_DEFAULT_BLOCK_LIMIT */
-    uint8_t close_missing; /* may be turned on when resuming */
+    uint8_t close_missing; /* a missing block has no ground. Turned on when resuming, it starts the question over */
     uint8_t keep_route;    /* requests a hold when a nonempty route is delivered */
     uint8_t reserved[2];
 } khaoz_nav_world_question;
@@ -566,13 +572,14 @@ typedef struct khaoz_nav_world_answer {
     khaoz_nav_answer answer;
     khaoz_nav_block_place missing; /* with KHAOZ_NAV_STATE_MISSING_BLOCK */
     khaoz_worldstore_token route;  /* an independently releasable hold, or zero */
-    uint8_t used_closed;           /* a block was treated as closed */
+    uint8_t used_closed;           /* a closed block refused a stand, a step or a line */
     uint8_t reserved[7];
 } khaoz_nav_world_answer;
 
 /* Starts or resumes one path world question. Resume uses this same call and repeats the input with the same */
 /* body, areas and world. The caller may change the work limit and route buffer, request a hold and turn on */
-/* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. */
+/* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. A route is */
+/* delivered once every block is there that the body touches on it, so it is current on its first step. */
 /* For CHANGED, the next resume starts the same question again. A BLOCK_LIMIT ends the question. To retry it */
 /* with a larger limit, start a new question with resume set to zero. A ROUTE_ROOM retry checks the blocks again. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question,

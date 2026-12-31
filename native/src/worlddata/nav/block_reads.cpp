@@ -56,8 +56,7 @@ bool block_reads::compatible(const path_world& next) const noexcept {
     return true;
 }
 
-void block_reads::take_list(const path_world& next, bool closed) noexcept {
-    close_missing_ |= closed;
+void block_reads::take_list(const path_world& next) noexcept {
     last_ = nullptr;
     for (auto& row : std::span(entries_).first(used_))
         if (row.facts)

@@ -1,5 +1,6 @@
 #include "path_world_store.hpp"
 #include "route_query.hpp"
+#include "world_change.hpp"
 
 #include <algorithm>
 
@@ -33,39 +34,15 @@ world_hold::~world_hold() {
     }
 }
 
-void world_budget::record(const std::shared_ptr<world_hold>& held) {
-    if (holds_.size() == holds_.capacity())
-        std::erase_if(holds_, [](const auto& row) { return row.expired(); });
-    if (held->order_ == 0)
-        held->order_ = next_order_++;
-    holds_.push_back(held);
-}
-
 bool path_world_store::change(std::span<const std::shared_ptr<const block>> put, std::span<const block_place> remove) {
     if (put.empty() && remove.empty())
         return true;
     const std::scoped_lock writer(writer_);
-    const auto before = current();
-    const auto next = before->with(put, remove, budget_->retirement());
-    std::vector<block_lifetime> removed;
-    removed.reserve(put.size() + remove.size());
-    const auto note = [&](block_place place) {
-        const auto* previous = before->stored(place);
-        const auto* replacement = next->stored(place);
-        if (previous && (!replacement || replacement->facts != previous->facts))
-            removed.push_back({previous->facts, previous->since, next->generation()});
-    };
-    for (const auto place : remove)
-        note(place);
-    for (const auto& added : put)
-        note(added->place());
-
-    auto prepared = current_.prepare(next);
-    const std::scoped_lock server(budget_->mutex_);
-    if (!budget_->admit(*this, *next, removed))
-        return false;
-    current_.publish(std::move(prepared), *budget_->retirement());
-    return true;
+    world_change next(*this, put, remove);
+    while (next.fits())
+        if (next.publish())
+            return true;
+    return false;
 }
 
 world_view path_world_store::select(uint32_t body, uint32_t areas, const std::shared_ptr<route_query>& search,

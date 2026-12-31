@@ -1,8 +1,12 @@
-#include "counted_allocations.hpp"
+#include "failing_allocations.hpp"
 #include "nav_answer_judge.hpp"
 #include "nav_grid_fixture.hpp"
 #include "nav_search_fixture.hpp"
 #include "nav_world_fixture.hpp"
+#include "worlddata/nav/path_world_store.hpp"
+#include "worlddata/nav/route_query.hpp"
+
+#include <new>
 
 using namespace khaoz::worlddata::nav;
 
@@ -184,5 +188,42 @@ TEST_SUITE("nav_search_allocations") {
         CHECK(after == before);
         CHECK(rests[1].state == KHAOZ_NAV_REST_FOUND);
         CHECK(levels[0].verdict == KHAOZ_NAV_VERDICT_YES);
+    }
+
+    TEST_CASE("a count that ran out of memory loses no hold for the next one") {
+        nav_test::level_map map(200, 5);
+        map.fill(0, 0.0F);
+        const nav_test::loaded_world loaded(map);
+        const std::array removed{block_place{1, 0}, block_place{2, 0}};
+        std::shared_ptr<world_budget> budget;
+        std::vector<std::shared_ptr<world_hold>> routes;
+        const auto prepare = [&] {
+            routes.clear();
+            budget = std::make_shared<world_budget>(default_old_block_bytes);
+            const auto store = std::make_shared<path_world_store>(budget, loaded.world);
+            const auto search = std::make_shared<route_query>();
+            const auto before = store->select(0, 0, search);
+            REQUIRE(store->change({}, removed));
+            for (const auto place : removed) {
+                const int x = place.x * block_side + 3;
+                const auto end = loaded.feet({0, x + 5, 2});
+                const std::array leg{raw_waypoint{{0, x + 5, 2}, end.x, end.z, incoming_edge::walk}};
+                routes.push_back(store->keep_route(*before.pin, loaded.feet({0, x, 2}), leg));
+            }
+        };
+        const auto count = [&] {
+            bool failed = false;
+            old_block_counts total;
+            try {
+                total = budget->counts();
+            } catch (const std::bad_alloc&) {
+                failed = true;
+                total = budget->counts();
+            }
+            CHECK(total.routes == 2);
+            CHECK(total.blocks == 2);
+            return failed;
+        };
+        khaoz::test::fail_each_allocation(prepare, count);
     }
 }

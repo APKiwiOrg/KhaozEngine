@@ -3306,11 +3306,12 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
 | `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
 | `khaoz_nav_world_stands_under` | The stand under each body |
-| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal |
+| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
 A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-A route whose footprint already needs an unavailable block reports changed on its first step.
+Those are the same blocks that a question asks for before it delivers the route, so a delivered route is current on
+its first step.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
@@ -3338,8 +3339,19 @@ A column beyond the edge or in a square that does not exist is empty. A streamin
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
 areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
-buffer. Its next resume starts the same question over. The caller can turn on
-`close_missing` before or during the question. The answer reports when it treated an unavailable block as closed.
+buffer. Its next resume starts the same question over.
+
+A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
+touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
+route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
+beside those.
+
+The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
+footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
+without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
+when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
+
 The distinct-block limit defaults to 256. A footprint counts a block only when the body touches it.
 The `BLOCK_LIMIT` state ends the question when it would need another block.
 Areas that lead into an unavailable block cannot certify that the goal is unreachable.
@@ -3355,6 +3367,12 @@ the oldest affected routes. A running search can finish its current call and a r
 A drop keeps its blocks. When retained bytes would still exceed the limit, the update leaves the current list in place
 and returns the `OLD_BLOCKS` refusal. Retry after the holders release their blocks. Each publication records the
 lifetimes of departing blocks so an older list can be charged without scanning its resident blocks.
+
+A budget has two locks. The server's lock is short, because the tick takes it for each new search, route and drop. Under
+it a hold is noted and a counted list is published. The count itself, the marks and the release of old lists happen
+under a lock that only the loaders share. A publication looks at the holds that came since its count. When they no longer
+fit in, it counts again and publishes nothing before that, so the limit is never passed. `khaoz_nav_world_budget_counts`
+takes the loaders' lock and waits for a change that is being counted, so it does not belong in the tick.
 
 Updates to one world are serialized. Different queries, readers, movers and the loader can run concurrently. A query
 holds no publication lock while computing. A search handle takes one caller at a time and a release lets any call that

@@ -3,6 +3,8 @@
 #include "search_topology.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -31,25 +33,71 @@ uint8_t world_ground::nearest_rank(khaoz_nav_vector point) const noexcept {
     return rank == no_rank ? uint8_t{0} : rank;
 }
 
-std::optional<node> world_ground::snapped(khaoz_nav_vector point, int32_t rank, bool /*inside*/) const noexcept {
+std::optional<node> world_ground::snapped(khaoz_nav_vector point, int32_t rank, bool inside) const noexcept {
     const auto column = world().column_of(point.x, point.z);
     if (!column)
         return std::nullopt;
     const node cell{rank, column->x, column->z};
-    return allowed(cell) ? std::optional(cell) : std::nullopt;
+    // A route can begin on the centre of the start's cell.
+    return allowed(cell) && (!inside || supported({point, center(cell)})) ? std::optional(cell) : std::nullopt;
 }
 
 uint8_t world_ground::loaded_corner(stand_place at, node cell, unsigned exits) const noexcept {
     const int dx = at.x == 0 ? -1 : 1;
     const int dz = at.z == 0 ? -1 : 1;
     const auto corner = 1u << direction_to({dx, dz});
-    if ((exits & corner) != 0 &&
-        (!columns_.loaded_at(cell.x + dx, cell.z) || !columns_.loaded_at(cell.x, cell.z + dz)))
+    if ((exits & corner) != 0 && (!columns_.loaded_at(cell.x + dx, cell.z) || !columns_.loaded_at(cell.x, cell.z + dz)))
         exits &= ~corner;
     return static_cast<uint8_t>(exits);
 }
 
-bool world_ground::allowed(node cell) const noexcept { return has(cell) && (view_.areas == 0 || !refused(cell)); }
+unsigned world_ground::touched_from(stand_place at) const noexcept {
+    constexpr auto sides = [] {
+        std::array<uint8_t, 16> result{};
+        for (unsigned borders = 0; borders < result.size(); ++borders)
+            for (std::size_t to = 0; to < directions.size(); ++to) {
+                const auto [x, z] = directions[to];
+                const unsigned needed = (x > 0 ? 1U : 0U) | (x < 0 ? 2U : 0U) | (z > 0 ? 4U : 0U) | (z < 0 ? 8U : 0U);
+                if ((borders & needed) == needed)
+                    result[borders] |= static_cast<uint8_t>(1U << to);
+            }
+        return result;
+    }();
+    // From the centre of its cell the body goes one cell, and its radius farther.
+    const double reach = std::floor(columns_.body().radius / centers_.cell_size + 1.5);
+    const int columns = reach < block_side ? static_cast<int>(reach) : block_side;
+    const auto borders_near = [columns](int place) {
+        return static_cast<unsigned>(place >= block_side - columns) | static_cast<unsigned>(place < columns) << 1U;
+    };
+    return sides[borders_near(at.x) | borders_near(at.z) << 2U];
+}
+
+bool world_ground::no_missing(khaoz_nav_segment line) const noexcept {
+    const auto place = missing_under(world(), view_.body, line);
+    // The answer then relies on that block being closed.
+    return !place || columns_.loaded_at(place->x * block_side, place->z * block_side);
+}
+
+uint8_t world_ground::supported(node cell, unsigned exits) const noexcept {
+    return open_exits(exits, false, [&](unsigned to) { return steps_clear(cell, beside(cell, to, no_rank)); });
+}
+
+uint8_t world_ground::first_steps(node cell, khaoz_nav_vector from, unsigned exits) const noexcept {
+    for (unsigned ask = exits; ask != 0; ask &= ask - 1)
+        if (const auto to = static_cast<unsigned>(std::countr_zero(ask));
+            !supported({from, center(beside(cell, to, no_rank))}))
+            exits &= ~(1U << to);
+    return static_cast<uint8_t>(exits);
+}
+
+bool world_ground::lands(node cell, const link_row& link) const noexcept {
+    return supported(
+        on_ground_along({center(cell), center(target(cell, link))}, static_cast<incoming_edge>(link.kind + 1)));
+}
+
+bool world_ground::allowed(node cell) const noexcept {
+    return has(cell) && (view_.areas == 0 || !refused(cell)) && accepted(cell);
+}
 
 bool world_ground::refused(node cell) const noexcept {
     const auto* body = columns_.body_at(cell.x, cell.z);
@@ -97,9 +145,11 @@ bool world_ground::apart(node a, node b) const noexcept {
 
 bool world_ground::stair(node from, node to) const noexcept {
     const auto stand = open(footing_at(from), from);
-    return stand.body && std::ranges::any_of(links(stand), [&](const auto& link) {
-               return link.kind == KHAOZ_NAV_LINK_STAIR && target(from, link) == to;
-           });
+    return stand.body &&
+           std::ranges::any_of(
+               links(stand),
+               [&](const auto& link) { return link.kind == KHAOZ_NAV_LINK_STAIR && target(from, link) == to; }) &&
+           steps_clear(from, to);
 }
 
 std::optional<node> world_ground::walked(node from, direction step) const noexcept {
@@ -109,7 +159,8 @@ std::optional<node> world_ground::walked(node from, direction step) const noexce
     const auto to = direction_to(step);
     if ((unsigned{stand.body->steps(stand.surface)} >> to & 1u) != 0) {
         const auto next = neighbour(stand, from, to);
-        if (block_of(next.x, next.z) != block_of(from.x, from.z) && !columns_.loaded_at(next.x, next.z))
+        if ((block_of(next.x, next.z) != block_of(from.x, from.z) && !columns_.loaded_at(next.x, next.z)) ||
+            !steps_clear(from, next))
             return std::nullopt;
         return next;
     }

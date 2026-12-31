@@ -2,6 +2,10 @@
 
 #include "nav_level_map.hpp"
 #include "nav_world_judge.hpp"
+#include "worlddata/nav/block_walk.hpp"
+
+#include <algorithm>
+#include <cmath>
 
 namespace nav_test {
 
@@ -24,5 +28,36 @@ struct loaded_world {
         return {feet(from), goal, limit, false};
     }
 };
+
+/// The map as if some blocks had no ground at all, so that no cell is open whose body touches one of their columns.
+inline level_map without_ground(level_map map, nav::direction first, std::span<const nav::block_place> blocks) {
+    const auto gone = [&](int x, int z) {
+        return std::ranges::find(blocks, nav::block_of(x + first.x, z + first.z)) != blocks.end();
+    };
+    const int reach = static_cast<int>(map.radius / map.cell) + 1;
+    const auto away = [&](int columns) { return std::max(0.0, std::abs(columns) - 0.5) * map.cell; };
+    const auto touches_gone = [&](int x, int z) {
+        for (int dz = -reach; dz <= reach; ++dz)
+            for (int dx = -reach; dx <= reach; ++dx)
+                if (gone(x + dx, z + dz) && std::hypot(away(dx), away(dz)) <= map.radius)
+                    return true;
+        return false;
+    };
+    for (int z = 0; z < map.height; ++z)
+        for (int x = 0; x < map.width; ++x) {
+            if (!touches_gone(x, z))
+                continue;
+            // Another body can still reach over a cell that only has no room.
+            const auto surfaces = map.captured(x, z);
+            for (std::size_t level = 0; level < map.levels.size(); ++level)
+                map.at({level, x, z}) = gap;
+            if (!gone(x, z))
+                map.closed[{x, z}] = surfaces;
+        }
+    std::erase_if(map.links, [&](const khaoz_nav_link& link) {
+        return touches_gone(link.from_x, link.from_z) || touches_gone(link.to_x, link.to_z);
+    });
+    return map;
+}
 
 } // namespace nav_test

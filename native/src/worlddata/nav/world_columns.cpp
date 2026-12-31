@@ -10,8 +10,10 @@ bool world_columns::find(block_place place) const noexcept {
 bool world_columns::observe(const loaded_block& loaded) const noexcept {
     if (block_ == &loaded)
         return true;
-    if (reads_ && !reads_->observe(loaded.place, loaded.facts.get()))
+    if (reads_ && !reads_->observe(loaded.place, loaded.facts.get())) {
+        stopped_ = true;
         return false;
+    }
     block_ = &loaded;
     read_ = &surfaces(loaded);
     return true;
@@ -24,7 +26,11 @@ const surface_columns& world_columns::surfaces(const loaded_block& loaded) const
 }
 
 bool world_columns::absent(block_place place) const noexcept {
-    if (world_->exists(place) && (!reads_ || (reads_->observe(place, nullptr) && !reads_->closes_missing())))
+    if (!world_->exists(place))
+        return false;
+    if (reads_ && !reads_->observe(place, nullptr))
+        stopped_ = true;
+    else if (!reads_ || !reads_->closes_missing())
         miss(place);
     return false;
 }

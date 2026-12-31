@@ -1,11 +1,11 @@
+#include "route_blocks.hpp"
 #include "footprint_geometry.hpp"
 #include "path_world_store.hpp"
-#include "search_question.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 #include <unordered_set>
+#include <utility>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -15,15 +15,16 @@ struct block_axis {
     int first, last;
 
     [[nodiscard]] int index(double coordinate) const noexcept {
-        return static_cast<int>(std::clamp(std::floor((coordinate - origin) / size),
-                                           static_cast<double>(first), static_cast<double>(last)));
+        return static_cast<int>(std::clamp(std::floor((coordinate - origin) / size), static_cast<double>(first),
+                                           static_cast<double>(last)));
     }
 
     [[nodiscard]] double edge(int block_index) const noexcept { return origin + block_index * size; }
 };
 
-template <class Visit>
-void swept(const path_world& world, khaoz_nav_segment leg, double radius, Visit visit) {
+/// Visits the blocks that a body of the world touches along a line.
+template <class Visit> void for_touched(const path_world& world, uint32_t body, khaoz_nav_segment leg, Visit visit) {
+    const double radius = world.identity().bodies[body].numbers.radius;
     const auto& extent = world.extent();
     const auto first = world.first_column();
     const auto size = world.size();
@@ -59,38 +60,57 @@ void swept(const path_world& world, khaoz_nav_segment leg, double radius, Visit 
     }
 }
 
+/// Visits where a body touches the ground on a route, first at rest and then leg by leg.
+template <class Visit> void for_legs(khaoz_nav_vector start, std::span<const raw_waypoint> route, Visit visit) {
+    auto feet = start;
+    visit(khaoz_nav_segment{feet, feet});
+    for (const auto& waypoint : route) {
+        const khaoz_nav_vector target{waypoint.x, 0.0F, waypoint.z};
+        visit(on_ground_along({feet, target}, waypoint.incoming));
+        feet = target;
+    }
+}
+
 } // namespace
+
+std::optional<block_place> missing_under(const path_world& world, uint32_t body, khaoz_nav_segment line) noexcept {
+    std::optional<block_place> missing;
+    for_touched(world, body, line, [&](block_place place) {
+        if (!missing && !world.find(place) && world.exists(place))
+            missing = place;
+    });
+    return missing;
+}
+
+std::optional<block_place> missing_under(const path_world& world, uint32_t body, khaoz_nav_vector start,
+                                         std::span<const raw_waypoint> route) noexcept {
+    std::optional<block_place> missing;
+    if (world.has_rim())
+        for_legs(start, route, [&](khaoz_nav_segment leg) {
+            if (!missing)
+                missing = missing_under(world, body, leg);
+        });
+    return missing;
+}
 
 std::shared_ptr<world_hold> path_world_store::keep_route(const world_hold& searched, khaoz_nav_vector start,
                                                          std::span<const raw_waypoint> route) const {
     if (route.empty() || searched.stream_.get() != this || !searched.list_)
         return {};
     const auto& world = *searched.list_;
-    const auto start_cell = world.column_of(start.x, start.z);
-    if (!start_cell)
+    if (!world.column_of(start.x, start.z) || missing_under(world, searched.body_, start, route))
         return {};
     auto held = std::make_shared<world_hold>();
     held->kind_ = hold_kind::route;
     held->body_ = searched.body_;
     held->stream_ = shared_from_this();
     std::unordered_set<const block*> seen;
-    const auto visit = [&](block_place place) {
-        if (const auto* found = world.find(place)) {
-            if (seen.insert(found->facts.get()).second)
+    for_legs(start, route, [&](khaoz_nav_segment leg) {
+        for_touched(world, searched.body_, leg, [&](block_place place) {
+            if (const auto* found = world.find(place); found && seen.insert(found->facts.get()).second)
                 held->blocks_.push_back(found->facts);
-        } else if (world.exists(place)) {
-            held->changed_.store(true, std::memory_order_relaxed);
-        }
-    };
-    const double radius = world.identity().bodies[searched.body_].numbers.radius;
-    auto feet = start;
-    swept(world, {feet, feet}, radius, visit);
-    for (const auto& waypoint : route) {
-        const khaoz_nav_vector target{waypoint.x, 0.0F, waypoint.z};
-        const bool walking = waypoint.incoming == incoming_edge::walk || waypoint.incoming == incoming_edge::stair;
-        swept(world, {walking ? feet : target, target}, radius, visit);
-        feet = target;
-    }
+        });
+    });
     const std::scoped_lock server(budget_->mutex_);
     budget_->record(held);
     return held;

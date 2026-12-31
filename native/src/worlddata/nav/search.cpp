@@ -109,15 +109,15 @@ template <class Ground> uint64_t basic_search<Ground>::run(uint64_t quota, searc
         if (work && index < counted_phases)
             (*work)[index] += units;
         if constexpr (!Ground::whole_map) {
+            if (!waits())
+                continue;
             if (ground_.limited()) {
                 refuse(search_state::block_limit);
-                break;
-            }
-            if (const auto missing = ground_.lacking()) {
+            } else {
                 answer_.state = search_state::missing_block;
-                answer_.missing = *missing;
-                break;
+                answer_.missing = ground_.lacking().value_or(block_place{});
             }
+            break;
         }
     }
     return spent - spent_before;
@@ -156,7 +156,7 @@ template <class Ground> void basic_search<Ground>::refuse(search_state reason) n
 }
 
 template <class Ground>
-bool basic_search<Ground>::take_list(const selection& selected, bool close_missing)
+bool basic_search<Ground>::take_list(const selection& selected)
     requires(!Ground::whole_map)
 {
     const auto& old = ground_.selected();
@@ -166,9 +166,7 @@ bool basic_search<Ground>::take_list(const selection& selected, bool close_missi
         return false;
     }
     if (old.owner != selected.owner)
-        old.reads->take_list(*selected.owner, close_missing);
-    else
-        old.reads->set_closed(close_missing);
+        old.reads->take_list(*selected.owner);
     rebind_list({selected.owner, selected.body, selected.areas, old.reads});
     return true;
 }
@@ -374,6 +372,10 @@ template <class Ground> void basic_search<Ground>::finish_pop() {
         return;
     }
     exits_ = ground_.exits(stand_, current_node_);
+    if constexpr (!Ground::whole_map)
+        // A link begins on the centre of the cell, but a first step where the body stands.
+        if (current_parent_ == 0 && stand_.leans)
+            exits_ = ground_.first_steps(current_node_, request_.start, exits_);
     if (waits())
         return;
     if (progress_ < closest_progress_) {

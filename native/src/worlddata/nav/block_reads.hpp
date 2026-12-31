@@ -14,8 +14,7 @@ class block_reads {
         return (facts && facts == last_) || record(place, facts);
     }
     [[nodiscard]] bool compatible(const path_world& next) const noexcept;
-    void take_list(const path_world& next, bool closed) noexcept;
-    void set_closed(bool close) noexcept { close_missing_ |= close; }
+    void take_list(const path_world& next) noexcept;
     [[nodiscard]] bool fits(std::size_t more) const noexcept { return more <= limit_ - used_; }
     [[nodiscard]] bool limited() const noexcept { return limited_; }
     [[nodiscard]] bool closes_missing() const noexcept { return close_missing_; }

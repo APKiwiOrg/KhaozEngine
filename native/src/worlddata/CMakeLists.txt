@@ -23,9 +23,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/map_ground.cpp
     nav/map_input.cpp
     nav/nav_retirement.cpp
+    nav/old_block_tally.cpp
     nav/path_world.cpp
     nav/path_world_store.cpp
-    nav/world_budget.cpp
     nav/relied_blocks.cpp
     nav/rest_height.cpp
     nav/route_blocks.cpp
@@ -43,6 +43,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/straightening.cpp
     nav/world_area.cpp
     nav/world_areas.cpp
+    nav/world_budget.cpp
+    nav/world_change.cpp
     nav/world_columns.cpp
     nav/world_ground.cpp
     nav/world_revisions.cpp
@@ -678,15 +680,18 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_search_prices.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_square_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_rest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_route.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_unload.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_corpus_reader.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_piece_judge.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/nav_world_calls.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_world_judge.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
@@ -931,10 +936,12 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavRoute 12 --test-suite=nav_route)
     khaoz_add_doctest(worlddata.NavRouteCorpus 1 --test-suite=nav_route_corpus)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
-    khaoz_add_doctest(worlddata.NavWorld 30 --test-suite=nav_world)
-    khaoz_add_doctest(worlddata.NavWorldHandles 14 --test-suite=nav_world_handles)
+    khaoz_add_doctest(worlddata.NavWorld 32 --test-suite=nav_world)
+    khaoz_add_doctest(worlddata.NavWorldBudget 5 --test-suite=nav_world_budget)
+    khaoz_add_doctest(worlddata.NavWorldHandles 15 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldUnload 1 --test-suite=nav_world_unload)
-    set_tests_properties(worlddata.NavWorldUnload PROPERTIES
+    khaoz_add_doctest(worlddata.NavWorldEnd 1 --test-suite=nav_world_end)
+    set_tests_properties(worlddata.NavWorldUnload worlddata.NavWorldEnd PROPERTIES
         ENVIRONMENT "KHAOZ_NAV_TEST_LIBRARY=$<TARGET_FILE:khaoz_native>" TIMEOUT 30)
     if(CMAKE_DL_LIBS)
         target_link_libraries(khaoz_native_tests PRIVATE ${CMAKE_DL_LIBS})
@@ -1428,7 +1435,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPaintRegionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.NavSearchAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.NavSearchAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=nav_search_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 21 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)

@@ -939,7 +939,7 @@ if(BUILD_TESTING)
     if(CMAKE_DL_LIBS)
         target_link_libraries(khaoz_native_tests PRIVATE ${CMAKE_DL_LIBS})
     endif()
-    khaoz_add_doctest(worlddata.NavWorldLevels 20 --test-suite=nav_world_levels)
+    khaoz_add_doctest(worlddata.NavWorldLevels 21 --test-suite=nav_world_levels)
     khaoz_add_doctest(worlddata.NavWorldRest 7 --test-suite=nav_world_rest)
     khaoz_add_doctest(worlddata.NavWorldRoute 11 --test-suite=nav_world_route)
     set_tests_properties(worlddata.NavCorpus worlddata.NavPiecesCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus PROPERTIES

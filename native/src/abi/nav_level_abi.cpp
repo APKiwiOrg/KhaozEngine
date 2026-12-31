@@ -47,6 +47,9 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view
         const std::array outputs{output_range(on_level, count)};
         if (!outputs[0].valid || !apart(bodies, count, outputs))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (std::ranges::any_of(std::span(bodies, count),
+                                [](const auto& body) { return body.from.rank > KHAOZ_NAV_NO_RANK; }))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
         return on_levels(view, [&](level_columns columns) {
             for (uint32_t i = 0; i < count; ++i) {
                 const auto& [from, begin_x, begin_z, to, feet] = bodies[i];

@@ -588,22 +588,28 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_release(khaoz_worldstore_token 
 
 /* A body that follows a route, and the leg that it is on by the stands of the waypoints at both ends. */
 typedef struct khaoz_nav_leg_body {
-    khaoz_nav_stand from;        /* its rank is KHAOZ_NAV_NO_RANK on the way to the first waypoint */
+    khaoz_nav_stand from;        /* on the way to the first waypoint its rank is KHAOZ_NAV_NO_RANK */
     float begin_x, begin_z;      /* where that way began. Not read beside a rank */
     khaoz_nav_waypoint_stand to; /* the level of a leg is the one where it ends */
     khaoz_nav_vector feet;
 } khaoz_nav_leg_body;
 
-/* Whether each body is on the level of its leg. The level is followed by the layers of the bake, from a waypoint */
-/* along the leg and then to the side to the feet, straight or around the corner. In their column the stand with the */
-/* nearest height decides, as in khaoz_nav_find_rests. Where the level has no stand there, beside a wall for example, */
-/* its last height on that way counts when the feet are within the body's step of it and no other stand is nearer. */
-/* Areas do not affect it. */
+/* Whether each body is on the level of its leg. This is meant for a body that something carries, or that has come */
+/* down where it lands. In the air within a step of a level it can get YES. */
+/* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
+/* YES takes one of three ways to the side, the straight one or one around a corner. In the column of the feet the */
+/* stand with the nearest height decides, as in khaoz_nav_find_rests, but one more than a step above them never */
+/* counts. Where the level has no stand there, beside a wall for example, its last height on that way counts when */
+/* the feet are within the body's step of it and no other stand is nearer. Behind a hole no stand belongs to the */
+/* level any more. Areas do not affect it. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
-/* khaoz_nav_route_step first, and again when a change may have come before the answer is used. Over the blocks of a */
-/* current route, feet within the body's radius of a walking leg never get BLOCK. Other feet can. */
+/* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
+/* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. A block that the */
+/* world does not have counts as empty. Over the blocks of a current route, feet within the body's radius of a */
+/* walking leg never get BLOCK. Other feet can. */
 /* While a body falls, pass its drop in place of the view. Then the one or two blocks that the drop holds answer, */
-/* whatever the newest list has in their place, and a column of any other block gets BLOCK. */
+/* whatever the newest list has in their place, and every other block that exists counts as not loaded. */
+/* A from rank beyond KHAOZ_NAV_NO_RANK is KHAOZ_ERROR_INVALID_ARGUMENT. No row is written then. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view,
                                                                const khaoz_nav_leg_body* bodies, uint32_t count,
                                                                khaoz_nav_world_verdict* on_level);

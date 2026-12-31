@@ -3405,7 +3405,8 @@ without one would lose its own level to rounding.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
 a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes
-for the level below them too.
+for the level below them too. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
+refused as a wrong argument.
 
 The stand under a body is the one that `khaoz_nav_find_rests` names. The two answers differ on purpose where a body
 stands over the edge of a deck: only the ground is under it, and it is still on the level of the deck.

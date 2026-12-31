@@ -717,4 +717,18 @@ TEST_SUITE("nav_world_levels") {
               KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(khaoz_nav_world_check_levels(world.token(), nullptr, 0, nullptr) == KHAOZ_OK);
     }
+
+    TEST_CASE("a from rank that no column can have is refused, and no row is written") {
+        const level_world world(storeys());
+        const map_leg deck{std::nullopt, {1, 18, 4}};
+        std::array bodies{world.body(deck, world.at(2.6F, 3.0F, 1.1F)), world.body(deck, world.at(2.6F, 3.0F, 1.1F))};
+        std::array<khaoz_nav_world_verdict, 2> verdicts{};
+        verdicts[0].verdict = 7;
+        for (const uint32_t rank : {KHAOZ_NAV_NO_RANK + 1U, std::numeric_limits<uint32_t>::max()}) {
+            bodies[1].from.rank = rank;
+            CHECK(khaoz_nav_world_check_levels(world.token(), bodies.data(), 2, verdicts.data()) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(verdicts[0].verdict == 7);
+        }
+    }
 }

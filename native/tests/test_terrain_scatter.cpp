@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <span>
+#include <utility>
 
 namespace {
 
@@ -348,6 +349,18 @@ TEST_SUITE("terrain_scatter") {
         CHECK(std::bit_cast<uint32_t>(decision.scale) == 0x3f98b3e4u);
         CHECK(std::bit_cast<uint32_t>(decision.yaw) == 0x4081b991u);
         CHECK(std::bit_cast<uint32_t>(decision.rank) == channels[6]);
+
+        // The weights lie in the memory of the caller, who can name none.
+        for (const auto& [listed, count] :
+             std::array<std::pair<const float*, uint32_t>, 3>{{{nullptr, 0}, {weights.data(), 0}, {nullptr, 3}}}) {
+            CAPTURE(count);
+            auto unlisted = desc;
+            unlisted.model_weights = listed;
+            unlisted.model_count = count;
+            CHECK(khaoz_terrain_cover_decide(&unlisted, &candidate, &surface, &decision) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(decision.model_index == 1);
+        }
 
         surface.density = 0;
         surface.normal.y = 0;

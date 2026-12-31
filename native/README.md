@@ -3494,9 +3494,11 @@ The process-exit guarantee applies on supported platforms. Power-loss durability
 local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
 the same ordering with no power-loss guarantee.
 
-`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
-visible and durable state distinct. It checks region selection after each stop, each modeled
-power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+Ten doctest cases run the production transaction against a disk model that keeps visible and
+durable state distinct. `worlddata.TilesSaveModelRetries` checks region selection after each
+stop, each modeled power cut and a second interrupted save. `worlddata.TilesSaveModelBarriers`
+checks what each omitted barrier can lose. `worlddata.TilesSaveModel` runs the other eight save
+contracts. The entries run independently under Windows page heap.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
 with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. Product CI sets it where the world data tests run, in
 `Test: native-worlddata-<rid>` for Linux and Windows and in the build job for macOS, and refuses a skip there through
@@ -7802,6 +7804,22 @@ both:
 
 One rule for both would change the material of points on a cut, or fade toward other neighbours.
 
+**The plants of a build share what they read.** Several plants stand on one tile, so one
+[sampler](src/worlddata/tiles/cover_surface.hpp) takes all samples of a build and ends with it. It keeps two things:
+
+- The cut of a tile with the heights of its corners.
+- The finished smooth normal of a corner, which up to four tiles share. A flat normal reads none.
+
+Each is read when a plant first needs it and in the order of a sample on its own. So a value that no plant asks for
+cannot refuse a batch, and the first one that fails names the refusal. The blend between the corners belongs to one
+plant and is not kept. The neighbours of the fade are not kept either, because their rule cuts a tile another way.
+
+There are 256 slots for each of the two, 64 columns by 4 rows, and 20 KB together. The scan goes along the region
+row by row, so it comes back to most tiles before another one takes their slot. The first and the last column of
+corners take each other's slot, and each layer reads its tiles again. The key of a slot is the whole coordinate of the
+tile with its plane, so a lost slot costs one more read and never gives another value. A tile past the edge of the
+region needs no rule of its own.
+
 The tiles of an object pass are not the 64 by 64 of the region. A sample can lie on the north edge, and world metres are
 float, so with 1.2 m tiles the west edge of region 15 falls on the tile before it. The pass covers each tile that a
 point of the region can fall on, and one more to every side for the fade.
@@ -7824,6 +7842,11 @@ sample allocates nothing.
 It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
 in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
 processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
+
+Most factors of the three products are zero or one. Without them six fused sums are left, and each element adds a
+positive zero, because the whole product gives no negative one. A factor of zero counts for nothing only beside a finite
+number. The settings let the largest float through as a scale, which can overflow in the matrix. So a row whose matrix
+is not finite takes the whole product.
 
 ##### What refuses a batch
 
@@ -8312,6 +8335,15 @@ tests out with `build-qualified.py --without-tests worlddata`, and its flag, flo
 take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
 the build job, because hosted Macs are scarce. A library of a run without a passing world data job for each of the three
 platforms is refused by the stage lookup, and so by later runs, the local feed and a release.
+The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
+many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
+of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
+them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+[`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
+`khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
+folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way
+on Windows. It is set for the program and not for one process, Windows names each dump after its process, and the
+largest case keeps about 315,000 blocks alive, under 3 GB at two pages each. The presets stop a case after 300 s.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

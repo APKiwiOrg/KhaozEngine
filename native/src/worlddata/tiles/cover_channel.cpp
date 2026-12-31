@@ -53,10 +53,10 @@ void fail_unchecked(product_outcome& outcome) noexcept {
 vec3 vector_of(const khaoz_terrain_vec3& value) noexcept { return {value.x, value.y, value.z}; }
 
 /// Decides one candidate. Nothing means a sample that the kernel refuses, which a failed one is too.
-std::optional<terrain::cover_decision> decide(const fp::FpScope& scope, const product_view& view,
+std::optional<terrain::cover_decision> decide(const fp::FpScope& scope, cover_sampler& sampler,
                                               const cover_source& source, const terrain::cover_desc& desc,
                                               const terrain::cover_candidate& candidate, product_outcome& outcome) {
-    const auto sample = sample_cover(scope, view, source, {candidate.world_x, candidate.world_z}, outcome);
+    const auto sample = sampler.sample(source, {candidate.world_x, candidate.world_z}, outcome);
     const terrain::cover_surface surface{
         1, {}, sample.height, sample.density, {sample.normal.x, sample.normal.y, sample.normal.z}};
     terrain::cover_decision decision{};
@@ -66,7 +66,7 @@ std::optional<terrain::cover_decision> decide(const fp::FpScope& scope, const pr
 }
 
 /// Plants one layer, z before x, until a sample is refused. `first` names the layer and its first model.
-void plant(const fp::FpScope& scope, const product_view& view, const cover_source& source, const cover_area& area,
+void plant(const fp::FpScope& scope, cover_sampler& sampler, const cover_source& source, const cover_area& area,
            const cover_instance& first, std::vector<cover_instance>& into, product_outcome& outcome) {
     const auto& layer = source.layer;
     const auto addresses = lattice_over(scope, area, layer.spacing);
@@ -87,7 +87,7 @@ void plant(const fp::FpScope& scope, const product_view& view, const cover_sourc
                 scope, {static_cast<std::int32_t>(x), static_cast<std::int32_t>(z), layer.seed}, layer.spacing);
             if (!area.holds({candidate.world_x, candidate.world_z}))
                 continue;
-            const auto decision = decide(scope, view, source, desc, candidate, outcome);
+            const auto decision = decide(scope, sampler, source, desc, candidate, outcome);
             if (!decision)
                 return fail_unchecked(outcome);
             if (decision->kind == KHAOZ_TERRAIN_COVER_ACCEPTED)
@@ -113,6 +113,7 @@ std::shared_ptr<const cover_channel> build_cover_channel(const fp::FpScope& scop
         const auto objects = collect_cover_objects(scope, view, layers, region, inputs.regions.searched(view), outcome);
         const auto area = area_of(scope, view, region);
         key_texts keys(built->text);
+        cover_sampler sampler(scope, view);
         for (const auto& row : layers) {
             if (outcome.failed())
                 break;
@@ -126,7 +127,7 @@ std::shared_ptr<const cover_channel> build_cover_channel(const fp::FpScope& scop
             cover_instance first{};
             first.layer = narrow_count(built->layers.size());
             first.model = planted.model_offset;
-            plant(scope, view, {layer, objects.on(layer.plane), smooth_normals}, area, first, built->instances,
+            plant(scope, sampler, {layer, objects.on(layer.plane), smooth_normals}, area, first, built->instances,
                   outcome);
             planted.instance_count = narrow_count(built->instances.size()) - planted.instance_offset;
             built->layers.push_back(planted);

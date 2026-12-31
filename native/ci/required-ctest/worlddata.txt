@@ -120,6 +120,8 @@ worlddata.TilesSaveRecovery
 worlddata.TilesSavePlan
 worlddata.TilesSaveCommit
 worlddata.TilesSaveModel
+worlddata.TilesSaveModelBarriers
+worlddata.TilesSaveModelRetries
 worlddata.TilesSaveKills
 worlddata.TilesMetadata
 worlddata.TilesRegions

@@ -157,9 +157,9 @@ public sealed partial class BugReportServiceTests : BugReportFlowHarness
         await finishing.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(0, queue.Count);
 
-        Task release = Task.Run(async () =>
+        Task release = DedicatedThread.Run(() =>
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            Thread.Sleep(300);
             finish.Set();
         });
         service.Dispose();

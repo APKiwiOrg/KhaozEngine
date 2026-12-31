@@ -23,7 +23,8 @@ distance_range distance(height_range range, float height) noexcept {
     return {range.low <= height && range.high >= height ? 0.0F : std::min(low, high), std::max(low, high)};
 }
 
-enum class answer : uint8_t { no, yes, unclear };
+/// Unclear only says that the exact heights have to be worked out.
+enum class answer : uint8_t { no, yes, unsure, unclear };
 
 /// What lies in the column of the feet, and the heights at which the body can rest there.
 class feet_column {
@@ -36,7 +37,12 @@ class feet_column {
     [[nodiscard]] float feet() const noexcept { return feet_.y; }
     [[nodiscard]] const surface_columns& read() const noexcept { return *read_; }
     [[nodiscard]] surface_span floors() const noexcept { return read_->column(in_block_.x, in_block_.z); }
-    [[nodiscard]] float in_middle(uint32_t surface) const noexcept { return body_->resting(surface); }
+    [[nodiscard]] float floor_under(uint32_t surface) const noexcept { return body_->columns().height(surface); }
+    /// A stand with steps to all sides rests as its floor slopes, so its height at rest says it.
+    [[nodiscard]] bool slope_known(float floor) const noexcept {
+        return any_stand(
+            [&](uint8_t, uint32_t surface) { return floor_under(surface) == floor && body_->steps(surface) == 0xff; });
+    }
     /// On open ground a stand has its column for itself.
     [[nodiscard]] bool open() const noexcept { return floors().count == 1 && surfaces().count == 1; }
 
@@ -45,13 +51,15 @@ class feet_column {
         const float spread = body_->spread(surface, in_block_);
         return {middle - spread, middle + spread};
     }
+    /// How far a floor can rise or fall from the middle of the column to the feet, a step for each cell of its slope.
+    [[nodiscard]] float slope() const noexcept {
+        const auto [x, z] = offsets();
+        return static_cast<float>((x.part + z.part) * 0.5) * columns_->size().step;
+    }
     /// The very height, for which the blocks beside the column can be needed. Then the columns say which one lacks.
     [[nodiscard]] height_range exact(uint8_t rank) const noexcept {
-        const auto centres = columns_->world().centers();
-        const auto centre = centres.at(column_.x, column_.z);
-        const float height =
-            stand_joins(*columns_).height_at({rank, column_.x, column_.z}, {feet_.x, centre.x, centres.cell_size},
-                                             {feet_.z, centre.z, centres.cell_size});
+        const auto [x, z] = offsets();
+        const float height = stand_joins(*columns_).height_at({rank, column_.x, column_.z}, x, z);
         return {height, height};
     }
     /// Calls with the rank and the surface of each stand until one of them ends it.
@@ -65,6 +73,14 @@ class feet_column {
     }
 
   private:
+    struct feet_offsets {
+        offset_from_centre x, z;
+    };
+    [[nodiscard]] feet_offsets offsets() const noexcept {
+        const auto centres = columns_->world().centers();
+        const auto centre = centres.at(column_.x, column_.z);
+        return {{feet_.x, centre.x, centres.cell_size}, {feet_.z, centre.z, centres.cell_size}};
+    }
     [[nodiscard]] surface_span surfaces() const noexcept { return body_->columns().column(in_block_.x, in_block_.z); }
 
     level_columns* columns_;
@@ -75,12 +91,13 @@ class feet_column {
 };
 
 /// Compares the feet with a stand and all else in their column. It is only unclear while a height is a range.
-template <class Heights> answer compare(const feet_column& at, stand_here stand, float room, Heights heights) noexcept {
+template <class Heights>
+answer compare(const feet_column& at, stand_here stand, body_size body, Heights heights) noexcept {
     const height_range own_height = heights(stand.rank, stand.surface);
     const auto own = distance(own_height, at.feet());
-    if (own_height.low - at.feet() >= room)
+    if (own_height.low - at.feet() >= body.room)
         return answer::no;
-    bool clear = own_height.high - at.feet() < room;
+    bool clear = own_height.high - at.feet() < body.room;
     const bool nearer = at.any_stand([&](uint8_t rank, uint32_t surface) {
         if (surface == stand.surface)
             return false;
@@ -98,42 +115,61 @@ template <class Heights> answer compare(const feet_column& at, stand_here stand,
     });
     if (nearer)
         return answer::no;
+    bool elsewhere = false;
+    const float own_floor = at.floor_under(stand.surface);
     const auto [lowest, floors] = at.floors();
     for (uint32_t surface = lowest; surface < lowest + floors; ++surface) {
         const float floor = at.read().height(surface);
-        const float away = std::abs(floor - at.feet());
-        if (away >= own.most)
+        const float middle = std::abs(floor - at.feet());
+        if (floor == own_floor || middle - body.step - body.lift >= own.most || at.slope_known(floor))
             continue;
-        const auto between = distance(own_height, floor);
-        const bool from_middle = std::abs(at.in_middle(stand.surface) - floor) >= room;
-        if (!from_middle && between.most < room)
-            continue;
-        if (away < own.least && (from_middle || between.least >= room))
+        if (middle < own.least && std::abs(floor - own_floor) >= body.room)
             return answer::no;
-        clear = false;
+        // Only the height in the middle is known. A body can be anywhere on the slope, if one fits between there.
+        const float slope = at.slope();
+        if (std::abs(floor - own_floor) + 2.0F * slope < body.room)
+            continue;
+        const float away = distance({floor - slope, floor + slope + body.lift}, at.feet()).least;
+        elsewhere |= away < own.least;
+        clear &= away < own.least || away >= own.most;
     }
-    return clear ? answer::yes : answer::unclear;
+    if (!clear)
+        return answer::unclear;
+    return elsewhere ? answer::unsure : answer::yes;
 }
 
 } // namespace
 
-bool feet_rest_on(level_columns& columns, direction column, khaoz_nav_vector feet, stand_here stand) noexcept {
-    const float room = columns.size().room;
+level_answer rests_on(level_columns& columns, direction column, khaoz_nav_vector feet, stand_here stand) noexcept {
+    const auto said = [](answer found) {
+        return found == answer::yes      ? level_answer::yes
+               : found == answer::unsure ? level_answer::unsure
+                                         : level_answer::no;
+    };
+    const auto body = columns.size();
     const feet_column at(columns, column, feet);
     const auto stored = [&](uint8_t, uint32_t surface) { return at.stored(surface); };
-    if (at.open() && at.stored(stand.surface).high - feet.y < room)
-        return true;
-    if (const auto first = compare(at, stand, room, stored); first != answer::unclear)
-        return first == answer::yes;
+    if (at.open() && at.stored(stand.surface).high - feet.y < body.room)
+        return level_answer::yes;
+    const auto first = compare(at, stand, body, stored);
+    if (first != answer::unclear)
+        return said(first);
     auto around = columns;
     around.ask_again();
     const feet_column near(around, column, feet);
-    const auto exact = compare(near, stand, room, [&](uint8_t rank, uint32_t) { return near.exact(rank); });
-    if (const auto place = around.lacking()) {
-        columns.lack(*place);
-        return false;
+    // The range of another stand is mostly enough beside the exact height of the own one.
+    for (const bool all : {false, true}) {
+        const auto found = compare(near, stand, body, [&](uint8_t rank, uint32_t surface) {
+            return all || surface == stand.surface ? near.exact(rank) : near.stored(surface);
+        });
+        if (const auto place = around.lacking()) {
+            columns.lack(*place);
+            return level_answer::no;
+        }
+        if (found != answer::unclear)
+            return said(found);
     }
-    return exact == answer::yes;
+    return level_answer::no;
 }
 
 bool stand_within_step(level_columns& columns, direction column, khaoz_nav_vector feet) noexcept {

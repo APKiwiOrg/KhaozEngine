@@ -4,10 +4,11 @@
 
 namespace khaoz::worlddata::nav {
 
-/// What the level of a body depends on, both at least a millimetre.
+/// What the level of a body depends on. Step and room are at least a millimetre.
 struct body_size {
     float step;
     float room; ///< What it needs between two floors.
+    float lift; ///< The most that it rests above the floor straight under it, on the steepest slope that it can walk.
 };
 
 /// The stands of one body in a list of blocks, or in the few blocks that a drop holds.

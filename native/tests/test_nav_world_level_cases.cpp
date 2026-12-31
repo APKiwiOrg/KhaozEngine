@@ -18,7 +18,7 @@ using nav_test::storeys;
 using nav_test::yes;
 using nav_test::nav::node;
 
-/// On the level of the leg or not, but no stand in the column of the feet says it.
+/// On the level of the leg or not, but nothing in the column of the feet says it.
 constexpr uint8_t unsaid = 0x10;
 constexpr uint8_t unsaid_yes = unsaid | yes;
 constexpr uint8_t unsaid_no = unsaid | no;
@@ -325,14 +325,14 @@ std::vector<case_field> height_cases() {
              {{node{0, 2, 4}, {0, 10, 4}}, 2.6F, 0.0F, 1.3F, unsaid_yes},
              {{node{1, 2, 4}, {1, 10, 4}}, 2.6F, 0.0F, 1.3F, no},
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.49F, 1.3F, no},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.51F, 1.3F, yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.51F, 1.3F, unsaid_yes},
              {{node{1, 2, 4}, {1, 18, 4}}, 3.6F, 0.0F, 1.3F, no},
          }},
         {"pier under a replaced deck",
          pier(true),
          {
              {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.4F, 1.3F, no},
-             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.6F, 1.3F, yes},
+             {{node{1, 2, 4}, {1, 18, 4}}, 2.6F, 1.6F, 1.3F, unsaid_yes},
          }},
         {"rim of a deck",
          rim(0.4),
@@ -913,7 +913,7 @@ TEST_SUITE("nav_world_levels") {
             }
             CHECK(asked == 256);
             // So many bodies are on their level and walk on towards the waypoint, which lies on a stand.
-            CHECK(on_the_level == 36);
+            CHECK(on_the_level == 38);
         }
     }
 

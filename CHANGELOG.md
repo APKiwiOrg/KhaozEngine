@@ -460,9 +460,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_nav_world_check_levels` tells whether a body is on the level of the leg that it follows, and
     `khaoz_nav_world_stands_under` names the stand under it. Only a stand of the level under the feet says yes, by the
     height at which the body would rest at their very point, so it also holds for a low body between floors close above
-    each other. Where the level has no stand and no other one is near, the verdict is the new
-    `KHAOZ_NAV_VERDICT_UNSURE`, and the body goes on towards the waypoint, which always lies on a stand. With
-    `close_missing` a block that is not loaded counts as one without ground.
+    each other. Where the level has no stand and no other one is near, or the feet could be on the slope of a floor
+    without one, the verdict is the new `KHAOZ_NAV_VERDICT_UNSURE`, and the body goes on towards the waypoint, which
+    always lies on a stand. With `close_missing` a block that is not loaded counts as one without ground.
   - A route waits for, and holds, the blocks within half a cell more than the body's radius, because the height beside
     it depends on them.
   - No public managed type uses them yet.

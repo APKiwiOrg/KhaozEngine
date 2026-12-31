@@ -125,9 +125,17 @@ TEST_SUITE("nav_world_levels") {
         const nav::direction first{56, 10};
         const level_world world(near_slopes(), first);
         const level_world after(near_slopes(0.2F), first);
-        // Almost on the border, a little nearer to the upper floor until the one beside it rises.
+        // Almost in the corner the height at rest on the upper floor follows the one beside it.
         const map_leg upper{node{1, 6, 7}, {1, 7, 7}};
-        const auto feet = world.at(1.99F, 3.05F, 1.875F);
+        const auto rests = [&](const level_world& in) {
+            const auto place = in.at(1.99F, 0.0F, 1.99F);
+            const khaoz_nav_rest_point point{place.x, place.z, in.stand({1, 7, 7})};
+            khaoz_nav_rest rest{};
+            REQUIRE(khaoz_nav_rest_heights(in.token(), &point, 1, &rest) == KHAOZ_OK);
+            return khaoz_nav_vector{place.x, rest.height, place.z};
+        };
+        const auto feet = rests(world);
+        const auto higher = rests(after);
         CHECK(world.ask(upper, feet).verdict == yes);
         const nav_test::world_input input(after.loaded().pieces);
         // Blocks of one square come from one file. That of the body says the same in both.
@@ -136,7 +144,8 @@ TEST_SUITE("nav_world_levels") {
         REQUIRE(khaoz_nav_world_change(world.token(), &came, 1, nullptr, 0, &refusal) == KHAOZ_OK);
         REQUIRE(refusal.present == 0);
         CHECK(khaoz_nav_blocks_release(came) == KHAOZ_OK);
-        CHECK(world.ask(upper, feet).verdict == no);
+        CHECK(world.ask(upper, higher).verdict == yes);
+        CHECK(world.ask(upper, feet).verdict != yes);
         const khaoz_nav_block_place gone{1, 0};
         world.change(std::span(&gone, 1));
         CHECK(world.ask(upper, feet).verdict == lacks);

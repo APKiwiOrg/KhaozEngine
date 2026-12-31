@@ -615,12 +615,13 @@ typedef struct khaoz_nav_leg_body {
 /* One of three ways to the side is enough, the straight one or one around a corner. */
 /* YES takes a stand of the level in the column of the feet, and the feet have to rest on it: it is the nearest to */
 /* them by the height of khaoz_nav_rest_heights at their very point, the lower one of two, it lies less than the */
-/* body's height over them, and the body does not fit between it and a captured surface that they are nearer to. */
+/* body's height over them, and no captured surface on which the body could be instead can be nearer. */
 /* NO says that the level has a stand in that column and the feet do not rest on it, or that it has none and another */
 /* stand lies within a step of them. A leg whose stand the list does not have gets NO too. */
-/* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world. Go */
-/* on towards the waypoint and ask again. A waypoint always lies on a stand, and a body that rests in its column, on */
-/* that stand, always gets YES. Areas do not affect any of it. */
+/* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world, or */
+/* where a surface can slope up or down to the feet and carries no stand that says so. Go on towards the waypoint and */
+/* ask again. A waypoint always lies on a stand, and a body that rests in its column, on that stand, always gets YES. */
+/* Areas do not affect any of it. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
 /* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
 /* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. Between the middle of a */

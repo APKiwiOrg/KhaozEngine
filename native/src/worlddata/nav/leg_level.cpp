@@ -139,21 +139,26 @@ level_answer on_leg_level(level_columns& columns, const route_leg& leg, khaoz_na
     if (!column)
         return level_answer::unsure;
     along.walk(world.centers().at(on.start.x, on.start.z), on.nearest);
-    bool beside = false;
+    std::optional<level_answer> beside;
     // Straight, or around a corner. No corner is farther from the leg than the feet, so a current route holds it too.
     for (const auto corner : {on.nearest, ground_point{place.x, on.nearest.z}, ground_point{on.nearest.x, place.z}}) {
         auto way = along;
         way.walk(on.nearest, corner);
         way.walk(corner, place);
-        const auto stand = way.stand_in(*column);
-        if (stand && feet_rest_on(columns, *column, feet, *stand))
-            return level_answer::yes;
-        beside |= stand.has_value();
+        if (const auto stand = way.stand_in(*column)) {
+            const auto said = rests_on(columns, *column, feet, *stand);
+            if (said == level_answer::yes)
+                return said;
+            if (beside != level_answer::unsure)
+                beside = said;
+        }
         // Without any stand no other way can say yes.
         if (const auto* body = columns.at(*column); body && stand_count(*body, *column) == 0)
             break;
     }
-    return beside || stand_within_step(columns, *column, feet) ? level_answer::no : level_answer::unsure;
+    if (beside)
+        return *beside;
+    return stand_within_step(columns, *column, feet) ? level_answer::no : level_answer::unsure;
 }
 
 } // namespace khaoz::worlddata::nav

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "level_columns.hpp"
+#include "level_heights.hpp"
 
 namespace khaoz::worlddata::nav {
 
@@ -14,12 +14,6 @@ struct route_leg {
 
 /// The stand whose height at rest is nearest to the feet, in their column. Nothing also when its block is lacking.
 [[nodiscard]] std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept;
-
-enum class level_answer : uint8_t {
-    no = KHAOZ_NAV_VERDICT_NO,
-    yes = KHAOZ_NAV_VERDICT_YES,
-    unsure = KHAOZ_NAV_VERDICT_UNSURE ///< Nothing in the column of the feet says it.
-};
 
 /// Whether a body is on the level of its leg by one of the ways to its feet. Never yes by a way that lacks a block.
 [[nodiscard]] level_answer on_leg_level(level_columns& columns, const route_leg& leg, khaoz_nav_vector feet) noexcept;

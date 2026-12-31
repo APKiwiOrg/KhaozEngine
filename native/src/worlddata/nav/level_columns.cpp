@@ -1,6 +1,7 @@
 #include "level_columns.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace khaoz::worlddata::nav {
 
@@ -8,8 +9,11 @@ body_size level_columns::size_of(const path_world& list, uint32_t body) noexcept
     constexpr float least = 0.001F;
     const auto& numbers = list.identity().bodies[body].numbers;
     // A capsule is at least as high as it is wide. Floors just that far apart can be rounded to a little less.
-    return {std::max(static_cast<float>(numbers.step), least),
-            std::max(static_cast<float>(std::max(numbers.height, 2.0 * numbers.radius)) - least, least)};
+    const float room = std::max(static_cast<float>(std::max(numbers.height, 2.0 * numbers.radius)) - least, least);
+    const double steepest = numbers.step / list.extent().cell_size;
+    const double lift = numbers.radius * (std::sqrt(1.0 + 2.0 * steepest * steepest) - 1.0);
+    // Half the room keeps the middle of a column clear for a body that does not quite rest there.
+    return {std::max(static_cast<float>(numbers.step), least), room, std::min(static_cast<float>(lift), room * 0.5F)};
 }
 
 void level_columns::enter(block_place place) noexcept {

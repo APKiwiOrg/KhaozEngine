@@ -3472,6 +3472,7 @@ is enough, so the answer does not depend on how the map lies.
 | --- | --- |
 | The level has a stand, and the feet rest on it: it is the nearest one to them, the lower of two, and the body is not under it | `YES` |
 | The level has a stand, and the feet do not rest on it | `NO` |
+| The level has a stand, and only the unknown slope of another floor leaves it open | `UNSURE` |
 | The level has none, and another stand lies within a step of the feet | `NO`, the body is on another level |
 | The level has none, and no other stand is that near | `UNSURE` |
 | The world has no such column | `UNSURE` |
@@ -3485,10 +3486,16 @@ goes on towards the waypoint and asks again, which costs some ticks and never mo
 by a step and a half, which is more than the room between two floors of a low body. So a body that rests in the column of
 a waypoint, on its stand, is always on the level of the leg, wherever in the column it is.
 
-*Under a level.* A body is under a level that lies at least its height over the feet. It is also under it when it fits
+*Other floors.* A body is under a level that lies at least its height over the feet. It is on another floor when it fits
 between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
 body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
 millimetre, or a body without one would lose its own level to rounding.
+
+Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
+each cell, and on a slope a capsule rests above the floor straight under it, by up to
+`radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. In the
+middle of a column nothing is open, so a creature that goes on gets its answer there. A stand with steps to all sides
+rests as its floor slopes, and its height at the feet says it exactly.
 
 *Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
 

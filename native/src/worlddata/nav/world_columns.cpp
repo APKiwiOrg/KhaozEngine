@@ -20,7 +20,9 @@ bool world_columns::observe(const loaded_block& loaded) const noexcept {
 }
 
 const surface_columns& world_columns::surfaces(const loaded_block& loaded) const noexcept {
-    return loaded.facts->read_by(loaded.bodies[body_]);
+    const auto& selected = loaded.bodies[body_];
+    // Heights that no captured surface has only carry the ranks.
+    return selected.own() == own_columns::stands ? loaded.facts->ground() : selected.columns();
 }
 
 bool world_columns::absent(block_place place) const noexcept {

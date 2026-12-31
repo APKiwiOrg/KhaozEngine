@@ -139,7 +139,7 @@ TEST_SUITE("nav_search_allocations") {
         CHECK(after == before);
     }
 
-    TEST_CASE("over blocks a second equal batch allocates nothing, and neither do starts, lines, heights and levels") {
+    TEST_CASE("over blocks a second equal batch allocates nothing, and neither do starts, lines and heights") {
         nav_test::level_map map(80, 12);
         map.fill(0, 0.0F);
         for (int z = 0; z < 9; ++z)
@@ -171,23 +171,17 @@ TEST_SUITE("nav_search_allocations") {
         const std::array points{khaoz_nav_rest_point{ends[0].x + 0.05F, ends[0].z, {2, 2, 0}},
                                 khaoz_nav_rest_point{ends[1].x, ends[1].z + 0.05F, {76, 3, 0}}};
         std::array<khaoz_nav_rest, 2> rests{};
-        const khaoz_nav_leg_body follower{{2, 2, 0}, 0.0F, 0.0F, {{76, 3, 0}, 0}, ends[1]};
-        std::array<khaoz_nav_stand, 2> under{};
-        std::array<khaoz_nav_world_verdict, 2> levels{};
         const auto before = khaoz::test::scalar_allocations();
         const std::array statuses{
             khaoz_nav_find_paths_on_stands(&batch, stands.data()),
             khaoz_nav_find_starts(world.value(), ends.data(), 2, 0.0F, 0.0F, cells.data(), verdicts.data()),
             khaoz_nav_check_segments(world.value(), KHAOZ_NAV_SEGMENT_WALK, &line, 1, verdicts.data()),
             khaoz_nav_rest_heights(world.value(), points.data(), 2, rests.data()),
-            khaoz_nav_find_rests(world.value(), ends.data(), 2, rests.data(), verdicts.data()),
-            khaoz_nav_world_stands_under(world.value(), ends.data(), 2, under.data(), levels.data()),
-            khaoz_nav_world_check_levels(world.value(), &follower, 1, levels.data())};
+            khaoz_nav_find_rests(world.value(), ends.data(), 2, rests.data(), verdicts.data())};
         const auto after = khaoz::test::scalar_allocations();
-        CHECK(std::ranges::count(statuses, KHAOZ_OK) == 7);
+        CHECK(std::ranges::count(statuses, KHAOZ_OK) == 5);
         CHECK(after == before);
         CHECK(rests[1].state == KHAOZ_NAV_REST_FOUND);
-        CHECK(levels[0].verdict == KHAOZ_NAV_VERDICT_YES);
     }
 
     TEST_CASE("a count that ran out of memory loses no hold for the next one") {

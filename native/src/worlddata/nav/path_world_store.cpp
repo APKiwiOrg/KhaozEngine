@@ -73,7 +73,6 @@ std::shared_ptr<world_hold> path_world_store::keep_drop(const world_hold& route,
         return {};
     auto held = std::make_shared<world_hold>();
     held->kind_ = hold_kind::drop;
-    held->body_ = route.body_;
     held->stream_ = shared_from_this();
     for (const auto place : places) {
         const auto found = std::ranges::find(route.blocks_, place, [](const auto& facts) { return facts->place(); });

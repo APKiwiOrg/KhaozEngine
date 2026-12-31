@@ -29,8 +29,20 @@ uint8_t world_ground::nearest_rank(khaoz_nav_vector point) const noexcept {
     const auto* body = columns_.body_at(column->x, column->z);
     if (!body)
         return 0;
-    const auto rank = nearest_stand(*body, {in_block_of(column->x), in_block_of(column->z)}, point.y).rank;
-    return rank == no_rank ? uint8_t{0} : rank;
+    const auto [first, count] = body->columns().column(in_block_of(column->x), in_block_of(column->z));
+    float nearest = std::numeric_limits<float>::infinity();
+    uint8_t picked = 0;
+    uint8_t rank = 0;
+    for (uint32_t surface = first; surface < first + count; ++surface) {
+        if (!body->stands(surface))
+            continue;
+        if (const float distance = std::abs(point.y - body->resting(surface)); distance < nearest) {
+            nearest = distance;
+            picked = rank;
+        }
+        ++rank;
+    }
+    return picked;
 }
 
 std::optional<node> world_ground::snapped(khaoz_nav_vector point, int32_t rank, bool inside) const noexcept {

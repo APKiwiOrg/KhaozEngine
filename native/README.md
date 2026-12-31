@@ -3343,8 +3343,6 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
 | `khaoz_nav_route_step` | Checks the retained route against the current blocks. A changed route releases its blocks |
 | `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
-| `khaoz_nav_world_check_levels` | Whether each body is on the level of the leg that it follows |
-| `khaoz_nav_world_stands_under` | The stand under each body |
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
@@ -3397,8 +3395,8 @@ Areas that lead into an unavailable block cannot certify that the goal is unreac
 
 The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.
 The world cell and column calls report the first unavailable block and write no rows for that request.
-Starts, segments, rests, levels, cells and columns take the current list for one call without charging the hold budget. The
-shared map forms keep their existing layout and status values.
+Starts, segments, rests, cells and columns take the current list for one call without charging the hold budget. The shared
+map forms keep their existing layout and status values.
 
 Each server can create a budget and share it across its worlds. Worlds without an explicit budget share the process's
 32 MiB default. An update that would exceed the limit marks the oldest affected searches changed first and then marks
@@ -3442,51 +3440,6 @@ same values, so the height does not jump there. A wall, a drop or the edge of a 
 stairs or steps climb around one corner until they come back over their beginning, one side of it can still differ.
 `khaoz_nav_find_rests` finds the level nearest to a height that the caller gives, and whether the footprint fits there.
 Both tell how deep the water in the column of the point stands over the feet. They allocate nothing.
-
-**The level of a leg.** Ranks of two columns say nothing about each other, so a mover cannot compare the rank of a
-waypoint with the rank under a body: a footbridge has rank 1 and its ramps rank 0. `khaoz_nav_world_check_levels`
-[follows the level](src/worlddata/nav/leg_level.cpp) of the waypoint where the leg ends, by the notes, along the leg to
-its point nearest to the feet and from there to the side to them. When the leg stays on one level, it begins at the
-nearer end. There are three ways to the side, the straight one and one around either corner. One of them that says yes
-is enough, so the answer does not depend on how the map lies.
-
-| In the column of the feet | On the level of the leg |
-| --- | --- |
-| The level has a stand | When it rests at the height nearest to the feet, the lower one of two, and the body is not under it |
-| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every other stand there, where a tie goes to the other one, and the body is not under it |
-| It has none, and in a column before it another stand lay within a step of that height | No |
-| The column lies beyond the edge | As without any stand |
-
-A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
-never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when the level
-is at least its height and at least one and a half steps over the feet. It is also under it when it fits between the level and a
-captured surface that the feet are nearer to, whether or not anybody may stand there, because on a slope the feet can be
-higher than the middle of their column. Any other body below a level is on its way up to it: just over the border of a
-column it still has the height of the slope that it came from. A height is at least twice the radius here, and a step at
-least a millimetre, or a body without one would lose its own level to rounding.
-
-Every waypoint lies in the middle of its column, and a body that rests there is always on the level of its leg, or it
-would wait for ever. The heights here are those of the middle too, while towards a corner of its column a level rises or
-falls by up to one and a half steps. For a body low enough to fit between two levels that near each other the answer is only sure in the middle. Near
-the rim it can get no on its own level, so it has to steer on to the middle, and yes for the other one.
-
-Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
-a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes
-for the level below them too. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
-refused as a wrong argument.
-
-The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
-feet alone, so it also answers where a block that the rest question needs around them is not loaded. It differs from the
-level of a leg on purpose where a body stands over the edge of a deck: only the ground is under it, and it is still on
-the level of the deck.
-
-A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
-route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
-column on the three ways lies within the body's radius of the leg when the feet do, and a current route holds the
-blocks of all those columns, so such feet never get it. A follower that takes a waypoint early stands farther from its
-next leg for some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on until it comes
-closer. During a drop the route may be old. Pass the drop then: the blocks that it holds answer, also when the newest
-list has others in their place, and every other block that exists counts as missing.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

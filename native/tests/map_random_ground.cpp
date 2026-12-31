@@ -1,16 +1,27 @@
 #include "map_random_ground.hpp"
 
+#include "map_prefab_inventory_trace.hpp"
+#include "map_random_assets.hpp"
+#include "map_random_pages.hpp"
+#include "map_random_window.hpp"
+#include "map_random_world.hpp"
+
 #include "worlddata/common/base64.hpp"
+#include "worlddata/map/folder_convert.hpp"
 #include "worlddata/map/folder_row_form.hpp"
+#include "worlddata/map/ground_surface.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/surface_patch.hpp"
 
 #include "common/fp_scope.hpp"
 
+#include <doctest/doctest.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -179,9 +190,9 @@ row ground_strip(const row& sample) {
     return document;
 }
 
-void sculpt_ground(row& document, bool corner) {
-    using khaoz::worlddata::decode_base64;
-    using khaoz::worlddata::encode_base64;
+namespace {
+
+row& exterior_origin(row& document) {
     auto& patches = document.get("surfacePatches").elements();
     const auto ours = std::ranges::find_if(patches, [](const auto& patch) {
         const auto& key = patch.get("key");
@@ -190,7 +201,78 @@ void sculpt_ground(row& document, bool corner) {
     });
     if (ours == patches.end())
         throw std::logic_error("The ground edit needs the east exterior patch");
-    const auto typed = row_form::read_patch(ours->json());
+    return *ours;
+}
+
+void refresh_exterior(row& document) {
+    auto& patches = document.get("surfacePatches").elements();
+    std::vector<patch_digest> digests;
+    for (const auto& patch : patches) {
+        if (patch.get("key").get("surfaceId").text() != "exterior")
+            continue;
+        const auto parsed = row_form::read_patch(patch.json());
+        const auto key = parsed.data().key;
+        digests.push_back({{"exterior", key.slot_x, key.slot_z},
+                           std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))});
+    }
+    auto& surfaces = document.get("surfaces").elements();
+    const auto surface =
+        std::ranges::find_if(surfaces, [](const auto& row) { return row.get("id").text() == "exterior"; });
+    if (surface == surfaces.end())
+        throw std::logic_error("The ground edit needs the exterior surface");
+    digest_surface(*surface, std::move(digests));
+}
+
+void feather_exterior(row& document) {
+    using khaoz::worlddata::decode_base64;
+    using khaoz::worlddata::encode_base64;
+    auto& ours = exterior_origin(document);
+    const auto typed = row_form::read_patch(ours.json());
+    const auto rectangle = typed.data().rectangle;
+    const auto x = static_cast<std::size_t>(13 - rectangle.min_x);
+    const auto z = static_cast<std::size_t>(3 - rectangle.min_z);
+    const auto cell = (z * static_cast<std::size_t>(rectangle.width) + x) * sizeof(surface_cell);
+    std::vector<std::byte> cells;
+    if (!decode_base64(ours.get("cells").text(), cells))
+        throw std::logic_error("The paint edit needs valid packed cells");
+    cells.at(cell + offsetof(surface_cell, flags)) ^= static_cast<std::byte>(cell_feather_overlay);
+    ours.set("cells", row::text(encode_base64(cells)));
+    refresh_exterior(document);
+}
+
+TEST_CASE("feathering one cell changes paint without changing ground or solid" *
+          doctest::test_suite("map_random_contracts")) {
+    const auto sample = row::read(map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json"));
+    const linked_prefabs prefabs;
+    const auto* variant = prefabs.for_seed(1);
+    REQUIRE(variant != nullptr);
+    const world yard(sample, 1, variant);
+    auto painted = yard.rows();
+    feather_exterior(painted);
+    const old_map before(yard.document(), variant->files);
+    const old_map after(painted.json(), variant->files, before.models());
+    CHECK(before.window({0, -1}) != after.window({0, -1}));
+
+    folder_budget budget;
+    const auto previous = convert_folder(before.map(), before.models(), budget, convert_work::write_only);
+    const auto current = convert_folder(after.map(), after.models(), budget, convert_work::write_only);
+    REQUIRE(std::holds_alternative<converted_folder>(previous));
+    REQUIRE(std::holds_alternative<converted_folder>(current));
+    const pages previous_pages(std::get<converted_folder>(previous).files, before.models());
+    const pages current_pages(std::get<converted_folder>(current).files, after.models());
+    const map_edit edit{
+        "feather one cell", true, {{"Patch", "exterior/0/0", {digest_paint, digest_ground | digest_solid}}}};
+    const auto failure = check_edit_digests(edit, previous_pages.edit_digests(), current_pages.edit_digests());
+    CHECK_MESSAGE(!failure, (failure ? failure->detail : std::string{}));
+}
+
+} // namespace
+
+void sculpt_ground(row& document, bool corner) {
+    using khaoz::worlddata::decode_base64;
+    using khaoz::worlddata::encode_base64;
+    auto& ours = exterior_origin(document);
+    const auto typed = row_form::read_patch(ours.json());
     const auto rectangle = typed.data().rectangle;
     const auto x = corner ? 16 : 15;
     const auto z = corner ? 0 : 4;
@@ -200,30 +282,16 @@ void sculpt_ground(row& document, bool corner) {
     const auto height = ((line + 1) * (width + 1) + column) * sizeof(std::int32_t);
     const auto cell = (line * width + column) * sizeof(surface_cell);
     std::vector<std::byte> heights, cells;
-    if (!decode_base64(ours->get("heights").text(), heights) || !decode_base64(ours->get("cells").text(), cells))
+    if (!decode_base64(ours.get("heights").text(), heights) || !decode_base64(ours.get("cells").text(), cells))
         throw std::logic_error("The ground edit needs valid packed heights and cells");
     constexpr std::array little_endian_height{std::byte{32}, std::byte{}, std::byte{}, std::byte{}};
     for (std::size_t at = 0; at < little_endian_height.size(); ++at)
         heights.at(height + at) = little_endian_height[at];
     cells.at(cell + offsetof(surface_cell, flags)) ^= std::byte{1};
-    ours->set("heights", row::text(encode_base64(heights)));
-    ours->set("cells", row::text(encode_base64(cells)));
+    ours.set("heights", row::text(encode_base64(heights)));
+    ours.set("cells", row::text(encode_base64(cells)));
 
-    std::vector<patch_digest> digests;
-    for (const auto& patch : patches) {
-        if (patch.get("key").get("surfaceId").text() != "exterior")
-            continue;
-        const auto parsed = row_form::read_patch(patch.json());
-        const auto key = parsed.data().key;
-        digests.push_back({{std::string(key.surface_id), key.slot_x, key.slot_z},
-                           std::get<khaoz::worlddata::digest256>(surface_patch_digest(parsed))});
-    }
-    auto& surfaces = document.get("surfaces").elements();
-    const auto surface =
-        std::ranges::find_if(surfaces, [](const auto& row) { return row.get("id").text() == "exterior"; });
-    if (surface == surfaces.end())
-        throw std::logic_error("The ground edit needs the exterior surface");
-    digest_surface(*surface, std::move(digests));
+    refresh_exterior(document);
 }
 
 void add_editable_floor(row& document) {

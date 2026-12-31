@@ -36,8 +36,6 @@ constexpr std::array page_owners{
     owner_kind{thing_kind::roof_link, "RoofLink"}, owner_kind{thing_kind::roof_group, "RoofGroup"},
     owner_kind{thing_kind::surface, "Surface"},    owner_kind{thing_kind::water, "WaterBody"}};
 
-std::string owner_name(std::string_view kind, std::string_view id) { return std::string(kind).append(":").append(id); }
-
 std::string page_patch_id(std::string_view surface, std::string_view slot_x, std::string_view slot_z) {
     return canonical_decoded(surface) + "/" + canonical_decoded(slot_x) + "/" + canonical_decoded(slot_z);
 }
@@ -83,10 +81,15 @@ void pages::index_pieces(std::span<const written_file> files) {
                                  authored_row{file.name.place, thing_kind::surface, id});
                 return;
             }
+            if (const auto mask = row.find("plantMask")) {
+                const auto id = canonical_decoded(canonical_object(*mask).at("id"));
+                mask_homes_.emplace(id, file.name.place);
+                return;
+            }
             for (const auto entry : page_owners) {
                 if (const auto payload = row.find(thing_kind_names[static_cast<std::size_t>(entry.page)])) {
                     const auto id = canonical_object(*payload).at("id");
-                    objects_.emplace(owner_name(entry.captured, canonical_decoded(id)),
+                    objects_.emplace(edit_subject_key(entry.captured, canonical_decoded(id)),
                                      authored_row{file.name.place, entry.page, id});
                     return;
                 }
@@ -157,7 +160,7 @@ class pages::seat_selection {
             const auto patch = source_.patches_.find(key.id);
             return patch == source_.patches_.end() ? nullptr : &patch->second;
         }
-        const auto item = source_.objects_.find(owner_name(key.kind, key.id));
+        const auto item = source_.objects_.find(edit_subject_key(key.kind, key.id));
         return item == source_.objects_.end() ? nullptr : &item->second;
     }
 

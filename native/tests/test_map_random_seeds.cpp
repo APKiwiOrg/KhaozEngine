@@ -580,6 +580,8 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         only ? std::span<const map_random::square>(replay_square) : std::span<const map_random::square>(map.squares());
     auto previous = std::vector<window_state>(squares.size());
     map_random::shape_index previous_shapes;
+    map_random::digest_snapshot previous_digests;
+    std::string previous_document;
     std::shared_ptr<const scene_generation> previous_scene;
     std::shared_ptr<const verified_assets> verified;
     if (only) {
@@ -601,7 +603,7 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
         CAPTURE(position.edit);
         CAPTURE(position.operation);
         map_random::count_rows(map.rows(), report.authored);
-        const auto text = map.document();
+        auto text = map.document();
         record_document(destination, position, text, report);
         try {
             const map_random::old_map old(text, files, verified);
@@ -628,6 +630,20 @@ void run_seed(const map_random::row& sample, const map_random::linked_prefabs& p
             const auto coverage =
                 compare_windows(old, pages, squares, previous, previous_shapes, shapes, occupied, position,
                                 position.edit != 0 && target, map.plant_edits(), applied, report);
+            auto digests = pages.edit_digests();
+            if (position.edit != 0 && target && text != previous_document)
+                if (const auto failure = map_random::check_edit_digests(applied, previous_digests, digests)) {
+                    auto failed = position;
+                    failed.square = squares.front();
+                    if (failure->home) {
+                        const map_random::square home{failure->home->first, failure->home->second};
+                        if (std::ranges::find(squares, home) != squares.end())
+                            failed.square = home;
+                    }
+                    report.remember({failed, failure->detail});
+                }
+            previous_digests = std::move(digests);
+            previous_document = std::move(text);
             previous_shapes = std::move(shapes);
             previous_scene = scene;
             if (!only && applied.must_change) {

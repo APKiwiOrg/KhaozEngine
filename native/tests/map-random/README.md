@@ -18,8 +18,13 @@ An old window change must change the format 10 witness. An authored shape
 change must update the incoming thing digest, and a change to a non-light
 thing must update its receiving square's reach digest. A changing reach digest
 must have a corresponding change in shape or incoming membership. Extra
-incoming invalidations are counted. The final hand edit checks the expected
-result in both formats.
+incoming invalidations are counted. The edit table also states which
+individual square digests must change for the authored edit, which stay
+equal in the same home, and which change when a row enters or leaves a
+square. The required digest is checked in the row's old and new homes
+even when a format 9 window refuses. An unchanged authored document
+does not trigger an invalidation check. The final hand edit checks the
+expected result in both formats.
 
 Parts 0 to 2 require complete regular windows. Part 3 expects 42
 `AcquisitionIncomplete` refusals with a typed `MaxPageReads` limit. The edit
@@ -68,7 +73,10 @@ incoming plant rows, and the plant rows themselves. The test checks every
 square in the generated map, including the squares touched by either the
 old or the new mask. A pure plant edit leaves incoming and reach digests
 equal. A fixed case checks a far mask support change visible only in the
-home square's plant digest.
+home square's plant digest. A separate fixed case feathers one cell.
+It requires a change in the format 9 window and the home square's paint
+digest, and equality of ground and solid. The 80-seed corpus has no
+paint-only edit.
 
 Separate extent cases check a name index with more than 2,048 names and a
 place in the last addressable square.

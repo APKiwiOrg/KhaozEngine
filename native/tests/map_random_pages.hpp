@@ -1,5 +1,7 @@
 #pragma once
 
+#include "map_random_edit_digests.hpp"
+
 #include "worlddata/map/folder_page_set.hpp"
 #include "worlddata/map/folder_pages.hpp"
 #include "worlddata/map/folder_settings.hpp"
@@ -33,6 +35,7 @@ class pages {
           const std::shared_ptr<const khaoz::worlddata::map::verified_assets>& models);
     [[nodiscard]] std::string window(khaoz::worlddata::map::square_place place) const;
     [[nodiscard]] plant_window_digests plant_window(khaoz::worlddata::map::square_place place) const;
+    [[nodiscard]] digest_snapshot edit_digests() const;
     [[nodiscard]] std::map<std::string, khaoz::worlddata::map::short_digest, std::less<>>
     incoming(khaoz::worlddata::map::square_place square) const;
     [[nodiscard]] std::optional<khaoz::worlddata::map::short_digest>
@@ -72,6 +75,7 @@ class pages {
     std::map<place, khaoz::worlddata::map::reach_page, square_order> reaches_;
     rows objects_;
     rows patches_;
+    std::map<std::string, place, std::less<>> mask_homes_;
     std::vector<density_chunk> chunks_;
     std::shared_ptr<const khaoz::worlddata::map::scene_generation> scene_;
 };

@@ -1115,6 +1115,7 @@ if(BUILD_TESTING)
         "${map_random_root}/map_random_contracts.cpp"
         "${map_random_root}/map_random_counts.cpp"
         "${map_random_root}/map_random_damage.cpp"
+        "${map_random_root}/map_random_edit_digests.cpp"
         "${map_random_root}/map_random_extents.cpp"
         "${map_random_root}/map_random_ground.cpp"
         "${map_random_root}/map_random_mutations.cpp"
@@ -1134,7 +1135,7 @@ if(BUILD_TESTING)
             --test-suite=map_random_seeds "--test-case=map edits shard ${shard}")
         set_tests_properties(worlddata.MapRandomPart${shard}Seeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     endforeach()
-    khaoz_add_doctest(worlddata.MapRandomContracts 5 TARGET khaoz_native_map_seed_tests --test-suite=map_random_contracts)
+    khaoz_add_doctest(worlddata.MapRandomContracts 6 TARGET khaoz_native_map_seed_tests --test-suite=map_random_contracts)
     set_tests_properties(worlddata.MapRandomContracts PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapRandomExtents 2 TARGET khaoz_native_map_seed_tests --test-suite=map_random_extents)
     set_tests_properties(worlddata.MapRandomExtents PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

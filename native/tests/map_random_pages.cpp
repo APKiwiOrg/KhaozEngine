@@ -194,6 +194,29 @@ std::optional<short_digest> pages::reach_digest(place square) const {
     return found ? found->reach : std::nullopt;
 }
 
+digest_snapshot pages::edit_digests() const {
+    digest_snapshot state;
+    const auto add_home = [&](std::string key, place home) {
+        state.homes.emplace(std::move(key), digest_square{home.x, home.z});
+    };
+    for (const auto& [name, thing] : objects_)
+        add_home(name, thing.home);
+    for (const auto& [name, patch] : patches_)
+        add_home(edit_subject_key("Patch", name), patch.home);
+    for (const auto& [name, key] : scene_->native().records) {
+        const auto found = patches_.find(scene_patch_id(key));
+        if (found != patches_.end())
+            add_home(edit_subject_key("Record", name), found->second.home);
+    }
+    for (const auto& [name, home] : mask_homes_)
+        add_home(edit_subject_key("PlantMask", name), home);
+    for (const auto& [region, page] : regions_)
+        for (const auto& square : page.squares)
+            state.squares.emplace(digest_square{square.place.x, square.place.z}, square.digests);
+    state.settings = settings_->digest();
+    return state;
+}
+
 std::string pages::window(place square) const {
     const khaoz::fp::FpScope scope;
     std::string bytes;

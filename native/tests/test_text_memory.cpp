@@ -28,6 +28,12 @@ TEST_SUITE("TextMemory") {
         REQUIRE(open(shipped, token, refusal) == KHAOZ_OK);
         REQUIRE(khaoz_text_font_destroy(token, &refusal) == KHAOZ_OK);
 
+        // A thread keeps the text of its last error, on Windows in counted memory, so one refused call makes that room.
+        fail_allocation_after(0);
+        const khaoz_status refused = open(shipped, token, refusal);
+        cancel_allocation_failure();
+        REQUIRE(refused == KHAOZ_ERROR_OUT_OF_MEMORY);
+
         size_t failures = 0;
         for (;; ++failures) {
             REQUIRE(failures < 100);

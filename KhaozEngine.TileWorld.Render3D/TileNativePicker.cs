@@ -42,43 +42,34 @@ internal static unsafe class TileNativePicker
     internal static TileHit? Surface(TileWorldDocument doc, TileWorldCatalogs catalogs, int plane,
         Vector3 origin, Vector3 direction, float limit, Scene scene)
     {
-        var view = TileNativeWorld.Of(doc).AcquireQueries(catalogs);
-        try
-        {
-            var request = TileLiveHeightQueries.RayRequest(plane, origin, direction, limit);
-            var result = Query(view, request, scene, KHAOZ_TILES_PICK_SURFACE, default, default, default);
-            return result.surface.found != 0 ? TileLiveHeightQueries.Hit(result.surface) : null;
-        }
-        finally { view.Return(); }
+        var world = TileNativeWorld.Of(doc).AcquireQueries(catalogs);
+        try { return Surface(world, TileLiveHeightQueries.RayRequest(plane, origin, direction, limit), scene); }
+        finally { world.Return(); }
+    }
+
+    internal static TileHit? Surface(TileQueryView world, khaoz_tiles_ray_request request, Scene scene)
+    {
+        var result = Query(world, request, scene, KHAOZ_TILES_PICK_SURFACE, default, default, default);
+        return result.surface.found != 0 ? TileLiveHeightQueries.Hit(result.surface) : null;
     }
 
     internal static int Objects(TileWorldDocument document, TileWorldCatalogs catalogs, int plane,
         Vector3 origin, Vector3 direction, float limit, TileObjectRaycast.BoundsSource bounds,
-        List<TileObjectHit> hits, Cut cut, IReadOnlySet<string>? cutArchetypes, TileWorldView? view = null,
-        HashSet<long>? startsInside = null)
+        List<TileObjectHit> hits, Cut cut, IReadOnlySet<string>? cutArchetypes, TileWorldView? view = null)
     {
         hits.Clear();
-        startsInside?.Clear();
-        if (limit <= 0f || direction.LengthSquared() <= 1e-12f) return 0;
+        if (!CanMeet(direction, limit)) return 0;
         var world = TileNativeWorld.Of(document).AcquireQueries(catalogs);
         var arrays = PickArrays.Take();
         try
         {
             var request = TileLiveHeightQueries.RayRequest(plane, origin, direction, limit);
-            var candidates = Candidates(world, request, arrays);
-            if (candidates.IsEmpty) return 0;
-            arrays.ReadArchetypes(document, catalogs, candidates, cut.Bytes.IsEmpty ? null : cutArchetypes);
-            if (!arrays.AskBounds(bounds)) return 0;
-
-            var found = arrays.HitsFor(candidates.Length);
-            var result = Query(world, request, new Scene(default, default, cut, default, default),
-                KHAOZ_TILES_PICK_OBJECTS, candidates, arrays.Boxes, found);
-            foreach (var hit in found[..checked((int)result.object_count)])
+            Search(world, document, catalogs, request, arrays);
+            foreach (ref readonly var hit in Meet(world, request, cut, cutArchetypes, bounds, arrays))
             {
                 // Asked after the bounds function, which may have loaded or unloaded a region.
                 if (view?.IsGameplayRegion(new(hit.region.rx, hit.region.rz)) == false) continue;
-                hits.Add(new TileObjectHit(hit.object_id, arrays.KeyOf(hit.archetype), hit.distance));
-                if (hit.starts_inside != 0) startsInside?.Add(hit.object_id);
+                hits.Add(new TileObjectHit(hit.object_id, arrays.KeyOf(hit.candidate), hit.distance));
             }
             return hits.Count;
         }
@@ -89,23 +80,38 @@ internal static unsafe class TileNativePicker
         }
     }
 
-    private static ReadOnlySpan<khaoz_tiles_pick_object_slot> Candidates(TileQueryView view, khaoz_tiles_ray_request request,
-        PickArrays arrays)
+    internal static bool CanMeet(Vector3 direction, float limit) => !(limit <= 0f) && !(direction.LengthSquared() <= 1e-12f);
+
+    /// <summary>Finds the objects near the ray and reads their archetypes. It runs no function of the game, so the live document still is the version that it searched.</summary>
+    internal static void Search(TileQueryView world, TileWorldDocument document, TileWorldCatalogs catalogs,
+        khaoz_tiles_ray_request request, PickArrays arrays)
     {
+        int room = 0;
         while (true)
         {
+            var candidates = arrays.RoomFor(room);
             khaoz_tiles_product_outcome outcome;
             uint count;
             int status;
-            fixed (khaoz_tiles_pick_object_slot* into = arrays.Candidates)
-                status = khaoz_tiles_pick_object_candidates(view.Pointer, &request, into, (uint)arrays.Candidates.Length, &count, &outcome);
-            if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-            {
-                TileLiveHeightQueries.Check(status, in outcome);
-                return arrays.Candidates.AsSpan(0, checked((int)count));
-            }
-            arrays.Candidates = new khaoz_tiles_pick_object_slot[PickArrays.Grown(checked((int)count))];
+            fixed (khaoz_tiles_pick_object_slot* into = candidates)
+                status = khaoz_tiles_pick_object_candidates(world.Pointer, &request, into, (uint)candidates.Length, &count, &outcome);
+            room = checked((int)count);
+            if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY) continue;
+            TileLiveHeightQueries.Check(status, in outcome);
+            arrays.Read(room, document, catalogs);
+            return;
         }
+    }
+
+    /// <summary>Asks the game for the boxes and answers what the ray meets, nearest first.</summary>
+    internal static Span<khaoz_tiles_pick_object_hit> Meet(TileQueryView world, khaoz_tiles_ray_request request, Cut cut,
+        IReadOnlySet<string>? cutArchetypes, TileObjectRaycast.BoundsSource bounds, PickArrays arrays)
+    {
+        if (!arrays.AskBounds(cut.Bytes.IsEmpty ? null : cutArchetypes, bounds)) return default;
+        var hits = arrays.Hits;
+        var result = Query(world, request, new Scene(default, default, cut, default, default),
+            KHAOZ_TILES_PICK_OBJECTS, arrays.Candidates, arrays.Boxes, hits);
+        return hits[..checked((int)result.object_count)];
     }
 
     private static khaoz_tiles_pick_result Query(TileQueryView view, khaoz_tiles_ray_request request, Scene scene,

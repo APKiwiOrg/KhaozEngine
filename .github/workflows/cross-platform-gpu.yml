@@ -436,6 +436,8 @@ jobs:
       sharded: ${{ steps.pick.outputs.sharded }}
       # The legs whose native renderer suite runs in parts, read by the per-leg `receipt` job.
       native_sharded: ${{ steps.pick.outputs.native-sharded }}
+      # Only a run of this file by hand has planFor. A nightly run by hand calls the file and has none.
+      early_library: ${{ github.event_name == 'workflow_dispatch' && inputs.planFor != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -573,6 +575,8 @@ jobs:
     outputs:
       available: ${{ steps.stage.outputs.available }}
       digest: ${{ steps.stage.outputs.digest }}
+      source: ${{ steps.stage.outputs.source }}
+      inputs: ${{ steps.stage.outputs.inputs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -583,9 +587,13 @@ jobs:
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}
+          EARLY_LIBRARY: ${{ needs.legs.outputs.early_library }}
         run: |
           set -euo pipefail
-          libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid linux-x64 --world-data)
+          early=()
+          if [[ "$EARLY_LIBRARY" == true ]]; then early=(--gpu-test-run "$GITHUB_OUTPUT"); fi
+          libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid linux-x64 --world-data \
+            ${early[@]+"${early[@]}"})
           echo "available=true" >> "$GITHUB_OUTPUT"
           library="$libdir/libkhaoz_native.so"
           echo "stage=${libdir%/lib/linux-x64}" >> "$GITHUB_OUTPUT"
@@ -619,6 +627,8 @@ jobs:
       actions: read
     outputs:
       available: ${{ steps.stage.outputs.available }}
+      source: ${{ steps.stage.outputs.source }}
+      inputs: ${{ steps.stage.outputs.inputs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -630,9 +640,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GPU_LIBRARY: ${{ contains(fromJSON(needs.legs.outputs.gpu_rids), 'osx-arm64') }}
+          EARLY_LIBRARY: ${{ needs.legs.outputs.early_library }}
         shell: bash
         run: |
-          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid osx-arm64 --world-data); then
+          early=()
+          if [[ "$EARLY_LIBRARY" == true ]]; then early=(--gpu-test-run "$GITHUB_OUTPUT"); fi
+          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid osx-arm64 --world-data \
+              ${early[@]+"${early[@]}"}); then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             status=$?
@@ -661,6 +675,8 @@ jobs:
       actions: read
     outputs:
       available: ${{ steps.stage.outputs.available }}
+      source: ${{ steps.stage.outputs.source }}
+      inputs: ${{ steps.stage.outputs.inputs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -672,9 +688,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GPU_LIBRARY: ${{ contains(fromJSON(needs.legs.outputs.gpu_rids), 'win-x64') }}
+          EARLY_LIBRARY: ${{ needs.legs.outputs.early_library }}
         shell: bash
         run: |
-          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid win-x64 --world-data); then
+          early=()
+          if [[ "$EARLY_LIBRARY" == true ]]; then early=(--gpu-test-run "$GITHUB_OUTPUT"); fi
+          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid win-x64 --world-data \
+              ${early[@]+"${early[@]}"}); then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             status=$?
@@ -699,6 +719,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      available: ${{ steps.stage.outputs.available }}
+      source: ${{ steps.stage.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -706,16 +729,21 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - name: Resolve the matching Product CI stage
+        id: stage
         env:
           GH_TOKEN: ${{ github.token }}
+          EARLY_LIBRARY: ${{ needs.legs.outputs.early_library }}
         shell: bash
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/metal-suite-native"
           mkdir -p "$evidence"
+          early=()
+          if [[ "$EARLY_LIBRARY" == true ]]; then early=(--gpu-test-run "$GITHUB_OUTPUT"); fi
           stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid --allow-reused-objects --gpu-suite-rid osx-arm64 \
-            --gpu-suite-qualification "$evidence/qualification.json")
+            --gpu-suite-qualification "$evidence/qualification.json" ${early[@]+"${early[@]}"})
           cp "$stage/lib/osx-arm64/libkhaoz_native.dylib" "$evidence/"
+          echo "available=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: metal-suite-native-osx-arm64
@@ -1124,6 +1152,8 @@ jobs:
       - name: Select the verified Metal candidate for the build
         if: matrix.metalEvidence && matrix.provider == 'candidate'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/metal-suite-native"
@@ -1137,6 +1167,10 @@ jobs:
         if: env.PHYSICS_STAGE_REQUIRED == 'true' && inputs.pr-stage-source == '' && !(matrix.metalEvidence && matrix.provider == 'candidate')
         with:
           stage: ${{ env.PHYSICS_STAGE_AVAILABLE == 'true' && format('{0}/suite-physics-stage', runner.temp) || '' }}
+          gpu-test-inputs: >-
+            ${{ matrix.rid == 'osx-arm64' && needs.macos-physics-stage.outputs.inputs ||
+                matrix.rid == 'win-x64' && needs.windows-physics-stage.outputs.inputs ||
+                matrix.rid == 'linux-x64' && needs.vulkan-stage.outputs.inputs || '' }}
           world-data: 'true'
           render: 'true'
       - uses: ./.github/actions/physics-test-stage
@@ -1243,6 +1277,8 @@ jobs:
       - name: Stage the verified Metal library into the test outputs
         if: matrix.metalEvidence && matrix.provider == 'candidate'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           evidence="$RUNNER_TEMP/metal-suite-native"
           python3 -B scripts/metal-suite-evidence.py stage "$evidence/libkhaoz_native.dylib" "$evidence/qualification.json"
@@ -1800,6 +1836,7 @@ jobs:
         if: always() && matrix.metalEvidence && !matrix.nativeRenderer && steps.suite.conclusion != 'skipped'
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           PROVIDER: ${{ matrix.provider }}
           SCOPE: ${{ matrix.shard || 'focused' }}
           FILTER: ${{ inputs.renderTestFilter }}
@@ -2236,6 +2273,33 @@ jobs:
           if-no-files-found: ignore
           overwrite: ${{ github.run_attempt > 1 }}
 
+  # A run by hand can take a library before the native tests of its Product CI run are through. This job waits for them.
+  library-source:
+    name: Confirm the library source
+    needs: [legs, vulkan-stage, metal-stage, macos-physics-stage, windows-physics-stage, gpu-golden, gpu-vulkan-sync]
+    # A cancelled run must not wait here, because the next run on the branch waits for it.
+    if: ${{ !cancelled() && needs.legs.result == 'success' && needs.legs.outputs.early_library == 'true' }}
+    runs-on: ubuntu-26.04
+    # Above the 90 minutes after which the script gives up and names the open jobs.
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look at the source runs once more
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX: ${{ toJSON(needs.vulkan-stage) }}
+          MACOS: ${{ toJSON(needs.macos-physics-stage) }}
+          WINDOWS: ${{ toJSON(needs.windows-physics-stage) }}
+          METAL: ${{ toJSON(needs.metal-stage) }}
+        run: >-
+          python3 -B scripts/gpu_test_library.py "vulkan-stage=$LINUX" "macos-physics-stage=$MACOS"
+          "windows-physics-stage=$WINDOWS" "metal-stage=$METAL"
+
   # ONE CHECK PER SHARDED BACKEND (#1438), named `<os> / <backend> / full suite`. A sharded full suite is three to
   # fourteen jobs per leg, and this is the one that answers for all of them: it is red when any shard is red, missing
   # or cancelled, and when the shards' own reports show a test assembly that ran on no shard, on two shards,
@@ -2243,7 +2307,7 @@ jobs:
   # shards, which is the reading to compare against an unsharded run. It runs on always() because a red shard
   # is exactly the case it has to report, and it exists only on runs that shard something.
   gpu-full-suite:
-    needs: [legs, gpu-golden]
+    needs: [legs, gpu-golden, library-source]
     if: always() && needs.legs.result == 'success' && needs.legs.outputs.sharded != '[]'
     name: ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite
     runs-on: ubuntu-26.04
@@ -2254,6 +2318,20 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.legs.outputs.sharded) }}
     steps:
+      # Scripts read this job by its name and not the run, so it cannot be green without a confirmed library.
+      - &require_library_source
+        name: Require the confirmed library source
+        shell: bash
+        env:
+          EARLY_LIBRARY: ${{ needs.legs.outputs.early_library }}
+          CONFIRMED: ${{ needs.library-source.result }}
+        run: |
+          expected=skipped
+          if [[ "$EARLY_LIBRARY" == true ]]; then expected=success; fi
+          if [[ "$CONFIRMED" != "$expected" ]]; then
+            echo "::error::The library source job ended with '$CONFIRMED', so no result of this run counts."
+            exit 1
+          fi
       # The solution and the csproj files are what the assembly coverage check reads, so this is a full checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -2280,7 +2358,7 @@ jobs:
   # The parts of a leg's native renderer suite answer for one roster together, so a required case in no part, a case
   # in two parts and a missing receipt all fail here. A part that failed has already failed its own job.
   gpu-native-renderer-receipt:
-    needs: [legs, gpu-golden]
+    needs: [legs, gpu-golden, library-source]
     if: always() && needs.legs.result == 'success' && needs.legs.outputs.native_sharded != '[]'
     name: ${{ matrix.os }} / ${{ matrix.backend }}-native-renderer / receipt
     runs-on: ubuntu-26.04
@@ -2291,6 +2369,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.legs.outputs.native_sharded) }}
     steps:
+      - *require_library_source
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download the part receipts
@@ -2357,4 +2436,5 @@ jobs:
     with:
       matrix: ${{ needs.legs.outputs.vulkan_sync }}
       native-digest: ${{ needs.vulkan-stage.outputs.digest }}
+      gpu-test-inputs: ${{ needs.vulkan-stage.outputs.inputs }}
       gpu-disk-cache: ${{ needs.legs.outputs.gpu_disk_cache }}

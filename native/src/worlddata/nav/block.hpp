@@ -2,6 +2,7 @@
 
 #include "block_facts.hpp"
 #include "map.hpp"
+#include "nav_retirement.hpp"
 #include "row_marks.hpp"
 
 #include <limits>
@@ -90,6 +91,12 @@ struct block_link {
 struct outer_stand {
     int16_t x, z;
     uint8_t rank, component;
+    friend bool operator==(outer_stand, outer_stand) = default;
+};
+
+struct outer_landing {
+    stand_place target;
+    float height;
 };
 
 /// The areas that the steps and links inside one block join, without a look at any other block.
@@ -97,6 +104,7 @@ struct connected_areas {
     std::vector<uint8_t> labels; ///< For each surface.
     std::vector<uint32_t> sizes; ///< The stands of each label.
     std::vector<outer_stand> outer;
+    std::vector<outer_landing> landings;
     uint32_t count{};
 };
 
@@ -148,6 +156,7 @@ class block_body {
     /// How many stands have this label. The crowded one counts those of all the areas that share it.
     [[nodiscard]] uint32_t component_size(uint8_t label) const noexcept { return areas_.sizes[label]; }
     [[nodiscard]] std::span<const outer_stand> outer_stands() const noexcept { return areas_.outer; }
+    [[nodiscard]] std::span<const outer_landing> outer_landings() const noexcept { return areas_.landings; }
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
   private:
@@ -185,7 +194,7 @@ struct block_source {
 };
 
 /// The unit of the path map in memory, whole and unchanging.
-class block {
+class block : public retired_nav {
   public:
     block(const block_facts& facts, block_place place, const digest256& digest,
           std::shared_ptr<const block_source> source);

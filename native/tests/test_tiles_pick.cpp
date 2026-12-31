@@ -280,12 +280,15 @@ TEST_SUITE("tiles_pick") {
         for (const auto& at : sights) {
             CAPTURE(at.id);
             product_outcome failure;
-            const auto hits = world.objects({0, {at.x, 10.F, at.z}, down, 20.F}, nullptr, boxes, failure);
+            const ray_request ray{0, {at.x, 10.F, at.z}, down, 20.F};
+            const auto hits = world.objects(ray, nullptr, boxes, failure);
             CHECK_FALSE(failure.failed());
             REQUIRE(hits.size() == 1);
             const auto& hit = hits.front();
             CHECK((hit.id == at.id && hit.distance == at.distance));
-            CHECK(boxes.at(hit.archetype).high.y == (at.archetype == "skew" ? 3.F : 2.F));
+            const auto candidate = world.candidates(ray, failure).at(hit.candidate);
+            CHECK(candidate.object_id == at.id);
+            CHECK(boxes.at(candidate.archetype).high.y == (at.archetype == "skew" ? 3.F : 2.F));
             // The last object is listed by the region beside its tile.
             CHECK((hit.region == region_coord{at.x < 64.F ? 0 : 1, 0}));
         }

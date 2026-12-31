@@ -33,7 +33,7 @@ public sealed class TrackedPersistenceTests
         task = queue.EnqueueTracked(files.Path, "payload");
         drains.Start();
 
-        PersistenceWriteResult result = await task.WaitAsync(Timeout);
+        PersistenceWriteResult result = await DedicatedThread.WaitAsync(task, Timeout);
         Assert.False(completedAtWriteStart);
         Assert.False(existedAtWriteStart);
         Assert.False(completedAtWriteEnd);
@@ -55,7 +55,7 @@ public sealed class TrackedPersistenceTests
             Task<PersistenceWriteResult> firstTask = queue.EnqueueTracked(files.Path, "first");
             const string latestPayload = "latest";
             Task<PersistenceWriteResult> latestTask = queue.EnqueueTracked(files.Path, latestPayload);
-            PersistenceWriteResult firstResult = await firstTask.WaitAsync(Timeout);
+            PersistenceWriteResult firstResult = await DedicatedThread.WaitAsync(firstTask, Timeout);
             Assert.Equal(PersistenceWriteOutcome.Superseded, firstResult.Outcome);
             Assert.Equal(files.Path, firstResult.Path);
             Assert.Null(firstResult.Error);
@@ -63,7 +63,7 @@ public sealed class TrackedPersistenceTests
             Assert.False(File.Exists(files.Path));
             drains.Start();
 
-            PersistenceWriteResult latestResult = await latestTask.WaitAsync(Timeout);
+            PersistenceWriteResult latestResult = await DedicatedThread.WaitAsync(latestTask, Timeout);
             Assert.Equal(PersistenceWriteOutcome.Saved, latestResult.Outcome);
             Assert.Equal(latestPayload, File.ReadAllText(files.Path));
             Assert.False(File.Exists(files.Path + ".bak1"));
@@ -81,7 +81,7 @@ public sealed class TrackedPersistenceTests
         {
             Task<PersistenceWriteResult> task = queue.EnqueueTracked(files.Path, "tracked");
             queue.Enqueue(files.Path, "untracked");
-            Assert.Equal(PersistenceWriteOutcome.Superseded, (await task.WaitAsync(Timeout)).Outcome);
+            Assert.Equal(PersistenceWriteOutcome.Superseded, (await DedicatedThread.WaitAsync(task, Timeout)).Outcome);
         }
         finally { drains.Start(); }
 
@@ -120,9 +120,9 @@ public sealed class TrackedPersistenceTests
         olderTask = queue.EnqueueTracked(files.Path, "older");
         drains.Start();
 
-        Assert.Equal(PersistenceWriteOutcome.Saved, (await olderTask.WaitAsync(Timeout)).Outcome);
+        Assert.Equal(PersistenceWriteOutcome.Saved, (await DedicatedThread.WaitAsync(olderTask, Timeout)).Outcome);
         Assert.NotNull(latestTask);
-        Assert.Equal(PersistenceWriteOutcome.Saved, (await latestTask.WaitAsync(Timeout)).Outcome);
+        Assert.Equal(PersistenceWriteOutcome.Saved, (await DedicatedThread.WaitAsync(latestTask, Timeout)).Outcome);
         Assert.True(olderCompletedAtLatestWrite);
         Assert.False(latestCompletedAtItsWrite);
         Assert.Equal("older", onDiskAtLatestWrite);
@@ -140,10 +140,10 @@ public sealed class TrackedPersistenceTests
         drains.Start();
         using var queue = new PersistenceQueue(AtomicJsonWriter.WriteText, maxAttempts: 2, retryDelay: TimeSpan.Zero,
             scheduleDrain: drains.Schedule);
-        var notification = new TaskCompletionSource<PersistenceWriteFailedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var notification = new TaskCompletionSource<PersistenceWriteFailedEventArgs>();
         queue.WriteFailed += (_, args) => notification.TrySetResult(args);
 
-        PersistenceWriteResult result = await queue.EnqueueTracked(badPath, "payload").WaitAsync(Timeout);
+        PersistenceWriteResult result = await DedicatedThread.WaitAsync(queue.EnqueueTracked(badPath, "payload"), Timeout);
         PersistenceWriteFailedEventArgs failure = await notification.Task.WaitAsync(Timeout);
         Assert.Equal(PersistenceWriteOutcome.Failed, result.Outcome);
         Assert.Equal(badPath, result.Path);
@@ -238,7 +238,7 @@ public sealed class TrackedPersistenceTests
         string blocker = files.OtherPath;
         File.WriteAllText(blocker, "blocker");
         string invalidChildPath = System.IO.Path.Combine(blocker, "fail.json");
-        var drainerStarted = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drainerStarted = new TaskCompletionSource<Task>();
         var unexpectedFailures = new ConcurrentQueue<string>();
         Task<PersistenceWriteResult>? firstTask = null;
         Task<PersistenceWriteResult>? latestTask = null;
@@ -360,7 +360,8 @@ public sealed class TrackedPersistenceTests
         using var storage = new GameStorage(files.Paths, SaveEncoding.Encoded(encoder),
             new GameStorageOptions { GameVersion = "test-build" }, scheduleDrain: drains.Schedule);
         var options = new SaveWriteOptions { Encode = plaintext ? false : null, Summary = "summary" };
-        PersistenceWriteResult result = await storage.SaveTracked("save.json", new GameStorageTests.TestSave { Score = 42 }, options).WaitAsync(Timeout);
+        PersistenceWriteResult result = await DedicatedThread.WaitAsync(
+            storage.SaveTracked("save.json", new GameStorageTests.TestSave { Score = 42 }, options), Timeout);
         string path = files.Paths.GetFilePath("save.json");
         string bytes = File.ReadAllText(path);
 
@@ -384,7 +385,8 @@ public sealed class TrackedPersistenceTests
         var drains = new DedicatedDrainScheduler();
         drains.Start();
         using var storage = new GameStorage(files.Paths, SaveEncoding.Plaintext, options: null, scheduleDrain: drains.Schedule);
-        PersistenceWriteResult result = await storage.SaveTracked("save.json", new GameStorageTests.TestSave { Score = 42 }).WaitAsync(Timeout);
+        PersistenceWriteResult result = await DedicatedThread.WaitAsync(
+            storage.SaveTracked("save.json", new GameStorageTests.TestSave { Score = 42 }), Timeout);
 
         Assert.Equal(PersistenceWriteOutcome.Saved, result.Outcome);
         Assert.Contains("\"Score\": 42", File.ReadAllText(result.Path));

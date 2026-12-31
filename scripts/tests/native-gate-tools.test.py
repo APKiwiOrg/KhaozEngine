@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import GPU, LOADS_THE_LIBRARY, RENDER_CPP, GateCase, lint
+from native_gate_fixture import GPU, LOADS_THE_LIBRARY, NATIVE_TESTS, RENDER_CPP, GateCase, lint
 
 
 class Tools(GateCase):
@@ -22,7 +22,7 @@ class Tools(GateCase):
         self.assertIn("native-build", self.fixture.gate("--list", FIXTURE_COMPILER="2").output)
 
     def test_another_compiler_reruns_what_loads_its_library(self):
-        self.assertLessEqual({*LOADS_THE_LIBRARY, "native tests"}, self.listed(FIXTURE_COMPILER="2").keys())
+        self.assertLessEqual(LOADS_THE_LIBRARY | NATIVE_TESTS, self.listed(FIXTURE_COMPILER="2").keys())
 
     def test_another_vulkan_driver_reruns_what_loads_it(self):
         loader = self.fixture.tools / "libvulkan"
@@ -30,7 +30,7 @@ class Tools(GateCase):
         loader.write_text("another driver\n")
         vulkan = {name for name in GPU if name.startswith("Vulkan")}
         steps = self.listed()
-        self.assertEqual(steps.keys(), {"managed build 1", "native tests", *vulkan})
+        self.assertEqual(steps.keys(), {"managed build 1", "native tests on Vulkan", *vulkan})
         self.assertEqual({reason for name, reason in steps.items() if name != "managed build 1"}, {"changed outside"})
 
     def test_a_ci_environment_reads_no_receipt(self):

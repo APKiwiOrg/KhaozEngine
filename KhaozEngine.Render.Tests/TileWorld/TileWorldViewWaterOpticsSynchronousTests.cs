@@ -21,7 +21,7 @@ public sealed partial class TileWorldViewWaterOpticsTriangleTests
     [InlineData("interior")]
     public async Task PublicationRejectsReentrantSettlementAtEntry(string operation)
     {
-        await Task.Run(() =>
+        await DedicatedThread.Run(() =>
         {
             using var tmp = new TempDir();
             string directory = tmp.Sub("reentrant");

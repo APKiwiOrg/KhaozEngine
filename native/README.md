@@ -3333,22 +3333,38 @@ centre rounds to another place than in the path world.
 
 ### Path worlds
 
-A [`path_world`](src/worlddata/nav/path_world.hpp) is a list of loaded blocks that never changes, with the frame, the
-exact edge, the bodies and the squares that exist. Putting blocks in makes a new list that shares the others with the
-old one. A search holds the list that it began on, so a newer one changes nothing for it.
+A [`path_world`](src/worlddata/nav/path_world.hpp) is an immutable list of blocks. A world publishes a replacement
+list in one operation. A route search uses one list until it stops or finishes. List construction and updates run
+on the loader thread. Releasing the last reference to a published list or a held block queues its storage on
+the associated budget. An update drains the queue outside the publication locks, including an empty update.
 
 | Call | What it gives |
 | --- | --- |
-| `khaoz_nav_world_create` | A list of the blocks of some `khaoz_nav_square_read` tokens, seen by the first body |
-| `khaoz_nav_world_put` | A new list with more blocks, or with others in place of those that were there |
-| `khaoz_nav_world_view` | The same list for another body, or without some areas |
-| `khaoz_nav_world_release` | Closes one list or view. The others and a running search go on |
+| `khaoz_nav_world_create` | A world with the selected blocks from `khaoz_nav_square_read`, seen by its first body |
+| `khaoz_nav_world_change` | One update with additions, replacements and removals |
+| `khaoz_nav_world_view` | A view of the live world for a body and its excluded areas |
+| `khaoz_nav_world_path` | Starts or resumes a path world question, optionally retaining the route's blocks |
+| `khaoz_nav_route_step` | Checks the retained route before each step. A route that changed or that the budget called in releases its blocks |
+| `khaoz_nav_drop_hold` | Holds one or two blocks of a route independently until its body lands |
+| `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
+| `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
-Each token is a view like that of a map. The path, start, segment, cell and column calls take both, and one batch or one
-search can serve questions on both. A search handle keeps storage for each kind that it was used on. In a path world X
-and Z count its columns, which can be negative, and `layer` is a rank. `khaoz_nav_find_paths_on_stands` gives the column
-and the rank of each waypoint too, and whether the way there leaves the level of the waypoint before. Ranks do not say
-that: at the foot of a ramp with nothing below it both have rank 0.
+A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
+Those are the same blocks that a question asks for before it delivers the route. Ask `khaoz_nav_route_step` before each
+step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
+can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
+published list is still the same.
+
+Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
+column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
+can need another block. A resume must use the same interface that started the question. The world call can also
+give the stand of each waypoint and whether its incoming step leaves the level.
+
+A list holds blocks from one file hash per square. All resident blocks of a square must be replaced or removed together
+to adopt a different file. A loaded block is unavailable when its file relies on a digest that differs from a loaded
+neighbour. If the neighbour confirms a digest of the first file and disagrees with none of its loaded blocks, the first
+file is considered older. Without that evidence both files are unavailable. A later update can make them usable again.
+A cross-block link is checked against the landing stand's rank and resting height before the list is published.
 
 A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
 direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
@@ -3356,21 +3372,60 @@ map: the same cells, kinds, price bits, status and partial end. Three things can
 
 - Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
   smaller number.
-- A goal that cannot be reached is refused without a search only when the area of the start is small, has a label of
-  its own in every block, and costs more to search than a look at every column of its blocks. Otherwise the search
-  finds out, with the same status.
+- The area check follows outgoing joins from the start and stops at an unavailable block, a shared label, 32,768
+  stands or 64 block and label pairs. It proves that a goal cannot be reached only when walking the area and comparing
+  its stands with the goal costs less than searching. Otherwise the search finds out, with the same status.
 - So `certified` and the number of opened cells can differ, and nothing else.
 
-A column beyond the edge or in a square that does not exist is empty. A block that exists and is not loaded is only
-missed when a question has to know what lies in it: a column under a footprint, a cell of the goal, a cell that it
-opens, or, when areas are left out, the cell beside a diagonal. The search then ends with
-`KHAOZ_NAV_REASON_BLOCK`, and nothing of it can be resumed. Once the block is loaded the question starts anew on a list
-that has it. A start, a line or a place that needs such a block has the verdict `KHAOZ_NAV_VERDICT_BLOCK`, which is
-neither yes nor no.
+A column beyond the edge or in a square that does not exist is empty. A streaming question that needs an unavailable
+block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
+areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
+unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
+buffer. Its next resume starts the same question over.
+
+A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
+touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
+route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
+beside those.
+
+The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
+footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
+without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
+when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
+
+The distinct-block limit defaults to 256. A footprint counts a block only when the body touches it.
+The `BLOCK_LIMIT` state ends the question when it would need another block.
+Areas that lead into an unavailable block cannot certify that the goal is unreachable.
+
+The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.
+The world cell and column calls report the first unavailable block and write no rows for that request.
+Starts, segments, rests, cells and columns take the current list for one call without charging the hold budget. The shared
+map forms keep their existing layout and status values.
+
+Each server can create a budget and share it across its worlds. Worlds without an explicit budget share the process's
+32 MiB default. An update that would exceed the limit marks the oldest affected searches changed first and then marks
+the oldest affected routes. A running search can finish its current call and a route lets go at the mover's next step.
+A drop keeps its blocks. When retained bytes would still exceed the limit, the update leaves the current list in place
+and returns the `OLD_BLOCKS` refusal. Retry after the holders release their blocks. Each publication records the
+lifetimes of departing blocks so an older list can be charged without scanning its resident blocks.
+
+A budget has two locks. The server's lock is short, because the tick takes it for each new search, route and drop. Under
+it a hold is noted and a counted list is published. The count itself, the marks and the release of old lists happen
+under a lock that only the loaders share. A publication looks at the holds that came since its count. When they no
+longer fit in, it counts again and publishes nothing before that, so the limit is never passed. After eight counts that
+new holds overtook it gives up with the same `OLD_BLOCKS` refusal, and the loader can repeat the call at once.
+`khaoz_nav_world_budget_counts` takes the loaders' lock and waits for a change that is being counted, so it does not
+belong in the tick.
+
+Updates to one world are serialized. Different queries, readers, movers and the loader can run concurrently. A query
+holds no publication lock while computing. A search handle takes one caller at a time and a release lets any call that
+already acquired that handle finish.
 
 **Lines.** A footprint counts its columns from the edge, as in a whole map, so every rounding is the same. A line follows
 its level from column to column by the notes and arrives on the stand of its end or not at all. It crosses a diagonal
-by the raw step, where a route also asks the two cells beside it.
+by the raw step, where a route also asks the two cells beside it. If either of those cells lies in an unavailable
+block, the route follows the question's usual rule for missing blocks.
 
 **Heights between the centres.** `khaoz_nav_rest_heights` tells at which height a body rests at a point, for a mover
 that walks on the path map alone. It takes the stand where the body is or was last. The point can lie in the next column,
@@ -5721,10 +5776,17 @@ matrix and bounds bits, the unwelded managed cluster digest, and roof row identi
 `window_placements` is the product of a window that prepares its rows and the canonical cells selected by clustered
 placements: the routes, one cell for each piece, the rows, and last the roofs of the window itself. It publishes
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
-cell retains its source scene and any roof evaluator. Roof classification combines the window and
-canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares 68 windows with the managed preparation, 49 of
-them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
+cell retains its source scene and any roof evaluator. The optional roof index addresses the row's evaluator when it
+contains that placement.
+An object is a roof when the map or any standing building of the map names it, whichever buildings the window sees.
+`scene_roofs` holds these names once for a source and answers where a scene fills its roof list. So an object has the
+same cohort, cell and stamp in every window. `roof_name_bytes` counts 64 bytes and the length of each name, and no limit
+refuses them, so the rows of a map keep the whole of their own limit. The names of a removed building count for nothing. A name without an object
+is refused where its building is loaded. A window in which such a roof has an animated asset is refused with the ID of
+the object, also when the building that names it is far away.
+`worlddata.MapPlacementWindowSeeds` compares 99 windows with the managed preparation, 49 of them with cells and plants
+on one ledger: the rows, the counts, the byte peak and the first of two refusals. 31 of the windows are on eleven small
+maps with a door that a building beside the window, far away in its cell or in the next cell calls a roof.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
 between them, and checks two roof products held concurrently and the peak of an interrupted roof preparation.
@@ -8365,11 +8427,36 @@ producer run, attempt, job and upload digest to the RID, ABI, digest and path of
 loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
-`KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
-cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
-can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
-qualifiers have separate cache receipts. The wrapper stops if it cannot provide the required
-stage for a physics or world-data suite. Shared physics fixtures always construct a Jolt world.
+`KhaozNativeLibPath` first, then an explicit `KHAOZ_NATIVE_STAGE` or a matching cache entry.
+The wrapper passes `--allow-local-build` and `--allow-reused-objects` to enable a local stage from the
+native gate's dev preset for the host RID. When this worktree already has a configured build with native
+objects and its committed `native/` tree differs from the locally known `origin/main` tree, it builds
+locally before looking for a hosted part. This avoids searching hosted runs for a changed tree when most
+of the build can be reused. A cold worktree, a matching main tree, or an unknown main tree tries hosted
+parts first and builds locally on a miss.
+
+The local stage takes the gate's working build receipt if it still stands. Otherwise it runs the same
+configure and build step with all domains and the `khaoz_native` target. Both use the same worktree build
+folder and lock. The targeted build leaves the test programs and the full build receipt for the gate,
+which reuses the library's objects when it builds the remaining targets.
+
+Ninja knows only the headers that a source read last time. When a new native file could hide one of them, the
+shared build step makes Ninja compile everything again that names it. A native build is refused when a file under
+`native/` changed while it configured or compiled, even when the change was taken back, or when an object read a file
+there that Git does not know. After a build that was refused or stopped, or that somebody followed by one by hand,
+the next one compiles whatever names a file that changed since then, and keeps all other objects. It also configures
+anew, unless the last build ended well and nobody configured since.
+
+Incremental staging requires the committed `native/` tree and checks it again before publishing.
+It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.
+It checks the linked exports and binary identity, then saves a copy in `khaozengine/native-host/<native-tree>/<rid>-gate-build/`
+under `XDG_CACHE_HOME` (default `~/.cache`). The receipt records the tree, RID, preset, domains, ABI,
+library SHA-256 and incremental build marker. Packing and hosted jobs use qualified stages.
+
+The qualified local fallback builds the requested domains in a fresh snapshot. It covers hosts without
+a dev preset, requests for other RIDs and callers who omit `--allow-reused-objects`. These local builds
+need CMake, Ninja and a C++ compiler. The wrapper stops if it cannot provide a required stage for a
+physics or world-data suite. Shared physics fixtures always construct a Jolt world.
 Missing or incompatible native physics fails through the typed loader refusal.
 
 ## Verified staging and packaging
@@ -8551,7 +8638,8 @@ platforms is refused by the stage lookup, and so by later runs, the local feed a
 The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
 many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
 of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
-them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+them mapped, and windows share the window server and the pasteboard. On a Mac the `gpu.Device.`, `gpu.Wait.` and
+`render.Device.` cases hold it too, because MoltenVK compiles their shaders with Metal. `khaoz_add_doctest` in
 [`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
 `khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
 folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way

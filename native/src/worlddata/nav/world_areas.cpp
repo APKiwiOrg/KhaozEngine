@@ -1,14 +1,10 @@
 #include "path_world.hpp"
 #include "piece_refusal.hpp"
-#include "search_topology.hpp"
 
 #include <algorithm>
 
 namespace khaoz::worlddata::nav {
 namespace {
-
-/// More cells than a question goes through, so nothing that joins such an area gets fewer.
-constexpr uint32_t open_area = certificate_node_limit + 1;
 
 /// Finds the stands of other blocks that one block leads to.
 class way_out {
@@ -22,7 +18,7 @@ class way_out {
     }
 
     /// The label of a stand, by its column from the first one of the block. Refuses one that is not there.
-    [[nodiscard]] uint8_t label(uint32_t body, stand_place at) {
+    [[nodiscard]] uint8_t label(uint32_t body, stand_place at, std::optional<float> landing = {}) {
         const auto place = block_at(from_, at.x, at.z);
         const auto* there = find(place);
         const int x = in_block_of(at.x);
@@ -35,7 +31,10 @@ class way_out {
         const auto& other = there->bodies[body];
         if (at.rank >= other.stand_count(x, z))
             refuse(body, place, {x, z, at.rank});
-        return other.component(other.surface_of({x, z, at.rank}));
+        const auto surface = other.surface_of({x, z, at.rank});
+        if (landing && !same_bits(other.resting(surface), *landing))
+            refuse(body, place, {x, z, at.rank});
+        return other.component(surface);
     }
     [[nodiscard]] block_place place_of(stand_place at) const noexcept { return block_at(from_, at.x, at.z); }
     [[nodiscard]] std::vector<block_place> visited() && {
@@ -102,17 +101,19 @@ void check_border(way_out& out, const block_body& facts, uint32_t body) {
 
 } // namespace
 
-joined_block join_block(const path_world& world, std::shared_ptr<const block> facts) {
-    way_out out(world, facts->place());
-    joined_block result{std::move(facts), {}, {}};
-    const auto bodies = result.facts->bodies();
+joined_block join_block(const path_world& world, const block& facts) {
+    way_out out(world, facts.place());
+    joined_block result;
+    const auto bodies = facts.bodies();
     result.joins.resize(bodies.size());
     for (uint32_t body = 0; body < bodies.size(); ++body) {
         check_border(out, bodies[body], body);
+        for (const auto& landing : bodies[body].outer_landings())
+            static_cast<void>(out.label(body, landing.target, landing.height));
         auto& joins = result.joins[body];
         for (const auto& to : bodies[body].outer_stands()) {
             const stand_place at{to.x, to.z, to.rank};
-            const area_join next{out.place_of(at), to.component, out.label(body, at)};
+            const area_join next{to.component, out.place_of(at), out.label(body, at)};
             if (joins.empty() || joins.back() != next)
                 joins.push_back(next);
         }
@@ -123,70 +124,6 @@ joined_block join_block(const path_world& world, std::shared_ptr<const block> fa
     }
     result.leads_to = std::move(out).visited();
     return result;
-}
-
-void joined_areas::build(const path_world& world, uint32_t body) {
-    const auto blocks = world.blocks();
-    first_.clear();
-    parts_.clear();
-    first_.reserve(blocks.size());
-    for (uint32_t i = 0; i < blocks.size(); ++i) {
-        const auto& facts = blocks[i].bodies[body];
-        first_.push_back(static_cast<uint32_t>(parts_.size()));
-        for (std::size_t label = 0; label < facts.label_count(); ++label) {
-            const auto id = static_cast<uint32_t>(parts_.size());
-            const auto name = static_cast<uint8_t>(label);
-            const auto cells = name == block_body::crowded ? open_area : facts.component_size(name);
-            parts_.push_back({id, id, i, std::min(cells, open_area), 1, name});
-        }
-    }
-    for (uint32_t i = 0; i < blocks.size(); ++i) {
-        const loaded_block* to = nullptr;
-        for (const auto& join : blocks[i].joined->joins[body]) {
-            const auto own = first_[i] + join.own;
-            if (join.other == not_loaded) {
-                parts_[root(own)].cells = open_area;
-                continue;
-            }
-            if (!to || to->place != join.to)
-                to = world.find(join.to);
-            this->join(own, first_[static_cast<std::size_t>(to - blocks.data())] + join.other);
-        }
-    }
-    for (uint32_t id = 0; id < parts_.size(); ++id)
-        parts_[id].area = root(id);
-}
-
-uint32_t joined_areas::root(uint32_t part) noexcept {
-    while (parts_[part].area != part) {
-        parts_[part].area = parts_[parts_[part].area].area;
-        part = parts_[part].area;
-    }
-    return part;
-}
-
-void joined_areas::join(uint32_t a, uint32_t b) noexcept {
-    a = root(a);
-    b = root(b);
-    if (a == b)
-        return;
-    if (a > b)
-        std::swap(a, b);
-    auto& kept = parts_[a];
-    auto& gone = parts_[b];
-    gone.area = a;
-    kept.cells = std::min(kept.cells + gone.cells, open_area);
-    kept.parts += gone.parts;
-    std::swap(kept.next, gone.next);
-}
-
-std::size_t joined_areas::small_area(uint32_t area) const noexcept {
-    const auto cells = parts_[area].cells;
-    return cells == open_area ? 0 : cells;
-}
-
-std::size_t joined_areas::storage_bytes() const noexcept {
-    return first_.capacity() * sizeof(uint32_t) + parts_.capacity() * sizeof(part);
 }
 
 } // namespace khaoz::worlddata::nav

@@ -2360,11 +2360,11 @@ typedef struct khaoz_tiles_pick_box {
     uint8_t reserved[2];
 } khaoz_tiles_pick_box;
 
-/* The region holds the anchor tile, and the archetype is the number that the search gave. */
+/* The region holds the anchor tile, and the candidate is the place of the object in the given list. */
 typedef struct khaoz_tiles_pick_object_hit {
     int64_t object_id;
     khaoz_tiles_region_coord region;
-    uint32_t archetype;
+    uint32_t candidate;
     float distance;
     uint8_t starts_inside;
     uint8_t reserved[7];

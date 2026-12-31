@@ -20,7 +20,7 @@ struct pick_object_scene {
 struct object_pick_hit {
     std::int64_t id;
     region_coord region;
-    std::uint32_t archetype;
+    std::uint32_t candidate;
     float distance;
     bool starts_inside;
 };

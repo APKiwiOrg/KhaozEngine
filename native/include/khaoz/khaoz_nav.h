@@ -150,13 +150,17 @@ enum khaoz_nav_state {
     KHAOZ_NAV_STATE_READY = 0,
     KHAOZ_NAV_STATE_WORK_LIMIT = 1, /* stopped, the question waits in the search for a resume */
     KHAOZ_NAV_STATE_ROUTE_ROOM = 3, /* finished, the route waits in the search for a resume with more room */
-    KHAOZ_NAV_STATE_REFUSED = 4
+    KHAOZ_NAV_STATE_REFUSED = 4,
+    KHAOZ_NAV_STATE_MISSING_BLOCK = 5, /* a path world question or its found route needs a block */
+    KHAOZ_NAV_STATE_CHANGED = 6,       /* a path world question starts again on its next resume */
+    KHAOZ_NAV_STATE_BLOCK_LIMIT = 7    /* a path world question reached its limit on distinct blocks */
 };
 enum khaoz_nav_status { KHAOZ_NAV_STATUS_COMPLETE = 0, KHAOZ_NAV_STATUS_PARTIAL = 1, KHAOZ_NAV_STATUS_UNREACHABLE = 2 };
 enum khaoz_nav_reason {
     KHAOZ_NAV_REASON_NONE = 0,
     KHAOZ_NAV_REASON_SEARCH = 1,            /* the token names no live search */
-    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search */
+    KHAOZ_NAV_REASON_SEARCH_BUSY = 2,       /* another call is using the search, or the loader takes an old list */
+                                            /* from it. Repeat the call */
     KHAOZ_NAV_REASON_NOTHING_TO_RESUME = 3, /* the search holds no question */
     KHAOZ_NAV_REASON_VIEW = 4,              /* the token names no live view */
     KHAOZ_NAV_REASON_MAP = 5,               /* columns over layers of different frames, or straighten without columns */
@@ -231,6 +235,9 @@ typedef struct khaoz_nav_batch {
 /* in the pull, 3 for each line that the pull tries and 1 for each cell of its runs. */
 /* A call that returns an error for its batch has written nothing, except when memory runs out. Then no answer */
 /* counts, and the search that was running has given up its question. */
+/* A batch resumes only its own questions. Over a path world, REFUSED with reason BLOCK, CHANGED and BLOCK_LIMIT */
+/* end the question. Start it again after loading the needed blocks, after the change or with a larger limit. */
+/* Use khaoz_nav_world_path when the question needs to name and wait for a missing block. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
 /* The byte that a question about a place or a line is answered with. On a map it is never BLOCK. */
@@ -330,24 +337,26 @@ typedef struct khaoz_nav_square_expected {
 
 enum khaoz_nav_piece_reason {
     KHAOZ_NAV_PIECE_REASON_NONE = 0,
-    KHAOZ_NAV_PIECE_REASON_SIZE = 1,    /* too short, too long or not the length that it names */
-    KHAOZ_NAV_PIECE_REASON_MAGIC = 2,   /* no file of a square */
-    KHAOZ_NAV_PIECE_REASON_VERSION = 3, /* another version of the file */
-    KHAOZ_NAV_PIECE_REASON_DAMAGED = 4, /* the bytes do not have their hash */
-    KHAOZ_NAV_PIECE_REASON_SQUARE = 5,  /* another square */
-    KHAOZ_NAV_PIECE_REASON_FRAME = 6,   /* other cells, origin or edge, or maps that do not fit or are too small */
-    KHAOZ_NAV_PIECE_REASON_RULES = 7,   /* made by other rules */
-    KHAOZ_NAV_PIECE_REASON_BODY = 8,    /* other bodies */
-    KHAOZ_NAV_PIECE_REASON_LENGTH = 9,  /* a section that is not as long as its counts say */
-    KHAOZ_NAV_PIECE_REASON_COUNT = 10,  /* more than the format holds */
-    KHAOZ_NAV_PIECE_REASON_ORDER = 11,  /* not sorted, named twice, or written in another form than the one it has */
-    KHAOZ_NAV_PIECE_REASON_VALUE = 12,  /* a number outside its range */
-    KHAOZ_NAV_PIECE_REASON_REACH = 13,  /* a step, note or link that leads too far or where nobody stands */
-    KHAOZ_NAV_PIECE_REASON_LAYER = 14,  /* two stands that do not agree on the layer */
-    KHAOZ_NAV_PIECE_REASON_PRICE = 15,  /* a link below its distance, or a drop that does not descend */
-    KHAOZ_NAV_PIECE_REASON_CELL = 16,   /* a map with a cell that no surface stands for */
-    KHAOZ_NAV_PIECE_REASON_DIGEST = 17, /* a block that does not have the digest that the file names */
-    KHAOZ_NAV_PIECE_REASON_RELIED = 18  /* a block relied on that the file leaves out, or one that it need not name */
+    KHAOZ_NAV_PIECE_REASON_SIZE = 1,      /* too short, too long or not the length that it names */
+    KHAOZ_NAV_PIECE_REASON_MAGIC = 2,     /* no file of a square */
+    KHAOZ_NAV_PIECE_REASON_VERSION = 3,   /* another version of the file */
+    KHAOZ_NAV_PIECE_REASON_DAMAGED = 4,   /* the bytes do not have their hash */
+    KHAOZ_NAV_PIECE_REASON_SQUARE = 5,    /* another square */
+    KHAOZ_NAV_PIECE_REASON_FRAME = 6,     /* other cells, origin or edge, or maps that do not fit or are too small */
+    KHAOZ_NAV_PIECE_REASON_RULES = 7,     /* made by other rules */
+    KHAOZ_NAV_PIECE_REASON_BODY = 8,      /* other bodies */
+    KHAOZ_NAV_PIECE_REASON_LENGTH = 9,    /* a section that is not as long as its counts say */
+    KHAOZ_NAV_PIECE_REASON_COUNT = 10,    /* more than the format holds */
+    KHAOZ_NAV_PIECE_REASON_ORDER = 11,    /* not sorted, named twice, or written in another form than the one it has */
+    KHAOZ_NAV_PIECE_REASON_VALUE = 12,    /* a number outside its range */
+    KHAOZ_NAV_PIECE_REASON_REACH = 13,    /* a step, note or link that leads too far or where nobody stands */
+    KHAOZ_NAV_PIECE_REASON_LAYER = 14,    /* two stands that do not agree on the layer */
+    KHAOZ_NAV_PIECE_REASON_PRICE = 15,    /* a link below its distance, or a drop that does not descend */
+    KHAOZ_NAV_PIECE_REASON_CELL = 16,     /* a map with a cell that no surface stands for */
+    KHAOZ_NAV_PIECE_REASON_DIGEST = 17,   /* a block that does not have the digest that the file names */
+    KHAOZ_NAV_PIECE_REASON_RELIED = 18,   /* a block relied on that the file leaves out, or one that it need not name */
+    KHAOZ_NAV_PIECE_REASON_REVISION = 19, /* loaded blocks of one square would come from different files */
+    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20 /* old blocks in use fill the budget, or new holds came during every count */
 };
 
 enum khaoz_nav_piece_section {
@@ -431,16 +440,72 @@ typedef struct khaoz_nav_block_rows {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_blocks_facts(khaoz_worldstore_token blocks, uint32_t block, uint32_t body,
                                                          uint32_t exclusions, khaoz_nav_block_rows* rows);
 
-/* A path world is a list of loaded blocks that never changes, as one of its bodies sees it. Its token is a view for */
-/* questions, segments, starts, cells and columns, in one batch with maps too. */
+/* A path world publishes immutable lists of loaded blocks. */
+/* Start, rest, segment, cell and column calls take the newest list for the call's duration. They do not take the */
+/* publication lock, create a hold or contribute to the old block budget. */
 /* Its cells are stands: x and z count the columns of the path world and can be negative, and layer is the rank and */
 /* no layer of a map. The ranks of two columns say nothing about each other. Cells are listed by Z, X and rank. */
-/* A column beyond the edge or in a square that does not exist is empty. Where a block exists and is not loaded, the */
-/* verdict on a start, a segment or a place is BLOCK, and the lists of cells and columns are KHAOZ_ERROR_UNSUPPORTED. */
+/* A column beyond the edge or in a square that does not exist is empty. */
 
 typedef struct khaoz_nav_world_square {
     int32_t x, z;
 } khaoz_nav_world_square;
+
+/* Places count 64-column blocks from the origin of the world, including negative coordinates. */
+typedef struct khaoz_nav_block_place {
+    int32_t x, z;
+} khaoz_nav_block_place;
+
+typedef struct khaoz_nav_block_need {
+    khaoz_nav_block_place block;
+    uint32_t present;
+} khaoz_nav_block_need;
+
+typedef struct khaoz_nav_world_verdict {
+    khaoz_nav_block_need need;
+    uint8_t verdict;
+    uint8_t reserved[3];
+} khaoz_nav_world_verdict;
+
+/* BLOCK names the first missing block of that item. Load it and repeat the item if needed. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
+                                                              uint32_t count, khaoz_nav_cell* cells,
+                                                              khaoz_nav_world_verdict* admitted);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_segments(khaoz_worldstore_token view, uint32_t rule,
+                                                                 const khaoz_nav_segment* segments, uint32_t count,
+                                                                 khaoz_nav_world_verdict* allowed);
+/* A missing block reports KHAOZ_OK and its place, with no rows written. Load it and repeat the call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_list_cells(khaoz_worldstore_token view, khaoz_nav_vector anchor,
+                                                             float extent, khaoz_nav_cell* cells, uint32_t capacity,
+                                                             uint32_t* needed, khaoz_nav_block_need* missing);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_columns(khaoz_worldstore_token view, int32_t x, int32_t z,
+                                                               int32_t width, int32_t height, uint32_t* starts,
+                                                               khaoz_nav_surface* surfaces, uint32_t capacity,
+                                                               uint32_t* needed, khaoz_nav_block_need* missing);
+
+#define KHAOZ_NAV_DEFAULT_OLD_BLOCK_BYTES 33554432u
+#define KHAOZ_NAV_DEFAULT_BLOCK_LIMIT 256u
+#define KHAOZ_NAV_MAX_BLOCK_LIMIT 65536u
+
+typedef struct khaoz_nav_old_blocks {
+    uint64_t bytes, blocks;
+    uint64_t searches, routes, drops; /* holds with at least one old block */
+    uint64_t waiting_changes;         /* cumulative attempts that ended with KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS */
+    uint64_t deferred_bytes;          /* waits to be freed, outside the held-block limit. A block that only a waiting */
+                                      /* list still keeps is not in it */
+} khaoz_nav_old_blocks;
+
+/* Worlds that use the same budget share its byte limit. Zero bytes allows no old blocks. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_create(uint64_t bytes, khaoz_worldstore_token* budget);
+/* Zero uses the default budget. Call it beside the loader and not in the tick, because it waits for a change that is */
+/* being counted. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token budget,
+                                                                khaoz_nav_old_blocks* counts);
+/* Frees pending storage on the loader, outside publication locks. Zero uses the default budget. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_drain(khaoz_worldstore_token budget);
+/* Release the budget last and on the loader's thread, after its worlds, searches, routes and drops. Its last holder */
+/* frees everything that still waits. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_release(khaoz_worldstore_token budget);
 
 typedef struct khaoz_nav_world_desc {
     uint32_t byte_size;
@@ -455,21 +520,25 @@ typedef struct khaoz_nav_world_desc {
     float cell_size, origin_x, origin_z; /* as in khaoz_nav_square_expected */
     khaoz_nav_world_edge edge;
     uint32_t reserved;
+    khaoz_worldstore_token budget; /* zero shares the process's default 32 MiB budget */
 } khaoz_nav_world_desc;
 
 /* The view of the first body without exclusions. A refusal gives no token. Its section is that of the blocks and its */
 /* column the first one of a block, or where a block leads to a stand that another one does not have. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
                                                          khaoz_worldstore_token* world, khaoz_nav_refusal* refusal);
-/* The view of a new list that holds these blocks too, each in place of the one that was there. The old list stays as */
-/* it is, and a search goes on with the one that it began on. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_put(khaoz_worldstore_token world,
-                                                      const khaoz_worldstore_token* blocks, uint32_t count,
-                                                      khaoz_worldstore_token* next, khaoz_nav_refusal* refusal);
-/* A view of the same list for one of its bodies, without these areas beside those that the view leaves out already. */
+/* Adds, replaces and removes blocks in one publication. Call from the loader thread. Readers can keep using their */
+/* earlier lists. A removal must name a resident place. A refusal leaves the published list as it was. After */
+/* KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS call again with the same blocks, at the latest when old holds have ended. The */
+/* oldest searches and routes can have been asked to let go. Those answer CHANGED and zero, although the list stayed. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_change(khaoz_worldstore_token world,
+                                                         const khaoz_worldstore_token* blocks, uint32_t count,
+                                                         const khaoz_nav_block_place* remove, uint32_t remove_count,
+                                                         khaoz_nav_refusal* refusal);
+/* A view of the live world for one of its bodies, without these areas beside any the view leaves out already. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_view(khaoz_worldstore_token world, uint32_t body, uint32_t areas,
                                                        khaoz_worldstore_token* view);
-/* Every list and every view is released by itself. */
+/* Releases one view. Other views and questions that hold the world remain valid. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_release(khaoz_worldstore_token world);
 
 /* A surface in a column of a path world that the body may stand on. */
@@ -488,6 +557,45 @@ typedef struct khaoz_nav_waypoint_stand {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths_on_stands(khaoz_nav_batch* batch,
                                                                  khaoz_nav_waypoint_stand* stands);
 
+typedef struct khaoz_nav_world_question {
+    uint32_t byte_size, abi_version;
+    khaoz_nav_question question;
+    const khaoz_nav_cell* cells;
+    khaoz_nav_waypoint* waypoints;
+    khaoz_nav_waypoint_stand* stands; /* optional */
+    uint32_t cell_count, waypoint_capacity;
+    uint32_t block_limit;  /* zero uses KHAOZ_NAV_DEFAULT_BLOCK_LIMIT */
+    uint8_t close_missing; /* a missing block has no ground. Turned on when resuming, it starts the question over */
+    uint8_t keep_route;    /* requests a hold when a nonempty route is delivered */
+    uint8_t reserved[2];
+} khaoz_nav_world_question;
+
+typedef struct khaoz_nav_world_answer {
+    khaoz_nav_answer answer;
+    khaoz_nav_block_place missing; /* with KHAOZ_NAV_STATE_MISSING_BLOCK */
+    khaoz_worldstore_token route;  /* an independently releasable hold, or zero */
+    uint8_t used_closed;           /* a closed block refused a stand, a step or a line */
+    uint8_t reserved[7];
+} khaoz_nav_world_answer;
+
+/* Starts or resumes one path world question. Resume uses this same call and repeats the input with the same */
+/* body, areas and world. The caller may change the work limit and route buffer, request a hold and turn on */
+/* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. A route is */
+/* delivered once every block is there that the body touches on it. A change can end its hold before the first step. */
+/* For CHANGED, the next resume starts the same question again. A BLOCK_LIMIT ends the question. To retry it */
+/* with a larger limit, start a new question with resume set to zero. A ROUTE_ROOM retry checks the blocks again. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question,
+                                                       khaoz_nav_world_answer* answer);
+/* Before each step of the mover, also the first, checks the blocks touched by the body's walking footprint and */
+/* airborne endpoints. A zero releases the hold: a block changed, or the budget asked for the old ones. Plan again */
+/* before using that route. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
+/* Holds one or two blocks of a route separately for the duration of a drop. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_hold(khaoz_worldstore_token route, const khaoz_nav_block_place* places,
+                                                      uint32_t count, khaoz_worldstore_token* drop);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_drop_release(khaoz_worldstore_token drop);
+
 /* Where a body rests on its way between the centres of a path world, for a mover without shapes. */
 typedef struct khaoz_nav_rest_point {
     float x, z;
@@ -505,6 +613,7 @@ typedef struct khaoz_nav_rest {
     float height;          /* the stored one on the centre of a cell */
     float water_depth;     /* from the height up to the water in the column, zero where that is dry */
     uint32_t state;
+    khaoz_nav_block_place missing; /* with KHAOZ_NAV_REST_BLOCK */
 } khaoz_nav_rest;
 
 /* With headroom checks, the height changes evenly between cells joined by a step or stair. Without them, stands */
@@ -513,7 +622,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_rest_heights(khaoz_worldstore_token 
                                                          const khaoz_nav_rest_point* points, uint32_t count,
                                                          khaoz_nav_rest* rests);
 /* For each point in the world the rest on the level nearest to its Y, the lower one of two, and whether the body of */
-/* the view may stand there with its whole footprint. */
+/* the view may stand there with its whole footprint. A BLOCK verdict names the missing block. Load it and */
+/* repeat that item if needed. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_rests(khaoz_worldstore_token world, const khaoz_nav_vector* points,
                                                        uint32_t count, khaoz_nav_rest* rests, uint8_t* admitted);
 

@@ -150,7 +150,8 @@ TEST_CASE("the products of a window account for the storage they keep" *
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
-        const auto source = map_placement_trace::open_window(fields[0], fields[1] == "border");
+        const auto source =
+            map_placement_trace::open_window(fields[0], fields[1] == "border", map_placement_trace::sliced(fields[1]));
         map_placement_trace::window_choice choice(fields);
         map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
                                        choice.products);

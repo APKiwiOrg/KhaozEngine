@@ -1,7 +1,12 @@
 #include "nav_world_fixture.hpp"
+#include "worlddata/nav/path_world_store.hpp"
 #include "worlddata/nav/piece_refusal.hpp"
+#include "worlddata/nav/route_query.hpp"
 
 #include <array>
+#include <latch>
+#include <numeric>
+#include <thread>
 
 using nav_test::level_map;
 using nav_test::loaded_world;
@@ -67,6 +72,14 @@ void expect_same_routes(const level_map& map, direction first, spread asked) {
     CHECK(complete > 0);
 }
 
+auto inventory(const nav_test::cut_pieces& pieces) {
+    std::vector<std::shared_ptr<const nav::block>> all;
+    all.reserve(pieces.blocks.size());
+    for (const auto& row : pieces.blocks)
+        all.push_back(row.second);
+    return all;
+}
+
 khaoz_nav_refusal refusal_of(const nav::path_world& world,
                              std::initializer_list<std::shared_ptr<const nav::block>> put) {
     try {
@@ -76,6 +89,30 @@ khaoz_nav_refusal refusal_of(const nav::path_world& world,
     }
     return {};
 }
+
+/// A search that goes on over newer lists, as a route question lets it.
+class listed_search {
+  public:
+    listed_search(std::shared_ptr<const nav::path_world> list, const nav::search_request& question) {
+        reads_.begin(question.block_limit, question.close_missing);
+        search_.begin({std::move(list), 0, 0, &reads_}, question);
+    }
+    /// False when a block that it read is another one there or gone.
+    [[nodiscard]] bool take_list(std::shared_ptr<const nav::path_world> next) {
+        if (!reads_.compatible(*next))
+            return false;
+        reads_.take_list(*next);
+        search_.rebind_list({std::move(next), 0, 0, &reads_});
+        return true;
+    }
+    uint64_t run(uint64_t quota = 0, nav::search_work* work = nullptr) { return search_.run(quota, work); }
+    [[nodiscard]] nav::search_result result() const noexcept { return search_.result(); }
+
+  private:
+    nav::block_reads reads_;
+    nav::world_workspace workspace_;
+    nav::world_search search_{workspace_};
+};
 
 } // namespace
 
@@ -157,6 +194,145 @@ TEST_SUITE("nav_world") {
         }
     }
 
+    TEST_CASE("a diagonal needs the loaded blocks of both companion columns") {
+        level_map map(12, 12);
+        map.fill(0, 0.0F);
+        const direction first{58, 58};
+        const loaded_world loaded(map, first);
+        const auto check_closed = [&](const auto& list, std::span<const block_place> missing,
+                                      nav::search_request request) {
+            const nav_test::held_map reference(nav_test::without_ground(map, first, missing), first);
+            nav_test::world_judge judge(reference.whole, list);
+            request.close_missing = true;
+            CHECK_FALSE(judge.compare(request).route);
+            CHECK(judge.blocks().used_closed);
+        };
+        for (const int x : {0, 1})
+            for (const int z : {0, 1}) {
+                CAPTURE(x);
+                CAPTURE(z);
+                const std::array missing{block_place{1 - x, z}, block_place{x, 1 - z}};
+                const auto question =
+                    loaded.question({0, x == 0 ? 3 : 8, z == 0 ? 3 : 8}, {0, x == 0 ? 8 : 3, z == 0 ? 8 : 3});
+                const auto incomplete = loaded.world->with({}, missing);
+                check_closed(incomplete, missing, question);
+                const auto expected = ask(loaded.world, question);
+                REQUIRE(expected.found.status == search_status::complete);
+                for (const int arrives_first : {0, 1}) {
+                    const auto first_block = missing[static_cast<std::size_t>(arrives_first)];
+                    const std::array last_block{missing[static_cast<std::size_t>(1 - arrives_first)]};
+                    CAPTURE(first_block.x);
+                    CAPTURE(first_block.z);
+
+                    listed_search search(incomplete, question);
+                    search.run();
+                    REQUIRE(search.result().state == search_state::missing_block);
+                    CHECK(std::ranges::find(missing, search.result().missing) != missing.end());
+
+                    const std::array added{loaded.pieces.blocks.at(first_block)};
+                    const auto one_missing = incomplete->with(added);
+                    REQUIRE(search.take_list(one_missing));
+                    search.run();
+                    REQUIRE(search.result().state == search_state::missing_block);
+                    CHECK(search.result().missing == last_block[0]);
+                    check_closed(one_missing, last_block, question);
+
+                    REQUIRE(search.take_list(loaded.world));
+                    search.run();
+                    const auto finished = search.result();
+                    REQUIRE(finished.status == search_status::complete);
+                    CHECK(finished.price == expected.found.price);
+                    CHECK(std::ranges::equal(finished.route, expected.route, {}, &nav::raw_waypoint::cell,
+                                             &nav::raw_waypoint::cell));
+                }
+            }
+    }
+
+    TEST_CASE("a closed block has no ground for a stand, a step or a landing beside it") {
+        level_map map(24, 24);
+        map.fill(0, 0.0F);
+        for (int x = 0; x < 9; ++x)
+            map.at({0, x, 14}) = nav_test::gap;
+        for (int z = 0; z < 4; ++z)
+            for (int x = 0; x < 24; ++x)
+                map.at({0, x, z}) = 3.0F;
+        for (const int x : {2, 8, 10, 16})
+            map.link(KHAOZ_NAV_LINK_DROP, {0, x, 3}, {0, x, 6});
+        // The corner of four blocks lies in the middle of the map.
+        const direction first{54, 54};
+        const std::array squares{block_place{0, 0}, block_place{1, 0}, block_place{0, 1}, block_place{1, 1}};
+        for (const double radius : {0.0, 0.2, 0.3, 0.38}) {
+            CAPTURE(radius);
+            map.radius = radius;
+            const loaded_world loaded(map, first);
+            std::size_t complete = 0;
+            for (unsigned chosen = 1; chosen < 15; ++chosen) {
+                CAPTURE(chosen);
+                std::vector<block_place> missing;
+                for (std::size_t i = 0; i < squares.size(); ++i)
+                    if ((chosen >> i & 1U) != 0)
+                        missing.push_back(squares.at(i));
+                const nav_test::held_map reference(nav_test::without_ground(map, first, missing), first);
+                nav_test::world_judge judge(reference.whole, loaded.world->with({}, missing));
+                std::size_t relied = 0;
+                for (int from = 0; from < 24 * 24; from += 71)
+                    for (int to = from % 5; to < 24 * 24; to += 67) {
+                        CAPTURE(from);
+                        CAPTURE(to);
+                        const node start{0, from % 24, from / 24};
+                        const node goal{0, to % 24, to / 24};
+                        if (std::isnan(map.at({0, start.x, start.z})) || std::isnan(map.at({0, goal.x, goal.z})))
+                            continue;
+                        auto request = loaded.question(start, goal);
+                        request.close_missing = true;
+                        CHECK_FALSE(judge.compare(request).route);
+                        complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
+                        relied += static_cast<std::size_t>(judge.blocks().used_closed);
+                    }
+                CHECK(relied > 0);
+            }
+            CHECK(complete > 0);
+        }
+    }
+
+    TEST_CASE("a changed list knows as much about its rim as a new one") {
+        level_map flat(256, 256);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        CHECK_FALSE(loaded.world->has_rim());
+        const auto empty = nav::path_world::create(nav_test::identity_of(loaded.pieces));
+        auto list = loaded.world;
+        uint32_t state = 7;
+        for (int step = 0; step < 24; ++step) {
+            CAPTURE(step);
+            std::vector<block_place> gone;
+            std::vector<std::shared_ptr<const nav::block>> back;
+            for (int i = 0; i < 3; ++i) {
+                state = state * 1664525U + 1013904223U;
+                const block_place place{static_cast<int32_t>(state >> 20U & 3U),
+                                        static_cast<int32_t>(state >> 24U & 3U)};
+                const auto edited = [&](block_place other) { return other == place; };
+                if (std::ranges::any_of(gone, edited) ||
+                    std::ranges::any_of(back, edited, [](const auto& facts) { return facts->place(); }))
+                    continue;
+                // The last one is put again when it is there already.
+                if (list->stored(place) && i < 2)
+                    gone.push_back(place);
+                else
+                    back.push_back(loaded.pieces.blocks.at(place));
+            }
+            list = list->with(back, gone);
+            std::vector<std::shared_ptr<const nav::block>> resident;
+            for (const auto& row : list->blocks())
+                resident.push_back(row.facts);
+            const auto made = empty->with(resident);
+            CHECK(list->has_rim() == made->has_rim());
+            CHECK(list->has_rim());
+            CHECK(std::ranges::equal(list->blocks(), made->blocks(), {}, &nav::loaded_block::rim,
+                                     &nav::loaded_block::rim));
+        }
+    }
+
     TEST_CASE("areas that only a third block joins are one, and a goal beyond them is refused without a search") {
         // Two strips that meet in the block in the middle, and an island.
         level_map map(200, 12);
@@ -213,7 +389,7 @@ TEST_SUITE("nav_world") {
         for (const auto& [size, limit, gone_through] :
              {strip{{2, 2}, 9999, false}, strip{{24, 8}, 9999, true}, strip{{24, 8}, 50, false},
               strip{{24, 8}, 79, false}, strip{{4096, 1}, 9999, false}, strip{{4096, 2}, 9999, true},
-              strip{{4160, 1}, 9999, false}, strip{{4160, 2}, 9999, true}}) {
+              strip{{4160, 1}, 9999, false}, strip{{4160, 2}, 9999, false}}) {
             CAPTURE(size.x);
             CAPTURE(size.z);
             level_map map(size.x + 8, size.z);
@@ -363,7 +539,6 @@ TEST_SUITE("nav_world") {
         auto walled = open;
         for (int z = 0; z < 5; ++z)
             walled.at({0, 70, z}) = nav_test::gap;
-        // The wall lies away from the border, so the block fits beside its old neighbour.
         const loaded_world before(open);
         const loaded_world after(walled);
         const auto request = before.question({0, 2, 2}, {0, 88, 2});
@@ -374,9 +549,9 @@ TEST_SUITE("nav_world") {
         search.begin({newest, 0, 0}, request);
         search.run(200);
         REQUIRE(search.result().state == search_state::work_limit);
-        const std::array<std::shared_ptr<const nav::block>, 1> put{after.pieces.blocks.at({1, 0})};
-        newest = newest->with(put);
-        CHECK(newest->find({0, 0})->joined->facts.get() == before.world->find({0, 0})->joined->facts.get());
+        newest = newest->with(inventory(after.pieces));
+        REQUIRE(newest->find({0, 0}));
+        CHECK(newest->find({0, 0})->facts->source().hash == after.world->find({0, 0})->facts->source().hash);
         CHECK(ask(newest, request).found.status == search_status::partial);
         search.run();
         const auto found = search.result();
@@ -408,20 +583,20 @@ TEST_SUITE("nav_world") {
         const auto empty = nav::path_world::create(identity);
         CHECK(refusal_of(*empty, {blocks.at({0, 0}), blocks.at({1, 0})}).present == 0);
 
-        SUBCASE("a stand that the block beside it does not have") {
+        SUBCASE("blocks of one square from different files") {
             auto lower = map;
             for (int x = 64; x < 70; ++x)
                 lower.at({1, x, 3}) = nav_test::gap;
             const loaded_world other(lower);
-            // Put in alone each fits. Together the ledge of the first block leads to a stand that is not there.
+            // Each piece fits alone, even though the ledge continues in only one file.
             CHECK(refusal_of(*empty, {other.pieces.blocks.at({1, 0})}).present == 0);
             const auto refused = refusal_of(*empty, {blocks.at({0, 0}), other.pieces.blocks.at({1, 0})});
-            CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_REACH);
+            CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_REVISION);
             CHECK(refused.x == 64);
-            CHECK(refused.z >= 2);
-            CHECK(refused.z <= 4);
+            CHECK(refused.z == 0);
             // Also when the block that leads there is the one that was in the list before.
-            CHECK(refusal_of(*loaded.world, {other.pieces.blocks.at({1, 0})}).reason == KHAOZ_NAV_PIECE_REASON_REACH);
+            CHECK(refusal_of(*loaded.world, {other.pieces.blocks.at({1, 0})}).reason ==
+                  KHAOZ_NAV_PIECE_REASON_REVISION);
         }
         SUBCASE("a ledge without a step over the border") {
             auto split = map;
@@ -432,7 +607,10 @@ TEST_SUITE("nav_world") {
             for (int x = 64; x < 70; ++x)
                 split.at({1, x, 3}) = nav_test::gap;
             const loaded_world other(split);
-            CHECK(refusal_of(*empty, {high.pieces.blocks.at({0, 0}), other.pieces.blocks.at({1, 0})}).reason ==
+            auto facts = other.pieces.squares.at({0, 0});
+            facts.hash = high.pieces.squares.at({0, 0}).hash;
+            const auto inconsistent = nav::make_blocks(facts, 0b0010);
+            CHECK(refusal_of(*empty, {high.pieces.blocks.at({0, 0}), inconsistent.front()}).reason ==
                   KHAOZ_NAV_PIECE_REASON_REACH);
         }
         SUBCASE("a block named twice") {
@@ -490,14 +668,421 @@ TEST_SUITE("nav_world") {
             parted.at({0, 100, z}) = nav_test::gap;
         const loaded_world whole(joined);
         const loaded_world two(parted);
-        const std::array<std::shared_ptr<const nav::block>, 1> put{two.pieces.blocks.at({1, 0})};
-        const auto next = whole.world->with(put);
+        const auto next = whole.world->with(inventory(two.pieces));
         const auto far = two.question({0, 99, 1}, {0, 101, 1});
         const auto answer = ask(next, far).found;
         CHECK(answer.status == search_status::unreachable);
         CHECK(answer.certified);
         CHECK(ask(two.world, far).found.certified);
-        const std::array<std::shared_ptr<const nav::block>, 1> back{whole.pieces.blocks.at({1, 0})};
-        CHECK(ask(next->with(back), far).found.status == search_status::complete);
+        CHECK(ask(next->with(inventory(whole.pieces)), far).found.status == search_status::complete);
+    }
+
+    TEST_CASE("a reciprocal digest match leaves the newer square usable") {
+        level_map flat(270, 5);
+        flat.fill(0, 0.0F);
+        auto edited = flat;
+        edited.at({0, 260, 2}) = nav_test::gap;
+        const loaded_world before(flat);
+        const loaded_world after(edited);
+        const std::array put{before.pieces.blocks.at({3, 0}), after.pieces.blocks.at({4, 0})};
+        const auto mixed = nav::path_world::create(nav_test::identity_of(before.pieces))->with(put);
+        CHECK(mixed->stored({3, 0}));
+        CHECK_FALSE(mixed->find({3, 0}));
+        CHECK(mixed->find({4, 0}));
+        const std::array repaired{after.pieces.blocks.at({3, 0})};
+        CHECK(mixed->with(repaired)->find({3, 0}));
+    }
+
+    TEST_CASE("a notes-only edit prevents files from different bakes from joining") {
+        level_map ledges(192, 8, 3);
+        ledges.fill(0, 0.0F);
+        for (int x = 0; x < 192; ++x)
+            ledges.at({1, x, 7}) = x < 64 ? 4.0F : 5.0F;
+        auto edited = ledges;
+        for (int x = 64; x < 192; ++x)
+            std::swap(edited.at({1, x, 7}), edited.at({2, x, 7}));
+        const loaded_world before(ledges, {192, 8});
+        const loaded_world after(edited, {192, 8});
+        const auto empty = nav::path_world::create(nav_test::identity_of(before.pieces));
+        const std::array mixed{before.pieces.blocks.at({3, 0}), after.pieces.blocks.at({4, 0})};
+        const auto list = empty->with(mixed);
+        CHECK_FALSE(list->find({3, 0}));
+        CHECK_FALSE(list->find({4, 0}));
+        const auto refused = refusal_of(*empty, {before.pieces.blocks.at({5, 0}), after.pieces.blocks.at({4, 0})});
+        CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_REVISION);
+        CHECK(refused.x == 320);
+    }
+
+    TEST_CASE("lack of a loaded reciprocal witness makes both sides unavailable") {
+        level_map flat(270, 5);
+        flat.fill(0, 0.0F);
+        auto edited = flat;
+        edited.at({0, 260, 2}) = nav_test::gap;
+        const loaded_world before(flat);
+        const loaded_world after(edited);
+        const std::array mixed{before.pieces.blocks.at({1, 0}), after.pieces.blocks.at({4, 0})};
+        const auto list = nav::path_world::create(nav_test::identity_of(before.pieces))->with(mixed);
+        CHECK_FALSE(list->find({1, 0}));
+        CHECK_FALSE(list->find({4, 0}));
+    }
+
+    TEST_CASE("a search rebinds its cached patches and carries on at the same operation") {
+        level_map flat(140, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const auto request = loaded.question({0, 2, 2}, {0, 136, 2});
+        const auto expected = ask(loaded.world, request);
+        const std::array remove{block_place{1, 0}};
+        const auto sparse = loaded.world->with({}, remove);
+        listed_search search(sparse, request);
+        search.run();
+        REQUIRE(search.result().state == search_state::missing_block);
+        CHECK(search.result().missing == remove[0]);
+        const auto expanded_before = search.result().expanded;
+        CHECK(expanded_before > 0);
+        const std::array put{loaded.pieces.blocks.at({1, 0})};
+        const auto next = sparse->with(put);
+        REQUIRE(search.take_list(next));
+        CHECK(search.result().expanded == expanded_before);
+        search.run();
+        const auto found = search.result();
+        CHECK(found.state == search_state::ready);
+        CHECK(found.status == expected.found.status);
+        CHECK(found.expanded == expected.found.expanded);
+        CHECK(found.price == expected.found.price);
+        CHECK(std::ranges::equal(found.route, expected.route, {}, &nav::raw_waypoint::cell, &nav::raw_waypoint::cell));
+    }
+
+    TEST_CASE("taking a list tests read revisions and ignores an unread block") {
+        level_map flat(270, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const auto request = loaded.question({0, 2, 2}, {0, 52, 2});
+        listed_search search(loaded.world, request);
+        search.run(80);
+        REQUIRE(search.result().state == search_state::work_limit);
+        const std::array remove_far{block_place{4, 0}};
+        const auto less = loaded.world->with({}, remove_far);
+        REQUIRE(search.take_list(less));
+        const std::array remove_read{block_place{0, 0}};
+        CHECK_FALSE(search.take_list(less->with({}, remove_read)));
+    }
+
+    TEST_CASE("a link across a block border checks its landing height as well as its rank") {
+        level_map cliff(72, 5);
+        for (int z = 0; z < 5; ++z)
+            for (int x = 0; x < 72; ++x)
+                cliff.at({0, x, z}) = x < 64 ? 1.0F : 0.0F;
+        cliff.link(KHAOZ_NAV_LINK_DROP, {0, 62, 2}, {0, 65, 2});
+        const loaded_world loaded(cliff);
+        const auto empty = nav::path_world::create(nav_test::identity_of(loaded.pieces));
+        auto bad = loaded.pieces.squares.at({0, 0});
+        REQUIRE(bad.blocks[0].bodies[0].links.size() == 1);
+        bad.blocks[0].bodies[0].links[0].landing += 0.25F;
+        const auto changed = nav::make_blocks(bad, 1);
+        const auto refused = refusal_of(*empty, {changed.front(), loaded.pieces.blocks.at({1, 0})});
+        CHECK(refused.reason == KHAOZ_NAV_PIECE_REASON_REACH);
+        CHECK(refused.x == 65);
+        CHECK(refused.z == 2);
+    }
+
+    TEST_CASE("one list can add, replace and remove blocks of a square together") {
+        level_map flat(140, 5);
+        flat.fill(0, 0.0F);
+        auto revised = flat;
+        revised.at({0, 12, 2}) = nav_test::gap;
+        const loaded_world before(flat);
+        const loaded_world after(revised);
+        const std::array first{before.pieces.blocks.at({0, 0}), before.pieces.blocks.at({1, 0})};
+        const auto old = nav::path_world::create(nav_test::identity_of(before.pieces))->with(first);
+        const std::array put{after.pieces.blocks.at({0, 0}), after.pieces.blocks.at({2, 0})};
+        const std::array remove{block_place{1, 0}};
+        const auto next = old->with(put, remove);
+        REQUIRE(next->find({0, 0}));
+        CHECK(next->find({0, 0})->facts.get() == put[0].get());
+        CHECK_FALSE(next->find({1, 0}));
+        CHECK(next->find({2, 0}));
+        REQUIRE(old->find({0, 0}));
+        CHECK(old->find({0, 0})->facts.get() == first[0].get());
+        CHECK(old->find({1, 0}));
+        CHECK_FALSE(old->find({2, 0}));
+    }
+
+    TEST_CASE("a reader uses its list while a loader publishes another") {
+        level_map flat(140, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const auto budget = std::make_shared<nav::world_budget>(nav::default_old_block_bytes);
+        const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
+        const auto asked = loaded.question({0, 2, 2}, {0, 137, 2});
+        auto route = std::make_shared<nav::route_query>();
+        route->begin(store->select(0, 0, route), {asked, {}, true});
+        route->run(1);
+        REQUIRE(route->state() == nav::route_state::running);
+
+        const std::array remove{block_place{1, 0}};
+        std::latch go{1};
+        bool published = false;
+        std::jthread writer([&] {
+            go.wait();
+            published = store->change({}, remove);
+        });
+        go.count_down();
+        route->run(0);
+        writer.join();
+        CHECK(published);
+        CHECK(route->result().status == search_status::complete);
+        CHECK_FALSE(store->current()->find({1, 0}));
+        CHECK(budget->counts().searches == 1);
+        route->abandon();
+        CHECK(budget->counts().bytes == 0);
+    }
+
+    TEST_CASE("a short world read alone keeps a replaced list and does not block a zero-byte budget") {
+        level_map flat(90, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const auto budget = std::make_shared<nav::world_budget>(0);
+        const auto store = std::make_shared<nav::path_world_store>(budget, nav_test::load(loaded.pieces));
+        auto before = store->select(0, 0);
+        const std::weak_ptr replaced = before.owner;
+        const std::array remove{block_place{1, 0}};
+        bool published = false;
+        std::jthread writer([&] { published = store->change({}, remove); });
+        writer.join();
+
+        REQUIRE(published);
+        const khaoz_nav_segment line{loaded.feet({0, 61, 2}), loaded.feet({0, 70, 2})};
+        const auto accepted = [&](const nav::world_view& view) {
+            const nav::world_ground ground(view);
+            nav::segment_request request(ground, line, true);
+            request.advance();
+            return std::pair(request.accepted(), ground.lacking());
+        };
+        CHECK(accepted(before) == std::pair(true, std::optional<block_place>()));
+        CHECK(accepted(store->select(0, 0)) == std::pair(false, std::optional(remove[0])));
+        CHECK(budget->counts().bytes == 0);
+        before = {};
+        CHECK(replaced.expired());
+    }
+
+    TEST_CASE("a route rebinds each slice without resetting admission or straightening") {
+        level_map flat(70, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const nav::route_question question{loaded.question({0, 61, 2}, {0, 66, 2}), {}, true};
+        nav::ground_route<nav::world_ground> reference;
+        reference.begin({loaded.world, 0, 0}, question);
+        reference.run(0, nullptr);
+        REQUIRE(reference.state() == nav::route_state::finished);
+        REQUIRE(reference.result().straightened);
+
+        nav::ground_route<nav::world_ground> sliced;
+        auto list = loaded.world;
+        sliced.begin({list, 0, 0}, question);
+        unsigned steps = 0;
+        while (sliced.state() == nav::route_state::running && steps++ < 1000) {
+            list = list->with({});
+            sliced.take_list({list, 0, 0}, false);
+            sliced.run(1, nullptr);
+        }
+        REQUIRE(sliced.state() == nav::route_state::finished);
+        CHECK(sliced.result().status == reference.result().status);
+        CHECK(sliced.result().straightened);
+        CHECK(sliced.result().price == reference.result().price);
+        CHECK(std::ranges::equal(sliced.result().route, reference.result().route, {}, &nav::raw_waypoint::cell,
+                                 &nav::raw_waypoint::cell));
+    }
+
+    TEST_CASE("a sliced proof over several blocks resumes when an unrelated block comes") {
+        level_map map(260, 16);
+        for (int z = 1; z < 13; ++z)
+            for (int x = 2; x < 124; ++x)
+                map.at({0, x, z}) = 0.0F;
+        map.at({0, 126, 3}) = 0.0F;
+        map.at({0, 129, 3}) = 0.0F;
+        map.at({0, 194, 3}) = 0.0F;
+        const loaded_world loaded(map);
+        const std::array goals{node{0, 126, 3}, node{0, 129, 3}};
+        auto question = loaded.question({0, 123, 3}, {0, 126, 3});
+        question.goal.kind = nav::goal_kind::cells;
+        question.goal.cells = goals;
+        const std::array absent{block_place{3, 0}};
+
+        nav::world_workspace reference_memory;
+        nav::world_search reference(reference_memory);
+        nav::search_work expected{};
+        reference.begin({loaded.world, 0, 0}, question);
+        const auto total = reference.run(0, &expected);
+        REQUIRE(reference.result().certified);
+        for (const auto phase : {nav::search_phase::certificate_label, nav::search_phase::area}) {
+            CAPTURE(static_cast<int>(phase));
+            auto incomplete = loaded.world->with({}, absent);
+            nav::search_work work{};
+            listed_search search(incomplete, question);
+            const auto label = static_cast<std::size_t>(nav::search_phase::certificate_label);
+            uint64_t spent = 0;
+            const auto at_proof = [&] {
+                return phase == nav::search_phase::certificate_label
+                           ? work[label] != 0 && work[label] < expected[label]
+                           : spent > std::accumulate(work.begin(), work.end(), uint64_t{0});
+            };
+            while (!at_proof() && search.result().state == search_state::work_limit)
+                spent += search.run(1, &work);
+            REQUIRE(at_proof());
+            REQUIRE(search.result().state == search_state::work_limit);
+            REQUIRE(search.take_list(loaded.world));
+            incomplete.reset();
+            spent += search.run(0, &work);
+            CHECK(search.result().certified);
+            CHECK(spent == total);
+            CHECK(search.result().status == reference.result().status);
+            CHECK(work == expected);
+        }
+    }
+
+    TEST_CASE("a shared budget requests the oldest route before admitting another world's update") {
+        level_map flat(90, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world older(flat);
+        const loaded_world newer(flat);
+        const block_place place{1, 0};
+        const auto& facts = *older.pieces.blocks.at(place);
+        const auto& source = facts.source();
+        const auto bytes = facts.storage_bytes() + sizeof(source) +
+                           source.relied.capacity() * sizeof(nav::relied_block) +
+                           source.bodies.capacity() * sizeof(nav::body_identity);
+        const auto budget = std::make_shared<nav::world_budget>(bytes);
+        const auto first = std::make_shared<nav::path_world_store>(budget, older.world);
+        const auto second = std::make_shared<nav::path_world_store>(budget, newer.world);
+        const auto selected_route = [&](const loaded_world& loaded, const nav::path_world_store& store) {
+            const auto selected = store.select(0, 0, std::make_shared<nav::route_query>());
+            const auto start = loaded.feet({0, 60, 2});
+            const auto end = loaded.feet({0, 70, 2});
+            const std::array path{nav::raw_waypoint{{0, 70, 2}, end.x, end.z, incoming_edge::walk}};
+            return nav::route_hold(store.keep_route(*selected.pin, start, path));
+        };
+        auto oldest = selected_route(older, *first);
+        auto latest = selected_route(newer, *second);
+        const std::array remove{place};
+        REQUIRE(first->change({}, remove));
+        CHECK(budget->counts().routes == 1);
+        CHECK_FALSE(second->change({}, remove));
+        CHECK(latest.newest());
+        CHECK_FALSE(oldest.newest());
+        REQUIRE(second->change({}, remove));
+        CHECK_FALSE(latest.newest());
+        CHECK(budget->counts().bytes == 0);
+    }
+
+    TEST_CASE("shared search, route and drop references charge one old block in every release order") {
+        level_map flat(90, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const std::array remove{block_place{1, 0}};
+        const auto budget = std::make_shared<nav::world_budget>(nav::default_old_block_bytes);
+        const auto start = loaded.feet({0, 60, 2});
+        const auto end = loaded.feet({0, 70, 2});
+        const std::array path{nav::raw_waypoint{{0, 70, 2}, end.x, end.z, incoming_edge::walk}};
+        std::array<unsigned, 3> order{0, 1, 2};
+        do {
+            const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
+            auto path_hold = std::make_unique<nav::route_hold>(
+                store->keep_route(*store->select(0, 0, std::make_shared<nav::route_query>()).pin, start, path));
+            auto drop = path_hold->drop(remove);
+            REQUIRE(drop.get());
+            auto search = std::make_shared<nav::route_query>();
+            search->begin(store->select(0, 0, search), {loaded.question({0, 60, 2}, {0, 70, 2}), {}, true});
+            REQUIRE(store->change({}, remove));
+            auto stats = budget->counts();
+            CHECK(stats.searches == 1);
+            CHECK(stats.routes == 1);
+            CHECK(stats.drops == 1);
+            CHECK(stats.blocks == 1);
+            const auto bytes = stats.bytes;
+            CHECK(bytes > 0);
+            for (std::size_t i = 0; i < order.size(); ++i) {
+                if (order[i] == 0)
+                    search->abandon();
+                else if (order[i] == 1)
+                    path_hold.reset();
+                else
+                    drop.reset();
+                stats = budget->counts();
+                CHECK(stats.bytes == (i + 1 == order.size() ? 0 : bytes));
+            }
+        } while (std::ranges::next_permutation(order).found);
+    }
+
+    TEST_CASE("pressure marks a running search and waits until it yields its list") {
+        level_map flat(90, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        enum class mark_at : uint8_t { before_last_run, after_last_run, after_unclaim };
+        for (const auto timing : {mark_at::before_last_run, mark_at::after_last_run, mark_at::after_unclaim}) {
+            CAPTURE(static_cast<int>(timing));
+            const auto budget = std::make_shared<nav::world_budget>(0);
+            const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
+            const auto search = std::make_shared<nav::route_query>();
+            REQUIRE(search->claim());
+            search->begin(store->select(0, 0, search), {loaded.question({0, 2, 2}, {0, 80, 2}), {}, false});
+            search->run(1);
+
+            if (timing == mark_at::after_unclaim)
+                search->unclaim();
+            const std::array remove{block_place{1, 0}};
+            bool admitted = false;
+            std::jthread writer([&] { admitted = store->change({}, remove); });
+            writer.join();
+
+            if (timing == mark_at::after_unclaim) {
+                CHECK(admitted);
+            } else {
+                CHECK_FALSE(admitted);
+                CHECK(store->current()->find(remove[0]));
+                if (timing == mark_at::before_last_run)
+                    CHECK(search->run(0) == 0);
+                search->unclaim();
+                REQUIRE(store->change({}, remove));
+            }
+            CHECK(search->state() == nav::route_state::changed);
+            CHECK_FALSE(store->current()->find(remove[0]));
+            CHECK(budget->counts().bytes == 0);
+        }
+    }
+
+    TEST_CASE("two worlds that start on one list count their distinct retired blocks") {
+        level_map flat(90, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const auto budget = std::make_shared<nav::world_budget>(nav::default_old_block_bytes);
+        const auto first = std::make_shared<nav::path_world_store>(budget, loaded.world);
+        const auto second = std::make_shared<nav::path_world_store>(budget, loaded.world);
+        const auto first_search = std::make_shared<nav::route_query>();
+        const auto second_search = std::make_shared<nav::route_query>();
+        auto original = first->select(0, 0, first_search);
+        auto separate = second->select(0, 0, second_search);
+
+        const std::array remove_first{block_place{0, 0}};
+        const std::array remove_second{block_place{1, 0}};
+        REQUIRE(first->change({}, remove_first));
+        REQUIRE(second->change({}, remove_second));
+        const auto old_bytes = budget->counts().bytes;
+        CHECK(budget->counts().blocks == 2);
+        CHECK(budget->counts().searches == 2);
+
+        const std::array reloaded{loaded.pieces.blocks.at(remove_first[0])};
+        REQUIRE(first->change(reloaded, {}));
+        CHECK(budget->counts().blocks == 1);
+        auto later = first->select(0, 0, first_search);
+        REQUIRE(first->change({}, remove_first));
+        CHECK(budget->counts().searches == 3);
+        CHECK(budget->counts().bytes == old_bytes);
+        later = {};
+        CHECK(budget->counts().bytes == old_bytes);
+        original = {};
+        CHECK(budget->counts().blocks == 1);
+        separate = {};
+        CHECK(budget->counts().bytes == 0);
     }
 }

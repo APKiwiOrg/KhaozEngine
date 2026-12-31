@@ -3381,7 +3381,7 @@ internal partial struct khaoz_tiles_pick_object_hit
     public khaoz_tiles_region_coord region;
 
     [NativeTypeName("uint32_t")]
-    public uint archetype;
+    public uint candidate;
 
     public float distance;
 

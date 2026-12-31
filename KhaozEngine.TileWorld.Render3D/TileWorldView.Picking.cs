@@ -19,18 +19,15 @@ public sealed partial class TileWorldView
     /// report their first uncut point against the field currently published to the scene.</summary>
     public int PickObjects(int plane, Vector3 origin, Vector3 direction, float maxDistance,
                            TileObjectRaycast.BoundsSource bounds, List<TileObjectHit> hits)
-        => PickObjectsWithContainment(plane, origin, direction, maxDistance, bounds, hits, null);
-
-    internal int PickObjectsWithContainment(int plane, Vector3 origin, Vector3 direction, float maxDistance,
-                                            TileObjectRaycast.BoundsSource bounds, List<TileObjectHit> hits,
-                                            HashSet<long>? startsInside)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(bounds);
         ArgumentNullException.ThrowIfNull(hits);
         return TileNativePicker.Objects(_doc, _catalogs, plane, origin, direction, maxDistance, bounds, hits,
-            _pickInputs.Cut(this), CutArchetypeIds, this, startsInside);
+            PickCut, CutArchetypeIds, this);
     }
+
+    internal TileNativePicker.Cut PickCut => _pickInputs.Cut(this);
 
     /// <summary>The nearest visible ground, water or walkable object top on one plane, or null when the ray misses.
     /// <para>The ground candidate is the authored terrain from <see cref="TileRaycast"/>, limited to drawable
@@ -53,14 +50,17 @@ public sealed partial class TileWorldView
     /// <param name="maxDistance">Farthest accepted hit in world metres, inclusive.</param>
     public TileHit? PickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance = 2000f)
     {
+        return CanPickSurface(plane, origin, direction, maxDistance)
+            ? TileNativePicker.Surface(_doc, _catalogs, plane, origin, direction, maxDistance, PickScene(plane))
+            : null;
+    }
+
+    internal bool CanPickSurface(int plane, Vector3 origin, Vector3 direction, float maxDistance)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         float lengthSquared = direction.LengthSquared();
-        if (plane < 0 || plane >= _planes || !(maxDistance >= 0f)
-            || !(lengthSquared >= 1e-12f) || !float.IsFinite(lengthSquared)
-            || !IsFinite(origin)) return null;
-
-        return TileNativePicker.Surface(_doc, _catalogs, plane, origin, direction, maxDistance,
-            PickScene(plane));
+        return plane >= 0 && plane < _planes && maxDistance >= 0f
+            && lengthSquared >= 1e-12f && float.IsFinite(lengthSquared) && IsFinite(origin);
     }
 
     internal bool IsGameplayObject(TileObject o) => IsGameplayRegion(RegionCoord.Of(o.X, o.Z));

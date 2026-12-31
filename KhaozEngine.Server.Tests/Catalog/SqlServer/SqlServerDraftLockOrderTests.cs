@@ -63,14 +63,14 @@ public sealed class SqlServerDraftLockOrderTests
 
         Func<Task> write = await ArrangeAsync(writer, Store(database, "second", () => { }));
         readingsLeft = holder == "commit" ? 0 : 1;
-        Task holding = Task.Run(() => holder switch
+        Task holding = DedicatedThread.Run(() => holder switch
         {
             "edit" => (Task)first.ApplyEditsAsync([Add("held")], Actor, Operator, "held"),
             "freeze" => first.FreezeChangesAsync(Base),
             _ => first.PublishAsync(Request(Base)),
         });
-        Assert.True(await Task.Run(() => inside.Wait(SqlServerDraftOverlapTests.WaiterBound)), "the first writer never paused.");
-        Task late = Task.Run(write);
+        Assert.True(await DedicatedThread.Run(() => inside.Wait(SqlServerDraftOverlapTests.WaiterBound)), "the first writer never paused.");
+        Task late = DedicatedThread.Run(write);
         bool waited = await SqlServerDraftOverlapTests.WaitsAsync(database, () => late.IsCompleted);
         mayLeave.Set();
 
@@ -124,9 +124,9 @@ public sealed class SqlServerDraftLockOrderTests
             await text.ExecuteScalarAsync();
         }
 
-        Task discarding = Task.Run(() => store.DiscardDraftAsync(Actor, Operator));
+        Task discarding = DedicatedThread.Run(() => store.DiscardDraftAsync(Actor, Operator));
         bool halfDone = await SqlServerDraftOverlapTests.WaitsAsync(database, () => discarding.IsCompleted);
-        Task opening = Task.Run(() => OpenUpgradeAsync(Store(database, "second", () => { })));
+        Task opening = DedicatedThread.Run(() => OpenUpgradeAsync(Store(database, "second", () => { })));
         bool waited = await SqlServerDraftOverlapTests.WaitsAsync(database, () => opening.IsCompleted, sessions: 2);
         await hold.CommitAsync();
 

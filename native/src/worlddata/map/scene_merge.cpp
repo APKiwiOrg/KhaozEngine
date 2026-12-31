@@ -97,6 +97,7 @@ scene_merge_result merge(std::shared_ptr<const scene_generation> source, std::sp
     input.markers = owned->markers;
     input.water_media = owned->water_media;
     input.water_bodies = owned->water_bodies;
+    input.map_roofs = &generation.contents().roofs;
     input.backing = owned;
     return {input, generation.root_digest()};
 }

@@ -157,7 +157,7 @@ public sealed class SqlServerMutationJournalReadOnlyTests : IDisposable
             command.Parameters.Add("@resource", SqlDbType.NVarChar, 255).Value = CancellationLock;
             await command.ExecuteScalarAsync(cancellationToken);
         });
-        Task<SqlServerMutationJournalStore> opening = Task.Run(() => new SqlServerMutationJournalStore(
+        Task<SqlServerMutationJournalStore> opening = DedicatedThread.Run(() => new SqlServerMutationJournalStore(
             new SqlServerMutationJournalStoreOptions(DedicatedConnectionString)
             {
                 SchemaMode = SqlServerJournalSchemaMode.ReadOnly,

@@ -550,14 +550,17 @@ Cut branches cannot shorten the boom, including when its origin starts inside th
   model box grown by the radius on each axis, which gives the boom a sphere's clearance rather than a ray's. Hits
   are presented to `blocks` in distance order across both planes. The first eligible hit stops the boom. A box that
   already contains the origin is skipped, so a subject pressed against a wall does not collapse its own boom. One call
-  answers for the document as it was when the call began, so what `blocks` edits counts from the next call on.
+  reads the document once, the ground, both planes and the roofs together, before it asks the bounds source or
+  `blocks`. What these edit counts from the next call on, and both may call the probe themselves. Only the residency of
+  a region is asked after the bounds source, as in `PickObjects`.
 - **Roofs.** A roof `IsRoofHidden` reports hidden never stops the boom, whatever `blocks` says, because an
   invisible ceiling must never stop a camera. The authored archetype decides, as in object picking, not a look
   override.
 - **Result.** The nearer of the terrain and object distances, capped at the requested length.
 - **Cost.** One surface pick, two when the pivot touches the ground, and up to two object picks per call, and the
-  camera calls once per computed eye. The probe reuses one hit list and one bounds delegate, so it allocates
-  nothing after the hit list and model bounds cache have warmed. Object candidates walk resident region lists
+  camera calls once per computed eye. The probe keeps its arrays, so a call allocates no
+  managed memory once they and the model bounds cache have warmed. Only a call from inside the bounds source or
+  `blocks` makes arrays of its own. Object candidates walk resident region lists
   without iterator allocations. Not thread-safe, like the view it reads.
 
 ### Camera inside fade (`TileWorldView.CameraFade`)

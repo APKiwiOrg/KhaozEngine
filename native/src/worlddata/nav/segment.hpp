@@ -22,6 +22,7 @@ template <class Ground> class endpoint_request {
     endpoint_request(const Ground& ground, khaoz_nav_vector feet) noexcept;
     [[nodiscard]] operation next() const noexcept { return next_; }
     [[nodiscard]] std::optional<node> result() const noexcept { return result_; }
+    void take_list() noexcept { footprint_.take_list(); }
     // Takes one operation, or up to that many columns of the current row. Returns how many it took. One that waits for
     // a block changes nothing and is not counted.
     uint32_t step(uint32_t columns = 1) noexcept;
@@ -58,6 +59,10 @@ template <class Ground> class segment_request {
         return operation::done;
     }
     [[nodiscard]] bool accepted() const noexcept { return accepted_; }
+    void take_list() noexcept {
+        endpoint_.take_list();
+        sweep_.take_list();
+    }
     uint64_t advance(uint32_t quota = 0) noexcept;
     // As the step of an endpoint.
     uint32_t step(uint32_t columns = 1) noexcept;

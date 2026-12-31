@@ -657,22 +657,6 @@ public sealed partial class TileWorldView : IDisposable
         if (_material.IsValid) _release.Add(_scene.UnloadTileGroundMaterial, _material);
     }
 
-    // Refills the observer's interior when a move or an edit left it stale. Lazy rather than eager so a game
-    // that sets Observer every frame pays one flood fill per tile it actually walks onto.
-    void EnsureInterior()
-    {
-        if (!_interiorStale) return;
-        _interiorStale = false;
-        _interior.Rebuild(_doc, _observer, ObserverIndoors);
-        if (!_interior.Truncated || _interiorTruncationLogged) return;
-        // Once per view: the observer standing in an over-flagged interior would otherwise log every frame they
-        // walk through it. Developer diagnostics, never shown to a player, so it is deliberately not localized.
-        _interiorTruncationLogged = true;
-        _options.Log?.Invoke($"tile world: the interior around tile ({_observer.X}, {_observer.Z}) on plane " +
-                             $"{_observer.Plane} is larger than {MaxInteriorTiles} tiles, so the roofs past that " +
-                             "stay visible. Check the Indoors flags there.");
-    }
-
     bool IndoorsAt(TileCoord tile) => (_doc.GetSettings(tile.X, tile.Z, tile.Plane) & TileSettings.Indoors) != 0;
 
     // A complete fill can only change when an edit touches it or one of the four-connected tiles it could grow

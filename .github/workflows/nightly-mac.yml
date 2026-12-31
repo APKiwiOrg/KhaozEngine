@@ -46,7 +46,7 @@ jobs:
       contents: read
       actions: read
     with:
-      # Empty takes the newest verified Product CI library with these native inputs, as a dispatch does.
+      # Empty takes the newest verified Product CI library with these native inputs, from a run that is green as a whole.
       pr-stage-source: ''
       legs: metal-native
 

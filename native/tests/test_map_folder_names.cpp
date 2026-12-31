@@ -1,0 +1,276 @@
+#include "map_folder_checks.hpp"
+#include "map_folder_rows.hpp"
+#include "map_loose_pieces.hpp"
+
+#include "worlddata/map/folder_child_links.hpp"
+#include "worlddata/map/scene_dependencies.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <initializer_list>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using namespace khaoz::worlddata::map::test_folder;
+
+using name = std::pair<thing_kind, std::string>;
+
+/// The names of other squares that the things of a square need, as "record exterior".
+std::set<std::string> outside_names(const folder_answer<written_files>& answer, square_place of) {
+    std::set<std::string> found;
+    const auto start = std::string(R"(["ref",)").append(std::to_string(of.x)).append(",").append(std::to_string(of.z));
+    for (const auto row : rows_with(answer, folder_kind::reach, start)) {
+        const auto cells = canonical_items(row);
+        found.insert(std::string(canonical_inside(cells[3])).append(" ").append(canonical_decoded(cells[4])));
+    }
+    return found;
+}
+
+/// The left border of a thing in each square that it reaches, in centimetres.
+std::vector<std::pair<square_place, std::int64_t>> reach_of(const folder_answer<written_files>& answer,
+                                                            std::string_view thing) {
+    std::vector<std::pair<square_place, std::int64_t>> found;
+    for (const auto row : rows_with(answer, folder_kind::reach, std::string("\"").append(thing).append("\"")))
+        if (const auto cells = canonical_items(row); cells[0] == R"("in")" && canonical_decoded(cells[4]) == thing)
+            found.push_back({{number(cells[1]), number(cells[2])}, canonical_int64(cells[8]).value_or(0)});
+    return found;
+}
+
+/// The border map with another text for some of its things and with models of its own.
+struct small_map {
+    map_copy folder{"yard"};
+    std::string rows = read_bytes("fixtures/map/folder-border.tsv");
+    std::string manifest = read_bytes("fixtures/map/maps/yard/assets/manifest");
+    std::map<std::string_view, std::string> files;
+
+    /// Puts a new resource beside the one that it was made from.
+    void add_resource(std::string_view id, std::string_view path, std::string_view like, std::string text) {
+        const auto at = manifest.find(std::string(R"({"reference":{"id":")").append(like).append("\""));
+        REQUIRE(at != std::string::npos);
+        const auto end = manifest.find("}", manifest.find("\"dependencies\":", at)) + 1;
+        const auto hash = manifest.find(R"("sha256":")", at) + 10;
+        const auto kind = manifest.substr(hash + 64, end - hash - 64);
+        const auto row = std::string(R"({"reference":{"id":")")
+                             .append(id)
+                             .append(R"(","path":")")
+                             .append(path)
+                             .append(R"(","sha256":")")
+                             .append(hash_of(text))
+                             .append(kind)
+                             .append(",");
+        manifest.insert(at, row);
+        files.insert_or_assign(path, std::move(text));
+    }
+    /// The text of the line that holds a thing.
+    [[nodiscard]] std::string row_of(std::string_view id) const {
+        const auto at = rows.find(std::string(R"({"id":")").append(id).append("\""));
+        REQUIRE(at != std::string::npos);
+        const auto start = rows.rfind('\n', at) + 1;
+        return rows.substr(start, rows.find('\n', at) + 1 - start);
+    }
+    [[nodiscard]] folder_answer<written_files> pages() {
+        write_rows(folder, split(rows, '\n'));
+        files.insert_or_assign("assets/manifest", manifest);
+        return pages_of(folder.path(""), yard_models_with(files));
+    }
+};
+
+} // namespace
+
+TEST_SUITE_BEGIN("map_folder_names");
+
+TEST_CASE("a name leads to its square, leads nowhere or is refused, as the trace says") {
+    const auto text = read_bytes("fixtures/map/folder-names.tsv");
+    const auto lines = split(text, '\n');
+    const auto first = std::ranges::find_if(lines, [](std::string_view line) { return line.starts_with("case\t"); });
+    const std::vector<std::string> plain(lines.begin(), first);
+    const map_copy folder("yard");
+    const auto models = models_of("yard");
+    std::size_t cases = 0;
+    for (auto line = first; line != lines.end() && !line->empty();) {
+        const auto cells = split(*line, '\t');
+        CAPTURE(cells[1]);
+        ++cases;
+        auto rows = plain;
+        for (++line; line != lines.end() && !line->empty() && !line->starts_with("case\t"); ++line) {
+            if (line->starts_with("add\t")) {
+                rows.emplace_back(line->substr(4));
+                continue;
+            }
+            const auto change = split(*line, '\t');
+            rows[static_cast<std::size_t>(number(change[1]))].replace(
+                static_cast<std::size_t>(number(change[2])), static_cast<std::size_t>(number(change[3])), change[4]);
+        }
+        const std::vector<std::string_view> views(rows.begin(), rows.end());
+        write_rows(folder, views);
+        const auto answer = pages_of(folder.path(""), models);
+        const std::set<std::string_view> wanted(cells.begin() + 6, cells.end());
+        if (wanted.begin()->starts_with("no ")) {
+            const auto& failure = refused(answer);
+            CHECK(failure.fault == folder_fault::missing_target);
+            REQUIRE(failure.names);
+            const auto target = failure.names->target.value_or(named_thing{"", ""});
+            CHECK(std::string("no ").append(target.kind).append(" ").append(target.name) == *wanted.begin());
+            continue;
+        }
+        if (const auto* failure = std::get_if<folder_failure>(&answer)) {
+            FAIL_CHECK(describe(*failure));
+            continue;
+        }
+        std::set<std::string> leading;
+        for (const auto& name : outside_names(answer, {-1, -1}))
+            leading.insert("ref " + name);
+        const std::set<std::string> asked(wanted.begin(), wanted.end());
+        CHECK(leading == (asked.contains("") ? std::set<std::string>() : asked));
+    }
+    CHECK(cases > 60);
+}
+
+TEST_CASE("a building gives each name that format 9 has a slot for, and all that a scene follows") {
+    const auto models = models_of("yard");
+    for (const auto* prefab : {"bath", "canopy", "hut", "tower"}) {
+        const auto* asset = models->find_prefab(prefab);
+        REQUIRE(asset != nullptr);
+        for (const auto& child : asset->children) {
+            CAPTURE(child.key.key);
+            std::set<name> found, slots, followed;
+            each_child_link(child, [&](const child_link& link) {
+                found.emplace(link.kind, link.id);
+                CHECK((link.kind != thing_kind::record || link.patch || child.key.kind == "RoofLink"));
+            });
+            for (const auto& slot : child.references)
+                slots.emplace(kind_of_child(slot.target.kind), slot.target.id);
+            const auto failure = scene_dependencies(
+                child, {&followed, [](void* context, scene_dependency_key key) noexcept {
+                            static_cast<std::set<name>*>(context)->emplace(kind_of_child(key.kind), key.id);
+                        }});
+            CHECK_FALSE(failure.has_value());
+            CHECK(std::ranges::includes(found, slots));
+            CHECK(std::ranges::includes(found, followed));
+        }
+    }
+}
+
+TEST_CASE("a name in the file of a building leads to its square like one in its changes") {
+    small_map map;
+    const auto changes = map.pages();
+    const std::string dock("surface dock/deck-support/floor");
+    REQUIRE(outside_names(changes, {0, -1}).contains(dock));
+    const auto reach = reach_of(changes, "wall-dock");
+    REQUIRE(reach.size() == 1);
+
+    // The same wall, but in a model that no other building uses.
+    const auto row = map.row_of("wall-dock");
+    const canonical_object wall(std::string_view(row).substr(row.find('{'), row.size() - row.find('{') - 1));
+    auto pavilion =
+        changed(read_bytes("fixtures/map/maps/yard/assets/canopy"), {R"("id":"canopy")", R"("id":"pavilion")"});
+    std::string children;
+    for (const auto change : canonical_items(wall.at("overrides")))
+        if (canonical_object(change).at("type") == R"("Add")")
+            children.append(",").append(canonical_object(change).at("value"));
+    REQUIRE(children.find("dock/deck-support/floor") != std::string::npos);
+    pavilion.insert(pavilion.find(R"(],"roofs")"), children);
+    // The new name of the way in is no part of the model.
+    auto entries = std::string(wall.at("overrides"));
+    map.rows = changed(map.rows, {entries, "[]"});
+    auto placed = changed(map.row_of("wall-dock"), {R"("resourceId":"canopy")", R"("resourceId":"pavilion")"});
+    placed = changed(std::move(placed), {canonical_inside(wall.at("resourceSha256")), hash_of(pavilion)});
+    map.rows = changed(map.rows, {map.row_of("wall-dock"), placed});
+    map.add_resource("pavilion", "assets/pavilion", "canopy", pavilion);
+    const auto file = map.pages();
+    CHECK(outside_names(file, {0, -1}) == outside_names(changes, {0, -1}));
+    CHECK(reach_of(file, "wall-dock") == reach);
+}
+
+TEST_CASE("a floor out of a model stands where its own object stands") {
+    small_map map;
+    // Two ways to the name dock/alias/deck-support/floor: the object "dock" with the file "alias", which it no longer
+    // takes from its model, and the object "dock/alias" with the file "deck-support".
+    const auto support = changed_everywhere(read_bytes("fixtures/map/maps/yard/assets/deck-support"),
+                                            {R"("floor")", R"("deck-support/floor")"});
+    map.add_resource("alias", "assets/alias", "deck-support", support);
+    const auto deck = map.manifest.find(R"({"id":"deck")");
+    const auto end = map.manifest.find(R"({"id":"lantern")");
+    auto shadow = map.manifest.substr(deck, end - deck);
+    shadow = changed(std::move(shadow), {R"("id":"deck")", R"("id":"shadow")"});
+    shadow =
+        changed(std::move(shadow), {R"("supportResourceIds":["deck-support"])", R"("supportResourceIds":["alias"])"});
+    shadow = changed(std::move(shadow), {R"("lightResourceIds":["glow-light"])", R"("lightResourceIds":[])"});
+    map.manifest.insert(end, shadow);
+
+    const auto dock = map.row_of("dock");
+    auto far = changed(dock, {R"("id":"dock")", R"("id":"dock/alias")"});
+    far = changed(std::move(far), {R"("x":-2)", R"("x":-60)"});
+    const auto retired = std::string("thing\t-1\t-1\tattachment\t")
+                             .append(R"({"placementId":"dock","resourceId":"alias","resourceSha256":")")
+                             .append(hash_of(support))
+                             .append(R"(","kind":"Support","children":[],"retired":true})")
+                             .append("\n");
+    map.rows =
+        changed(map.rows, {dock, changed(dock, {R"("assetId":"deck")", R"("assetId":"shadow")"}) + far + retired});
+    map.rows = changed(map.rows, {map.row_of("wall-dock"),
+                                  changed_everywhere(map.row_of("wall-dock"),
+                                                     {"dock/deck-support/floor", "dock/alias/deck-support/floor"})});
+    const auto answer = map.pages();
+    CHECK(outside_names(answer, {0, -1}).contains("surface dock/alias/deck-support/floor"));
+    CHECK(reach_of(answer, "wall-dock") == std::vector<std::pair<square_place, std::int64_t>>{{{-1, -1}, -6001}});
+}
+
+TEST_CASE("the support of an object may stand on a floor of the map") {
+    small_map map;
+    const auto plain = map.pages();
+    // The hut has a floor of the same file, but it stands nowhere here.
+    const auto left = [&](std::string_view floor) {
+        map.files.insert_or_assign("assets/deck-support", deck_with_beam(floor));
+        return map.pages();
+    };
+    // Of the two decks the wide one is the only thing that can reach so far to the west.
+    const auto on_pier = left("pier");
+    CHECK(reach_of(on_pier, "stage").front() == std::pair<square_place, std::int64_t>{{-2, -1}, -7001});
+    CHECK(outside_names(on_pier, {-1, -1}) == outside_names(plain, {-1, -1}));
+    // This floor has a row in the other square, and a transform moves it.
+    const auto on_raft = left("raft");
+    CHECK(outside_names(on_raft, {-1, -1}).contains("surface raft"));
+    const auto row = [](const folder_answer<written_files>& answer) {
+        return std::string(rows_with(answer, folder_kind::reach, R"("placement","stage")").front());
+    };
+    map.rows = changed(map.rows, {R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"});
+    CHECK(row(map.pages()) != row(on_raft));
+    // A floor that nobody has places nothing, as in format 9.
+    CHECK(reach_of(left("ghost"), "stage") == reach_of(plain, "stage"));
+}
+
+TEST_CASE("what a floor or a plant layer of map.json names counts where the map uses it") {
+    const map_copy yard("yard");
+    const auto models = models_of("yard");
+    const auto before = yard.read("map.json");
+    REQUIRE_FALSE(outside_names(pages_of(yard.path(""), models), {-1, -1}).contains("surface tower/floor"));
+    yard.write({"map.json", changed(before, {R"("surfaceId": "ledge")", R"("surfaceId": "tower/floor")"})});
+    std::set<square_place, bool (*)(square_place, square_place)> squares(
+        [](square_place a, square_place b) { return place_order(a, b) < 0; });
+    const auto answer = pages_of(yard.path(""), models);
+    for (const auto row : rows_with(answer, folder_kind::reach, R"("surface","tower/floor")"))
+        squares.insert({number(canonical_items(row)[1]), number(canonical_items(row)[2])});
+    // The plants of the layer stand in this square, and the tower in the one beside it.
+    CHECK(std::vector(squares.begin(), squares.end()) == std::vector<square_place>{{-1, -1}});
+    yard.write({"map.json", changed(before, {R"("surfaceId": "ledge")", R"("surfaceId": "ghost")"})});
+    const auto missing = pages_of(yard.path(""), models);
+    const auto& failure = refused(missing);
+    CHECK(failure.fault == folder_fault::missing_target);
+    CHECK(failure.file == folder_file{folder_kind::settings});
+    REQUIRE(failure.names);
+    CHECK(failure.names->thing == named_thing{"plantLayer", "moss"});
+    CHECK(failure.names->target == named_thing{"surface", "ghost"});
+}
+
+TEST_SUITE_END();

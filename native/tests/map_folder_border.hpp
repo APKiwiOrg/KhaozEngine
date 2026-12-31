@@ -1,9 +1,7 @@
 #pragma once
 
 #include "map_folder_checks.hpp"
-#include "map_loose_pieces.hpp"
-
-#include "worlddata/map/folder_writing.hpp"
+#include "map_folder_rows.hpp"
 
 #include <doctest/doctest.h>
 
@@ -71,19 +69,15 @@ class border_map {
     static constexpr std::string_view things_file = "pieces/s_0_-1.things.jsonl";
 
     border_map() {
-        std::map<place, square_rows> things;
-        std::string_view settings;
-        for (const auto line : split(text_, '\n')) {
+        const auto lines = split(text_, '\n');
+        write_rows(folder, lines);
+        for (const auto line : lines) {
             const auto cells = split(line, '\t');
             const auto kind = cells.front();
             if (kind == "settings") {
-                settings = cells[1];
+                continue;
             } else if (kind == "thing") {
-                const place at{number(cells[1]), number(cells[2])};
-                const auto list = std::ranges::find(thing_list_names, cells[3]);
-                REQUIRE(list != thing_list_names.end());
-                things[at].things[static_cast<std::size_t>(list - thing_list_names.begin())].push_back(cells[4]);
-                add_home(at, cells[3], cells[4]);
+                add_home({number(cells[1]), number(cells[2])}, cells[3], cells[4]);
             } else if (kind == "brought") {
                 brought.emplace_back(cells[2]);
             } else if (kind == "patch") {
@@ -100,34 +94,18 @@ class border_map {
                     number_of_bits(cells[3]), number_of_bits(cells[4]));
             }
         }
-        for (const std::string_view old : {"pieces", "pages"}) {
-            std::filesystem::remove_all(folder.path(old));
-            std::filesystem::create_directory(folder.path(old));
-        }
-        folder_budget budget;
-        folder.write({"map.json", indented_form(settings)});
-        for (const auto& [at, rows] : things)
-            folder.write({folder_path({folder_kind::things, {at.first, at.second}}).value_or(""),
-                          write_things({at.first, at.second}, "\"border\"", 0, rows, budget)});
-        for (const auto& [at, rows] : patches_)
-            folder.write({folder_path({folder_kind::ground, {at.first, at.second}}).value_or(""),
-                          write_ground({at.first, at.second}, "\"border\"", rows, budget)});
     }
 
-    /// The pages of the pieces as they stand in the folder now.
-    [[nodiscard]] folder_answer<std::vector<written_file>> pages() const { return pages(models); }
-    [[nodiscard]] folder_answer<std::vector<written_file>>
-    pages(const std::shared_ptr<const verified_assets>& of_models) const {
-        const loose_pieces pieces(folder.path(""));
-        folder_budget budget;
-        return write_pages(pieces.pieces(), of_models, budget);
+    [[nodiscard]] folder_answer<written_files> pages() const { return pages(models); }
+    [[nodiscard]] folder_answer<written_files> pages(const std::shared_ptr<const verified_assets>& of_models) const {
+        return pages_of(folder.path(""), of_models);
     }
     void write_all_pages() const { write_all_pages(models); }
     void write_all_pages(const std::shared_ptr<const verified_assets>& of_models) const {
         const auto written = pages(of_models);
         if (const auto* failure = std::get_if<folder_failure>(&written))
             FAIL(describe(*failure));
-        for (const auto& file : std::get<std::vector<written_file>>(written))
+        for (const auto& file : std::get<written_files>(written))
             folder.write({folder_path(file.name).value_or(""), file.text});
     }
 
@@ -158,7 +136,6 @@ class border_map {
                 children.push_back(canonical_decoded(value_of(binding, "worldId")));
     }
     void add_patch(place at, std::string_view row) {
-        patches_[at].push_back(row);
         const canonical_object patch(row), key(patch.at("key"));
         std::string name("Patch:[");
         name.append(key.at("surfaceId")).append(",").append(key.at("slotX")).append(",").append(key.at("slotZ"));
@@ -171,7 +148,6 @@ class border_map {
     }
 
     std::string text_ = read_bytes("fixtures/map/folder-border.tsv");
-    std::map<place, std::vector<std::string_view>> patches_;
 };
 
 } // namespace khaoz::worlddata::map::test_folder

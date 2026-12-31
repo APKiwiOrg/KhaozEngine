@@ -71,13 +71,18 @@ TEST_CASE("what reaches over the border of two regions stands on the page of the
     border.write_all_pages();
     const opened folder(border.folder);
     auto wanted = border.touched;
-    for (const auto& [name, points] : border.points)
-        for (const auto& square : points.squares())
+    for (const auto& [name, points] : border.points) {
+        auto all = points;
+        // A building has one box around its points and around the place where it stands.
+        if (const auto home = border.homes.at(name); name.starts_with("Prefab:"))
+            all.add(64 * home.first + 32, 64 * home.second + 32);
+        for (const auto& square : all.squares())
             wanted.emplace(square, name);
+    }
     // A square names nothing of its own, and a marker is a point.
     std::erase_if(wanted, [&](const auto& row) {
         const auto home = border.homes.find(row.second);
-        return home == border.homes.end() ? row.second == "Marker:sign" : row.first == home->second;
+        return home == border.homes.end() ? row.second.starts_with("Marker:") : row.first == home->second;
     });
     std::set<std::pair<place, std::string>> found;
     each_reaching(folder.map(), [&](const reach_entry& row) {
@@ -150,17 +155,17 @@ TEST_CASE("things may stand on the floor that the model of an object brings") {
     border.write_all_pages();
     const opened folder(border.folder);
     folder_budget budget;
-    std::vector<name_entry> links;
+    std::set<std::string> links;
     const auto page = folder.map().reach({0, -1}, budget);
     for (const auto& row : given(page).names)
-        if (canonical_decoded(row.id).starts_with("stage/"))
-            links.push_back(row);
-    // The object, the marker, the mask and the wall in the other square share one row.
-    REQUIRE(links.size() == 1);
-    CHECK(links[0].kind == thing_kind::surface);
-    CHECK(links[0].id == R"("stage/deck-support/floor")");
-    CHECK(links[0].square == square_place{0, -1});
-    CHECK(links[0].owner == square_place{-1, -1});
+        if (row.owner == square_place{-1, -1}) {
+            CHECK(row.kind == thing_kind::surface);
+            CHECK(row.square == square_place{0, -1});
+            // The marker and the mask in the other square share one row.
+            CHECK(links.insert(canonical_decoded(row.id)).second);
+        }
+    // Only a wall names the floor of the dock.
+    CHECK(links == std::set<std::string>{"dock/deck-support/floor", "stage/deck-support/floor"});
     for (const auto& name : border.brought) {
         CAPTURE(name);
         const auto found = folder.map().find_name(name, budget);
@@ -173,13 +178,13 @@ TEST_CASE("a floor and a room of a model go with their names in its support file
     constexpr std::string_view file = "pieces/s_-1_-1.things.jsonl";
     const auto plain = read_bytes("fixtures/map/maps/yard/assets/deck-support"),
                hut = read_bytes("fixtures/map/maps/yard/assets/hut");
-    const auto refused_guest = [&](const std::shared_ptr<const verified_assets>& models, const named_thing& target) {
+    const auto refused_sign = [&](const std::shared_ptr<const verified_assets>& models, const named_thing& target) {
         const auto answer = border.pages(models);
         const auto& failure = refused(answer);
         CHECK(failure.fault == folder_fault::missing_target);
         CHECK(folder_path(failure.file) == file);
         REQUIRE(failure.names);
-        CHECK(failure.names->thing == named_thing{"placement", "near-guest"});
+        CHECK(failure.names->thing == named_thing{"marker", "near-sign"});
         CHECK(failure.names->target == target);
     };
     // Whoever opens the map with other models hears it from the model, before anybody makes a page again.
@@ -201,12 +206,13 @@ TEST_CASE("a floor and a room of a model go with their names in its support file
         yard_models_with({{"assets/deck-support", changed_everywhere(plain, {R"("floor")", R"("plank")"})},
                           {"assets/hut", changed_everywhere(hut, {"support/floor", "support/plank"})}});
     changed_deck(border.models, renamed);
-    refused_guest(renamed, {"surface", "stage/deck-support/floor"});
+    refused_sign(renamed, {"surface", "stage/deck-support/floor"});
 
     border.folder.write({file, changed(border.folder.read(file),
                                        {R"("supportBinding":{"kind":"Surface","surfaceId":"stage/deck-support/floor"})",
-                                        R"("supportBinding":{"kind":"Space","spaceId":"stage/deck-support/room"})"})});
-    refused_guest(border.models, {"record", "stage/deck-support/room"});
+                                        R"("supportBinding":{"kind":"Space","spaceId":"stage/deck-support/room",)"
+                                        R"("referenceY":0,"searchBelow":4,"searchAbove":4})"})});
+    refused_sign(border.models, {"record", "stage/deck-support/room"});
     const auto with_room = yard_models_with(
         {{"assets/deck-support",
           changed(plain,
@@ -226,8 +232,8 @@ TEST_CASE("a light file with a new id and the same bytes is another model") {
             .append(R"("worldId":"stage/glow-light/glow","anchor":null,"ownerLocalPose":{"x":0,"y":0,"z":0,)")
             .append(R"("yawRadians":0,"scale":1},"sourceDigest":")")
             .append(64, 'a')
-            .append("\"}],\"retired\":true}}\n\n{\"plantMask\"");
-    border.folder.write({file, changed(border.folder.read(file), {R"({"plantMask")", given_away})});
+            .append("\"}],\"retired\":true}}\n\n{\"marker\"");
+    border.folder.write({file, changed(border.folder.read(file), {R"({"marker")", given_away})});
     const auto renamed =
         yard_models_with({{"assets/manifest", changed_everywhere(read_bytes("fixtures/map/maps/yard/assets/manifest"),
                                                                  {R"("glow-light")", R"("glow-light-2")"})}});
@@ -276,8 +282,8 @@ TEST_CASE("nothing else may have a name that a model brings, and nothing may mov
         std::string(R"({"transform":{"kind":"Surface","ownerId":"stage/deck-support/floor","transform":)")
             .append(R"({"x":-2,"y":1,"z":-56,"yawRadians":0,"scale":1},"sourceDigest":")")
             .append(64, 'a')
-            .append("\"}}\n\n{\"plantMask\"");
-    check({R"({"plantMask")", moving}, folder_fault::missing_target, "pieces/s_-1_-1.things.jsonl");
+            .append("\"}}\n\n{\"marker\"");
+    check({R"({"marker")", moving}, folder_fault::missing_target, "pieces/s_-1_-1.things.jsonl");
 
     // The names of a building that is gone stay kept, whatever a model brings.
     auto text = changed(border.folder.read(border_map::things_file),
@@ -290,33 +296,6 @@ TEST_CASE("nothing else may have a name that a model brings, and nothing may mov
     folder_budget budget;
     const auto found = folder.map().find_name("stage/deck-support/floor", budget);
     CHECK(std::get<std::vector<name_home>>(found) == std::vector<name_home>{{{0, -1}, thing_kind::surface, true}});
-}
-
-TEST_CASE("a change of a building may name a floor or a medium of map.json, and no other one") {
-    const border_map border;
-    const auto before = border.folder.read(border_map::things_file);
-    REQUIRE(std::holds_alternative<std::vector<written_file>>(border.pages()));
-    struct renamed {
-        std::string_view building;
-        text_change name;
-    };
-    // The last one is a floor of another building.
-    for (const auto& [building, name] :
-         {renamed{"wall-pier", {R"("pier")", R"("dock")"}},
-          {"pool", {R"("brine")", R"("mud")"}},
-          {"wall-other", {R"("prefab/wall-own/Surface/sill")", R"("prefab/wall-own/Surface/silt")"}}}) {
-        CAPTURE(building);
-        const auto row = before.find(std::string(R"({"instance":{"id":")").append(building).append("\""));
-        REQUIRE(row != std::string::npos);
-        auto text = before.substr(row, before.find('\n', row) - row);
-        const auto size = text.size();
-        text = changed_everywhere(std::move(text), name);
-        border.folder.write({border_map::things_file, std::string(before).replace(row, size, text)});
-        const auto answer = border.pages();
-        const auto& failure = refused(answer);
-        CHECK(failure.fault == folder_fault::missing_target);
-        CHECK(failure.line == static_cast<std::uint64_t>(std::ranges::count(before.substr(0, row), '\n') + 1));
-    }
 }
 
 TEST_CASE("a thing changes with the floor or the chain that it stands on, and with no other one") {
@@ -350,6 +329,8 @@ TEST_CASE("a thing changes with the floor or the chain that it stands on, and wi
                               .append("\"}}\n\n")
                               .append(raft);
     check({raft, door_top}, {"Record:door-top", "Record:hall-door"});
+    // The second end of a chain in one building, which the strip of another one follows.
+    check({R"("x":"-89")", R"("x":"-88")"}, {"Prefab:wall-far", "Prefab:wall-long"});
 }
 
 TEST_CASE("the digest of a record covers each moved floor under its points") {

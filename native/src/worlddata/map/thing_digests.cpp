@@ -50,6 +50,24 @@ void add_floors(const canonical_object& record, std::map<std::string, std::strin
     }
 }
 
+void write_outside(form_writer& out, const outside_things& outside) {
+    if (outside.floors.empty() && outside.chains.empty())
+        return;
+    out.array([&] {
+        for (const auto& [floor, pose] : outside.floors)
+            out.array([&] {
+                out.text(floor);
+                prefab_wire::write_effective_transform(out, pose);
+            });
+    });
+    if (outside.chains.empty())
+        return;
+    out.array([&] {
+        for (const auto& chain : outside.chains)
+            out.text(chain);
+    });
+}
+
 } // namespace
 
 thing_digests::thing_digests(const fp::FpScope& scope, const square_rows& square) : scope_(scope) {
@@ -76,7 +94,7 @@ void thing_digests::write_transform(form_writer& out, std::string_view kind, std
     write_optional(out, transform(kind, id));
 }
 
-std::string thing_digests::placement(std::string_view row) const {
+std::string thing_digests::placement(std::string_view row, const outside_things& outside) const {
     const auto id = canonical_object(row).at("id");
     return thing_digest(scope_, "placement", [&](form_writer& out) {
         write_placement_shape(out, row);
@@ -86,21 +104,14 @@ std::string thing_digests::placement(std::string_view row) const {
                 write_attachment_row(out, at->second);
         });
         write_transform(out, "\"Placement\"", id);
+        write_outside(out, outside);
     });
 }
 
-std::string thing_digests::instance(std::string_view row, std::span<const posed_floor> floors) const {
+std::string thing_digests::instance(std::string_view row, const outside_things& outside) const {
     return thing_digest(scope_, "instance", [&](form_writer& out) {
         write_instance_shape(out, canonical_object(row));
-        if (floors.empty())
-            return;
-        out.array([&] {
-            for (const auto& [floor, pose] : floors)
-                out.array([&] {
-                    out.text(floor);
-                    prefab_wire::write_effective_transform(out, pose);
-                });
-        });
+        write_outside(out, outside);
     });
 }
 

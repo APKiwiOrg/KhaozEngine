@@ -19,8 +19,8 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 internal static class MapFolderBorderMap
 {
     internal const string OddName = "mill/\u00e4 %1";
-    /// <summary>The floor that the model of the object "stage" brings. It has no row of its own.</summary>
-    internal const string StageFloor = "stage/deck-support/floor";
+    /// <summary>The floors that the models of two objects bring. They have no rows of their own, and only a wall names the second one.</summary>
+    internal const string StageFloor = "stage/deck-support/floor", DockFloor = "dock/deck-support/floor";
 
     internal static (MapDocument Document, MapAssetClosure Assets) Build()
     {
@@ -42,9 +42,9 @@ internal static class MapFolderBorderMap
         document.Water.Media.Add(new("brine", MapWaterMediumKind.Water, 1));
         document.Water.Bodies.Add(new("pond", 0, "brine", "pool-material", new(MapLatticeFrame.ImportedMetreCentimetre, [new(30, 27, 32, 29)], []), [outside]));
         document.Placements.AddRange([Post("post", 3.5f, -30), Post("far-post", 40, -12), Post("shed", 1, -50),
-            new() { Id = "stage", Kind = "deck", AssetId = "deck", X = -2, Y = 0, Z = -56, Scale = 1 }, Guest("guest", 1), Guest("near-guest", -1)]);
+            Deck("stage", -56), Deck("dock", -47)]);
         document.BuildingIntent = new(1, [], [], [Lantern("lantern", "far-post", new(0, 0, 0))],
-            [new(2, "sign", "Sign", new(1, 0, -58), 0, "landmark", true, []) { HeightMode = MapMarkerHeightMode.Support, SupportBinding = OnStage }])
+            [Sign("sign", 1), Sign("near-sign", -1)])
         { Storeys = [new MapStoreyDoc(1, "ground", "Ground", null)] };
         document.NativeResourceTransforms =
         [
@@ -114,13 +114,21 @@ internal static class MapFolderBorderMap
     // Every building stands around x = 21, so only the one part that its name says can cross the border.
     static MapDocument Buildings(MapDocument document, MapAssetClosure assets, MapRecordRef outside)
     {
-        const string sill = "sill", ownSill = "prefab/wall-own/Surface/sill";
+        const string sill = "sill", ownSill = "prefab/wall-own/Surface/sill", farSill = "prefab/wall-far/Surface/sill", farEdge = "prefab/wall-far/Record/edge";
         var canopy = assets.GetPrefab("canopy");
         var lamp = canopy.Children.OfType<MapPrefabLightChild>().Single();
         var entry = canopy.Children.OfType<MapPrefabMarkerChild>().Single();
         MapPrefabOverride Name(string id) => PrefabFixtures.MarkerNames(canopy, id).Single();
         MapPrefabOverride floor = Added(PrefabFixtures.SurfaceChild(sill, MapSurfaceRole.SupportFloor, PrefabFixtures.Patch(sill, 1, 1, 0)));
-        Place("wall-stage", -14, Name("stage"), floor, Edge(StageFloor, MapPrefabReferenceScope.World, 0, 1));
+        Place("wall-dock", -14, Name("dock"), floor, Edge(DockFloor, MapPrefabReferenceScope.World, 0, 1));
+        Place("wall-far", -8, Name("far"), floor, Edge(sill, MapPrefabReferenceScope.Local, -90, 0));
+        // Its strip goes from its own chain to the one of the building before, with a square between them.
+        Place("wall-long", -5, Name("long"), floor, Edge(sill, MapPrefabReferenceScope.Local, 0, 0), Added(new MapPrefabRecordChild(new(MapPrefabChildKind.Record, "strip"),
+            new MapWallStrip("strip", new("edge", new(sill, 0, 0)), new(farEdge, new(farSill, 0, 0)), MapStripFacing.Front, 1), new(sill, 0, 0))
+        {
+            References = PrefabFixtures.Slots(PrefabFixtures.Anchor(sill), PrefabFixtures.Ref("/value/lowerChain", "edge", sill),
+                PrefabFixtures.Ref("/value/upperChain", farEdge, farSill, MapPrefabReferenceScope.World)),
+        }));
         void Place(string id, float z, params MapPrefabOverride[] changes) => document = MapPrefabEdits.Prepare(document, assets,
             new MapPlacePrefab(id, "canopy", new(new(20, .25f, z), 0, 1)) { InitialOverrides = changes, ParentSpace = id == "pool" ? outside : null }).After;
 
@@ -168,10 +176,10 @@ internal static class MapFolderBorderMap
     static MapPlacement Post(string id, float x, float z) =>
         new() { Id = id, Kind = "post", AssetId = "lantern", X = x, Y = 0, Z = z, Scale = 1 };
 
-    internal static MapSupportBinding OnStage => new(MapSupportBindingKind.Surface, StageFloor, null, null, null, null);
+    static MapPlacement Deck(string id, float z) => new() { Id = id, Kind = "deck", AssetId = "deck", X = -2, Y = 0, Z = z, Scale = 1 };
 
-    static MapPlacement Guest(string id, float x) =>
-        new() { Id = id, Kind = "item", AssetId = "item", X = x, Y = 0, Z = -57, Scale = 1 };
+    static MapLocalMarkerDoc Sign(string id, float x) => new(2, id, "Sign of " + id, new(x, 0, -58), 0, "landmark", true, [])
+    { HeightMode = MapMarkerHeightMode.Support, SupportBinding = new(MapSupportBindingKind.Surface, StageFloor, null, null, null, null) };
 
     // Both masks belong to the floor of the stage, and one of them stands beyond the border.
     static MapFoliageLayer Moss()

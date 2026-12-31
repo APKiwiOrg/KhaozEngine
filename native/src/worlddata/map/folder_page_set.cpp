@@ -45,8 +45,9 @@ class page_writer {
     page_writer(const fp::FpScope& scope, const map_pieces& pieces, std::shared_ptr<const verified_assets> models,
                 folder_budget& budget)
         : scope_(scope), pieces_(pieces), budget_(budget), map_id_(pieces.settings.members().at("id")),
-          buildings_(std::move(models)), sources_(scope, pieces, buildings_, budget),
-          names_(find_names(pieces, buildings_.assets(), budget)), references_(find_references(pieces, names_, budget)),
+          buildings_(std::move(models)), names_(find_names(pieces, buildings_.assets(), budget)),
+          sources_(scope, pieces, names_, buildings_, budget),
+          references_(find_references(pieces, names_, sources_, budget)),
           reach_(find_reach(scope, pieces, sources_, buildings_, budget)) {}
 
     std::vector<written_file> write() {
@@ -354,8 +355,8 @@ class page_writer {
     folder_budget& budget_;
     std::string_view map_id_;
     folder_buildings buildings_;
-    page_sources sources_;
     name_table names_;
+    page_sources sources_;
     std::vector<name_entry> references_;
     reach_rows reach_;
     std::map<square_place, std::vector<square_plant_chunk>, by_place> chunks_;

@@ -181,8 +181,8 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 | Thing | Its box |
 |---|---|
-| placement | `MapSceneResourceBounds`, with its widening. **Also the floors and lights that its model brings** (`supportResourceIds`, `lightResourceIds`), unless an attachment took them over |
-| building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records, **also those on a floor outside of the building**, where the transform of that floor puts them. A removed building has no row |
+| placement | `MapSceneResourceBounds`, with its widening. **Also the floors and lights that its model brings** (`supportResourceIds`, `lightResourceIds`), unless an attachment took them over, and the points of a support on a floor outside of the model |
+| building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records, **also those on a floor outside of the building**, where the transform of that floor puts them, and those of the chains outside that its strips and portals name. A removed building has no row |
 | light | its radius, around the pose of its transform, else of its owner |
 | water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
 | chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line exactly on a border counts on both sides |
@@ -193,7 +193,18 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
 - **A room is in no reach row,** and neither is a link, because they have no place of their own. A reader follows the anchor to the square of the room.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
-- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, also inside the changes of a building, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A removed building names nothing, and a name that is only kept is no target. An anchor on a floor of `map.json` needs no row, the square follows from the slot, and the record must stand in that very patch.
+- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
+- **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
+- **What a floor or a plant layer of `map.json` names** counts in every square that has a patch of that floor or a chunk of that layer. The names are the painted floor, and the support and the ordinals of a layer.
+- **An anchor needs no row** when the record stands in that very patch. The slot of a floor in `map.json` says the square, and any other floor has a row of its own. A record that stands in another patch gets a row, where such a name is allowed.
+
+| Who names it | What it may name |
+|---|---|
+| the ground, and the parent room of an indoor floor | a row of the map itself, in the patch that the anchor says, and of the right type. Format 9 saves nothing else |
+| the floor of an object | a floor in `map.json` or with a row of its own. Format 9 saves nothing else |
+| a child of a building, the model of an object | anything. **When nobody has the name, there is no `ref` row, and that is no error.** The reader of a window that shows this building then answers that the name is missing, as format 9 does. So no row never means that the name stands in the same square |
+| the owner of a light inside of a building, and every other row | something that lives. Else it is `missing_target`, also where format 9 saves the map and only a window at that place fails |
+
 - **The floors, rooms and lights that the model of an object brings are targets too,** under `<object>/<resource>/<child>` as in format 9, unless an attachment row took them over. They stand in the square of the object, and `ref` names that square. **They are in no row of `ids`,** because `ids` holds what the files of the map say. A name out of a model would make a page wrong when only the model changes.
 - **A `roof` row may name an object that is gone,** as long as its name is kept. Format 9 leaves it in the list, so it gets no `ref` row and is no error. Every other row needs a target that lives.
 - **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant, and reads the plant files of the regions that it then touches.
@@ -286,8 +297,8 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 
 | Thing | Parts after the kind |
 |---|---|
-| placement | its row as in solid, its support attachments, its transform |
-| building | its row as in solid, then `[floor,transform]` of each floor outside of it under its own points, when a transform, another building or a model places that floor. Left out when there is none |
+| placement | its row as in solid, its support attachments, its transform, then the two lists of a building for what its model follows outside |
+| building | its row as in solid, then a list with `[floor,transform]` of each floor outside of it, when a transform, another building or a model places that floor and points stand on it. These are its own points and those of the chains in the next list. A floor of its own stands there only under such a chain. Then a list with the `kemap/thing/1` of each chain outside of it that its strips and portals name. Both stand in the ordinal order of the names. The second one is left out when it is empty, and the first one when both are |
 | water | its row as in water, its transform |
 | patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
 | record | its row, its transform, the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then `[floor,transform]` of each moved floor under its own points |
@@ -297,7 +308,9 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 
 A **transfer** is in `kemap/game/1` and in no thing. It exists only for an unpacked building (`MapPrefabValidation.RequireDocument`), and that one is removed, brings no shape and has no reach row. Transfers hold names and numbers.
 
-**A chain** has a digest of its own, with its row, its transform and the moved floors under its points. So a strip changes when only its chain moves. Many strips can name one chain, and a save makes the digest of a chain once.
+**A chain** has a digest of its own, with its row, its transform and the moved floors under its points. So a strip changes when only its chain moves. Many strips can name one chain, and a save makes the digest of a chain once. A chain of a building or of a model counts with the row that it would have if it stood alone, under its names in the world. It has no transform, and the floors that the building or the model places count as moved.
+
+**The size of the cells of a floor outside is not in `kemap/thing/1`,** although the box depends on it. It is in `kemap/surface-settings/1`, in `kemap/rooms/1` of the square with the floor, or in the building or the model that brings the floor. A reader that keeps the digests of what it has read keeps one of these.
 
 **Who makes the settings digests.** The reader makes `walk-settings`, `surface-settings` and `water-medium` from `map.json` when it opens the map. It gives them out by surface id and by medium key. None stands in a file. A floor in `things` is in `kemap/rooms/1` of its square.
 
@@ -350,7 +363,8 @@ For every file, in this order:
 | not asked for yet | not loaded, its own answer beside empty, missing and damaged |
 | piece gone | `missing` |
 | a number above its mark, or an old mark of 2^52 or more | `number_refused`, with the number and the square |
-| a row names something that does not exist | `missing_target`, with the file, the line and the name of the row, and the name that it looks for. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it |
+| a row names something that does not exist | `missing_target`, with the file, the line and the name of the row, and the name that it looks for. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it. For a floor or a plant layer in `map.json` there is no line |
+| a child of a building or a model names something that does not exist | the map is good, and a window that shows the building says which name is missing |
 | cut file | `wrong_length`. `rebuild` finds it as `cut`, by the missing end line |
 | piece of another map or another square | `wrong_hash` or `wrong_length`. `rebuild` says `other_map` or `other_owner` |
 | piece of an older or newer save, a merge, a hand edit | `wrong_hash` or `wrong_length` |

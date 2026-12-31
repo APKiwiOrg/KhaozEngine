@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -23,8 +24,13 @@ struct thing_sources {
     std::function<std::string(std::string_view reference)> chain;
 };
 
-/// A floor outside of a building under the points of its records, and the pose that has moved the floor.
-using posed_floor = std::pair<std::string_view, effective_transform>;
+/// What a building or the model of an object follows outside of itself.
+struct outside_things {
+    /// Each floor under the points of its records and of these chains that a pose has moved, with this pose.
+    std::vector<std::pair<std::string_view, effective_transform>> floors;
+    /// The digests of the chains that its strips and portals name, in the ordinal order of their names.
+    std::vector<std::string> chains;
+};
 
 /// The digests of the things of one square, which another square keeps when they reach into it.
 class thing_digests {
@@ -32,8 +38,8 @@ class thing_digests {
     /// The rows outlive the object.
     thing_digests(const fp::FpScope& scope, const square_rows& square);
 
-    [[nodiscard]] std::string placement(std::string_view row) const;
-    [[nodiscard]] std::string instance(std::string_view row, std::span<const posed_floor> floors = {}) const;
+    [[nodiscard]] std::string placement(std::string_view row, const outside_things& outside = {}) const;
+    [[nodiscard]] std::string instance(std::string_view row, const outside_things& outside = {}) const;
     [[nodiscard]] std::string light(std::string_view row) const;
     [[nodiscard]] std::string water(std::string_view row) const;
     [[nodiscard]] std::string patch(std::string_view row) const;

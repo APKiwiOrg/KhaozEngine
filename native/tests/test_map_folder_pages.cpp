@@ -27,29 +27,6 @@ namespace {
 using namespace khaoz::worlddata::map;
 using namespace khaoz::worlddata::map::test_folder;
 
-using written_files = std::vector<written_file>;
-
-folder_answer<written_files> pages_of(const std::filesystem::path& folder,
-                                      const std::shared_ptr<const verified_assets>& models) {
-    const loose_pieces pieces(folder);
-    folder_budget budget;
-    return write_pages(pieces.pieces(), models, budget);
-}
-
-/// The rows of a page that hold a text.
-std::vector<std::string_view> rows_with(const folder_answer<written_files>& answer, folder_kind kind,
-                                        std::string_view part) {
-    const auto* files = std::get_if<written_files>(&answer);
-    REQUIRE(files != nullptr);
-    std::vector<std::string_view> rows;
-    for (const auto& file : *files)
-        if (file.name.kind == kind)
-            for (const auto row : split(file.text, '\n'))
-                if (row.find(part) != std::string_view::npos)
-                    rows.push_back(row);
-    return rows;
-}
-
 } // namespace
 
 TEST_SUITE_BEGIN("map_folder_pages");
@@ -123,12 +100,7 @@ TEST_CASE("a name without a target is refused at the row that holds it") {
                          R"("roof":{"scope":"World","kind":"Placement","id":"canopy/roof"},"rooms")"},
          })
         check(yard, models, "pieces/s_0_-1.things.jsonl", lost);
-    // The room around a building by its name and by its patch, and a medium of map.json.
-    check(yard, models, "pieces/s_0_-1.things.jsonl",
-          {R"("parentSpace":{"id":"exterior",)", R"("parentSpace":{"id":"interior",)"});
-    check(yard, models, "pieces/s_0_-1.things.jsonl",
-          {R"("parentSpace":{"id":"exterior","anchor":{"surfaceId":"exterior","slotX":"0")",
-           R"("parentSpace":{"id":"exterior","anchor":{"surfaceId":"exterior","slotX":"1")"});
+    // A medium of map.json.
     check(yard, models, "pieces/s_0_-1.things.jsonl", {R"("medium":"bath/water")", R"("medium":"mud")"});
     check(cave, models_of("cave"), "pieces/s_0_0.ground.jsonl",
           {R"("lowerChain":{"id":"back-wall-lower")", R"("lowerChain":{"id":"back-wall-loser")"});
@@ -495,7 +467,9 @@ TEST_CASE("a building has the same marker packed and unpacked, where binary32 ro
     std::filesystem::create_directory(copy.path("pieces"));
     copy.write({room_outside, ground});
     const auto models = models_of("yard");
-    const auto text = read_bytes("fixtures/map/unpacked-marker.tsv"), settings = copy.read("map.json");
+    // The plants of the yard grow on a floor that is not here.
+    const auto text = read_bytes("fixtures/map/unpacked-marker.tsv"),
+               settings = changed_everywhere(copy.read("map.json"), {R"("ledge")", R"("exterior")"});
     const auto page_row = [&](std::string_view state, folder_kind kind, std::string_view part,
                               const text_change& change = {}) {
         square_rows rows;

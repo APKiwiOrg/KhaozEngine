@@ -586,10 +586,11 @@ TEST_CASE("making pages charges what it takes and reports a lack of memory") {
     const loose_pieces cave("fixtures/map/format-10/cave");
     folder_buildings none(models_of("cave"));
     folder_budget held;
-    const auto before = counted::live_bytes();
+    const auto cave_names = find_names(cave.pieces(), none.assets(), held);
+    const auto before = counted::live_bytes(), charged = static_cast<std::ptrdiff_t>(held.used());
     const khaoz::fp::FpScope scope;
-    const page_sources sources(scope, cave.pieces(), none, held);
-    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) + small_change);
+    const page_sources sources(scope, cave.pieces(), cave_names, none, held);
+    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) - charged + small_change);
 
     // It makes too many allocations to fail each of them, so the steps grow.
     for (std::size_t allowed = 0;; allowed += 1 + allowed / 16) {
@@ -602,6 +603,47 @@ TEST_CASE("making pages charges what it takes and reports a lack of memory") {
         if (!failed)
             break;
     }
+}
+
+TEST_CASE("what buildings and models name outside of themselves charges what it takes") {
+    const auto text = read_bytes("fixtures/map/folder-border.tsv");
+    std::vector<std::string> rows;
+    for (const auto line : split(text, '\n')) {
+        rows.emplace_back(line);
+        for (const std::string_view name : {"wall-far", "wall-long", "dock"}) {
+            if (line.find(std::string(R"({"id":")").append(name).append("\"")) == std::string_view::npos)
+                continue;
+            // The strip of each building follows the chain of another one, and each deck stands on a floor far away.
+            for (int n = 1'000; n < 1'200; ++n) {
+                auto copy = std::string(line);
+                for (const std::string_view old : {"wall-far", "wall-long", R"("id":"dock)"})
+                    for (auto at = copy.find(old); at != std::string::npos; at = copy.find(old, at + 1))
+                        copy.insert(at + old.size(), std::to_string(n));
+                constexpr std::string_view number = R"("numericId":")";
+                for (auto at = copy.find(number); at != std::string::npos; at = copy.find(number))
+                    copy.replace(at, copy.find('"', at + number.size()) + 1 - at, R"("numericId":null)");
+                rows.push_back(std::move(copy));
+            }
+        }
+    }
+    const std::vector<std::string_view> views(rows.begin(), rows.end());
+    const map_copy folder("yard");
+    write_rows(folder, views);
+    const loose_pieces pieces(folder.path(""));
+    const auto models = yard_models_with({{"assets/deck-support", deck_with_beam("raft")}});
+    const auto write = [&](folder_budget& budget) { return write_pages(pieces.pieces(), models, budget); };
+    check_charges(write);
+    check_limit(write);
+
+    folder_buildings buildings(models);
+    folder_budget held;
+    const auto names = find_names(pieces.pieces(), *models, held);
+    const auto before = counted::live_bytes(), charged = static_cast<std::ptrdiff_t>(held.used());
+    counted::reset_peak_bytes();
+    const khaoz::fp::FpScope scope;
+    const page_sources sources(scope, pieces.pieces(), names, buildings, held);
+    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) - charged + small_change);
+    CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(held.peak()) - charged + small_change);
 }
 
 TEST_SUITE_END();

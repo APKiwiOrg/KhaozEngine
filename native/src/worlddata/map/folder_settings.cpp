@@ -217,11 +217,12 @@ std::string indented_form(std::string_view line, folder_budget& budget) {
 folder_settings::folder_settings(const folder_bytes& file, std::string_view map_id, folder_budget& budget) {
     // The members of one object, with the room that a growing list leaves behind, and two digests in hex.
     constexpr std::uint64_t fixed_room = 2 * canonical_member_limit * sizeof(canonical_member) + 256;
-    // The writer of a digest holds up to 64 KiB before it hashes, or one value of the settings, and grows by doubling.
+    // The writer of a digest holds up to 64 KiB before it hashes, or one value of the settings. It grows by doubling,
+    // beside the old text, so a value takes three times its size.
     constexpr std::uint64_t digest_room = std::uint64_t{160} * 1024;
     const auto line = file.bytes.size() + 1;
     charge(budget, sizeof(std::string) + line + fixed_room);
-    const auto working = 2 * line + digest_room;
+    const auto working = 3 * line + digest_room;
     charge(budget, working);
     line_ = one_line(file);
     read_members(map_id, budget);

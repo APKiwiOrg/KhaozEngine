@@ -24,6 +24,7 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <ranges>
 #include <set>
 #include <span>
 #include <utility>
@@ -46,8 +47,9 @@ class page_writer {
                 folder_budget& budget)
         : scope_(scope), pieces_(pieces), budget_(budget), map_id_(pieces.settings.members().at("id")),
           extensions_(scope, pieces, budget), buildings_(std::move(models)),
-          sources_(scope, pieces, buildings_, budget, &extensions_), names_(find_names(pieces, budget)),
-          references_(find_references(pieces, names_, budget)),
+          names_(find_names(pieces, buildings_.assets(), budget)),
+          sources_(scope, pieces, names_, buildings_, budget, &extensions_),
+          references_(find_references(pieces, names_, sources_, budget)),
           reach_(find_reach(scope, pieces, sources_, buildings_, budget, &extensions_)) {}
 
     written_pages write() {
@@ -345,10 +347,12 @@ class page_writer {
     void write_names() {
         // The smallest power of two with at most this many names for each page on average.
         constexpr std::size_t names_a_page = 2048;
-        const auto pages = (names_.ids.size() + names_a_page - 1) / names_a_page;
+        const auto in_rows = [](const home_row& home) { return home.object.empty(); };
+        const auto count = static_cast<std::size_t>(std::ranges::count_if(names_.ids, in_rows));
+        const auto pages = (count + names_a_page - 1) / names_a_page;
         start_.id_buckets = static_cast<std::int32_t>(std::bit_ceil(std::max<std::size_t>(pages, 1)));
         std::map<std::int32_t, std::vector<id_entry>> buckets;
-        for (const auto& home : names_.ids)
+        for (const auto& home : names_.ids | std::views::filter(in_rows))
             buckets[id_bucket_of(canonical_decoded(std::string("\"").append(home.group).append("\"")),
                                  start_.id_buckets)]
                 .push_back(home.entry);
@@ -362,8 +366,8 @@ class page_writer {
     std::string_view map_id_;
     folder_reach_sources extensions_;
     folder_buildings buildings_;
-    page_sources sources_;
     name_table names_;
+    page_sources sources_;
     std::vector<name_entry> references_;
     reach_rows reach_;
     std::map<square_place, std::vector<square_plant_chunk>, by_place> chunks_;
@@ -390,6 +394,8 @@ folder_answer<written_pages> write_pages_with_report(const map_pieces& pieces,
                                                      std::shared_ptr<const verified_assets> models,
                                                      folder_budget& budget) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_answer<written_pages> {
+        if (models == nullptr)
+            return folder_failure{folder_fault::missing_target, {folder_kind::models}};
         budget_scope charged(budget);
         const fp::FpScope scope;
         auto result = page_writer(scope, pieces, std::move(models), budget).write();

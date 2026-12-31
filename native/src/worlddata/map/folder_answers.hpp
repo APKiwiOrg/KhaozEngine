@@ -6,6 +6,7 @@
 #include "../common/sha256.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,6 +57,20 @@ struct file_ref {
     bool operator==(const file_ref&) const = default;
 };
 
+/// A thing by its kind, in the word of the format, and its plain name.
+struct named_thing {
+    std::string_view kind;
+    std::string name;
+
+    bool operator==(const named_thing&) const = default;
+};
+
+/// What a refused row is about, and what it looks for in vain.
+struct failure_names {
+    named_thing thing;
+    std::optional<named_thing> target{};
+};
+
 struct folder_failure {
     folder_fault fault;
     folder_file file;
@@ -67,6 +82,8 @@ struct folder_failure {
     std::optional<std::int64_t> number{};
     std::optional<plant_fanout> fanout{};
     std::optional<plant_rule_work> rule_work{};
+    /// Shared, so that an answer is copied without memory.
+    std::shared_ptr<const failure_names> names{};
 };
 
 template <typename Value> using folder_answer = std::variant<Value, folder_failure>;

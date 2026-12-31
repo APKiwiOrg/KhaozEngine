@@ -1,9 +1,11 @@
 #include "failing_allocations.hpp"
+#include "map_folder_border.hpp"
 #include "map_folder_copy.hpp"
 #include "map_loose_pieces.hpp"
 #include "map_made_world.hpp"
 
 #include "worlddata/map/answer_errors.hpp"
+#include "worlddata/map/folder_homes.hpp"
 #include "worlddata/map/folder_page_sources.hpp"
 #include "worlddata/map/folder_refusal.hpp"
 #include "worlddata/map/folder_row_form.hpp"
@@ -157,6 +159,16 @@ TEST_CASE("a map and its pages charge what they take") {
     check_charges([&](folder_budget& budget) { return map.places({0, -1}, budget); });
     check_charges([&](folder_budget& budget) { return map.ids(0, budget); });
     check_charges([&](folder_budget& budget) { return map.numbers_with(1, budget); });
+    const auto models = models_of("yard");
+    auto again = map_folder::open(yard, first);
+    REQUIRE(std::holds_alternative<map_folder>(again));
+    const auto compare = [&](folder_budget& budget) -> folder_answer<bool> {
+        if (auto failure = std::get<map_folder>(again).check_models(*models, budget))
+            return *std::move(failure);
+        return true;
+    };
+    check_charges(compare);
+    check_limit(compare);
 
     // What a page keeps is counted to the byte.
     for (const bool reach : {false, true}) {
@@ -186,6 +198,26 @@ TEST_CASE("settings that are mostly rows charge their rows") {
     models.save("map.json", indented_form(changed(line, {value_of(line, "nativeAssets"), digits(400'000)})));
     const auto other = models.place();
     check_charges([&](folder_budget& budget) { return map_folder::open(other, budget); }, folder_fault::malformed);
+
+    // One name of two million letters.
+    for (const std::string_view name : {R"("id":"moss")", R"("key":"bath/water")", R"("path":"assets/manifest")"}) {
+        CAPTURE(name);
+        const map_copy one("yard");
+        const auto text = canonical_line(one.read("map.json"));
+        const auto longer = std::string(name.substr(0, name.size() - 1)).append(2'000'000, 'x').append("\"");
+        one.save("map.json", indented_form(changed(text, {name, longer})));
+        const auto third = one.place();
+        check_charges([&](folder_budget& budget) { return map_folder::open(third, budget); });
+        // At every moment, because the largest charge comes late.
+        for (std::uint64_t limit = 2'000'000; limit < 64'000'000; limit += limit / 4) {
+            CAPTURE(limit);
+            folder_budget little(limit);
+            const auto before = counted::live_bytes();
+            counted::reset_peak_bytes();
+            CHECK(fault_of(map_folder::open(third, little)) == folder_fault::over_budget);
+            CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(limit) + small_change);
+        }
+    }
 }
 
 TEST_CASE("a row of another form takes no more than it charges") {
@@ -264,6 +296,24 @@ TEST_CASE("a square that found no memory was not looked at") {
     budget.release(left - 50'000);
     CHECK_FALSE(squares.load(square_place{0, -1}).has_value());
     CHECK(squares.state({0, -1}) == square_state::loaded);
+
+    // The system can run out of memory too, at any place.
+    for (std::size_t allowed = 0;; allowed += 1 + allowed / 16) {
+        CAPTURE(allowed);
+        folder_budget enough;
+        folder_squares again(map, enough);
+        counted::fail_allocation_after(allowed);
+        const auto lacking = again.load(square_place{0, -1});
+        const bool failed = !counted::allocation_failure_pending();
+        counted::cancel_allocation_failure();
+        if (!failed) {
+            CHECK_FALSE(lacking.has_value());
+            break;
+        }
+        CHECK((lacking && lacking->fault == folder_fault::out_of_memory));
+        CHECK(again.state({0, -1}) == square_state::not_loaded);
+        CHECK_FALSE(again.load(square_place{0, -1}).has_value());
+    }
 }
 
 TEST_CASE("memory is refused before it is taken") {
@@ -371,9 +421,15 @@ TEST_CASE("a map reports every failed allocation") {
     const auto place = copy.place();
     fail_each("open", [&](folder_budget& budget) { return map_folder::open(place, budget); });
     folder_budget first;
-    const auto opened = map_folder::open(place, first);
+    auto opened = map_folder::open(place, first);
     REQUIRE(std::holds_alternative<map_folder>(opened));
     const auto& map = std::get<map_folder>(opened);
+    const auto deck_models = models_of("yard");
+    fail_each("the models", [&](folder_budget& budget) -> folder_answer<bool> {
+        if (auto failure = std::get<map_folder>(opened).check_models(*deck_models, budget))
+            return *std::move(failure);
+        return true;
+    });
     fail_each("region", [&](folder_budget& budget) { return map.region({0, -1}, budget); });
     fail_each("reach", [&](folder_budget& budget) { return map.reach({0, 0}, budget); });
     fail_each("models", [&](folder_budget& budget) { return map.models(budget); });
@@ -492,13 +548,49 @@ TEST_CASE("making pages charges what it takes and reports a lack of memory") {
     const std::vector<id_entry> names(4'000, id_entry{"\"name\"", {1, 2}, thing_kind::placement, false});
     check_charges(
         [&](folder_budget& budget) -> folder_answer<std::string> { return write_ids(0, "\"yard\"", names, budget); });
+    // Areas and what the models of objects bring stand in tables of their own.
+    const map_copy crowded("yard");
+    constexpr std::string_view crowd = "pieces/s_-1_-1.things.jsonl", placement = R"({"placement":{"id":"post")";
+    std::string areas, decks;
+    // The long name of an object is the start of two names that its model brings.
+    const std::string long_name(1'000, 'x');
+    for (int n = 10'000; n < 20'000; ++n) {
+        const auto number = std::to_string(n);
+        areas.append(R"({"area":{"order":)").append(number).append(R"(,"name":"area )").append(number);
+        areas.append(R"(","shape":{"type":"disc","centerX":-2,"centerZ":-20,"radius":4},"tags":[]}})").append("\n\n");
+        if (n >= 12'000)
+            continue;
+        decks.append(R"({"placement":{"id":"deck )").append(number).append(long_name);
+        decks.append(R"(","kind":"deck","x":-2,"z":-2,"y":0,"yaw":0,"scale":1,"tags":[],"assetId":"deck"}})");
+        decks.append("\n\n");
+    }
+    crowded.write({crowd, changed(crowded.read(crowd), {placement, areas.append(decks).append(placement)})});
+    const loose_pieces crowd_pieces(crowded.path(""));
+    {
+        folder_budget crowd_budget;
+        const auto before = counted::live_bytes();
+        counted::reset_peak_bytes();
+        const auto found = find_names(crowd_pieces.pieces(), *models, crowd_budget);
+        CHECK(found.texts.size() == 4'000);
+        CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.used()));
+    }
+    // Walls that stand on floors outside their own building.
+    const border_map border;
+    const loose_pieces border_pieces(border.folder.path(""));
+    const auto write_border = [&](folder_budget& budget) {
+        return write_pages(border_pieces.pieces(), border.models, budget);
+    };
+    check_charges(write_border);
+    check_limit(write_border);
+
     const loose_pieces cave("fixtures/map/format-10/cave");
     folder_buildings none(models_of("cave"));
     folder_budget held;
-    const auto before = counted::live_bytes();
+    const auto cave_names = find_names(cave.pieces(), none.assets(), held);
+    const auto before = counted::live_bytes(), charged = static_cast<std::ptrdiff_t>(held.used());
     const khaoz::fp::FpScope scope;
-    const page_sources sources(scope, cave.pieces(), none, held);
-    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) + small_change);
+    const page_sources sources(scope, cave.pieces(), cave_names, none, held);
+    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) - charged + small_change);
 
     // It makes too many allocations to fail each of them, so the steps grow.
     for (std::size_t allowed = 0;; allowed += 1 + allowed / 16) {
@@ -511,6 +603,47 @@ TEST_CASE("making pages charges what it takes and reports a lack of memory") {
         if (!failed)
             break;
     }
+}
+
+TEST_CASE("what buildings and models name outside of themselves charges what it takes") {
+    const auto text = read_bytes("fixtures/map/folder-border.tsv");
+    std::vector<std::string> rows;
+    for (const auto line : split(text, '\n')) {
+        rows.emplace_back(line);
+        for (const std::string_view name : {"wall-far", "wall-long", "dock"}) {
+            if (line.find(std::string(R"({"id":")").append(name).append("\"")) == std::string_view::npos)
+                continue;
+            // The strip of each building follows the chain of another one, and each deck stands on a floor far away.
+            for (int n = 1'000; n < 1'200; ++n) {
+                auto copy = std::string(line);
+                for (const std::string_view old : {"wall-far", "wall-long", R"("id":"dock)"})
+                    for (auto at = copy.find(old); at != std::string::npos; at = copy.find(old, at + 1))
+                        copy.insert(at + old.size(), std::to_string(n) + std::string(200, 'x'));
+                constexpr std::string_view number = R"("numericId":")";
+                for (auto at = copy.find(number); at != std::string::npos; at = copy.find(number))
+                    copy.replace(at, copy.find('"', at + number.size()) + 1 - at, R"("numericId":null)");
+                rows.push_back(std::move(copy));
+            }
+        }
+    }
+    const std::vector<std::string_view> views(rows.begin(), rows.end());
+    const map_copy folder("yard");
+    write_rows(folder, views);
+    const loose_pieces pieces(folder.path(""));
+    const auto models = yard_models_with({{"assets/deck-support", deck_with_beam("raft")}});
+    const auto write = [&](folder_budget& budget) { return write_pages(pieces.pieces(), models, budget); };
+    check_charges(write);
+    check_limit(write);
+
+    folder_buildings buildings(models);
+    folder_budget held;
+    const auto names = find_names(pieces.pieces(), *models, held);
+    const auto before = counted::live_bytes(), charged = static_cast<std::ptrdiff_t>(held.used());
+    counted::reset_peak_bytes();
+    const khaoz::fp::FpScope scope;
+    const page_sources sources(scope, pieces.pieces(), names, buildings, held);
+    CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) - charged + small_change);
+    CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(held.peak()) - charged + small_change);
 }
 
 TEST_SUITE_END();

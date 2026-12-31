@@ -92,10 +92,14 @@ template <typename Write> void write_standing(kind_lists& into, const square_row
     });
 }
 
+bool paints(const canonical_object& patch, const paint_floors& paint) {
+    return paint.contains(canonical_object(patch.at("key")).at("surfaceId"));
+}
+
 void write_ground(kind_lists& into, const patches& rows, const paint_floors& paint) {
     into.list([&] {
         for (const auto& patch : rows) {
-            if (paint.contains(canonical_object(patch.at("key")).at("surfaceId")))
+            if (paints(patch, paint))
                 continue;
             into.row();
             write_ground_row(into.out(), patch);
@@ -182,11 +186,11 @@ void write_plants(kind_lists& into, const square_rows& square) {
     into.whole(square.of(thing_list::plant_mask));
 }
 
-void write_paint(kind_lists& into, const patches& rows) {
+void write_paint(kind_lists& into, const patches& rows, const paint_floors& paint) {
     into.list([&] {
         for (const auto& patch : rows) {
             into.row();
-            write_paint_row(into.out(), patch);
+            write_paint_row(into.out(), patch, paints(patch, paint));
         }
     });
 }
@@ -273,7 +277,7 @@ square_digests digest_square_kinds(const fp::FpScope& scope, const square_rows& 
                 write_plants(into, square);
                 break;
             case square_kind::paint:
-                write_paint(into, rows);
+                write_paint(into, rows, paint);
                 break;
             case square_kind::lights:
                 write_lights(into, square);

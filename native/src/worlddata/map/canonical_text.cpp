@@ -188,8 +188,10 @@ std::string_view canonical_inside(std::string_view quoted) {
 std::string canonical_decoded(std::string_view quoted) { return json::unescaped(canonical_inside(quoted)); }
 
 std::u16string canonical_units(std::string_view quoted) {
+    auto rest = canonical_inside(quoted);
     std::u16string units;
-    for (auto rest = canonical_inside(quoted); !rest.empty();)
+    units.reserve(rest.size());
+    while (!rest.empty())
         units.push_back(static_cast<char16_t>(next_unit(rest)));
     return units;
 }

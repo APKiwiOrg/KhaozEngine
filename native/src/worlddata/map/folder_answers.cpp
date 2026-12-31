@@ -2,6 +2,8 @@
 
 #include "root_surfaces.hpp"
 
+#include "../json/js_escape.hpp"
+
 #include <array>
 #include <cstddef>
 
@@ -36,6 +38,12 @@ bool other_content(folder_fault fault) noexcept {
     return fault == folder_fault::missing || fault == folder_fault::wrong_length || fault == folder_fault::wrong_hash;
 }
 
+void append_thing(std::string& text, const named_thing& thing) {
+    text.append(thing.kind).append(" \"");
+    json::append_escaped(text, thing.name);
+    text.push_back('"');
+}
+
 } // namespace
 
 std::string_view fault_name(folder_fault fault) noexcept { return fault_names[static_cast<std::size_t>(fault)]; }
@@ -47,6 +55,11 @@ std::string describe(const folder_failure& failure) {
     text.append(": ").append(fault_name(failure.fault));
     if (failure.number)
         text.append(", number ").append(std::to_string(*failure.number));
+    if (failure.names) {
+        append_thing(text.append(", "), failure.names->thing);
+        if (const auto& target = failure.names->target)
+            append_thing(text.append(" names "), *target);
+    }
     if (failure.expected)
         text.append(", expected ")
             .append(std::to_string(failure.expected->bytes))

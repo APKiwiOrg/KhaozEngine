@@ -282,5 +282,7 @@ worlddata.MapFolderConvertPlants
 worlddata.MapFolderConvertSeeds
 worlddata.MapFolderConvertAllocations
 worlddata.MapFolderPages
+worlddata.MapFolderBorder
 worlddata.MapFolderDense
+worlddata.MapFolderNames
 worlddata.MapFolderMemory

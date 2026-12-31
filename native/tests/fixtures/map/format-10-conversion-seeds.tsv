@@ -300,7 +300,7 @@ world.jsonl	4a5c3105d5013d767c03f3dbf2ee868c2a860a45606e9ac02cf93c746ba1893e
 yard	13	{"regions":[{"name":"area-13-2","shape":{"type":"polygon","points":[[-192,256],[-178,256],[-192,294]]},"tags":[]},{"name":"area-13-1","shape":{"type":"rect","minX":-128,"minZ":-64,"maxX":-116,"maxZ":-47},"tags":[]},{"name":"area-13-0","shape":{"type":"disc","centerX":0,"centerZ":0,"radius":12},"tags":[]}],"spawns":[{"id":"rat-13-1","archetypeId":"rat","x":-128,"z":-64.25,"enabled":false,"tags":[]},{"id":"rat-13-2","archetypeId":"rat","x":-192,"z":255.75,"enabled":true,"tags":[]},{"id":"rat-13-0","archetypeId":"rat","x":0,"z":-0.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-13-2","x":-192.25,"z":256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-0","x":-0.25,"z":0,"yaw":0,"enabled":false,"tags":[]},{"id":"player-13-1","x":-128.25,"z":-64,"yaw":0,"enabled":true,"tags":[]}]}
 map.json	1fddbc91e22a7446d013026b1f8c3ea77fd7fc336e17a6f64055364d7f30f548
 pages/ids_0.jsonl	294e1151c6cea0bdb2f12010d8759f9dfc73a1b7f82bedd36c738a959304afa0
-pages/models.jsonl	9af7b1acbd643f8e627ecf46307544e3a688e0b73499339b2adac193d6d1a9cb
+pages/models.jsonl	8b5e0c5e9dbaf74b6df25dbf5513d1b202c849ba0e16457f3f0a932baa5aa79f
 pages/numbers_0.jsonl	cd78b96422bd32183997b04a4d55113c599a96f38bce105402391b7241313ada
 pages/r_-1_-1.places.jsonl	43355b372c420519f554d111dd3bffb77538432365224ac67006d62deb406378
 pages/r_-1_-1.reach.jsonl	791b3ca02fb4e6f590bcb4da6a4ddbcb53cb4f0d33adf244fbb3fdabde729365
@@ -326,12 +326,12 @@ pieces/s_0_-1.ground.jsonl	880c2451a3e700dfdc1742464a9bbfe6ba83b102e732355bc836e
 pieces/s_0_-1.things.jsonl	7ab1e7e710eb81640ae99071f5bb900b087060aa9b861902226ad08491626b18
 pieces/s_0_-4.ground.jsonl	ea4bfbc5b8009d306eae59e5d30804c7fded483668c945f82a3d23c1076f7299
 pieces/s_0_0.things.jsonl	c758095786eeda07a0ac71c590096fb05a92ab75dcf9fc2680fc317b602319af
-world.jsonl	4558be863e435cf8722d58abd8be37e59d106d1c7e855ab2669353fcf0c70c47
+world.jsonl	d91ca455f01b82ba68b036496bb5bf0a6cfa1f0522d2697cf231e5131daeb78f
 
 yard	28	{"regions":[{"name":"area-28-0","shape":{"type":"disc","centerX":-192,"centerZ":-128,"radius":35},"tags":[]},{"name":"area-28-3","shape":{"type":"disc","centerX":-128,"centerZ":-128,"radius":39},"tags":[]},{"name":"area-28-2","shape":{"type":"polygon","points":[[-64,-64],[-54,-64],[-64,-13]]},"tags":[]},{"name":"area-28-4","shape":{"type":"rect","minX":-64,"minZ":-256,"maxX":-37,"maxZ":-225},"tags":[]},{"name":"area-28-1","shape":{"type":"rect","minX":-64,"minZ":-128,"maxX":-34,"maxZ":-74},"tags":[]},{"name":"area-28-5","shape":{"type":"polygon","points":[[-192,-192],[-165,-192],[-192,-151]]},"tags":[]}],"spawns":[{"id":"rat-28-5","archetypeId":"rat","x":-192,"z":-192.25,"enabled":false,"tags":[]},{"id":"rat-28-2","archetypeId":"rat","x":-64,"z":-64.25,"enabled":true,"tags":[]},{"id":"rat-28-0","archetypeId":"rat","x":-192,"z":-128.25,"enabled":true,"tags":[]},{"id":"rat-28-3","archetypeId":"rat","x":-128,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-1","archetypeId":"rat","x":-64,"z":-128.25,"enabled":false,"tags":[]},{"id":"rat-28-4","archetypeId":"rat","x":-64,"z":-256.25,"enabled":true,"tags":[]}],"playerSpawns":[{"id":"player-28-3","x":-128.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-1","x":-64.25,"z":-128,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-5","x":-192.25,"z":-192,"yaw":0,"enabled":true,"tags":[]},{"id":"player-28-4","x":-64.25,"z":-256,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-2","x":-64.25,"z":-64,"yaw":0,"enabled":false,"tags":[]},{"id":"player-28-0","x":-192.25,"z":-128,"yaw":0,"enabled":false,"tags":[]}]}
 map.json	2698fa3a79e83db1d5b9b5530832857a86bfc5d55542ce779e4ea5cb23ff8c35
 pages/ids_0.jsonl	2c9bc634722f87c272745fc1270339659250a9a610fefd33ab14a1c519634165
-pages/models.jsonl	9af7b1acbd643f8e627ecf46307544e3a688e0b73499339b2adac193d6d1a9cb
+pages/models.jsonl	8b5e0c5e9dbaf74b6df25dbf5513d1b202c849ba0e16457f3f0a932baa5aa79f
 pages/numbers_0.jsonl	28d87ea3e2dd9c034b324cfb9910b8232f23259c378741a70564cf3b155df113
 pages/numbers_2147483648.jsonl	e6e74938e290eff8d32f859beee67896d9d70b376b17155766eb646880a46679
 pages/r_-1_-1.places.jsonl	d62260eebf0f1e69cf6c67799bda31f342035dd9ef974fa5caca416144a4bb0a
@@ -362,5 +362,5 @@ pieces/s_0_-1.ground.jsonl	880c2451a3e700dfdc1742464a9bbfe6ba83b102e732355bc836e
 pieces/s_0_-1.things.jsonl	b57a5a10496b5f809ae01f673cf95b9330121ffe4bfb8977982f7bd5c38b2220
 pieces/s_0_-4.ground.jsonl	ea4bfbc5b8009d306eae59e5d30804c7fded483668c945f82a3d23c1076f7299
 pieces/s_0_0.things.jsonl	c758095786eeda07a0ac71c590096fb05a92ab75dcf9fc2680fc317b602319af
-world.jsonl	25d6ae27d7c8b17b65b9526a349bd6faa207a7a99d8a6f64e2caa4f9241ecfbe
+world.jsonl	c2b44dacdc156b8341ef31ac99954f9fd19ccd3fb5da85efcb6eb019c3b084ca
 

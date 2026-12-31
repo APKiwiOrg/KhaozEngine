@@ -1,6 +1,7 @@
 #include "folder_back_links.hpp"
 
 #include "building_intent.hpp"
+#include "folder_child_links.hpp"
 #include "folder_homes.hpp"
 #include "folder_page_sources.hpp"
 #include "folder_pages.hpp"
@@ -15,17 +16,6 @@
 
 namespace khaoz::worlddata::map {
 namespace {
-
-std::optional<thing_kind> back_kind(std::string_view kind) {
-    constexpr std::array resource_kinds{std::pair{std::string_view("Light"), thing_kind::light},
-                                        std::pair{std::string_view("Placement"), thing_kind::placement},
-                                        std::pair{std::string_view("Record"), thing_kind::record},
-                                        std::pair{std::string_view("RoofGroup"), thing_kind::roof_group},
-                                        std::pair{std::string_view("RoofLink"), thing_kind::roof_link},
-                                        std::pair{std::string_view("Surface"), thing_kind::surface}};
-    const auto found = std::ranges::find(resource_kinds, kind, &decltype(resource_kinds)::value_type::first);
-    return found == resource_kinds.end() ? std::nullopt : std::optional(found->second);
-}
 
 /// What format 9 follows back.
 constexpr std::array followed{
@@ -58,26 +48,6 @@ bool page_before(const back_entry& a, const back_entry& b) {
     return place_order(a.source_square, b.source_square) < 0;
 }
 
-struct folder_back_links::dependencies {
-    folder_back_links& links;
-    resource_key source;
-    square_place home;
-    std::exception_ptr allocation{};
-
-    static void visit(void* context, scene_dependency_key target) noexcept {
-        auto& state = *static_cast<dependencies*>(context);
-        if (state.allocation)
-            return;
-        if (const auto kind = back_kind(target.kind); kind && can_link_back({state.source.kind, *kind})) {
-            try {
-                state.links.dependencies_.push_back({{*kind, state.links.keep(target.id)}, state.source, state.home});
-            } catch (...) {
-                state.allocation = std::current_exception();
-            }
-        }
-    }
-};
-
 std::string_view folder_back_links::keep(std::string_view text) {
     if (const auto found = texts_.find(text); found != texts_.end())
         return *found;
@@ -95,18 +65,16 @@ std::string_view folder_back_links::quoted(std::string_view text) {
 
 void folder_back_links::add_source(const prefab_child& child, resource_key key, square_place home) {
     key.id = keep(key.id);
-    dependencies visit{*this, key, home};
-    const auto result = scene_dependencies(child, {&visit, dependencies::visit});
-    if (visit.allocation)
-        std::rethrow_exception(visit.allocation);
-    if (result)
-        reject(*result);
+    each_child_link(child, [&](const child_link& link) {
+        if (can_link_back({key.kind, link.kind}))
+            dependencies_.push_back({{link.kind, keep(link.id)}, key, home});
+    });
 }
 
 void folder_back_links::add_grouped(const prefab_child& child, square_place home) {
-    const auto kind = back_kind(child.key.kind);
-    if (kind && std::ranges::find(followed, *kind, &back_kinds::source) != followed.end())
-        add_source(child, {*kind, child.key.key}, home);
+    const auto kind = kind_of_child(child.key.kind);
+    if (std::ranges::find(followed, kind, &back_kinds::source) != followed.end())
+        add_source(child, {kind, child.key.key}, home);
 }
 
 void folder_back_links::add_standalone(const square_pieces& square, const row_form& form) {
@@ -138,8 +106,7 @@ const id_entry* name_table::find_owned(thing_kind kind, std::string_view id) con
     const auto* row = home_for(kind, id);
     if (row == nullptr || row->entry.kept)
         return nullptr;
-    return row->from_building || kind == thing_kind::placement || kind == thing_kind::roof_group ? &row->entry
-                                                                                                 : nullptr;
+    return row->bringer || kind == thing_kind::placement || kind == thing_kind::roof_group ? &row->entry : nullptr;
 }
 
 std::span<const back_entry> folder_back_links::finish(const name_table& names) {

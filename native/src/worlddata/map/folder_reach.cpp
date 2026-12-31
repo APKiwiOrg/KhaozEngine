@@ -34,6 +34,7 @@ class reach_finder {
     reach_rows find() {
         for (std::size_t at = 0; at < pieces_.squares.size(); ++at) {
             square_ = &pieces_.squares[at];
+            index_ = at;
             const budget_room room(budget_, rows_room(*square_));
             const auto rows = rows_of(*square_);
             const thing_digests digests(scope_, rows);
@@ -84,7 +85,8 @@ class reach_finder {
     template <typename Work> void each(thing_list list, const Work& work) {
         const auto rows = square_->of(list);
         for (std::size_t at = 0; at < rows.size(); ++at)
-            at_row(square_->row_of(list, at), [&] { work(at, rows[at]); });
+            with_models(square_->row_of(list, at), thing_list_names[static_cast<std::size_t>(list)], rows[at],
+                        [&] { work(at, rows[at]); });
     }
 
     void add_objects() {
@@ -93,32 +95,55 @@ class reach_finder {
         if (typed)
             for (const auto& attachment : typed->data().attachments)
                 attachments.emplace(attachment.placement_id, attachment);
-        each(thing_list::placement, [&](std::size_t, std::string_view row) {
+        each(thing_list::placement, [&](std::size_t at, std::string_view row) {
             const object_row object(scope_, row);
             std::vector<prefab_attachment_transfer> own;
-            for (auto [at, end] = attachments.equal_range(object.id); at != end; ++at)
-                own.push_back(at->second);
+            for (auto [next, end] = attachments.equal_range(object.id); next != end; ++next)
+                own.push_back(next->second);
             const auto pose = sources_.pose("Placement", object.id).value_or(object.seat());
             if (extra_)
                 extra_->placement(object, row, pose, square_->place);
+            const auto* parts = sources_.object(index_, at);
+            std::optional<scene_box> box;
+            outside_things outside;
+            if (parts != nullptr)
+                box = whole_box(*parts, outside);
             add({thing_kind::placement, canonical_object(row).at("id")},
-                widened_area(buildings_.object(object.value, pose, own, budget_, {extra_, square_->place, {}})),
-                [&] { return digests_->placement(row); });
+                widened_area(box ? *box
+                                 : buildings_.object({object.value, pose, own}, budget_, {extra_, square_->place, {}})),
+                [&] { return digests_->placement(row, outside); });
         });
+    }
+
+    /// The box of a building or of an object with all that it follows outside, and what the digest takes of that.
+    std::optional<scene_box> whole_box(const standing_parts& parts, outside_things& outside) {
+        auto box = parts.box;
+        const auto cover = [&](const scene_box& part) { box = box ? scene_union(*box, part) : part; };
+        for (const auto& [floor, points] : parts.outside) {
+            // A floor that nobody has places nothing.
+            if (!sources_.has_floor(floor))
+                continue;
+            const auto pose = sources_.pose("Surface", floor);
+            cover(widened_box({sources_.frame(floor), points, pose}));
+            if (pose)
+                outside.floors.emplace_back(floor, *pose);
+        }
+        for (const auto& name : parts.names)
+            if (const auto* chain = sources_.chain(name))
+                outside.chains.push_back(chain_digest(*chain));
+        for (const auto& light : parts.lights) {
+            const auto pose = scene_value(compose_pose(scope_, sources_.seat(light.owner), light.local));
+            cover(light_box(light.position, light.radius, pose));
+        }
+        return box;
     }
 
     void add_buildings(std::span<const standing_parts> buildings) {
         each(thing_list::instance, [&](std::size_t at, std::string_view row) {
-            auto box = buildings[at].box;
-            for (const auto& light : buildings[at].lights) {
-                const auto pose = scene_value(compose_pose(scope_, sources_.seat(light.owner), light.local));
-                const auto lit = light_box(light.position, light.radius, pose);
-                box = box ? scene_union(*box, lit) : lit;
-            }
-            if (!box)
-                return;
-            add({thing_kind::instance, canonical_object(row).at("id")}, widened_area(*box),
-                [&] { return digests_->instance(row); });
+            outside_things outside;
+            if (const auto box = whole_box(buildings[at], outside))
+                add({thing_kind::instance, canonical_object(row).at("id")}, widened_area(*box),
+                    [&] { return digests_->instance(row, outside); });
         });
     }
 
@@ -202,19 +227,21 @@ class reach_finder {
 
     [[nodiscard]] thing_sources digest_sources() {
         return {[this](std::string_view floor) { return sources_.moved_floor(floor); },
-                [this](std::string_view reference) { return chain_digest(reference); }};
+                [this](std::string_view reference) { return chain_digest(sources_.chain(reference)); }};
     }
 
-    std::string chain_digest(std::string_view reference) {
-        const auto& chain = sources_.chain(reference);
+    std::string chain_digest(const chain_row& chain) {
         if (const auto known = chains_.find(chain.row.data()); known != chains_.end())
             return known->second;
         // A digest with its node of the map.
         if (!budget_.charge(128))
             throw budget_exceeded{};
-        const auto& square = pieces_.squares[chain.square];
-        const budget_room room(budget_, rows_room(square));
-        const auto rows = rows_of(square);
+        // Of its square a chain takes only the row that moves it, so many chains never read the square again.
+        square_rows rows;
+        if (const auto moved = sources_.moved_record(canonical_object(chain.row).at("id")))
+            rows.things[static_cast<std::size_t>(thing_list::transform)].push_back(*moved);
+        // A point takes less room than the text that names its floor.
+        const budget_room room(budget_, 512 + 2 * chain.row.size());
         return chains_.emplace(chain.row.data(), thing_digests(scope_, rows).record(chain.row, digest_sources()))
             .first->second;
     }
@@ -226,6 +253,7 @@ class reach_finder {
     folder_budget& budget_;
     folder_reach_sources* extra_;
     const square_pieces* square_ = nullptr;
+    std::size_t index_ = 0;
     const thing_digests* digests_ = nullptr;
     /// The digests of chains by the place of their rows, because many strips name one chain.
     std::map<const char*, std::string> chains_;

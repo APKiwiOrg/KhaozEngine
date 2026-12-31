@@ -31,10 +31,13 @@ template <typename Body> std::string model_digest(const fp::FpScope& scope, std:
     return short_hex(hash_named_list(scope, name, body));
 }
 
-void write_texts(form_writer& out, std::span<const std::string_view> texts) {
+void write_files(form_writer& out, std::span<const model_file> files) {
     out.array([&] {
-        for (const auto text : texts)
-            out.text(text);
+        for (const auto& file : files)
+            out.array([&] {
+                out.text(file.id);
+                out.text(file.sha256);
+            });
     });
 }
 
@@ -48,20 +51,20 @@ std::string model_boxes_digest(const fp::FpScope& scope, const asset_descriptor&
         write_bounds(out, asset.lod_bounds);
         write_bounds(out, asset.light_bounds);
         out.number(radius);
-        write_texts(out, attached.supports);
-        write_texts(out, attached.lights);
+        write_files(out, attached.supports);
+        write_files(out, attached.lights);
     });
 }
 
 std::string model_solid_digest(const fp::FpScope& scope, const asset_descriptor& asset,
-                               std::optional<std::string_view> collider, std::span<const std::string_view> supports) {
+                               std::optional<std::string_view> collider, std::span<const model_file> supports) {
     return model_digest(scope, "kemap/model-solid/1", [&](form_writer& out) {
         out.number(asset.source_units_to_metres);
         if (collider)
             out.text(*collider);
         else
             out.null();
-        write_texts(out, supports);
+        write_files(out, supports);
     });
 }
 
@@ -102,20 +105,19 @@ double model_digests::radius(const asset_descriptor& asset) const {
     return radius;
 }
 
-std::vector<std::string_view> model_digests::resource_hashes(const std::vector<std::string>& ids) const {
-    std::vector<std::string_view> hashes;
-    hashes.reserve(ids.size());
+std::vector<model_file> model_digests::files_of(const std::vector<std::string>& ids) const {
+    std::vector<model_file> files;
+    files.reserve(ids.size());
     for (const auto& id : ids)
-        hashes.push_back(resource_sha256(id));
-    return hashes;
+        files.push_back({id, resource_sha256(id)});
+    return files;
 }
 
 const std::string& model_digests::asset_boxes(std::string_view id) {
     if (const auto known = boxes_.find(id); known != boxes_.end())
         return known->second;
     const auto& model = asset(id);
-    const auto supports = resource_hashes(model.support_resource_ids),
-               lights = resource_hashes(model.light_resource_ids);
+    const auto supports = files_of(model.support_resource_ids), lights = files_of(model.light_resource_ids);
     return boxes_.emplace(id, model_boxes_digest(scope_, model, radius(model), {supports, lights})).first->second;
 }
 
@@ -126,7 +128,7 @@ const std::string& model_digests::asset_solid(std::string_view id) {
     std::optional<std::string_view> collider;
     if (model.collision_resource_id)
         collider = resource_sha256(*model.collision_resource_id);
-    return solids_.emplace(id, model_solid_digest(scope_, model, collider, resource_hashes(model.support_resource_ids)))
+    return solids_.emplace(id, model_solid_digest(scope_, model, collider, files_of(model.support_resource_ids)))
         .first->second;
 }
 

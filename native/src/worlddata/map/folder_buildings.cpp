@@ -1,12 +1,18 @@
 #include "folder_buildings.hpp"
 
 #include "answer_errors.hpp"
+#include "folder_child_links.hpp"
 #include "folder_reach_sources.hpp"
 #include "folder_row_form.hpp"
+#include "patch_write.hpp"
 #include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
+#include "support_payload.hpp"
 #include "verified_assets.hpp"
 
+#include "../json/json_writer.hpp"
+
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <limits>
@@ -29,19 +35,33 @@ lattice_frame frame_of(const prefab_frame& frame) noexcept {
             frame.row_direction == "NegativeZ" ? row_direction::negative_z : row_direction::positive_z};
 }
 
+patch_name name_of(const patch_key_view& key) { return {std::string(key.surface_id), key.slot_x, key.slot_z}; }
+
+struct by_name {
+    bool operator()(const standing_parts::outside_name& a, const standing_parts::outside_name& b) const {
+        if (a.kind != b.kind)
+            return a.kind < b.kind;
+        const auto order = ordinal_compare(a.id, b.id);
+        return order != 0 ? order < 0 : a.patch < b.patch;
+    }
+};
+
 } // namespace
 
 /// Copies what it needs of each child, because the values live only while it looks at them.
 class folder_buildings::observer {
   public:
-    observer(folder_buildings& owner, standing_parts& parts, folder_reach_observation reach) noexcept
-        : owner_(owner), parts_(parts), reach_(reach) {}
+    enum class look : std::uint8_t { box, parts, inside };
+    observer(folder_buildings& owner, look at, folder_reach_observation reach = {}) noexcept
+        : owner_(owner), at_(at), reach_(reach) {}
 
     static std::optional<refusal> visit(void* context, const effective_child& child, const prefab_child& world) {
         auto& self = *static_cast<observer*>(context);
         try {
-            self.add(child, world);
-            if (self.reach_.sources)
+            self.add_inner(child, world);
+            if (self.at_ != look::inside)
+                self.add(child, world);
+            if (self.reach_.sources != nullptr)
                 self.reach_.sources->grouped(world, child, self.reach_.home);
             return std::nullopt;
         } catch (...) {
@@ -57,27 +77,38 @@ class folder_buildings::observer {
     /// Adds what depends on more than one child.
     void finish(const effective_enumeration& all) {
         // A local roof resolves to a child in the building's own square, so it cannot produce a back row.
-        if (reach_.sources && !reach_.instance.empty() && all.roofs)
+        if (reach_.sources != nullptr && !reach_.instance.empty() && all.roofs)
             reach_.sources->building_roofs(reach_.instance, reach_.home, materialize_effective_roofs(*all.roofs));
-        for (const auto& [floor, points] : points_) {
-            const auto found = floors_.find(floor);
-            if (found == floors_.end())
-                reject(refusal(refusal_reason::reference_missing).surface_id(std::string_view(floor)));
-            add_box(widened_box({found->second.first, points, found->second.second}));
+        for (auto& [floor, points] : points_) {
+            const auto found = inner.floors.find(floor);
+            if (found == inner.floors.end())
+                parts.outside.emplace(floor, std::move(points));
+            else
+                add_box(widened_box({found->second.frame, std::move(points), found->second.pose}));
         }
         for (const auto& [key, light] : lights_) {
             const auto hanging = std::ranges::find(all.light_frames, key, &effective_light_frame::light);
-            if (hanging != all.light_frames.end() && !parts_.seats.contains(hanging->placement)) {
+            if (hanging != all.light_frames.end() && !inner.seats.contains(hanging->placement)) {
                 const auto& [position, yaw, scale] = hanging->local;
-                parts_.lights.push_back({std::string(hanging->placement),
-                                         {position.x, position.y, position.z, yaw, scale},
-                                         light.position,
-                                         light.radius});
+                parts.lights.push_back({std::string(hanging->placement),
+                                        {position.x, position.y, position.z, yaw, scale},
+                                        light.position,
+                                        light.radius});
             } else {
                 add_box(light_box(light.position, light.radius, light.pose));
             }
         }
+        // The list of its roofs belongs to the building and to no child.
+        if (at_ == look::parts && all.roofs)
+            for (const auto& roof : materialize_effective_roofs(*all.roofs))
+                add_link({kind_of_child(roof.kind), roof.id}, false);
+        for (const auto& [name, chain] : links_)
+            if (!own_.contains({name.kind, name.id}))
+                parts.names.push_back({name.kind, name.id, name.patch, chain});
     }
+
+    standing_parts parts;
+    inner_parts inner;
 
   private:
     struct standing_light {
@@ -86,51 +117,96 @@ class folder_buildings::observer {
         effective_transform pose;
     };
 
-    void add_box(const scene_box& box) { parts_.box = parts_.box ? scene_union(*parts_.box, box) : box; }
+    void add_box(const scene_box& box) { parts.box = parts.box ? scene_union(*parts.box, box) : box; }
+
+    void add_link(const child_link& link, bool chain) {
+        links_[{link.kind, std::string(link.id), link.patch ? std::optional(name_of(*link.patch)) : std::nullopt,
+                false}] |= chain;
+    }
+
+    void add_inner(const effective_child& child, const prefab_child& world) {
+        const std::string key(child.key.key);
+        own_.emplace(kind_of_child(child.key.kind), key);
+        if (std::holds_alternative<prefab_placement>(world.value)) {
+            inner.seats.emplace(key, child.pose);
+        } else if (const auto* surface = std::get_if<prefab_surface_child>(&world.value)) {
+            inner.floors.emplace(key, inner_parts::floor{frame_of(surface->surface.frame), child.pose});
+        } else if (const auto* record = std::get_if<prefab_record_child>(&world.value); record && at_ == look::inside) {
+            for (const auto& row : record->envelope.data().records)
+                if (std::holds_alternative<boundary_chain>(row.value)) {
+                    auto& chain = inner.chains[key];
+                    chain.patch = name_of(record->anchor);
+                    chain.row = json::writer::write({}, [&](auto& json) { patch_wire::write_record(json, row); });
+                    add_points(chain.points, row);
+                }
+        }
+    }
 
     void add(const effective_child& child, const prefab_child& world) {
         const auto& pose = child.pose;
-        const std::string key(child.key.key);
+        if (at_ == look::parts)
+            each_child_link(world, [&](const child_link& link) { add_link(link, false); });
         if (const auto* object = std::get_if<prefab_placement>(&world.value)) {
-            parts_.seats.emplace(key, pose);
             if (object->asset_id && !object->asset_id->empty())
-                parts_.models.emplace_back(*object->asset_id);
+                parts.models.emplace_back(*object->asset_id);
         } else if (const auto* light = std::get_if<prefab_light>(&world.value)) {
-            lights_.emplace(key, standing_light{light->position, light->radius, pose});
+            lights_.emplace(child.key.key, standing_light{light->position, light->radius, pose});
             return;
         } else if (const auto* marker = std::get_if<prefab_marker>(&world.value)) {
-            parts_.markers.push_back(
-                {key, std::string(marker->name), std::string(marker->role),
+            parts.markers.push_back(
+                {std::string(child.key.key), std::string(marker->name), std::string(marker->role),
                  marker->archetype_id ? std::optional<std::string>(*marker->archetype_id) : std::nullopt,
                  marker->enabled, marker->position, pose});
-        } else if (const auto* surface = std::get_if<prefab_surface_child>(&world.value)) {
-            floors_.emplace(key, std::pair(frame_of(surface->surface.frame), pose));
         } else if (const auto* record = std::get_if<prefab_record_child>(&world.value)) {
             for (const auto& row : record->envelope.data().records)
-                add_points(points_, row);
+                add_record(row);
         }
         if (const auto box = scene_value(scene_child_bounds(world, pose, owner_.shapes_, owner_.scan_)))
             add_box(*box);
     }
 
+    void add_record(const topology_record& row) {
+        add_points(points_, row);
+        const auto follow = [&](const record_ref& chain) {
+            add_link({thing_kind::record, chain.id, chain.anchor}, true);
+        };
+        if (const auto* strip = std::get_if<wall_strip>(&row.value)) {
+            follow(strip->lower_chain);
+            follow(strip->upper_chain);
+        } else if (const auto* portal = std::get_if<cave_portal>(&row.value)) {
+            follow(portal->band_bottom);
+            if (portal->band_top)
+                follow(*portal->band_top);
+        }
+    }
+
     folder_buildings& owner_;
-    standing_parts& parts_;
+    look at_;
     folder_reach_observation reach_;
     floor_points points_;
-    std::map<std::string, std::pair<lattice_frame, effective_transform>, std::less<>> floors_;
     std::map<std::string, standing_light, std::less<>> lights_;
+    std::set<std::pair<thing_kind, std::string>> own_;
+    /// The names that the children hold, and whether a strip or a portal follows them as chains.
+    std::map<standing_parts::outside_name, bool, by_name> links_;
     std::exception_ptr thrown_;
 };
 
 std::uint64_t standing_parts::retained_bytes() const noexcept {
-    // A node of the seats, one more in some libraries, and what a growing list leaves behind.
+    // A node of the points, one more in some libraries, and what a growing list leaves behind.
     constexpr std::uint64_t node = 128;
     std::uint64_t bytes = 2 * (markers.size() * sizeof(marker) + lights.size() * sizeof(hanging_light) +
-                               models.size() * sizeof(std::string)) +
-                          (seats.size() + 1) * node;
+                               models.size() * sizeof(std::string) + names.size() * sizeof(outside_name)) +
+                          (outside.size() + 1) * node;
     const auto add = [&](const std::string& text) { bytes += text.capacity() + 1; };
-    for (const auto& [name, pose] : seats)
+    for (const auto& name : names) {
+        add(name.id);
+        if (const auto& patch = name.patch)
+            add(patch->surface);
+    }
+    for (const auto& [name, points] : outside) {
         add(name);
+        bytes += points.capacity() * sizeof(lattice_address);
+    }
     for (const auto& model : models)
         add(model);
     for (const auto& light : lights)
@@ -153,9 +229,11 @@ scene_box light_box(const prefab_vector& position, float radius, const effective
 
 folder_buildings::folder_buildings(std::shared_ptr<const verified_assets> assets)
     : assets_(std::move(assets)), layouts_(scene_value(make_effective_layout_cache(assets_))),
-      shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())), scan_(every_model) {}
+      shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())), scan_(every_model),
+      any_outside_(std::ranges::any_of(assets_->graph().assets(),
+                                       [&](const asset_descriptor* model) { return support_names_outside(*model); })) {}
 
-standing_parts folder_buildings::collect(effective_authored_rows rows, folder_reach_observation reach) {
+void folder_buildings::collect(effective_authored_rows rows, observer& seen) {
     if (!rows.placements)
         rows.placements.emplace();
     if (!rows.instances)
@@ -165,8 +243,6 @@ standing_parts folder_buildings::collect(effective_authored_rows rows, folder_re
     if (!rows.transforms)
         rows.transforms.emplace();
     rows.roofs.emplace();
-    standing_parts parts;
-    observer seen(*this, parts, reach);
     effective_enumeration_options options;
     options.metadata_only = true;
     options.authored = std::move(rows);
@@ -175,7 +251,6 @@ standing_parts folder_buildings::collect(effective_authored_rows rows, folder_re
     const auto answer = enumerate_effective_children(nullptr, assets_, options);
     seen.rethrow();
     seen.finish(*scene_value(answer));
-    return parts;
 }
 
 std::size_t folder_buildings::text_of(std::string_view resource) const noexcept {
@@ -183,12 +258,10 @@ std::size_t folder_buildings::text_of(std::string_view resource) const noexcept 
     return found == nullptr ? 0 : found->byte_count();
 }
 
-standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget,
-                                          folder_reach_observation reach) {
+void folder_buildings::collect(const prefab_instance& instance, folder_budget& budget, observer& seen) {
     if (assets_->find_prefab(instance.resource_id) == nullptr)
-        reject(refusal(refusal_reason::reference_missing).resource_id(instance.resource_id));
+        reject(refusal(refusal_reason::reference_missing).resource_id(instance.resource_id).subject_kind("prefab"));
     const auto bytes = row_form::typed_bytes(text_of(instance.resource_id));
-    const budget_room room(budget, bytes);
     if (!known_.contains(instance.resource_id)) {
         if (!budget.charge(bytes))
             throw budget_exceeded{};
@@ -196,35 +269,97 @@ standing_parts folder_buildings::building(const prefab_instance& instance, folde
     }
     effective_authored_rows rows;
     rows.instances = effective_authored_instances(std::span(&instance, 1));
-    auto parts = collect(std::move(rows), reach);
-    if (!budget.charge(parts.retained_bytes()))
-        throw budget_exceeded{};
-    return parts;
+    collect(std::move(rows), seen);
 }
 
-scene_box folder_buildings::object(const prefab_placement& object, const effective_transform& pose,
-                                   std::span<const prefab_attachment_transfer> attachments, folder_budget& budget,
-                                   folder_reach_observation reach) {
-    const auto point = scene_value(scene_point({0, 0, 0}, pose));
+standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget,
+                                          folder_reach_observation reach) {
+    const budget_room room(budget, row_form::typed_bytes(text_of(instance.resource_id)));
+    observer seen(*this, observer::look::parts, reach);
+    collect(instance, budget, seen);
+    if (!budget.charge(seen.parts.retained_bytes()))
+        throw budget_exceeded{};
+    return std::move(seen.parts);
+}
+
+void folder_buildings::look_inside(const prefab_instance& instance, folder_budget& budget, const inner_work& work) {
+    const budget_room room(budget, row_form::typed_bytes(text_of(instance.resource_id)));
+    observer seen(*this, observer::look::inside);
+    collect(instance, budget, seen);
+    work(seen.inner);
+}
+
+const asset_descriptor* folder_buildings::model_of(const prefab_placement& object) const {
     const auto asset = object.asset_id.value_or("");
     if (asset.empty())
-        return point;
+        return nullptr;
     const auto* model = assets_->graph().find_asset(asset);
     if (model == nullptr)
         reject(refusal(refusal_reason::reference_missing).asset_id(asset).subject_kind("asset"));
-    if (model->support_resource_ids.empty() && model->light_resource_ids.empty())
-        return scene_value(scene_child_bounds(object_child(object), pose, shapes_, scan_)).value_or(point);
+    return model;
+}
+
+std::uint64_t folder_buildings::model_room(const prefab_placement& object) const {
     std::size_t text = 0;
-    for (const auto* resources : {&model->support_resource_ids, &model->light_resource_ids})
-        for (const auto& resource : *resources)
-            text += text_of(resource);
-    const budget_room room(budget, row_form::typed_bytes(text));
-    const standalone_transform moved{"Placement", object.id, pose, {}};
+    if (const auto* model = model_of(object))
+        for (const auto* resources : {&model->support_resource_ids, &model->light_resource_ids})
+            for (const auto& resource : *resources)
+                text += text_of(resource);
+    return row_form::typed_bytes(text);
+}
+
+void folder_buildings::collect(const standing_object& object, observer& seen) {
+    const standalone_transform moved{"Placement", object.row.id, object.pose, {}};
     effective_authored_rows rows;
-    rows.placements = std::span(&object, 1);
+    rows.placements = std::span(&object.row, 1);
     rows.transforms = std::span(&moved, 1);
-    rows.attachments = attachments;
-    return collect(std::move(rows), reach).box.value_or(point);
+    rows.attachments = object.attachments;
+    collect(std::move(rows), seen);
+}
+
+scene_box folder_buildings::object(const standing_object& object, folder_budget& budget,
+                                   folder_reach_observation reach) {
+    const auto point = scene_value(scene_point({0, 0, 0}, object.pose));
+    const auto* model = model_of(object.row);
+    if (model == nullptr)
+        return point;
+    if (model->support_resource_ids.empty() && model->light_resource_ids.empty())
+        return scene_value(scene_child_bounds(object_child(object.row), object.pose, shapes_, scan_)).value_or(point);
+    const budget_room room(budget, model_room(object.row));
+    observer seen(*this, observer::look::box, reach);
+    collect(object, seen);
+    return seen.parts.box.value_or(point);
+}
+
+standing_parts folder_buildings::object_parts(const standing_object& object, folder_budget& budget,
+                                              folder_reach_observation reach) {
+    const budget_room room(budget, model_room(object.row));
+    observer seen(*this, observer::look::parts, reach);
+    collect(object, seen);
+    if (!budget.charge(seen.parts.retained_bytes()))
+        throw budget_exceeded{};
+    return std::move(seen.parts);
+}
+
+void folder_buildings::look_inside(const standing_object& object, folder_budget& budget, const inner_work& work) {
+    const budget_room room(budget, model_room(object.row));
+    observer seen(*this, observer::look::inside);
+    collect(object, seen);
+    work(seen.inner);
+}
+
+bool folder_buildings::names_outside(std::string_view asset) const noexcept {
+    const auto* model = assets_->graph().find_asset(asset);
+    return model != nullptr && support_names_outside(*model);
+}
+
+bool folder_buildings::support_names_outside(const asset_descriptor& model) const noexcept {
+    return std::ranges::any_of(model.support_resource_ids, [&](const std::string& resource) {
+        const auto* support = assets_->find_support(resource);
+        return support != nullptr && std::ranges::any_of(support->references, [](const prefab_reference_slot& slot) {
+                   return slot.target.scope == "World";
+               });
+    });
 }
 
 } // namespace khaoz::worlddata::map

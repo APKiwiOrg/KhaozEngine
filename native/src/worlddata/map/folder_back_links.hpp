@@ -45,7 +45,6 @@ class folder_back_links {
         resource_key source;
         square_place home;
     };
-    struct dependencies;
 
     [[nodiscard]] std::string_view keep(std::string_view text);
     [[nodiscard]] std::string_view quoted(std::string_view text);

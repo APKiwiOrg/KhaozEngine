@@ -127,12 +127,15 @@ def ninja(native, folder):
 
 
 def ctest():
-    built = (Path(after("--test-dir")) / "khaoz_native_tests").read_text()
+    build = re.fullmatch(r'subdirs\("(.+)"\)\n', (Path(after("--test-dir")) / "CTestTestfile.cmake").read_text())[1]
+    built = (Path(build) / "khaoz_native_tests").read_text()
+    name = "render.Device" if "-L" in ARGUMENTS else "render.Cpu"
     outcome = "" if "TEST_FAULT" not in built else "<failure/>"
-    device = "" if "NO_DEVICE_TEST" in built else '<testcase name="render.Device" status="run" />'
-    Path(after("--output-junit")).write_text(
-        f'<testsuite><testcase name="render.Cpu" status="run">{outcome}</testcase>{device}</testsuite>')
-    return fail("render.Cpu failed") if outcome else None
+    case = f'<testcase name="{name}" status="run">{outcome}</testcase>'
+    if "-L" in ARGUMENTS and "NO_DEVICE_TEST" in built:
+        case = ""
+    Path(after("--output-junit")).write_text(f"<testsuite>{case}</testsuite>")
+    return fail(f"{name} failed") if outcome else None
 
 
 def dotnet_build(solution):

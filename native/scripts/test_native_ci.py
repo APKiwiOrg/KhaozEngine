@@ -648,10 +648,10 @@ class NativeCiTests(unittest.TestCase):
             source.mkdir()
             (source / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.28)\nproject(rosters LANGUAGES NONE)\nenable_testing()\n"
+                f"set(CMAKE_SYSTEM_NAME {system})\n"
                 f'include("{(native / "cmake/Doctest.cmake").as_posix()}")\n'
                 + "".join(f"khaoz_add_doctest({name} 1)\n" for name in names))
-            subprocess.run(["cmake", "-S", source, "-B", build, "-G", "Ninja", f"-DCMAKE_SYSTEM_NAME={system}"],
-                           capture_output=True, check=True)
+            subprocess.run(["cmake", "-S", source, "-B", build, "-G", "Ninja"], capture_output=True, check=True)
             listing = json.loads(subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"]))
         return {test["name"]: [value for row in test["properties"] if row["name"] == "RESOURCE_LOCK" for value in row["value"]]
                 for test in listing["tests"]}

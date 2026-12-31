@@ -470,7 +470,8 @@ LOADS_THE_LIBRARY = SUITES - {"Plain.Tests ordinary"}
 ROSTERS = {"Vulkan renderer roster", "Vulkan renderer faults roster"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "checkpoint inputs", "native interface", "library interface",
                  "generated bindings"}
-ON_NATIVE = {"native tests", "format", *NATIVE_CHECKS}
+NATIVE_TESTS = {"native tests", "native tests on Vulkan"}
+ON_NATIVE = {*NATIVE_TESTS, "format", *NATIVE_CHECKS}
 MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")
 EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/gpu/vulkan/device.cpp",
                                   "src/physics/world.cpp", "src/render/render.cpp", "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp",

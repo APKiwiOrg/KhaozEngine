@@ -68,7 +68,7 @@
   "netcode-decoupling": {"role": "test", "roots": ["KhaozEngine.Netcode.DecouplingTests/KhaozEngine.Netcode.DecouplingTests.csproj"]},
   "particles": {"role": "test", "roots": ["KhaozEngine.Particles.Tests/KhaozEngine.Particles.Tests.csproj"]},
   "physics": {"role": "test", "roots": ["KhaozEngine.Physics.Tests/KhaozEngine.Physics.Tests.csproj"]},
-  "physics-jolt": {"role": "test", "roots": ["KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj"]},
+  "physics-jolt": {"role": "test", "windowsExclusion": {"reason": "The dedicated managed native job exercises the Jolt provider with its Windows library and fixtures.", "runs": "Test: native-managed-win-x64"}, "roots": ["KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj"]},
   "physics-headless-loader": {"role": "test", "roots": ["KhaozEngine.Physics.HeadlessLoaderTests/KhaozEngine.Physics.HeadlessLoaderTests.csproj"]},
   "pixel-lab-sheet-assembler": {"role": "test", "windowsExclusion": {"reason": "The tool suite stays outside the Windows product parts.", "runs": "Nightly Windows"}, "roots": ["tools/PixelLabSheetAssembler.Tests/PixelLabSheetAssembler.Tests.csproj"]},
   "render": {"role": "test", "seconds": 1050, "windowsExclusion": {"reason": "The full GPU suite needs its own shards and GPU setup.", "runs": "Windows Vulkan validation and Nightly Windows"}, "roots": ["KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"]},

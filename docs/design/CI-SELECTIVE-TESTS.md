@@ -244,7 +244,8 @@ staging. The build runs for managed-only changes too. The Windows checkout keeps
 by `CallerFilePath` fixtures and builds Windows apphosts. Each part takes its verified Release
 archive from that job and stages the current or retained Windows native library if needed. It uses
 the common product filters and leaves `Native` and `NativePhysics` to the managed native jobs when
-those jobs cover the project in the same run.
+those jobs cover the project in the same run. The Jolt provider suite runs in the Windows managed
+native job with its staged library and fixtures.
 
 Set the Linux weights with `scripts/ci-test-weights.py`, never by hand from one run. The hosted runners differ by up to a
 factor of two, so a part that takes long says as much about its machine as about its tests. The tool reads the test

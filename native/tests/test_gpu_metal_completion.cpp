@@ -1,5 +1,6 @@
 #include "doctest_skip.hpp"
 #include "gpu/metal/api.hpp"
+#include "gpu/recording_lifetime.hpp"
 #include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
@@ -153,6 +154,26 @@ TEST_SUITE("GpuMetal") {
         ok(status);
         REQUIRE(complete == 1);
         CHECK(bytes == payload);
+    }
+
+    TEST_CASE("MetalARecordingIsOverBeforeItsCompletionSignals") {
+        metal_fixture fixture;
+        const auto commands = fixture.list();
+        const auto fence = fixture.fence();
+        ok(khaoz_gpu_commands_begin(fixture.owner, commands, nullptr));
+        const auto lifetime = khaoz::gpu::recording_lifetime({.owner = fixture.owner, .commands = commands}).token;
+        ok(khaoz_gpu_commands_end(fixture.owner, commands, nullptr));
+
+        const completion_checkpoint_test_gate gate(device_for(fixture.owner)->route().before_signal_for_tests());
+        ok(khaoz_gpu_submit(fixture.owner, commands, &fence, 1, nullptr));
+        REQUIRE(gate.entered());
+        const auto next = khaoz_gpu_commands_begin(fixture.owner, commands, nullptr);
+        const bool over = lifetime.expired();
+        gate.release();
+        ok(next);
+        CHECK(over);
+        ok(khaoz_gpu_commands_end(fixture.owner, commands, nullptr));
+        fixture.wait();
     }
 
     TEST_CASE("MetalIdleUploadFenceSurvivesRegistryContention") {

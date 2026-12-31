@@ -401,6 +401,7 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
+            MetalARecordingIsOverBeforeItsCompletionSignals
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait
             MetalRevokedMapCleanupDoesNotBlockCompletionProbes
             MetalFiniteDrainDeclinesAnOccupiedReadbackGate

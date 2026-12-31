@@ -581,14 +581,15 @@ typedef struct khaoz_nav_world_answer {
 /* Starts or resumes one path world question. Resume uses this same call and repeats the input with the same */
 /* body, areas and world. The caller may change the work limit and route buffer, request a hold and turn on */
 /* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. A route is */
-/* delivered once every block is there that the body touches on it. A change can end its hold before the first step. */
+/* delivered once every block is there within the body's radius and half a cell of it. With close_missing the radius */
+/* alone counts. A change can end its hold before the first step. */
 /* For CHANGED, the next resume starts the same question again. A BLOCK_LIMIT ends the question. To retry it */
 /* with a larger limit, start a new question with resume set to zero. A ROUTE_ROOM retry checks the blocks again. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question,
                                                        khaoz_nav_world_answer* answer);
-/* Before each step of the mover, also the first, checks the blocks touched by the body's walking footprint and */
-/* airborne endpoints. A zero releases the hold: a block changed, or the budget asked for the old ones. Plan again */
-/* before using that route. */
+/* Before each step of the mover, also the first, checks the blocks within the body's radius and half a cell of its */
+/* walking legs and airborne endpoints. A zero releases the hold: a block changed, or the budget asked for the old */
+/* ones. Plan again before using that route. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
 /* Holds one or two blocks of a route separately for the duration of a drop. */

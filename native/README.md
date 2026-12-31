@@ -3348,8 +3348,10 @@ the associated budget. An update drains the queue outside the publication locks,
 | `khaoz_nav_world_budget_counts` | Old bytes, distinct old blocks, holds by kind, changes that waited and bytes queued for disposal, for the default budget when passed zero |
 | `khaoz_nav_world_budget_drain` | Frees queued storage on the loader, using the default budget when passed zero |
 
-A retained route covers the blocks touched by the body's radius along its walking legs and at airborne endpoints.
-Those are the same blocks that a question asks for before it delivers the route. Ask `khaoz_nav_route_step` before each
+A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
+endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
+and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
+route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each
 step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
 can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
 published list is still the same.
@@ -3385,14 +3387,15 @@ areas and world. It continues where it stopped on the current list. If a block i
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
 buffer. Its next resume starts the same question over.
 
-A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
-touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same
-route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
+A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
+radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
+come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
 beside those.
 
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
 without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+It only keeps the footprint clear of a closed block, so beside such a route the level of a body can still answer `BLOCK`.
 If no goal cell is usable, a region draws the search nearer only when a column centre in its square is in a closed
 block. A point draws the search nearer when its own column is closed, or when its column has a stand at that height
 and a closed block is the only obstacle to the body's footprint. The result then ends on the nearest reachable ground.

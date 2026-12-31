@@ -156,10 +156,13 @@ template <class Ground>
 void ground_route<Ground>::check_route() noexcept
     requires(!Ground::whole_map)
 {
-    const auto missing = missing_under(ground_.world(), ground_.selected().body, question_.search.start, result_.route);
+    // A search that closes missing blocks keeps the footprint clear of them and nothing more.
+    const auto reach = question_.search.close_missing ? route_reach::footprint : route_reach::rests;
+    const auto missing =
+        missing_under(ground_.world(), ground_.selected().body, question_.search.start, result_.route, reach);
     if (!missing)
         return;
-    // A question that closes missing blocks takes no step over one, so this one went after the step.
+    // It takes no step over one, so this one went after the step.
     if (question_.search.close_missing) {
         invalidate();
         return;

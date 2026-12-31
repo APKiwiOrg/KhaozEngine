@@ -593,15 +593,17 @@ TEST_SUITE("nav_world_handles") {
             bool passes_closed;
         };
         // A passage of one column along the border and one of two, a wide body that also touches it from the second
-        // row, a way beside two blocks, a drop whose landing alone lies beside one, and a start from which the first
-        // line passes nearer to a corner than either of its ends lies.
+        // row, a way beside two blocks, a drop whose landing alone lies beside one, a start from which the first line
+        // passes nearer to a corner than either of its ends lies, and a passage in the second column, from where a body
+        // touches nothing beyond the border but its height at rest there still depends on it.
         const std::array cases{
             rim_case{0.2, {{0, 63, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 1, false},
             rim_case{0.2, {{0, 62, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 0, true},
             rim_case{0.38, {{66, 67, 0, 62}, {66, 67, 63, 90}}, {59, 60}, {72, 60}, 0.0F, 0b10'0000, 1, false},
             rim_case{0.2, {{0, 63, 58, 71}}, {60, 56}, {60, 73}, 0.0F, 0b10'0010, 2, false},
             rim_case{0.2, {}, {58, 30}, {58, 40}, 0.0F, 0b0010, 1, false},
-            rim_case{0.35705, {{0, 1, 0, 1}}, {62, 62}, {70, 62}, 0.1225F, 0b10'0000, 1, true}};
+            rim_case{0.35705, {{0, 1, 0, 1}}, {62, 62}, {70, 62}, 0.1225F, 0b10'0000, 1, true},
+            rim_case{0.3, {{0, 62, 6, 7}, {63, 64, 6, 7}}, {58, 3}, {58, 9}, 0.0F, 0b0010, 1, true}};
         for (std::size_t i = 0; i < cases.size(); ++i) {
             const auto& [radius, walls, start, goal, shift, absent, stops, passes_closed] = cases.at(i);
             CAPTURE(i);

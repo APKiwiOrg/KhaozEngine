@@ -429,6 +429,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     `khaoz_nav_world_read_columns` name the block that an answer lacks.
   - `khaoz_nav_world_check_levels` tells whether a body is on the level of the leg that it follows, and
     `khaoz_nav_world_stands_under` names the stand under it.
+  - A route waits for, and holds, the blocks within half a cell more than the body's radius, because the height beside
+    it depends on them.
   - No public managed type uses them yet.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a

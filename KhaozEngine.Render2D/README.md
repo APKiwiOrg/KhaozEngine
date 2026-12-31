@@ -114,6 +114,17 @@ flushes are safe. Calling it before `Begin` or after `End` throws `InvalidOperat
 The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come from
 `KhaozEngine.Windowing` (`AppWindow`, on SDL3 from the native library or on GLFW, both bundled per RID).
 
+## Internal native canvas
+
+Render2D's internal canvas stores fixed-size draw rows and reusable fill and picture tables for recording through
+the native render domain. Its bundled shader draws boxes, images, nine-slice frames, arcs, triangles and soft
+shadows. Affine transforms and nested rounded clips act on a group of rows. An offscreen layer can transform,
+fade or mask a group as a single image.
+
+Engine tests are the current canvas callers. Normal 2D drawing continues through `SpriteBatch` and
+`PrimitiveRenderer`. The [native canvas contract](../native/README.md#canvas-area) describes resource ownership and
+command list state.
+
 ## Visual image decoding
 
 `ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,

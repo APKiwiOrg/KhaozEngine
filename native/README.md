@@ -2736,6 +2736,28 @@ for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are 
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.
 
+### Canvas area
+
+The render domain's [canvas ABI](include/khaoz/khaoz_canvas.h) records a batch of 2D rows into an open GPU
+command list on Metal or Vulkan. The framebuffer has one single-sample color target. Engine tests are the current callers. A canvas belongs to one device and creating thread. Callers
+own their device, textures, framebuffer and command list. They submit or discard recorded lists before destroying
+the canvas.
+
+A fixed 128-byte input row identifies a primitive or a scope. The tables hold pictures, their samplers and fills.
+A fill has up to eight stops. Table references start at one and zero selects the row's own color or the absence of a picture. Clip, transform and
+layer ends close the innermost scope of the same kind. The combined nesting limit is 32. Validation finishes before the first command. A row refusal
+reports the input row index and a structured reason.
+
+Drawing preserves input order. An untextured row can use the same draw as adjacent pictures. A change of picture
+or sampler separates the draws. Clips intersect in the shader. Coordinates use a top-left origin, with affine
+transforms mapping author units to device pixels. Snap flags resolve device-pixel edges and hairlines before upload.
+Color enters as straight alpha in the target's color space and leaves the shader premultiplied.
+
+Isolated layers record into pooled color targets before their parents. The host target draws last. The layer applies
+opacity and optional mask alpha during the composite. An unmasked full-opacity group under a translation can draw
+directly. A successful nonempty call leaves the host framebuffer bound with full viewport and scissor. Callers set
+their graphics pipeline and resource bindings before drawing again.
+
 ### Producers area
 
 A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of

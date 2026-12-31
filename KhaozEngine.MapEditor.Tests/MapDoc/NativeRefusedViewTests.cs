@@ -16,7 +16,6 @@ namespace KhaozEngine.Tests.MapDoc;
 
 public sealed class NativeRefusedViewTests
 {
-    const string NoSource = "This map has no source.";
     static readonly Vector3 Far = new(80, 0, 80);
 
     [Fact]
@@ -47,16 +46,45 @@ public sealed class NativeRefusedViewTests
         Assert.Equal("", editor.Scene.NoticeLine());
     }
 
+    const string Reason = "The game has no such style.";
+    public static TheoryData<Exception> RefusalsOfAGame => new()
+    {
+        new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, Reason),
+        new ArgumentException(Reason),
+        new MapDocumentException(MapDocumentRefusal.AssetClosureRequired, Reason),
+    };
+
     /// <summary>A file of the map can change on disk while the editor is open. The next draw asks the game again.</summary>
-    [Fact]
-    public void AGameThatRefusesTheMapWhileItIsDrawn_LeavesTheEditorRunning()
+    [Theory]
+    [MemberData(nameof(RefusalsOfAGame), DisableDiscoveryEnumeration = true)]
+    public void AGameThatRefusesTheMapWhileItIsDrawn_LeavesTheEditorRunningAndIsNamed(Exception refusal)
     {
         using var editor = new OpenEditor("unrelated-far");
         editor.Show(Vector3.Zero);
-        editor.Available = false;
+        editor.Refusal = refusal;
         editor.Scene.OnDraw3D(editor.Device.Scene);
-        Assert.Equal(NoSource, editor.Scene.StatusText);
+        string line = MapEditorStrings.Resolve(MapEditorStrings.ViewRefused, Reason);
+        Assert.Equal(line, editor.Scene.NoticeLine());
+        // The view of the older map stays accepted.
+        editor.Show(Vector3.Zero);
+        Assert.Equal(line, editor.Scene.NoticeLine());
+        editor.Refusal = null;
+        editor.Repair();
+        editor.Show(Vector3.Zero);
         Assert.Equal("", editor.Scene.NoticeLine());
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusalsOfAGame), DisableDiscoveryEnumeration = true)]
+    public void AGameThatRefusesTheReloadedMap_KeepsTheOldView(Exception refusal)
+    {
+        using var editor = new OpenEditor("unrelated-far");
+        editor.Show(Vector3.Zero);
+        var view = editor.Scene.SceneViewport;
+        editor.Refusal = refusal;
+        Assert.False(editor.Scene.ReloadDocument());
+        Assert.Same(view, editor.Scene.SceneViewport);
+        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.ReloadFailed, Reason), editor.Scene.StatusText);
     }
 
     static string Refused(string roof) => MapEditorStrings.Resolve(MapEditorStrings.ViewRefusedRoof, roof, "sun");
@@ -67,7 +95,7 @@ public sealed class NativeRefusedViewTests
         readonly string _folder = Path.Combine(Path.GetTempPath(), "refused-view-" + Guid.NewGuid().ToString("N"));
         readonly SceneManager _manager = new();
         HashSet<string> _animated = ["sun"];
-        internal bool Available { get; set; } = true;
+        internal Exception? Refusal { get; set; }
         internal NativeUploadTestScene Device { get; } = new();
         internal MapEditorOptions Options { get; }
         internal MapEditorScene Scene { get; }
@@ -100,7 +128,7 @@ public sealed class NativeRefusedViewTests
 
         public MapNativeRenderContext Resolve(MapDocument document, string documentPath, string styleId)
         {
-            if (!Available) throw new MapDocumentException(MapDocumentRefusal.AssetClosureRequired, NoSource);
+            if (Refusal is not null) throw Refusal;
             var closure = MapAssetClosure.Load(document.NativeAssets, new MapDirectoryAssetSource(_folder));
             using var documents = MapDocumentSource.FromDocument(document);
             var source = MapSceneSource.Capture(documents, closure).Source!;

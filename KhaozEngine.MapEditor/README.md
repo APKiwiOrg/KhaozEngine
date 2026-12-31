@@ -215,9 +215,10 @@ re-highlights the Select tab on its own, without a tap. A Save button sits at th
 an always-visible alternative to Ctrl+S/Cmd+S.
 
 A line over the status strip says why no window shows a native map. While the newest view is refused it gives the
-reason, for an animated roof the object and its asset, and stays until a view is accepted again. Meanwhile the last
-accepted view stays drawn. After a save it says how many roof names of the map no window can show and what was not
-checked, until the next save or reload. The map is saved in every case.
+reason, for an animated roof the object and its asset, and stays until a view is accepted again. Whatever the game's
+host throws when it is asked for the map counts as such a refusal. Meanwhile the last accepted view stays drawn. After
+a save the line says how many roof names of the map no window can show and what was not checked, until the next save or
+reload. The map is saved in every case.
 
 Ctrl+R and Cmd+R explicitly reload the document from its current path. Reload is refused while the document has
 unsaved edits or an inspector or filter field owns keyboard focus. The editor reads and validates a replacement,

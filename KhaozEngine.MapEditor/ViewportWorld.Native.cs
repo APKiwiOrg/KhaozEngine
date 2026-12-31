@@ -31,11 +31,16 @@ public sealed partial class ViewportWorld
     internal MapNativeRenderContext? NativeContext => _nativeContext;
     /// <summary>Why the newest view is not there, until a view is accepted again. The old one or none stays drawn.</summary>
     internal MapRenderTransition? NativeRefusal { get; private set; }
+    bool _nativeHostRefused;
     bool TryBuildNative(MapDocument document, Vector3 focus)
     {
         if (document.ResolverIdentity is null) return false;
-        var context = (NativeRenderHost ?? throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "NativeRenderHostRequired") { DocumentId = document.Id, FieldPath = nameof(NativeRenderHost) })
-            .Resolve(document, NativeDocumentPath, NativeStyleId);
+        var host = NativeRenderHost ?? throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "NativeRenderHostRequired") { DocumentId = document.Id, FieldPath = nameof(NativeRenderHost) };
+        MapNativeRenderContext context;
+        try { context = host.Resolve(document, NativeDocumentPath, NativeStyleId); }
+        // A first view has no older one to keep. A reload catches this refusal and keeps the old map.
+        catch (Exception error) when (error is not (OutOfMemoryException or MapDocumentException))
+        { throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, error.Message, error) { DocumentId = document.Id, Path = NativeDocumentPath, Operation = nameof(Build) }; }
         if (NativeObserver is null) throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "NativeObserverRequired") { DocumentId = document.Id, FieldPath = nameof(NativeObserver) };
         _nativeState = NativeState(context, focus);
         _nativeContext = context; _doc = document;
@@ -72,18 +77,29 @@ public sealed partial class ViewportWorld
     public bool RefreshNative(MapDocument document, MapNativeEditEffects? effects = null)
     {
         if (_nativeView is null) return false;
-        var context = NativeRenderHost!.Resolve(document, NativeDocumentPath, NativeStyleId);
+        MapNativeRenderContext context;
+        try { context = NativeRenderHost!.Resolve(document, NativeDocumentPath, NativeStyleId); }
+        // The host is code of the game and can refuse with anything.
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            var refusal = error as MapRenderAssetRefusal;
+            NativeRefusal = new(0, MapSceneStatus.Invalid, null, null) { Findings = [error.Message], RoofPlacementId = refusal?.RoofPlacementId, RoofAssetId = refusal?.RoofAssetId };
+            return _nativeHostRefused = true;
+        }
+        _nativeHostRefused = false;
         var state = NativeState(context, _nativeFrame.Focus.Local);
         _nativePendingState = state; _nativePendingContext = context;
         var transition = effects is null ? _nativeView.Replace(state) : _nativeView.Invalidate(state, effects);
         KeepRefusal(transition);
-        if (transition.Status != MapSceneStatus.Incomplete && transition.Status != MapSceneStatus.CompleteForScope)
-        { _nativePendingState = null; _nativePendingContext = null; throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "NativeRenderReplacementRefused") { DocumentId = document.Id, Operation = nameof(RefreshNative) }; }
-        _doc = document; return true;
+        if (transition.Status is MapSceneStatus.Incomplete or MapSceneStatus.CompleteForScope) _doc = document;
+        else { _nativePendingState = null; _nativePendingContext = null; }
+        return true;
     }
     void KeepRefusal(MapRenderTransition transition)
     {
-        if (transition.Status != MapSceneStatus.Incomplete) NativeRefusal = transition.Status == MapSceneStatus.CompleteForScope ? null : transition;
+        // The view of the last document stays accepted while the host refuses the newest one.
+        if (!_nativeHostRefused && transition.Status != MapSceneStatus.Incomplete)
+            NativeRefusal = transition.Status == MapSceneStatus.CompleteForScope ? null : transition;
     }
     void AcceptNative(MapRenderReadiness readiness)
     {
@@ -93,7 +109,7 @@ public sealed partial class ViewportWorld
         { _nativeState = pending; _nativeContext = _nativePendingContext; }
         _nativePendingState = null; _nativePendingContext = null;
     }
-    void DisposeNative() { _nativeView?.Dispose(); _nativeView = null; _nativeState = null; _nativeContext = null; _nativePendingState = null; _nativePendingContext = null; NativeRefusal = null; }
+    void DisposeNative() { _nativeView?.Dispose(); _nativeView = null; _nativeState = null; _nativeContext = null; _nativePendingState = null; _nativePendingContext = null; NativeRefusal = null; _nativeHostRefused = false; }
 }
 
 public partial class MapEditorScene
@@ -108,17 +124,11 @@ public partial class MapEditorScene
     {
         if (!_viewport.IsNative) { ApplyEnvironment(scene.Post); return; }
         if (_nativeDriveEnvironment != _options.DriveEnvironment)
-        { RefreshNativeViewport(); _nativeDriveEnvironment = _options.DriveEnvironment; }
+        { _viewport.RefreshNative(_document.Doc); _nativeDriveEnvironment = _options.DriveEnvironment; }
         if (_options.DriveEnvironment && _viewport.NativeContext is { } context && !ReferenceEquals(context, _nativeLightingApplied))
         { context.Lighting.ApplyTo(scene); _nativeLightingApplied = context; }
         if (!_options.DriveEnvironment) _nativeLightingApplied = null;
     }
     void InvalidateViewportPlacements()
-    { if (!RefreshNativeViewport(_document.LastNativeEffects)) _viewport.InvalidatePlacements(); }
-    /// <summary>The draw calls this outside of any handler, so a game that refuses the map must not end the editor.</summary>
-    bool RefreshNativeViewport(MapNativeEditEffects? effects = null)
-    {
-        try { return _viewport.RefreshNative(_document.Doc, effects); }
-        catch (MapDocumentException error) { _statusText = error.Message; return true; }
-    }
+    { if (!_viewport.RefreshNative(_document.Doc, _document.LastNativeEffects)) _viewport.InvalidatePlacements(); }
 }

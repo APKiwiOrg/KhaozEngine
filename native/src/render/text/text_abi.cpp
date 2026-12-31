@@ -213,6 +213,7 @@ khaoz_status KHAOZ_CALL khaoz_text_font_metrics(khaoz_text_font_token font_token
     });
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
 khaoz_status KHAOZ_CALL khaoz_text_font_glyph_bounds(khaoz_text_font_token font_token, uint32_t scalar,
                                                      khaoz_text_glyph_bounds* bounds, khaoz_text_refusal* refusal) {
     return call(font_token, refusal, [&] {

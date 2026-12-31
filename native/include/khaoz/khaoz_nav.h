@@ -234,6 +234,9 @@ typedef struct khaoz_nav_batch {
 /* in the pull, 3 for each line that the pull tries and 1 for each cell of its runs. */
 /* A call that returns an error for its batch has written nothing, except when memory runs out. Then no answer */
 /* counts, and the search that was running has given up its question. */
+/* A batch resumes only its own questions. Over a path world, REFUSED with reason BLOCK, CHANGED and BLOCK_LIMIT */
+/* end the question. Start it again after loading the needed blocks, after the change or with a larger limit. */
+/* Use khaoz_nav_world_path when the question needs to name and wait for a missing block. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
 /* The byte that a question about a place or a line is answered with. On a map it is never BLOCK. */
@@ -441,8 +444,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_blocks_facts(khaoz_worldstore_token 
 /* publication lock, create a hold or contribute to the old block budget. */
 /* Its cells are stands: x and z count the columns of the path world and can be negative, and layer is the rank and */
 /* no layer of a map. The ranks of two columns say nothing about each other. Cells are listed by Z, X and rank. */
-/* A column beyond the edge or in a square that does not exist is empty. Where a block exists and is not loaded, the */
-/* verdict on a start, a segment or a place is BLOCK, and the lists of cells and columns are KHAOZ_ERROR_UNSUPPORTED. */
+/* A column beyond the edge or in a square that does not exist is empty. */
 
 typedef struct khaoz_nav_world_square {
     int32_t x, z;
@@ -464,14 +466,14 @@ typedef struct khaoz_nav_world_verdict {
     uint8_t reserved[3];
 } khaoz_nav_world_verdict;
 
-/* The path world forms of starts and segments return the first missing block of each item. */
+/* BLOCK names the first missing block of that item. Load it and repeat the item if needed. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
                                                               uint32_t count, khaoz_nav_cell* cells,
                                                               khaoz_nav_world_verdict* admitted);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_segments(khaoz_worldstore_token view, uint32_t rule,
                                                                  const khaoz_nav_segment* segments, uint32_t count,
                                                                  khaoz_nav_world_verdict* allowed);
-/* A missing block reports OK and its place, with no rows written. */
+/* A missing block reports KHAOZ_OK and its place, with no rows written. Load it and repeat the call. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_list_cells(khaoz_worldstore_token view, khaoz_nav_vector anchor,
                                                              float extent, khaoz_nav_cell* cells, uint32_t capacity,
                                                              uint32_t* needed, khaoz_nav_block_need* missing);
@@ -568,11 +570,15 @@ typedef struct khaoz_nav_world_answer {
     uint8_t reserved[7];
 } khaoz_nav_world_answer;
 
-/* Starts or resumes one path world question. Resume repeats its input with the same body, areas and world. */
-/* The caller may change the work limit and route buffer, request a route hold, and turn on close_missing. */
+/* Starts or resumes one path world question. Resume uses this same call and repeats the input with the same */
+/* body, areas and world. The caller may change the work limit and route buffer, request a hold and turn on */
+/* close_missing. For MISSING_BLOCK, load the named block or turn on close_missing, then resume. */
+/* For CHANGED, the next resume starts the same question again. A BLOCK_LIMIT ends the question. To retry it */
+/* with a larger limit, start a new question with resume set to zero. A ROUTE_ROOM retry checks the blocks again. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_path(const khaoz_nav_world_question* question,
                                                        khaoz_nav_world_answer* answer);
-/* Before the mover's step, reports whether the blocks crossed by its route are current. A zero releases them. */
+/* Before the mover's step, checks the blocks touched by the body's walking footprint and airborne endpoints. */
+/* A zero releases the hold. Plan again before using that route. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_step(khaoz_worldstore_token route, uint8_t* newest);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_route_release(khaoz_worldstore_token route);
 /* Holds one or two blocks of a route separately for the duration of a drop. */
@@ -606,7 +612,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_rest_heights(khaoz_worldstore_token 
                                                          const khaoz_nav_rest_point* points, uint32_t count,
                                                          khaoz_nav_rest* rests);
 /* For each point in the world the rest on the level nearest to its Y, the lower one of two, and whether the body of */
-/* the view may stand there with its whole footprint. */
+/* the view may stand there with its whole footprint. A BLOCK verdict names the missing block. Load it and */
+/* repeat that item if needed. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_rests(khaoz_worldstore_token world, const khaoz_nav_vector* points,
                                                        uint32_t count, khaoz_nav_rest* rests, uint8_t* admitted);
 

@@ -13,11 +13,8 @@ namespace KhaozEngine.Tests.Catalog.Upgrade;
 /// A rival that ADVANCED the catalog version while this run was working, and that holds a draft carrying
 /// exactly what the shipped definition plans against that newer version.
 /// <para>
-/// The classification of a draft this run may not publish replans every still-pending definition, and those
-/// replans export at the version the run stands on. A run reading the cached version replans against a
-/// baseline nobody is on any more, so the rival's live draft matches no plan, holds some of this run's own
-/// planned work and reads as merged, which stops a boot with an operator draft over a draft holding nothing
-/// an operator wrote.
+/// The run compares that draft with its own plan, which it computed on the older version, so the draft matches
+/// nothing. It has to plan again on the version that is active now before it says whose draft that is.
 /// </para>
 /// <para>
 /// The definition here plans DIFFERENTLY on the two baselines, which is what makes the stale replan
@@ -53,7 +50,7 @@ public sealed class ContentUpgradeRivalVersionTests
             UpgradeFixtures.Apply());
 
         Assert.True(rival.Raced, "the rival never took the version, so the interleaving was not exercised.");
-        Assert.Equal(6, rival.Looks);
+        Assert.Equal(5, rival.Looks);
         string lines = string.Join(" | ", report.Lines);
         Assert.NotEqual(ContentUpgradeOutcome.OperatorDraftOpen, report.Outcome);
         Assert.True(report.Success, lines);
@@ -68,11 +65,9 @@ public sealed class ContentUpgradeRivalVersionTests
     }
 
     /// <summary>
-    /// The `ExpectedVersion` re-check inside the draft classification stops the run mid-flight, and the
-    /// reading it hands back is a live publisher's, which every other caller waits out. A run already stopped
-    /// on `BaselineMoved` may not wait and may not have that outcome overwritten: the wait would delay a run
-    /// that is finished, and a spent attempt budget would report `Failed` over the one thing the expected
-    /// version exists to say.
+    /// The `ExpectedVersion` check on the way to a draft that stands in the way stops the run before any wait: the
+    /// wait would delay a run that is finished, and a spent attempt budget would report something else over the
+    /// one thing the expected version exists to say.
     /// <para>
     /// The absence of the wait is asserted through the reads the stand-off itself makes rather than through
     /// the clock, because the first backoff is fifty milliseconds and no clock assertion that small survives
@@ -179,9 +174,9 @@ public sealed class ContentUpgradeRivalVersionTests
 }
 
 /// <summary>
-/// A store where a draft the runner must classify appears at the publish pre-flight and the ACTIVE VERSION
-/// moves in the same moment. The classification replans against the current version, so it is the first
-/// thing to notice the move, and it notices it with a draft in hand that every other caller would wait out.
+/// A store where a draft the runner must judge appears right before it opens its own and the ACTIVE VERSION
+/// moves in the same moment. The judgement reads the version first, with a draft in hand that it would else
+/// wait out.
 /// <para>
 /// The version is bumped by the double rather than really published, because what is under test is the
 /// runner's own bookkeeping after its expected version stopped it, not the catalog's state.
@@ -194,8 +189,6 @@ internal sealed class VersionMovesDuringClassificationStore(InMemoryContentAutho
     /// <summary>An edit no definition plans, so the draft is one the runner has to classify.</summary>
     static readonly ContentEdit Foreign = ContentEdit.Add(
         UpgradeFixtures.Thing, new ContentKey("leftover"), PublishFixtures.Fields(77));
-
-    int _looks;
 
     /// <summary>Whether the version really moved, which a test asserts the interleaving happened by.</summary>
     public bool Moved { get; private set; }
@@ -218,10 +211,16 @@ internal sealed class VersionMovesDuringClassificationStore(InMemoryContentAutho
     }
 
     /// <inheritdoc />
-    public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
+    public override async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
     {
-        _looks++;
-        if (_looks == 2)
+        if (!Moved)
         {
             await inner.ApplyEditsAsync(
                 [Foreign],
@@ -232,7 +231,8 @@ internal sealed class VersionMovesDuringClassificationStore(InMemoryContentAutho
             Moved = true;
         }
 
-        return await base.GetOpenDraftAsync(cancellationToken);
+        return await base.OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -254,9 +254,9 @@ internal sealed class VersionMovesDuringClassificationStore(InMemoryContentAutho
 /// A store where a RIVAL runner takes the version and then holds a draft carrying exactly what the shipped
 /// definition plans against the version it just published.
 /// <para>
-/// The rival moves on the run's SECOND look at the open draft, which is the publish pre-flight, so the run
-/// planned against the older baseline and meets the newer catalog with a stale plan in hand. It publishes
-/// its own draft on a later look, which is what lets the run resolve through the ledger and finish.
+/// The rival moves right before the run opens its draft, so the run
+/// planned against the older baseline and meets the newer catalog with a stale plan in hand. It publishes its own
+/// draft right before the run's publish of the same draft, so the run has to finish through the ledger.
 /// </para>
 /// </summary>
 /// <param name="inner">The store behind the double, which keeps the upgrade ledger.</param>
@@ -268,8 +268,10 @@ internal sealed class RivalAdvancesTheVersionStore(
     ContentUpgradeDefinition definition)
     : ForwardingContentAuthoringStore(inner), IContentUpgradeLedger
 {
-    /// <summary>The look the rival publishes the draft it is holding on, which lets the run finish.</summary>
-    const int PublishAtLook = 5;
+    /// <summary>The gate, two judgements of the rival's draft with one progress read between them, and one look after the failed publish.</summary>
+    const int MostLooks = 5;
+
+    bool _rivalPublished;
 
     /// <summary>How many draft observations the runner made, including its stand-off progress read.</summary>
     public int Looks { get; private set; }
@@ -278,22 +280,45 @@ internal sealed class RivalAdvancesTheVersionStore(
     public bool Raced { get; private set; }
 
     /// <inheritdoc />
-    public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
+    public override async Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default)
     {
-        Looks++;
-        // The rival commits during the frozen-draft read, then the failed freeze gets one recovery read.
-        // Fail on another observation, without putting a wall-clock budget on the real pack I/O.
-        Assert.True(Looks <= PublishAtLook + 1, "the runner kept waiting after the rival completed its upgrade.");
-        if (Looks == 2)
+        if (!Raced)
         {
             await TakeTheVersionAsync(cancellationToken);
         }
-        else if (Looks == PublishAtLook && Raced)
+
+        return await base.OpenUpgradeDraftAsync(
+            stamp, changes, expectedVersion, actor, operatorId, note, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public override async Task<ContentDraft?> GetOpenDraftAsync(CancellationToken cancellationToken = default)
+    {
+        Looks++;
+
+        // Fail on another observation, without putting a wall-clock budget on the real pack I/O.
+        Assert.True(Looks <= MostLooks, "the runner kept waiting after the rival completed its upgrade.");
+        return await base.GetOpenDraftAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public override async Task<ContentPublishResult> PublishAsync(
+        ContentPublishRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!_rivalPublished)
         {
+            _rivalPublished = true;
             await PublishItsOwnDraftAsync(cancellationToken);
         }
 
-        return await base.GetOpenDraftAsync(cancellationToken);
+        return await base.PublishAsync(request, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -326,7 +351,7 @@ internal sealed class RivalAdvancesTheVersionStore(
             cancellationToken);
         await inner.PublishAsync(
             new ContentPublishRequest(
-                "a-rival-runner", "oid:rival", "the rival takes the version", baseVersion, 0, 0),
+                "a-rival-runner", "oid:rival", "the rival takes the version", baseVersion, 0, 0) { ExpectedDraftHash = null },
             cancellationToken);
 
         await inner.ApplyEditsAsync(
@@ -357,6 +382,7 @@ internal sealed class RivalAdvancesTheVersionStore(
                 0,
                 0)
             {
+                ExpectedDraftHash = null,
                 Upgrade = definition.Stamp,
             },
             cancellationToken);

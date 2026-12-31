@@ -150,6 +150,19 @@ class NativeBuildToolsTests(unittest.TestCase):
             self.assertEqual(tools, {"cmake": output / "cmake/cmake", "ctest": output / "cmake/ctest",
                                      "ninja": output / "ninja/ninja"})
 
+    def test_linux_installer_checks_the_recipe_ccache_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = recipe(root)
+            tools = settings["shipping"]["linux-x64"]["build_tools"]
+            tools["ccache"] = {**make_tool(root, "ccache.tar.gz", {"ccache": "ccache version 4.14.4"}),
+                               "version": "4.14.4"}
+            installed = native_build_tools.install(settings, "linux-x64", root / "verified")
+            self.assertTrue(installed["ccache"].is_file())
+            tools["ccache"]["version"] = "4.14.3"
+            with self.assertRaises(ValueError):
+                native_build_tools.install(settings, "linux-x64", root / "other")
+
     def test_archive_hash_mismatch_refuses_before_extraction(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)

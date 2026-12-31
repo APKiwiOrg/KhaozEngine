@@ -135,7 +135,6 @@ public sealed class TextLegacyCompatibilityTests
         await Assert.ThrowsAsync<ContentAuthoringException>(() => store.DiscardDraftAsync(Actor, Operator));
         await Assert.ThrowsAsync<ContentAuthoringException>(() => store.FreezeDraftAsync(1));
         await Assert.ThrowsAsync<ContentAuthoringException>(() => LegacyPublishAsync(store, files.Pack(), Request(1)));
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(held, Array.Empty<ContentEdit>()));
 
         ContentDraft standing = (await store.GetOpenDraftAsync())!;
         Assert.Equal("Epee", standing.TextState!.Edits.Single().Value);
@@ -332,10 +331,7 @@ public sealed class TextLegacyCompatibilityTests
         ContentEdit[] planned = { Add() };
 
         Assert.False(ContentUpgradeDraftMatch.IsPlan(withText, planned));
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(withText, planned));
         Assert.False(ContentUpgradeDraftMatch.IsPlan(declarationOnly, planned));
-        Assert.False(ContentUpgradeDraftMatch.IsKnownWork(declarationOnly, planned));
         Assert.True(ContentUpgradeDraftMatch.IsPlan(empty, planned));
-        Assert.True(ContentUpgradeDraftMatch.IsKnownWork(empty, planned));
     }
 }

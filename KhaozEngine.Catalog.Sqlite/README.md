@@ -14,14 +14,14 @@ using var store = new SqliteContentAuthoringStore(
 
 await store.InitializeAsync(ContentAuthoringSchemaMode.AutoCreate);
 
-await store.ApplyEditsAsync(
+ContentDraft draft = await store.ApplyEditsAsync(
     [ContentEdit.Add(itemType, new ContentKey("iron_sword"), fields)],
     actor: "admin-endpoint",
     operatorId: "oid:8f2c",
     note: "autumn pass");
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: 0));
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: 0) { ExpectedDraftHash = draft.Hash });
 ```
 
 The constructor opens the database and runs the bootstrap pragma. It does NOT touch the schema: that is
@@ -74,6 +74,8 @@ keep `SchemaMetadataMissing` with no identifiers. Typed provider failures remain
 
 Schema version 2 adds `catalog_content_upgrade`, the content upgrade ledger behind `IContentUpgradeLedger`. An
 applied ledger row is written inside the publish commit, so a duplicate upgrade id refuses the whole publish.
+`OpenUpgradeDraftAsync` checks and opens an upgrade's draft in one immediate transaction, which also holds against a
+second process on the same file.
 
 Schema version 3 gives every catalog table a row creation time and every table whose rows change an update time,
 as nullable `INTEGER` Unix milliseconds named `created_at_utc` and `updated_at_utc`. A column that already is the
@@ -300,6 +302,9 @@ moment leaves either the old version or the new one and never a torn one.
 Because the store leases its connection per call rather than holding a lock across the whole publish, the
 transaction RE-READS the highest published version and refuses a plan whose base moved underneath it, with
 reason `base-version-moved`. Two consoles cannot both publish the same draft.
+
+`GetOpenDraftAsync` reads the draft in one read transaction, so a draft that another connection removes at the same time
+comes back whole or not at all.
 
 What the re-read does NOT cover is the draft changing under a plan that already read it, so step 1 marks it
 frozen in `catalog_draft.frozen_for_base_version` and `ApplyEditsAsync` and `DiscardDraftAsync` refuse while

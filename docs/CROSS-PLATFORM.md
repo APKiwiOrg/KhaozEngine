@@ -1247,13 +1247,14 @@ stock provider needs the verified library below in every shard, `projects-1` inc
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
 `metal-native` goldens. Control and candidate set `KE_RENDERER=managed` so they compare GPU providers. The
 receipt checks the value recorded by each test process. The control runs the full suite, including Cocoa and the
-MapEditor tooling shard.
+projects of `projects-1`.
 The candidate runs the Render and TileEdit comparison cases declared in
-`scripts/metal-suite-roster.json`.
+`scripts/metal-suite-roster.json`, so its `projects-1` job runs only the Render slice of that shard.
 
-The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
-materialized visibility, lock arithmetic and precise vertex cases for both providers. The roster pins
-the theory rows so a matching discovery and execution census still fails if a required case disappears.
+The render shards require the bundled Fine history, frozen resolve history, gather and load bits, materialized
+visibility, lock arithmetic and precise vertex cases for both providers, and `projects-1` the orthographic
+follow sweep at Native. The roster pins the theory rows so a matching discovery and execution census still
+fails if a required case disappears.
 
 For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3D_TexturedMesh` with
 `bake=false`. The checker uses its regular two frames, readback and 0.01 tolerance.
@@ -2184,7 +2185,8 @@ Product CI uses separate jobs for the four native shipping builds. In a PR or la
 waits for the macOS ARM64 build, and `GPU` runs the rest of the selected legs after the Linux x64 and
 Windows x64 builds. The two calls share a run ID, so the reusable workflow includes the leg selection
 in its concurrency group to keep both calls active. The distinct call names let `CI passed` audit
-exactly one skipped job for each full-run exception.
+exactly one skipped job for each full-run exception. For Gate 3, use Product CI and GPU evidence
+that meets the [fresh-object stage rules](../native/README.md#verified-staging-and-packaging).
 
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with
@@ -2391,6 +2393,16 @@ probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from th
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
 
+The driver runs without AVX-512, through `GALLIUM_OVERRIDE_CPU_CAPS=avx`. With AVX-512 it draws a water frame wrong on
+the Intel Xeon 8573C, one of the processors of the hosted machines, and without it right
+([#2337](https://github.com/APKiwiOrg/KhaozEngine/issues/2337)). AVX2 and FMA stay on. LLVM still compiles for the
+processor it finds, so the machine code can differ between machines. The setup prints the processor and the features
+that the driver reports, and it fails if AVX-512 is still on. The setting belongs to this pin and to LLVM 21. On an
+8573C with AVX-512, 25.3.3 with LLVM 21.1.8 draws the frame wrong too, and 26.1.5 and 26.2.4 with LLVM 22.1.8 draw it
+right in all 39 variants of its shader. So the window-system probe and the other users of 26.1.5 go without the
+setting. Before the pin moves to another version without it, draw the frame with that version on an 8573C. The
+branch `feature/water-2337-drivers` has the program for it.
+
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
 providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin
@@ -2466,11 +2478,14 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   The seven-request log disclosure test took 114.42 seconds and timed out on the final malformed request,
   against 0.055 and 0.107 seconds in runs `39081283982` and `39082956923`, where Exchange finished before
   those assemblies started ([#1471](https://github.com/APKiwiOrg/KhaozEngine/issues/1471)).
-- `projects-1` on Metal runs `KhaozEngine.MapEditor.Tests` alone. Compiling scene shaders and pipelines for
-  the first native map capture can overrun the MCP test deadline when other test assemblies share the
-  runner ([#1897](https://github.com/APKiwiOrg/KhaozEngine/issues/1897)). In a single-job Metal full suite,
-  the same project runs first, followed by all remaining projects including `KhaozEngine.Render.Tests`.
-  Both passes use the same build and test filter, and either failure fails the job.
+- `projects-1` on Metal runs three stages one after the other: `KhaozEngine.MapEditor.Tests` alone, then
+  `KhaozEngine.MapDoc.Physics.Tests`, `KhaozEngine.Movement.Tests` and `KhaozEngine.WorldData.Tests`, then a
+  slice of `KhaozEngine.Render.Tests` that carries the name of the shard. MapEditor comes first and alone because
+  compiling scene shaders and pipelines for the first native map capture can overrun the MCP test deadline when
+  other test assemblies share the runner ([#1897](https://github.com/APKiwiOrg/KhaozEngine/issues/1897)). In a
+  single-job Metal full suite the same project runs first, followed by all remaining projects including
+  `KhaozEngine.Render.Tests`. The stages use the same build and test filter. Each runs even if an earlier one
+  fails, and any failure fails the job.
 - `projects-1` on Linux Vulkan runs exactly `KhaozEngine.MapEditor.Tests`, `KhaozEngine.Game.Tests` and
   `KhaozEngine.Movement.Tests`. Their assemblies took 8.55 and 8.03 of the serial non-Render suite's 15.25 and
   14.99 minutes in runs `39039926687` and `39072468288`, whose `rest` jobs reached 20m03s and 20m00s.
@@ -2478,7 +2493,8 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
 
 - `render-1` to `render-N` each run one slice of `KhaozEngine.Render.Tests`. Each backend has its own slice
   table in `scripts/gpu-test-shards.py`, because the rasterizers disagree about what is expensive:
-  `metal-native` has 2 slices, `vulkan-native` and the managed renderer row 11 and `windows-vulkan-native` 9. The
+  `metal-native` has 3 slices, the one of `projects-1` included, `vulkan-native` and the managed renderer row 11
+  and `windows-vulkan-native` 9. The
   [headless Windows route](#dedicated-hosted-headless-qualification) has 13.
   Every table is an ordered first-match
   partition over `FullyQualifiedName`: a test belongs to the first slice whose rules match it, and the last slice
@@ -2491,43 +2507,45 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   Before the renderer probe reductions, the
   twelve Vulkan slices were balanced at 10.2 to 10.5 normalized test minutes in the source runs above.
   The default history mode's asserted rows took the summed render job minutes from 229 to 349 on Vulkan and from
-  45 to 66 on Metal, between runs `46161349141` and `46163068231`. The slices are re-balanced from the second
-  run's per-test durations, which put every Vulkan slice at an estimated 25 to 31 test minutes. Metal splits
-  `TemporalFollowPhaseGpuTests` by method across its two slices, because that class had become a 34-minute
-  serial chain on `render-1`. Run `46189832028` then measured Metal's slices at 16 and 34 test minutes: xUnit
-  starts a class only as one of the runner's 3 workers frees, the longer half of the chain started 10 minutes
-  in, and the named collections run one at a time after every parallel class. The halves are now 15 and 14.5
-  minutes and `render-1` also takes the `TemporalD` and `TemporalE` classes, for an estimated 22 and 23 test
-  minutes at the median class order.
+  45 to 66 on Metal, between runs `46161349141` and `46163068231`. The Vulkan slices are re-balanced from the second
+  run's per-test durations, which put every slice at an estimated 25 to 31 test minutes.
+  Metal's four shards are balanced together, because a merge group that reuses a PR run ends with the longest of
+  them. In merge groups `52645638432`, `52654213453` and `52672753526` that was a job of 31 to 34 minutes, while
+  `projects-1` with MapEditor alone was done after 7 to 9. `TemporalFollowPhaseGpuTests` is a serial chain of 29
+  minutes, so its methods are split across the three slices. xUnit starts a class only as one of the runner's 3
+  workers frees, and the named collections run one at a time after every parallel class, so a long chain that starts
+  late sets the time of a slice. The estimate for the same three landings is 25, 25 and 29 minutes for the longest
+  job at the median class order. The basis is in the header of `scripts/gpu-test-shards.py`.
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
   small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-4` and
   Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,
   with every remaining shard name preserved. Each shard uploads its TRX files as
   `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.
 
-Each shard restores a solution containing only its assigned test projects and their project references.
-Stock Metal shards in a full merge group or standalone full GPU run share one Linux Release build.
-It compiles the union of the shard build solutions under the hosted macOS checkout path, so tests that
-locate source fixtures with `CallerFilePath` find them on the Mac. The build archives the managed output in
-three parts. Both Render shards share one archive with the Jolt canary, while `rest` and `projects-1` each
-take their own. Each Mac restores its shard to recover the test-project metadata, then stages the verified
-`osx-arm64` library and runs the canary and suite from that output. The Linux build leaves host-native
-libraries for the Mac to select.
+Each shard restores a solution containing only its assigned test projects and their project references. Stock
+Metal shards in a full merge group or standalone full GPU run share one Linux Release build. It compiles the
+union of the shard build solutions under the hosted macOS checkout path, so tests that locate source fixtures
+with `CallerFilePath` find them on the Mac. The build archives the managed output in three parts. Both Render
+shards share one archive, while `rest` and `projects-1` each take their own, the latter with `Render.Tests`
+for its slice. Every archive holds the Jolt canary. Each Mac restores its shard to recover the test-project
+metadata, then stages the verified `osx-arm64` library and runs the canary and suite from that output. The
+Linux build leaves host-native libraries for the Mac to select.
 
 PR jobs, reused merge groups, provider comparisons and the native renderer job compile on their own runners.
 For jobs that compile locally, the shard solution keeps the build scoped
 ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
-test projects. The `rest` shard of `vulkan-native` also builds `Render.Tests` for its shader-cache check.
-Unsharded paths still restore and build `KhaozEngine.slnx`. Build selection leaves test selection and both
-coverage guards unchanged. `scripts/build-release-tests.sh` preserves Release on every project reference with
-`ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise MSBuild resets references the built solution does
-not list to their default configuration, which is Debug. Reduced shard solutions leave out most references,
-and the full solution leaves out `native/KhaozEngine.Native.csproj` so its pack skips the staged native
-package. A build guard rejects any Debug output on the fresh CI shard checkout.
-Native matrix and sync builds use `scripts/build-release-tests.sh`, including reduced shard solutions.
-Engine shards do not build the outside-solution renderer tooling or its offline verifier. The explicit
-`Renderer.Perf.Tooling.Tests` target owns that process-test prerequisite.
+test projects. Metal's `projects-1` also builds `Render.Tests`. The `rest` shard of `vulkan-native` also
+builds `Render.Tests` for its shader-cache check. Unsharded paths still restore and build `KhaozEngine.slnx`.
+Build selection leaves test selection and both coverage guards unchanged. `scripts/build-release-tests.sh`
+preserves Release on every project reference with `ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise
+MSBuild resets references the built solution does not list to their default configuration, which is Debug.
+Reduced shard solutions leave out most references, and the full solution leaves out
+`native/KhaozEngine.Native.csproj` so its pack skips the staged native package. A build guard rejects any
+Debug output on the fresh CI shard checkout. Native matrix and sync builds use
+`scripts/build-release-tests.sh`, including reduced shard solutions. Engine shards do not build the
+outside-solution renderer tooling or its offline verifier. The explicit `Renderer.Perf.Tooling.Tests` target
+owns that process-test prerequisite.
 The Windows-only NuGet cache still excludes every KhaozEngine extraction, and only runs on `main` save it,
 because a 1.2 GB copy per PR ref pushed the repository past its Actions cache limit and evicted other
 caches. PR runs restore the entry `main` saved. The

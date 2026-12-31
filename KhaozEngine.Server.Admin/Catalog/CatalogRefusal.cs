@@ -75,9 +75,9 @@ public sealed record CatalogNotEmptyPayload(string Error, string Reason, int Act
 /// How a refusal becomes a result, in ONE place: which statuses the authoring store's reason tokens map to,
 /// and what the body carries.
 /// <para>
-/// <b><see cref="From"/> maps four tokens to a 409 and every other refusal to a 400.</b> A publish in flight,
-/// a draft target already held by another intent, text state that changed under a discard or a commit, and an
-/// open draft holding work an import would absorb are all state a console does not control in the request,
+/// <b><see cref="From"/> maps five tokens to a 409 and every other refusal to a 400.</b> A publish in flight,
+/// a draft target already held by another intent, text state that changed under a discard or a commit, a draft
+/// that is not the reviewed one, and an open draft holding work an import would absorb are all state a console does not control in the request,
 /// so each carries a remedy, and a caller resolves it by acting on the draft and re-reading rather than by
 /// rewriting the payload. An unknown type, an unknown field, an unknown row and a malformed body are the
 /// caller's own payload, and no retry fixes them. A base version that moved, a catalog that is not empty and a
@@ -101,6 +101,10 @@ internal static class CatalogRefusal
     /// <summary>What an operator does about a draft whose text changed under a discard or a commit.</summary>
     public const string TextStateMismatchRemedy =
         "read the draft again with catalog-draft. Another operator changed its rows, text or languages after this request read it, and nothing was deleted or written. Repeat the action only if the draft you now read is the one you intend to act on.";
+
+    /// <summary>What an operator does when the draft is no longer the one that was reviewed.</summary>
+    public const string DraftChangedRemedy =
+        "read the diff again with catalog-diff. The draft changed or was replaced after it was reviewed, and nothing was published. Publish with the draftHash of the new diff only if the draft it shows is the one you intend to publish.";
 
     /// <summary>A refusal about the REQUEST rather than about the content, carrying no finding.</summary>
     /// <param name="error">The human-readable refusal.</param>
@@ -170,6 +174,10 @@ internal static class CatalogRefusal
             case ContentAuthoringException.TextStateMismatchReason:
                 return AdminActionResult.Conflict(new CatalogConflictPayload(
                     failure.Message, reason, TextStateMismatchRemedy));
+
+            case ContentAuthoringException.FrozenDraftChangedReason:
+                return AdminActionResult.Conflict(new CatalogConflictPayload(
+                    failure.Message, reason, DraftChangedRemedy));
 
             case ContentAuthoringException.DraftOpenReason:
                 return AdminActionResult.Conflict(new CatalogConflictPayload(

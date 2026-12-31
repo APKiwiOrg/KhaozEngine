@@ -8,7 +8,7 @@ from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
 from compile_commands import (compile_arguments, compile_source, compile_target, compiler_options,
-                               read_compile_commands)
+                               read_audit_database)
 from native_fp_exceptions import SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options
 from native_separate_tests import SEPARATE_TESTS
 from native_sub_builds import SUB_BUILDS
@@ -226,12 +226,12 @@ def main():
     args = parser.parse_args()
     database = args.compile_commands
     try:
-        entries = read_compile_commands(database.read_bytes())
+        entries = read_audit_database(database)
         domains = None if args.domains is None else args.domains.split(";")
         counts = audit_release_fp(args.rid, entries, domains)
         if args.test_compile_commands is not None:
             database = args.test_compile_commands
-            test_entries = read_compile_commands(database.read_bytes())
+            test_entries = read_audit_database(database)
             test_domains = {TARGET_DOMAIN[target] for target in counts if target in TARGET_DOMAIN}
             if domains is not None:
                 test_domains = domains

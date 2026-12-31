@@ -12,12 +12,12 @@ public sealed class RoutePublicationDigestTests
 {
     [Theory]
     [InlineData(0, "6E4C8E09AA583E91/DE4E57320ED16394")]
-    [InlineData(1, "6E4C8E09AA583E91/4154257B72CFF48D")]
-    [InlineData(2, "6E4C8E09AA583E91/63344C3C8E203F78")]
+    [InlineData(1, "6E4C8E09AA583E91/AC057BAAA545EEE9")]
+    [InlineData(2, "6E4C8E09AA583E91/95FB3B09C9E31FD5")]
     public void StraightenedRequestsPublishIdenticalRouteBitsAndCalls(int schedule, string expected)
     {
-        var fixtures = RouteCalibrationFixture.StraighteningRows()
-            .Concat(RouteCalibrationFixture.WholeRoutes().Take(3));
+        var fixtures = RoutePublicationFixture.StraighteningRows()
+            .Concat(RoutePublicationFixture.WholeRoutes());
         var digest = new PathPublicationDigest();
         foreach (var fixture in fixtures)
         {

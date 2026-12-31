@@ -9829,6 +9829,10 @@ DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 // steps per stair) - register each with physicsWorld.AddStatic(shape, pose)
 ```
 
+`DungeonStamp.Build` needs `khaoz_native` with the worlddata domain as soon as a static is turned, by the plot's yaw
+or by the direction of a stair. Without the library it throws `NativeLibraryUnavailableException`, an
+`InvalidOperationException`. A layout with nothing turned still stamps, so the failure depends on the seed.
+
 Dungeons are open-top by default. Set `config.CeilingMode = DungeonCeilingMode.Roofed` (optionally
 `CeilingHeightMeters`, default the floor height) for turnkey roofed interiors: both sinks then roof every
 walkable cell - and each stair shaft's `StairVoid` headroom cutout - at that cell's `floorY + ceiling height`,
@@ -10112,9 +10116,11 @@ smoothing, and their existing arithmetic.
 
 ### Plan a route
 
-`GridPathPlanner` is the shipped `IPathPlanner`: the legacy point query uses a same-layer line-of-sight
+`GridPathPlanner` is the shipped `IPathPlanner`: a point query without a graph uses a same-layer line-of-sight
 fast path, otherwise an 8-connected A* search with corner-cut prevention and string-pulled waypoints,
-crossing layers over `NavSpace.Links` where present:
+crossing layers over `NavSpace.Links` where present. The search is native, so the process needs the `khaoz_native`
+library of `KhaozEngine.Native`. The first planner over a space copies its grids into native memory, about 20 to 60
+bytes a cell, so make it at load and not in a tick. Later planners over the same space share the copy:
 
 ```csharp
 var planner = new GridPathPlanner(space);
@@ -10142,15 +10148,14 @@ shortcuts or string pulling.
 Region discovery records admitted members before expansion. In shared frames, priority scales local octile
 distance to the admitted members' containing cell-index box. This uses the same metric as the cached cost
 ratio despite rounded world centres at large origins. Differing frames retain scaled world XZ distance to
-the extent square. Both apply on every layer. The member box is a value in reused scratch and introduces
-no query allocation. Separate finite-safe progress compares actual admitted members. Point progress compares
-physical 3D feet positions.
+the extent square. Both apply on every layer. Separate finite-safe progress compares actual admitted members. Point
+progress compares physical 3D feet positions.
 Complete searches follow the [numeric cost contract](../KhaozEngine.Navigation/README.md#numeric-cost-contract),
 including its edge-count/arithmetic-envelope error bound and absolute-tolerance scale range. Unlimited
 finite reachability is exact, and finite-budget results are best effort.
 Route choices change in 23.3.0. Stair links cost at least their spatial metric span and one source cell,
 so diagonal Stairs no longer receive a discount. The Navigation README owns the complete cost contract.
-Work is `O(N + E*M)` and storage is `O(N + M)`.
+Work and storage follow the cells of the extent square, the expanded nodes and the members, never the size of the map.
 The AABB reduces exact predicate calls, not `M` for valid predicates. `MaxExpandedNodes` bounds expanded
 nodes only, so it does not bound topology discovery or all query work.
 
@@ -10472,7 +10477,7 @@ The returned profile owns pure data and stays usable after the builder, provider
 ```csharp
 public sealed class GroundNavigation
 {
-    public NavSpace Space { get; }
+    public NavSpace? WholeSpace { get; }
     public IRegionPathPlanner Planner { get; }
     public float AgentRadius { get; }
     public float AgentHeight { get; }
@@ -10483,6 +10488,7 @@ public sealed class GroundNavigation
     public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
+    public GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet);
     public void Validate(EffectiveMovementBinding binding);
     public void Validate(in MoveTuning tuning);
     public void PrepareTerrainDescents();
@@ -10545,9 +10551,21 @@ and area restrictions but leave clearance to placement and swept-shell proofs. A
 a climbable slab does not reject the resting pose for that floor's low headroom. The candidate's own headroom and
 raw surface ownership band still apply. Legacy footprints retain captured headroom checks. Grounded extraction respects
 `MaxLayerCells` before dense arrays, emits Stair seams and never creates Hop links. An opted-in Contact profile additionally proves one-way Drop links after ordinary traversal.
-`Space.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
+`WholeSpace.Links` contains candidate topology, including Drop for enabled Contact profiles. Accepted links are a separate guarded graph used by
 `Planner` and `AllowsSegment`. The planner requires the exact profile radius and returns unsmoothed cell-centre
-waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`.
+waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`. Both ask the native
+ground search, described in the
+[Movement package guide](../KhaozEngine.Movement/README.md#the-native-ground-search) with its load-time costs.
+
+`FindStands` lists every place where the body may stand in the square around a point and in the point's own cell. A
+half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
+height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
+that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
+square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+
+`WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
+profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
+route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
 
 `AllowsSegment` is a pure endpoint and segment guard. It refuses unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and admits a cross-layer segment only
@@ -10930,7 +10948,7 @@ Round 2 D adds the driver layer in the same opt-in package. Keep the package ref
 <PackageReference Include="KhaozEngine.Movement" Version="25.0.0" />
 ```
 
-`MoveToRange` consumes a `GroundNavigation` profile or an equivalent guarded `IRegionPathPlanner` composition.
+`MoveToRange` consumes a `GroundNavigation` profile.
 It observes the mover's current capsule against the target's exact capsule, box or point shape with zero client
 tolerance. `MoveState.Position` is the mover's capsule centre. Navigation receives feet, using the mover's own
 half-height, and a capsule target uses its own half-height. The tick validates and evaluates current reach, then
@@ -10957,10 +10975,6 @@ public sealed class MoveToRange
 {
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow = null);
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
     public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);
@@ -11221,8 +11235,8 @@ target death, action dispatch and any final authoritative tolerance check.
 
 Use `PathFollowConfig.Planning` to spread region planning over simulation ticks. Check
 `GroundNavigation.SupportsPlanningRequests` and create a pool with
-`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile and every straightener bound
-to it, including the one `MoveToRange` creates when straightening is enabled. Use one workspace per
+`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile or view and every mover of it,
+including a `MoveToRange` with straightening enabled. Use one workspace per
 sharing follower or mover to avoid queueing. Prewarm for the largest expansion and snap limits the
 owners will use. Keep the pool alive while its owners use it, reset them before dropping them, and
 dispose the pool last. Serialize ticks, resets, reads and disposal for each pool. The
@@ -11232,9 +11246,9 @@ wiring.
 A call that has a workspace spends at most the larger of the quota and the largest indivisible
 operation weight. The first operation always runs and later operations must fit the remaining quota.
 `PathPlanningConfig.MinimumQuotaUnits` covers the largest weight, so a configured follower or mover
-stays within its quota. With the same engine version, equal frozen inputs and equal workspace stamp
-history spend equal total units under any quota schedule, on every machine whose numeric kernel makes
-the same planning decisions. A waiting request spends nothing. Once it holds a workspace, it completes on the
+stays within its quota. With the same engine version, equal frozen inputs spend equal total units under any
+quota schedule, on every machine whose numeric kernel makes the same planning decisions. A waiting request spends
+nothing. Once it holds a workspace, it completes on the
 call that runs its last operation, or on its first call if it has no operations. For total work W
 greater than zero, completion needs at most W planning calls, and at fixed quota q at least the largest
 weight L it needs at most `ceil(W / (q - L + 1))` calls. A quota bounds work. Elapsed time varies
@@ -11258,39 +11272,22 @@ and returning `InRange` also drops it. If the capsule no longer matches the navi
 tick refuses it before any cancellation, so reset the old mover and use a compatible profile. The
 result has the same status and waypoint bits as
 synchronous planning for the same frozen start, goal, radius and query budget, including the
-straightening fallback captured at the start. Leave `Planning` unset for point queries, custom
-planners and views with query-time area exclusions. They plan synchronously.
+straightening fallback captured at the start. Point queries plan synchronously. A request whose goal is your
+own function judges the goal's cells in one go on its first advance, outside the quota.
 
 Publication depends on the ordered operations and their weights, the sequence of owner calls and
 quotas, the workspace grant and the adoption rule. For equal publication ticks, keep simulation inputs,
 engine version, quotas, pool counts and memberships, call order within each tick, and Reset or
-cancellation events fixed. This also reproduces workspace stamp maintenance. A smaller pool makes
+cancellation events fixed. A smaller pool makes
 publication depend on the work and releases of earlier requests. Keep a supplied region predicate
 pure until the result is ready or cancelled. Equal route bits across platforms also depend on the
 numeric kernel.
 
-Choose a quota on the hardware that runs the simulation. From an engine source checkout, the
-calibration diagnostic reports sampled timings, work units by kind, and slice counts at several quotas.
-Compare those observations with the workload and time available on your own hardware. Work units
+Choose a quota on the hardware that runs the simulation. Time the owner's ticks on your own map at several quotas,
+with the longest routes that your creatures ask for, and take the largest quota that fits your tick. Work units
 and `PathPlanningConfig.MinimumQuotaUnits` can change between engine versions, so a tuned quota
 belongs to the engine version it was measured on. Check it against the runtime minimum after an
-upgrade.
-
-```bash
-DOTNET_TieredCompilation=0 KE_ROUTE_CALIBRATION_TIMING=1 dotnet test KhaozEngine.Movement.Tests -c Release --filter FullyQualifiedName~RouteCalibrationDiagnosticsTests.ReportsRouteCalibrationTimes --logger 'console;verbosity=detailed'
-```
-
-On 2026-11-22, one development machine (Apple M2 Max, arm64, .NET 10, tiered compilation off) provided
-the reference measurements. The machine was busy. Rescaling the measured operations to the calibrated
-table gives about 6 ns per unit for common work (5.7 to 6.7 ns), and 4.3 and 4.4 ns for the two rare
-reconstruction steps with weight 1. A search unit in a constrained unreachable fixture cost about
-2.7 ns against 6.7 ns in the open-ground expansion fixture. For the footprint-heavy requests at quotas
-of 1,024, 4,096 and 16,384 units under the weights in force before calibration, the observed 99th
-percentile advance cost per unit was about 1.2 to 1.45 times the median. Those advances were not
-measured again under the calibrated table. The 64 and 256 unit rows are left out of that range
-because clock overhead can be material at those quotas. These figures describe that machine and
-those fixtures. Use your own measurements for deployment
-and see the [calibration rationale](design/REGION-ROUTE-PLANNING.md#calibration) for the limits.
+upgrade. The [weight table](design/REGION-ROUTE-PLANNING.md#weight-table) says what one unit stands for.
 
 ### Route-free approach (`DirectMoveToRange`)
 
@@ -12184,12 +12181,13 @@ only loading goes headless.
 The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint between steps and restore it
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
 origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
-state. Restore requires the exact same native build and schema because it includes solver-specific state.
+state. Restore requires the same native build identity and schema because it includes solver-specific state.
+Rebuilding with the same checkpoint source inputs, compiler, target, flags and configuration preserves the identity.
 For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
 
-Restore only trusted snapshots emitted by the same engine build. Build and schema checks establish
+Restore only trusted snapshots from a build with that identity. Build and schema checks establish
 compatibility, and unkeyed integrity checks detect corruption. The host establishes provenance and
 keeps untrusted network, content and save inputs out of restore.
 
@@ -12913,12 +12911,13 @@ they sample different world positions (#1296). The transition remains determinis
 per-frame randomness (a `crossfadeWidth` of 0 is a hard swap). `weldCell` is the vertex-cluster weld size (metres): bigger cells decimate harder (trunks go
 blobby, canopy shape and colour hold), 0 keeps the full-detail merge. Decor-ring chunks show the merged mesh too,
 so the far field is visible forest rather than bare terrain, while staying render-only for physics (no scatter, no
-prop colliders). The bake is a **runtime** merge+weld at chunk load (`PropHlod.BuildMergedMesh`, pure and
-deterministic), built through `PropClusterRenderer.BuildCpu` without GPU access and applied on the scene thread.
+prop colliders). The bake is a **runtime** merge+weld at chunk load, pure and deterministic, built through
+`PropClusterRenderer.BuildCpu` in the native library without GPU access. The scene thread only uploads the result.
 Flattening preserves coincident corners with distinct flat material colours. Equal flat colours still weld.
 There is no offline artifact to generate and no manifest field to stamp. Everything defaults off, so a layer
 without `WithHlod` draws its props at every distance exactly as before. `PropHlod.Merge` / `Weld` /
-`CrossfadeAt` are public if you want the pieces directly (a bake tool, a custom sink).
+`CrossfadeAt` are public if you want the pieces directly (a bake tool, a custom sink). They follow the same rules in
+C#, and their positions can differ from the drawn mesh by the last bits.
 
 `PropClusterBuildRequest` carries detached placements, `PropClusterKey`, content generation, cluster area and
 `PropLayer`. The owner retains accepted HLOD handles across focus movement and pure ground re-LOD. Apply rejects
@@ -15185,9 +15184,11 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
-You can create a world in memory without the native library. Opening or saving a world folder requires its
-worlddata domain, including for worlds without tile layers. Each open captures the
-manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
+You can create a layer-free world in memory without the native library. Opening or saving a world folder
+requires its worlddata domain, including for worlds without tile layers. Allocating a collision region
+also requires that domain, including when baking collision or opening a world with loaded regions in
+`TileEditingDocument`. Each open captures the manifest once and runs any registered migrations on
+that capture. `TileWorldFiles.Open(dir)` exposes the
 original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
 `ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
 A null hash stays null as written in the manifest, and reading a file with that hash refuses with
@@ -15317,6 +15318,10 @@ edit, and a wall is one edge shared by two tiles (the baker sets the bit on both
 objects. Pass `Rebake` a rect covering the FULL footprint of anything you removed, measured with
 `TileFootprint.Of` before the removal, because a rebake can only re-derive the tiles it clears. Branch on
 `TilePath.Reached`, never on `Tiles.Count`: a partial walk to the nearest reachable tile carries steps too.
+The bake runs in C++. Every region has to have the document's plane count, and a map that you rebake has to have it too.
+Otherwise the call throws `TileWorldException` with `RegionPlaneCountMismatch` or `CollisionPlaneCountMismatch`. A rebake
+that throws leaves the map as it was. Several threads may bake one document while nobody writes or saves it, and a native
+renderer may take its version of the world beside them.
 
 The `Bake` overload taking `Func<int, int, int, bool> groundBlocked` replaces only the ground rule. Its arguments
 are absolute world tile X and Z plus a zero-based plane, and it runs once for every tile and plane in every loaded
@@ -15343,14 +15348,13 @@ on it, so an interaction click against a walled-in target costs one window rathe
 Both pathfinder entry points require the window's near and exclusive far edges to fit signed 32-bit tile
 coordinates. A start and radius that cross the boundary throw instead of wrapping to the opposite extreme.
 
-**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The default call allocates the two
-`(2r + 1)^2` window arrays every search, about 83 KB at radius 64, which is nothing for an editor click and is
-the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays plus the BFS queue and
-is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
+**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The search runs in C++. The default
+call allocates its `(2r + 1)^2` distances and parents every time, about 83 KB at radius 64, which is nothing for an
+editor click and is the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays, the queue
+and a step buffer and is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
 bigger radius later grows it once, and `Capacity` reports the window it currently holds. It is one mutable
-buffer set and NOT thread safe, so give each worker its own. The walk does not change: `FindPath` resets the
-window to exactly what fresh arrays hold before every search, so a scratch-fed path is byte identical to the
-allocating one.
+buffer set and NOT thread safe, so give each worker its own. The walk does not change: a scratch-fed path is byte
+identical to the allocating one.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
 lattice. It consumes `TileGroundTriangles` for the canonical cut, authored diagonal split and `TileLatticePoint`
@@ -15444,12 +15448,17 @@ largest cell at or below 25 cm dividing `TileSize`. `CellsFor` caps the side at 
 from all source interiors and stays fixed across re-centres. Membership is floor-inclusive, top-exclusive in
 the shader's float32 code space, shared with CPU queries.
 
-The view captures detached inputs, collects and rasterizes on one background worker, and applies only the
-newest generation at `Draw(focus)`. `AppliedInteriorCut` and the scene field publish together. Before the
-first result both picture and picks are uncut. While re-centring they keep the previous field until its
-replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
-`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh` and
-`interior.step`. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
+After an edit, a load, an unload or a window move, the view takes a lease of the published world, and one background
+worker makes the field from it in the native library. `Draw(focus)` applies a field only when it differs from the
+applied one. A moved window supersedes a build under way. An edit waits until that build has landed, so a world that
+is edited in every frame shows its cut in steps, and a capture shows the newest world. `AppliedInteriorCut` and the
+scene field publish together. Before the first result both picture and picks are uncut. While re-centring they keep
+the previous field until its replacement arrives. Replacing `InteriorMeshes` or changing layers clears stale fields.
+A world that only the managed collector can read has no cut: a tile size outside 0.001 to 1,000 m, a region that
+lacks a plane or has a short layer, or a roof on a plane that the world lacks.
+`TileWorldViewOptions.Log` receives each source issue once: `interior.wall-inner-edge`, `interior.diagonal-wall`, `interior.roof-mesh`,
+`interior.step`, `interior.room` for a room that is left out because its ceiling lies below its floor or two of its
+sides are equal, and `interior.managed-only` for a world without a cut. The view logs `interior.window` once when the cell cap reduces the window's physical extent.
 An unsafe wall leaves affected tiles uncut. An unreadable roof keeps its ceiling fallback.
 
 `CutArchetypeIds` is the view's internal union of opted-in layer archetypes, refreshed when `PropLayers`
@@ -15557,7 +15566,7 @@ library requirements below.
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
 | Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
-| The native library | Opening a world file and creating a layer in memory both require the worlddata library. When the library is unavailable, both operations throw the native load refusal, an `InvalidOperationException` |
+| The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 
 ```csharp
 // Before: plane.Heights = heights;                 The world and the caller shared one array.
@@ -15726,9 +15735,10 @@ so a server or a tool never drags in `Render3D`.
 var scene = new Scene3DTileWorldScene(scene3d);              // the shipped ITileWorldScene, tests use a fake
 var resolver = new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight);  // a game supplies its own ITileMeshResolver
 using var view = new TileWorldView(scene, doc, catalogs, resolver);
-var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);  // TileWorldSource
+var residency = new TileRegionResidency(source, view,         // TileWorldSource
+    new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3));
 
-residency.PrimeAround(playerTile);                           // teleport: fill the ring and settle NOW
+residency.PrimeAround(playerTile);                           // teleport: load the ring, settle its gameplay ground now
 
 // per frame
 view.Observer = playerTile;                                  // drives the roof rule
@@ -15964,9 +15974,8 @@ material base colour, so a palette-painted kit needs no textures. The full contr
 
 ### Large TileWorld LOD, HLOD and region residency (18.38.0)
 
-The default stays the existing synchronous region ring and ordinary props at `PropDrawRadius` 96 m. Opt selected
-archetypes into the shared cluster owner through `TileWorldViewOptions.PropLayers`, then give the residency the
-three-state profile:
+By default props draw out to `PropDrawRadius`, 96 m. Opt selected archetypes into the shared cluster owner through
+`TileWorldViewOptions.PropLayers`, then give the region ring radii that reach as far:
 
 ```csharp
 var treeLayer = new TilePropLayerDefinition
@@ -15986,7 +15995,6 @@ using var view = new TileWorldView(scene, doc, catalogs, resolver, options);
 var regions = new TileRegionResidency(
     source,
     view,
-    TileResidencyConfig.Default,
     new TileRegionResidencyProfile(GameplayRadius: 4, DecorRadius: 10, UnloadRadius: 12));
 ```
 
@@ -16057,8 +16065,8 @@ contains a bridge, overlay, shaped cut or material change. Transition edges reta
 Roads, rivers, bridge approaches, material boundaries, voids and region seams therefore keep their authored
 shape while large uniform interiors collapse.
 
-CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first,
-then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
+CPU ground, cover and HLOD builds run on background workers. The scene thread applies ready water proofs first
+and cover behind all ready ground, then orders by distance within each priority. Full ground, cover, coarse ground and HLOD have independent caps. A decor region promoted into the
 gameplay radius, by `Update` or `PrimeAround`, builds its full ground and cover in the background and keeps its
 coarse ground and far clusters drawing until the full ground replaces them. With `AuthoredBed`, the build worker
 proves the promoted ground's water and the beds that read it, and the scene thread swaps them in one frame. Old
@@ -16256,16 +16264,22 @@ for opted-in archetypes using `AppliedInteriorCut`. `TryHeightAt` and physics su
 
 **Two conventions carry over from the document.** World z is MINUS tile z (`TileWorldSpace`), so a region-local
 ground mesh runs from 0 to minus 64 tiles on z and `TileGroundMesher.WorldMatrix` translates it into place, and
-an object's yaw is NEGATIVE per quarter turn, which is what makes `Matrix4x4.CreateRotationY` turn clockwise seen
+an object's yaw is NEGATIVE per quarter turn, which is what makes the turn about +Y run clockwise seen
 from above with north up. Both are the price of one thing worth having: (east, north, up) = (+x, -z, +y) is a
 right-handed triple, so a single top-down view has north UP and east RIGHT instead of trading one for the other.
+
+**Ground comes finished from the build.** The view calls `ITileWorldScene.LoadGround(prepared, material)`, and the
+shipped scene only copies the streams it gets. The default of the interface uploads `prepared.Mesh` through
+`LoadMesh(mesh, material)`, which computes the outline normals and merges the vertices on the scene thread again. A
+scene that wraps `Scene3DTileWorldScene` therefore forwards `LoadGround` too. `TileGroundMesher.Build` hands the
+document to its native side, so call it on the thread that owns the document.
 
 **The view coalesces, the residency streams.** `MarkDirty` grows a tile rect by a 2-tile margin before turning it
 into region marks, because corner heights, central-difference normals and the four-tile corner blend all read ACROSS
 region borders, so an edit one tile inside a border changes the neighbour's mesh. `Flush` then rebuilds oldest first
 up to `TileWorldViewOptions.MaxRebuildsPerFlush` (16), leaving the rest counted by `PendingRebuilds`, and
-`Flush(int.MaxValue)` is the settle-now form for a view without a residency profile. A region kept by a three-state
-profile is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
+`Flush(int.MaxValue)` is the settle-now form for directly loaded regions. A region kept by `TileRegionResidency`
+is never meshed in `Flush`: its marks submit background ground builds, plus cover once per region for a
 gameplay region, while the previous mesh keeps drawing, so `Flush(int.MaxValue)` no longer settles profile ground.
 Only `PrimeAround` and explicit offline `SettleForCapture` calls do. With an authored water bed the next mark on
 such a region stays in `PendingRebuilds` until that ground has landed in `Draw`, so a loop that calls
@@ -16275,6 +16289,11 @@ every loaded ground mesh or cover cache affected by its border data, solid footp
 A dirty region is never streamed out (unloading unsaved edits would throw, so it stays resident and logs once), and
 a torn region file throws `TileWorldException` straight out of `Update` rather than drawing a hole. The refusal
 carries `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`.
+
+**Profile ground and cover arrive over several frames.** One `Draw` applies at most about 8 MiB of upload for a
+region kept by a residency profile, ground before cover and always at least one region's worth of either, so dense
+cover can appear some frames after its ground. `SettleForCapture` applies everything at once. `PrimeAround` applies the
+ground of its arrivals at once, and their cover stays limited.
 
 **Translucent overlays.** `ITileWorldScene.DrawOverlayMesh(mesh, world)` forwards the scene's unlit,
 depth-tested, alpha-blended overlay pass, which does not write depth. Use it for route highlights or range
@@ -16349,6 +16368,9 @@ if (editing.IsDirty) { TileWorldFile.Save(doc, dir); editing.MarkSaved(); }
 history position from `MarkSaved` and the authored content. A command supplies dirty areas for its effects.
 Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
 each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
+An entry with a `FoliageLayerId` reports that layer alone, over the tiles that its raster covers. Collision skips it.
+Give the editor and the view of one world the same `TileWorldCatalogs` object, because two objects, even with equal
+entries, are compared again at every step.
 
 Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
 or save. Undo and redo also seal it. The MCP tool seals after every command.
@@ -17694,12 +17716,11 @@ and endpoint membership use exact 3D reach including capsule extent and target h
 
 Pursuit always sets `PathQueryBudget.WalkOnly`, which makes the grid planner skip Hop and Drop links while keeping
 Stair and ordinary accepted walking exits. The default is false for existing queries. The profile planner and
-route straightener preserve the option. Pursuit also refuses every non-Walk waypoint, even from another planner.
+its straightening preserve the option. Pursuit also refuses every non-Walk waypoint.
 Actual-to-route entry and shortcuts use the profile's supported-walk segment guard. Partial, unreachable, empty,
 non-walk and invalid endpoint or entry routes return NoPath with `GroundPursuitDetail`. Profile mismatch,
 airborne, swimming and incompatible commitment state return UnsupportedState. Malformed parameters throw BCL
-exceptions. The lower-level constructor accepts equivalent guarded planning, space and segment admission, with
-runtime profile compatibility owned by its caller.
+exceptions.
 
 An ability can refuse an area that ordinary movement permits by supplying
 `navigation.ExcludingAreas(wetSurfaceBit)`. Area bits come from the game's `NavAreaClassifier`.
@@ -17717,7 +17738,6 @@ original profile with the same budget. When that original route is complete and 
 the result is NoPath with `GroundPursuitDetail.ExcludedArea` and zero direction. Otherwise the existing filtered
 route detail remains. The diagnostic route never authorizes travel. Each failed filtered plan can therefore
 consume two query budgets. Omitting the view preserves existing pursuit behavior.
-Use the profile constructor for this diagnostic. The lower-level constructor has no original profile to compare.
 
 Load a server-side `GroundNavigation` profile for the actor's actual capsule and movement binding before
 constructing the pursuit. `GroundMoveContext` is caller-owned and used sequentially. The authoritative actor state
@@ -23467,7 +23487,8 @@ and the default dissolved method calls the plain method, so older custom scene i
 The convenience overloads remain on `Scene3D` because the tile-world seam supplies the group.
 Clustered tile objects reuse the live prop renderer's full and LOD1 dissolve decisions. Their selected HLOD
 mask is built on demand with `PropHlod.BuildPlacementMesh`, which performs the whole cluster weld before
-retaining the chosen placement's triangles, so shared-cell averages match the live merged mesh.
+retaining the chosen placement's triangles, so shared-cell averages match the live merged mesh to the last bits of
+its positions.
 
 `DrawMeshSilhouette` remains a separate compatibility API. Its width is in world metres and it expands an
 inverted hull, which is useful when world-space growth is intentional.
@@ -23781,6 +23802,9 @@ The renderer-free foundation, one line each (all pure .NET / `System.Numerics`, 
   without inferring the missing name from prose. Root and array-element locations have no property name.
   An unknown property rejected by `additionalProperties` has its full instance path and property name.
   Malformed instance JSON still throws `JsonException`.
+  `JsonSchemaValidator.Prepare(schemaJson)` builds the schema once for checking many instances and gives the same
+  reports through `PreparedJsonSchema.Validate(instanceJson)` when every `$ref` resolves at build. It is not thread
+  safe, so give each parallel worker its own.
 - **`KhaozEngine.Serialization`**: shared `System.Text.Json` baselines. **JSONC (JSON with `//` / `/* */`
   comments and trailing commas) is the engine standard for hand-authored config, manifests, settings, and
   saves**: the `Jsonc` class is the single read policy every engine JSON load routes through (`Jsonc.Deserialize`
@@ -24547,13 +24571,19 @@ ContentDraft draft = await store.ApplyEditsAsync(
     ct);
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion)
+    {
+        ExpectedDraftHash = draft.Hash,             // the draft that was reviewed
+    },
     ct);
 ```
 
 `ExpectedBaseVersion` is required, not optional: two consoles cannot both publish the same draft, and the
 second one is refused with `base-version-moved` rather than producing a second version. The row publisher
 also reports `ContentAuthoringRefusal.BaseVersionMoved`, with `ExpectedBaseVersion` and `ActualBaseVersion`.
+`ExpectedDraftHash` has to be set as well. Give it the `ContentDraft.Hash` of the draft the person reviewed, and the
+store refuses any other draft with `FrozenDraftChanged`, so an edit made in between is not published unseen. Null
+publishes whichever draft stands and belongs in a seed or a test, never in a console.
 The result carries the
 new number, both manifest hashes, and the chunk accounting, so an operator sees that an edit to one row
 rewrote one chunk and reused the rest. `ContentRollback` builds a reviewable draft that restores an earlier
@@ -24598,7 +24628,7 @@ host trigger. `StoredEditOperationUnknown` carries `Type`, `Id`, `ActualOperatio
 need these refusals. A database ordinal is distinct from the submitted batch's zero-based `EditOrdinal`.
 SQL Server additionally reports `DraftEditIdentityMissing` with `Type` and `Id`, and `FamilyIdentityMissing`
 with `Type` and `FamilyKey`, when an insert returns no identity. Its contention adapter reports
-`TransactionContended` with `SqlErrorNumber` 1205 or 3960, while retaining the legacy `base-version-moved`
+`TransactionContended` with `SqlErrorNumber` 1205, 3960 or -2 (a wait past the command timeout), while retaining the legacy `base-version-moved`
 token and the same 409 handling. These provider numbers are typed values, never parsed message text.
 
 Text binding reports `TextBindingRowUnknown` with `Type`, `Id` 0 and `RowKey`. Final-row checks
@@ -24713,7 +24743,7 @@ ContentDraft draft = await text.ApplyChangesAsync(
     ct);
 
 await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn pass", expectedBaseVersion: draft.BaseVersion) { ExpectedDraftHash = draft.Hash },
     ct);
 ```
 
@@ -25056,25 +25086,25 @@ Planner rules, which the runner cannot enforce for you:
   publish refused after allocation burns ids and a predicted id would then be wrong.
 
 What the runner guarantees. A run with nothing pending writes nothing at all. Each definition publishes as
-its own version. A draft is PUBLISHED as it stands only when the actor, the note and the exact edits all
-match one definition's fresh plan. A draft is DISCARDED only when the runner can prove every edit in it is its
-own work: the actor matches and each edit equals an edit of a plan this run computed. Anything else is
-`OperatorDraftOpen`, untouched. The pin is
+its own version. A run opens its draft in one transaction that refuses while any other draft is open, so the edits
+of an upgrade and of a person never mix. It finishes another run's draft only when the actor, the note and the exact
+edits all match one definition's fresh plan. It discards only its own draft, compared by opener, time, base version,
+note and edits. Any other draft is `OperatorDraftOpen`, untouched, and the message names it. The pin is
 never moved. A pin on the active version does not block the publish and the report names the version to repin
-to. Before every publish it freezes the draft, re-reads it and requires exactly its own plan on the expected
-base, so an operator edit that lands in the draft is never published inside an upgrade. It freezes only a
-draft it has just read as exactly its own plan, and it releases that marker on every attempt that froze and
-did not publish, so no run leaves behind a draft nobody can edit or discard. A ledger id this build does not
-ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once and both succeed. The work of a
-host that died is finished by the next one without a person.
+to. The store compares the run's draft in the step that reads what it publishes, so an operator edit that lands in the
+draft is never published inside an upgrade. A failed publish releases its freeze, also after a deadlock. A draft that
+stays frozen all the same is taken over by the next run, or opened with `ClearDraftFreezeAsync`, and the message says
+so. A ledger id this build does not ship is `CatalogAheadOfBuild`. Two hosts racing publish each upgrade exactly once
+and both succeed. The work of a host that died is finished by the next one without a person.
 
-What it cannot guarantee through this seam, stated plainly. Discarding a draft and applying into an empty one are
-narrowed and not closed. The store offers no compare and act, so an operator edit landing in the one re-read
-between the proof and the discard, or on the same target in the window where the runner saw no draft, can be
-lost. A console publish of the same draft can be refused because the runner released the marker both share. It
-writes nothing then and can be repeated. Run a hosted upgrade in a maintenance window with editing AND console
-publishing stopped, and give the runner a DEDICATED actor string that no console user authenticates as. A local
-automatic boot has no operator.
+What it cannot guarantee. A store wrapper without the text companion has no discard that compares, so an operator edit
+that lands between the run's comparison and its discard is lost there. A console publish of the same draft can be
+refused because the run's failed publish released the marker both share. It writes nothing then and can be repeated.
+Run a hosted upgrade in a maintenance window with editing AND console publishing stopped, and give the runner a
+DEDICATED actor string that no console user authenticates as. A local automatic boot has no operator.
+
+A wrapper around a store that keeps the upgrade ledger forwards `IContentUpgradeLedger.OpenUpgradeDraftAsync` as well.
+A run calls it instead of `ApplyEditsAsync`, so a wrapper that watches a run's writes watches this call.
 
 A shipped definition never changes its content. A correction is a new id, because the ledger knows an upgrade only
 by its id.
@@ -25180,7 +25210,7 @@ The operator adapter forwards a lower provider refusal as the original exception
 identifiers, findings and inner cause intact.
 
 The shared admin refusal adapter keeps its legacy token mappings and payload shapes. `publish-in-progress`,
-`edit-target-collision`, `text-state-mismatch` and `draft-open` map to 409. Other tokens map to 400 there,
+`edit-target-collision`, `text-state-mismatch`, `frozen-draft-changed` and `draft-open` map to 409. Other tokens map to 400 there,
 with a null token rendered as `malformed-request`. Details, remedies and action-specific conflicts retain
 their existing rendering. A consumer-built exception with a null `Refusal` remains supported.
 The admin text reads use the legacy `text-provenance-unknown` and `text-operation-unavailable` tokens to
@@ -25207,7 +25237,8 @@ The sixteen are `catalog-schema`, `catalog-list`, `catalog-get`, `catalog-edit`,
 `catalog-discard`, `catalog-validate`, `catalog-diff`, `catalog-publish`, `catalog-versions`, `catalog-pin`,
 `catalog-rollback`, `catalog-import`, `catalog-export`, `catalog-sweep` and `catalog-verify`. None returns
 202: an edit completes inside the request against the database, so an operator gets the real answer rather
-than an optimistic one. A rejected edit answers one object error carrying a stable reason token and EVERY
+than an optimistic one. A console sends the `draftHash` of the diff the operator saw back to `catalog-publish` as the
+required `expectedDraftHash`, and a draft that changed since then answers 409. A rejected edit answers one object error carrying a stable reason token and EVERY
 `KEC` finding rather than the first. Optimistic concurrency answers 409 naming both the expected and the
 actual base version, and a draft a publish holds frozen answers 409 naming the remedy. A mutating action
 reached by `GET` is refused 405 with `Allow: POST`. What the caller still owns is the console UI: the engine

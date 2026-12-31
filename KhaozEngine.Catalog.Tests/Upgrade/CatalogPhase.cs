@@ -7,8 +7,6 @@ internal enum CatalogPhase
     RunnerStart,
     /// <summary>The read open draft phase.</summary>
     ReadOpenDraft,
-    /// <summary>The freeze runner draft phase.</summary>
-    FreezeRunnerDraft,
     /// <summary>The read active version phase.</summary>
     ReadActiveVersion,
     /// <summary>The read upgrade ledger phase.</summary>
@@ -27,10 +25,6 @@ internal enum CatalogPhase
     PublishRunnerDraft,
     /// <summary>The discard runner draft phase.</summary>
     DiscardRunnerDraft,
-    /// <summary>The release runner freeze phase.</summary>
-    ReleaseRunnerFreeze,
-    /// <summary>The release scoped runner freeze phase.</summary>
-    ReleaseScopedRunnerFreeze,
     /// <summary>The filesystem pack exists phase.</summary>
     FileSystemPackExists,
     /// <summary>The filesystem pack read phase.</summary>

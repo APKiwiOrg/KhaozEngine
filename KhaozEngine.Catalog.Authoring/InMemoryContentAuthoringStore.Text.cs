@@ -20,7 +20,7 @@ namespace KhaozEngine.Catalog.Authoring;
 /// cannot throw, so a clock, audit or validation failure leaves the draft, the text and the audit unchanged.
 /// </para>
 /// </summary>
-public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthoringStore
+public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthoringStore, IContentExpectedDraftFreeze
 {
     readonly List<ContentTextRevision> _textRevisions = [];
     readonly Dictionary<int, ContentTextLanguage[]> _textLanguages = [];
@@ -122,6 +122,13 @@ public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthorin
     public Task<ContentTextPublishSnapshot> FreezeChangesAsync(
         int expectedBaseVersion,
         CancellationToken cancellationToken = default)
+        => FreezeCompleteAsync(expectedBaseVersion, null);
+
+    Task<ContentTextPublishSnapshot> IContentExpectedDraftFreeze.FreezeExpectedChangesAsync(
+        int expectedBaseVersion, string expectedDraftHash, CancellationToken cancellationToken)
+        => FreezeCompleteAsync(expectedBaseVersion, expectedDraftHash);
+
+    Task<ContentTextPublishSnapshot> FreezeCompleteAsync(int expectedBaseVersion, string? expectedDraftHash)
     {
         lock (_gate)
         {
@@ -142,6 +149,7 @@ public sealed partial class InMemoryContentAuthoringStore : IContentTextAuthorin
                     ContentAuthoringException.NoOpenDraftReason);
             }
 
+            ContentDraftFreezeRefusals.RequireExpected(expectedDraftHash, open, expectedBaseVersion);
             ContentVersionTextSnapshot baselineText = TextSnapshotAt(_activeVersion);
             ContentDraft frozen = Reframe(open, open.BaseVersion, open.Changes, _activeVersion);
             var snapshot = new ContentTextPublishSnapshot(_storeEpoch, ReadBaseline(), baselineText, frozen)

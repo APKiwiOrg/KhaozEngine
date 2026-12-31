@@ -6,7 +6,6 @@ using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public sealed class CertifiedMeshSweepTests
 {
     internal static TriangleMeshShape Quad(bool reverse = false) => new(

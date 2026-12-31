@@ -29,8 +29,8 @@ internal readonly record struct SqlServerCatalogScope(SqlConnection Connection, 
 /// provider.</b> SQLite serializes in process behind one held connection and a semaphore, which is correct for
 /// the single-node case it exists for. This backend exists for the shared case, where the second console is in
 /// another process and often on another machine, so an in-process gate would guard nothing. The database does
-/// the serializing instead, through an <see cref="IsolationLevel.Serializable"/> transaction, and two consoles
-/// publishing at once are a deadlock or an abort rather than a race.
+/// the serializing instead, through an <see cref="IsolationLevel.Serializable"/> transaction, and a second console
+/// that writes the draft waits for the first one.
 /// </para>
 /// <para>
 /// <b>A serialization failure surfaces as the 409 the optimistic check already produces.</b> SQL error 1205

@@ -436,7 +436,7 @@ public class AuthoringValueTests
     {
         // Spec 10.6: expectedBaseVersion is optimistic concurrency and it is REQUIRED. The minimum builds
         // are consumer supplied, and omitted they carry FORWARD rather than resetting to 0.
-        var request = new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", 47);
+        var request = new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", 47) { ExpectedDraftHash = null };
 
         Assert.Equal(47, request.ExpectedBaseVersion);
         Assert.Null(request.MinimumServerBuild);

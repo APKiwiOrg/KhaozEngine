@@ -44,7 +44,7 @@ ContentDraft draft = await store.ApplyEditsAsync(
     note: "autumn price pass");
 
 ContentPublishResult published = await store.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", draft.BaseVersion));
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", draft.BaseVersion) { ExpectedDraftHash = draft.Hash });
 ```
 
 `ContentAuthoringSchemaMode` governs initialization in the durable providers:
@@ -241,7 +241,7 @@ including the transaction that writes the new version.
 ```csharp
 var publisher = new ContentPublisher(store, idPersistence, registry);
 ContentPublishPlan plan = await publisher.PrepareAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12),
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12) { ExpectedDraftHash = reviewed.Hash },
     baseline);
 
 if (!plan.IsValid)
@@ -275,6 +275,16 @@ both publish the same draft: the second one's expectation is stale. The row publ
 `BaseVersionMoved`, with `ExpectedBaseVersion` and `ActualBaseVersion` beside the unchanged
 `base-version-moved` token.
 
+`ContentPublishRequest.ExpectedDraftHash` names the draft that was reviewed, and every caller has to set it. Take it
+from the `ContentDraft.Hash` of the draft the person saw. The store's freeze compares it in the step that reads what
+the publish takes and refuses any other draft with `FrozenDraftChanged`, so an edit made since the review does not go
+out unseen. The engine's stores write nothing then. Another store with text is frozen first, compared and released. Null publishes whichever draft stands, which is right for a seed, an import or a test
+and says so at the call. `ContentDraft.Hash` is a SHA-256 in lower hex over the draft's opening, note, rows, text and
+languages, computed on each read. A freeze does not change it.
+
+A store wrapper passes the request on. One that builds a new request copies `ExpectedDraftHash`, and a store with a
+publish of its own compares the hash itself.
+
 ### Publication and rollback refusals
 
 The candidate builders, row publisher, pack writer, rebuild and `ContentRollback.Refusal` carry these
@@ -283,10 +293,10 @@ A consumer reads the reason and identifiers, never message wording.
 
 | `Refusal` | What it refuses | Identifiers |
 |---|---|---|
-| `BaseVersionMoved` | A row or text publish expecting another baseline version | `ExpectedBaseVersion`, `ActualBaseVersion` |
+| `BaseVersionMoved` | A row or text publish, or an upgrade's draft, expecting another baseline version | `ExpectedBaseVersion`, `ActualBaseVersion` |
 | `NoPendingDraft` | A row publish with no open draft carrying pending edits | None |
 | `FrozenDraftLost` | A publish whose store no longer holds its draft frozen for this base | `ExpectedBaseVersion` |
-| `FrozenDraftChanged` | A row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
+| `FrozenDraftChanged` | A publish whose draft is not the one `ExpectedDraftHash` names, or a row-only commit whose draft is no longer the one its publish froze | `ExpectedBaseVersion` |
 | `CandidateRejected` | A candidate rejected by validation | The complete owned read-only `Findings` snapshot |
 | `CandidateEditOperationUnsupported` | A candidate edit outside the four supported operations | `Type`, `Id`, `TypeKey`, `ActualOperation`, `EditOrdinal` |
 | `CandidateForkFlagInvalid` | A candidate fork flag absent from its schema or not Bool | `Type`, `Id`, `TypeKey`, `FieldName`, `EditOrdinal` |
@@ -383,7 +393,7 @@ Text apply reuses `TextBindingRowUnknown` and `TextLanguageUndeclared` with thei
 | `PackStoreMissing` | An operation requiring an absent pack target | `MemberName` |
 | `PackUnreadable` | A pack read returning a refusal | `VersionNumber`, `ObjectHash`, stable `PackReaderReason` token |
 | `PublishInProgress` | A draft write while publication holds the freeze | `MemberName`, `FrozenForBaseVersion` (full stored Int64 marker) |
-| `UpgradeAlreadyRecorded` | A publish applying an upgrade already in the ledger | `UpgradeId` |
+| `UpgradeAlreadyRecorded` | A publish applying an upgrade already in the ledger, or opening its draft | `UpgradeId` |
 | `TextForkOnRowOnlyRoute` | A fork whose source text the row-only route cannot copy | `MemberName`, `TextRowType`, `TextRowId` |
 | `TextBaseOnRowOnlyRoute` | A row-only rollback across recorded text | `MemberName`, `VersionNumber`, `RecordedLanguageCount`, `RecordedValueCount` |
 | `TextManifestOnRowOnlyRoute` | A row-only plan naming text chunks other than the baseline's | `MemberName`, `VersionNumber`, `ActualCount`, `ExpectedCount` |
@@ -400,7 +410,7 @@ Text apply reuses `TextBindingRowUnknown` and `TextLanguageUndeclared` with thei
 | `StoredEditOperationUnknown` | A persisted edit operation outside the four supported operations | `Type`, `Id`, `ActualOperation`, persisted `StoredEditOrdinal` (Int64) |
 | `DraftEditIdentityMissing` | A SQL Server draft-edit insert returning no identity | `Type`, `Id` |
 | `FamilyIdentityMissing` | A SQL Server family insert returning no identity | `Type`, `FamilyKey` |
-| `TransactionContended` | A SQL Server transaction refused with error 1205 or 3960 | `SqlErrorNumber` |
+| `TransactionContended` | A SQL Server transaction refused with error 1205 or 3960, or a wait for another draft writer past the command timeout (-2) | `SqlErrorNumber` |
 
 `TextRowType` and `TextRowId` identify rows without changing the existing store-wide legacy `Type` and
 `Id` values of default and 0. Pinning an absent version reports `VersionUnknown` with `VersionNumber` and
@@ -600,7 +610,7 @@ a crash test throws from. Every value is declared and the steps after the manife
 ```csharp
 var commit = new ContentPublishCommit(store, packStore, publisher);
 ContentPublishResult published = await commit.PublishAsync(
-    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12));
+    new ContentPublishRequest("admin-endpoint", "oid:8f2c", "autumn price pass", expectedBaseVersion: 12) { ExpectedDraftHash = reviewed.Hash });
 ```
 
 **The ordering is the whole crash-safety property.** Step 9 writes every chunk file, the remap rule chunk
@@ -975,6 +985,16 @@ transaction. It refuses `Applied`, because only a publish commit can say a versi
 recording an id the ledger already holds is a no-op, so a crash between a seed and its baseline record is
 resolved by running the record again. `ListUpgradesAsync` reads ascending by order and then by id.
 
+`OpenUpgradeDraftAsync` opens the draft of one upgrade and never joins an open one. It refuses with nothing written:
+
+| `Refusal` | When | Identifiers |
+|---|---|---|
+| `DraftOpen` | Any draft is open, also an empty or a frozen one | `MemberName`, `RowEditCount`, `TextEditCount`, `LanguageIntroductionCount` |
+| `BaseVersionMoved` | The active version is not the expected one | `ExpectedBaseVersion`, `ActualBaseVersion` |
+| `UpgradeAlreadyRecorded` | The ledger holds the upgrade | `UpgradeId` |
+
+A store or wrapper that keeps a ledger has to implement or forward all three members.
+
 Engine package versions and published version numbers are not migration history. A version number says how
 many publishes happened, not which upgrades ran, and a convention over version notes cannot tell "applied,
 then tuned back" from "never applied".
@@ -1097,21 +1117,19 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
    `content upgrade <id>` naming a pending upgrade, and the draft's expanded edits are exactly what a fresh
    plan of that definition produces against the current active version. The actor and the note alone are not
    proof, because both stores keep the standing note when a writer passes none and neither rewrites the
-   identity that opened the draft, so an operator's edit lands under both. Such a draft is PUBLISHED as it
+   identity that opened the draft, so an operator's edit lands under both. Such a draft comes from another run,
+   which may still be alive, and `KECU0010` says so. It is PUBLISHED as it
    stands, and its definition runs FIRST, ahead of any pending upgrade ordered below it, because only that
    definition can publish the draft that is standing and every other one would read it as a rival
    publisher's. The jump is reported as `KECU0015` and changes nothing else: each definition is still planned
    against a baseline exported at the version active right then. It is never discarded first and a marker
    found standing over it is never cleared on sight: a marker naming the active version is a live publish or
    a dead one and nothing on the seam tells them apart, and a publish is the store's own recovery for a dead
-   one. The publish path freezes the draft for itself and proves it again under that marker before taking it,
-   which the two draft proofs below set out. Any other open draft is operator work: `OperatorDraftOpen`,
-   draft untouched. The
-   publish pre-flight asks the same question, so a draft that appears after this step is answered the same
-   way, and only another runner's is waited out. Before it refuses here, the run reads the active version and
+   one. Any other open draft is operator work: `OperatorDraftOpen`,
+   draft untouched. Before it refuses here, the run reads the active version and
    the ledger once more and starts the checks over when either moved, because the draft of a runner that is one
-   version ahead looks foreign to a run that read the catalog one version earlier. What may be DISCARDED is a separate and weaker question,
-   answered below under the two draft proofs.
+   version ahead looks foreign to a run that read the catalog one version earlier. A draft that appears after this
+   step is answered under [the run's own draft](#the-runs-own-draft).
 6. A pin on another version is `PinnedElsewhere`. A pin on the active version does not block the publish, the
    pin is never moved, and the report carries a `PinHeld` diagnostic naming the version to repin to. With two
    runners on a pinned catalog the second one can therefore stop here: once the first has published, the pin
@@ -1130,14 +1148,11 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
    upgrade separately and an interruption between two of them resumes at the second. The planner is handed a
    bundle exported at the version active right then, so the second definition sees the first one's result.
    The minimum builds rise to at least the running build's ordinals and never fall below the baseline's.
-9. After ANY publish failure the run READS the ledger and reports the disposition the row holds, which is
-   `Adopted` when a rival found the catalog already satisfied and published no version at all. It discards a
-   draft only under one of the two proofs below, and a `publish-in-progress` refusal means a marker stands, so
-   the run treats the publisher as live, leaves the draft alone and stands off. A publisher that died before
-   commit leaves the same marker and needs the explicit recovery described above. A refusal over a draft that
-   is NOT this plan says nothing about this plan, so that draft is resolved and the upgrade is tried again
-   rather than blamed. An exception thrown after the commit point and a refusal before it look identical from
-   outside, and only the ledger tells them apart.
+9. After ANY publish failure the run discards its own draft and then READS the ledger, and it reports the disposition
+   the row holds, which is `Adopted` when a rival found the catalog already satisfied and published no version at all.
+   An exception thrown after the commit point and a refusal before it look identical from outside, and only the ledger
+   tells them apart. When another run has frozen the draft in the meantime, the run treats that one as live, leaves the
+   draft alone and stands off.
 10. `Preview` writes nothing. It plans the first pending definition exactly and says which disposition an
     APPLY would record, because a definition the catalog already carries publishes no version at all and a
     preview that called that a plan left an operator to find out by running the apply. The step state is
@@ -1151,77 +1166,66 @@ ContentUpgradeReport report = await ContentUpgradeRunner.RunAsync(
 Every refusal carries a stable `KECU` code beside a message naming the catalog, the upgrade id and the next
 action, and `ContentUpgradeReport.WriteTo` renders every line through `ContentBoot.LinePrefix`.
 `ContentUpgradeReport.ExitCode` is 0 on a success and `ContentBootResult.ContentFailureExitCode` otherwise.
+A removed code is never given to another diagnostic. `KECU0016` is such a code.
 
 **A shipped definition never changes its content. A correction is a new id.** The ledger knows an upgrade only by
 its id: an id it holds never runs again, a runner that lost a race adopts the other's version by id, and
 `ExpectedVersion` accepts a version by the id that published it. A build that shipped other content under a known
 id would be believed in all three places.
 
-### The two draft proofs
+### The run's own draft
 
-`ContentUpgradeDraftMatch` holds both, and they authorise different acts.
+A run opens its draft with `IContentUpgradeLedger.OpenUpgradeDraftAsync`. One transaction checks that no draft is
+open, not even an empty or a frozen one, that the active version is the one the upgrade was planned on, and that the
+ledger does not hold the upgrade. Then it opens the draft with exactly the planned rows and texts and returns it as
+stored. So the edits of an upgrade never join another writer's draft, and two upgrades never share one.
 
-| Act | Proof | What it asks |
-|---|---|---|
-| Publish a draft this attempt did not write whole | `IsPlan` | The draft holds EXACTLY one definition's change set: the same count, one edit per planned target under the same type, operation, definition id and key, and the same payload on each. |
-| Discard a draft that is in the way | `IsKnownWork` | EVERY edit the draft holds is, by that same identity and payload comparison, an edit of some plan this run computed. |
+The run keeps the draft that the call returned. A draft is its own only when the opener, the opening time, the base
+version, the note and every edit are equal. The time is the one the store returned, because SQLite keeps milliseconds
+only.
 
-The known set is every plan the run computed during the run plus a fresh replan of each still-pending
-definition. One edit outside it means the draft may hold work an operator authored, and the draft is left
-exactly as it stands under `OperatorDraftOpen`. A draft that is exactly the plan of a definition still
-PENDING is not discarded either, because that is the shape a rival holds between its own write and its own
-publish, and it is waited out. A frozen draft is never discarded at all. So the discard proof is strictly
-weaker than the publish proof, and it destroys nothing an operator had authored **as of the read it was
-computed over**.
+1. **Publish.** The run names the draft it kept in its publish request, by its hash. The store's freeze compares the
+   two in the lock or transaction in which it reads what it publishes, so what was compared is what is published. The
+   marker alone cannot promise that. It names no owner, and another publisher of the same version that fails takes it
+   away. A draft that differs is refused with `FrozenDraftChanged` and nothing is written, not even a marker. If
+   another writer has changed the draft, the run leaves it open and unpublished, names it and stops with `KECU0004`.
+   A publish that fails after its freeze releases the marker, and repeats that after a deadlock, because nobody can
+   edit or discard a frozen draft. When the marker stays all the same, the message says that the draft is frozen and
+   what to do. Publishers of the same version share one marker, so what a failed one releases can be a rival's.
+   The rival's commit then refuses with nothing written. A rival run counts that as contention and tries again, a
+   console publish reports it and can be repeated.
+2. **Discard.** After a failed publish the run discards exactly the draft it kept. The store compares and deletes in
+   one step, so an edit that lands in that moment keeps the draft open, and the report names it. A deadlock is
+   repeated for as long as the run has patience. When the catalog refuses every discard, the run ends with `KECU0009`,
+   says that its draft is still open, and the next run publishes it.
 
-It exists for one draft: the one two runners' writes merged into. A write into the draft is not atomic with
-the read that found none, and a store's write APPENDS into whatever draft is open, so a rival that reached
-its own write inside that window leaves the single draft holding two definitions' edits under one actor and
-one note. It is nobody's plan, so nobody may publish it, and without the second proof nobody could discard it
-either: both runners read it as the other's live work and stood off until their patience ran out.
+When another draft is open, the run reads that draft, the active version and the ledger. An upgrade that landed in
+the meantime is adopted and a catalog that moved is planned again. Otherwise the draft decides:
 
-### What is closed and what is only narrowed
+| The open draft | What the run does |
+|---|---|
+| Holds exactly the plan of the upgrade in work, on the active version, under the run's actor and note | Takes it over and publishes it. This finishes the work of a run that died. A run that is still alive publishes the same content, and the commit lets one of the two win. |
+| Holds anything else under the run's actor and the note of a pending upgrade | Waits for it. When nothing in the catalog moves for the whole patience, the run stops with `KECU0004` and names the draft, its opener and its note. |
+| Is anything else | Stops at once with `KECU0004`. |
 
-Three windows sit between a run's reads and its writes. One is closed and two are not.
+Four limits remain:
 
-1. **Publish. CLOSED, by a freeze and a re-proof.** Every publish the runner performs calls `FreezeDraftAsync`
-   with the version the plan was computed against, re-reads the open draft under that marker, and publishes
-   only when it is exactly this definition's plan on that base version. While the marker stands the store
-   refuses `ApplyEditsAsync` and `DiscardDraftAsync`, so what was proved is what is published. The rule for
-   the marker is the whole of it: the runner freezes only a draft it has just read as exactly its own plan,
-   and it releases the marker on every attempt that froze and did not publish, including a cancelled token
-   and a fault of a type this package does not report on, because a run that stops for an operator must not
-   hand back a draft they can neither edit nor discard. Publishers of the same version share one marker, so
-   what the runner releases can be a rival's. The rival's commit then finds another draft than the one it froze
-   and refuses with nothing written. A rival runner counts that as contention and tries again, a console publish
-   reports it and can be repeated.
-2. **Discard. NARROWED, not closed.** `DiscardDraftAsync` is refused while a freeze stands, so the marker
-   that closes the publish window is the one thing that cannot guard this one, and the proof stays check then
-   act. It is as narrow as the seam allows: the run re-reads the draft and re-proves `IsKnownWork` over
-   exactly what that read returned, with nothing awaited between the read and the discard.
-3. **Apply. NARROWED, not closed.** The ledger is re-read for this definition immediately before the write,
-   and a recorded id is adopted rather than written again. The `ContentDraft` the write RETURNS decides what
-   happens next, not the edits that went in, so a draft that is not exactly this plan, or one that opened on
-   a different base version, is never published. A draft the run may not publish is RESOLVED before it is
-   judged, so only a draft the run cannot prove is classified as a rival's to wait out or an operator's to
-   report.
+- A store without the text companion has no discard that compares. The run compares first and then calls
+  `DiscardDraftAsync`, so an edit that lands between those two calls is lost.
+- An engine before 25.0.0 that upgrades the same catalog at the same time still adds its edits to any open draft. The
+  run finds its own draft changed then, leaves it and names it.
+- `ContentPublishCommit` makes the comparison at the publish. A store that publishes in another way takes whatever
+  draft is open, and so does a wrapper that builds a new publish request instead of passing on the run's own.
+- Only the engine's stores compare before they write the marker. A wrapper with a `ContentPublishCommit` of its own is
+  held to the draft that its freeze returned. A refusal there has written the marker and releases it, which can make
+  another publisher of the same version refuse with nothing written.
 
-Two residues remain, each one store round trip wide.
+The upgrade actor belongs to the runner alone. A console that writes under the same actor can make a run wait for a
+person's draft, and under that actor a draft with exactly the plan and the note of an upgrade is published.
 
-- An operator edit landing between the known-work proof and the discard it authorised is lost.
-- An operator edit on the SAME target under the SAME operation as one of the run's planned edits, written
-  into the window where the run had seen no draft, is replaced by the run's own apply. A change set holds one
-  pending intent per row, so the second write of a target takes the first one's place.
-
-They are accepted rather than closed because of where the runner runs. A hosted upgrade runs in a maintenance
-window with editing AND console publishing stopped, and a local automatic boot has no operator at the
-keyboard at all. **A game whose admin console writes under the same actor string as its upgrade runner
-weakens every proof here**, because the actor is the first half of each of them, so the upgrade actor must be
-dedicated to the runner and used by nothing else.
-
-Clearing a draft this way is informational rather than a failure: `KECU0016` names the edit count and the
-version, and the upgrade is tried again against the re-read baseline. The worst an interleaving costs is a
-replan and a burnt version number.
+`ContentUpgradeDraftMatch.IsPlan` is the comparison with a plan. The draft has to hold the same number of edits, one
+per planned target under the same type, operation, definition id and key, with the same payload on each, in any order.
+Its complete overload compares the texts and the introduced languages too.
 
 Contention with a second runner is waited out rather than reported. Two replicas booting together is an
 ordinary deployment and a boot that lost a race is a real outage, so a run stands off while another publish
@@ -1233,15 +1237,6 @@ attempt after the first asks the ledger before it plans, so an upgrade that land
 of planned against its own result. So two runners of one build normally publish every pending upgrade once and both
 succeed. A run still ends early when it meets a fault of its own or a pin (step 6). A runner whose process died is
 finished by the next one without a wait.
-
-A run knows a draft only by its edits, so a few narrow moments are left. When a rival's next upgrade takes the place of
-a draft right before its discard, the run can take that for an operator's work and end with `KECU0004`. When the edits of
-two upgrades meet in one draft and equal the plan of a third, both runs wait and end with `KECU0009`. No upgrade is
-published twice. In the second case somebody has to discard the draft before the next run.
-
-A deadlock in the discard after a failed publish ends the run with `KECU0009` and its draft stays open. The next run
-publishes that draft when its upgrade is still pending. When another run has published the upgrade in the meantime, the
-draft stays until somebody discards it, and a later upgrade stops at it with `KECU0004`.
 
 The patience is spent on a catalog that is NOT MOVING rather than on a clock. Every wait reads the ledger,
 the active version and the open draft, and a rival that moved any of them buys the attempt count back, so a
@@ -1583,7 +1578,7 @@ The legacy `Reason`, `Type` and `Id` values stay unchanged. A text target checke
 | Refusal | What it refuses | Identifiers |
 |---|---|---|
 | `BundleTextSectionMissing` | Reading or writing format 2 after its text section was dropped | `ActualFormatVersion` |
-| `DraftOpen` | Row-only or companion import while an open draft holds work | `MemberName`, `RowEditCount`, `TextEditCount`, `LanguageIntroductionCount` |
+| `DraftOpen` | Row-only or companion import while an open draft holds work, and an upgrade's own draft while any draft is open | `MemberName`, `RowEditCount`, `TextEditCount`, `LanguageIntroductionCount` |
 | `BundleTextRowUnknown` | A text target naming no row the bundle carries | `Type`, `Id` 0, `RowKey`, `FieldName`, `Language`, zero-based value `Index` |
 | `TextExportRowUnknown` | A text revision whose row is not live in the exported version | `TextRowType`, `TextRowId`, `FieldName`, `Language`, `VersionNumber`, `MemberName` |
 | `TypeUnknown` | An unregistered text target type | `Type`, `Id` 0 |

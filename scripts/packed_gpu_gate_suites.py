@@ -11,6 +11,7 @@ import runpy
 from xml.etree import ElementTree as ET
 
 import metal_suite_receipt
+from native_stage import require_fresh_objects
 from packed_gpu_assets import read_json, require, sha256
 from packed_gpu_gate_routes import METAL, PACKED, PROVIDERS, SCRIPTS, SHARDS, STOCK_METAL, VULKAN
 from packed_gpu_golden_evidence import GOLDEN_RECEIPT, EVIDENCE, packed_verdict, verified_inputs
@@ -64,6 +65,8 @@ def window_contracts(directory):
 
 def metal(directory, row, scope, stage):
     report = read_json(directory / "metal-suite.json")
+    if stage is not None:
+        require_fresh_objects({"osx-arm64": report.get("native") or {}})
     actual = metal_suite_receipt.receipt(row.provider, directory / "metal-observations", directory,
                                         directory / "metal-discovery.jsonl", row.tier, scope, stage)
     replay(report, actual)

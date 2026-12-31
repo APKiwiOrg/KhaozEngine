@@ -1947,10 +1947,6 @@
         "blob": "8f85a0452ac430ce9ce4ad224caf769ee1d7d88b"
       },
       {
-        "path": "KhaozEngine.TileWorld/TileObjectPlacement.cs",
-        "blob": "fb00c06019e4bc1f1be246c1ce94db6e53234e59"
-      },
-      {
         "path": "native/managed/PortableMath.cs",
         "blob": "7acdb0fc72c9caab06b3bfea7919d21ca8962ac7"
       },
@@ -2021,6 +2017,14 @@
       {
         "path": "KhaozEngine.TileWorld/TileNativeBlock.cs",
         "blob": "f5e79323456438f2392b04b208c1ec50377fe610"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileObjectPlacement.cs",
+        "blob": "0463584087822b39ee6d21ac1e1bedbf86f57a23"
+      },
+      {
+        "path": "native/managed/PortableTurn.cs",
+        "blob": "616c62f2101167a21929f7c7e8e899a358fcbf46"
       }
     ],
     "excerpts": [
@@ -2438,27 +2442,18 @@
       "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
       "farWall": "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
       "everyFlag": "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
-      "mapRepair": "TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",
-      "mapRefused": "TileMapBridgeTests.RefusedPatchKeepsEveryChangeForTheNextRead",
-      "mapSteps": "TileMapBridgeTests.MirroredEditsAnswerEveryCollisionStepAsTheOracle",
-      "mapUnchanged": "TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
-      "mapRestored": "TileMapBridgeTests.RestoredRegionsKeepTheGenerationThatAlreadyHoldsThem",
-      "mapBorrow": "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
-      "mapRefresh": "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
-      "mapRetry": "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
       "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
       "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
       "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
       "onePlane": "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
       "liveRebake": "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
       "freeSlot": "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
-      "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
+      "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheFrozenOneHasHalfChanged",
       "keptView": "TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
       "installedSteps": "TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
-      "keptMarks": "TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
       "refusedRebake": "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
-      "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
-      "installMemory": "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
+      "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsBlocksAndItsEdit",
+      "unchangedEdits": "TileBakeBridgeTests.EditsThatChangeNothingKeepAPreparedRebakeAndAllocateNothing",
       "reusedPath": "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
       "pathStorage": "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
       "pathScratch": "TilePathBridgeTests.ScratchKeepsPriorPathsAndCumulativeCounters",

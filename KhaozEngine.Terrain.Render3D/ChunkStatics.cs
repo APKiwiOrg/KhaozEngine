@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Physics;
 using KhaozEngine.Terrain;
 
@@ -40,7 +41,7 @@ namespace KhaozEngine.Terrain
                 PhysicsShape scaled = ScaleShape(shape, p.Scale);
                 var pose = new Pose(
                     new Vector3(p.X, p.Y, p.Z) - origin,
-                    Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Yaw));
+                    PortableTurn.Orientation(p.Yaw));
 
                 handles.Add(physics.AddStatic(scaled, pose));
             }

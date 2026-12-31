@@ -271,5 +271,27 @@ namespace KhaozEngine.Tests.Terrain
                     chunk.Splat[i], $"vertex {i}");
             }
         }
+
+        [Theory]
+        [InlineData(BiomeId.Meadow)]
+        [InlineData(BiomeId.Forest)]
+        [InlineData(BiomeId.Marsh)]
+        [InlineData(BiomeId.Mountains)]
+        [InlineData(BiomeId.Desert)]
+        [InlineData(BiomeId.Snow)]
+        public void The_native_chunk_tilts_each_biome_as_the_managed_loop_does(BiomeId biome)
+        {
+            TerrainField field = FlatBoundary(biome, biome, blend: 4f);
+            var region = new TerrainChunkRegion { OriginX = 0f, OriginZ = -48f, Size = 48f };
+
+            TerrainChunkMesh managed = TerrainChunkBuilder.BuildManaged(field, region, 2, 16, 0.3f, 60f, null);
+            TerrainChunkMesh native = TerrainChunkBuilder.BuildForUpload(field, region, 2, TerrainLodConfig.Default, 0.3f,
+                60f, null, splatMesh: true);
+
+            Assert.NotNull(native.SplatMesh);
+            Assert.True(managed.SurfaceVertexCount > 0);
+            for (int i = 0; i < managed.Splat.Length; i++)
+                AssertBitIdentical(managed.Splat[i], native.Splat[i], $"vertex {i}");
+        }
     }
 }

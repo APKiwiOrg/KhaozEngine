@@ -8,8 +8,9 @@ height lattice, ground and overlay materials, tile-anchored objects and named ma
 directory. GPU-free and render-free, so client, server, editor and authoring tool read one document through one
 path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Server`.
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
-You can create a world in memory without the library. Opening a world file or creating the first tile layer
-requires the [native library with the worlddata domain](../native/README.md#world-data-domain).
+You can create a layer-free world in memory without the library. Opening a world file or creating the first tile
+layer requires the [native library with the worlddata domain](../native/README.md#world-data-domain).
+Creating a collision region, baking collision for loaded regions and opening those worlds in the editor require the native worlddata library.
 A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
@@ -29,9 +30,10 @@ change. A failed materialization releases all its shares before the caller can a
 
 ## Native versions
 
-A document can have a native counterpart, a native document of its own that is made at the first internal use. Only
-comparison tests ask for one today. The public methods read and edit the managed document, so a document without a
-counterpart hands nothing over. The counterpart needs no owner, its handles are freed with the document.
+A document can have a native counterpart, a native document of its own that is made at the first use. A collision bake or
+rebake, the editor, a save and the ground, cover and interior builds of `KhaozEngine.TileWorld.Render3D` make one. The
+other public methods read the managed document and hand nothing over. The counterpart needs no owner, its handles are
+freed with the document.
 
 The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
 loaded, at one time of the document. Nothing changes it afterwards.
@@ -47,7 +49,23 @@ loaded, at one time of the document. Nothing changes it afterwards.
 - A refusal changes nothing that readers see. The next question hands the same edits over again.
 
 Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
-counterpart has moved on, and it can be read from any thread.
+counterpart has moved on, and it can be read from any thread. Bakes, rebakes and the renderer's take are the exception:
+several threads may run them on one document while nobody writes or saves it, because they take their version under a
+lock. A save takes its version under the same lock, but it also writes, so do not run one beside a bake.
+
+### Bakes, steps and the shown version
+
+Outside of a step a bake shows the version it reads. Inside of a step it asks for a hidden one, so it sees the edits
+made so far. When an editor step that changed collision completes, its version is shown. When a step fails, every
+version since the shown one is dropped, and the next question hands over the regions written since then. Without a shown
+version it would have to hand over the whole world.
+
+- A step that touches no tile and no object asks for nothing and shows nothing. What it wrote goes over with the next
+  question.
+- If showing fails after a step completed, the step stands. The counterpart goes back to the version that native code
+  confirms, or closes and starts again with the next question.
+- A document that was baked keeps its last version. A version shares the layers of the document, so an unchanged layer
+  exists once, but a region that is unloaded later stays in memory until the next version is shown.
 
 ### What a hand-over sends
 
@@ -56,22 +74,27 @@ foliage layers, the clearance settings and the marker index of the source. Layer
 object or a marker count whether or not anything is marked dirty. The writer tests changes against the last committed revision.
 
 A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
-the document since then and the catalog when the selection has other values. The first one sends everything. A region
-goes with its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the
-document and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a
-shared layer goes into new memory, so a version keeps what it was handed.
+the document since then and the catalog when the selection has other values. It uses change clocks to select the
+affected regions and sends loaded regions in arrival order. The first hand-over sends everything. A region goes with
+its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the document
+and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a shared
+layer goes into new memory, so a version keeps what it was handed.
 
 ### Renderer lease
 
 A native renderer needs a complete world that stays valid while its workers read it.
 `TileNativeWorld.TryPublishForRenderer` shows the current version and gives the renderer a `TileRendererLease`.
-Both types are internal to the engine. Only tests take a lease so far.
+Both types are internal to the engine. The ground builds of `KhaozEngine.TileWorld.Render3D` take one per request
+through `TryPublishForRenderer`, and release it when the build has run or can no longer run. Publishing there matters:
+without a shown version a failed edit step hands the whole world over again, and the document keeps every region that
+was ever unloaded on record. Inside a running edit step, which publishes nothing, they take the lease of the version
+that `Ask(catalogs)` gives, in the same expression, because the next `Ask` retires it.
 
 A lease covers the whole world with the catalog selection the caller names. It holds its own share of the shown version.
 Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the
 version that holds it refuses the old one.
 
-- Acquiring runs on the document's thread. The lease itself may go to any thread.
+- Bakes may run beside the call that takes a lease, no write and no save. The lease itself may go to any thread.
 - A lease stays valid through edits, later publications and the end of the native document. Only its `Dispose` ends it, on any
   thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
 - `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
@@ -98,7 +121,6 @@ map. Comparison tests ask a hold of a version, or a borrow of a map, for each an
 | Corner heights, legacy and strict, and bilinear heights | `TileWorldDocument` |
 | Ground cells, lattice positions and region meshes | `TileGroundTriangles` |
 | Drawn ground heights and ground rays | `TileGroundHeight` and `TileRaycast` |
-| Collision bakes and rebakes, standing, stepping and paths | `TileCollisionBaker`, `TileCollision` and `TilePathfinder` |
 | Object placements | `TileObjectPlacement` |
 | Walk surface rows, heights and rays | `TileWalkSurfaces` |
 | The lowest corner under a range and placed collision boxes | `TileCollisionBoxes` |
@@ -106,8 +128,8 @@ map. Comparison tests ask a hold of a version, or a borrow of a map, for each an
 | Water bodies and mask cuts | `TileWaterBodies` |
 | The clearance check | `TileWorldClearance` |
 
-No game gets any of these native answers. The public methods read the managed document and map and create no native
-counterpart. Moving a public method to its native answer is a separate, later change.
+No game gets any of these native answers. These public methods read the managed document. Moving one to its native
+answer is a separate, later change. [Collision](#collision-bakes) has moved: its rules exist in C++ only.
 
 All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
 changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
@@ -123,90 +145,75 @@ The answers differ in these cases, which that later change has to settle:
 | A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
 | A mesh source that edits the document during a clearance check | The world of its version | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
-| A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
 
 A catalog that only holds an archetype with a null `Id` fails neither check. The sections below give the details, and
-what a failed rebake and a source that writes into its own mesh do.
+what a source that writes into its own mesh does.
 
-### Collision map comparison reads
+### Collision map storage
 
-A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. Only comparison tests
-make one, nothing in production does. It starts with the first internal comparison read of that map. Until then the map holds no mirror, and its methods
-make no native call. Every public method keeps reading and writing the managed map. The read borrows
-one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
-for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
-key order of the live map when it was published. A region added to both later can take a different
-place, because the live map reuses the slots of removed keys and the copy has none.
+A `TileCollisionMap` holds each region in one native block, with its planes laid out consecutively. Managed reads
+and writes use the same flags as the live native queries. `TileCollision.CanStand` and `CanStep`, `TilePathfinder` and
+the reach classes of [TileWorld.Netcode](../KhaozEngine.TileWorld.Netcode/README.md) are calls into C++ on those flags,
+so each of their rules exists once. Native queries hold the region table for one call.
+One writer can update the flags while a query reads them, so a query may observe several edits. A region block
+stays alive for as long as its managed holder or native map retains it.
 
-The first publication holds the whole map, including every edit made before the mirror started. After
-that `EnsureRegion`, `RemoveRegion`, `Or` and `Clear` mark a region just before they change it. A call
-that changes nothing marks nothing. The next read sends each marked region once, as its current flags
-or as a removal, and the key order that the live dictionary enumerates at that moment. When every
-region and the key order are back to their published state, the native generation stays the same. A
-read of an unchanged map borrows the current publication without the writer lock. Reads can run at
-the same time. An edit and a read of the same map need ordering by the caller, as the public methods
-do.
+Several threads may read a map while one writes it. `Get` and `HasRegion` take no lock. A region that comes or goes changes
+one short chain of the table, so it costs the same however many regions are loaded. A walk of `Regions` copies the keys
+first and keeps those. Ask `HasRegion` for one region, because `Regions.Contains` walks all of them.
 
-A refused patch keeps every mark for the next read. When the patch commits but its lease cannot be
-captured, the read fails and the commit stays pending with the revision of the map that it holds. The
-next read adopts that commit first and does not send it again. It then publishes the regions marked
-since. Adoption drops only the marks that the commit covers. A borrow taken earlier keeps its flags
-through all of this and through the disposal of the mirror. Edits after that disposal are not tracked,
-and a further comparison read throws `ObjectDisposedException`.
+### Collision bakes
 
-### Collision bake comparison
+`TileCollisionBaker` and the editor run the native [bake and rebake](../native/README.md#world-data-domain) through
+`TileBakeAdapter`, on [the version of the document as it stands](#bakes-steps-and-the-shown-version). The bake rule
+exists in C++ only.
+`Bake` derives flags directly into native region blocks and adopts them in the managed map in world order.
+The managed region and live native table each keep the same block alive. A game's custom ground rule is sampled in C#
+and sent as one bit per tile. Objects are applied after ground in both cases.
+`Rebake` stages a delta for a live map. The adapter adopts the new blocks and reserves room in the dictionary
+before exchanging the delta. Existing regions keep their blocks and receive only the changed flags. The managed
+dictionary applies the region changes in their original order.
 
-`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) on the version held by the
-caller and puts the result into a managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed.
-`Bake` returns a new map.
-`Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
-as a whole. Its handle and the borrow of the map are released before the map changes.
-
-The copy is checked before the map changes. Its plane count and the size and place of each region's flags have to fit
-the map. Every operation has to remove a stored region or add a missing one, and all of them, replayed on the published
-keys, have to give the region order of the result. Every array is built at this stage.
-
-The install makes room first. It marks each region whose flags or presence change for the next comparison read, then
-repeats the removals and additions on the live dictionary and swaps in the other changed flags. From the first mark on
-it allocates nothing and cannot fail. A `Regions` view taken earlier stays valid. A new region gets the place that the
-managed rebake gives it, which can differ from its place in the result, because the live dictionary can have a free slot
-that no copy shows. A region that keeps its flags is not marked.
+The edit can exchange again to restore the old flags and region order. Restore runs in reverse publication order.
+Releasing the edit keeps the map at its current state. An edit cannot exchange while a later one is published. Once
+`Or`, `Clear`, `EnsureRegion` or `RemoveRegion` changed the map, earlier edits can never exchange again. A call that
+changes no flag and no region does not count. A refused stage, including a failed block adoption, leaves the live map
+alone. A `Regions` view taken before a rebake stays valid.
 
 - An empty rectangle changes nothing on any plane and asks the native side nothing.
-- `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
-  world, or a result past the 32-bit counts.
-- A plane count that `Bake` gets wrong throws `ArgumentException`.
-- A refused read throws `TileAdmissionException`. A tracked edit of the map between the borrow and the install does the
-  same with `KHAOZ_TILES_STALE_BASE`, so the install cannot overwrite it. A write through the internal `Planes` or an
-  edit that races with the install is not seen. An install after the mirror is disposed throws
-  `ObjectDisposedException`, because edits are not tracked by then.
-- A bake that fails throws the exception of the managed one. The managed rebake keeps what it changed before that. This
-  one changes nothing.
+- A bake or rebake of a world with a region of another plane count throws `TileWorldException` with
+  `RegionPlaneCountMismatch`, also when that region is far from the rectangle. A rebake of a map with another plane count
+  than the document throws it with `CollisionPlaneCountMismatch`. Set the plane count before you add regions.
+- A bake of a document with a plane count of zero or less throws `ArgumentOutOfRangeException` for `planeCount`.
+- A result past the 32-bit counts throws `NotSupportedException`.
+- A refused read throws `TileAdmissionException`. A stale edit throws the same exception with `KHAOZ_TILES_STALE_BASE`.
+- A rebake that fails changes nothing. Coordinates that do not fit and a plane that the map does not have throw
+  `ArgumentOutOfRangeException`.
+- A rebake of several areas gives what one rebake after the other gives. If one area is refused, none is applied.
 
 ### Path search comparison
 
 `TilePathAdapter.Search` runs one native [path search](../native/README.md#world-data-domain) on a borrowed copy of a
 collision map, in the arrays of a `TilePathfinderScratch`. Only comparison tests call it. The public `TilePathfinder`
-stays managed, and the two can take turns in one scratch. One goal gets the answer of `FindPath`, and its index is 0
+searches the live map in the same scratch, and the two can take turns. One goal gets the answer of `FindPath`, and its index is 0
 when it was reached. A list gets the answer of `FindPathToAny`. Without a scratch the search gets new arrays.
 
-Both searches use the distances and parents of the scratch. The native one also needs a queue with one `int` for each
-window cell and one `int` for each goal of a list. The adapter adds those two arrays to the scratch, so a caller that
-never uses it does not pay for them. At radius 64 the queue takes about 67 KB beside the 83 KB of the window.
+Both searches use the distances and parents of the scratch. Each also needs a queue with one `int` for each window cell
+and one `int` for each goal of a list. The adapter adds its own two arrays to the scratch, so a caller that never uses it
+does not pay for them.
 
 The arrays and the goal list stay pinned from the search until its walk is read. When the native side reports short
 scratch, the adapter ends the pins, grows the arrays to the reported counts and searches again. Only a search that has
 passed its checks and opens a window reports that. So a refused search, a start on its goal and an empty list leave
-`Capacity` as it was. The managed search differs in one case. It sizes its window before it refuses a bad agent size, so
-that refusal can raise `Capacity`.
+`Capacity` as it was.
 
 - Each path owns its steps, so later searches do not change it.
 - `CellsExpanded` and `SearchesRun` grow by what a search reports, once and before its walk is read. A refused search
   adds nothing.
 - The scratch keeps the record of its last completed native search. Each one gets a new id, also one without a window.
-  The walk that the record names ends with the next completed native search, or with the next one that opens a window,
-  native or managed.
-- The adapter checks the radius and the window with the two checks of the managed search, after the borrow and before it
+  The walk that the record names ends with the next completed adapter search, or with the next search of either kind that
+  opens a window.
+- The adapter checks the radius and the window with the two checks of `TilePathfinder`, after the borrow and before it
   allocates or pins anything, so both searches throw the same exception. A bad size comes back from the native search and
   throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
   no window.
@@ -282,6 +289,16 @@ The [editing package](../KhaozEngine.TileWorld.Editing/README.md) adds atomic st
 Read queries inside a step see the edits made so far. After a failed step the next query sees the restored world,
 and the object id allocator keeps advancing. Save and publication entry points refuse an active step with
 `StepRunning`. Call them after the command completes.
+
+A step, a hand-over, a dirty check and a marker lookup cost what was written, not what is loaded. A step notes each
+region at its first write and journals what it has to take back. The write itself notes its region for the dirty
+check, since a layer counts a new time only on the first write after it was lent. Saving, loading, a change of the
+plane count, tile size or plane height, and the first step of a document still walk every region. So does a
+replay of object ids after object lists were written directly. A dirty check and a marker lookup bring what they keep up
+to date, so several threads may ask while nobody writes, and none may ask during a write.
+
+A step that changes the plane count, the tile size or the plane height records one changed area for each loaded region.
+A changed foliage layer is recorded once, by its id, and adds no area for a region.
 
 Editing undo and redo compare values as the file writes them, including U+FFFD in place of a lone
 UTF-16 surrogate. Replay restores the original authored text. If either side has multiple rows with the
@@ -405,8 +422,7 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
-- **A missing library shows at the first layer or file operation.** You can construct a layer-free document in memory.
-  Creating a layer, loading a world or saving a world requires the native worlddata library.
+- **The first layer requires the native worlddata library.** You can construct a layer-free document in memory.
 - **A write that fails changes nothing.** Making a layer, or moving one that something else shares, takes native memory
   and throws `OutOfMemoryException` when there is none. The layer then has its old values, the region has no new mark, and
   the same call can be tried again.
@@ -540,7 +556,8 @@ attempts to delete its old file.
 `FindMarker(name)` and `Markers` answer off the manifest's marker index with no
 region read at all, which is how a client finds the spawn before it streams anything. The index is DERIVED from
 the regions, like the collision map: `Save` rebuilds it for every region it holds and carries the rest forward
-from the document's source, so a partial save keeps the markers of regions it never materialised. It rides
+from the document's source, so a partial save keeps the markers of regions it never materialised. A walk of
+`KnownRegions` or `Markers` keeps the keys it began with, so ask `IsKnown` or `FindMarker` after a deletion. It rides
 outside `OfWorld`, which reads region hashes and the header only, so no digest moved when it landed. A world
 saved by an older engine carries no index and answers null.
 
@@ -614,7 +631,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestMigrationReturnedNull` | A migration that returns no JSON object | `SourceName`, `MigrationFrom`, `MigrationTo` |
 | `ManifestEmpty` | A manifest that deserializes to no value | `SourceName` |
 | `ManifestPlaneCountInvalid` | A manifest whose plane count is below one | `SourceName`, `Field` = `planeCount`, `PlaneCount` |
-| `ManifestTileSizeInvalid` | A manifest whose tile size is not positive when read, or is not finite when saved | `SourceName`, `Field` = `tileSize`, `TileSize` |
+| `ManifestTileSizeInvalid` | A manifest whose tile size is not finite and positive, when read or saved | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
@@ -1120,9 +1137,9 @@ footprint. Size 1 is unchanged.
 ## Pathing, raycast, prefabs
 
 `TilePathfinder.FindPath(map, plane, start, goal, agentSize = 1, maxRadius = 64)` is a deterministic BFS over
-the collision map through `CanStep` in the fixed direction order, bounded to a square window around the start,
-so both heads replay identical paths. `maxRadius` must be 1..`MaxSearchRadius` (4096), the window's two scratch
-arrays being `(2r + 1)^2` entries each. `TilePath` carries `Tiles` (the steps AFTER the start), `Reached` and
+the collision map by the rules of `CanStep` in the fixed direction order, bounded to a square window around the start,
+so both heads replay identical paths. The search runs in C++. `maxRadius` must be 1..`MaxSearchRadius` (4096), each
+window array being `(2r + 1)^2` entries. `TilePath` carries `Tiles` (the steps AFTER the start), `Reached` and
 `End`. An unreachable goal yields the walk to the nearest reachable tile, nearest by SQUARED EUCLIDEAN distance
 to the goal, then by BFS distance, then by scan order, and a start on a `Blocked` tile behaves like any other.
 The window's near and exclusive far edges must fit signed 32-bit tile coordinates. A start and radius that would
@@ -1140,11 +1157,12 @@ drift between them. The one difference from `FindPath` is that there is NO neare
 goal set has no single tile to measure nearness to: an empty list, and a list the window cannot reach, both answer
 a not-reached empty path with a `goalIndex` of -1. `TileReach.TryNearest` is the caller it exists for.
 
-`FindPath` takes an optional `TilePathfinderScratch` as its last argument. Without one it allocates both window
-arrays per call, about 83 KB at radius 64. A scratch owns those arrays and the BFS queue across calls, so a
-caller that paths on a tick allocates only the result: `new TilePathfinderScratch(64)` pre-sizes it, a bigger
-radius grows it once, `Capacity` is the window it holds, and it is NOT thread safe, one per worker. The window
-is reset to exactly what fresh arrays hold before every search, so a scratch-fed path is byte identical.
+`FindPath` takes an optional `TilePathfinderScratch` as its last argument. Without one it allocates the distances and
+parents of the window per call, about 83 KB at radius 64, and borrows the queue and the step buffer of its thread for
+a window up to the default radius. A scratch owns all of them across calls, about 163 KB at radius 64, so a caller that
+paths on a tick allocates only the result: `new TilePathfinderScratch(64)` pre-sizes it, a bigger radius grows it once,
+`Capacity` is the window it holds, and it is NOT thread safe, one per worker. A walk longer than the step buffer makes
+the buffer grow and the search run a second time. A scratch-fed path is byte identical.
 
 `TileRaycast.Pick(doc, plane, origin, direction, maxDistance = 2000f)` marches the lattice in XZ and returns the
 first `TileHit(X, Z, Plane, Point, Distance)`, or null. The direction need not be normalised, a plane outside
@@ -1160,7 +1178,8 @@ there, so a mesh is authored centred on its own footprint with its base at y 0. 
 is `-(rotation * DegreesPerRotation + YawOffsetDegrees)` in radians, negative so rotation about +Y turns clockwise
 seen from above with north up. `LocalToWorld(doc, archetype, o)` builds the model matrix at scale 1 from correctly
 rounded sine and cosine in the .NET Y-rotation layout, then applies the anchor translation. The prop renderer uses
-the same anchor and yaw through `TileObjectProps.AnchorPosition`, `YawRadians` and `DegreesPerRotation`.
+the same anchor and yaw through `TileObjectProps.AnchorPosition`, `YawRadians` and `DegreesPerRotation`, and turns
+with the same sine and cosine.
 
 The anchor height is ONE bilinear sample at the footprint centre, on purpose. A footprint wider than a tile on a
 slope therefore sinks at its uphill corners and stands clear at its downhill ones. The highest lattice corner under

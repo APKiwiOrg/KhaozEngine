@@ -22,7 +22,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace KhaozEngine.Tests.MapEditTool;
 
-[Collection(McpWireCollection.Name)]
 public sealed class SessionPublicationRefusalTests
 {
     [Fact]

@@ -61,7 +61,7 @@ directly. Keep this root short enough to load with global guidance. Detailed rep
 - CI tests Release. Validate any Debug-only behavior in Release with a configuration-independent
   observable.
 - No em-dash or en-dash glyphs in shipped prose or comments. No prose semicolons in Markdown. Run the
-  whole-tree guards before completion.
+  conventions before completion.
 
 ## Writing tests
 
@@ -82,8 +82,9 @@ These are binding here and in every game repo. The numbered list:
 ## Build and test
 
 Run a check that takes over three minutes and needs no Mac with `python3 -B scripts/linux-check.py`, on hosted Linux
-runners. Never write a workflow of your own for a branch. Metal, macOS, window work and quick focused tests stay on
-the Mac. See [Linux check](docs/CONTRIBUTOR-RULES.md#linux-check).
+runners. Time code with the [Hosted timing](docs/CONTRIBUTOR-RULES.md#hosted-timing) workflow. Never write a workflow of
+your own for a branch. Metal, macOS, window work and quick focused tests stay on the Mac. See
+[Linux check](docs/CONTRIBUTOR-RULES.md#linux-check).
 
 Create the gitignored local source before restore:
 
@@ -99,18 +100,16 @@ tests and the worlddata domain for tests that reach Terrain, TileWorld or MapDoc
 For native work run `python3 -B scripts/native-gate.py`, never a gate script of your own. It builds the dev preset
 and runs the native, managed, GPU and lint steps the change seems to reach, and it can miss a test. Commit and finish
 with `--final`, which runs what Product CI cannot show. A final run that exits with 0 counts as evidence beside a green
-Product CI, and it prints the hosted GPU runs that you still have to start. See
-[Native gate](docs/CONTRIBUTOR-RULES.md#native-gate).
+Product CI, and it prints the hosted GPU runs that you still have to start. After a change under
+`native/` it exits with 4 on a Mac until `Build: native-osx-arm64` of that commit is done, because the dev preset hides
+a missing include. Run it again then.
+See [Native gate](docs/CONTRIBUTOR-RULES.md#native-gate).
 
-Also run the checks appropriate to the files changed. Repository governance changes run at least:
+Also run the checks appropriate to the files changed. Every change runs at least the conventions, which the native gate
+includes:
 
 ```sh
-sh scripts/check-dashes.sh --tree
-sh scripts/check-prose.sh --tree
-sh scripts/check-home-paths.sh --tree
-sh scripts/check-file-size.sh --tree
-sh scripts/check-agent-instructions.sh --tree
-bash scripts/check-doc-versions.sh
+python3 -B scripts/check_conventions.py
 ```
 
 Plain `dotnet test` skips GPU facts. GPU work follows `docs/CROSS-PLATFORM.md` and uses the relevant

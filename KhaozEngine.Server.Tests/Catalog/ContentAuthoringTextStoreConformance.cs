@@ -406,7 +406,7 @@ public abstract partial class ContentAuthoringTextStoreConformance
 
     /// <summary>A publish request standing on one base version.</summary>
     protected static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "text conformance", expectedBaseVersion);
+        => new(Actor, Operator, "text conformance", expectedBaseVersion) { ExpectedDraftHash = null };
 
     /// <summary>Every audit row, newest first.</summary>
     protected static Task<IReadOnlyList<ContentAuditEntry>> AuditAsync(IContentAuthoringStore store)

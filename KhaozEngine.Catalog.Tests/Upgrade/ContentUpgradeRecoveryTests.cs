@@ -35,7 +35,7 @@ public sealed class ContentUpgradeRecoveryTests
             counting, harness.Registry, harness.Set, UpgradeFixtures.Apply());
 
         await AssertRecoveredAsync(harness, report);
-        Assert.Equal(1, counting.EditWrites);
+        Assert.Equal(1, counting.DraftsOpened);
         Assert.Equal(0, counting.Discards);
         Assert.Equal(0, counting.FreezeClears);
     }
@@ -111,9 +111,9 @@ public sealed class ContentUpgradeRecoveryTests
 
         Assert.Equal(ContentUpgradeOutcome.Applied, report.Outcome);
 
-        // The gate and both publish attempts each read the draft, and both publishes read it again while
-        // frozen. A stand-off adds a progress read and another attempt, so exactly five means none occurred.
-        Assert.Equal(5, counting.OpenDraftReads);
+        // The gate reads the draft, and the recovery reads it where its own could not open. A stand-off adds a
+        // progress read, so exactly two means none occurred.
+        Assert.Equal(2, counting.OpenDraftReads);
         Assert.Equal(3, (await harness.Store.ListVersionsAsync()).Count);
         Assert.Null(await harness.Store.GetOpenDraftAsync());
 
@@ -353,16 +353,16 @@ public sealed class ContentUpgradeRecoveryTests
 
         Assert.Equal(ContentUpgradeOutcome.Applied, report.Outcome);
 
-        // An ordinary two-upgrade run reads the draft five times. The rival adds one progress read and one
-        // retry pre-flight before withdrawing on the fourth look, so seven proves the stand-off occurred.
-        Assert.Equal(7, appearing.Looks);
+        // An ordinary two-upgrade run reads the draft once, at the gate. The rival costs two looks at its draft and a
+        // progress read after each before it withdraws, so five proves the stand-off occurred.
+        Assert.Equal(5, appearing.Looks);
         await AssertRecoveredAsync(harness, report);
     }
 
     /// <summary>
     /// A rival that keeps MAKING PROGRESS is waited out past one whole attempt budget. The patience is spent
     /// on a catalog that is not moving, not on a clock, which is what stops a loaded machine turning a
-    /// correct run into a failure. Each attempt costs two looks at the draft, one for the publish pre-flight
+    /// correct run into a failure. Each attempt costs two looks at the draft, one where the run's own could not open
     /// and one for the progress reading, so ninety-five of them is comfortably past the forty attempts a
     /// still catalog buys.
     /// </summary>

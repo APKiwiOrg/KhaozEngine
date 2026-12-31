@@ -2,6 +2,7 @@
 
 #include "tiles_channel_edits.hpp"
 #include "tiles_cover_fixture.hpp"
+#include "tiles_product_fixture.hpp"
 
 #include <cstddef>
 #include <cstdint>

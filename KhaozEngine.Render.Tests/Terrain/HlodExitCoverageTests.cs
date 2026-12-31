@@ -335,7 +335,7 @@ public sealed class HlodExitCoverageTests
 
     static PropClusterRenderer Create(RecordingBackend backend, PropLayer layer)
     {
-        var renderer = new PropClusterRenderer(backend, PropHlod.BuildMergedMeshMeasured, static (_, error) => throw error);
+        var renderer = new PropClusterRenderer(backend, PropClusterNative.Build, static (_, error) => throw error);
         renderer.Apply(Key, renderer.BuildCpu(new PropClusterBuildRequest(Key, 1,
             new RectArea(-1f, -1f, 1f, 1f), layer, Placements)));
         return renderer;
@@ -346,7 +346,7 @@ public sealed class HlodExitCoverageTests
     sealed class RecordingBackend : IPropClusterRenderBackend
     {
         public readonly List<Draw> Draws = new();
-        public MeshHandle LoadMesh(GltfMesh mesh) => new(1);
+        public MeshHandle LoadMesh(PropClusterMesh mesh) => new(1);
         public void UnloadMesh(MeshHandle handle) { }
         public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float dissolveFloor) =>
             Emit(placements, layer, focus, dissolveFloor, false);

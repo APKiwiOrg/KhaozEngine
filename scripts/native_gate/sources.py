@@ -2,7 +2,16 @@
 
 import os
 
-from .receipts import read_json, stamp, write_json
+from .receipts import read_json, write_json
+
+
+def _stamp(path):
+    """What stat knows of a source. The change time alone tells a file that a rename took away and brought back."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return [info.st_size, info.st_mtime_ns, info.st_ino, info.st_ctime_ns]
 
 
 def renew(gate, name, paths, tools, outputs, owners=lambda path: ()):
@@ -19,7 +28,7 @@ def renew(gate, name, paths, tools, outputs, owners=lambda path: ()):
             output.unlink()
         known, outputs = {"files": {}}, []
     before = known["files"]
-    seen = {path: [files[path], stamp(root / path)] for path in paths}
+    seen = {path: [files[path], _stamp(root / path)] for path in paths}
     if outputs:
         built = max(output.stat().st_mtime_ns for output in outputs)
         old = {path for path, now in seen.items() if before.get(path) != now and now[1] and now[1][1] <= built}
@@ -27,5 +36,5 @@ def renew(gate, name, paths, tools, outputs, owners=lambda path: ()):
         for path in old:
             os.utime(root / path)
             if path in seen:
-                seen[path][1] = stamp(root / path)
+                seen[path][1] = _stamp(root / path)
     write_json(record, {"tools": tools, "files": seen})

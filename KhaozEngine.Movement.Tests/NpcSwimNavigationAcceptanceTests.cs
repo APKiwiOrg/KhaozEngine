@@ -60,13 +60,14 @@ public class NpcSwimNavigationAcceptanceTests
         using PhysicsNavBake capture = PhysicsNavBake.Capture(context, Options, _ => 0u);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, new GroundProfileOptions { Aquatic = true });
         var both = new RouteApproachOptions { StraightenRoutes = true, SteerWhileSwimming = true };
-        _ = new MoveToRange(aquatic, null, both);
-        // The same forwarding the profile constructor does, with the raw plans recorded. Diagonal across open water
-        // from the near shelf over the channel to the far shelf, so the raw route is a staircase.
-        var recorder = new MoveToRangeCarryTests.RecordingPlanner(aquatic.Planner);
-        var mover = new MoveToRange(recorder, aquatic.Space, aquatic.AllowsSegment, null, both);
+        var mover = new MoveToRange(aquatic, null, both);
+        // Diagonal across open water from the near shelf over the channel to the far shelf, so the raw route is a
+        // staircase.
         MoveState body = MoveToRangeSwimTests.Floating(-1.375f, -0.375f);
         ReachTarget target = ReachTarget.Point(new Vector3(1.375f, FloatY + Duck.CapsuleHalfHeight, 1.125f));
+        var reach = new ReachGoalSnapshot(target, Range, Duck.CapsuleRadius, Duck.CapsuleHalfHeight);
+        NavPath raw = aquatic.Planner.FindPath(body.Position - new Vector3(0f, Duck.CapsuleHalfHeight, 0f),
+            reach.CreateRegion(ReachGoalSnapshot.AnchorFor(target)), Duck.CapsuleRadius, PathQueryBudget.Default);
 
         NavPath? straightened = null;
         RangeMoveStatus status = RangeMoveStatus.Following;
@@ -84,7 +85,6 @@ public class NpcSwimNavigationAcceptanceTests
 
         Assert.Equal(RangeMoveStatus.InRange, status);
         Assert.NotNull(straightened);
-        NavPath raw = recorder.Plans[0];
         Assert.True(straightened.Waypoints.Count < raw.Waypoints.Count,
             $"Kept {straightened.Waypoints.Count} of {raw.Waypoints.Count} raw waypoints.");
         foreach (NavWaypoint waypoint in straightened.Waypoints)

@@ -86,13 +86,31 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false,
         return frozen.Decode();
     }
 
+    internal static IReadOnlyCollection<string> FrozenRows => Frozen.Value.Keys;
+
+    /// <summary>The frozen rows a generator owns, named by the first part of the row.</summary>
+    internal static IEnumerable<string> RowsOf(string generator, IEnumerable<string> rows) =>
+        rows.Where(row => row.StartsWith(generator + "/", StringComparison.Ordinal));
+
+    internal static IEnumerable<string> HistoricalScenesOf(string generator)
+    {
+        var scenes = RowsOf(generator, FrozenRows).Select(row => Frozen.Value[row].SceneDigest).ToHashSet(StringComparer.Ordinal);
+        return BepuCutoverBaseline.HistoricalRows.Value.Keys.Where(scenes.Contains);
+    }
+
     internal void Complete()
     {
         Assert.Equal(1952, _observed.Count);
+        Complete(FrozenRows, BepuCutoverBaseline.HistoricalRows.Value.Keys);
+    }
+
+    internal void Complete(string generator) => Complete(RowsOf(generator, FrozenRows), HistoricalScenesOf(generator));
+
+    void Complete(IEnumerable<string> rows, IEnumerable<string> historicalScenes)
+    {
         Assert.Equal(_observed.Count, _observed.Select(row => row.Row).Distinct().Count());
-        Assert.Equal(Frozen.Value.Keys.Order(), _observed.Select(row => row.Row).Order());
-        Assert.Equal(BepuCutoverBaseline.HistoricalRows.Value.Keys.Order(StringComparer.Ordinal),
-            _usedHistoricalScenes.Order(StringComparer.Ordinal));
+        Assert.Equal(rows.Order(), _observed.Select(row => row.Row).Order());
+        Assert.Equal(historicalScenes.Order(StringComparer.Ordinal), _usedHistoricalScenes.Order(StringComparer.Ordinal));
     }
 
     internal static string CapturePath(string path) => Path.GetFullPath(path, Path.GetFullPath("../../../../", AppContext.BaseDirectory));
@@ -121,11 +139,20 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false,
 
     internal void GenerateScenes(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe)
     {
-        Polyhedra(observe, this);
-        Meshes(observe, this);
-        Curved(observe, this);
-        Fans(observe, this);
-        Features(observe, this);
+        foreach (string generator in new[] { "poly", "mesh", "curved", "fan", "feature" }) GenerateScenes(generator, observe);
+    }
+
+    internal void GenerateScenes(string generator, Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe)
+    {
+        switch (generator)
+        {
+            case "poly": Polyhedra(observe, this); break;
+            case "mesh": Meshes(observe, this); break;
+            case "curved": Curved(observe, this); break;
+            case "fan": Fans(observe, this); break;
+            case "feature": Features(observe, this); break;
+            default: throw new ArgumentException("No generator has this name.", nameof(generator));
+        }
     }
 
     void Visit(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, string row,

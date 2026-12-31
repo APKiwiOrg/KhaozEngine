@@ -29,6 +29,16 @@ public interface IContentUpgradeLedger
     /// <param name="cancellationToken">Cancels the read.</param>
     Task<IReadOnlyList<ContentUpgradeRecord>> ListUpgradesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Opens a draft that holds exactly these changes and returns it as stored, or refuses in the same transaction while any draft is open, when the active version is not the expected one or when the ledger holds the upgrade.</summary>
+    Task<ContentDraft> OpenUpgradeDraftAsync(
+        ContentUpgradeStamp stamp,
+        ContentAuthoringChanges changes,
+        int expectedVersion,
+        string actor,
+        string operatorId,
+        string note,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Records an upgrade the runner did not publish: <see cref="ContentUpgradeDisposition.Adopted"/> when the
     /// content was already there, or <see cref="ContentUpgradeDisposition.Baseline"/> when the catalog was

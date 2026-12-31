@@ -273,7 +273,7 @@ internal static partial class NativeWorldFixtures
     static (float Height, bool Passable)[] Surfaces(GroundNavigation navigation, float x, float z)
     {
         var found = new List<(float Height, bool Passable)>();
-        foreach (NavGrid grid in navigation.Space.Layers)
+        foreach (NavGrid grid in navigation.WholeSpace!.Layers)
         {
             (int cx, int cz) = grid.CellOf(x, z);
             if (grid.InBounds(cx, cz) && grid.SurfaceHeightAt(cx, cz) is float height)

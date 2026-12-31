@@ -1,5 +1,6 @@
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
+#include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_region_rows.hpp"
 #include "worlddata/tiles/format_copy.hpp"
@@ -7,7 +8,11 @@
 
 #include <array>
 #include <bit>
+#include <cstdint>
+#include <deque>
+#include <limits>
 #include <ostream>
+#include <random>
 #include <span>
 
 namespace {
@@ -219,6 +224,103 @@ TEST_SUITE("tiles_handover") {
         CHECK(ordered_members(first) == std::vector{loaded(near_region), loaded(far_region), loaded(adjacent_region)});
     }
 
+    TEST_CASE("ResidentVersionsMatchAListThroughEditsAndAbandons") {
+        struct model {
+            std::vector<std::pair<region_coord, int16_t>> sorted;
+            std::vector<region_coord> order;
+        };
+        const auto coord_of = [](int32_t slot) { return region_coord{slot / 12 - 6, slot % 12 - 6}; };
+        const auto check_rows = [](const version& snapshot, const model& expected) {
+            const auto order = order_of(snapshot);
+            REQUIRE(order);
+            CHECK(std::ranges::equal(*order, expected.order));
+            const auto entries = tile_entries(snapshot, region_kind);
+            REQUIRE(entries.size() == expected.sorted.size());
+            auto entry = entries.begin();
+            for (const auto& [coord, value] : expected.sorted) {
+                CHECK(entry->key == tile_key(region_kind, coord));
+                const auto* body = find_region(snapshot, coord);
+                REQUIRE(body);
+                const auto& heights = body->planes.front().heights;
+                CHECK((heights ? (*heights)[0] : 0) == value);
+                ++entry;
+            }
+        };
+
+        test::handover_document document;
+        auto input = test::empty_world();
+        model visible;
+        for (int32_t slot = 0; slot < 96; ++slot) {
+            const auto coord = coord_of(slot);
+            input.residents.push_back(test::empty_region(coord));
+            visible.sorted.emplace_back(coord, 0);
+            visible.order.push_back(coord);
+        }
+        const auto initial = document.prepare_world(input);
+        document.publish(initial);
+        std::vector<std::pair<std::shared_ptr<const version>, model>> historical{{initial.snapshot, visible}};
+        // NOLINTNEXTLINE(bugprone-random-generator-seed): replay the same edits and abandons on each platform.
+        std::minstd_rand choices(372971);
+        for (int16_t step = 1; step <= 160; ++step) {
+            CAPTURE(step);
+            const auto coord = coord_of(static_cast<int32_t>(choices() % 144U));
+            auto next = visible;
+            const auto position =
+                std::ranges::lower_bound(next.sorted, tile_key(region_kind, coord), {},
+                                         [](const auto& row) { return tile_key(region_kind, row.first); });
+            const bool present = position != next.sorted.end() && position->first == coord;
+            const bool depart = choices() % 4U == 0;
+            test::handover_rows change;
+            if (depart) {
+                change.add_state(coord, KHAOZ_TILES_REGION_GONE);
+                if (present) {
+                    next.sorted.erase(position);
+                    std::erase(next.order, coord);
+                }
+            } else {
+                const bool arrived = !present || choices() % 4U == 0;
+                if (present)
+                    position->second = step;
+                else
+                    next.sorted.insert(position, {coord, step});
+                if (arrived) {
+                    std::erase(next.order, coord);
+                    next.order.push_back(coord);
+                }
+                auto body = test::empty_region(coord);
+                body.planes.front().heights.emplace(4096, step);
+                change.add_loaded(body, arrived);
+            }
+            const auto before = document.writer().lease_current();
+            const auto prepared = document.prepare(change, static_cast<uint32_t>(next.sorted.size()));
+            check_rows(*prepared.snapshot, next);
+            const auto changes = diff(*before, *prepared.snapshot);
+            CHECK(std::ranges::is_sorted(changes, {}, &change_entry::key));
+            const auto body = std::ranges::find(changes, tile_key(region_kind, coord), &change_entry::key);
+            if (depart && !present) {
+                CHECK(body == changes.end());
+            } else {
+                REQUIRE(body != changes.end());
+                CHECK(body->generation == prepared.snapshot->generation());
+                CHECK(body->kind == (depart    ? change_kind::removed
+                                     : present ? change_kind::changed
+                                               : change_kind::added));
+            }
+            if (step % 11 == 0)
+                historical.emplace_back(prepared.snapshot, next);
+            if (choices() % 4U == 0) {
+                CHECK(document.abandon().generation == before->generation());
+                check_rows(*document.writer().lease_current(), visible);
+            } else {
+                document.publish(prepared);
+                visible = std::move(next);
+            }
+        }
+        REQUIRE(historical.size() > 1);
+        for (const auto& [snapshot, rows] : historical)
+            check_rows(*snapshot, rows);
+    }
+
     TEST_CASE("AnIndexOnlyChangeTakesTheCauseOfItsRegionRows") {
         auto input = test::empty_world();
         input.residents = {test::empty_region(near_region), test::empty_region(adjacent_region)};
@@ -308,6 +410,84 @@ TEST_SUITE("tiles_handover") {
         test::set_tile(far.planes.front().underlay, 13, 4);
         next.add_loaded(far, false).objects = start.regions.back().objects;
         CHECK(document.prepare(next, 2).snapshot->find(tile_key(strays_kind)));
+    }
+
+    TEST_CASE("CandidatesFollowThePlaceAndThePlaneOfEachObject") {
+        constexpr auto lowest = std::numeric_limits<std::int32_t>::min();
+        constexpr auto highest = std::numeric_limits<std::int32_t>::max();
+        const auto row_of = [](std::int32_t tile) {
+            return static_cast<std::int32_t>((std::int64_t{tile} - lowest) / region_edge + lowest / region_edge);
+        };
+        const region_coord first{row_of(lowest), row_of(lowest)}, last{row_of(highest), row_of(highest)};
+        for (const auto coord : {near_region, first, last, region_coord{-1, 0}})
+            for (const auto x :
+                 {lowest, lowest + 63, lowest + 64, -65, -64, -1, 0, 63, 64, highest - 64, highest - 63, highest})
+                for (const auto z : {lowest, -1, 0, highest})
+                    for (const auto plane : {lowest, -1, 0, 1, 2, highest}) {
+                        auto body = test::empty_region(coord, 2);
+                        body.objects.push_back(test::stored_object("oak", {x, z, plane}));
+                        const bool astray = row_of(x) != coord.rx || row_of(z) != coord.rz;
+                        const bool outside = plane < 0 || plane > 1;
+                        CAPTURE(coord.rx);
+                        CAPTURE(x);
+                        CAPTURE(z);
+                        CAPTURE(plane);
+                        CHECK(handover_candidates(store_region(std::move(body))) ==
+                              ((astray ? stray_candidate : 0U) | (outside ? interior_candidate : 0U)));
+                    }
+        auto mixed = test::empty_region(near_region);
+        for (const auto tile : {tile_coord{1, 1, 0}, tile_coord{64, 1, 0}, tile_coord{1, 1, 1}, tile_coord{2, 2, 0}})
+            mixed.objects.push_back(test::stored_object("oak", tile));
+        CHECK(handover_candidates(store_region(std::move(mixed))) == (stray_candidate | interior_candidate));
+    }
+
+    TEST_CASE("CandidatesStayWithTheObjectBlockUntilThePlaneCountChanges") {
+        auto input = test::catalog_world({test::empty_region(near_region, 2)});
+        input.catalog = test::world_catalog();
+        input.catalog->archetypes.front().is_roof = true;
+        auto& body = input.residents.front();
+        body.objects.push_back(test::stored_object("oak", {2, 2, 1}));
+        const auto key = tile_key(region_kind, near_region);
+        test::handover_document document;
+        khaoz_worldstore_token shared = 0;
+        // The rows of a block live as long as the list that packed them.
+        std::deque<test::handover_rows> sent;
+        const auto hand_over = [&](bool same_objects) {
+            auto& rows = sent.emplace_back();
+            if (sent.size() == 1)
+                rows.set_parts(input);
+            else
+                rows.set_header(input.header);
+            auto& row = rows.add_loaded(body, sent.size() == 1);
+            shared = row.objects = same_objects ? shared : row.objects;
+            return document.prepare(rows, 1).snapshot;
+        };
+        const auto broken = [](const version& snapshot) {
+            return first_without_interiors(product_view_of(snapshot, product_need::catalog)).has_value();
+        };
+        const auto first = hand_over(false);
+        CHECK(first->candidates(key) == 0);
+        CHECK_FALSE(broken(*first));
+
+        test::set_tile(body.planes.front().underlay, 13, 4);
+        CHECK(hand_over(true)->candidates(key) == 0);
+        body.objects.front().x = 64;
+        CHECK(hand_over(false)->candidates(key) == stray_candidate);
+        test::set_tile(body.planes.front().underlay, 14, 4);
+        CHECK(hand_over(true)->candidates(key) == stray_candidate);
+        body.objects.front().x = 2;
+        CHECK(hand_over(false)->candidates(key) == 0);
+
+        input.header.plane_count = 1;
+        body.planes.pop_back();
+        const auto lower = hand_over(true);
+        CHECK(lower->candidates(key) == interior_candidate);
+        CHECK(broken(*lower));
+        input.header.plane_count = 2;
+        body.planes.emplace_back();
+        const auto restored = hand_over(true);
+        CHECK(restored->candidates(key) == 0);
+        CHECK_FALSE(broken(*restored));
     }
 
     TEST_CASE("AStreamThatKeepsAPartLeavesItAndNoBytesClearIt") {

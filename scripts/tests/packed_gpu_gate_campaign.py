@@ -92,7 +92,8 @@ class Campaign:
 
     def product(self):
         self.job("product", "Linux x64 product", ["Build"])
-        for part in (1, 2, 3):
+        self.job("product", "Build: product test output", ["Build"])
+        for part in KIT["PRODUCT_TEST_PARTS"]:
             self.job("product", f"Test: product ({part})", ["Build", "Test: product"],
                      [f"product-ci-linux-x64-{part}"])
         self.job("product", "Test: tooling", ["Test: tooling"])
@@ -260,8 +261,6 @@ class Campaign:
             for provider in ["control", "candidate"]:
                 leg = backend + "-" + provider
                 for scope in scopes:
-                    if leg == "metal-native-candidate" and scope == "projects-1":
-                        continue
                     steps = ["Run test suite","Record the shard report"]
                     job = f"{os} / {leg} / {scope}"
                     uploads = []

@@ -239,7 +239,7 @@ printf 'native shard still refuses Debug outputs\n'
 unset KhaozNativeLibPath
 cat > scripts/resolve-native-stage.py <<'PYTHON'
 import os, sys
-expected = os.environ.get('FIXTURE_STAGE_FLAGS', '--host --world-data --allow-ci-build')
+expected = os.environ.get('FIXTURE_STAGE_FLAGS', '--host --allow-reused-objects --world-data --allow-ci-build')
 assert sys.argv[1:] == expected.split(), sys.argv
 if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
     print(os.environ['FIXTURE_STAGE'])
@@ -270,7 +270,7 @@ KhaozNativeStageLater=true sh scripts/build-release-tests.sh "$project" --no-res
 printf 'native staging is deferred only for an opted-in build\n'
 physics=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 status=0
-export FIXTURE_STAGE_FLAGS=--host
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects'
 run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
 unset FIXTURE_STAGE_FLAGS
 [ "$status" -eq 22 ]
@@ -307,11 +307,12 @@ cat > "$task_tmp/test-stage.proj" <<XML
   <PropertyGroup>
     <TargetDir>$task_tmp/output-bin/</TargetDir>
     <NETCoreSdkPortableRuntimeIdentifier>osx-arm64</NETCoreSdkPortableRuntimeIdentifier>
+    <FixtureDomains Condition="'\$(FixtureDomains)' == ''">worlddata</FixtureDomains>
   </PropertyGroup>
   <Import Project="$source/build/StageNativeAssets.targets" />
   <Import Project="$source/build/WorldDataTestStage.targets" />
   <Target Name="ResolveNativeTestStageRequirements">
-    <PropertyGroup><_KhaozRequiredTestDomains>worlddata</_KhaozRequiredTestDomains></PropertyGroup>
+    <PropertyGroup><_KhaozRequiredTestDomains>\$(FixtureDomains)</_KhaozRequiredTestDomains></PropertyGroup>
   </Target>
   <Target Name="PrepareForBuild" />
   <Target Name="VSTest">
@@ -331,14 +332,29 @@ for staged in missing invalid; do
   [ ! -e "$task_tmp/started" ]
 done
 printf 'deferred build still refuses absent and invalid libraries before a no-build test starts\n'
+# An unpacked output gets the library in the projects whose own build stages it, and in no other.
+rm -rf "$task_tmp/output-bin"
+mkdir -p "$task_tmp/unpacked-stage"
+printf 'a library\n' > "$task_tmp/unpacked-stage/libkhaoz_native.dylib"
+stage_output() {
+  "$real_dotnet" msbuild "$task_tmp/test-stage.proj" -t:StageNativeTestOutput -p:VSTestNoBuild=true "$@" > "$task_tmp/output" 2>&1
+}
+if stage_output; then exit 1; fi
+if stage_output "-p:KhaozNativeLibPath=$task_tmp/unpacked-stage"; then exit 1; fi
+[ ! -e "$task_tmp/output-bin/libkhaoz_native.dylib" ]
+stage_output "-p:KhaozNativeLibPath=$task_tmp/unpacked-stage" -p:FixtureDomains= -p:_KhaozStageForTestDomains=true
+[ ! -e "$task_tmp/output-bin/libkhaoz_native.dylib" ]
+stage_output "-p:KhaozNativeLibPath=$task_tmp/unpacked-stage" -p:FixtureDomains=
+[ -e "$task_tmp/output-bin/libkhaoz_native.dylib" ]
+printf 'an unpacked output refuses absent and invalid libraries and gets one only where its own build stages it\n'
 render=tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj
 python3 -B scripts/world_data_projects.py --render "$render" | grep -qxF "$render"
-export FIXTURE_STAGE_FLAGS='--host --render --allow-ci-build'
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects --render --allow-ci-build'
 run_build "$render"
 grep -qxF "dotnet build $render -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
 printf 'a transitive Render3D build requests the render stage\n'
 
-export FIXTURE_STAGE_FLAGS='--host --world-data --render --allow-ci-build'
+export FIXTURE_STAGE_FLAGS='--host --allow-reused-objects --world-data --render --allow-ci-build'
 : > .testhealth-baseline
 : > "$PREREQUISITE_COMMANDS"
 export PREREQUISITE_FIRST_COMMAND=91

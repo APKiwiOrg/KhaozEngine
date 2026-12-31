@@ -3,11 +3,13 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import redirect_stderr
 from copy import deepcopy
 from functools import cache
 from graphlib import TopologicalSorter
 from hashlib import sha256
 import importlib.util
+import io
 import json
 import multiprocessing
 import os
@@ -27,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RIDS = ('linux-x64', 'linux-arm64', 'osx-arm64', 'win-x64')
 NATIVE_BUILDS = {f'native-build-{rid}' for rid in RIDS}
 NATIVE_MANAGED = {f'native-managed-{rid}' for rid in RIDS}
+# Only a library run has these, and native-object-workflow.test.py holds its roster.
+LIBRARY_ONLY = {f'native-object-bytes-{rid}' for rid in ('linux-x64', 'linux-arm64')}
 
 
 def load_module(name, path):
@@ -166,13 +170,15 @@ def check_test_stage_routing(matcher, rules, scratch):
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid win-x64"'
-        '|"--host --rid linux-x64 --world-data") ;;\n'
-        '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    "--host --allow-reused-objects --rid linux-x64"|'
+        '"--host --allow-reused-objects --rid osx-arm64"|'
+        '"--host --allow-reused-objects --rid win-x64"|'
+        '"--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
+        '    "--host --allow-reused-objects --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/$3"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$4"\n'
     )
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
@@ -301,7 +307,7 @@ def check_tooling_stage_handoff(scratch):
             temp = scratch / 'runner'
             context = {f'inputs.{key}': value for key, value in inputs.items()}
             context.update({'runner.temp': str(temp), 'github.token': ''})
-            arguments = ['--host']
+            arguments = ['--host', '--allow-reused-objects']
             if mode == 'isolated':
                 arguments.extend(['--checkout', str(scratch)])
             if rid:
@@ -595,7 +601,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in roster
     assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in roster
     assert 'python3 -B scripts/tests/check-required-test-names.test.py' in roster
-    check = 'python3 -B scripts/check-required-test-names.py'
+    check = 'python3 -B scripts/check_conventions.py'
     conventions = workflow.partition("      - name: 'Test: conventions'\n")[2].split('\n      - ', 1)[0]
     assert check in conventions and check in legacy
     assert 'python3 -B scripts/tests/check-required-test-names.test.py' in legacy
@@ -954,7 +960,7 @@ def check_linux_check_jobs():
 
     outputs = dict.fromkeys(('full', 'build', 'water', 'physics', 'native', 'candidate',
                              'pr-gpu', 'pr-terrain', 'pr-nav', 'pr-tooling'), 'true')
-    outputs.update(reuse='false', segments='[]', **{'group-reuse': 'false', 'test-parts': '[1,2,3]',
+    outputs.update(reuse='false', segments='[]', **{'group-reuse': 'false', 'test-parts': '[1,2,3]', 'ready-build': 'true',
                    'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
                    'pr-tooling-rids': '["linux-x64","osx-arm64","win-x64"]'})
     for linux_only in (True, None):
@@ -979,7 +985,8 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'}, (linux_only, skipped)
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'} | LIBRARY_ONLY, (
+            linux_only, skipped)
 
         if linux_only:
             for name in set(jobs) - skipped:
@@ -994,8 +1001,9 @@ def check_linux_check_jobs():
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
+        skippable = calls | LIBRARY_ONLY | {'metal-test-output', 'base-checks'}
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
-            calls | {jobs[name]['name'] for name in calls | {'metal-test-output', 'base-checks'}} | {'metal-test-output', 'base-checks'}
+            skippable | {jobs[name]['name'] for name in skippable}
         )
 
 
@@ -1037,7 +1045,7 @@ def check_split_job_verdict():
     jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
-    split = {'linux', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
+    split = {'linux', 'product-test-output', 'product-tests', 'tooling', 'water-x64', 'water-arm64'}
     native = NATIVE_MANAGED | {'native-physics', 'native-worlddata'}
     unnamed = [name for name, job in jobs.items() if 'matrix' in job.get('strategy', {}) and '${{ matrix.' not in job['name']]
     assert not unnamed, f'GitHub adds the matrix values to the names of {unnamed}'
@@ -1056,21 +1064,26 @@ def check_split_job_verdict():
     assert artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7
     assert artifacts['metal-cocoa-test-fixture'] == 1
     for case, action, outputs, build, required in (
-        ('every suite', 'synchronize', {'full': 'true', 'water': 'true', 'native': 'true', 'test-parts': '[1,2,3]'},
-         'success', split | native),
+        ('every suite', 'synchronize', {'full': 'true', 'water': 'true', 'native': 'true', 'test-parts': '[1,2,3]',
+                                        'ready-build': 'true'}, 'success', split | native),
+        ('several test parts on a retained stage', 'synchronize', {'test-parts': '[1,2]'}, 'skipped', {'linux', 'product-tests'}),
+        ('one test part beside a native build', 'synchronize', {'native': 'true', 'test-parts': '[1]'}, 'success',
+         {'linux', 'product-tests'} | native),
         ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, 'skipped', {'linux', 'tooling'}),
         ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true', 'test-parts': '[1]'},
-         'skipped', split - {'tooling'}),
+         'skipped', split - {'tooling', 'product-test-output'}),
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
-        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
+        ('label removal with a stage miss', 'unlabeled', {'native': 'true', 'ready-build': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
         ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
-                   'native': 'false', 'candidate': 'false', 'test-parts': '[]', 'pr-tooling-suites': '[]', **outputs}
+                   'native': 'false', 'candidate': 'false', 'test-parts': '[]', 'ready-build': 'false',
+                   'pr-tooling-suites': '[]', **outputs}
         run = ScopedRun({
             'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/gpu-by-dispatch',
             'needs.scope.result': 'success',
+            'needs.product-test-output.result': 'success' if outputs['ready-build'] == 'true' else 'skipped',
             **{f'needs.native-build-{rid}.result': build for rid in RIDS},
             **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
         assert {job for job in split | native if run.holds(run.condition(jobs[job]['if']))} == required, case
@@ -1098,7 +1111,7 @@ def load_finish(matcher, jobs):
 def full_scope_run(event, outputs=None):
     scope = {'full': 'true', 'reuse': 'false', 'group-reuse': 'false', 'native': 'true', 'candidate': 'true',
              'build': 'true', 'water': 'true', 'physics': 'true', 'segments': '[]', 'test-parts': '[1,2,3]',
-             'pr-gpu': 'true', 'pr-terrain': 'true', 'pr-nav': 'true', 'pr-tooling': 'true',
+             'ready-build': 'true', 'pr-gpu': 'true', 'pr-terrain': 'true', 'pr-nav': 'true', 'pr-tooling': 'true',
              'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
              'pr-tooling-rids': '["linux-x64","osx-arm64","win-x64"]',
              'pr-full': 'true', 'pr-full-skips': '[]', **(outputs or {})}
@@ -1143,6 +1156,26 @@ def check_unbuilt_native_consumers(matcher, jobs):
                 assert not finish.verdict(results, allowed, always, run.value(gate['full']) == 'true')[0]
 
 
+def check_product_test_output(matcher, jobs):
+    """The parts wait for the job that compiles them, and CI passed excuses it only when Scope leaves it out."""
+    finish, gate = load_finish(matcher, jobs)
+    skips = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['full_non_test_skips']('merge_group')
+    for ready, full, result in (
+        *(('true', full, result) for full in ('true', 'false') for result in ('success', 'failure', 'cancelled', 'skipped')),
+        ('false', 'false', 'skipped'),
+    ):
+        run = full_scope_run('merge_group', {'ready-build': ready, 'pr-full': full, 'pr-full-skips': json.dumps(skips)})
+        assert run.runs(jobs['product-test-output']) == (ready == 'true')
+        needs = run.with_results(jobs, {'product-test-output': result})
+        works = ready == 'false' or result == 'success'
+        assert {needs[job] for job in ('linux', 'product-tests')} == {'success' if works else 'skipped'}, (ready, full, result, needs)
+        allowed = finish.parse_allowed(run.text(gate['allow-skipped']))
+        always = finish.parse_allowed(run.text(gate['allow-skipped-always']), api_names=True)
+        passed, problems = finish.verdict({name: {'result': needs[name]} for name in jobs['ci-passed']['needs']},
+                                          allowed, always, run.value(gate['full']) == 'true')
+        assert passed == works, (ready, full, result, problems)
+
+
 def check_split_calls(matcher, jobs):
     routes = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
     policy = runpy.run_path(str(ROOT / 'scripts/renderer-tooling-selection.py'))
@@ -1156,8 +1189,9 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
-                                                      'push': {'metal-test-output', 'base-checks'}}[event], (event, skipped_ids)
+        assert skipped_ids == LIBRARY_ONLY | {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
+                                                                     'push': {'metal-test-output', 'base-checks'}}[event], (
+            event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
             path = ROOT / '.github/workflows' / filename
@@ -1227,7 +1261,8 @@ def merge_group_scope(scratch):
         '#!/bin/sh\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
         'case "$*" in\n'
-        '    "--host --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    "--host --allow-reused-objects --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
+        '    "--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'printf "%s\\n" "$FIXTURE_STAGE/lib/osx-arm64"\n'
@@ -1267,7 +1302,7 @@ def check_merge_group_reuse(scratch):
     assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
-    assert json.loads(outputs['test-parts']) == [], outputs
+    assert json.loads(outputs['test-parts']) == [] and outputs['ready-build'] == 'false', outputs
     assert outputs['retained-osx-arm64'] == 'true' and outputs['retained-proof'] == 'true', outputs
     assert not any(outputs.get(f'retained-{rid}') for rid in ('linux-x64', 'win-x64')), outputs
     assert (temp / 'physics-retained/osx-arm64/inventory.json').is_file()
@@ -1282,7 +1317,23 @@ def check_merge_group_refusal(case, vouch_routes, options, scratch):
     outputs, summary, _ = scope_step(True, [], vouch_routes, **options)
     assert outputs['group-reuse'] == 'false' and outputs['group-reuse-required'] == '', (case, outputs)
     assert outputs['native'] == 'true' and 'Merge group reuse' not in summary, (case, outputs)
-    assert json.loads(outputs['test-parts']) == [1, 2, 3], (case, outputs)
+    assert json.loads(outputs['test-parts']) == planner()[0].full_test_parts(), (case, outputs)
+    assert outputs['ready-build'] == 'true', (case, outputs)
+
+
+def check_ready_build(scratch):
+    """One job compiles for the parts only beside a native build and for more than one part."""
+    scope_step, _, _ = merge_group_scope(scratch)
+    for segments, retained, native, several in (
+        (['map-doc', 'catalog'], 'yes', 'false', True),
+        (['map-doc', 'catalog'], 'no', 'true', True),
+        (['audio'], 'yes', 'true', False),
+        (['map-doc'], 'no', 'true', False),
+    ):
+        outputs, _, _ = scope_step(False, segments, None, retained=retained)
+        assert outputs['native'] == native, (segments, retained, outputs)
+        assert (len(json.loads(outputs['test-parts'])) > 1) == several, (segments, retained, outputs)
+        assert outputs['ready-build'] == str(several and native == 'true').lower(), (segments, retained, outputs)
 
 
 def check_partial_merge_group_reuse(scratch):
@@ -1314,6 +1365,7 @@ def check_merge_group_jobs(scratch):
                          'needs.scope.outputs.reuse': reuse, 'needs.scope.outputs.group-reuse': group_reuse})
         assert run.value(full) == expected, (reuse, group_reuse)
     for job, gate in (('linux', "group-reuse != 'true'"), ('product-tests', "group-reuse != 'true'"),
+                      ('product-test-output', "ready-build == 'true'"),
                       ('tooling', "group-reuse != 'true'"),
                       ('gpu-test-output', "group-reuse != 'true'"),
                       ('water-x64', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
@@ -1343,7 +1395,7 @@ def check_merge_group_jobs(scratch):
     jobs = Document('product-ci.yml', workflow).read()['jobs']
     for metal, renderer in ((True, True), (True, False), (False, True), (False, False)):
         outputs = {'native': 'false', 'candidate': 'false', 'group-reuse': 'true',
-                   'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
+                   'ready-build': 'false', 'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
                    'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
         results = full_scope_run('merge_group', outputs).with_results(jobs, {})
         expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
@@ -1780,10 +1832,11 @@ def check_solutions(matcher, rules, manifest, canonical, scratch):
 
 
 def check_product_test_parts(scratch):
-    _, repository = planner()
+    module, repository = planner()
+    shader_tests, = repository.manifest['shader-build']['roots']
     reversed_manifest = repository._replace(manifest=dict(reversed(list(repository.manifest.items()))))
     for full, segments, expected_parts in (
-        ('true', [], [1, 2, 3]),
+        ('true', [], module.full_test_parts()),
         ('false', ['map-doc', 'audio', 'foundation'], [1, 2]),
         ('false', ['map-doc'], [1]),
         ('false', ['water-kernel'], [1]),
@@ -1799,12 +1852,55 @@ def check_product_test_parts(scratch):
             roots = output['test_roots']
             assert roots, (segments, index)
             actual.extend(roots)
-            assert output['build_roots'] == roots
+            assert output['build_roots'] == output['output_roots'] == roots == selection['test_part_roots'][index - 1], (segments, index)
+            assert output['shader_build'] == (shader_tests in roots), (segments, index)
             assert sorted(projects(scratch / 'product.slnx')) == sorted(projects(scratch / 'tests.slnx')) == roots
             reordered = planned([full, json.dumps(segments[::-1]), '--include-candidate-gate', *part],
                                 repository=reversed_manifest)
             assert reordered['test_roots'] == roots, (segments, index)
         assert Counter(actual) == Counter(selection['test_roots']), (segments, Counter(selection['test_roots']) - Counter(actual))
+        count = len(expected_parts)
+        for part in (f'{count + 1}/{count}', f'1/{count + 1}', f'0/{count}'):
+            try:
+                with redirect_stderr(io.StringIO()):
+                    module.plan(module.argument_parser().parse_args([*options, '--test-part', part]), repository)
+            except (SystemExit, ValueError):
+                continue
+            raise AssertionError(f'Accepted test part {part} of {count} for {segments}')
+
+
+def check_product_outputs(scratch):
+    """Linux x64 product takes the output of every project that one of its steps reads, and builds nothing else."""
+    _, repository = planner()
+    job = workflow_job((ROOT / '.github/workflows/product-ci.yml').read_text(), 'linux')
+    canary = re.search(r'^project=(.+)$', (ROOT / 'scripts/test-native-physics-stage.sh').read_text(), re.M)[1]
+    sql = (ROOT / 'scripts/ci-product-sql.sh').read_text()
+    steps = {'physics': {canary}, 'determinism': set(re.findall(r'ci-product-test\.sh determinism (\S+)', job))}
+    steps |= {suite: set(re.findall(r'KhaozEngine\.\w+\.Tests(?= )', sql.split(f'  {suite})\n', 1)[1].split(';;', 1)[0]))
+              for suite in ('sql-catalog', 'sql-accounts', 'sql-server')}
+    paths = {Path(root).stem: root for root in repository.graph}
+    read = {step: {paths.get(name, name) for name in names} for step, names in steps.items()}
+    assert all(read.values()), read
+    selected = ['map-doc', 'foundation', 'floating-point', 'accounts', 'server', 'sql-accounts', 'sql-catalog', 'sql-server']
+    for segments, expected in (
+        (selected, set().union(*read.values())),
+        (['map-doc', 'foundation', 'catalog'], {root for root in read['determinism'] if 'Foundation' in root}),
+        (['map-doc', 'server', 'sql-catalog', 'sql-server'], read['sql-catalog'] | read['sql-server'] | read['physics']),
+        (['map-doc', 'catalog'], set()),
+    ):
+        output = planned(['false', json.dumps(segments), '--include-candidate-gate', '--solutions', str(scratch)])
+        assert set(output['output_roots']) == expected, (segments, output['output_roots'])
+        assert set(projects(scratch / 'output.slnx')) == expected, segments
+    full = planned(['true', '[]', '--include-candidate-gate'])
+    names = load_module('tests_without_a_run', ROOT / 'scripts/tests-without-a-run.py')
+    listed = []
+    selection = scratch / 'selection.json'
+    selection.write_text(json.dumps(full))
+    with patch.object(names, 'list_names', lambda roots, *_: listed.extend(roots)), \
+            patch.object(sys, 'argv', ['tests-without-a-run.py', 'list', str(selection), str(scratch / 'names')]):
+        names.main()
+    assert listed and set(listed) | set().union(*read.values()) == set(full['output_roots']), set(listed) ^ set(full['output_roots'])
+    assert set(full['output_roots']) <= set(full['build_roots'])
 
 
 def check_product_test_weights():
@@ -1820,6 +1916,9 @@ def check_product_test_weights():
     manifest = {f'{weight}': {'role': 'test', 'roots': [f'{weight}.csproj'], 'seconds': weight} for weight in (900, 700, 400, 200)}
     parts = module.partition_tests([entry['roots'][0] for entry in manifest.values()], manifest)
     assert [sum(int(Path(root).stem) for root in part) for part in parts] == [1100, 1100], parts
+    projects = [f'{number}.csproj' for number in range(module.MAX_TEST_PARTS + 1)]
+    heavy = {root: {'role': 'test', 'roots': [root], 'seconds': 2 * module.SECONDS_PER_TEST_PART} for root in projects}
+    assert len(module.partition_tests(projects, heavy)) == module.MAX_TEST_PARTS
 
 
 def check_product_archive(scratch):
@@ -1914,6 +2013,7 @@ def main():
     check_split_job_verdict()
     jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
     check_unbuilt_native_consumers(matcher, jobs)
+    check_product_test_output(matcher, jobs)
     check_split_calls(matcher, jobs)
     check_linux_check_jobs()
     check_product_test_weights()
@@ -1934,6 +2034,7 @@ def main():
         lambda scratch: check_merge_group_reuse(scratch),
         lambda scratch: check_solutions(matcher, rules, manifest, canonical, scratch),
         check_product_test_parts,
+        check_product_outputs,
         check_product_archive,
         lambda scratch: check_native_builds(matcher, rules, manifest, scratch),
         lambda scratch: check_solution_destination_alias(scratch),
@@ -1950,6 +2051,7 @@ def main():
         lambda scratch: check_merge_group_refusal('no vouching run', None, {}, scratch),
         lambda scratch: check_merge_group_refusal('pull request', FULL_ROUTES, {'event_name': 'pull_request'}, scratch),
         lambda scratch: check_partial_merge_group_reuse(scratch),
+        check_ready_build,
         lambda scratch: check_merge_group_jobs(scratch),
     ])
 

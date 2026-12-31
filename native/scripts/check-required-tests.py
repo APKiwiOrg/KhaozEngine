@@ -146,27 +146,18 @@ TILE_COMPANIONS = {
         "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
         "farWall": "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
         "everyFlag": "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
-        "mapRepair": "TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",
-        "mapRefused": "TileMapBridgeTests.RefusedPatchKeepsEveryChangeForTheNextRead",
-        "mapSteps": "TileMapBridgeTests.MirroredEditsAnswerEveryCollisionStepAsTheOracle",
-        "mapUnchanged": "TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
-        "mapRestored": "TileMapBridgeTests.RestoredRegionsKeepTheGenerationThatAlreadyHoldsThem",
-        "mapBorrow": "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
-        "mapRefresh": "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
-        "mapRetry": "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
         "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
         "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
         "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
         "onePlane": "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
         "liveRebake": "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
         "freeSlot": "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
-        "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
+        "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheFrozenOneHasHalfChanged",
         "keptView": "TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
         "installedSteps": "TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
-        "keptMarks": "TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
         "refusedRebake": "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
-        "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
-        "installMemory": "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
+        "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsBlocksAndItsEdit",
+        "unchangedEdits": "TileBakeBridgeTests.EditsThatChangeNothingKeepAPreparedRebakeAndAllocateNothing",
         "reusedPath": "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
         "pathStorage": "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
         "pathScratch": "TilePathBridgeTests.ScratchKeepsPriorPathsAndCumulativeCounters",
@@ -464,6 +455,8 @@ PROP_CASES = {
 } | {
     PROP_CLASS + f'PropFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("glowing panel", "glow that blooms", "welded facets")
+} | {
+    PROP_CLASS + f"AnAppliedClusterDrawsWhatItsMergedMeshDraws(kind: {kind})" for kind in ("Managed", "Native")
 }
 INTERIOR_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererInteriorCutTests."
 INTERIOR_CASES = {
@@ -1146,6 +1139,7 @@ REQUIRED = {
             "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
             "LastErrorIsThreadLocal",
             "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
+            "ProducersBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",
             "ChildResolvesStagedLibraryFromTestOutput",
             'NativeGateHonorsOptIn(value: "0")',
@@ -2132,7 +2126,7 @@ TIMESTAMP_CTESTS = {
 P9_RENDERER_CASES = {
     *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
       for row in range(56)),
-    "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
+    "KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests.AnEditOfALoadedWorldReachesTheNativeImage"
     "(width: 80, height: 56)",
     *("KhaozEngine.Tests.Gpu.NativeRendererTimingTests."
       f"NativeTimingMeasuresActiveGroupsAndPublishesOnlySuccessfulTimedViews(shadows: {shadows})"

@@ -187,6 +187,17 @@ public sealed partial class NavGrid
         return ((int)MathF.Floor(local.X / CellSize), (int)MathF.Floor(local.Y / CellSize));
     }
 
+    internal ReadOnlySpan<byte> Clearance => _clearance;
+
+    /// <summary>The float rotation pair that places cells.</summary>
+    internal (float Sin, float Cos) CellYaw => (_sinYaw, _cosYaw);
+
+    /// <summary>Raw surface heights in row-major order, empty for a grid without them.</summary>
+    internal ReadOnlySpan<float> RawHeights => _heights;
+
+    /// <summary>Resting heights in row-major order, empty when they are the raw heights.</summary>
+    internal ReadOnlySpan<float> RawRestingHeights => _restingHeights;
+
     internal Vector2 WorldToLocal(Vector2 world)
     {
         float x = world.X - OriginX;

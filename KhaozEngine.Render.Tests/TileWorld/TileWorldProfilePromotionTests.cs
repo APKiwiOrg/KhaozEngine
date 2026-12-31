@@ -132,6 +132,35 @@ public sealed class TileWorldProfilePromotionTests
         Assert.Equal(clusterLoadsBefore, scene.ClusterMeshLoads.Count);
         Assert.All(promotedRegions, r => Assert.Equal(coarse[r], drawn[r]));
     }
+
+    [Fact]
+    public void A_crossing_over_a_small_upload_limit_takes_one_piece_a_frame_and_ends_the_same()
+    {
+        using var tmp = new TempDir();
+        using var fixture = ProfileFixture.PrimedMeadow(tmp, new RegionCoord(5, 1));
+        TileWorldView view = fixture.View;
+        RegionCoord[] promoted = ProfileFixture.Column(0, ProfileFixture.RegionsZ);
+        view.UploadByteLimit = 1;
+        fixture.Residency.Update(TileRenderTestData.CentreOf(new RegionCoord(4, 1)));
+        Vector3 focus = ProfileFixture.Focus(new RegionCoord(4, 1));
+
+        int uploads = fixture.GroundUploads, covered = view.GeneratedCoverCount, frames = 0;
+        while (view.TrackedProfileBuilds > 0 && frames++ < 256)
+        {
+            fixture.Dispatcher.RunAll();
+            fixture.Scene.ClearFrame();
+            int before = view.GeneratedCoverCount;
+            view.Draw(focus);
+            int pieces = fixture.GroundUploads - uploads + (view.GeneratedCoverCount == before ? 0 : 1);
+            Assert.InRange(pieces, 0, 1);
+            uploads = fixture.GroundUploads;
+        }
+
+        Assert.Equal(0, view.TrackedProfileBuilds);
+        Assert.True(frames >= 2 * promoted.Length);
+        Assert.True(view.GeneratedCoverCount > covered);
+        Assert.All(promoted, r => Assert.Equal(fixture.ExpectedCover(r), view.CoverIn(r).Count));
+    }
 }
 
 /// <summary>Records every ground and cover CPU build the view starts, with the thread it ran on, and can refuse
@@ -151,7 +180,7 @@ internal sealed class ProfileBuildWitness
     public void Clear() => Builds.Clear();
 }
 
-/// <summary>A meadow world with one HLOD tree per region, streamed through an explicit profile on a paused
+/// <summary>A meadow world with one HLOD tree per region, streamed through a residency profile on a paused
 /// manual dispatcher.</summary>
 internal sealed class ProfileFixture : IDisposable
 {
@@ -175,22 +204,21 @@ internal sealed class ProfileFixture : IDisposable
     public TileRegionResidency Residency { get; }
     public TileWorldDocument Document => Source.Document;
 
-    ProfileFixture(string directory, TileRegionResidencyProfile profile, TileResidencyConfig config,
-                   TileWorldViewOptions? options)
+    ProfileFixture(string directory, TileRegionResidencyProfile profile, TileWorldViewOptions? options)
     {
         Source = TileWorldSource.Open(directory);
         View = CreateView(Scene, Source.Document, Dispatcher, Witness, options ?? new TileWorldViewOptions
         {
             PropLayers = new[] { Trees() },
         });
-        Residency = new TileRegionResidency(Source, View, config, profile);
+        Residency = new TileRegionResidency(Source, View, profile);
     }
 
     /// <summary>The 6 by 5 meadow, primed and settled at <paramref name="focus"/> with radii 4, 10 and 12.</summary>
     public static ProfileFixture PrimedMeadow(TempDir tmp, RegionCoord focus)
     {
-        var fixture = new ProfileFixture(SaveMeadow(tmp), new TileRegionResidencyProfile(4, 10, 12),
-            new TileResidencyConfig(LoadRadius: 10, UnloadRadius: 12, MaxLoadsPerUpdate: int.MaxValue), null);
+        var fixture = new ProfileFixture(SaveMeadow(tmp),
+            new TileRegionResidencyProfile(4, 10, 12, MaxLoadsPerUpdate: int.MaxValue), null);
         fixture.Residency.PrimeAround(TileRenderTestData.CentreOf(focus));
         fixture.Settle(Focus(focus));
         Assert.Equal(RegionsX * RegionsZ, fixture.View.LoadedRegionCount);
@@ -201,8 +229,7 @@ internal sealed class ProfileFixture : IDisposable
     /// <summary>A fixture over any saved world and profile, without priming.</summary>
     public static ProfileFixture Open(string directory, TileRegionResidencyProfile profile,
                                       TileWorldViewOptions? options = null) =>
-        new(directory, profile, new TileResidencyConfig(LoadRadius: 2, UnloadRadius: 3, MaxLoadsPerUpdate: int.MaxValue),
-            options);
+        new(directory, profile, options);
 
     public static TileWorldView CreateView(RecordingTileWorldScene scene, TileWorldDocument document,
                                            ManualTileBuildDispatcher dispatcher, ProfileBuildWitness witness,

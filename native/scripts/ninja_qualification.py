@@ -6,12 +6,13 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from compile_commands import read_compile_commands, windows_tokens
+from compile_commands import read_compile_commands, unlaunch_compile_commands, windows_tokens
 
 COMPILE_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER__")
 LINK_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_(?:STATIC|SHARED|MODULE)_LIBRARY_LINKER__")
 COMPILE_EVIDENCE = "qualified-compile-commands.json"
 REMOVED_PROTOCOL_ATTRIBUTES = re.compile(rb'[ \t]*(?:frozen|deprecated-since)="[^"]*"')
+CHECKPOINT = "src/physics/checkpoint"
 
 
 def is_protocol_copy(copy, vendored):
@@ -35,6 +36,45 @@ def wayland_generation_commands(build):
     }
 
 
+def checkpoint_hashes(build):
+    """The files that hold the hashes of the native sources for the checkpoint identity, in the order of their pieces."""
+    lists = (build / CHECKPOINT / "identity").glob("*.files")
+    return [path.with_suffix(".hashes") for path in sorted(lists, key=lambda path: int(path.stem))]
+
+
+def checkpoint_identity_commands(build):
+    """The commands that hash each piece of the native sources and join the pieces for checkpoint.cpp."""
+    pieces = checkpoint_hashes(build)
+    if not pieces:
+        return set()
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    known = dict(re.findall(r"^(CMAKE_(?:BUILD_TYPE|COMMAND|CXX_COMPILER)):\w+=(.*)$", cache, re.M))
+    folder, native = build / CHECKPOINT, build / "source/native"
+    start = ("cd", *(["/D"] if os.name == "nt" else []), str(folder), "&&", known["CMAKE_COMMAND"])
+
+    def command(script, *definitions):
+        return (*start, *definitions, "-P", (native / CHECKPOINT / script).as_posix())
+
+    return {
+        command("write_identity.cmake", f"-DLAST_PIECE={len(pieces) - 1}", f"-DCOMPILER={known['CMAKE_CXX_COMPILER']}",
+                f"-DFOLDER={(folder / known['CMAKE_BUILD_TYPE']).as_posix()}"),
+        *(command("hash_inputs.cmake", f"-DROOT={native.as_posix()}", f"-DPIECE={piece.stem}") for piece in pieces),
+    }
+
+
+def command_words(command):
+    """The words of a command of Ninja, on Windows without the shell around it."""
+    if os.name != "nt":
+        return tuple(shlex.split(command))
+    shell = re.fullmatch(r'(?i)"?(?:[^"]*[\\/])?cmd\.exe"? /C "([^\r\n]+)"', command)
+    return tuple(windows_tokens(shell[1])) if shell else ()
+
+
+def same_spelling(words):
+    """Windows takes either slash and any case, and CMake writes both slashes into one command."""
+    return tuple(map(os.path.normcase, words))
+
+
 def ninja_program(build):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     return re.search(r"^CMAKE_MAKE_PROGRAM:FILEPATH=(.+)$", cache, re.M)[1]
@@ -46,13 +86,8 @@ def ninja_tool(build, name, *args):
 
 def sub_build_command(build, sub_build):
     command = ninja_tool(build, "commands", sub_build.archive).decode("utf-8").strip()
-    if os.name == "nt":
-        shell = re.fullmatch(r'(?i)"?(?:[^"]*[\\/])?cmd\.exe"? /C "([^\r\n]+)"', command)
-        tokens = tuple(windows_tokens(shell[1])) if shell else ()
-        prefix = ("cd", "/D")
-    else:
-        tokens = tuple(shlex.split(command))
-        prefix = ("cd",)
+    tokens = command_words(command)
+    prefix = ("cd", "/D") if os.name == "nt" else ("cd",)
     invocation = ("-C", sub_build.directory, sub_build.target)
     if (len(tokens) != len(prefix) + 6 or tokens[:len(prefix)] != prefix
             or Path(tokens[len(prefix)]).resolve() != build.resolve()
@@ -63,7 +98,7 @@ def sub_build_command(build, sub_build):
     return command
 
 
-def shipping_compile_commands(build, *, sub_builds=()):
+def shipping_compile_commands(build, *, sub_builds=(), launcher=None):
     nested = {}
     for sub_build in sub_builds:
         command = sub_build_command(build, sub_build)
@@ -73,10 +108,10 @@ def shipping_compile_commands(build, *, sub_builds=()):
         if len(commands) != len(inputs) or inputs != retained:
             raise ValueError(f"The {sub_build.target} archive must compile exactly {sub_build.sources}")
         nested[command] = commands
-    return target_compile_commands(build, "khaoz_native", nested=nested)
+    return target_compile_commands(build, "khaoz_native", nested=nested, launcher=launcher)
 
 
-def target_compile_commands(build, target, *, nested=None):
+def target_compile_commands(build, target, *, nested=None, launcher=None):
     def tool(name, *args):
         return ninja_tool(build, name, *args)
 
@@ -88,13 +123,14 @@ def target_compile_commands(build, target, *, nested=None):
     compile_by_command = {entry["command"]: entry["output"] for entry in
                           read_compile_commands(tool("compdb", *compile_rules))}
     link_commands = {entry["command"] for entry in read_compile_commands(tool("compdb", *link_rules))}
-    expanded = {entry["output"]: entry for entry in read_compile_commands(tool("compdb", "-x", *compile_rules))}
+    raw = read_compile_commands(tool("compdb", "-x", *compile_rules))
+    expanded = {entry["output"]: entry for entry in unlaunch_compile_commands(build, raw, launcher=launcher)}
     build_rules = (build / "build.ninja").read_text(encoding="utf-8")
     hooks = re.findall(r"^\s+(?:PRE_LINK|POST_BUILD) = (.+)$", build_rules, re.M)
     if set(hooks) - {":", "cd ."}:
         raise ValueError("Qualified Ninja builds cannot hide commands in pre-link or post-build hooks")
 
-    allowed_generation = wayland_generation_commands(build)
+    allowed_generation = set(map(same_spelling, wayland_generation_commands(build) | checkpoint_identity_commands(build)))
     selected = []
     nested = dict(nested or {})
     for command in tool("commands", target).decode("utf-8").splitlines():
@@ -102,8 +138,7 @@ def target_compile_commands(build, target, *, nested=None):
             selected.append(expanded[compile_by_command[command]])
         elif command in nested:
             selected.extend(nested.pop(command))
-        elif command not in link_commands and (not allowed_generation or
-                                                tuple(shlex.split(command)) not in allowed_generation):
+        elif command not in link_commands and same_spelling(command_words(command)) not in allowed_generation:
             raise ValueError(f"Unexpected command in the native shipping closure: {command}")
     if nested:
         raise ValueError("Ninja did not link every qualified clang-cl archive into the shipping library")

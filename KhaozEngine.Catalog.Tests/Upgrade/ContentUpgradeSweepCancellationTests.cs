@@ -101,7 +101,16 @@ public sealed class ContentUpgradeSweepCancellationTests
 
     static Task<ContentUpgradeReport> RunAsync(IContentAuthoringStore store, ContentTypeRegistry registry,
         CancellationToken exercise, CatalogRunnerLifetime owner)
-        => ContentUpgradeFreezeReleaseTests.RunAsync(store, registry, exercise: exercise, owner: owner);
+        => owner.ExecuteAsync(() => owner.AwaitAsync(owner.Start(async token =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, exercise);
+            return await ContentUpgradeRunner.RunAsync(
+                new ScriptedUpgradeStore(store, draftBound: 1),
+                registry,
+                UpgradeLifetimeCatalog.SetFor(registry),
+                UpgradeFixtures.Apply(),
+                linked.Token);
+        })));
 
     sealed class HeldInitialVersionStore(IContentAuthoringStore inner) : ForwardingUpgradeStore(inner)
     {

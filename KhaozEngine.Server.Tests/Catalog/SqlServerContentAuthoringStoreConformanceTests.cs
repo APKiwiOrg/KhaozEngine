@@ -415,16 +415,6 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
         => base.TheUpgradeRunnerLeavesItsOwnDraftAloneOnceAnOperatorHasAddedToIt();
 
     /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task TheUpgradeRunnerRecoversFromAStaleWriteInsideItsOwnPublishWindow()
-        => base.TheUpgradeRunnerRecoversFromAStaleWriteInsideItsOwnPublishWindow();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task TheUpgradeRunnerNeverPublishesAnOperatorEditThatLandsInItsPublishWindow()
-        => base.TheUpgradeRunnerNeverPublishesAnOperatorEditThatLandsInItsPublishWindow();
-
-    /// <inheritdoc />
     [CatalogSqlServerTheory]
     [MemberData(nameof(RunnerFaults), MemberType = typeof(ContentAuthoringStoreConformance))]
     public override Task ARunnerThatFailsBeforeItsCommitCostsItsRivalNothing(bool firstFails, bool faultPasses)
@@ -437,6 +427,104 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
         => base.ADeadRunnersWorkIsFinishedByTheNextOne(step);
 
     /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [MemberData(nameof(OperatorEdits), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task AnOperatorEditInTheRunnersDraftSurvivesAndIsNamed(UpgradeRunnerStep step, bool faultPasses)
+        => base.AnOperatorEditInTheRunnersDraftSurvivesAndIsNamed(step, faultPasses);
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task AFreezeWhosePublishBrokeOffIsReleased(bool cancelled)
+        => base.AFreezeWhosePublishBrokeOffIsReleased(cancelled);
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task AReleaseThatDeadlocksDoesNotLockTheDraftAway(bool forGood)
+        => base.AReleaseThatDeadlocksDoesNotLockTheDraftAway(forGood);
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AChangedDraftThatAnotherPublisherHoldsStaysFrozenAndTheReportSaysHowToOpenIt()
+        => base.AChangedDraftThatAnotherPublisherHoldsStaysFrozenAndTheReportSaysHowToOpenIt();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AFreezeWhoseAnswerWasLostIsReleased()
+        => base.AFreezeWhoseAnswerWasLostIsReleased();
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ADiscardThatDeadlocksIsRepeatedForTheRunnersPatience(bool forGood)
+        => base.ADiscardThatDeadlocksIsRepeatedForTheRunnersPatience(forGood);
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ADraftWhoseOpeningWasNotConfirmedIsFinished(bool faultPasses)
+        => base.ADraftWhoseOpeningWasNotConfirmedIsFinished(faultPasses);
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ARunnerThatOpensItsDraftTooLateWritesNothing(bool anOperatorDraftStands)
+        => base.ARunnerThatOpensItsDraftTooLateWritesNothing(anOperatorDraftStands);
+
+    /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public override Task ADraftThatReplacedTheRunnersOwnIsJudgedAnew(bool byAnOperator)
+        => base.ADraftThatReplacedTheRunnersOwnIsJudgedAnew(byAnOperator);
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADraftThatARivalHoldsAtTheDiscardIsWaitedFor()
+        => base.ADraftThatARivalHoldsAtTheDiscardIsWaitedFor();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARunnerThatFailsOnATakenOverDraftDiscardsIt()
+        => base.ARunnerThatFailsOnATakenOverDraftDiscardsIt();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADraftOnALaterVersionIsNotPublishedWithTheOldVersionsMinimums()
+        => base.ADraftOnALaterVersionIsNotPublishedWithTheOldVersionsMinimums();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnOperatorsOwnDraftOfPlannedEditsSurvivesTheRunnersDiscard()
+        => base.AnOperatorsOwnDraftOfPlannedEditsSurvivesTheRunnersDiscard();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ARivalsNextDraftSurvivesTheRunnersDiscard()
+        => base.ARivalsNextDraftSurvivesTheRunnersDiscard();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ADraftTakenOverFromALivingRivalIsPublishedOnce()
+        => base.ADraftTakenOverFromALivingRivalIsPublishedOnce();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task TwoUpgradesNeverShareOneDraft()
+        => base.TwoUpgradesNeverShareOneDraft();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task TwoOpenersOfOneUpgradeDraftLeaveOneDraftAndOneRefusal()
+        => base.TwoOpenersOfOneUpgradeDraftLeaveOneDraftAndOneRefusal();
+
+    /// <inheritdoc />
     [CatalogSqlServerFact]
     public override Task ARunnerThatFellBehindLeavesALaterPublishAlone()
         => base.ARunnerThatFellBehindLeavesALaterPublishAlone();
@@ -445,6 +533,16 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
     [CatalogSqlServerFact]
     public override Task ARunnerThatFellBehindAcceptsItsRivalsVersionsAsItsBaseline()
         => base.ARunnerThatFellBehindAcceptsItsRivalsVersionsAsItsBaseline();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnEditThatAFailedRivalRunLetInIsNotPublished()
+        => base.AnEditThatAFailedRivalRunLetInIsNotPublished();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task AnEditThatAFailedOrdinaryPublishLetInIsNotPublished()
+        => base.AnEditThatAFailedOrdinaryPublishLetInIsNotPublished();
 
     /// <inheritdoc />
     [CatalogSqlServerFact]
@@ -470,16 +568,6 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
     [CatalogSqlServerFact]
     public override Task ARunnerWhoseVersionIsOlderThanItsLedgerReadsTheCatalogAgain()
         => base.ARunnerWhoseVersionIsOlderThanItsLedgerReadsTheCatalogAgain();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne()
-        => base.ARunThatCouldNotDiscardItsDraftIsFinishedByTheNextOne();
-
-    /// <inheritdoc />
-    [CatalogSqlServerFact]
-    public override Task ARivalsNextUpgradeThatJoinsALateDraftStopsNobody()
-        => base.ARivalsNextUpgradeThatJoinsALateDraftStopsNobody();
 
     /// <inheritdoc />
     [CatalogSqlServerFact]

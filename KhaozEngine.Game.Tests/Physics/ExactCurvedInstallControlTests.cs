@@ -10,7 +10,6 @@ using static KhaozEngine.Tests.Physics.InstalledSupportPoseTests;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public sealed class ExactInstallControlTests
 {
     static readonly Quaternion[] Rotations = [Quaternion.Identity, new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f)];

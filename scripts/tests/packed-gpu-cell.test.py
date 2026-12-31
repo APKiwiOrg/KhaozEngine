@@ -165,7 +165,7 @@ class PackedCellTests(unittest.TestCase):
         assets = {"libraries": libraries, "targets": {f"net10.0/{RID}": target}}
         inventory = feed / "inventory.json"
         source = {"commit": "a" * 40}
-        inventory.write_text(json.dumps({rid: {"abi": 29, "source": source, "domains": ["gpu"],
+        inventory.write_text(json.dumps({rid: {"abi": 29, "source": source, "domains": ["gpu"], "reused_objects": 0,
                                                "library": {"sha256": "b" * 64}} for rid in LIBRARIES}), encoding="utf-8")
         manifest = feed / "manifest.json"
         manifest.write_text(json.dumps({"schema": 2, "source": source, "version": VERSION, "abi": 29,
@@ -195,6 +195,24 @@ class PackedCellTests(unittest.TestCase):
         self.assertEqual("PACKAGE_HASH", failure.exception.reason)
         self.assertEqual({"path": str(archive), "expected": record["sha256"], "actual": sha256(archive)},
                          failure.exception.identifiers)
+
+    def test_packed_gpu_feed_requires_a_fresh_compile_for_every_rid(self):
+        feed, _, _, manifest = self.package_fixture()
+        inventory = feed / "inventory.json"
+        control = json.loads(inventory.read_text())
+        for reuse in ({}, {"reused_objects": 4}):
+            with self.subTest(reuse=reuse):
+                entries = json.loads(json.dumps(control))
+                entries["linux-x64"].pop("reused_objects")
+                entries["linux-x64"].update(reuse)
+                inventory.write_text(json.dumps(entries))
+                proof = json.loads(manifest.read_text())
+                proof["inventory_sha256"] = sha256(inventory)
+                manifest.write_text(json.dumps(proof))
+                with self.assertRaises(CellRefusal) as failure:
+                    read_feed(feed, manifest, "osx-arm64")
+                self.assertEqual("REUSED_OBJECTS", failure.exception.reason)
+                self.assertEqual("linux-x64", failure.exception.identifiers["rid"])
 
     def test_consistent_cache_archive_and_member_must_match_manifest_digest(self):
         feed, cache, assets, manifest = self.package_fixture()

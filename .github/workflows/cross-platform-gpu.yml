@@ -17,12 +17,12 @@
 # calls this workflow with legs: metal-native, so only the four Metal shards run.
 # Schedule and dispatch shard every full leg unless the run bakes or sets renderTestFilter.
 # Each sharded leg uses rest, render slices and named project shards:
-#   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
+#   metal-native        rest + projects-1 with a render slice + 2 render slices = 4 jobs
 #   vulkan-native       rest + projects-1 + 11 render slices = 13 jobs
 #   windows-vulkan-native   rest + 9 render slices = 10 jobs
 #   managed-vulkan-native   rest + projects-1 + 11 render slices = 13 jobs
 # Each leg has its own slice table, balanced from that leg's measured per-test times. The split lives
-# in scripts/gpu-test-shards.py, which is also the coverage guard: every render shard checks that its
+# in scripts/gpu-test-shards.py, which is also the coverage guard: every shard with a slice checks that its
 # leg's slices partition the listed Render.Tests methods exactly once before it runs, and the per-leg
 # `full suite` job fails when a shard is missing or red or when a test assembly ran on no shard or on two.
 # Each shard keeps its leg's instruments (strict validation and serialisation on Vulkan, the pool watch on
@@ -571,7 +571,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid linux-x64 --world-data)
+          libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid linux-x64 --world-data)
           echo "available=true" >> "$GITHUB_OUTPUT"
           library="$libdir/libkhaoz_native.so"
           echo "stage=${libdir%/lib/linux-x64}" >> "$GITHUB_OUTPUT"
@@ -618,7 +618,7 @@ jobs:
           GPU_LIBRARY: ${{ contains(fromJSON(needs.legs.outputs.gpu_rids), 'osx-arm64') }}
         shell: bash
         run: |
-          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid osx-arm64 --world-data); then
+          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid osx-arm64 --world-data); then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             status=$?
@@ -660,7 +660,7 @@ jobs:
           GPU_LIBRARY: ${{ contains(fromJSON(needs.legs.outputs.gpu_rids), 'win-x64') }}
         shell: bash
         run: |
-          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid win-x64 --world-data); then
+          if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid win-x64 --world-data); then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             status=$?
@@ -699,7 +699,7 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/metal-suite-native"
           mkdir -p "$evidence"
-          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --gpu-suite-rid osx-arm64 \
+          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid --allow-reused-objects --gpu-suite-rid osx-arm64 \
             --gpu-suite-qualification "$evidence/qualification.json")
           cp "$stage/lib/osx-arm64/libkhaoz_native.dylib" "$evidence/"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1194,8 +1194,7 @@ jobs:
 
       - name: 'Test: native physics canary'
         if: >-
-          env.PHYSICS_STAGE_REQUIRED == 'true' && !matrix.nativeRenderer &&
-          !(matrix.backend == 'metal-native' && matrix.shard == 'projects-1')
+          env.PHYSICS_STAGE_REQUIRED == 'true' && !matrix.nativeRenderer
         shell: bash
         run: |
           args=()
@@ -1383,6 +1382,7 @@ jobs:
           # Which shard of a sharded full suite this entry runs (#1438), empty on every unsharded run. `rest`
           # is the solution without Render.Tests or the named projects on the `projects-N` shards. Each of those
           # runs only its named projects, and `render-N` is one Render.Tests slice from scripts/gpu-test-shards.py.
+          # Metal's `projects-1` runs a slice of its own after its projects.
           KE_TEST_SHARD: ${{ matrix.shard }}
           KE_TEST_LEG: ${{ matrix.leg }}
           KE_GPU_TESTS: '1'
@@ -1577,17 +1577,14 @@ jobs:
         # runner-image change away from a suite that fails green.
         #
         # SHARDS (#1438, #1458). `rest` runs the generated solution without Render.Tests or the named projects
-        # on the `projects-N` shards, so a new test project lands in rest with no edit. `render-N` first
+        # on the `projects-N` shards, so a new test project lands in rest with no edit. A shard with a slice first
         # lists every Render.Tests method on this build and runs the coverage guard over this backend's whole
-        # slice table (each listed method in exactly one slice, or the shard fails before running anything),
+        # slice table (each listed method in exactly one slice, or the shard fails before running its slice),
         # then runs Render.Tests under this trigger's filter ANDed with its own slice's filter.
         run: |
           set -o pipefail
           mkdir -p TestResults
           : > TestResults/suite-output.log
-          if [ "$KE_TEST_LEG" = windows-vulkan-native ]; then
-            trap 'python -B scripts/windows_water_comparison.py gate "$?" TestResults "$RUNNER_TEMP/water-2337-settings.json" >> "$GITHUB_OUTPUT" || true' EXIT
-          fi
           if [ "$KE_NATIVE_RENDER_TESTS" = 1 ]; then
             unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
             export KE_NATIVE_TESTS=1
@@ -1637,36 +1634,42 @@ jobs:
             fi
             dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$filter" --blame --results-directory "$PWD/TestResults" "${logger_args[@]}" "${extra_args[@]}" 2>&1 | tee -a TestResults/suite-output.log
           }
-          write_project_solution() {
+          run_projects() {
             # The root keeps exactly one solution. Rebase project paths into the generated solution's directory.
-            local shard=$1 destination=$2
-            shift 2
-            python3 scripts/gpu-test-shards.py solution "$KE_TEST_LEG" "$shard" \
-              KhaozEngine.slnx "$destination" "$@"
+            local shard=$1 solution=TestResults/KhaozEngine.Projects.slnx result=0
+            shift
+            python3 scripts/gpu-test-shards.py solution "$KE_TEST_LEG" "$shard" KhaozEngine.slnx "$solution" "$@" || return
+            run_suite "$solution" || result=$?
+            rm "$solution"
+            return "$result"
+          }
+          run_render_slice() {
+            local render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj slice suite_filter
+            dotnet test "$render" -c Release --no-build --filter 'NativeRendererGpu!=Required' --list-tests > TestResults/render-tests.list 2>&1 \
+              || { tail -n 40 TestResults/render-tests.list; echo "::error::listing Render.Tests failed"; return 1; }
+            python3 scripts/gpu-test-shards.py check-render "$KE_TEST_LEG" TestResults/render-tests.list || return
+            slice=$(python3 scripts/gpu-test-shards.py filter "$KE_TEST_LEG" "$KE_TEST_SHARD") || return
+            suite_filter="($KE_TEST_FILTER)&($slice)"
+            echo "shard $KE_TEST_SHARD filter: $suite_filter"
+            run_suite "$render"
           }
           status=0
           if [ "$KE_TEST_SHARD" = rest ] && [ "$KE_METAL_TEST_PROVIDER" = candidate ]; then
             run_suite KhaozEngine.TileEdit.Tests/KhaozEngine.TileEdit.Tests.csproj || status=$?
+          elif [ "$KE_TEST_LEG/$KE_TEST_SHARD" = metal-native/projects-1 ]; then
+            # The cold native map capture stays clear of the other test hosts (#1897).
+            if [ "$KE_METAL_TEST_PROVIDER" != candidate ]; then
+              run_projects "$KE_TEST_SHARD" --alone || status=$?
+              run_projects "$KE_TEST_SHARD" --others || status=$?
+            fi
+            run_render_slice || status=$?
           elif [ "$KE_TEST_SHARD" = "rest" ] || [ "${KE_TEST_SHARD#projects-}" != "$KE_TEST_SHARD" ]; then
-            write_project_solution "$KE_TEST_SHARD" TestResults/KhaozEngine.NonRender.slnx
-            run_suite TestResults/KhaozEngine.NonRender.slnx || status=$?
-            rm TestResults/KhaozEngine.NonRender.slnx
+            run_projects "$KE_TEST_SHARD" || status=$?
           elif [ -n "$KE_TEST_SHARD" ]; then
-            render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
-            dotnet test "$render" -c Release --no-build --filter 'NativeRendererGpu!=Required' --list-tests > TestResults/render-tests.list 2>&1 \
-              || { tail -n 40 TestResults/render-tests.list; echo "::error::listing Render.Tests failed"; exit 1; }
-            python3 scripts/gpu-test-shards.py check-render "$KE_TEST_LEG" TestResults/render-tests.list
-            slice=$(python3 scripts/gpu-test-shards.py filter "$KE_TEST_LEG" "$KE_TEST_SHARD")
-            suite_filter="($KE_TEST_FILTER)&($slice)"
-            echo "shard $KE_TEST_SHARD filter: $suite_filter"
-            run_suite "$render" || status=$?
+            run_render_slice || status=$?
           elif [ "$KE_GRAPHICS_BACKEND" = "metal-native" ] && [ -z "$KE_RENDER_TEST_FILTER" ]; then
-            # Keep the cold native MCP capture clear of the other assemblies in single-job runs too (#1897).
-            write_project_solution projects-1 TestResults/KhaozEngine.MapEditor.slnx
-            write_project_solution rest TestResults/KhaozEngine.Remaining.slnx --include-render
-            run_suite TestResults/KhaozEngine.MapEditor.slnx || status=$?
-            run_suite TestResults/KhaozEngine.Remaining.slnx || status=$?
-            rm TestResults/KhaozEngine.MapEditor.slnx TestResults/KhaozEngine.Remaining.slnx
+            run_projects '' --alone || status=$?
+            run_projects '' --others || status=$?
           else
             test_target=()
             if [ -n "$KE_RENDER_TEST_FILTER" ]; then
@@ -1676,18 +1679,6 @@ jobs:
           fi
           exit "$status"
         shell: bash
-
-      # Remove this comparison when #2337 closes.
-      - name: Compare water optics with AVX-512 disabled (#2337)
-        if: >-
-          failure() && matrix.leg == 'windows-vulkan-native' && steps.suite.outcome == 'failure' &&
-          steps.suite.outputs.water-comparison == 'true'
-        continue-on-error: true
-        timeout-minutes: 5
-        shell: bash
-        run: |
-          python -B scripts/windows_water_comparison.py compare TestResults "$RUNNER_TEMP/water-2337-settings.json" \
-            KhaozEngine.Render.Tests/Gpu/goldens-evidence
 
       # Product CI drops the dedicated macOS terrain and foliage rows when this suite runs their fixtures.
       - name: Check the macOS portability fixtures

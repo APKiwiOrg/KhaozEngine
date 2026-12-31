@@ -35,7 +35,11 @@ if(WIN32)
 endif()
 add_custom_command(OUTPUT table.txt COMMAND "${{CMAKE_COMMAND}}" -E copy
     "${{CMAKE_CURRENT_SOURCE_DIR}}/table.hpp" table.txt DEPENDS "${{CMAKE_CURRENT_SOURCE_DIR}}/table.hpp")
-add_custom_target(table ALL DEPENDS table.txt)
+set(hashed "${{CMAKE_BINARY_DIR}}/src/physics/checkpoint/identity/0")
+file(WRITE "${{hashed}}.files" "src/user.hpp\n")
+add_custom_command(OUTPUT "${{hashed}}.hashes" COMMAND "${{CMAKE_COMMAND}}" -E copy
+    "${{CMAKE_CURRENT_SOURCE_DIR}}/user.hpp" "${{hashed}}.hashes" DEPENDS "${{CMAKE_CURRENT_SOURCE_DIR}}/user.hpp")
+add_custom_target(table ALL DEPENDS table.txt "${{hashed}}.hashes")
 add_library(large OBJECT {units} plain.cpp flagged.cpp defined.cpp patched.cpp ${{found}})
 add_library(small OBJECT unit0.cpp)
 set_source_files_properties({units} flagged.cpp defined.cpp PROPERTIES COMPILE_OPTIONS -frounding-math)

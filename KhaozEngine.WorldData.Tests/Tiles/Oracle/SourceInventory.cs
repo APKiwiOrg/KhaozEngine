@@ -343,6 +343,10 @@ internal static class SourceInventory
             "709bf6a735cf7353a84b0ba6a5cdc07c87ca53480ed021be3138ddcbc95aea0e"),
         new("KhaozEngine.TileWorld/TileNativeBlock.cs", "f5e79323456438f2392b04b208c1ec50377fe610",
             "26a335811ecc815ee3ef827344505ee8ef260a2ad5dc00c615c5f47e41f19d93"),
+        new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "0463584087822b39ee6d21ac1e1bedbf86f57a23",
+            "9f3eee036c145762800979b17f245c4aa7b16f1c63c83202ef4c5deab63a3927"),
+        new("native/managed/PortableTurn.cs", "616c62f2101167a21929f7c7e8e899a358fcbf46",
+            "b72c3c886da9729c8f8f45d288a6ef4ffeaaee9e4ae8a0d8157b1a1bfcc78c8c"),
     ];
 
     /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>

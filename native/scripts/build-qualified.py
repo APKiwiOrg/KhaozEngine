@@ -11,6 +11,7 @@ import subprocess
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
 from native_isa import audit_target_flags
+from native_object_cache import QualifiedObjectCache
 from native_pdb_lines import check_pose_lines
 from native_pose_object import check_pose_object
 from native_separate_tests import SEPARATE_TESTS
@@ -23,7 +24,9 @@ PRECOMPILED_HEADERS = re.compile(r"^KHAOZ_NATIVE_PRECOMPILED_HEADERS:\w+=(?!(?:0
 
 
 def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None,
-                    library_only=False, without_tests=()):
+                    library_only=False, without_tests=(), objects=None, compile_all=False, ccache=None):
+    if objects is None and (compile_all or ccache is not None):
+        raise ValueError("--compile-all and --ccache require --objects")
     source = source_identity(native)
     if rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
         raise ValueError("MSVC environment options are absent from the Ninja compile commands")
@@ -47,19 +50,28 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         clang_cl, builtins = install_worldmath_llvm(llvm, build / "llvm-toolchain", archive_cache)
         configure.extend([f"-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL:FILEPATH={clang_cl.as_posix()}",
                           f"-DKHAOZ_NATIVE_CORE_MATH_BUILTINS:FILEPATH={builtins.as_posix()}"])
-    subprocess.run(configure, cwd=snapshot, check=True)
+    cache = None
+    environment = None
+    if objects is not None:
+        cache = QualifiedObjectCache(build, snapshot, rid, objects, ccache=ccache, compile_all=compile_all)
+        configure.extend(cache.configure())
+        environment = cache.environment
+    launcher = cache.launcher if cache else None
+    subprocess.run(configure, cwd=snapshot, env=environment, check=True)
     if PRECOMPILED_HEADERS.search((build / "CMakeCache.txt").read_text(encoding="utf-8")):
         raise ValueError(f"Preset {preset} builds with precompiled headers, which can hide a missing include")
-    commands = shipping_compile_commands(build, sub_builds=sub_builds)
+    commands = shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher)
     for command in commands:
         translation_unit = (Path(command["directory"]) / command["file"]).resolve()
         if not translation_unit.is_relative_to(build):
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
     flags = audit_target_flags(rid, commands, clang_cl=clang_cl)
     target_only = ["--target", "khaoz_native"] if library_only else []
-    subprocess.run([cmake, "--build", str(build), *target_only], cwd=snapshot, check=True)
+    # One failed run then shows the errors of every source.
+    subprocess.run([cmake, "--build", str(build), *target_only, "--", "-k", "0"], cwd=snapshot, env=environment, check=True)
+    reused_objects = cache.reused_objects() if cache else 0
     verify_contents(snapshot.parent, tracked)
-    if shipping_compile_commands(build, sub_builds=sub_builds) != commands:
+    if shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
     pose_object = None
     if pose_passes:
@@ -72,6 +84,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
     receipt = {
         "rid": rid, "preset": preset, "source": source, "domains": domains, "target_flags": flags,
+        "reused_objects": reused_objects,
         "compile_database_sha256": sha256(database),
         "build_library_sha256": sha256(build / LIBRARIES[rid]),
         "notice_inputs": shipping_notice_inputs(build, snapshot, commands),
@@ -94,6 +107,9 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", type=Path)
     parser.add_argument("--archive-cache", type=Path)
+    parser.add_argument("--objects", type=Path, help="Cache compiled objects for a qualified Linux build")
+    parser.add_argument("--compile-all", action="store_true", help="Populate the object cache without reusing objects")
+    parser.add_argument("--ccache", type=Path, help="Use this installed recipe ccache instead of searching PATH")
     parser.add_argument("--library-only", action="store_true", help="Leave the native test programs unbuilt")
     parser.add_argument("--without-tests", action="append", default=[], choices=SEPARATE_TESTS,
                         help="Leave out the native tests of this domain, because another job runs them")
@@ -101,7 +117,8 @@ def main():
     try:
         build_qualified(args.rid, args.preset, args.build, domain_set(args.domains),
                         cmake=args.cmake, ninja=args.ninja, archive_cache=args.archive_cache,
-                        library_only=args.library_only, without_tests=args.without_tests)
+                        library_only=args.library_only, without_tests=args.without_tests,
+                        objects=args.objects, compile_all=args.compile_all, ccache=args.ccache)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Native build refused: {error}\n")
 

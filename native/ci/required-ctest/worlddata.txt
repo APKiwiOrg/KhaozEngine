@@ -25,6 +25,16 @@ worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
+worlddata.NavMap
+worlddata.NavCorpus
+worlddata.NavGrids
+worlddata.NavQueries
+worlddata.NavRoute
+worlddata.NavRouteCorpus
+worlddata.NavSearch
+worlddata.NavSearchAllocations
+worlddata.NavSearchCorpus
+worlddata.NavSearchPrices
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage
@@ -147,6 +157,8 @@ worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap
 worlddata.TilesMapAbi
+worlddata.TilesLiveMap
+worlddata.TilesReach
 worlddata.TilesMovement
 worlddata.TilesBake
 worlddata.TilesRebake

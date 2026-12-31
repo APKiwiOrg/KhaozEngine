@@ -12,11 +12,7 @@ namespace KeDungeon;
 /// </summary>
 public static class NavReport
 {
-    // Mirrors GridPathPlanner's NeighborDx/NeighborDz exactly: the four orthogonals first, then the four
-    // diagonals, paired index-for-index. GridPathPlanner's own arrays (and the corner-cut rule in
-    // UnionPassableNeighbors below) are private, so this is a deliberate copy kept in lockstep, not a
-    // shared reference: a reported "1 component" is only meaningful if it means the planner can actually
-    // reach every passable cell from every other one, not just that they look adjacent on the grid.
+    // One component only means something when a planner can walk it, so the steps are those of GridPathPlanner.
     static readonly int[] NeighborDx = { 1, -1, 0, 0, 1, 1, -1, -1 };
     static readonly int[] NeighborDz = { 0, 0, 1, -1, 1, -1, 1, -1 };
 
@@ -24,20 +20,8 @@ public static class NavReport
     /// Prints <paramref name="space"/>'s per-floor grid dimensions and passable/blocked cell counts
     /// (<c>floor {f}: {width}x{height} grid, passable {n}, blocked {n}</c>), then its total
     /// connected-component count (<c>components: {n}</c>), and returns that count.
-    /// <para>
-    /// A cell counts as passable via <see cref="NavGrid.IsPassable"/> at radius 0, the same method
-    /// <see cref="GridPathPlanner"/> checks (through its own <c>Blocks</c> helper), at the smallest
-    /// possible agent: this verb takes no --agent-radius option, so zero is the only notion of "fits"
-    /// available. Components are computed over passable cells only: a blocked cell contributes to its
-    /// floor's blocked count but is never a node. Two passable cells in the same layer join when they are
-    /// 8-neighbor adjacent with corner-cutting prevented exactly like <see cref="GridPathPlanner"/>'s A*
-    /// neighbor expansion (a diagonal step only counts when both orthogonal companion cells are also
-    /// passable), and two passable cells in any layers join when a <see cref="NavSpace.Links"/> entry
-    /// connects them and both its endpoints are passable, addressed with the same flat node id
-    /// (<c>layerOffset[layer] + z * layer.Width + x</c>) <see cref="GridPathPlanner"/>'s constructor uses
-    /// to turn links into graph edges, so a stair link merges its two floors into one component exactly as
-    /// the planner would actually cross it.
-    /// </para>
+    /// Cells count at an agent radius of zero, and they join by the steps and links that <see cref="GridPathPlanner"/>
+    /// takes.
     /// </summary>
     public static int Print(NavSpace space)
     {

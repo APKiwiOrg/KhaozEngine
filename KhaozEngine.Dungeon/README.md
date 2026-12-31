@@ -122,6 +122,12 @@ from a flush floor), matching the greybox stair mesh. See `KhaozEngine.Showcase`
 for a wiring example (generate once, stamp, load the kit meshes, spawn the player at the `Entrance`
 marker). Note the demo wires rendering and the walk camera only, it does not register the physics statics.
 
+A static that is turned takes its orientation from the `worlddata` domain of the native library, so that it has the
+same bits on every system. On a system without a native library, or in a source run that has not staged one, `Build`
+throws `NativeLibraryUnavailableException`, which a caller catches as `InvalidOperationException`. A library built
+without `worlddata` gives an `EntryPointNotFoundException`. Under a plot without yaw only a stair can be turned, so
+one seed stamps without the library and the next one does not. Check for the library before you rely on a stamp.
+
 ## Kit contract (`DungeonKitMap`)
 
 The generator never references kit content directly. A sink resolves each `DungeonPiece` to a kit id through
@@ -231,7 +237,7 @@ passable/blocked cell counts, then the whole space's connected-component count (
 `tools/KeDungeon/NavReport.cs`). `--agent-height` defaults to `DungeonNav.DefaultAgentHeight`.
 `--require-connected` turns a report of more than one component into exit code 1, so the verb doubles as a
 CI gate ("does this layout produce a fully navigable space"). Connectivity counts both same-layer 8-neighbor
-grid adjacency (corner-cut prevented, matching `GridPathPlanner`'s own A* neighbor expansion) and every
+grid adjacency (corner-cut prevented, matching the steps of `GridPathPlanner`) and every
 `NavSpace.Links` stair connection, so it agrees with what `GridPathPlanner` can actually traverse rather than
 just what looks adjacent on the grid. `nav --yaw` applies the same plot rotation as `bake --yaw`.
 Roofed layout JSON retains its ceiling height, so `--agent-height` affects file-backed nav baking when the

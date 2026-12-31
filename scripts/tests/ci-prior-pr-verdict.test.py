@@ -5,6 +5,7 @@ from itertools import count
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,8 @@ TREE = '2' * 40
 OTHER_TREE = '3' * 40
 QUEUE_REF = f'refs/heads/gh-readonly-queue/main/pr-{PR}-{BASE}'
 PRODUCT_SCOPE_STEP = 'Resolve build and test roots'
+OUTPUT_JOB = 'Build: product test output'
+FULL_PARTS = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['full_test_parts']()
 REPOSITORY = dict(id=1, full_name=REPO)
 FORK = dict(id=2, full_name='someone/KhaozEngine')
 
@@ -76,6 +79,7 @@ def job(run_id, name, conclusion='success', *, attempt=1):
 def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
     return [scope(run_id, step=PRODUCT_SCOPE_STEP, attempt=attempt),
             job(run_id, 'Linux x64 product', attempt=attempt),
+            job(run_id, OUTPUT_JOB, 'success' if len(parts) > 1 else 'skipped', attempt=attempt),
             *(job(run_id, f'Test: product ({part})', attempt=attempt) for part in parts),
             job(run_id, 'GPU / select legs', attempt=attempt),
             job(run_id, 'GPU / ubuntu-latest / vulkan-native', attempt=attempt),
@@ -215,7 +219,7 @@ print(json.dumps(pages))
         workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
         for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), dict(parts=())),
                                         (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full,
-                                                                  parts=(1, 2, 3))),
+                                                                  parts=FULL_PARTS)),
                                         *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
             with self.subTest(workflow=workflow, routes=routes, **scope):
                 result = self.group_lookup(workflow=workflow, routes=routes, **scope)
@@ -256,13 +260,15 @@ print(json.dumps(pages))
                     job(10, 'GPU Metal', 'skipped')]}), 2),
                 ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
                 ('missing selected product part', dict(parts=(1, 2), jobs={(10, 1): without('Test: product (2)')}), 2),
+                ('missing product compile', dict(parts=(1, 2), jobs={(10, 1): without(OUTPUT_JOB)}), 2),
+                ('failed product compile', dict(parts=(1, 2), jobs={(10, 1): replaced(OUTPUT_JOB, job(10, OUTPUT_JOB, 'failure'))}), 2),
                 ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),
                 ('no run for the head', dict(runs=[]), 1),
                 ('pull_request_target run', dict(runs=[{**run(10), 'event': 'pull_request_target'}]), 1),
                 ('workflow_run run', dict(runs=[{**run(10), 'event': 'workflow_run'}]), 1),
                 ('run of another workflow file', dict(runs=[run(10, workflow='cross-platform-gpu.yml')]), 1),
                 ('group scope fell back to a full run',
-                 dict(scope_full='true', scope_reason='Full run: no base commit to compare', parts=(1, 2, 3)), 2),
+                 dict(scope_full='true', scope_reason='Full run: no base commit to compare', parts=FULL_PARTS), 2),
                 ('pull request unreadable', dict(unavailable=f'pulls/{PR}'), 3),
                 ('group head unreadable', dict(unavailable=f'git/commits/{GROUP_HEAD}'), 3),
                 ('checkout commit unreadable', dict(unavailable=f'git/commits/{MERGE}'), 3),

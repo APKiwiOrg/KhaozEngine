@@ -15,9 +15,16 @@ Set `TilePropLayerDefinition.CutInsideInteriors = true` only for static rigid la
 `TileWorldViewOptions.InteriorMeshes` a dedicated `ITileMeshGeometry`. The constructor seeds the view's
 `InteriorMeshes` from it. A `GltfTileMeshGeometry` reader is single-threaded, so do not share it with another
 view, capture, job or view-thread read. No reader or no opted-in layer means no cut.
-The view snapshots mutable inputs, collects and rasterizes on one background worker, and pumps the newest
-result at `Draw(focus)`. A newer queued request supersedes an older generation. Publication sets the scene's
-field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are uncut.
+After an edit, a load, an unload or a window move, the scene thread takes a lease of the published world and reads
+one generation number. One background worker then makes the field in the native library from that version,
+through the [`producers`](../native/README.md#producers-area) doors, and asks `InteriorMeshes` again for every
+roof mesh. The number moves with every edit and every loaded region, also when no room changed, so the worker
+compares its field with the applied one and only a different one is published. A moved window
+supersedes a build under way. An edit waits until that build has landed, so a world that is edited in every frame
+shows its cut in steps. `SettleForCapture` does not wait and shows the newest world. A build that failed throws from
+`Draw` once and is tried again after the next edit, load or capture. Publication sets the scene's
+field and `AppliedInteriorCut` together, so picture and picks share it. Before the first result both are
+uncut.
 Replacing `InteriorMeshes` or changing layers clears stale fields. Re-centres retain the previous field
 until replacement.
 
@@ -32,6 +39,17 @@ The window covers 512 m, snapped to the cell lattice, and re-centres after 64 m 
 Cells are at most 25 cm and divide `TileSize`. A 4096-cell cap logs `interior.window` once if it reduces coverage.
 `TileWorldViewOptions.Log` receives each source issue once, including wall, roof and `interior.step` diagnostics.
 `ITileWorldScene.SetInteriorCut` defaults to a no-op, with forwarding in `Scene3DTileWorldScene`.
+
+The field has the texels of `InteriorHeightFieldBuilder.Build` over `TileWorldInteriors.Collect`, except for these:
+
+- Roofs and walls follow the live catalog, as ground does.
+- A room whose ceiling is below its floor, or whose two sides round to one value far from zero, is left out and logs
+  `interior.room`. The managed builder throws when such a room touches the window, and otherwise counts its heights.
+- A roof with a placed triangle that is not finite is unreadable. Its room keeps the ceiling and it logs
+  `interior.roof-mesh`. The managed builder throws when a room in the window takes that roof.
+- A world that only the managed collector can read has no cut and logs `interior.managed-only` once. That is a tile
+  size outside 0.001 to 1,000 m, a region that lacks a plane or has a short layer, or a roof on a plane that the
+  world lacks. A field from before the change is dropped.
 
 The internal `CutArchetypeIds` is the union of opted-in layer archetypes, refreshed when `PropLayers` change.
 It drives object picks, walk-surface point rejection, camera probes and individual highlights. Full and authored
@@ -68,6 +86,16 @@ REGION LOCAL, so draw it at `TileGroundMesher.WorldMatrix(doc, region)`, a pure 
 lowest tile corner with Y left at 0 because the vertices already carry absolute corner heights. Vertices are the
 existing `ModelVertex`, with its fields repurposed for the tile-ground pipeline (`Scene3D.LoadTileGroundMaterial`),
 so nothing in the upload path moves.
+
+`Build` meshes in the native library, so it needs one that holds the `render` and `worlddata` domains. A catalog with a
+null entry cannot be handed over and throws `InvalidOperationException`. It hands the
+document to its native side first and therefore runs on the thread that owns the document. Nothing checks that. Two
+builds of one document at the same time, or a build beside an edit, race with an undefined result, so a worker needs
+a document of its own. A view's background build
+takes a share of the published world on the scene thread and meshes on a worker, which also makes the outline
+normals, merges the equal vertices and narrows the indices, so the scene thread only copies. `ITileGroundSlotMap.SlotOf`
+is asked on the thread that meshes, for every material id of the region and of the ring of tiles around it, and for 0,
+so it can be asked about an id that no vertex names.
 
 - **Four material slots per TILE, weights per vertex.** Every triangle of a tile carries the same four slots, one
   per corner in SW, SE, NW, NE order, as floats in `Uv.x`, `Uv.y`, `Tangent.x` and `Tangent.y`. `Color` is that
@@ -444,11 +472,12 @@ rule. Objects on another plane, and objects whose archetype the catalogs do not 
 skipped rather than thrown on, because content outlives a catalog edit. `AnchorPosition` puts a placement at the
 centre of the ROTATED footprint at the document's ground height there, so a mesh is authored centred on its own
 footprint with its base at y 0. `YawRadians` is NEGATIVE per quarter turn
-(`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes `Matrix4x4.CreateRotationY` turn
+(`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes the turn about +Y run
 CLOCKWISE seen from above with north up, the tile-world rotation convention (0 west, 1 north, 2 east, 3 south),
 and the archetype's yaw offset folds in under the same sign. Both forward to `TileObjectPlacement` in
-`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. The document's
-`LocalToWorld` matrix evaluates the rotation with correctly rounded trigonometry.
+`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. A drawn prop, its
+merged mesh, its outline and silhouette and its animated foliage all take the turn of the document's `LocalToWorld`
+matrix, whose correctly rounded sine and cosine have the same bits on every system.
 
 `ITileMeshResolver.Resolve(archetype)` is where a game hands over its own meshes, keyed off the archetype's mesh
 reference. Returning null means "no mesh for this archetype", which the view answers with a placeholder box (one
@@ -673,7 +702,8 @@ Everything the view does to a scene goes through `ITileWorldScene`: `LoadMesh`, 
 `DrawOverlayMesh`,
 `LoadPropMeshes`, `UnloadPropMeshes`, `DrawProps`, plus the ground-material trio `LoadTileGroundMaterial`,
 `UnloadTileGroundMaterial` and the `LoadMesh(mesh, material)` overload that binds a mesh to the tile-ground
-pipeline, `DrawWater(in WaterPlane)` for the water surfaces, and `DrawMeshSilhouette(handle, world, color,
+pipeline, `LoadGround(prepared, material)` for a ground that a build finished (by default it uploads `prepared.Mesh`
+through that overload, and the shipped scene copies the finished streams), `DrawWater(in WaterPlane)` for the water surfaces, and `DrawMeshSilhouette(handle, world, color,
 widthMetres)` for the per-entity highlight rim (18.3.0). `BeginMeshOutline(color, widthPixels)` plus
 `DrawMeshOutline(group, handle, world)` submit a multipart selected object as one screen-space union.
 `DrawMeshDissolved(handle, world, dissolve, edgeWidth,
@@ -719,7 +749,8 @@ cannot produce interior borders. Clustered objects follow the same full-to-LOD1 
 ordinary prop renderer. During the HLOD handoff, an on-demand mask mesh comes from
 `PropHlod.BuildPlacementMesh`, which runs the canonical cluster weld over every placement before retaining the
 selected placement's triangles. The selected border therefore follows the live merged geometry without adding
-object IDs to the retained HLOD draw.
+object IDs to the retained HLOD draw. The live mesh comes from the native merge, whose sums never fuse, so the two
+can differ by the last bits of a position, and by the averages of two cells where a vertex lies on their border.
 It is shaped exactly on what `Scene3D` and the prop renderer
 already offer, because its job is to let the view's bookkeeping run without a device, not to add an abstraction of
 its own. `Scene3DTileWorldScene` is the shipped implementation and forwards straight through, and a test drives a
@@ -781,7 +812,12 @@ catalog archetype up front, so a region load is placements alone.
   decorative objects remain eligible. `LoadRegion` builds `GroundCoverInstance` values once in a
   `GroundCoverBatch` with cached range bounds. Dirty flushes rebuild affected caches and `UnloadRegion`
   drops them. Distant ranges are rejected before individual placements are visited. `GeneratedCoverCount` and `LastDrawnCover` expose the
-  cached and submitted counts. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
+  cached and submitted counts.
+  Under a residency profile the cover is built off the frame thread, so it can appear some frames after its ground.
+  The native library expands the plants from the published world. Where only the managed rules serve a region, the
+  frame thread captures the ground around it and the build runs those rules. A rebuild whose plants are the ones
+  already shown keeps them, with their uploaded batch. With `UseGpuBatches` the worker also lays out and packs the
+  draw batch, and a batch whose models, motion or policy changed meanwhile is built again instead of shown. Live `TileWorldViewOptions.GroundCover` settings control distance, quality,
   distant thinning, fade mode, per-instance fade width and shadow policy without regenerating positions. A world with no foliage performs no
   distribution work.
 
@@ -801,7 +837,7 @@ catalog archetype up front, so a region load is placements alone.
   settle-now form a loading moment wants for directly loaded regions. The budget bounds UPLOADS, not mesher CPU: a
   rebuild that produces no mesh does not spend it. A rebuild that THROWS is dropped along with everything completed
   ahead of it, so that region-plane keeps its previous mesh instead of being retried every frame. These rebuilds run
-  on the calling thread only for a view without a residency profile. A region kept by a three-state profile is never
+  on the calling thread only for directly loaded regions. A region kept by `TileRegionResidency` is never
   meshed in `Flush`. Each mark submits detached ground to the background queue and spends one unit of budget. A
   gameplay region also requests its cover once per region per drain, while a decor region submits coarse ground only.
   The previous mesh and cover keep drawing until their replacements apply. So `Flush(int.MaxValue)` no longer settles
@@ -810,6 +846,11 @@ catalog archetype up front, so a region load is placements alone.
   either. The next mark waits in `PendingRebuilds` for the ground of the mark before it, which lands in `Draw`, so
   calling `Flush` again and again cannot empty the queue. Keep calling `Draw` for progress, or call `SettleForCapture`
   offline.
+- Under a residency profile, one `Draw` takes over finished ground and cover up to about 8 MiB of upload, ground
+  first, and always at least one piece, which is the planes of one region's ground or one region's cover. The rest
+  applies in later frames, so a border crossing with dense cover takes several, and cover waits while new ground
+  keeps arriving. `SettleForCapture` applies everything, and `PrimeAround` applies the ground it settles without
+  this limit.
 - `Draw(focus)` flushes, then queues every loaded region: each plane's ground mesh at its world transform, that
   plane's ground props, and its roofs. `focus` is the point the prop draw radius (`PropDrawRadius`, 96 m) is
   measured from, which is the camera subject rather than the observer tile.
@@ -933,34 +974,36 @@ Casting cascade shadows follow animation and alpha cutout. Point-light shadows d
 rest pose, lazily allocating 128 GPU bytes per casting instance for the caster-only proxy stream when
 point shadows need it. Non-casting foliage allocates no such stream.
 
-## Streaming (`TileRegionResidency`, `TileResidencyConfig`)
+## Streaming (`TileRegionResidency`, `TileRegionResidencyProfile`)
 
-`TileRegionResidency(source, view, config)` keeps a square ring of REGIONS resident around one observer tile,
-materialising each through a `TileWorldSource` and handing it to the view. Radii are in regions at Chebyshev
-distance, so `LoadRadius` 1 is the 3x3 block around the observer's own region. `UnloadRadius` must exceed
-`LoadRadius` by at least one region: that band is the hysteresis that stops an observer pacing a border from
-loading and unloading the same column on alternate frames. Use `TileResidencyConfig.Default`, because a defaulted
-struct is all zeroes and the constructor refuses it.
+`TileRegionResidency(source, view, profile)` keeps a square ring of REGIONS resident around one observer tile,
+materialising each through a `TileWorldSource` and handing it to the view.
+`TileRegionResidencyProfile(GameplayRadius, DecorRadius, UnloadRadius, MaxLoadsPerUpdate = 2)` tunes it. Its radii are
+inclusive and count regions at Chebyshev distance, so a radius of 1 is the 3x3 block around the observer's own region.
+A square ring reaches equally far in every direction, while a round one of radius 1 leaves out the diagonal neighbour,
+which the observer can stand right against.
 
-The overload taking `TileRegionResidencyProfile` opts into three states. `Gameplay` carries full ground, ordinary
-props, LOD0 and LOD1, picking bounds, water and the existing interactive view behavior. `Decor` carries
+A resident region is in one of two states. `Gameplay` carries full ground, ordinary props, LOD0 and LOD1, picking
+bounds, water and the existing interactive view behavior. `Decor` carries
 `TileGroundLod.Coarse4` and selected far prop clusters without ordinary prop batches, cover or picking. `Unloaded`
-retains no region snapshot or GPU handle. `GameplayRadius < DecorRadius < UnloadRadius` is required, and an
-already resident region remains `Decor` through the outer radius as hysteresis. The source still materializes
-whole authored regions. These states choose only the client representation and do not change the world format,
-collision, navigation, simulation, replication or hashes.
+retains no region snapshot or GPU handle. `GameplayRadius < DecorRadius < UnloadRadius` is required, and
+`MaxLoadsPerUpdate` is at least 1. An already resident region remains `Decor` through `UnloadRadius`. That band is the
+hysteresis that stops an observer pacing a border from loading and unloading the same column on alternate frames.
+The two states have no such band between them, so a region past `GameplayRadius` turns to decor at once. The source
+still materializes whole authored regions. These states choose only the client representation and do not change the
+world format, collision, navigation, simulation, replication or hashes.
 
-- `Update(observer)` drops what has fallen past `UnloadRadius`, then loads up to `MaxLoadsPerUpdate` (default 2)
-  of what is missing, nearest first with a deterministic tie-break. A settled update allocates nothing.
-  `Resident` snapshots the resident set and `CollectResident(into)` fills a reused buffer instead.
-- `PrimeAround(observer)` fills the whole legacy ring ignoring the budget and settles it with
-  `Flush(int.MaxValue)`, unchanged from earlier releases. Under a three-state profile it loads the ring ignoring
-  the budget, then settles synchronously only what would otherwise draw a hole: full ground for the regions it
-  loaded from `Unloaded` straight into gameplay, and for the already gameplay neighbours whose borders any
-  arrival dirties (the `DirtyRegionMargin` ground reach). A neighbour promoted by the same prime is not
-  settled. A prime with no arrivals builds nothing on the calling thread. Promotions, coarse ground, HLOD and
-  every cover build, arrival cover included, stay on the budgeted background path. A teleport therefore
-  restores the interactive ground immediately, and arrival cover lands a few frames after its ground.
+- `Update(observer)` drops what has fallen past `UnloadRadius`, moves regions between the two states, then loads up to
+  `MaxLoadsPerUpdate` of what is missing inside `DecorRadius`, nearest first with a deterministic tie-break. A settled
+  update allocates nothing. `Resident` snapshots the resident set and `CollectResident(into)` fills a reused buffer
+  instead.
+- `PrimeAround(observer)` loads the whole ring ignoring the budget, which is what a teleport needs. It then settles
+  synchronously only what would otherwise draw a hole: full ground for the regions it loaded from `Unloaded` straight
+  into gameplay, and for the already gameplay neighbours whose borders any arrival dirties (the `DirtyRegionMargin`
+  ground reach). A neighbour promoted by the same prime is not settled. A prime with no arrivals builds nothing on the
+  calling thread. Promotions, coarse ground, HLOD and every cover build, arrival cover included, stay on the budgeted
+  background path. A teleport therefore restores the interactive ground immediately, and arrival cover lands a few
+  frames after its ground.
 - **Promotion.** A `Decor` region that moves into the gameplay radius, through
   `Update` or `PrimeAround`, builds its full ground and its cover in the background. Its coarse ground and far
   clusters keep drawing until the full ground replaces them, so a promotion never shows a hole. A promotion
@@ -968,9 +1011,13 @@ collision, navigation, simulation, replication or hashes.
   beds that read it before they switch together, and a demotion keeps the full ground and its water until the
   coarse ground replaces both. A synchronous load, a settled prime arrival and an offline capture finish their
   proofs before returning.
-- Ground, cover and HLOD CPU work runs on background workers over detached snapshots. Completed generations are
-  applied on the scene thread, with ready water proofs before distance and nearest region first within each
-  priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
+- Ground, cover and HLOD CPU work runs on background workers. Ground is meshed from a leased version of the
+  world, which the view publishes first unless an edit step runs. Cover reads a lease too, or a detached snapshot where
+  only the managed build serves the region, and HLOD reads detached snapshots. A world
+  the hand-over refuses, such as one whose loaded regions have another plane count than `PlaneCount`, throws a
+  `TileWorldException` before the view changes. Completed generations are
+  applied on the scene thread, with ready water proofs first, cover behind all ready ground, and the nearest region first
+  within each priority. Full ground, cover, coarse ground and HLOD have independent caps. Water proofs share the apply budget
   of full ground. A generation stamp rejects a result whose region was demoted, unloaded or reloaded since it was asked
   for. A pure focus move reuses accepted clusters. Replacement failures keep the last accepted HLOD handle.
   Initial failures retry three times, log once, and keep individual geometry where it is resident.
@@ -993,8 +1040,9 @@ collision, navigation, simulation, replication or hashes.
 - **Streaming a region dirties its dependants** in both directions. Ground meshes rebuild across their fixed
   border reach. Ground-cover caches also rebuild where a streamed solid footprint, upper roof or tagged door can
   change eligibility, including regions reached by the door clearance.
-- A DIRTY region is never dropped: unloading one with unsaved edits would throw, so it stays resident past the
-  ring and says so once through `Log`. Regions the manifest does not list are skipped and do not spend the budget.
+- A DIRTY region is never dropped: unloading one with unsaved edits would throw, so it stays resident as decor past
+  the ring and says so through `Log`, once for each stay out there. Regions the manifest does not list are skipped and
+  do not spend the budget.
 - A torn region file throws `TileWorldException` straight out of `Update`, with
   `TileWorldRefusal.RegionHashMismatch`, `Region`, `SourceName`, `ExpectedHash` and `ActualHash`. A world whose
   files no longer match what wrote them is not something a streaming loop should paper over by drawing a hole.
@@ -1012,7 +1060,7 @@ The first shared one-metre-tile profile is:
 
 Configure it with draw radius 576 m, LOD distance 64 m with 16 m crossfade, HLOD distance 192 m with
 32 m crossfade, HLOD weld cell 1.5 m, gameplay radius 4 regions, decor radius 10 regions and unload radius
-12 regions. The defaults remain the legacy synchronous ring and ordinary 96 m prop draws. HLOD never supplies a
+12 regions. Without prop layers, props keep their ordinary 96 m draw radius. HLOD never supplies a
 pick identity. Picks use individual authored objects inside the gameplay ring, with the applied interior
 field filtering opted-in object and walk-surface hits. Collision and interaction retain full authored data.
 

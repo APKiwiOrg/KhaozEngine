@@ -145,8 +145,6 @@ public sealed partial class TileWorldView : IDisposable
     readonly TileWorldDocument _doc;
     readonly TileWorldCatalogs _catalogs;
     readonly TileWorldViewOptions _options;
-    readonly Func<int, int, int, bool> _terrainPickFilter;
-    readonly Func<TileObject, bool> _walkSurfacePickFilter;
     readonly Dictionary<string, IReadOnlyList<MeshHandle>> _propMeshes = new(StringComparer.Ordinal);
     // The one upload of PlaceholderParts every unresolved archetype's _propMeshes entry points at, null until an
     // archetype needs it. Freed once by UnloadPropMeshes, never per archetype.
@@ -216,9 +214,7 @@ public sealed partial class TileWorldView : IDisposable
         TileWorldPropClusters.ValidatedLayers validatedPropLayers =
             TileWorldPropClusters.Validate(catalogs, _options.PropLayers);
         _planes = Math.Max(0, doc.PlaneCount);
-        _terrainPickFilter = IsRenderedTerrain;
         _canApplyProfileBuild = CanApplyProfileBuild;
-        _walkSurfacePickFilter = IsGameplayObject;
         _onCpuBuild = onCpuBuild;
         _propLayerResolver = resolver;
         _propLayerQueueOptions = buildQueueOptions;

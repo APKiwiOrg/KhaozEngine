@@ -188,8 +188,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_measure(khaoz_text_font_token font,
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_break(khaoz_text_font_token font, const khaoz_text_break_desc* desc,
                                                    khaoz_text_line* lines, uint32_t line_capacity,
                                                    khaoz_text_break_result* result, khaoz_text_refusal* refusal);
-/* Breaks the pieces as one text, by the rules of khaoz_text_break. One run for each piece and two for each line are
-   always enough. */
+/* Breaks the pieces as one text, by the rules of khaoz_text_break. */
+/* One run for each piece and two for each line are always enough. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_text_break_pieces(const khaoz_text_paragraph_desc* desc,
                                                           khaoz_text_paragraph_line* lines, uint32_t line_capacity,
                                                           khaoz_text_run* runs, uint32_t run_capacity,

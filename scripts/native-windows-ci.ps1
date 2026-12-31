@@ -42,8 +42,10 @@ $compileExit = $LASTEXITCODE
 $PSNativeCommandUseErrorActionPreference = $true
 if ($compileExit -ne 0) {
     if ($compileErrors) {
-        @('', '## Windows compile errors', '') + @($compileErrors | Select-Object -Unique | ForEach-Object { "    $_" }) |
+        $diagnostics = @($compileErrors | Select-Object -Unique)
+        @('', '## Windows compile errors', '') + @($diagnostics | ForEach-Object { "    $_" }) |
             Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+        Write-Host "Recorded $($diagnostics.Count) source diagnostics in the job summary."
     }
     exit $compileExit
 }

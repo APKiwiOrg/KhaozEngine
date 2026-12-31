@@ -79,16 +79,15 @@ void pages::index_pieces(std::span<const written_file> files) {
             if (kind == folder_kind::ground) {
                 const canonical_object patch(canonical_object(row.at("patch")).at("key"));
                 const auto id = patch.at("surfaceId");
-                patches_.emplace(
-                    page_patch_id(id, patch.at("slotX"), patch.at("slotZ")),
-                    authored_row{file.name.place, thing_kind::surface, id, hex_text(file_ref_of(text).sha256)});
+                patches_.emplace(page_patch_id(id, patch.at("slotX"), patch.at("slotZ")),
+                                 authored_row{file.name.place, thing_kind::surface, id});
                 return;
             }
             for (const auto entry : page_owners) {
                 if (const auto payload = row.find(thing_kind_names[static_cast<std::size_t>(entry.page)])) {
                     const auto id = canonical_object(*payload).at("id");
                     objects_.emplace(owner_name(entry.captured, canonical_decoded(id)),
-                                     authored_row{file.name.place, entry.page, id, hex_text(file_ref_of(text).sha256)});
+                                     authored_row{file.name.place, entry.page, id});
                     return;
                 }
             }
@@ -119,8 +118,20 @@ class pages::seat_selection {
                 follow_patch(pending_patches_[next_patch++]);
         }
         out_.array([&] {
-            for (const auto& proof : proofs_)
+            for (const auto& proof : setting_floors_)
                 out_.text(proof);
+            for (const auto home : proofs_) {
+                out_.integer(home.x);
+                out_.integer(home.z);
+                if (const auto* entry = source_.entry(home)) {
+                    for (const auto& digest : entry->digests) {
+                        if (digest)
+                            out_.text(hex_text(*digest));
+                        else
+                            out_.null();
+                    }
+                }
+            }
         });
     }
 
@@ -159,7 +170,9 @@ class pages::seat_selection {
         const auto id = scene_patch_id(key);
         const auto patch = source_.patches_.find(id);
         if (patch != source_.patches_.end() && chosen_patches_.insert(id).second) {
-            proofs_.insert(patch->second.digest);
+            proofs_.insert(patch->second.home);
+            if (const auto* settings = source_.settings_->surface_digest(patch->second.quoted_id))
+                setting_floors_.insert(hex_text(*settings));
             pending_patches_.push_back(key);
         }
     }
@@ -171,7 +184,7 @@ class pages::seat_selection {
     }
 
     void take(scene_dependency_key key, const authored_row& row) {
-        proofs_.insert(row.digest);
+        proofs_.insert(row.home);
         if (const auto name = captured_owner(key))
             add_owner(*name);
         else if (key.kind == "Record")
@@ -231,7 +244,6 @@ class pages::seat_selection {
                 if (const auto* page = source_.reach({x, z}))
                     for (const auto& entry : page->things_of({x, z}))
                         if (reaches(*row, key, entry) && intersects(entry, box)) {
-                            proofs_.insert(hex_text(entry.digest));
                             take(key, *row);
                         }
     }
@@ -309,7 +321,8 @@ class pages::seat_selection {
     std::vector<std::string_view> pending_;
     std::set<std::string> chosen_patches_;
     std::vector<patch_key_view> pending_patches_;
-    std::set<std::string> proofs_;
+    std::set<place, square_order> proofs_;
+    std::set<std::string> setting_floors_;
 };
 
 void pages::write_seats(form_writer& out, const scene_generation& captured, place square,

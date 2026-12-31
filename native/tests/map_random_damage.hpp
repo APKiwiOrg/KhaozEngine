@@ -28,6 +28,8 @@ struct damaged_map {
     std::string target;
     damage_answer expected;
     std::optional<std::pair<int, int>> probe;
+    bool legacy_accepts_dead_name;
+    bool legacy_control;
 };
 
 [[nodiscard]] damaged_map damage(row document, std::uint64_t seed);

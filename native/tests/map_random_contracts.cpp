@@ -10,6 +10,8 @@
 
 #include "common/fp_scope.hpp"
 
+#include <doctest/doctest.h>
+
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -86,37 +88,69 @@ bool refuses_null_models(std::span<const written_file> files, folder_budget& bud
     return failure && failure->fault == folder_fault::missing_target && failure->file.kind == folder_kind::models;
 }
 
-bool renamed_light_changes_boxes(const verified_assets& models, std::uint64_t seed) {
-    const auto manifest = renamed_light_manifest("glow-renamed-" + std::to_string(seed));
+std::shared_ptr<const verified_assets> renamed_resource(std::string_view resource) {
+    const auto files = renamed_resource_files(resource, std::string(resource) + "-renamed");
+    const auto& manifest = files.back().text;
     const auto hash = hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(manifest))));
     const std::array roots{std::optional(asset_reference_input{"manifest", "assets/manifest", hash, 1})};
     const auto graph = map_prefab_inventory_trace::graph(roots, [&](const asset_reference& asset) {
-        if (asset.path == "assets/manifest")
-            return std::string(manifest);
+        if (const auto found = std::ranges::find(files, asset.path, &asset_file::path); found != files.end())
+            return std::string(found->text);
         return map_prefab_inventory_trace::file(std::filesystem::path("fixtures/map/maps/yard") / asset.path);
     });
     const auto verified = verify_assets(graph);
-    const auto* renamed = std::get_if<std::shared_ptr<const verified_assets>>(&verified);
-    if (renamed == nullptr)
-        return false;
+    if (const auto* renamed = std::get_if<std::shared_ptr<const verified_assets>>(&verified))
+        return *renamed;
+    const auto* simple = std::get_if<refusal>(&verified);
+    const auto& fault = simple ? *simple : std::get<findings_refusal>(verified).first;
+    FAIL("Asset closure refusal " << static_cast<unsigned>(fault.reason) << " asset=" << fault.asset_id().view()
+                                  << " resource=" << fault.resource_id().view()
+                                  << " field=" << fault.field_path().view() << " child=" << fault.child_kind().view()
+                                  << " world=" << fault.world_id().view() << " record=" << fault.record_id().view()
+                                  << " surface=" << fault.surface_id().view()
+                                  << " entity=" << fault.entity_id().view());
+    return {};
+}
+
+TEST_CASE("map pages require a model handle" * doctest::test_suite("map_random_contracts")) {
+    const auto source = map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json");
+    const old_map old(source);
+    folder_budget budget;
+    const auto written = convert_folder(old.map(), old.models(), budget, convert_work::write_only);
+    const auto* converted = std::get_if<converted_folder>(&written);
+    REQUIRE(converted != nullptr);
+    CHECK(refuses_null_models(converted->files, budget));
+}
+
+TEST_CASE("renaming a model light changes its boxes digest" * doctest::test_suite("map_random_contracts")) {
+    const auto source = map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json");
+    const old_map old(source);
+    const auto renamed = renamed_resource("glow-light");
+    REQUIRE(renamed != nullptr);
     const khaoz::fp::FpScope scope;
-    model_digests before(scope, models), after(scope, **renamed);
-    return before.asset_boxes("deck") != after.asset_boxes("deck");
+    folder_budget budget;
+    model_digests before(scope, *old.models(), budget), after(scope, *renamed, budget);
+    CHECK(before.asset_boxes("deck") != after.asset_boxes("deck"));
+    CHECK(before.asset_solid("deck") == after.asset_solid("deck"));
+}
+
+TEST_CASE("renaming a model support changes its solid digest" * doctest::test_suite("map_random_contracts")) {
+    const auto source = map_prefab_inventory_trace::file("fixtures/map/maps/yard/whole.json");
+    const old_map old(source);
+    const auto renamed = renamed_resource("deck-support");
+    REQUIRE(renamed != nullptr);
+    const khaoz::fp::FpScope scope;
+    folder_budget budget;
+    model_digests before(scope, *old.models(), budget), after(scope, *renamed, budget);
+    CHECK(before.asset_solid("deck") != after.asset_solid("deck"));
 }
 
 } // namespace
 
-std::optional<std::string_view> check_page_contracts(const old_map& old, std::span<const written_file> files,
-                                                     std::uint64_t seed) {
+std::optional<std::string_view> check_page_contracts(std::span<const written_file> files) {
     folder_budget budget;
     if (!keeps_name(files, R"("a/retired/0")", thing_kind::surface, budget))
         return "a retired transfer from a living building was listed as a live floor";
-    if (seed % 64 == 0) {
-        if (!refuses_null_models(files, budget))
-            return "writing pages with no models did not refuse the missing model handle";
-        if (!renamed_light_changes_boxes(*old.models(), seed))
-            return "renaming a model light with the same payload left the boxes digest unchanged";
-    }
     return std::nullopt;
 }
 

@@ -91,6 +91,12 @@ world::world(const row& sample, std::uint64_t seed, const prefab_variant* models
     add_buildings();
     if (far_roof_group)
         spread_roof_group();
+    if (seed == 79)
+        document_.get("buildingIntent")
+            .get("roofGroups")
+            .elements()
+            .push_back(
+                row::read(R"({"id":"ground-rooms","rooms":[{"scope":"World","kind":"Record","id":"bath/pool"}]})"));
     if (models)
         use_models(*models);
     reserve_transferred_names();
@@ -213,16 +219,16 @@ void world::use_models(const prefab_variant& models) {
     prefabs().get("attachments").elements().push_back(std::move(attachment));
 }
 
-std::string_view world::move_occupied_building() {
+edit_kind world::move_occupied_building() {
     const auto& square = squares_[static_cast<std::size_t>(random_.below(squares_.size()))];
     auto dx = 64 * square.x + static_cast<int>(random_.below(8));
     auto dz = 64 * square.z + static_cast<int>(random_.below(8));
-    std::string_view operation = "move occupied building and its dependants";
+    auto operation = edit_kind::move_occupied;
     if (occupied_border_ >= 0) {
         constexpr std::array offsets{map_random::square{-4, 0}, map_random::square{-2, 0}, map_random::square{0, 3},
                                      map_random::square{0, 5}};
-        constexpr std::array labels{"seat west of border", "seat east of border", "seat south of border",
-                                    "seat north of border"};
+        constexpr std::array labels{edit_kind::seat_west, edit_kind::seat_east, edit_kind::seat_south,
+                                    edit_kind::seat_north};
         const auto index = static_cast<std::size_t>(occupied_border_);
         dx = offsets[index].x;
         dz = offsets[index].z;
@@ -324,7 +330,7 @@ std::string world::permuted_document(std::uint64_t seed) const {
     return copy.json();
 }
 
-std::string_view world::edit() {
+map_edit world::edit() {
     std::vector<unsigned> available{0, 1, 2, 4, 5, 6, 7, 11};
     if (can_remove_)
         available.push_back(3);
@@ -343,7 +349,7 @@ std::string_view world::edit() {
             auto& placement = named(document_.get("placements"), "beam-stand");
             placement.set("x", row::integer(-60 + static_cast<int>(random_.below(20))));
             placement.set("z", row::integer(8 + static_cast<int>(random_.below(12))));
-            return "move placement with map-floor support";
+            return describe(edit_kind::move_beam);
         }
         const auto& target = added_[static_cast<std::size_t>(random_.below(added_.size()))];
         auto& position = named(prefabs().get("instances"), target).get("transform").get("position");
@@ -351,30 +357,30 @@ std::string_view world::edit() {
         const auto offset = target == added_.front() ? 32 : 48;
         position.set("x", row::integer(64 * square.x + offset + static_cast<int>(random_.below(8))));
         position.set("z", row::integer(64 * square.z + offset + static_cast<int>(random_.below(8))));
-        return "move building";
+        return describe(edit_kind::move_building, target);
     }
     case 1:
         named(prefabs().get("instances"), added_.front())
             .get("transform")
             .set("yawRadians", row::integer(1 + static_cast<int>(random_.below(5))));
-        return "turn building";
+        return describe(edit_kind::turn_building, added_.front());
     case 2:
         named(document_.get("buildingIntent").get("markers"), "hearth")
             .set("name", row::text("Sign " + std::to_string(random_.below(999))));
-        return "rename marker";
+        return describe(edit_kind::rename_marker);
     case 3: {
         auto& instance = named(prefabs().get("instances"), "tower");
         instance.set("removed", row::flag(true));
         for (auto& reservation : instance.get("bindings").get("entries").elements())
             reservation.set("removed", row::flag(true));
         can_remove_ = false;
-        return "remove building and retain names";
+        return describe(edit_kind::remove_tower);
     }
     case 4: {
         if (beam_) {
             auto& placement = named(document_.get("placements"), "beam-stand");
             placement.set("assetId", row::text(placement.get("assetId").text() == "beam-deck" ? "item" : "beam-deck"));
-            return "replace model with map-floor support";
+            return describe(edit_kind::replace_beam_model);
         }
         if (added_.size() > 1) {
             auto& changes = named(prefabs().get("instances"), added_.back()).get("overrides").elements();
@@ -384,15 +390,15 @@ std::string_view world::edit() {
             if (change == changes.end())
                 throw std::logic_error("Missing fixture placement override");
             change->set("assetId", row::text(change->get("assetId").text() == "roof" ? "item" : "roof"));
-            return "replace child model";
+            return describe(edit_kind::replace_child, added_.back());
         }
         auto& placement = named(document_.get("placements"), "post");
         placement.set("assetId", row::text(placement.get("assetId").text() == "deck" ? "item" : "deck"));
-        return "replace placement model";
+        return describe(edit_kind::replace_placement_model);
     }
     case 5:
         place_cover();
-        return "move water cover anchor by hand";
+        return describe(edit_kind::move_cover);
     case 6: {
         auto& patches = document_.get("surfacePatches").elements();
         const auto floor = std::ranges::find_if(
@@ -400,30 +406,33 @@ std::string_view world::edit() {
         auto& chain = named(floor->get("records"), "village-cave-east-lower");
         for (auto& point : chain.get("vertices").elements())
             point.set("heightUnits", row::integer(-500 + static_cast<int>(random_.below(15))));
-        return "move chain";
+        return describe(edit_kind::move_chain);
     }
     case 7: {
         if (beam_) {
             auto& transform =
                 named(document_.get("nativeResourceTransforms"), "cave-floor", "ownerId").get("transform");
-            transform.set("y", row::integer(static_cast<int>(random_.below(2))));
-            return "move map floor under model support";
+            auto height = static_cast<int>(random_.below(2));
+            if (transform.get("y").json() == std::to_string(height))
+                height = 1 - height;
+            transform.set("y", row::integer(height));
+            return describe(edit_kind::move_floor);
         }
         const auto& target = squares_[static_cast<std::size_t>(random_.below(squares_.size()))];
         place_ground_seat(named(document_.get("placements"), "ground-item"), target);
-        return "move ground-supported placement";
+        return describe(edit_kind::move_ground_seat);
     }
     case 8:
         unpack();
-        return "unpack building and take over attachments";
+        return describe(edit_kind::unpack);
     case 9:
         retire_marker();
-        return "retire marker transfer";
+        return describe(edit_kind::retire_marker);
     case 10:
         retire_light();
-        return "retire light attachment and transfer";
+        return describe(edit_kind::retire_light);
     case 11:
-        return move_occupied_building();
+        return describe(move_occupied_building());
     default:
         throw std::logic_error("Unknown random map edit");
     }

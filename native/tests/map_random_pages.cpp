@@ -28,15 +28,6 @@ folder_bytes bytes_of(std::string_view text) {
     return {{view.begin(), view.end()}};
 }
 
-void write_file_ref(form_writer& out, const std::optional<file_ref>& file) {
-    if (file) {
-        out.text(hex_text(file->sha256));
-        out.integer(static_cast<std::int64_t>(file->bytes));
-    } else {
-        out.null();
-    }
-}
-
 void write_square(form_writer& out, square_place square) {
     out.integer(square.x);
     out.integer(square.z);
@@ -48,14 +39,16 @@ void write_entry(form_writer& out, const square_entry* entry) {
         return;
     }
     out.array([&] {
-        write_file_ref(out, entry->things);
-        write_file_ref(out, entry->ground);
         for (const auto& digest : entry->digests) {
             if (digest)
                 out.text(hex_text(*digest));
             else
                 out.null();
         }
+        if (entry->reach)
+            out.text(hex_text(*entry->reach));
+        else
+            out.null();
     });
 }
 
@@ -149,13 +142,18 @@ pages::pages(std::span<const written_file> files, const std::shared_ptr<const ve
     start_ = read_start_page(bytes_of(header->text), budget);
     index_pieces(files);
     for (const auto& file : files) {
-        if (file.name.kind == folder_kind::region)
+        if (file.name.kind == folder_kind::settings)
+            settings_ = std::make_unique<const folder_settings>(bytes_of(file.text), start_.map_id, budget);
+        else if (file.name.kind == folder_kind::models)
+            models_ = read_models_page(bytes_of(file.text), start_.map_id, budget);
+        else if (file.name.kind == folder_kind::region)
             regions_.emplace(file.name.place,
                              read_region_page(bytes_of(file.text), file.name.place, start_.map_id, budget));
         if (file.name.kind == folder_kind::reach)
             reaches_.emplace(file.name.place,
                              read_reach_page(bytes_of(file.text), file.name.place, start_.map_id, budget));
     }
+    REQUIRE(settings_ != nullptr);
 }
 
 const square_entry* pages::entry(place square) const {
@@ -168,6 +166,24 @@ const reach_page* pages::reach(place square) const {
     return found == reaches_.end() ? nullptr : &found->second;
 }
 
+std::map<std::string, short_digest, std::less<>> pages::incoming(place square) const {
+    std::map<std::string, short_digest, std::less<>> result;
+    if (const auto* page = reach(square))
+        for (const auto& row : page->things_of(square)) {
+            const auto kind = row.patch ? "patch" : thing_kind_names[static_cast<std::size_t>(row.kind)];
+            std::string key = std::string(kind) + ":" + canonical_decoded(row.id);
+            if (row.patch)
+                key += row.anchor;
+            result.emplace(std::move(key), row.digest);
+        }
+    return result;
+}
+
+std::optional<short_digest> pages::reach_digest(place square) const {
+    const auto* found = entry(square);
+    return found ? found->reach : std::nullopt;
+}
+
 std::string pages::window(place square) const {
     const khaoz::fp::FpScope scope;
     std::string bytes;
@@ -177,23 +193,16 @@ std::string pages::window(place square) const {
     // Map folder format section 5. Start at the window and its incoming owners, then follow its dependencies.
     std::set<place, square_order> owners{square};
     out.array([&] {
-        write_file_ref(out, start_.settings);
-        write_file_ref(out, start_.models);
-        if (const auto* page = reach(square)) {
-            for (const auto& incoming : page->things_of(square)) {
-                owners.insert(incoming.owner);
-                out.array([&] {
-                    out.integer(static_cast<std::int64_t>(incoming.kind));
-                    out.boolean(incoming.patch);
-                    out.text(incoming.id);
-                    out.text(incoming.anchor);
-                    write_square(out, incoming.owner);
-                    for (const auto corner : incoming.box)
-                        out.integer(corner);
-                    out.text(hex_text(incoming.digest));
-                });
+        out.text(settings_->walk_digest());
+        if (models_)
+            for (const auto& model : models_->models) {
+                out.encoded(model.id);
+                out.text(hex_text(model.boxes));
+                out.text(hex_text(model.solid));
             }
-        }
+        if (const auto* page = reach(square))
+            for (const auto& incoming : page->things_of(square))
+                owners.insert(incoming.owner);
 
         auto loaded = owners;
         std::vector<place> pending(owners.begin(), owners.end());

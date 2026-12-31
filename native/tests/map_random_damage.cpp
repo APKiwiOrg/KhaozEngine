@@ -11,6 +11,7 @@ struct damage_type {
     std::string_view edit;
     std::string_view kind;
     damage_answer expected = damage_answer::dead_name;
+    bool legacy_accepts_dead_name = false;
 };
 
 constexpr std::array<damage_type, 26> damage_types{{
@@ -24,15 +25,15 @@ constexpr std::array<damage_type, 26> damage_types{{
     {"roof group room", "record"},
     {"roof placement", "placement"},
     {"water cover room", "record"},
-    {"water cover anchor", "surface"},
+    {"water cover anchor", "surface", damage_answer::dead_name, true},
     {"plant layer floor", "surface"},
-    {"plant layer room", "record"},
-    {"plant owner placement", "placement"},
+    {"plant layer room", "record", damage_answer::dead_name, true},
+    {"plant owner placement", "placement", damage_answer::dead_name, true},
     {"plant owner floor", "surface"},
-    {"plant owner room", "record"},
-    {"plant mask placement", "placement"},
+    {"plant owner room", "record", damage_answer::dead_name, true},
+    {"plant mask placement", "placement", damage_answer::dead_name, true},
     {"plant mask floor", "surface"},
-    {"plant mask room", "record"},
+    {"plant mask room", "record", damage_answer::dead_name, true},
     {"duplicate marker name", "", damage_answer::duplicate_marker},
     {"move building leaving its dependants", "", damage_answer::stranded_seat},
     {"transfer without source building", "", damage_answer::resting_transfer},
@@ -198,7 +199,8 @@ damaged_map damage(row document, std::uint64_t seed) {
         replace_plant_link(first(document.get("foliage"), "layers"), choice, missing);
         break;
     }
-    return {document.json(), type.edit, type.kind, missing, type.expected, probe};
+    return {document.json(), type.edit, type.kind, missing, type.expected, probe, type.legacy_accepts_dead_name,
+            seed < damage_types.size()};
 }
 
 } // namespace map_random

@@ -223,22 +223,35 @@ const prefab_variant* linked_prefabs::for_seed(std::uint64_t seed) const {
     }
 }
 
-std::string renamed_light_manifest(std::string_view new_name) {
+std::vector<asset_file> renamed_resource_files(std::string_view old_name, std::string_view new_name) {
     auto manifest = fixture("manifest");
     const auto rename = [&](row& list) {
         for (auto& id : list.elements())
-            if (id.text() == "glow-light")
+            if (id.text() == old_name)
                 id = row::text(new_name);
     };
-    for (auto& asset : manifest.get("assets").elements())
+    for (auto& asset : manifest.get("assets").elements()) {
         rename(asset.get("lightResourceIds"));
+        rename(asset.get("supportResourceIds"));
+    }
     for (auto& resource : manifest.get("resources").elements()) {
         auto& pin = resource.get("reference");
-        if (pin.get("id").text() == "glow-light")
+        if (pin.get("id").text() == old_name)
             pin.set("id", row::text(new_name));
         rename(resource.get("dependencies"));
     }
-    return manifest.json();
+    std::vector<asset_file> files;
+    if (old_name == "deck-support") {
+        auto hut = map_prefab_inventory_trace::file("fixtures/map/maps/yard/assets/hut");
+        const std::string from = "/deck-support/";
+        const std::string to = "/" + std::string(new_name) + "/";
+        for (std::size_t at = 0; (at = hut.find(from, at)) != std::string::npos; at += to.size())
+            hut.replace(at, from.size(), to);
+        pin_resource(resource_named(manifest, "hut"), {"hut", "assets/hut", digest(hut)});
+        files.push_back({"assets/hut", std::move(hut)});
+    }
+    files.push_back({"assets/manifest", manifest.json()});
+    return files;
 }
 
 } // namespace map_random

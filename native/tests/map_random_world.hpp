@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_random_assets.hpp"
+#include "map_random_edits.hpp"
 #include "map_random_rows.hpp"
 
 #include <cstdint>
@@ -13,6 +14,8 @@ namespace map_random {
 struct square {
     int x;
     int z;
+
+    bool operator==(const square&) const = default;
 };
 
 class world {
@@ -24,13 +27,13 @@ class world {
     [[nodiscard]] std::string permuted_document(std::uint64_t seed) const;
     [[nodiscard]] std::size_t edit_count() const { return edit_count_; }
     [[nodiscard]] const std::vector<square>& squares() const { return squares_; }
-    [[nodiscard]] std::string_view edit();
+    [[nodiscard]] map_edit edit();
 
   private:
     void add_buildings();
     void spread_roof_group();
     void use_models(const prefab_variant& models);
-    [[nodiscard]] std::string_view move_occupied_building();
+    [[nodiscard]] edit_kind move_occupied_building();
     void reserve_transferred_names();
     void put_building_in_place();
     void unpack();

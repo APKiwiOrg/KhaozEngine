@@ -2,6 +2,7 @@
 
 #include "worlddata/map/folder_page_set.hpp"
 #include "worlddata/map/folder_pages.hpp"
+#include "worlddata/map/folder_settings.hpp"
 
 #include <map>
 #include <memory>
@@ -22,6 +23,10 @@ class pages {
     pages(std::span<const khaoz::worlddata::map::written_file> files,
           const std::shared_ptr<const khaoz::worlddata::map::verified_assets>& models);
     [[nodiscard]] std::string window(khaoz::worlddata::map::square_place place) const;
+    [[nodiscard]] std::map<std::string, khaoz::worlddata::map::short_digest, std::less<>>
+    incoming(khaoz::worlddata::map::square_place square) const;
+    [[nodiscard]] std::optional<khaoz::worlddata::map::short_digest>
+    reach_digest(khaoz::worlddata::map::square_place square) const;
 
   private:
     using place = khaoz::worlddata::map::square_place;
@@ -38,7 +43,6 @@ class pages {
         place home;
         khaoz::worlddata::map::thing_kind kind;
         std::string_view quoted_id;
-        std::string digest;
     };
     using rows = std::map<std::string, authored_row, std::less<>>;
     class seat_selection;
@@ -47,6 +51,8 @@ class pages {
                      place square, std::span<const place> loaded) const;
 
     khaoz::worlddata::map::start_page start_;
+    std::unique_ptr<const khaoz::worlddata::map::folder_settings> settings_;
+    std::optional<khaoz::worlddata::map::models_page> models_;
     std::map<place, khaoz::worlddata::map::region_page, square_order> regions_;
     std::map<place, khaoz::worlddata::map::reach_page, square_order> reaches_;
     rows objects_;

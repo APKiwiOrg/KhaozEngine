@@ -43,13 +43,23 @@ void write_pose(form_writer& out, const effective_transform& pose) {
     });
 }
 
-void write_resource(form_writer& out, const scene_owners& contents, const scene_resource_identity& name) {
+void write_native_pose(form_writer& out, const scene_generation& generation, scene_dependency_key key) {
+    if (const auto pose = generation.native().poses.find(key); pose != generation.native().poses.end())
+        write_pose(out, pose->second->pose);
+    else
+        out.null();
+}
+
+void write_resource(form_writer& out, const scene_generation& generation, const scene_resource_identity& name) {
+    const auto& contents = generation.contents();
     const scene_dependency_key key{name.kind, name.id};
     out.array([&] {
         out.text(name.kind);
         out.text(name.id);
         if (const auto resource = contents.rows.find(key); resource != contents.rows.end())
             out.text(resource->second.digest);
+        if (key.kind == "Surface" || key.kind == "Record")
+            write_native_pose(out, generation, key);
         if (const auto pose = contents.poses.find(key); pose != contents.poses.end())
             write_pose(out, pose->second);
     });
@@ -74,6 +84,29 @@ struct record_requests {
 };
 
 using patch_names = std::set<std::string, ordinal_less>;
+
+bool ownerless_group_meets(const scene_generation& generation, const scene_resource& group, scene_box window) {
+    if (group.key.kind != "RoofGroup" || !group.owner)
+        return false;
+    const auto owner = generation.contents().owners.find(*group.owner);
+    if (owner == generation.contents().owners.end() || !owner->second.owner_edges.empty())
+        return false;
+    std::optional<scene_box> bounds;
+    for (const auto room : group.dependencies) {
+        if (room.kind != "Record")
+            continue;
+        const auto native = generation.native().records.find(room.id);
+        if (native == generation.native().records.end())
+            continue;
+        const auto patch = generation.contents().rows.find({"Patch", scene_patch_id(native->second)});
+        if (patch == generation.contents().rows.end())
+            continue;
+        if (const auto& area = patch->second.bounds; area)
+            bounds = bounds ? scene_union(*bounds, *area) : *area;
+    }
+    return bounds && bounds->min_x <= window.max_x && bounds->max_x >= window.min_x && bounds->min_z <= window.max_z &&
+           bounds->max_z >= window.min_z;
+}
 
 patch_names needed_patches(const scene_generation& generation, const scene_demand_result& demand) {
     patch_names selected;
@@ -124,8 +157,11 @@ scene_demand_result demand_for(const open_map& map, const std::shared_ptr<const 
                                                   row.key.kind == "Storey";
                                        }};
     std::uint64_t visited = 0;
-    const auto explicit_roots =
+    auto explicit_roots =
         generation->spatial().query(scene_discovery_bounds(scope), annotations, generation->metadata().size(), visited);
+    for (const auto* row : generation->metadata())
+        if (ownerless_group_meets(*generation, *row, scene_discovery_bounds(scope)))
+            explicit_roots.push_back(row->key);
     auto filtered = scope;
     const auto channels =
         static_cast<unsigned>(filtered.channels) & ~static_cast<unsigned>(scene_channels::annotations);
@@ -173,7 +209,6 @@ std::string annotations_in(const effective_product& product, const scene_names& 
 
 std::string digest_scene(const scene_acquisition_result& acquired, const scene_generation& generation,
                          const scene_demand_result* demand, bool filter_roofs, std::string* ground_chain) {
-    const auto& contents = generation.contents();
     const auto selected = demand ? needed_patches(generation, *demand) : patch_names{};
     scene_names resources;
     if (filter_roofs)
@@ -191,7 +226,7 @@ std::string digest_scene(const scene_acquisition_result& acquired, const scene_g
                 const auto keep = name.kind == "Patch" ? !incidental(name.id)
                                                        : !filter_roofs || resources.contains({name.kind, name.id});
                 if (keep)
-                    write_resource(out, contents, name);
+                    write_resource(out, generation, name);
             }
         });
         out.array([&] {
@@ -210,6 +245,9 @@ std::string digest_scene(const scene_acquisition_result& acquired, const scene_g
                 out.array([&] {
                     out.text(id);
                     out.text(patch.digest);
+                    write_native_pose(out, generation, {"Surface", key.surface_id});
+                    for (const auto& record : patch.patch->data().records)
+                        write_native_pose(out, generation, {"Record", record.id});
                 });
             }
         });

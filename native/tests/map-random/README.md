@@ -5,26 +5,34 @@ worlds from the public yard assets. Each seed fixes the authored rows, model var
 edit sequence and input permutations. Each regular edit is followed by a
 conversion, a check of links and boxes, a comparison of the old and new window
 dependencies, and a byte comparison after shuffling the lists that C# sorts on
-save.
+save. The last regular state also uses the converter's full check of the
+authored rows and lookup pages.
 
 The format 9 witness uses native scene acquisition to include resources brought
 in by name. The format 10 witness follows the square, the things reaching it,
-and the transitive targets named by those squares. For a seat or a dependent
-floor it checks precise piece and reach rows. The effective geometry for those
-lookups comes from reconstructing the format 10 pieces.
+and the transitive targets named by those squares. It reads the semantic
+digests in the region and model pages. Seats and dependent floors follow
+specific owner squares using geometry reconstructed from the format 10 pieces.
 
-An old window change must change the format 10 witness. Extra invalidations
-are counted alongside the checked links and authored rows. Regular windows
-allow at most five percent named refusals. The final hand edit exercises an
-expected refusal or a retained row without a live owner.
+An old window change must change the format 10 witness. An authored shape
+change must update the incoming thing digest, and a change to a non-light
+thing must update its receiving square's reach digest. A changing reach digest
+must have a corresponding change in shape or incoming membership. Extra
+incoming invalidations are counted. The final hand edit checks the expected
+result in both formats.
 
-Regular format 9 windows allow `AcquisitionIncomplete` with a typed
-`MaxPageReads` capacity refusal. An edit with a refused before or after
-window still gets page checks. Its window comparison is counted separately.
+Parts 0 to 2 require complete regular windows. Part 3 expects 42
+`AcquisitionIncomplete` refusals with a typed `MaxPageReads` limit. The edit
+table identifies the old and new subjects of each operation. A required edit
+must change a complete window unless every touched window has a typed refusal
+on at least one side. Each required kind must change a complete window in
+the part that exercises it. A resting-row damage case without a complete
+legacy window compares its refusals with the undamaged map.
 
 A failure prints `KE_RANDOM_MAP_REPLAY=seed,edit,x,z`. Run the same CTest case
 with that variable set. The replay applies the preceding edits and checks the
 named result against its immediate predecessor. Edit zero is the initial map.
+CI rejects the replay variable.
 
 ```bash
 KE_RANDOM_MAP_REPLAY=0,0,0,-1 ctest --test-dir native/out/build/macos-arm64 -R '^worlddata.MapRandomPart0Seeds$' --output-on-failure
@@ -46,3 +54,6 @@ window or needed by an explicit name or seat.
 Format 9 searches native ground one cell beyond the window, so removing the
 adjacency filter must preserve digests from the neighbouring squares that this
 search reaches.
+
+The witness keeps roof groups of native rooms in the windows their patches
+reach. Groups with owner edges enter through their named owners.

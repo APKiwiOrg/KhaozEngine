@@ -33,6 +33,6 @@ class linked_prefabs {
     prefab_variant beam_;
 };
 
-[[nodiscard]] std::string renamed_light_manifest(std::string_view new_name);
+[[nodiscard]] std::vector<asset_file> renamed_resource_files(std::string_view old_name, std::string_view new_name);
 
 } // namespace map_random

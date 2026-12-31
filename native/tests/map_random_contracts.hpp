@@ -11,11 +11,8 @@
 
 namespace map_random {
 
-class old_map;
-
 [[nodiscard]] std::optional<std::string_view>
-check_page_contracts(const old_map& old, std::span<const khaoz::worlddata::map::written_file> files,
-                     std::uint64_t seed);
+check_page_contracts(std::span<const khaoz::worlddata::map::written_file> files);
 
 [[nodiscard]] std::optional<std::string_view> check_resting(const damaged_map& edit,
                                                             const khaoz::worlddata::map::converted_folder& converted);

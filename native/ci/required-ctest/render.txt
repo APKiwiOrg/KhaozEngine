@@ -1,6 +1,7 @@
 render.Abi.Descriptors
 render.Cpu.CanvasAtRest
 render.Cpu.CanvasPlan
+render.Cpu.CanvasQuads
 render.Cpu.CanvasText
 render.Cpu.CanvasWarmMemory
 render.Cpu.TextEdges

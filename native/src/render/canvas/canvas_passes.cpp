@@ -1,5 +1,6 @@
 #include "canvas_passes.hpp"
 
+#include <algorithm>
 #include <tuple>
 
 namespace khaoz::render::canvas {
@@ -44,6 +45,7 @@ void passes::begin(layer_size host) {
     execution_.clear();
     instances_.clear();
     runs_.clear();
+    quads_.clear();
     static_cast<void>(add(host));
 }
 
@@ -69,31 +71,52 @@ void passes::append(uint32_t target, const instance& item, image_key key, uint32
     pending_.push_back({item, key, source_row});
 }
 
-void passes::batch(const draw& item, uint32_t first_run) {
+void passes::batch(const draw& item, uint32_t first_run, quad_mode mode, canvas_quads::tables lookups) {
     const auto first = static_cast<uint32_t>(instances_.size());
     const bool pictured = runs_.size() > first_run && runs_.back().image.pictured();
     if (runs_.size() == first_run || !runs_.back().image.join(item.image))
-        runs_.push_back({item.image, first, 0, item.row});
+        runs_.push_back({item.image, first, 0, item.row, static_cast<uint32_t>(quads_.pieces().size()), 0});
     else if (!pictured && item.image.pictured())
         runs_.back().first_image_row = item.row;
     ++runs_.back().count;
     instances_.push_back(item.item);
     instances_.back().scope_meta[1] = plain_row(item.item);
+    quads_.append(instances_.back(), {.row = first, .sampler = item.image.sampler}, mode, lookups);
+    runs_.back().quad_count = static_cast<uint32_t>(quads_.pieces().size()) - runs_.back().first_quad;
 }
 
-void passes::finish() {
+void passes::finish(quad_mode mode, canvas_quads::tables lookups) {
     if (passes_[0].empty()) {
         execution_.clear();
         return;
     }
     close(0);
     instances_.reserve(pending_.size());
+    quads_.reserve(pending_.size());
     for (const auto index : execution_) {
         auto& output = passes_[index];
         output.first_run = static_cast<uint32_t>(runs_.size());
         for (uint32_t slot = output.first_draw; slot != KHAOZ_CANVAS_NO_ROW; slot = pending_[slot].next)
-            batch(pending_[slot], output.first_run);
+            batch(pending_[slot], output.first_run, mode, lookups);
         output.end_run = static_cast<uint32_t>(runs_.size());
+        for (auto& batch : std::span{runs_}.subspan(output.first_run)) {
+            const auto pieces = quads_.pieces().subspan(batch.first_quad, batch.quad_count);
+            batch.short_path = true;
+            batch.compact_path = true;
+            for (const auto& piece : pieces) {
+                if (piece.kind == quad_kind::exact) {
+                    batch.short_path = false;
+                    batch.compact_path = false;
+                    break;
+                }
+                if (!batch.compact_path || piece.kind == quad_kind::copy || piece.kind == quad_kind::copy_tint ||
+                    piece.kind == quad_kind::color)
+                    continue;
+                const auto& item = instances_[piece.row];
+                batch.compact_path = piece.kind == quad_kind::plain && item.geometry == piece.bounds &&
+                                     (item.meta[0] == KHAOZ_CANVAS_BOX || item.meta[0] == KHAOZ_CANVAS_TEXT);
+            }
+        }
     }
 }
 

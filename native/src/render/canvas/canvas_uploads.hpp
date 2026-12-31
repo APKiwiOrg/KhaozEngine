@@ -1,5 +1,6 @@
 #pragma once
 
+#include "canvas_quads.hpp"
 #include "canvas_scope.hpp"
 #include "gpu/recording_lifetime.hpp"
 #include "render/staged_buffer.hpp"
@@ -10,6 +11,7 @@ struct upload_rows {
     std::span<const instance> instances;
     std::span<const khaoz_canvas_fill> fills;
     std::span<const clip> clips;
+    std::span<const quad> quads;
 };
 
 class uploads {
@@ -26,6 +28,7 @@ class uploads {
         staged_buffer instances{{sizeof(instance), 64, gfx::buffer_usage::structured_read}};
         staged_buffer fills{{sizeof(khaoz_canvas_fill), 8, gfx::buffer_usage::structured_read}};
         staged_buffer clips{{sizeof(clip), 32, gfx::buffer_usage::structured_read}};
+        staged_buffer quads{{sizeof(quad), 64, gfx::buffer_usage::structured_read}};
         gfx::owned_handle<gfx::object_kind::resource_set> set;
         std::weak_ptr<const void> recording;
     };

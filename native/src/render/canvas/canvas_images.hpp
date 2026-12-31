@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gpu/texture_sampling_extent.hpp"
+
 #include "canvas_plan.hpp"
 #include "render/gfx/device.hpp"
 
@@ -15,6 +17,7 @@ class images {
     explicit images(gfx::device device);
 
     [[nodiscard]] gfx::layout_handle layout() const noexcept { return layout_.borrow(); }
+    [[nodiscard]] gpu::texture_sampling_extent extent(khaoz_gpu_handle picture) const noexcept;
     void require_live(const khaoz_canvas_picture& picture, uint32_t row) const;
     void release_sets_naming(gfx::texture_handle picture);
     [[nodiscard]] std::shared_ptr<const picture_set> prepare(image_key key, uint32_t source_row);

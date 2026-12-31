@@ -8,13 +8,14 @@
 
 #include <map>
 #include <thread>
+#include <tuple>
 
 namespace khaoz::render::canvas {
 
 class state {
   public:
     state(gfx::device device, gfx::payload_kind format);
-    void record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result);
+    void record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result, quad_mode mode = quad_mode::normal);
     [[nodiscard]] bool owned_by_caller() const noexcept { return owner_ == std::this_thread::get_id(); }
     void abandon() noexcept;
 
@@ -22,11 +23,14 @@ class state {
     program_table programs;
 
   private:
-    [[nodiscard]] gfx::pipeline_handle pipeline(const khaoz_gpu_framebuffer_info& shape);
+    enum class paint_program : uint8_t { original, short_path, compact };
+    [[nodiscard]] gfx::pipeline_handle pipeline(const khaoz_gpu_framebuffer_info& shape,
+                                                paint_program path = paint_program::original);
 
     gfx::device gpu_;
     std::thread::id owner_;
     plan plan_;
+    std::vector<gpu::texture_sampling_extent> picture_extents_;
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
     gfx::owned_handle<gfx::object_kind::buffer> view_;
     uploads uploads_;
@@ -36,7 +40,7 @@ class state {
     std::vector<layer_target> active_targets_;
     uint32_t pixel_limit_;
     std::vector<std::shared_ptr<const picture_set>> draw_sets_;
-    std::map<std::pair<uint32_t, uint32_t>, gfx::owned_handle<gfx::object_kind::pipeline>> pipelines_;
+    std::map<std::tuple<uint32_t, uint32_t, paint_program>, gfx::owned_handle<gfx::object_kind::pipeline>> pipelines_;
 };
 
 } // namespace khaoz::render::canvas

@@ -530,7 +530,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_d
 /* Adds, replaces and removes blocks in one publication. Call from the loader thread. Readers can keep using their */
 /* earlier lists. A removal must name a resident place. A refusal leaves the published list as it was. After */
 /* KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS call again with the same blocks, at the latest when old holds have ended. The */
-/* oldest searches and routes were asked to let go by then: they answer CHANGED and zero, although the list stayed. */
+/* oldest searches and routes can have been asked to let go. Those answer CHANGED and zero, although the list stayed. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_change(khaoz_worldstore_token world,
                                                          const khaoz_worldstore_token* blocks, uint32_t count,
                                                          const khaoz_nav_block_place* remove, uint32_t remove_count,

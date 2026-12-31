@@ -403,7 +403,7 @@ TEST_SUITE("nav_world_handles") {
             stream_question path(world.value(), loaded);
             path.input.question.work_limit = 200;
             REQUIRE(path.ask().answer.state == KHAOZ_NAV_STATE_WORK_LIMIT);
-            const auto blocks = world_input(newer->pieces).blocks(newer->pieces, {0, 0}, 0b0111);
+            const auto blocks = world_input(newer->pieces).blocks(newer->pieces, {0, 0}, 0xffff);
             khaoz_nav_refusal refusal{};
             REQUIRE(khaoz_nav_world_change(world.value(), &blocks, 1, nullptr, 0, &refusal) == KHAOZ_OK);
             REQUIRE(refusal.present == 0);

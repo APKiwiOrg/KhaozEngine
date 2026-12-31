@@ -17,15 +17,21 @@ SystemHeaders: false
 CustomChecks:
   - Name: size-into-fewer-bits
     Query: |
+      let call ignoringParenImpCasts(callExpr())
+      let sum ignoringParenImpCasts(binaryOperator(hasEitherOperand(call)))
+      let value ignoringParenImpCasts(anyOf(callExpr(), binaryOperator(hasEitherOperand(anyOf(call, sum)))))
       match implicitCastExpr(
         hasCastKind("CK_IntegralCast"),
         unless(hasParent(explicitCastExpr())),
-        unless(hasType(hasCanonicalType(anyOf(
-          asString("unsigned long"), asString("unsigned long long"), asString("long"), asString("long long"),
-          asString("const unsigned long"), asString("const unsigned long long"), asString("const long"), asString("const long long"))))),
+        unless(hasParent(initListExpr(hasType(isInteger()), hasParent(explicitCastExpr())))),
+        hasType(hasCanonicalType(anyOf(
+          asString("unsigned int"), asString("int"), asString("unsigned short"), asString("short"),
+          asString("unsigned char"), asString("signed char"), asString("char"),
+          asString("const unsigned int"), asString("const int"), asString("const unsigned short"), asString("const short"),
+          asString("const unsigned char"), asString("const signed char"), asString("const char")))),
         hasSourceExpression(allOf(
           hasType(hasCanonicalType(anyOf(asString("unsigned long"), asString("unsigned long long")))),
-          anyOf(callExpr(), hasDescendant(callExpr(unless(hasAncestor(unaryExprOrTypeTraitExpr())))))))
+          anyOf(value, ignoringParenImpCasts(conditionalOperator(anyOf(hasTrueExpression(value), hasFalseExpression(value)))))))
       ).bind("size")
     Diagnostic:
       - BindName: size

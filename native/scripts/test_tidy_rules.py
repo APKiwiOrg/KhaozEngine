@@ -20,13 +20,18 @@ struct row {
     std::uint32_t count;
 };
 void take(std::uint32_t count);
-void sizes(const std::string& word) {
+void take_row(row value);
+void sizes(const std::string& word, bool some) {
     std::uint32_t count = text.size();  // refused
     count = word.size();  // refused
     take(text.size());  // refused
     take(text.size() + 1);  // refused
+    take(2 * (text.size() + 1));  // refused
+    take(some ? text.size() : 0);  // refused
+    take_row(row{text.size()});  // refused
     const std::uint16_t narrow = text.size();  // refused
     const row braces{text.size()};  // refused
+    const auto few = std::min<std::uint32_t>(text.size(), 4);  // refused
     take(static_cast<std::uint32_t>(text.size()));
     take(std::uint32_t(word.size()));
     const row cast{static_cast<std::uint32_t>(text.size())};
@@ -34,10 +39,13 @@ void sizes(const std::string& word) {
     take(named);
     take(sizeof(row));
     take(sizeof(text.front()));
+    take(std::uint32_t{text.size()});
+    take(text.empty() ? sizeof(int) : sizeof(short));
+    __extension__ const unsigned __int128 huge = text.size();
     const auto least = std::min<std::uint64_t>(word.size() - 1, 4);
     const std::size_t wide = text.size();
     const std::int64_t length = static_cast<std::int64_t>(wide);
-    static_cast<void>(narrow), static_cast<void>(braces), static_cast<void>(cast), static_cast<void>(length), static_cast<void>(least);
+    static_cast<void>(narrow), static_cast<void>(braces), static_cast<void>(cast), static_cast<void>(length), static_cast<void>(least), static_cast<void>(few), static_cast<void>(huge);
 }
 """
 

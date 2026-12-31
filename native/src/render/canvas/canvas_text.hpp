@@ -27,7 +27,7 @@ struct text_target {
 // Turns a text row into one instance for each letter that shows.
 class text_rows {
   public:
-    explicit text_rows(uint32_t limit = KHAOZ_CANVAS_MAX_LETTERS) noexcept : limit_(limit) {}
+    explicit text_rows(uint32_t limit = KHAOZ_CANVAS_MAX_LETTERS) : limit_(limit) {}
     void begin(const text_tables& tables);
     void read(const khaoz_canvas_row& row, uint32_t index, const text_target& target);
     // Checks the entries of the table that no row named.

@@ -55,6 +55,9 @@ internal sealed class NavPathStands
 
     internal khaoz_nav_waypoint_stand[] Rows { get; }
 
+    /// <summary>Whether the route was found with missing blocks taken for closed ground.</summary>
+    internal bool ClosesMissing { get; init; }
+
     /// <summary>Whether the map still has these blocks. A route stays current until the map changes.</summary>
     internal bool IsCurrent => IsCurrentAt(_world.Revision.Now);
 

@@ -122,7 +122,10 @@ internal sealed unsafe partial class NavNativeSearch
             if (rows[i].new_level != 0) level++;
             route[i] = route[i] with { Layer = level };
         }
-        return new NavPath(StatusOf(answer), route) { Stands = new(world, rows, hold) };
+        return new NavPath(StatusOf(answer), route)
+        {
+            Stands = new(world, rows, hold) { ClosesMissing = _question.close_missing != 0 },
+        };
     }
 
     /// <summary>One native call for a question on a path world.</summary>

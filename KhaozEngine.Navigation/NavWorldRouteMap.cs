@@ -26,12 +26,13 @@ internal sealed unsafe class NavWorldRouteMap(NavPathWorld world, NavNativeHandl
             begin_z = begin.Y,
             to = rows[index],
             feet = NavNativeQuery.Vector(feet),
+            close_missing = stands.ClosesMissing ? (byte)1 : (byte)0,
         });
         if (!stands.TryAsk(ref question)) return NavRouteAnswer.Unknown;
         return question.Verdict switch
         {
             khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES => NavRouteAnswer.Yes,
-            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK => NavRouteAnswer.Unknown,
+            khaoz_nav_verdict.KHAOZ_NAV_VERDICT_BLOCK or khaoz_nav_verdict.KHAOZ_NAV_VERDICT_UNSURE => NavRouteAnswer.Unknown,
             _ => NavRouteAnswer.No,
         };
     }

@@ -9,7 +9,7 @@ internal enum NavRouteAnswer : byte
     No,
     Yes,
 
-    /// <summary>A block is missing, or the map changed around the question.</summary>
+    /// <summary>A block is missing, the map changed around the question, or nothing under the feet tells.</summary>
     Unknown,
 }
 

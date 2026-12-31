@@ -64,6 +64,26 @@ public sealed class GroundPiecesRouteLifetimeTests
     }
 
     [Theory]
+    [InlineData(63.8f, true)]
+    [InlineData(-1f, false)]
+    public void ARouteThatClosedAMissingBlockHearsItsLevelBesideItAndNothingBeyondTheEdge(float x, bool told)
+    {
+        using var pieces = new PathWorldLoader(SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius), InOneSquare);
+        pieces.Load(new NavBlockPlace(0, 0));
+        NavPath path = new GroundPlanner(pieces.Navigation, straighten: true, MissingBlocks.Close).FindPath(new(5.5f, 0, 5.5f),
+            new Vector3(63.5f, 0, 5.5f), Tuning.CapsuleRadius, PathQueryBudget.Default);
+        try
+        {
+            Assert.Equal(told ? NavRouteAnswer.Yes : NavRouteAnswer.Unknown, pieces.Navigation.Map.Routes.OnLevel(path,
+                path.Waypoints.Count - 1, new(5.5f, 5.5f), new(x, 0, 5.5f)));
+        }
+        finally
+        {
+            path.LetGo();
+        }
+    }
+
+    [Theory]
     [InlineData(1, true)]
     [InlineData(2, false)]
     public void AnAnswerFromAMapThatWasThereInBetweenCountsForNothing(int changes, bool answered)

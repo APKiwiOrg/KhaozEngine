@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +29,8 @@ struct home_row {
     std::string_view object{};
     /// The place in its list of the row that holds the name, for a record the place of its patch.
     std::size_t row = 0;
+    /// The list of that row when a building or the model of an object brings the name, else nothing.
+    std::optional<thing_list> bringer{};
     /// The exact bytes of the type of a record of a patch, else nothing.
     std::string_view type{};
 };
@@ -53,8 +56,8 @@ struct name_table {
 [[nodiscard]] name_table find_names(const map_pieces& pieces, const verified_assets& models, folder_budget& budget);
 /// The names in the rows of each square, and in what these rows bring, that stand in another square. Throws
 /// folder_refused for a row that names nothing living, and for a transform or an attachment whose owner stands in
-/// another square. A transform rests when its owner has no row of its own, and a name inside of a building or of a
-/// model may name nothing, as in format 9.
+/// another square. A transform rests when its owner has no row of its own, a transfer when nobody has its building, and
+/// a name inside of a building or of a model may name nothing, as in format 9.
 [[nodiscard]] std::vector<name_entry> find_references(const map_pieces& pieces, const name_table& names,
                                                       const page_sources& sources, folder_budget& budget);
 

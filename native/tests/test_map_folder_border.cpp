@@ -396,8 +396,10 @@ TEST_CASE("a thing changes with the floor or the chain that it stands on, and wi
 TEST_CASE("a building counts the chain of another one as the row that it would have alone") {
     // Worked out from the format text, by hand and not with this code.
     const border_map border;
-    const auto row = rows_with(border.pages(), folder_kind::reach, R"("wall-long")").front();
-    CHECK(canonical_items(row)[12] == R"("659f64bcd6ba45333f4fc3171e3cfa72")");
+    const auto answer = border.pages();
+    const auto rows = rows_with(answer, folder_kind::reach, R"("wall-long")");
+    REQUIRE_FALSE(rows.empty());
+    CHECK(canonical_items(rows.front())[12] == R"("659f64bcd6ba45333f4fc3171e3cfa72")");
 }
 
 TEST_CASE("the digest of a record covers each moved floor under its points") {

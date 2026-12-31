@@ -115,6 +115,10 @@ TEST_CASE("a name leads to its square, leads nowhere or is refused, as the trace
         write_rows(folder, views);
         const auto answer = pages_of(folder.path(""), models);
         const std::set<std::string_view> wanted(cells.begin() + 6, cells.end());
+        if (*wanted.begin() == "twice") {
+            CHECK(refused(answer).fault == folder_fault::number_refused);
+            continue;
+        }
         if (wanted.begin()->starts_with("no ")) {
             const auto& failure = refused(answer);
             CHECK(failure.fault == folder_fault::missing_target);
@@ -133,7 +137,7 @@ TEST_CASE("a name leads to its square, leads nowhere or is refused, as the trace
         const std::set<std::string> asked(wanted.begin(), wanted.end());
         CHECK(leading == (asked.contains("") ? std::set<std::string>() : asked));
     }
-    CHECK(cases > 60);
+    CHECK(cases > 80);
 }
 
 TEST_CASE("a building gives each name that format 9 has a slot for, and all that a scene follows") {
@@ -230,6 +234,57 @@ TEST_CASE("a floor out of a model stands where its own object stands") {
     const auto answer = map.pages();
     CHECK(outside_names(answer, {0, -1}).contains("surface dock/alias/deck-support/floor"));
     CHECK(reach_of(answer, "wall-dock") == std::vector<std::pair<square_place, std::int64_t>>{{{-1, -1}, -6001}});
+}
+
+TEST_CASE("the floor beside the name of a brought record leads there only out of the same model or building") {
+    small_map map;
+    const auto patch_of = [](std::string_view floor) {
+        return std::string(R"("anchor":{"surfaceId":")").append(floor).append(R"(","slotX":"0","slotZ":"0"}})");
+    };
+    // The deck brings a room whose parent is out of a building in the other square.
+    const std::string edge("prefab/wall-far/Record/edge"), sill("prefab/wall-far/Surface/sill");
+    const auto names_from_decks = [&](std::string_view floor) {
+        const auto slot = [](std::string_view path, std::string_view kind, std::string_view id) {
+            return std::string(R"(,{"path":"/patches/0/records/0/parent/)")
+                .append(path)
+                .append(R"(","target":{"scope":"World","kind":")")
+                .append(kind)
+                .append(R"(","id":")")
+                .append(id)
+                .append("\"}}");
+        };
+        const auto room = std::string(R"("records":[{"type":"space","id":"room","kind":2,"parent":{"id":")")
+                              .append(edge)
+                              .append("\",")
+                              .append(patch_of(floor))
+                              .append(R"(,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]}])");
+        auto text = changed(read_bytes("fixtures/map/maps/yard/assets/deck-support"), {R"("records":[])", room});
+        text.insert(text.rfind("]}"), slot("anchor/surfaceId", "Surface", floor) + slot("id", "Record", edge));
+        map.files.insert_or_assign("assets/deck-support", text);
+        return outside_names(map.pages(), {-1, -1});
+    };
+    CHECK(names_from_decks("exterior").contains("record " + edge));
+    const auto from_there = names_from_decks(sill);
+    CHECK(from_there.contains("surface " + sill));
+    CHECK_FALSE(from_there.contains("record " + edge));
+
+    // A lake lies under the room of the stage. The dock beside it has the same model.
+    const auto pond = map.row_of("pond");
+    const auto names_from_pond = [&](std::string_view floor) {
+        const auto cover = std::string(R"("covers":[{"id":"stage/deck-support/room",)").append(patch_of(floor));
+        const auto covered = changed(pond, {R"("covers":[{"id":"exterior",)" + patch_of("exterior"), cover});
+        const auto before = map.rows;
+        map.rows = changed(before, {pond, covered});
+        const auto answer = outside_names(map.pages(), {0, -1});
+        map.rows = before;
+        return answer;
+    };
+    const std::string room("record stage/deck-support/room");
+    CHECK(names_from_pond("exterior").contains(room));
+    CHECK(names_from_pond("dock/deck-support/floor").contains(room));
+    const auto from_stage = names_from_pond("stage/deck-support/floor");
+    CHECK(from_stage.contains("surface stage/deck-support/floor"));
+    CHECK_FALSE(from_stage.contains(room));
 }
 
 TEST_CASE("the support of an object may stand on a floor of the map") {

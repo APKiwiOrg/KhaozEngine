@@ -23,13 +23,17 @@ internal static class MapFolderRows
         var rows = new List<string> { "settings\t" + Settings(root).ToJsonString() };
         foreach (var (list, things) in Lists(root))
             foreach (var row in things.OrderBy(r => list == "transform" ? (string?)r["kind"] : null, StringComparer.Ordinal).ThenBy(Name, StringComparer.Ordinal))
-                rows.Add(FormattableString.Invariant($"thing\t{(west(Name(row)) ? -1 : 0)}\t{z}\t{list}\t") + row.ToJsonString());
+                rows.Add(FormattableString.Invariant($"thing\t{(west(Name(row)) ? -1 : 0)}\t{(Rests(document, list, row) ? 0 : z)}\t{list}\t") + row.ToJsonString());
         foreach (var patch in document.Surfaces.Patches.OrderBy(p => p.Key))
             rows.Add($"patch\t{Corner(document, patch.Key)}\t{Encoding.UTF8.GetString(MapSurfacePatchCodec.Encode(patch.Value))}");
         return rows;
     }
 
-    static string Name(JsonObject row) => (string)(row["id"] ?? row["ownerId"] ?? row["owner"]!["id"])!;
+    static string Name(JsonObject row) => (string)(row["id"] ?? row["ownerId"] ?? row["instanceId"] ?? row["owner"]!["id"])!;
+
+    // A transfer without its building has no place of its own.
+    static bool Rests(MapDocument document, string list, JsonObject row) =>
+        list == "transfer" && document.Prefabs!.Instances.All(i => i.Id != (string)row["instanceId"]!);
 
     static JsonObject Settings(JsonObject root)
     {
@@ -66,6 +70,7 @@ internal static class MapFolderRows
         return
         [
             ("placement", Rows(root["placements"])), ("instance", Rows(root["prefabs"]?["instances"])),
+            ("transfer", Rows(root["prefabs"]?["transfers"])),
             ("transform", Rows(root["nativeResourceTransforms"])), ("light", Rows(intent?["lights"])), ("marker", Rows(intent?["markers"])),
             ("roofLink", Rows(intent?["roofLinks"])), ("roofGroup", Rows(intent?["roofGroups"])), ("roof", Rows(intent?["roofs"])),
             ("storey", Rows(intent?["storeys"])), ("surface", Floors(root, inSquare: true).Select(f => f!.AsObject())),

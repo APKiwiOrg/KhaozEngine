@@ -30,7 +30,7 @@ public sealed class MapFolderNameTraceTests
     static readonly MapPatchKey Ground = new("exterior", 0, 0), Indoors = new(Deck, 0, 0), Elsewhere = new("exterior", 200, 0), Sill = new("sill", 0, 0);
     static readonly MapRecordRef Outside = new("exterior", Ground), Low = new("low", Ground);
 
-    // Format 10 answers with the names that need a row, or with the one that it refuses. A line that ends with a reason
+    // Format 10 answers with the names that need a row, with the one that it refuses, or that a name is there twice. A line that ends with a reason
     // is refused although format 9 saves and captures the map. Its window fails there too, except for plants.
     static IEnumerable<(string Name, string Answer, Func<MapDocument, MapAssetClosure, MapDocument> Change)> Cases()
     {
@@ -42,6 +42,7 @@ public sealed class MapFolderNameTraceTests
         yield return Built("strip to a room", "", Strip(Outside));
         yield return Built("strip to a chain that is missing", "", Strip(new("ghost", Ground)));
         yield return Built("strip to a chain of another building", "ref surface " + Deck, Strip(new("prefab/a/Record/door-top", Indoors)));
+        yield return Built("strip to a chain of another building beside a floor of the map", "ref record prefab/a/Record/door-top", Strip(new("prefab/a/Record/door-top", Ground)));
         yield return Built("object on a floor of the map", "", Seat(On("exterior")));
         yield return Built("object on a floor of another building", "ref surface " + Ceiling, Seat(On(Ceiling)));
         yield return Built("object on a floor that is missing", "", Seat(On("ghost")));
@@ -54,6 +55,9 @@ public sealed class MapFolderNameTraceTests
         yield return Built("light of a missing object, taken away again", "", new MapPrefabRemoveOverride(new(Kind.Light, "lamp"), Lamp("ghost")));
         yield return Built("water in a medium that is missing", "", Pool("ghost", Outside));
         yield return Built("water under a room that is missing", "", Pool("brine", new("ghost", Ground)));
+        yield return Built("water under a room of another building beside a floor of the map", "ref record " + Room, Pool("brine", new(Room, Ground)));
+        yield return Built("water under a room of another building beside a floor that is missing", "ref record " + Room, Pool("brine", new(Room, new("ghost", 0, 0))));
+        yield return Built("water under a room of another building beside another floor of it", "ref surface " + Ceiling, Pool("brine", new(Room, new(Ceiling, 0, 0))));
         yield return Built("roof over a room of another building", "ref record " + Room, Roof(Room));
         yield return Built("roof over a room that is missing", "", Roof("ghost"));
         yield return Around("in another patch", "a", new("exterior", Elsewhere));
@@ -89,6 +93,17 @@ public sealed class MapFolderNameTraceTests
         yield return Pond("under a room in another patch", "ref record exterior", "brine", new("exterior", Elsewhere));
         yield return Pond("under a chain", "", "brine", Low);
         yield return Pond("under a room of a building", "ref surface " + Deck, "brine", new(Room, Indoors));
+        yield return Pond("under a room of a building beside a floor of the map", "ref record " + Room, "brine", new(Room, Ground));
+        yield return Pond("under a room of a building beside another floor of it", "ref surface " + Ceiling, "brine", new(Room, new(Ceiling, 0, 0)));
+        // The chain of this building stands on the floor of the map, and that patch says nothing about the building.
+        yield return ("water under a chain of a building beside the floor of the map on which it stands", "ref record prefab/c/Record/edge", (document, assets) =>
+        {
+            document.NumericIdHighWaterMark = 200;
+            document = Place(document, assets, new MapPlacePrefab("c", "canopy", new(new(8, 0, -12), 0, 1))
+            { ParentSpace = Outside, InitialOverrides = [PrefabFixtures.MarkerNames(assets.GetPrefab("canopy"), "c").Single(), OwnFloor, Edge("exterior")] });
+            document.Water!.Bodies.Add(Water("pond", "brine", new("prefab/c/Record/edge", Ground), -9));
+            return document;
+        });
         yield return Pond("under a room that is missing", "no record ghost", "brine", new("ghost", Ground)); // The same.
         yield return Pond("in a medium that is missing", "no medium ghost", "ghost", Outside);
         foreach (bool mask in new[] { true, false })
@@ -100,6 +115,19 @@ public sealed class MapFolderNameTraceTests
             yield return Moss("on a floor that is missing", "no surface ghost", mask, owner, On("ghost"));
             yield return Moss("in a room that is missing", "no record ghost", mask, owner, In("ghost")); // The same, and the window of format 9 works.
         }
+
+        // A building that stands may not hand over what it binds. What it has handed over lives in a row of its own or not at all.
+        const string line = "prefab/a/Record/door-top", item = "prefab/a/Placement/item";
+        yield return Handed("floor that the building binds", "twice", "a", Kind.Surface, Ceiling, false, Edge(Ceiling));
+        yield return Handed("chain that the building binds", "twice", "a", Kind.Record, line, false, Strip(new(line, Indoors)));
+        yield return Handed("object that the building binds", "twice", "a", Kind.Placement, item, false, Lamp(item));
+        yield return Handed("floor with a row of its own", "ref surface porch", "a", Kind.Surface, "porch", false, Edge("porch"));
+        yield return Handed("chain with a row of its own", "ref record eaves", "a", Kind.Record, "eaves", false, Strip(new("eaves", Elsewhere)));
+        yield return Handed("object with a row of its own", "ref placement rack", "a", Kind.Placement, "rack", false, Lamp("rack"));
+        yield return Handed("floor that is gone", "", "a", Kind.Surface, "porch", true, Edge("porch"));
+        yield return Handed("chain that is gone", "", "a", Kind.Record, "eaves", true, Strip(new("eaves", Ground)));
+        yield return Handed("object that is gone", "no placement rack", "a", Kind.Placement, "rack", true, Lamp("rack"));
+        yield return Handed("object of a building that is missing", "ref placement rack", "ghost", Kind.Placement, "rack", false, Lamp("rack"));
 
         yield return Records("strip between two chains", "", Wall(new("high", Ground)));
         yield return Records("strip to a chain that is missing", "no record ghost", Wall(new("ghost", Ground)));
@@ -173,7 +201,7 @@ public sealed class MapFolderNameTraceTests
         ];
     }
 
-    static IReadOnlyList<string> Rows(MapDocument document) => MapFolderRows.Of(document, -1, name => name is not ("a" or "post" or "indoor" or "shared-huts" or "ground"));
+    static IReadOnlyList<string> Rows(MapDocument document) => MapFolderRows.Of(document, -1, name => name is not ("a" or "c" or "post" or "rack" or "porch" or "indoor" or "shared-huts" or "ground"));
 
     // A row is known by all that stands before its text and by its name, and most changes touch a small part of it.
     static void Changes(StringBuilder trace, IReadOnlyList<string> before, IReadOnlyList<string> after)
@@ -247,7 +275,6 @@ public sealed class MapFolderNameTraceTests
     // A change that adds a child is placed with a good name first, because the editor gives out the names of the children.
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Built(string name, string answer, MapPrefabOverride change) => ("building, " + name, answer, (document, assets) =>
     {
-        var floor = new MapPrefabAddOverride(new(Kind.Surface, Sill.SurfaceId), PrefabFixtures.SurfaceChild(Sill.SurfaceId, MapSurfaceRole.SupportFloor, PrefabFixtures.Patch(Sill.SurfaceId, 1, 1, 0)));
         MapPrefabOverride good = change.Child.Kind switch
         {
             Kind.Record when change.Child.Key == "strip" => Strip(new("high", Ground)),
@@ -257,7 +284,7 @@ public sealed class MapFolderNameTraceTests
             Kind.RoofLink => Roof(Room),
             _ => change,
         };
-        MapPrefabOverride[] With(MapPrefabOverride last) => change.Child.Kind == Kind.Record ? [floor, last] : [last];
+        MapPrefabOverride[] With(MapPrefabOverride last) => change.Child.Kind == Kind.Record ? [OwnFloor, last] : [last];
         bool adds = change is MapPrefabAddOverride;
         document.Prefabs = new(1, 1, document.Prefabs!.Instances.Where(i => i.Id != "b").ToArray(), []);
         document.NumericIdHighWaterMark = 200;
@@ -270,11 +297,34 @@ public sealed class MapFolderNameTraceTests
         });
     });
 
+    // The square holds more transfers than buildings.
+    static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Handed(string name, string answer, string from, Kind kind, string id, bool gone, MapPrefabOverride user) =>
+        ("transfer, " + name, answer, (document, assets) =>
+        {
+            document = Built("", "", user).Item3(document, assets);
+            if (!gone && id == "porch")
+            {
+                var patch = PrefabFixtures.Patch(id, 4, 4, 0);
+                document.Surfaces.Patches.Add(patch.Key, patch);
+                document.Surfaces.Refs.Add(PrefabFixtures.Surface(id, MapSurfaceRole.SupportFloor));
+                document.NativeResourceTransforms = [new(kind, id, new(10, 0, -20, 0, 1), new string('a', 64))];
+            }
+            else if (!gone && id == "eaves") document.Surfaces.Patches[Ground].Records.Add(Line(id, "exterior"));
+            else if (!gone && id == "rack") document.Placements.Add(new() { Id = id, Kind = "post", AssetId = "lantern", X = 10, Y = 0, Z = -20, Scale = 1 });
+            MapPrefabBindingTransfer Transfer(Kind of, string key, string world, bool retired) => new(from, new(new(of, key), world, null, false)) { Retired = retired };
+            document.Prefabs = new(1, 1, document.Prefabs!.Instances,
+                [Transfer(Kind.Light, "spare", "spare", true), Transfer(kind, "handed", id, gone)]);
+            return document;
+        });
+
     static MapDocument Change(MapDocument document, string building, Func<MapPrefabInstance, MapPrefabInstance> change)
     {
         document.Prefabs = new(1, 1, document.Prefabs!.Instances.Select(i => i.Id == building ? change(i) : i).ToArray(), []);
         return document;
     }
+
+    // The floor of the building itself on which its records are anchored.
+    static MapPrefabOverride OwnFloor => Added(PrefabFixtures.SurfaceChild(Sill.SurfaceId, MapSurfaceRole.SupportFloor, PrefabFixtures.Patch(Sill.SurfaceId, 1, 1, 0)));
 
     static MapPrefabOverride Edge(string surface) => Added(new MapPrefabRecordChild(new(Kind.Record, "edge"), Line("edge", surface), Sill)
     {

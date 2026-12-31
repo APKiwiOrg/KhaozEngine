@@ -231,15 +231,15 @@ template <typename Work> void page_sources::each_standing(const Work& work) {
 }
 
 std::optional<page_sources::bringer> page_sources::bringer_of(const reading& from, const home_row& home) {
-    const bool by_model = !home.object.empty();
-    if (!by_model && !home.from_building)
+    if (!home.bringer)
         return std::nullopt;
     const auto& squares = from.pieces.squares;
     const auto square = std::ranges::lower_bound(
         squares, home.entry.square, [](square_place a, square_place b) { return place_order(a, b) < 0; },
         &square_pieces::place);
-    const auto list = by_model ? thing_list::placement : thing_list::instance;
-    return bringer{static_cast<std::size_t>(square - squares.begin()), list, home.row};
+    if (square == squares.end() || home.row >= square->of(*home.bringer).size())
+        reject(refusal(refusal_reason::prefab_state_unreadable));
+    return bringer{static_cast<std::size_t>(square - squares.begin()), *home.bringer, home.row};
 }
 
 bool page_sources::ask(const reading& from, asked_names& asked, const home_row& home, std::string_view name) {

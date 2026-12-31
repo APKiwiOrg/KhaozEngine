@@ -103,10 +103,6 @@ TEST_CASE("a name without a target is refused at the row that holds it") {
                R"("supportBinding":{"kind":"Surface","surfaceId":"b/deck/deck-support/floor")"},
               {"placement", "b/item"},
               {"surface", "b/deck/deck-support/floor"}},
-             {{R"("instanceId":"bath","binding":{"child":{"kind":"Light")",
-               R"("instanceId":"balh","binding":{"child":{"kind":"Light")"},
-              {"transfer", "balh"},
-              {"instance", "balh"}},
              // The owners of lights, rooms under roofs and the floors that others paint.
              {{R"("id":"sconce","owner":{"scope":"World","kind":"Placement","id":"a/roof")",
                R"("id":"sconce","owner":{"scope":"World","kind":"Placement","id":"a/reef")"},

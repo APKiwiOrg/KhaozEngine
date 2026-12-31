@@ -252,24 +252,16 @@ TEST_CASE("a damaged square never makes a number of a healthy one wrong") {
     check(folder_fault::missing);
 }
 
-TEST_CASE("a transfer keeps its number unless its building lives in the same square") {
+TEST_CASE("a transfer only keeps its number, wherever its building is") {
     const map_files yard("yard");
     const row_form form{canonical_object(yard.settings_line)};
     // The square holds the buildings a, b, bath and tower, and canopy, which is removed.
     struct moved {
         std::string_view building;
         std::int64_t number;
-        bool kept;
     };
-    constexpr std::array<moved, 9> rows{{{"a", 201, false},
-                                         {"a", 202, false},
-                                         {"aa", 203, true},
-                                         {"canopy", 204, true},
-                                         {"canopy", 205, true},
-                                         {"canopy2", 206, true},
-                                         {"tower", 207, false},
-                                         {"tower", 208, false},
-                                         {"zoo", 209, true}}};
+    constexpr std::array<moved, 6> rows{
+        {{"a", 201}, {"a", 202}, {"aa", 203}, {"canopy", 204}, {"tower", 205}, {"zoo", 206}}};
     auto text = read_bytes(yard.folder / "pieces/s_0_-1.things.jsonl");
     const auto line = [](const moved& row) {
         const auto number = std::to_string(row.number);
@@ -294,7 +286,7 @@ TEST_CASE("a transfer keeps its number unless its building lives in the same squ
         CAPTURE(row.number);
         const auto held = std::ranges::find(piece.numbers, row.number, &held_number::number);
         REQUIRE(held != piece.numbers.end());
-        CHECK(held->kept == row.kept);
+        CHECK(held->kept);
     }
 }
 

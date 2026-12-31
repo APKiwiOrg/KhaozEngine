@@ -91,7 +91,7 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `area` | `order`, then `MapRegion` | `order` | lower corner of the box of the shape |
 | `placement` | `MapPlacement` | id | x, z |
 | `instance` | `MapPrefabInstance` | id | position |
-| `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance |
+| `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance, else (0,0) |
 | `attachment` | `MapPrefabAttachmentTransfer` | placement, kind | its placement, else (0,0) |
 | `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner, else the object or the building that brings its owner, else its own position |
 | `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
@@ -113,10 +113,11 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - A water row over 64 KiB is refused.
 - **A transform is in force when its owner has a row of its own in the same square.** When that row stands in another square, or in the `surfaces` of `map.json`, the answer is `missing_target`: a floor with a transform stands in `things`.
 - **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
+- **A transfer whose building nobody has rests too.** Format 9 takes it everywhere. It leads nowhere, and its name and its number stay kept.
 - **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.
 - **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
 - **The id of an object, a spawn and a player spawn and the name of an area are not blank.** An area has its name alone in the whole map, because people and scripts find it by that name.
-- **`rebuild` looks for more faults, which a maker of pages takes as they are:** one patch in the files of two squares, an object far outside of the square that holds it, and a transform that rests or a retired attachment in another square than the table says.
+- **`rebuild` looks for more faults, which a maker of pages takes as they are:** one patch in the files of two squares, an object far outside of the square that holds it, and a transform or a transfer that rests or a retired attachment in another square than the table says.
 
 ### Numbers of objects
 
@@ -197,7 +198,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
 - **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. So does the list `roofs` in the file of a building, which belongs to no child. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
 - **What a floor or a plant layer of `map.json` names** counts in every square that has a patch of that floor or a chunk of that layer. The names are the painted floor, and the support and the ordinals of a layer.
-- **An anchor needs no row** when the record stands in that very patch. The slot of a floor in `map.json` says the square, and any other floor has a row of its own. A record that stands in another patch gets a row, where such a name is allowed.
+- **A record beside its anchor needs no row** when the record stands in that very patch, or when the building or the object that brings the record brings the floor of the anchor too. The slot of a floor in `map.json` says the square, and any other floor has a row of its own. In every other case the record gets a row, where such a name is allowed: a scene of format 9 finds the record by its name alone.
 
 | Who names it | What it may name |
 |---|---|
@@ -213,7 +214,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 **`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. `squareX` and `squareZ` name the square that holds the row, also when a building stands in it and its marker beside it. A server reads all of these at start, so they are also the way from a place name to a square.
 
 **`ids`**, limit 4 MiB. `[id,kind,x,z]`, sorted by id, kind. Kinds are `placement`, `instance`, `light`, `marker`, `spawn`, `playerSpawn`, `roofLink`, `roofGroup`, `storey`, `water`, `surface` (the floors in `things`), `record`, `medium`, and the children of every building under their world names.
-- **A name that is only kept free has a fifth member `"kept"`.** These are the names of removed children, removed buildings and transfers, unless something living has the name. A new id must avoid them too, as `MapPrefabBindings` does.
+- **A name that is only kept free has a fifth member `"kept"`.** These are the names of removed children, removed buildings and transfers, unless something living has the name. **A transfer owns nothing, wherever its building is.** What it has handed over lives only through a row of its own, and a building that stands and still binds such a name is `number_refused`. A new id must avoid them too, as `MapPrefabBindings` does.
 - The bucket of a name is the first 4 bytes, big endian, of its SHA-256 in UTF-8, modulo `idBuckets`. A child whose name starts with the name of its building and `/`, or with `prefab/`, the escaped name of the building and `/`, stands in the bucket of that **first part**, everything else in the bucket of its own name. The second form is the one that `MapPrefabBindings.WorldId` makes. So a new building changes one file, not one for each child.
 - To find a name, look in its own bucket, then in the buckets of the name cut at each `/`, from the last to the first. Names that only share a first part are spread evenly.
 - `idBuckets` is the smallest power of two with at most 2,048 rows for each bucket on average.
@@ -307,7 +308,7 @@ An empty kind has no digest and no entry. Rows stand in the order of the pieces.
 
 **The id of a support or light file belongs to both digests of a model.** It is a part of the names of the floors, rooms and lights in the file, and an attachment row takes a file away by its id. So a file with the same bytes and a new id is another model.
 
-A **transfer** is in `kemap/game/1` and in no thing. It exists only for an unpacked building (`MapPrefabValidation.RequireDocument`), and that one is removed, brings no shape and has no reach row. Transfers hold names and numbers.
+A **transfer** is in `kemap/game/1` and in no thing. It holds names and numbers and brings no shape. An unpacked building has one for each child that it has handed over, and that building is removed and has no reach row.
 
 **A chain** has a digest of its own, with its row, its transform and the moved floors under its points. So a strip changes when only its chain moves. Many strips can name one chain, and a save makes the digest of a chain once. A chain of a building or of a model counts with the row that it would have if it stood alone, under its names in the world. It has no transform, and the floors that the building or the model places count as moved.
 

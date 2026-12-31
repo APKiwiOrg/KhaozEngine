@@ -137,7 +137,7 @@ class scene_capture {
         }
         if (auto error = registry->finish())
             reject(*error);
-        owners.add_globals();
+        owners.add_globals(output_.native_.records);
         foliage.publish_rows();
         attest_scene_manifest(map_, output_.lease(), scan_);
         output_.ordered_.reserve(output_.contents_.rows.size());

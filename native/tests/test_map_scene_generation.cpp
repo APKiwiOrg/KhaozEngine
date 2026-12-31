@@ -77,16 +77,18 @@ scene_scan_limits limits_from(std::string_view name, std::int64_t limit) {
 std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 16> row) {
     const auto scene = row[1];
     const auto form = row[2];
-    const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
-    const bool united = scene == "roof-thrice";
+    const bool united = scene == "roof-thrice", grouped = scene == "roof-groups";
+    const auto place = grouped ? std::string_view("rooms") : scene;
+    const auto folder = std::filesystem::path("fixtures/map/maps") / place;
     const auto opened = united            ? open_map::from_file("fixtures/map/placement-cell-roof-thrice.json")
+                        : grouped         ? open_map::from_file("fixtures/map/scene-roof-groups.json")
                         : form == "whole" ? open_map::from_file((folder / "whole.json").string())
                                           : open_map::from_folder((folder / "tiled").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
     const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
     const auto lease = map.lease();
     const auto verified =
-        verify_assets(united ? placement_union_graph(*lease.picture().root) : source(*lease.picture().root, scene));
+        verify_assets(united ? placement_union_graph(*lease.picture().root) : source(*lease.picture().root, place));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto limits = limits_from(row[3], integer(row[4]));
     const auto result =
@@ -124,7 +126,10 @@ void check_resource(const scene_resource& resource, const std::array<std::string
     CHECK(resource.storage.x == integer(row[2]));
     CHECK(resource.storage.z == integer(row[3]));
     CHECK(resource.digest == row[4]);
-    const auto& b = resource.bounds;
+    REQUIRE(resource.bounds.has_value() == (row[5] != "-"));
+    if (!resource.bounds)
+        return;
+    const auto& b = *resource.bounds;
     const std::array values{b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z};
     for (std::size_t index = 0; index < values.size(); ++index) {
         CAPTURE(index);

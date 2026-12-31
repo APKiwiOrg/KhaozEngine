@@ -319,7 +319,10 @@ Placements, exact transforms, paint regions, water, building intent and foliage 
 A scene lists each of its placements as a roof that the map or any standing building of the map names, also when that
 building is outside of the window, so a placement has one role in every window. Removed buildings name nothing. Capture
 counts 64 bytes and the length of each name in `MapSceneWork.RoofNameBytes`, and no limit refuses them. Rooms, roof
-links and roof groups still come only from the buildings that the window selects.
+links and roof groups still come only from the buildings that the window selects. A roof link stands at its roof. A roof
+group has no place of its own, because its rooms can lie far apart: a window takes it in with a link that names it or
+with a building of one of its rooms. A group that neither can bring in stands at the surface patches of its rooms, and
+one without a room is part of every window. `MapSceneResourceMetadata.Bounds` is null for a group without a place.
 `MapEffectiveAnnotations.Lights(scene)` and `Markers(scene)` read the captured annotations.
 The complete prefab, world and foliage builders still require complete documents.
 

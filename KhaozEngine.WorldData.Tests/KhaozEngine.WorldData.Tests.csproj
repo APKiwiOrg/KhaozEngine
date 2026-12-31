@@ -14,6 +14,7 @@
     <None Include="../native/tests/fixtures/map/prefab-inventory-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/prefab-instance-files.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-roof-thrice.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/scene-roof-groups.json" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/placement-cell-union/**/*" Link="Fixtures/map/placement-cell-union/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/map/root-grammar.txt" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/src/worlddata/map/root_*.inc" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
@@ -31,6 +32,7 @@
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterContainmentFixtures.cs" Link="Map/Shared/WaterContainmentFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterFixtures.cs" Link="Map/Shared/WaterFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterQueryFixtures.cs" Link="Map/Shared/WaterQueryFixtures.cs" />
+    <Compile Include="../KhaozEngine.Render.Tests/MapDoc/FarRoomFixtures.cs" Link="Map/Shared/FarRoomFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Prefabs/Prefab*Fixtures.cs" Link="Map/Shared/%(Filename)%(Extension)" />
     <Compile Include="../KhaozEngine.TileWorld.Tests/TileWorld/TileRegionFileOracle.cs" Link="Tiles/TileRegionFileOracle.cs" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />

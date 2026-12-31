@@ -14,6 +14,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   window, also when it names nothing that is unavailable. It used to give a complete one. A membership question in such
   a window refuses, because a floor with a room may be missing. `MapMembershipResult.Finding` now also names the indoor
   span and the patch when a patch that was not read refused the question.
+- A window of a map no longer takes in buildings that it does not touch because of a roof link or a roof group. A link
+  in the map itself that names a group, as unpacking a building leaves it, reached over the whole map, and a group over
+  all ground between its rooms. A link stands at its roof now, and a group comes with its links and buildings. A tool that
+  counts what a window holds, such as its objects, reads or bytes, finds fewer there. A roof that such a building names
+  stays a roof in every window. **Breaking.** `MapSceneResourceMetadata.Bounds` can be null.
 - A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
   that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
 - An object of a map is a roof in every window as soon as the map or any of its buildings names it, also when that

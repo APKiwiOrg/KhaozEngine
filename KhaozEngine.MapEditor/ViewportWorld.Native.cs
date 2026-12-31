@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Editing;
@@ -15,6 +16,7 @@ public sealed partial class ViewportWorld
 {
     internal MapRenderReadiness SettleNativeForTests(int maxOperations) => _nativeView!.SettleForCapture(maxOperations);
     internal void RecordNativeForTests(MapFrameState frame, IMapDrawSink sink) => _nativeView!.RecordForTests(frame, sink);
+    internal IReadOnlyList<MapScopedScene> NativeScenesForTests => _nativeView!.ScenesForTests;
     internal string NativePolicyDigestForTests => _nativeView!.DesiredPolicyDigestForTests;
     NativeMapView? _nativeView;
     /// <summary>The map of the accepted view, which draws and lights, and the newest one that the host gave, which every new window shows.</summary>

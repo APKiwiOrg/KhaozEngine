@@ -13,9 +13,6 @@
 
 #include "common/fp_scope.hpp"
 
-#include <cmath>
-#include <limits>
-
 namespace khaoz::worlddata::map {
 namespace {
 
@@ -115,9 +112,7 @@ class scene_owner_capture::owner_rows {
             const auto bytes = scene_value(scene_child_bytes(child));
             require(capture_.scan_.retain(static_cast<std::uint64_t>(bytes) + id_.size(), deps.size() + 1));
         }
-        const auto missing = std::numeric_limits<double>::quiet_NaN();
-        capture_.output_.add_owned(owner_, id_, {child.key.kind, child.key.key},
-                                   bounds.value_or(scene_box{missing, 0, 0, 0, 0, 0}), deps,
+        capture_.output_.add_owned(owner_, id_, {child.key.kind, child.key.key}, bounds, deps,
                                    take_prefab_digest(prefab_child_digest(child)));
         if (bounds)
             bounds_ = bounds_ ? scene_union(*bounds_, *bounds) : bounds;
@@ -127,7 +122,7 @@ class scene_owner_capture::owner_rows {
         std::ranges::sort(owner_.marker_seats, ordinal_less{}, &scene_marker_seat::id);
         for (const auto key : owner_.resources) {
             auto& row = capture_.output_.rows.find(key)->second;
-            if (std::isnan(row.bounds.min_x))
+            if (!row.bounds)
                 row.bounds = bounds_.value_or(capture_.world_);
         }
     }
@@ -259,7 +254,7 @@ void scene_owner_capture::capture_rows(std::string_view id, scene_owner& owner) 
     roof_names_.add(materialize_effective_roofs(*enumeration->roofs), output_, scan_);
 }
 
-void scene_owner_capture::add_globals() {
+void scene_owner_capture::add_globals(const scene_owners::record_places& records) {
     auto validated = prepare_prefab_document(*root_, assets_);
     if (const auto* error = std::get_if<prefab_child_refusal>(&validated)) {
         if (const auto* simple = std::get_if<refusal>(error))
@@ -349,7 +344,7 @@ void scene_owner_capture::add_globals() {
         }
     patch_lights();
     output_.roofs = roof_names_.finish(root_->prefabs() ? &root_->prefabs()->data() : nullptr, output_);
-    output_.complete_edges();
+    output_.complete_edges(records);
 }
 
 void scene_owner_capture::patch_lights() {

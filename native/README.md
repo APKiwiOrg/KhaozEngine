@@ -4875,6 +4875,9 @@ verified collision or selection resource. The traversal checks counts against re
 uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
 Dependency visitation preserves declared order and repetitions. A light, marker or water body with an entry in
 `nativeResourceTransforms`, as an unpacked building leaves it, is found at its transformed place.
+A roof link is found at its roof. A roof group has no bounds as soon as a link or a building of one of
+its rooms can bring it in, and `scene_resource::bounds` is empty. Any other group is found at the patches
+of its rooms, or everywhere when it has none.
 
 The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
 bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages

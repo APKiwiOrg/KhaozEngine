@@ -182,7 +182,7 @@ public class TileInstallationCompatibilityTests(ITestOutputHelper output)
                 Assert.Equal(owner, lastOwner);
                 localId = owner.LocalId;
             }
-            var bounds = TileColliderProvenance.Capture(localId, collider);
+            var bounds = FrozenTileColliderProvenance.Capture(localId, collider);
             rows.Add(new
             {
                 ColliderIndex = index,

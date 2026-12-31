@@ -21,6 +21,7 @@ struct lattice_ends {
     lattice_point first, second;
 };
 [[nodiscard]] lattice_ends ends_of(lattice_point point) noexcept;
+[[nodiscard]] vec3 place_lattice_point(lattice_point point, const std::array<vec3, 4>& corners) noexcept;
 
 /// The tile whose southwest corner this is. It wraps at the ends of the world.
 [[nodiscard]] tile_coord corner_tile(tile_coord tile, lattice_point corner) noexcept;
@@ -35,6 +36,12 @@ struct tile_shape {
                                          product_outcome& outcome);
 
 [[nodiscard]] bool is_drawable(const product_view& view, tile_coord tile, product_outcome& outcome);
+
+struct drawn_region_size {
+    std::uint32_t cells, triangles;
+};
+
+[[nodiscard]] drawn_region_size count_drawn_region(const region_block* home);
 
 /// Cuts one tile and writes its triangles, placed from `origin`, unless a read fails. The triangle offset stays zero.
 [[nodiscard]] cell_desc describe_ground(const fp::FpScope& scope, const product_view& view, tile_coord tile,

@@ -1,13 +1,14 @@
 #include "sight_line.hpp"
 
-#include <cmath>
+#include "worlddata/tiles/whole_number.hpp"
+
 #include <cstdlib>
 
 namespace khaoz::worlddata::nav {
 
 uint64_t sight_line::axis::start(float from, float to, float cell_size) noexcept {
-    cell = managed_int(std::floor(from / cell_size));
-    const int64_t last = managed_int(std::floor(to / cell_size));
+    cell = tiles::floor_i32(from / cell_size);
+    const int64_t last = tiles::floor_i32(to / cell_size);
     const float length = to - from;
     if (length > 0.0F) {
         direction = 1;

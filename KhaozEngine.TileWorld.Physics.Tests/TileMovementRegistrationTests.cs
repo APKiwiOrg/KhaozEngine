@@ -63,7 +63,7 @@ public class TileMovementRegistrationTests
                     TileColliderKind.WalkSurface => $"placed/{deck.Id}",
                     _ => "blocked/0/9/9"
                 };
-                var bounds = TileColliderProvenance.Capture(expectedLocal, collider);
+                var bounds = FrozenTileColliderProvenance.Capture(expectedLocal, collider);
                 expected.Add(installed.Handles[i], 0, int.MaxValue, new("tiles", expectedLocal), bounds.AbsoluteMinimum, bounds.AbsoluteMaximum);
                 if (collider.Kind == TileColliderKind.Ground) expected.Exclude(installed.Handles[i]);
                 var availability = registration.TryBind(lease, installed.Handles[i], 0, out var owner);

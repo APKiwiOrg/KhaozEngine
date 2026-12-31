@@ -10,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string_view>
 
 #include <doctest/doctest.h>
@@ -77,6 +78,35 @@ void area_rows(row_reader& input, manifest_frame& rows) {
     const std::int64_t west = integer(input), south = integer(input);
     const std::int64_t east = integer(input), north = integer(input);
     wide_rows(area(static_cast<std::uint64_t>(east - west + 1), static_cast<std::uint64_t>(north - south + 1)), rows);
+}
+
+enum class placement_result : std::uint8_t { past_edge, outside, inside, inside_negative };
+struct placed_tile {
+    std::int32_t x, z;
+};
+
+// Region admission uses these signed comparisons inside an object loop.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+[[gnu::noinline]]
+#endif
+placement_result place_tiles(region_coord region, std::span<const std::optional<placed_tile>> tiles) {
+    constexpr auto last = std::numeric_limits<std::int32_t>::max() - region_edge;
+    const auto west = wrap_multiply(region.rx, region_edge), south = wrap_multiply(region.rz, region_edge);
+    const auto east = wrap_add(west, region_edge), north = wrap_add(south, region_edge);
+    auto result = placement_result::inside;
+    for (const auto& tile : tiles) {
+        if (!tile)
+            return placement_result::outside;
+        if (west > last || south > last)
+            return placement_result::past_edge;
+        if (tile->x < west || tile->x >= east || tile->z < south || tile->z >= north)
+            return placement_result::outside;
+        if (east <= 0 || north <= 0)
+            result = placement_result::inside_negative;
+    }
+    return result;
 }
 
 } // namespace
@@ -161,6 +191,16 @@ TEST_CASE("TileWorld floors, wraps and edges agree with 64-bit arithmetic at eve
     CHECK(checked_rect(-65, 64, 63, 1) == tile_rect{-65, 64, 63, 1});
     CHECK_FALSE(checked_rect(least - 1, 0, 1, 1).has_value());
     CHECK_FALSE(checked_rect(0, 0, -1, most + 1).has_value());
+}
+
+TEST_CASE("Region placement compares wrapped origins and ends as signed values" *
+          doctest::test_suite("tiles_coordinates")) {
+    constexpr std::array negative{std::optional{placed_tile{-64, -64}}, std::optional{placed_tile{-1, -1}}};
+    constexpr std::array positive{std::optional{placed_tile{0, 0}}, std::optional{placed_tile{63, 63}}};
+    CHECK(place_tiles({-1, -1}, negative) == placement_result::inside_negative);
+    CHECK(place_tiles({-1, -1}, positive) == placement_result::outside);
+    CHECK(place_tiles({0, 0}, positive) == placement_result::inside);
+    CHECK(place_tiles({33554431, 0}, positive) == placement_result::past_edge);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

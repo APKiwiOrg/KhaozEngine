@@ -39,7 +39,7 @@ public sealed class MapMembershipResult
     public IReadOnlyList<string> DomainKeys { get; }
     public MapLegacyCellTag? LowerCompatibility { get; }
     public string? Detail { get; }
-    /// <summary>The counted work refusal when the query exceeds a room budget.</summary>
+    /// <summary>The exceeded room budget, or the unread patch of an indoor span, that refused the query.</summary>
     public MapDocumentFinding? Finding { get; internal init; }
     public MapReadWitness Witness { get; }
 
@@ -271,7 +271,13 @@ public sealed class MapSpaceMembership
                 if (scratch.Status == MapMembershipStatus.Ambiguous)
                     return Failure(MapMembershipStatus.Ambiguous, "ambiguous occupied spaces: " + string.Join(", ",
                         scratch.Included.Take(scratch.IncludedCount).Where((p, i) => !scratch.Removed[i]).Select(p => p.Owner).Order(StringComparer.Ordinal)));
-                if (scratch.Selected is { } picked) return Resolve(picked.Space, picked.Compatibility, context, picked.Cold);
+                if (scratch.Selected is { } picked)
+                {
+                    var answer = Resolve(picked.Space, picked.Compatibility, context, picked.Cold);
+                    // A search that stopped without a name may have missed a floor whose room holds the point.
+                    return answer.Status == MapMembershipStatus.Resolved && _view.Status == MapAcquireStatus.Incomplete && _view.Witness.Unavailable.Count == 0
+                        ? Failure(MapMembershipStatus.MissingGeometry, Unavailable()) : answer;
+                }
                 return _view.Status == MapAcquireStatus.Incomplete
                     ? Failure(MapMembershipStatus.MissingGeometry, Unavailable()) : Failure(MapMembershipStatus.Outside, null);
 
@@ -416,7 +422,12 @@ public sealed class MapSpaceMembership
                     {
                         MapCellDemand cell = new(MapPatchKey.ForCell(surface.Id, x, z), MapLowerCellClassifier.SlotCell(x, z));
                         if (!_view.TryAcquiredPatch(cell.Patch, out MapSurfacePatch? patch, out MapPatchStatus status))
-                            return Failure(MapMembershipStatus.MissingGeometry, $"indoor span '{span.Id}' patch {cell.Patch}: {status}");
+                        {
+                            if (_view.HasNoPatchInWindow(cell.Patch, surface.Role)) continue;
+                            string unread = $"indoor span '{span.Id}' patch {cell.Patch}: {status}";
+                            return Failure(MapMembershipStatus.MissingGeometry, unread, new(MapDocumentRefusal.PatchUnavailable, unread)
+                            { SurfaceId = surface.Id, RecordId = span.Id, Patch = cell.Patch, SlotCell = cell.SlotCell, PatchStatus = status });
+                        }
                         if (patch is null) continue;
                         int lx = cell.SlotCell % 64 - patch.CellMinX, lz = cell.SlotCell / 64 - patch.CellMinZ;
                         if (lx < 0 || lx >= patch.Width || lz < 0 || lz >= patch.Depth ||

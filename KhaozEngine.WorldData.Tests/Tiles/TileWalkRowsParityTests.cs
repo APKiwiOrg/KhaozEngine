@@ -260,7 +260,9 @@ public sealed unsafe class TileWalkRowsParityTests
                     if (minX <= maxX && minZ <= maxZ)
                     {
                         var anchor = TileObjectPlacement.AnchorPosition(live, archetype, placed);
-                        TileObjectPlacement.PlanarBasis(archetype, placed.Rotation, out row.cos_yaw, out row.sin_yaw);
+                        float yaw = TileObjectPlacement.YawRadians(archetype, placed.Rotation);
+                        TilePlacementParityTests.ReferencePlanarBasis(archetype, placed.Rotation,
+                            yaw, out row.cos_yaw, out row.sin_yaw);
                         (row.mesh_min_x, row.mesh_max_x, row.mesh_min_z, row.mesh_max_z) = (minX, maxX, minZ, maxZ);
                         row.anchor_local_x = ((long)placed.X - key.OriginX + sizeX / 2f) * live.TileSize;
                         row.anchor_local_z = -((long)placed.Z - key.OriginZ + sizeZ / 2f) * live.TileSize;

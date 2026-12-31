@@ -22,6 +22,9 @@ a negative constant wrongly: a counter that is only used as an unsigned 32-bit v
 upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
 configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
 and open the developer shell with `-vcvars_ver=14.44` for a local build.
+cl 19.44 has a fault of its own. When a loop compares the `std::bit_cast` of a wrapped unsigned number with a
+constant, it can read the number without its sign, so the tile -64 counts as past the last tile. Turn a wrapped number
+back with `static_cast`, which C++20 defines for every value and which this compiler gets right.
 Qualified Windows builds with `worlddata` or `render` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
 download. Clang-cl builds the vendored CORE-MATH C files, and the pose loops of `render`, and links the matching static
@@ -4062,9 +4065,9 @@ A query that fails emits its outcome fields instead. The case names list objects
 steps 19001 to 19009 for decks and of steps 20100 to 20109 for boxes. Queries are for region 0 0 unless the name gives
 others.
 
-`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
-and compares the colliders of `TileColliderBuilder` with the frozen rows, so the WorldData tests need no reference to
-physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
+`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It compares the authored
+object and walk surface rows from `khaoz_tiles_read_colliders` with the frozen rows. It checks the order, kind, id, pose
+and half extents. The native trace also covers invalid deck thicknesses, short layers and empty object slots.
 
 Steps 21001 to 21007 replay the [water mask cut](src/worlddata/tiles/water_mask.hpp). The native side calls the kernel. The
 managed side calls the C export and compares it with `TileWaterBodies`. Their payload is operation 1 `cover-mask` and the
@@ -5655,10 +5658,13 @@ ctest --test-dir "$build" -R '^worlddata\.MapGround$'
 
 **Map spaces**
 
-`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
-witness records and the query scope. The effective-context bit is independent of the per-surface and
-per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
-and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch
+reads, witness records and the query scope. The effective-context bit is independent of the
+per-surface and per-record poses. Membership takes a slot that was never read and that no empty range
+covers for empty only when the acquisition is complete and no limit of height, space or role can have
+hidden a patch. A search that ended early and named nothing refuses a point that would resolve.
+A surface pose freezes its footprint polygons, physical and opening faces, raised spans and portal
+vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
 lower-cell classification still use the authored patch and slot.
 
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
@@ -6652,6 +6658,23 @@ first deck, so a caller joins the arrays of several regions one kind at a time.
   a slot read nothing.
 - All boxes are placed before the first deck, so an outcome can belong to a box of a later object. An outcome leaves
   both arrays empty.
+
+`khaoz_tiles_read_colliders` reads the complete plane-zero list in collider-kind order, then by region Z and X,
+anchor Z and X, and object id. The source slot breaks ties among objects. Walls, blocked tiles and fallback solid
+and diagonal boxes have rows alongside authored boxes and walk decks. Each row carries its absolute pose and
+widened bounds. Ground mesh positions are region-local, with three positions per triangle and each triangle wound
+for the physics front face. The complete-list digest includes these vertices, indices and poses in the existing
+collider hash format.
+
+`khaoz_tiles_read_ground_snapshot` reads drawable plane-zero tiles with their tile-local triangles, widened ground
+heights and the `drawn-ground-v1` fingerprint. It can also return the `tile-content-v1` digest. Both reads take
+a held version and copy into caller-owned arrays. A short buffer reports the required counts before writing any
+array. The arrays can be used after the caller releases the version.
+
+Both public forms of `TileWorldColliders.Build` use these reads. Their transfer buffers are scoped native memory.
+The managed list seeds weak vertex and index arrays from the mesh output and keeps the captured plane-zero
+ground available for rebuilding those arrays. Bounds, collider hashes and movement fingerprints come from the
+native answers. `AddTo` still registers each static in list order.
 
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype

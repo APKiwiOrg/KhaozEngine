@@ -939,8 +939,14 @@ typedef struct khaoz_tiles_box_counts {
     uint32_t boxes_required;
 } khaoz_tiles_box_counts;
 
-/* What a static collider is made from, by the values of TileColliderKind. Only the kinds of authored rows are here. */
-enum khaoz_tiles_collider_kind { KHAOZ_TILES_COLLIDER_OBJECT = 3, KHAOZ_TILES_COLLIDER_WALK_SURFACE = 4 };
+/* What a static collider is made from, by the values of TileColliderKind. */
+enum khaoz_tiles_collider_kind {
+    KHAOZ_TILES_COLLIDER_GROUND = 0,
+    KHAOZ_TILES_COLLIDER_WALL = 1,
+    KHAOZ_TILES_COLLIDER_BLOCKED = 2,
+    KHAOZ_TILES_COLLIDER_OBJECT = 3,
+    KHAOZ_TILES_COLLIDER_WALK_SURFACE = 4
+};
 
 /* One static box for physics. The kind is a khaoz_tiles_collider_kind. The object slot indexes the whole object list */
 /* of the region, and the part slot the whole box list of the archetype for an object or its surface list for a walk */
@@ -2391,6 +2397,95 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_body_height(const void* view, int32_t plane,
                                                                 khaoz_tiles_height_point point, uint8_t with_walk,
                                                                 float* height, khaoz_tiles_product_outcome* outcome);
+
+typedef struct khaoz_tiles_collider_options {
+    float wall_thickness;
+    float blocked_height;
+    float deck_thickness;
+} khaoz_tiles_collider_options;
+
+typedef struct khaoz_tiles_collider_row {
+    int64_t object_id;
+    khaoz_tiles_region_coord region;
+    khaoz_tiles_tile_coord tile;
+    khaoz_tiles_vec3 position;
+    khaoz_tiles_vec3 half_extents;
+    float orientation[4];
+    khaoz_tiles_vec3 minimum;
+    khaoz_tiles_vec3 maximum;
+    uint32_t mesh_first;
+    uint32_t mesh_count;
+    uint8_t kind;
+    uint8_t reserved[3];
+} khaoz_tiles_collider_row;
+
+typedef struct khaoz_tiles_collider_buffers {
+    khaoz_tiles_collider_row* rows;
+    khaoz_tiles_vec3* positions;
+    int32_t* indices;
+    uint32_t row_capacity;
+    uint32_t point_capacity;
+} khaoz_tiles_collider_buffers;
+
+typedef struct khaoz_tiles_collider_counts {
+    uint32_t rows_written;
+    uint32_t rows_required;
+    uint32_t points_written;
+    uint32_t points_required;
+    uint8_t hash[32];
+} khaoz_tiles_collider_counts;
+
+typedef struct khaoz_tiles_ground_snapshot_cell {
+    int32_t x;
+    int32_t z;
+    uint32_t first;
+    uint32_t count;
+} khaoz_tiles_ground_snapshot_cell;
+
+typedef struct khaoz_tiles_ground_snapshot_triangle {
+    uint8_t a;
+    uint8_t b;
+    uint8_t c;
+    uint8_t reserved;
+    khaoz_tiles_vec3 first;
+    khaoz_tiles_vec3 second;
+    khaoz_tiles_vec3 third;
+} khaoz_tiles_ground_snapshot_triangle;
+
+typedef struct khaoz_tiles_ground_snapshot_buffers {
+    khaoz_tiles_ground_snapshot_cell* cells;
+    khaoz_tiles_ground_snapshot_triangle* triangles;
+    uint32_t cell_capacity;
+    uint32_t triangle_capacity;
+} khaoz_tiles_ground_snapshot_buffers;
+
+typedef struct khaoz_tiles_ground_snapshot_counts {
+    uint32_t cells_written;
+    uint32_t cells_required;
+    uint32_t triangles_written;
+    uint32_t triangles_required;
+    float minimum_y;
+    float maximum_y;
+    uint8_t fingerprint[32];
+    uint8_t content_id[32];
+} khaoz_tiles_ground_snapshot_counts;
+
+/* Plane-zero colliders in kind, region Z and X, then anchor Z, X and id order. */
+/* Kinds are ground (0), wall (1), blocked (2), object (3), and walk surface (4). */
+/* Each ground row addresses equal-length position and index slices. Indices are local to the slice. */
+/* Required counts are upper bounds and short buffers leave the arrays untouched. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_colliders(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_collider_options* options,
+    const khaoz_tiles_collider_buffers* buffers, khaoz_tiles_collider_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
+
+/* Drawable plane-zero tiles, their tile-local triangles, widened ground heights and the drawn-ground-v1 digest. */
+/* Pass content_id as one to also compute the tile-content-v1 digest. */
+/* Required counts are upper bounds and short buffers leave the arrays untouched. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_ground_snapshot(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, uint8_t content_id,
+    const khaoz_tiles_ground_snapshot_buffers* buffers, khaoz_tiles_ground_snapshot_counts* counts,
+    khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 
 #ifdef __cplusplus
 }

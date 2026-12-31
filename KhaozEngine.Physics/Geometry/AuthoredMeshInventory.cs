@@ -13,23 +13,26 @@ internal sealed class AuthoredMeshInventory
 
     internal static AuthoredMeshInventory? TryCreate(TriangleMeshShape mesh)
     {
-        if (mesh.Indices.Length % 3 != 0 || mesh.Indices.Length / 3 > CapsuleFeatureMesh.MaximumTriangles)
+        int[] indices = mesh.Indices;
+        if (indices.Length % 3 != 0 || indices.Length / 3 > CapsuleFeatureMesh.MaximumTriangles)
             return null;
-        foreach (int index in mesh.Indices)
-            if ((uint)index >= (uint)mesh.Vertices.Length) return null;
-        return new(mesh);
+        Vector3[] points = mesh.Vertices;
+        foreach (int index in indices)
+            if ((uint)index >= (uint)points.Length) return null;
+        return new(points, indices);
     }
 
-    internal AuthoredMeshInventory(TriangleMeshShape mesh)
+    internal AuthoredMeshInventory(TriangleMeshShape mesh) : this(mesh.Vertices, mesh.Indices) { }
+
+    private AuthoredMeshInventory(ReadOnlySpan<Vector3> points, ReadOnlySpan<int> indices)
     {
-        var indices = mesh.Indices;
         _vertices = new int[indices.Length];
         _edges = new int[indices.Length];
         var vertices = new Dictionary<Vector3, int>();
         var edges = new Dictionary<(int, int), int>();
         for (int i = 0; i < indices.Length; i++)
         {
-            Vector3 point = mesh.Vertices[indices[i]];
+            Vector3 point = points[indices[i]];
             if (!vertices.TryGetValue(point, out int first))
             {
                 first = i;

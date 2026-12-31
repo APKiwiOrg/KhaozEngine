@@ -132,16 +132,16 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(RendererKind.Managed)]
-    [InlineData(RendererKind.Native)]
-    public void AnObserverFailureIsReportedOnceTheFrameIsRecorded(RendererKind renderer)
+    [InlineData(RendererArm.Managed)]
+    [InlineData(RendererArm.Native)]
+    public void AnObserverFailureIsReportedOnceTheFrameIsRecorded(RendererArm renderer)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             32, 24, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var scene = new Scene3D(device, target.Outputs, renderer: (RendererKind)renderer);
         using var commands = device.Factory.CreateCommandList();
         var failure = new NotSupportedException();
         scene.PassObserver = new FailingObserver(failure);
@@ -161,7 +161,7 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
         device.Submit(commands);
         device.WaitForIdle();
         Assert.Same(failure, scene.PassObserverFailure);
-        Assert.Equal(renderer, scene.LastFrameRenderer);
+        Assert.Equal((RendererKind)renderer, scene.LastFrameRenderer);
     }
 
     sealed class FailingObserver(Exception failure) : IRenderPassObserver

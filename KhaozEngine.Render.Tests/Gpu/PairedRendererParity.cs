@@ -1,7 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -19,7 +18,6 @@ internal static class PairedRendererParity
         GpuPixelFormat format = GpuPixelFormat.R8G8B8A8UNorm)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
-        RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
         var factory = device.Factory;
         var target = GpuTextureDescription.Texture2D((uint)width, (uint)height, format,
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);

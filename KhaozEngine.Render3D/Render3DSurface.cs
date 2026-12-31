@@ -26,8 +26,7 @@ namespace KhaozEngine.Render3D
         public Render3DSurface(AppWindow window, ShadowSettings? shadows = null)
             : this(window, shadows, null) { }
 
-        /// <summary>Build the surface with an explicit renderer choice that takes precedence over KE_RENDERER.</summary>
-        public Render3DSurface(AppWindow window, ShadowSettings? shadows, RendererKind? renderer)
+        internal Render3DSurface(AppWindow window, ShadowSettings? shadows, RendererKind? renderer)
         {
             _window = window;
             Scene = new Scene3D(window.GpuDevice, window.GpuDevice.SwapchainFramebuffer!.Outputs, shadows, renderer: renderer);

@@ -51,6 +51,9 @@ namespace KhaozEngine.Tests.Gpu
         public static float[] Downsample(byte[] rgba, int w, int h)
             => KhaozEngine.Imaging.GoldenGrid.Downsample(rgba, w, h, GridW, GridH);
 
+        /// <summary>Whether this run writes the committed grids.</summary>
+        internal static bool Bakes => Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1";
+
         /// <summary>Downsample a captured frame, then compare or update its backend reference grid.</summary>
         public static void AssertOrUpdate(string name, byte[] rgba, int w, int h)
         {
@@ -59,8 +62,11 @@ namespace KhaozEngine.Tests.Gpu
                 && Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_RECORD") == "1"
                 && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE"));
             AssertOrUpdate(name, rgba, w, h, GoldenDir(kind), EvidenceDir(), GoldenBackendToken(kind),
-                qualificationBake || Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
-                BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"),
+                qualificationBake || Bakes,
+                BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1")
+                    ?? (qualificationBake
+                        ? null
+                        : RendererBakeRefusal(Environment.GetEnvironmentVariable("KE_RENDERER"), RunsCppProvider(kind))),
                 Environment.GetEnvironmentVariable("KE_GOLDEN_KEEP_PICTURES") == "1");
         }
 
@@ -163,6 +169,25 @@ namespace KhaozEngine.Tests.Gpu
                 + "mean to move the shared family.";
         }
 
+        /// <summary>Why a bake must not write when the managed renderer would draw it, or null.</summary>
+        internal static string? RendererBakeRefusal(string? renderer, bool cppProvider)
+        {
+            if (string.Equals(renderer?.Trim(), "managed", StringComparison.OrdinalIgnoreCase))
+                return "KE_UPDATE_GOLDENS refused with KE_RENDERER=managed: the committed grids come from the native "
+                    + "renderer. Unset KE_RENDERER to bake them.";
+            return cppProvider
+                ? null
+                : "KE_UPDATE_GOLDENS refused with the control provider: its device draws with the managed renderer, and "
+                    + "the committed grids come from the native one. Unset the test provider variable to bake them.";
+        }
+
+        static bool RunsCppProvider(KhaozEngine.Gpu.GpuBackendKind kind) => kind switch
+        {
+            KhaozEngine.Gpu.GpuBackendKind.VulkanNative => VulkanTestProvider.RunsCpp,
+            KhaozEngine.Gpu.GpuBackendKind.MetalNative => MetalTestProvider.RunsCpp,
+            _ => true,
+        };
+
         /// <summary>
         /// Core compare/bake logic, parameterized on directories + backend so it is testable against throwaway
         /// temp dirs (never the committed goldens dir, never a process-wide env-var mutation). The public
@@ -207,7 +232,7 @@ namespace KhaozEngine.Tests.Gpu
                 // Write the captured frame so a brand-new scene can be eyeballed before its first bake.
                 string gotPath = WriteEvidence(evidenceDir, name, backend, "got", rgba, w, h);
                 return new GoldenComparisonFailure(GoldenComparisonRefusal.MissingGolden,
-                    $"golden '{name}' missing at {path}. Run with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 to generate it. For a 3D bake, set KE_RENDERER to managed. " +
+                    $"golden '{name}' missing at {path}. Run with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 to generate it. " +
                     $"Captured frame written to: {gotPath}")
                 {
                     GotPath = gotPath,
@@ -215,8 +240,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             float[] golden = Deserialize(File.ReadAllText(path));
             Assert.True(golden.Length == grid.Length,
-                $"golden '{name}' has {golden.Length / 3} cells, expected {grid.Length / 3}. Re-bake with KE_UPDATE_GOLDENS=1. " +
-                "For a 3D bake, set KE_RENDERER to managed.");
+                $"golden '{name}' has {golden.Length / 3} cells, expected {grid.Length / 3}. Re-bake with KE_UPDATE_GOLDENS=1.");
 
             // Collect the worst offenders for a useful failure message.
             var comparison = KhaozEngine.Imaging.GoldenGrid.Compare(grid, golden, Tolerance);
@@ -255,7 +279,7 @@ namespace KhaozEngine.Tests.Gpu
                   .Append("  got:  ").Append(gotPath).Append('\n')
                   .Append("  want: ").Append(wantPath).Append('\n')
                   .Append("  diff: ").Append(diffPath).Append('\n');
-                sb.Append("Re-bake intentionally with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 if the change is expected. For a 3D bake, set KE_RENDERER to managed.");
+                sb.Append("Re-bake intentionally with KE_GPU_TESTS=1 KE_UPDATE_GOLDENS=1 if the change is expected.");
                 return new GoldenComparisonFailure(GoldenComparisonRefusal.ImageRegressed, sb.ToString())
                 {
                     GotPath = gotPath,

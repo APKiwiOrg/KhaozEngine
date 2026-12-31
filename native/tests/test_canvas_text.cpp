@@ -35,6 +35,42 @@ constexpr double tie = 1.0 / 256;
 } // namespace
 
 TEST_SUITE("CanvasText") {
+    TEST_CASE("One call counts visible letters across text rows") {
+        const open_font font{shipped_file()};
+        page input;
+        input.write(font.token(), u"HH", {2, 2}, {16, 0, 0, 0});
+        input.write(font.token(), u"HH", {2, 20}, {16, 0, 0, 0});
+        passes recording;
+        recording.begin({120, 48});
+        std::vector<clip> clips;
+        const scope scopes{clips};
+        text_rows batch{3};
+        batch.begin(input.list().text);
+        const text_target target{recording, scopes, 0, false};
+        REQUIRE_NOTHROW(batch.read(input.rows[0], 0, target));
+        try {
+            batch.read(input.rows[1], 1, target);
+            FAIL_CHECK("Accepted more visible letters than the call allows");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_COUNT);
+            CHECK(failure.row == 1);
+        }
+    }
+
+    TEST_CASE("The em limit applies to either axis of a transform") {
+        const open_font font{shipped_file()};
+        for (const bool horizontal : {false, true}) {
+            CAPTURE(horizontal);
+            page input;
+            auto& mapping = input.open_scale(1);
+            mapping.extra[horizontal ? 0 : 5] = 3;
+            input.write(font.token(), u"H", {0, 0}, {256, 0, 0, 0});
+            input.add(KHAOZ_CANVAS_TRANSFORM_END);
+            plan display;
+            CHECK(refused(display, input, 1) == KHAOZ_CANVAS_REASON_TRANSFORM);
+        }
+    }
+
     TEST_CASE("All letters of a line stand on one whole pixel") {
         const open_font font{shipped_file()};
         const float ascent = text::fonts().get(font.token())->metrics(14).ascent;
@@ -387,7 +423,7 @@ TEST_SUITE("CanvasText") {
         };
         plan display;
         bool changed = false;
-        for (float size : {10.0F, 11.0F, 12.0F, 13.0F, 14.0F, 15.0F, 16.0F, 17.0F, 18.0F, 20.0F, 23.0F, 26.0F}) {
+        for (float size : {10.0F, 11.0F, 12.0F, 13.0F, 14.0F, 15.0F, 16.0F, 17.0F, 18.0F, 20.0F, 21.0F, 23.0F, 26.0F}) {
             const float fitted = top_at(size, 0, display);
             const float exact = top_at(size, KHAOZ_TEXT_NO_HEIGHT_FIT, display);
             CHECK(exact == std::floor(32 + bounds.top * size + 1.0F / 128));

@@ -25,6 +25,8 @@ const char* describe(khaoz_text_reason reason) {
         return "A font table is missing, cut off or damaged";
     case KHAOZ_TEXT_REASON_FONT_DATA:
         return "The font holds data that its reader does not know";
+    case KHAOZ_TEXT_REASON_GAP:
+        return "A paragraph gap does not match its placeholder or dimensions";
     default:
         return "The text call was refused";
     }

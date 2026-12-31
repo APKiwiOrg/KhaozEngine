@@ -478,6 +478,10 @@ class ReceiptTests(unittest.TestCase):
             "MetalThemedButtonUsesThePointerAndFrameClock",
             "MetalCanvasBatchKeepsItsWarmStorage",
             "MetalCanvasMatchesTheTransformedSpritePass",
+            "MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
+            "MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
+            "MetalCanvasDrawsZoomedThemeTextBesideSprites",
+            "MetalCanvasKeepsTextBlendUnderARoundedClip",
         )}
         self.assertEqual(set(), canvas - approved)
 

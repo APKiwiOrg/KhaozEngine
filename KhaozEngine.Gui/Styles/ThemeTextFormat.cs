@@ -6,8 +6,6 @@ namespace KhaozEngine.Gui.Styles;
 
 internal static class ThemeTextFormat
 {
-    private const float LargestEm = 512;
-
     internal static CanvasTextFormat CanvasStyle(in TextLook look, float factor) => new(
         Em(look.Size, factor),
         Pixels(look.Spacing, factor),
@@ -32,7 +30,7 @@ internal static class ThemeTextFormat
     private static float Edge(float units, float factor) =>
         (float)Math.Min((double)units * factor, CanvasTextFormat.EdgeLimit);
 
-    internal static float Em(float size, float factor) => (float)Math.Min((double)size * factor, LargestEm);
+    internal static float Em(float size, float factor) => (float)Math.Min((double)size * factor, CanvasTextFormat.EmLimit);
 
     internal static float Pixels(double units, float factor) =>
         (float)Math.Clamp(units * factor, -CanvasTextFormat.CoordinateLimit, CanvasTextFormat.CoordinateLimit);

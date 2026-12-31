@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Render2D.Internal;
 
@@ -43,15 +45,27 @@ internal sealed class NativeCanvasLease : IDisposable
         }
     }
 
+    internal void RequireOwnerThread()
+    {
+        if (_entry is not null && Environment.CurrentManagedThreadId != _output.RecordingThread)
+            throw new CanvasException((int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT,
+                new khaoz_canvas_refusal { reason = (uint)khaoz_canvas_reason.KHAOZ_CANVAS_REASON_THREAD, row = KHAOZ_CANVAS_NO_ROW },
+                "The canvas must be released on its recording thread.");
+    }
+
     public void Dispose()
     {
         lock (_entries)
         {
             if (_entry is not { } entry) return;
+            RequireOwnerThread();
+            if (entry.Owners == 1)
+            {
+                entry.Canvas.Dispose();
+                _entries.Remove(_output);
+            }
+            entry.Owners--;
             _entry = null;
-            if (--entry.Owners != 0) return;
-            _entries.Remove(_output);
-            entry.Canvas.Dispose();
         }
     }
 }

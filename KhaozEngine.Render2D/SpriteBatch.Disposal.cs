@@ -28,11 +28,12 @@ public sealed partial class SpriteBatch
             }
         }
         // An empty retire queue does not drain. Live batch resources still require completed GPU work.
-        if (!Release("drain", () =>
+        var canvas = _canvas;
+        if ((canvas is not null && !Release("canvasThread", canvas.RequireOwnerThread)) || !Release("drain", () =>
         {
             if (GpuRecording.OpenOwner(_gd) is { } owner) throw new GpuDrainDuringRecordingException(owner);
             if (_retire.PendingCount == 0) _gd.WaitForIdle();
-        }) || !Release("retirement", _retire.Dispose))
+        }) || (canvas is not null && !Release("canvas", canvas.Dispose)) || !Release("retirement", _retire.Dispose))
             throw new GpuDiagnosticFailureException(failures.ToImmutable());
         DisposalSafeForDependants = true;
         _disposalCompleted = true;
@@ -40,7 +41,6 @@ public sealed partial class SpriteBatch
             foreach (var buffer in buffers) Release("vertex", () => buffer?.Dispose());
         foreach (var set in _sets.Values) Release("set", set.Dispose);
         if (FrameTheme is { } theme) Release("theme", theme.Dispose);
-        if (_canvas is { } canvas) Release("canvas", canvas.Dispose);
         if (_maskedResources != null) Release("masked", DisposeMaskedResources);
         Release("viewSet", _vpSet.Dispose);
         Release("viewUniform", _vpUbo.Dispose);

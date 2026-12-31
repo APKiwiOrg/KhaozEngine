@@ -21,7 +21,11 @@ internal sealed partial class CanvasRows
     internal void BeginTransform(Matrix3x2 matrix)
     {
         ref var row = ref Append(KHAOZ_CANVAS_TRANSFORM_BEGIN);
-        Span<float> transform = row.extra;
+        WriteTransform(row.extra, matrix);
+    }
+
+    private static void WriteTransform(Span<float> transform, Matrix3x2 matrix)
+    {
         Write(transform, new Vector4(matrix.M11, matrix.M21, matrix.M31, 0));
         Write(transform[4..], new Vector4(matrix.M12, matrix.M22, matrix.M32, 0));
     }

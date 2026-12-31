@@ -1420,8 +1420,7 @@ Button reuses its pointer state and the theme frame's clock for its transition. 
 theme uses the regular sprite drawing path.
 
 A theme file describes colours, sizes, fonts, pictures and styles as JSON. The engine reads it into flat tables that
-the drawing uses by index. The reader is internal for now, no widget draws from it yet, and `GuiTheme` stays the way to
-colour widgets.
+the drawing uses by index. The reader is internal.
 
 A theme is a folder with a `theme.json`. The program registers each theme with a name and its folder. A name of a theme
 has small letters, figures and hyphens. The file has nine parts, and only `format` is always needed:

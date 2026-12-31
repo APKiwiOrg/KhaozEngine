@@ -17,7 +17,6 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     private bool _open, _transformed, _clipped;
     private Matrix3x2 _transform;
 
-    internal bool HasPendingRows => _count != 0 || _open && _rows.Written.Length > _start;
     internal int Count => _count;
 
     internal CanvasRows Open(IGpuFramebuffer target, in CanvasPassSpace space, int beforeRun, int vertexCount,
@@ -61,15 +60,23 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
 
     private void EndMapping()
     {
-        // The native letter cache takes positive, axis-aligned coordinates. Rotate or reflect its pixels as a layer.
         bool turns = _transform.M12 != 0 || _transform.M21 != 0 || _transform.M11 <= 0 || _transform.M22 <= 0;
-        if (!turns || !_rows.HasTextSince(_start) || !Matrix3x2.Invert(_transform, out Matrix3x2 inverse))
+        float scale = turns ? 1 : MathF.Max(_transform.M11, _transform.M22);
+        float rasterScale = _rows.TextRasterScale(_start, scale);
+        if (float.IsPositiveInfinity(rasterScale) || !turns && rasterScale == scale)
+        {
+            _rows.EndTransform();
+            return;
+        }
+
+        var motion = Matrix3x2.CreateScale(1 / rasterScale) * _transform;
+        if (!Matrix3x2.Invert(motion, out Matrix3x2 inverse))
         {
             _rows.EndTransform();
             return;
         }
         Vector4 bounds = EnclosingTarget(inverse, _target!.Width, _target.Height);
-        _rows.ReplaceTransformWithRestLayer(_start - 1, bounds);
+        _rows.ReplaceTransformWithRestLayer(_start - 1, bounds, motion, rasterScale);
         _rows.EndLayer();
     }
 
@@ -95,15 +102,23 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
         {
             _canvas.Canvas.Record(commands, target, _groups[index].Rows);
         }
-        finally
+        catch
+        {
+            try { Restore(); }
+            catch (Exception) { }
+            throw;
+        }
+        Restore();
+
+        void Restore()
         {
             state.AfterNativeRecording();
+            commands.SetFramebuffer(target);
+            if (clip is { } region)
+                commands.SetScissorRect(0, region.X, region.Y, region.Width, region.Height);
+            else
+                commands.SetFullScissorRects();
         }
-        commands.SetFramebuffer(target);
-        if (clip is { } region)
-            commands.SetScissorRect(0, region.X, region.Y, region.Width, region.Height);
-        else
-            commands.SetFullScissorRects();
     }
 
     internal void Reset()
@@ -115,5 +130,11 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
         _target = null;
     }
 
-    public void Dispose() => _canvas?.Dispose();
+    internal void RequireOwnerThread() => _canvas?.RequireOwnerThread();
+
+    public void Dispose()
+    {
+        _canvas?.Dispose();
+        _canvas = null;
+    }
 }

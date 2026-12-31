@@ -105,7 +105,7 @@ uint32_t allowed_flags(const khaoz_canvas_row& row, uint32_t index) {
 
 } // namespace
 
-void plan::read(const display_list& display) {
+void plan::read(const display_list& display, quad_mode mode) {
     const khaoz::fp::FpScope fp;
     passes_.begin(display.output);
     clips_.clear();
@@ -136,7 +136,7 @@ void plan::read(const display_list& display) {
     }
     transforms.finish();
     texts_.finish();
-    passes_.finish();
+    passes_.finish(mode, {.clips = clips_, .fills = display.fills});
 
     for (size_t index = 0; index < display.fills.size(); ++index)
         if (fill_rows_[index] == KHAOZ_CANVAS_NO_ROW) {

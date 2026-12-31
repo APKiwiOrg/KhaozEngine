@@ -3,6 +3,7 @@
 #include "abi/abi_guard.hpp"
 #include "render/gfx/error.hpp"
 
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -122,12 +123,11 @@ khaoz_status KHAOZ_CALL khaoz_canvas_register_programs(khaoz_canvas_token canvas
 
 khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const khaoz_canvas_record_desc* desc,
                                             khaoz_canvas_result* result, khaoz_canvas_refusal* refusal) {
-    if (result)
-        *result = {};
     return call(canvas, refusal, [&] {
         const auto owner = canvases().get(canvas);
         if (!desc || !result || desc->size != sizeof(*desc) || desc->version != KHAOZ_CANVAS_DESCRIPTOR_VERSION)
             throw input_failure{KHAOZ_CANVAS_REASON_DESCRIPTOR};
+        *result = {};
         if (!desc->width || !desc->height || desc->width > 65536 || desc->height > 65536)
             throw input_failure{KHAOZ_CANVAS_REASON_TARGET};
         if (desc->row_count > KHAOZ_CANVAS_MAX_ROWS || (desc->row_count != 0 && !desc->rows))
@@ -138,7 +138,11 @@ khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const kha
         if (desc->text_count > KHAOZ_CANVAS_MAX_ROWS || (desc->text_count != 0 && !desc->texts) ||
             desc->unit_count > KHAOZ_TEXT_MAX_UNITS || (desc->unit_count != 0 && !desc->units))
             throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
-        owner->record(*desc, *result);
+        const auto* reference = std::getenv("KHAOZ_CANVAS_PROBE_WHOLE");
+        auto mode = canvas::quad_mode::normal;
+        if (reference)
+            mode = *reference == '1' ? canvas::quad_mode::whole : canvas::quad_mode::reference;
+        owner->record(*desc, *result, mode);
     });
 }
 

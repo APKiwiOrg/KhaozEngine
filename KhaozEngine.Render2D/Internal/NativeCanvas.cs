@@ -8,8 +8,8 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_shader_stage;
 
 namespace KhaozEngine.Render2D.Internal;
 
-internal sealed class CanvasException(int status, khaoz_canvas_refusal refusal)
-    : InvalidOperationException(NativeGpuApi.Message("Record native canvas"))
+internal sealed class CanvasException(int status, khaoz_canvas_refusal refusal, string? message = null)
+    : InvalidOperationException(message ?? NativeGpuApi.Message("Record native canvas"))
 {
     internal int Status { get; } = status;
     internal khaoz_canvas_reason Reason { get; } = (khaoz_canvas_reason)refusal.reason;
@@ -57,7 +57,12 @@ internal sealed unsafe class NativeCanvas : IDisposable
 
     void Register(khaoz_gpu_shader_payload_kind format)
     {
-        var program = Bundle.Value.Get("canvas");
+        Register(format, Bundle.Value.Get("canvas"));
+        Register(format, Bundle.Value.Get("canvas", "short"));
+    }
+
+    void Register(khaoz_gpu_shader_payload_kind format, GpuShaderProgram program)
+    {
         using var pins = new NativeBundleProgramPins(format);
         var vertex = pins.Stage(KHAOZ_GPU_SHADER_VERTEX, program.Vertex, program.VertexPreciseMath);
         var fragment = pins.Stage(KHAOZ_GPU_SHADER_FRAGMENT, program.Fragment, false);

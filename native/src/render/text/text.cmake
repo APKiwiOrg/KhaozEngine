@@ -7,14 +7,15 @@ set_source_files_properties(text/contour.cpp text/font.cpp text/height_fit.cpp t
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_text_font_tables.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_edges.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_paragraph.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_pages.cpp")
     khaoz_add_doctest(render.Cpu.TextEdges 7 --test-suite=TextEdges)
-    khaoz_add_doctest(render.Cpu.TextFont 11 --test-suite=TextFont)
-    khaoz_add_doctest(render.Cpu.TextHeights 10 --test-suite=TextHeights)
+    khaoz_add_doctest(render.Cpu.TextFont 16 --test-suite=TextFont)
+    khaoz_add_doctest(render.Cpu.TextHeights 11 --test-suite=TextHeights)
     khaoz_add_doctest(render.Cpu.TextLines 9 --test-suite=TextLines)
-    khaoz_add_doctest(render.Cpu.TextPages 2 --test-suite=TextPages)
+    khaoz_add_doctest(render.Cpu.TextPages 4 --test-suite=TextPages)
     khaoz_add_doctest(render.Cpu.TextParagraph 10 --test-suite=TextParagraph)
     khaoz_add_doctest(render.Cpu.TextStrokes 6 --test-suite=TextStrokes)
 
@@ -27,7 +28,7 @@ if(BUILD_TESTING)
     target_link_libraries(khaoz_text_memory_tests PRIVATE khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
     khaoz_add_doctest(render.Cpu.TextMemory 3 TARGET khaoz_text_memory_tests --test-suite=TextMemory)
 
-    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp"
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_text_font.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_font_tables.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_heights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_lines.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_edges.cpp" "${PROJECT_SOURCE_DIR}/tests/test_text_paragraph.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_text_pages.cpp"

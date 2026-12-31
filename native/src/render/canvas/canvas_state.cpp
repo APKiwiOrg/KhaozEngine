@@ -5,14 +5,18 @@
 #include "render/gfx/gpu_call.hpp"
 #include "render/gfx/recorder.hpp"
 
+#include <algorithm>
+
 namespace khaoz::render::canvas {
 namespace {
 
 constexpr auto graphics = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
-constexpr std::array layout_elements{gfx::layout_element{gfx::resource_kind::structured_read, graphics},
-                                     gfx::layout_element{gfx::resource_kind::uniform_buffer, graphics},
-                                     gfx::layout_element{gfx::resource_kind::structured_read, graphics},
-                                     gfx::layout_element{gfx::resource_kind::structured_read, graphics}};
+constexpr std::array layout_elements{
+    gfx::layout_element{gfx::resource_kind::structured_read, graphics},
+    gfx::layout_element{gfx::resource_kind::uniform_buffer, graphics},
+    gfx::layout_element{gfx::resource_kind::structured_read, graphics},
+    gfx::layout_element{gfx::resource_kind::structured_read, graphics},
+    gfx::layout_element{gfx::resource_kind::structured_read, gfx::shader_stage::vertex}};
 
 uint32_t layer_pixel_limit(gfx::device_handle device) {
     khaoz_gpu_device_info_v3 info{};
@@ -35,13 +39,15 @@ state::state(gfx::device device, gfx::payload_kind format)
       uploads_(gpu_, layout_.borrow(), view_.borrow(), sizeof(view)), pictures_(gpu_), layers_(gpu_),
       pixel_limit_(layer_pixel_limit(gpu_.borrow())) {}
 
-gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
-    const auto key = std::pair{shape.color_formats[0], shape.depth_format};
+gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape, bool short_path) {
+    const auto key = std::tuple{shape.color_formats[0], shape.depth_format, short_path};
     if (const auto found = pipelines_.find(key); found != pipelines_.end())
         return found->second.borrow();
 
     constexpr char name[] = "canvas";
-    const khaoz_render_program_key program_key{name, nullptr, sizeof(name) - 1, 0};
+    constexpr char variant[] = "short";
+    const khaoz_render_program_key program_key{name, short_path ? variant : nullptr, sizeof(name) - 1,
+                                               short_path ? static_cast<uint32_t>(sizeof(variant) - 1) : 0};
     khaoz_render_program_refusal failure{};
     resource_token program{};
     if (programs.resolve(&program_key, program, failure) != KHAOZ_OK)
@@ -50,25 +56,25 @@ gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
     if (!native_program.id())
         throw input_failure{KHAOZ_CANVAS_REASON_PROGRAM};
 
-    const std::array colors{gfx::color_attachment{static_cast<gfx::pixel_format>(key.first), true,
+    const std::array colors{gfx::color_attachment{static_cast<gfx::pixel_format>(shape.color_formats[0]), true,
                                                   gfx::blend_factor::one, gfx::blend_factor::inverse_source_alpha,
                                                   gfx::blend_operation::add, gfx::blend_factor::one,
                                                   gfx::blend_factor::inverse_source_alpha}};
     const std::array layouts{layout_.borrow(), pictures_.layout()};
     gfx::pipeline_desc desc{.program = native_program, .layouts = layouts, .colors = colors};
-    if (key.second != UINT32_MAX)
-        desc.depth = gfx::depth_attachment{static_cast<gfx::pixel_format>(key.second)};
+    if (shape.depth_format != UINT32_MAX)
+        desc.depth = gfx::depth_attachment{static_cast<gfx::pixel_format>(shape.depth_format)};
     return pipelines_.emplace(key, gpu_.create_pipeline(desc)).first->second.borrow();
 }
 
-void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result) {
+void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result, quad_mode mode) {
     const display_list display{{desc.rows, desc.row_count},
                                {desc.fills, desc.fill_count},
                                {desc.pictures, desc.picture_count},
                                {desc.width, desc.height},
                                pixel_limit_,
                                {{desc.texts, desc.text_count}, {desc.units, desc.unit_count}}};
-    plan_.read(display);
+    plan_.read(display, mode);
     const auto picture_rows = plan_.picture_rows();
     for (size_t i = 0; i < picture_rows.size(); ++i)
         pictures_.require_live(display.pictures[i], picture_rows[i]);
@@ -96,24 +102,30 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     result.letter_pages = pages.pages;
     result.letter_pages_over_limit = pages.over_limit;
     const auto instances = plan_.instances();
-    if (instances.empty())
+    const auto quads = plan_.quads();
+    if (quads.empty())
         return;
     const auto screen = pipeline(shape);
     const auto execution = plan_.execution();
     const auto targets = plan_.targets();
     const auto format = layer_format(static_cast<gfx::pixel_format>(shape.color_formats[0]));
+    const auto runs = plan_.runs();
+    const bool use_short = mode == quad_mode::normal && programs.graphics_bindings("canvas", "short") &&
+                           std::ranges::any_of(runs, [](const run& batch) { return batch.short_path; });
+    const auto screen_short = use_short ? pipeline(shape, true) : screen;
     gfx::pipeline_handle offscreen{};
+    gfx::pipeline_handle offscreen_short{};
     if (execution.size() > 1) {
         khaoz_gpu_framebuffer_info layer_shape{};
         layer_shape.color_formats[0] = gfx::detail::value(format);
         layer_shape.depth_format = UINT32_MAX;
         offscreen = pipeline(layer_shape);
+        offscreen_short = use_short ? pipeline(layer_shape, true) : offscreen;
     }
     active_targets_.resize(targets.size());
     for (const auto index : execution)
         if (index != 0)
             active_targets_[index] = layers_.acquire(layer_capacity(targets[index].size, pixel_limit_), format);
-    const auto runs = plan_.runs();
     const release_draw_sets release{draw_sets_};
     draw_sets_.reserve(runs.size());
     for (const auto& batch : runs) {
@@ -128,8 +140,8 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         }
         draw_sets_.push_back(pictures_.prepare(image, batch.first_image_row));
     }
-    const auto inputs =
-        uploads_.write(list, {.instances = instances, .fills = display.fills, .clips = plan_.clips()}, lifetime);
+    const auto inputs = uploads_.write(
+        list, {.instances = instances, .fills = display.fills, .clips = plan_.clips(), .quads = quads}, lifetime);
     const gfx::framebuffer_handle host{desc.framebuffer};
     const khaoz::fp::FpScope fp;
     for (const auto index : execution) {
@@ -149,19 +161,28 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         } else {
             commands.set_full_scissor();
         }
-        commands.set_pipeline(layer ? offscreen : screen);
-        commands.set_resource_set(0, inputs);
+        const auto exact = layer ? offscreen : screen;
+        const auto quick = layer ? offscreen_short : screen_short;
+        gfx::pipeline_handle bound{};
         for (auto draw_index = target.first_run; draw_index < target.end_run; ++draw_index) {
             const auto& batch = runs[draw_index];
+            if (batch.quad_count == 0)
+                continue;
+            const auto selected = batch.short_path ? quick : exact;
+            if (bound.id() != selected.id()) {
+                commands.set_pipeline(selected);
+                commands.set_resource_set(0, inputs);
+                bound = selected;
+            }
             commands.set_resource_set(1, draw_sets_[draw_index]->borrow());
-            // Slang rebases instance IDs on Metal. Vertex IDs carry the draw's absolute row offset.
-            constexpr uint32_t vertices_per_row = 6;
-            commands.draw(vertices_per_row * batch.count, 1, vertices_per_row * batch.first_instance);
+            // Slang rebases instance IDs on Metal. Vertex IDs carry the draw's absolute quad offset.
+            constexpr uint32_t vertices_per_quad = 6;
+            commands.draw(vertices_per_quad * batch.quad_count, 1, vertices_per_quad * batch.first_quad);
+            ++result.draws;
         }
     }
     commands.set_framebuffer(host);
     result.layers = static_cast<uint32_t>(execution.size() - 1);
-    result.draws = static_cast<uint32_t>(runs.size());
     result.layer_pool_bytes = layers_.bytes();
 }
 

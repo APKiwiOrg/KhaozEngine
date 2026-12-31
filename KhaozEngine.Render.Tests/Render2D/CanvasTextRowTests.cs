@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
@@ -29,6 +30,38 @@ public sealed class CanvasTextRowTests
         Assert.Single(Rows(new CanvasTextOutline(0, Dark), new CanvasTextShadow(Vector2.One, 3, Clear)));
         khaoz_canvas_row[] rows = Rows(new CanvasTextOutline(2, Clear), new CanvasTextShadow(Vector2.One, 3, Dark));
         Assert.Equal([0f, 0f], rows.Select(row => row.parameters[0]));
+    }
+
+    [NativeFact]
+    public void A_new_frame_starts_its_text_table_at_the_first_unit()
+    {
+        using var font = new NativeFont(DefaultFont.Bytes);
+        var rows = new CanvasRows();
+        var style = new khaoz_text_style { size = 14 };
+        rows.Text(font, "Previous", Vector2.Zero, style, Ink);
+        rows.Clear();
+        rows.Text(font, "Current", Vector2.Zero, style, Ink);
+
+        Assert.Equal("Current", new string(rows.Tables.Units));
+        Assert.Equal(0u, rows.Tables.Texts[0].start);
+        Assert.Equal(1u, rows.Written[0].data);
+    }
+
+    [NativeFact]
+    public void A_paragraph_can_resume_inside_a_piece()
+    {
+        using var font = new NativeFont(DefaultFont.Bytes);
+        const string text = "intro tail";
+        const uint start = 6;
+        Span<khaoz_text_paragraph_line> lines = stackalloc khaoz_text_paragraph_line[2];
+        Span<khaoz_text_run> runs = stackalloc khaoz_text_run[2];
+        khaoz_text_piece piece = NativeParagraph.Text(font, new khaoz_text_style { size = 14 }, 16, text.Length);
+        var result = NativeParagraph.Break(text, [piece], 240,
+            khaoz_text_break_options.KHAOZ_TEXT_BREAK_NO_WRAP, khaoz_text_align.KHAOZ_TEXT_ALIGN_LEFT,
+            lines, runs, start);
+        Assert.Equal(1u, result.run_count);
+        Assert.Equal(start, runs[0].start);
+        Assert.Equal(4u, runs[0].unit_count);
     }
 
     static khaoz_canvas_row[] Rows(CanvasTextOutline outline, CanvasTextShadow shadow)

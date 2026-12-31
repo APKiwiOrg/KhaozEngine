@@ -44,6 +44,31 @@ struct large_text {
 } // namespace
 
 TEST_SUITE("TextPages") {
+    TEST_CASE("Idle sizes release their font after the page lifetime") {
+        auto face = std::make_shared<const text::font>(shipped_file());
+        const std::weak_ptr<const text::font> cached = face;
+        const float scale = face->scale(20);
+        letter_pages pages;
+        pages.retire(1);
+        static_cast<void>(pages.open({1, scale, scale, 0, 0, 0}, face));
+        face.reset();
+        pages.retire(241);
+        CHECK_FALSE(cached.expired());
+        pages.retire(242);
+        CHECK(cached.expired());
+    }
+
+    TEST_CASE("A letter larger than one shelf page gets a page that can hold it") {
+        const auto face = std::make_shared<const text::font>(shipped_file());
+        const float scale = face->scale(1600);
+        letter_pages pages;
+        auto& letters = pages.open({1, scale, scale, 0, 0, 0}, face);
+        const auto place = pages.add(letters, face->find(U'W'), 0);
+        const auto width = static_cast<uint64_t>(place.box.width());
+        REQUIRE(width > letter_pages::page_extent);
+        CHECK(pages.use().bytes >= width * width);
+    }
+
     TEST_CASE("A frame gets more pages than the pool holds and gives them back later") {
         const open_font font{shipped_file()};
         large_text large{font};

@@ -124,6 +124,24 @@ std::set<letter_place> letters_on_pages(const drawing& of) {
 } // namespace
 
 TEST_SUITE("CanvasAtRest") {
+    TEST_CASE("A mask follows the device extent of a moved at-rest layer") {
+        page input;
+        const vector bounds{3, 5, 20, 16};
+        open_transform(input, {{2, 0, 4, 0}, {0, 2, 6, 0}});
+        input.pictures.push_back({17, KHAOZ_CANVAS_POINT, 0});
+        open_layer(input, bounds, turn({90, 1}), {KHAOZ_CANVAS_AT_REST});
+        input.rows.back().data = 1;
+        add_box(input, bounds);
+        input.add(KHAOZ_CANVAS_LAYER_END);
+        input.add(KHAOZ_CANVAS_TRANSFORM_END);
+        plan display;
+        display.read(input.list());
+        REQUIRE(display.instances().size() == 2);
+        const auto& composite = display.instances().back();
+        CHECK(composite.extra[0] == vector{10, 16, 50, 48});
+        CHECK(std::ranges::any_of(display.runs(), [](const run& draw) { return draw.image.mask == 17; }));
+    }
+
     TEST_CASE("Without a scale or a turn a layer at rest is drawn like any other") {
         const open_font font{shipped_file()};
         const vector bounds{10.5F, 12.25F, 180, 200};

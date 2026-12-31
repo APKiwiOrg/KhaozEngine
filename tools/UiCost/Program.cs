@@ -22,13 +22,19 @@ if (args.Length == 0)
     child.WaitForExit();
     return child.ExitCode;
 }
+string output = Environment.GetEnvironmentVariable("TIMING_OUTPUT") ?? ".";
+Directory.CreateDirectory(output);
+int difference;
+using (var device = new KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppVulkanProvider().CreateHeadless().Device)
+    difference = QuadPictures.Run(device, Path.Combine(output, "quad-parity.txt"));
+Console.WriteLine($"Canvas piece parity over 2304 scenes: maximum channel delta {difference}/255.");
 var probe = new SoftwareUiTimingProbe(Console.WriteLine);
 foreach (int width in new[] { 2560, 3840 })
 {
     probe.ReportSoftwareUiRatio(width, true);
     probe.ReportSoftwareUiRatio(width, false);
 }
-return 0;
+return difference > 1 ? 1 : 0;
 
 string? FindSoftwareDriver() =>
     Directory.Exists(drivers) ? Directory.EnumerateFiles(drivers, "lvp_icd*.json").SingleOrDefault() : null;

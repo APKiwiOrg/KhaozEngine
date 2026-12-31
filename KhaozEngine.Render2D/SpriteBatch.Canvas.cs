@@ -36,22 +36,21 @@ public sealed partial class SpriteBatch
 
     private void FlushCanvas(SpriteBatchCanvas canvas)
     {
-        canvas.Close();
         var factory = _gd.Factory;
         var state = (IGpuCommandListNativeRecording)_cl;
         var clip = CanvasScissor;
         var vertices = _runs.AllItems;
         IGpuBuffer? buffer = null;
-        if (!vertices.IsEmpty)
-        {
-            buffer = AcquireFlushBuffer((uint)vertices.Length * VertexSizeBytes);
-            _gd.UpdateBuffer<V>(buffer, 0, vertices);
-            _stats.AddSpriteUpload((long)vertices.Length * VertexSizeBytes);
-            _stats.Flushes++;
-        }
-
         try
         {
+            if (!vertices.IsEmpty)
+            {
+                buffer = AcquireFlushBuffer((uint)vertices.Length * VertexSizeBytes);
+                _gd.UpdateBuffer<V>(buffer, 0, vertices);
+                _stats.AddSpriteUpload((long)vertices.Length * VertexSizeBytes);
+                _stats.Flushes++;
+            }
+
             var runs = _runs.Runs;
             int group = 0;
             for (int run = 0; run <= runs.Count; run++)

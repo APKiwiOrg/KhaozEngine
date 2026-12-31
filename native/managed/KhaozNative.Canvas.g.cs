@@ -352,6 +352,9 @@ internal static unsafe partial class KhaozNative
     [NativeTypeName("#define KHAOZ_CANVAS_MAX_LETTERS 1048576u")]
     public const uint KHAOZ_CANVAS_MAX_LETTERS = 1048576U;
 
+    [NativeTypeName("#define KHAOZ_CANVAS_MAX_TEXT_EM 512u")]
+    public const uint KHAOZ_CANVAS_MAX_TEXT_EM = 512U;
+
     [NativeTypeName("#define KHAOZ_CANVAS_MAX_TEXT_EDGE 32u")]
     public const uint KHAOZ_CANVAS_MAX_TEXT_EDGE = 32U;
 }

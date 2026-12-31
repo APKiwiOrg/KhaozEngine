@@ -2757,6 +2757,21 @@ RGBA in the target's color space and writes premultiplied RGBA. The additive fla
 RGB with zero output alpha. Rows keep input order. Untextured rows can share draws with adjacent pictures. A
 change of picture or sampler starts another draw.
 
+The plan stores one 224-byte instance per drawable row or letter and writes a second list of 48-byte
+quads. Each quad names its source instance and the path for its pixels. Whole-pixel pieces of linear
+sampled frames carry their own sampling coordinates and use the short path. The same path handles
+the two atlas rectangles in a picture transition. A small repeating frame emits one quad per tile.
+Longer repeats retain exact per-fragment wrap inside each part. Point-sampled pieces also
+evaluate coordinates at the pixel to preserve texel selection. Turned geometry and pixels at
+fractional seams use the original frame calculation. Runs containing only short pieces use a
+shader variant without the original coverage path.
+
+The plan cuts rectangular clips at device pixel edges. Rounded or fractional clips keep exact
+coverage along their edges. Fully covered box interiors, eligible two-stop gradients, straight
+borders and linear sampled pictures can use short quads. Corners and other partial coverage use the
+exact shader. A knockout shadow skips its guaranteed empty interior. Long horizontal shadow sides
+can evaluate the Gaussian in one direction when the blur cannot reach a corner.
+
 Each row is 128 bytes. The four 32-bit words are `kind`, `flags`, `fill` and `data`, followed by vec4s at
 byte offsets 16, 32, 48 and 64 for `bounds`, `radii`, `color` and `parameters`. The twelve `extra` floats
 start at byte 80. Rectangular bounds use x, y, width and height. Four corner radii run top left, top right,
@@ -2821,10 +2836,10 @@ Up to a size of 18 device pixels, the rows are those of Chromium. The round smal
 letter before it fits it. A flat `x` stays a little below them. The capitals are stretched by the same part when that
 ends within a fifth of a row from a whole one, and otherwise end on the row nearest to their own height. Figures and
 ascenders of another height than the capitals move as far as these do and may end within a row. Descenders stay exact.
-Chromium draws larger letters exactly. Here every line stands on a whole row from there on, a height goes up to the next
-row from 0.375 of it, and round letters reach a little over their line. No size has fewer rows than a smaller one, until
-an ascender has more than 32 rows. From there on a letter keeps its exact shape, because one soft row is then too little
-of it to look soft.
+Chromium draws larger letters exactly. Here the upper lines are thickened before they go up to the next whole row
+from 0.375 of it. The addition reaches the full 0.0106 of the size at 20 pixels so there is no extra step at 19 pixels.
+Round letters reach a little over their line. No size has fewer rows than a smaller one until an ascender has more
+than 32 rows. From there on a letter keeps its exact shape, because one soft row is then too little of it to look soft.
 
 Two rows stay between the small letters and the capitals, otherwise the dots of an umlaut melt into the letter. The
 baseline, the places across and all measures stay the same. A font without an `x`, such as one of icons, is never
@@ -2855,7 +2870,8 @@ pixels wide and high. No place of a page is written twice. A page that was not u
 whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
 them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room. Pages belong to
 the canvas and are lost with its device, a font belongs to no device, so a canvas on a new one draws the same letters
-again.
+again. If a texture creation or upload is refused, the affected page is discarded and its letters can be
+drawn again in the next recording.
 
 A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
 
@@ -2864,7 +2880,8 @@ layer had no transform of its own, at the full display scale, and that picture g
 filter. So its letters are drawn once, for the first frame, and do not jump between pixel rows while it moves. When the
 transform neither scales nor turns, the flag does nothing: nothing is filtered, and the last frame of a window that
 grows is as sharp as one that never moved. That holds for a transform that only moves, too, also by a part of a pixel.
-The layer holds as much of its content as its transform brings into view.
+The layer holds as much of its content as its transform brings into view. An at-rest layer can lose content when
+its visible source region exceeds the device's largest render texture.
 
 Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
 A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
@@ -2888,11 +2905,12 @@ their graphics state again before continuing.
 `SpriteBatch` can splice canvas groups between sprite runs on a native single-sample target with one color
 attachment. The target must preserve its attachments across passes so that an isolated layer can temporarily
 use another framebuffer. Canvas rows use the device-pixel basis of the active viewport, with the remaining
-affine map applied on the canvas. Turned or reflected groups with text draw at rest and transform the composite,
-so the letter cache still sees its upright coordinates. The sprite scissor surrounds the rows in framebuffer space and is restored
-before later sprite draws. Canvas groups preserve submission order, including in a pass that opted into
+affine map applied on the canvas. Turned or reflected groups with text draw at rest and transform the composite. If a scale would exceed the
+canvas limits for an em, outline or shadow, the group draws at the largest permitted uniform scale and the
+composite applies the remaining scale. The sprite scissor surrounds the rows in framebuffer space and is restored
+before later sprite draws, including after a refused canvas recording. Canvas groups preserve submission order, including in a pass that opted into
 sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior. Batches on the same
-recording thread borrow the same canvas for a device and output format. The last batch releases it after its GPU drain.
+recording thread borrow the same canvas for a device and output format. The last batch releases it on the recording thread after its GPU drain. A refused release can be retried.
 Consecutive canvas groups in one recording reuse the current projection when their target extent matches.
 This keeps a color pass open across alternating canvas and sprite draws that do not need an isolated target.
 
@@ -2910,9 +2928,10 @@ closed ends normally.
 
 [`stb_truetype.h`](third_party/README.md) reads the file. **It reads only font files that we ship ourselves, never one
 from a player or a server**, because it checks no offset that it finds there. Two guards stand in front of it.
-[`font_tables.cpp`](src/render/text/font_tables.cpp) refuses a file that was cut off: every table has to lie inside the
-file and be as long as the counts in it say. An assertion of stb ends the call with the reason `FONT_DATA` and never
-the process. Fonts with PostScript outlines (`.otf`) and collections of several fonts (`.ttc`) are refused as another
+[`font_tables.cpp`](src/render/text/font_tables.cpp) checks table extents, character map counts, glyph records,
+the `GPOS` lookup directory and the legacy kerning table. A compound glyph must stay within the font's declared
+depth and at most eight levels. Values and the contents of positioning subtables still rely on trusted shipped
+fonts. An assertion of stb ends the call with `FONT_DATA`. Fonts with PostScript outlines (`.otf`) and collections of several fonts (`.ttc`) are refused as another
 format. We ship only `.ttf`, and stb reads the outlines of the first kind without knowing where their table ends. A file
 without known bounds does not get into the engine.
 
@@ -2927,7 +2946,7 @@ without known bounds does not get into the engine.
 | Numbers | A size, a spacing or a width above 10 million, a `thicken` outside its range and a negative size are refused as `RANGE`, a number that is not finite as `NONFINITE` |
 
 Use `KHAOZ_TEXT_BREAK_NO_WRAP` to keep only explicit line breaks. The width still bounds the ellipsis when
-`KHAOZ_TEXT_BREAK_ELLIPSIS` is set. The internal theme painter sets the em in device pixels, up to 256, and widens
+`KHAOZ_TEXT_BREAK_ELLIPSIS` is set. The internal theme painter sets the em in device pixels, up to 512, and widens
 strokes in device pixels, up to 16. It advances by each CSS line box and supplies a whole device-pixel baseline.
 
 The glyph-bounds query returns the scalar's own outline bounds in em units from its baseline origin. The canvas

@@ -18,6 +18,27 @@ internal readonly record struct CanvasTextShadows(CanvasTextShadow First, Canvas
 
 internal sealed partial class CanvasRows
 {
+    internal float TextRasterScale(int first, float requested)
+    {
+        float scale = float.PositiveInfinity;
+        foreach (ref readonly var row in Written[first..])
+        {
+            if (row.kind != (uint)KHAOZ_CANVAS_TEXT) continue;
+            scale = MathF.Min(scale, requested);
+            ref readonly var style = ref Tables.Texts[(int)(row.data - 1)].style;
+            scale = LimitTextScale(scale, style.size, CanvasTextFormat.EmLimit);
+            scale = LimitTextScale(scale, MathF.Max(row.parameters[0], row.parameters[1]), CanvasTextFormat.EdgeLimit);
+        }
+        return scale;
+    }
+
+    private static float LimitTextScale(float scale, float value, float limit)
+    {
+        if (!(value * scale > limit)) return scale;
+        float constrained = limit / value;
+        return constrained * value <= limit ? constrained : FloatUlp.Down(constrained);
+    }
+
     internal void Icon(NativeFont font, ReadOnlySpan<char> letter, Vector2 place, float size, Vector4 color) =>
         Text(font, letter, place, new khaoz_text_style { size = size, flags = (uint)khaoz_text_flags.KHAOZ_TEXT_NO_HEIGHT_FIT }, color);
 

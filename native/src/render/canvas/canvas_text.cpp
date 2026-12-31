@@ -10,7 +10,6 @@
 namespace khaoz::render::canvas {
 namespace {
 
-constexpr float largest_at_rest = 512;
 // An em with less of a device pixel than this shows nothing.
 constexpr float smallest_at_rest = 1.0F / 16;
 // Many places are halfway between two, and a layer adds the same numbers in another order. A little below halfway
@@ -106,11 +105,12 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
     const auto& style = from.text->style;
     const float scale_x = mapping.x[0];
     const float scale_y = mapping.y[1];
-    if (!axis_aligned(mapping) || scale_x <= 0 || scale_y <= 0 || style.size * scale_y > largest_at_rest)
+    const float largest_scale = std::max(scale_x, scale_y);
+    if (!axis_aligned(mapping) || scale_x <= 0 || scale_y <= 0 || style.size * largest_scale > KHAOZ_CANVAS_MAX_TEXT_EM)
         throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, from.row};
 
     const auto [outline, soft] = edges_of(row);
-    if (std::max(outline, soft) * std::max(scale_x, scale_y) > KHAOZ_CANVAS_MAX_TEXT_EDGE)
+    if (std::max(outline, soft) * largest_scale > KHAOZ_CANVAS_MAX_TEXT_EDGE)
         throw input_failure{KHAOZ_CANVAS_REASON_RANGE, from.row};
     if (style.size * std::min(scale_x, scale_y) < smallest_at_rest)
         return;
@@ -156,7 +156,7 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
         item.geometry = intersect({corners, clip.bounds});
         if (!has_area(item.geometry))
             return;
-        if (++letters_ > KHAOZ_CANVAS_MAX_LETTERS)
+        if (++letters_ > limit_)
             throw input_failure{KHAOZ_CANVAS_REASON_COUNT, from.row};
         item.bounds = corners;
         item.parameters = {static_cast<float>(place->x) - corners[0], static_cast<float>(place->y) - corners[1], 0, 0};

@@ -116,7 +116,21 @@ public sealed class SoftwareUiTimingProbe(ITestOutputHelper output)
             old.Batch.End();
         }
 
-        void New() => canvas.Record(current.Commands, current.Framebuffer, rows);
+        void New()
+        {
+#if UI_COST_CONSOLE
+            QuadPictures.Exact(false);
+#endif
+            canvas.Record(current.Commands, current.Framebuffer, rows);
+        }
+#if UI_COST_CONSOLE
+        void Before()
+        {
+            QuadPictures.Exact(true, legacy: true);
+            canvas.Record(current.Commands, current.Framebuffer, rows);
+        }
+        var beforeRatios = new List<double>();
+#endif
 
         using var timestamps = device.Factory.CreateTimestampPool(2);
         ulong[] ticks = new ulong[2];
@@ -145,20 +159,21 @@ public sealed class SoftwareUiTimingProbe(ITestOutputHelper output)
 
         for (int round = -3; round < 17; round++)
         {
-            if ((round & 1) == 0)
-            {
-                double today = Sample(old, Today, current.Framebuffer);
-                double empty = Sample(old, static () => { }, current.Framebuffer);
-                double themed = Sample(current, New, old.Framebuffer);
-                if (round >= 0 && today > empty && themed > empty) ratios.Add((themed - empty) / (today - empty));
-            }
-            else
-            {
-                double themed = Sample(current, New, old.Framebuffer);
-                double empty = Sample(old, static () => { }, current.Framebuffer);
-                double today = Sample(old, Today, current.Framebuffer);
-                if (round >= 0 && today > empty && themed > empty) ratios.Add((themed - empty) / (today - empty));
-            }
+            bool reversed = (round & 1) != 0;
+            double first = reversed ? Sample(current, New, old.Framebuffer) : Sample(old, Today, current.Framebuffer);
+#if UI_COST_CONSOLE
+            double before = Sample(current, Before, old.Framebuffer);
+#endif
+            double empty = Sample(old, static () => { }, current.Framebuffer);
+            double last = reversed ? Sample(old, Today, current.Framebuffer) : Sample(current, New, old.Framebuffer);
+            double today = reversed ? last : first;
+            double themed = reversed ? first : last;
+            if (round >= 0 && today > empty && themed > empty)
+                ratios.Add((themed - empty) / (today - empty));
+#if UI_COST_CONSOLE
+            if (round >= 0 && today > empty && before > empty)
+                beforeRatios.Add((before - empty) / (today - empty));
+#endif
         }
 
         ratios.Sort();
@@ -168,6 +183,11 @@ public sealed class SoftwareUiTimingProbe(ITestOutputHelper output)
         string line = $"{adapter} | {name} {width}x{height} | new / today min / median {result} | {ratios.Count}/17 valid";
 #if UI_COST_CONSOLE
         write(line);
+        beforeRatios.Sort();
+        string baseline = beforeRatios.Count == 0 ? "below timing floor" :
+            string.Create(CultureInfo.InvariantCulture, $"{beforeRatios[0]:F2}x / {beforeRatios[beforeRatios.Count / 2]:F2}x");
+        write($"{adapter} | {name} {width}x{height} | before / today min / median {baseline} | {beforeRatios.Count}/17 valid");
+        QuadPictures.Exact(false);
 #else
         output.WriteLine(line);
 #endif

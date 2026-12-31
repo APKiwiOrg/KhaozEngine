@@ -87,6 +87,18 @@ public sealed partial class NativeSceneRendererTests
             labelInk |= pixels[at + 1] > 200 && pixels[at] < 190;
         }
         Assert.True(labelInk);
+
+        var viewport = new DesignViewport(surface.Width, surface.Height - 20);
+        viewport.Update(surface.Width, surface.Height);
+        surface.Record(() =>
+        {
+            batch.Begin(viewport, SamplerMode.Point);
+            panel.Draw(batch, surface.White);
+            batch.End();
+        });
+        byte[] offset = surface.Read();
+        AssertCanvasRgb(surface, offset, 5, 5, 0, 0, 0);
+        AssertCanvasRgb(surface, offset, 5, 15, 0, 96, 0);
     }
 
     private static void ThemedButtonUsesThePointerAndFrameClock(IGpuDevice device)
@@ -117,15 +129,17 @@ public sealed partial class NativeSceneRendererTests
         Probe(60, inside: true, down: false, 96, 0, 0);
         Probe(110, inside: true, down: false, 128, 0, 0);
         target.Selected = true;
-        Probe(120, inside: true, down: false, 128, 0, 0);
-        Probe(220, inside: true, down: false, 0, 64, 0);
-        Probe(230, inside: true, down: true, 0, 64, 0);
-        Probe(330, inside: true, down: true, 0, 0, 64);
+        Probe(120, inside: false, down: false, 128, 0, 0);
+        Probe(220, inside: false, down: false, 96, 0, 0);
+        Probe(230, inside: true, down: false, 96, 0, 0);
+        Probe(330, inside: true, down: false, 0, 64, 0);
+        Probe(340, inside: true, down: true, 0, 64, 0);
+        Probe(440, inside: true, down: true, 0, 0, 64);
         target.Enabled = false;
-        Probe(340, inside: true, down: true, 0, 0, 64);
-        Probe(440, inside: true, down: true, 48, 48, 48);
-        Probe(450, inside: true, down: false, 48, 48, 48);
-        Probe(550, inside: true, down: false, 48, 48, 48);
+        Probe(450, inside: true, down: true, 0, 0, 64);
+        Probe(550, inside: true, down: true, 48, 48, 48);
+        target.Opacity = 0.5f;
+        Probe(560, inside: true, down: false, 24, 24, 24);
 
         void Probe(int milliseconds, bool inside, bool down, int red, int green, int blue)
         {

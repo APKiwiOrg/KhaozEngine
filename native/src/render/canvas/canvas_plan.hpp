@@ -29,9 +29,10 @@ static_assert(sizeof(view) == 16);
 
 class plan {
   public:
-    void read(const display_list& display);
+    void read(const display_list& display, quad_mode mode = quad_mode::normal);
     [[nodiscard]] std::span<const uint32_t> picture_rows() const noexcept { return picture_rows_; }
     [[nodiscard]] std::span<const instance> instances() const noexcept { return passes_.instances(); }
+    [[nodiscard]] std::span<const quad> quads() const noexcept { return passes_.quads(); }
     [[nodiscard]] std::span<const clip> clips() const noexcept { return clips_; }
     [[nodiscard]] std::span<const run> runs() const noexcept { return passes_.runs(); }
 

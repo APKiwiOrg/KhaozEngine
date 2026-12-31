@@ -164,6 +164,39 @@ TEST_CASE("old object numbers keep all forty bits of their page number") {
     }
 }
 
+TEST_CASE("a name with slashes at any place is found where the writer has put it") {
+    constexpr std::array<std::string_view, 7> names{"/", "///", "/x", "/x/", "a/", "a//b", "b//"};
+    const auto row = [](std::string_view name) {
+        return std::string(R"({"placement":{"id":")")
+            .append(name)
+            .append(R"(","kind":"item","x":-2,"z":-2,"y":0,"yaw":0,"scale":1,"tags":[],"assetId":"item"}})"
+                    "\n\n");
+    };
+    std::string rows;
+    for (const auto name : names)
+        rows.append(row(name));
+    // Enough others that the names no longer stand on one page.
+    for (int n = 1000; n < 7000; ++n)
+        rows.append(row("n" + std::to_string(n)));
+    const map_copy copy("yard");
+    constexpr std::string_view piece = "pieces/s_-1_-1.things.jsonl", post = R"({"placement":{"id":"post")";
+    copy.write({piece, changed(copy.read(piece), {post, rows.append(post)})});
+    const auto written = pages_of(copy.path(""), models_of("yard"));
+    REQUIRE(std::holds_alternative<written_files>(written));
+    for (const auto& file : std::get<written_files>(written))
+        copy.write({folder_path(file.name).value_or(""), file.text});
+    const opened folder(copy);
+    REQUIRE(folder.map().start().id_buckets > 2);
+    for (const auto name : names) {
+        CAPTURE(name);
+        folder_budget budget;
+        const auto found = folder.map().find_name(name, budget);
+        REQUIRE(std::holds_alternative<std::vector<name_home>>(found));
+        CHECK(std::get<std::vector<name_home>>(found) ==
+              std::vector<name_home>{{{-1, -1}, thing_kind::placement, false}});
+    }
+}
+
 TEST_CASE("a name and a number stand once in a whole map") {
     const map_copy copy("yard");
     const auto models = models_of("yard");

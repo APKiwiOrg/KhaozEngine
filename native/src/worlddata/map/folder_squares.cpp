@@ -369,10 +369,11 @@ void folder_squares::check_numbers() const {
             for (const auto& held : square->things->numbers) {
                 const owner row{&held, square->place};
                 if (const auto given = given_by(held.number)) {
-                    // Only a square that has been read can say how many numbers it has given.
+                    // Only a square that has been read can say how many numbers it has given. A damaged one cannot.
                     const auto* maker = find(given->square);
-                    const auto known = state(given->square) != square_state::not_loaded;
-                    if (known && given->count > (maker != nullptr && maker->things ? maker->things->mark : 0))
+                    const auto known = state(given->square);
+                    if ((known == square_state::loaded || known == square_state::empty) &&
+                        given->count > (maker != nullptr && maker->things ? maker->things->mark : 0))
                         refuse(row);
                 } else if (held.number < 1 || held.number > map_.settings().old_mark()) {
                     refuse(row);

@@ -191,7 +191,24 @@ void compare_refusal(const plant_run& run, std::span<const std::string> row) {
     compare_work(run.plants.work(), row[8]);
 }
 
-void compare_capture(const scene_source& source, const window_limits& limits, std::span<const std::string> row) {
+using trace_rows = std::vector<std::vector<std::string>>;
+
+/// Only a chunk off the raster prepares nothing. A managed window leaves it out, and its generation still answers.
+bool off_raster(const std::vector<std::string>& row) {
+    REQUIRE(row.size() == 9);
+    return row[4] == "0" && split(row[8], ',')[2] == "0";
+}
+
+void compare_chunk(const plant_columns& columns, std::string_view digest, const plant_work& work,
+                   const std::vector<std::string>& row) {
+    CHECK(columns.xs.size() == integer<std::size_t>(row[5]));
+    CHECK(map_plant_columns::column_digest(plant_status::complete, columns) == row[6]);
+    CHECK(digest == row[7]);
+    CHECK(map_plant_columns::work_text(work) == row[8]);
+}
+
+void compare_capture(const scene_source& source, const window_limits& limits, std::span<const std::string> row,
+                     const trace_rows& chunks) {
     const window_scope scope(row);
     window_inputs inputs(*source.map, source.generation, scope.value, limits.scene);
     scene_foliage_discovery_work work;
@@ -215,12 +232,20 @@ void compare_capture(const scene_source& source, const window_limits& limits, st
     CHECK(inputs.held() <= integer<std::uint64_t>(row[20]));
     if (row[21] != "0")
         CHECK(inputs.admitted().peak_bytes <= integer<std::uint64_t>(row[21]));
+    for (const auto& chunk : chunks)
+        if (off_raster(chunk)) {
+            const auto made = generate_scene_plant_chunk(
+                *capture.kernel, chunk[1], {integer<std::int32_t>(chunk[2]), integer<std::int32_t>(chunk[3])});
+            REQUIRE(made.status == plant_status::complete);
+            compare_chunk(made.columns, made.digest, made.work, chunk);
+        }
 }
 
-using trace_rows = std::vector<std::vector<std::string>>;
-
-void compare_chunks(plant_run& run, std::span<const std::string> window, const trace_rows& chunks) {
+void compare_chunks(plant_run& run, std::span<const std::string> window, trace_rows chunks) {
+    std::erase_if(chunks, off_raster);
     REQUIRE(run.window.state() == window_state::working);
+    if (chunks.empty())
+        run.window.advance();
     std::vector<std::uint64_t> added;
     for (const auto& row : chunks) {
         CAPTURE(row[1]);
@@ -248,10 +273,7 @@ void compare_chunks(plant_run& run, std::span<const std::string> window, const t
         const auto& row = chunks[at];
         const auto& chunk = *rows.chunks[at];
         CHECK(chunk_name(rows.layers, chunk.key) == row[1] + "/" + row[2] + "/" + row[3]);
-        CHECK(chunk.columns.xs.size() == integer<std::size_t>(row[5]));
-        CHECK(map_plant_columns::column_digest(plant_status::complete, chunk.columns) == row[6]);
-        CHECK(chunk.digest == row[7]);
-        CHECK(map_plant_columns::work_text(chunk.work) == row[8]);
+        compare_chunk(chunk.columns, chunk.digest, chunk.work, row);
         // The last chunk gives the inputs back, so only the others can show what one chunk adds.
         if (at + 1 < chunks.size())
             CHECK(added[at] <= static_cast<std::uint64_t>(chunk.work.retained_bytes));
@@ -263,7 +285,7 @@ void compare_window(const scene_source& source, std::span<const std::string> row
     const auto limits = limits_of(row[5]);
     const window_scope scope(row);
     if (row[6] == "0")
-        compare_capture(source, limits, row);
+        compare_capture(source, limits, row, chunks);
     if (row[6] == "0" && chunks.empty())
         return;
     plant_run run(source, scope.value, limits);
@@ -347,6 +369,31 @@ TEST_CASE("a whole plant window holds its rows, each chunk on its own charge, an
     CHECK(run.held() == charged);
     CHECK(run.window.advance() == window_state::whole);
     CHECK(run.held() == charged);
+}
+
+TEST_CASE("a plant window makes and charges no chunk that its raster cannot reach" *
+          doctest::test_suite("map_scene_plant_window")) {
+    const auto source = open_scene({"shore", "whole"});
+    const auto around = [](float low, float high) {
+        constexpr static std::array roles{surface_role::support_floor, surface_role::ceiling,
+                                          surface_role::paint_override};
+        return scene_scope{{{}, {low, low}, {high, high}, {}, {}, roles, {}, {}},
+                           {low, -64, low, high, 32, high},
+                           scene_channels::all};
+    };
+    // A chunk is 8 m wide and the raster ends after a few, so nearly all of these lie beside it.
+    window_limits limits;
+    limits.scene.demand.prepared_bytes = 1'048'576;
+    plant_run wide(source, around(-100, 100), limits);
+    REQUIRE(wide.finish() == window_state::whole);
+    REQUIRE_FALSE(wide.plants.rows()->chunks.empty());
+    CHECK(std::ranges::all_of(wide.plants.rows()->chunks,
+                              [](const auto& chunk) { return chunk->work.prepare_scopes != 0; }));
+
+    plant_run beside(source, around(100, 110));
+    REQUIRE(beside.finish() == window_state::whole);
+    CHECK(beside.plants.work().chunks > 0);
+    CHECK(beside.plants.rows()->chunks.empty());
 }
 
 TEST_CASE("a chunk short of samples, scopes or faces ends its plant window and later calls repeat the refusal" *

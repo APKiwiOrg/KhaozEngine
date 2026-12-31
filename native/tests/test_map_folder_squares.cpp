@@ -226,6 +226,78 @@ TEST_CASE("a damaged square stays apart from its neighbours") {
     CHECK(blind->state({0, 0}) == square_state::not_loaded);
 }
 
+TEST_CASE("a damaged square never makes a number of a healthy one wrong") {
+    const map_copy copy("yard");
+    // The post was made in the square beside its own, and nothing else of that square reaches this one.
+    const auto reach = copy.read("pages/r_-1_-1.reach.jsonl");
+    const auto start = reach.find("[\"in\"");
+    copy.edit("pages/r_-1_-1.reach.jsonl",
+              {std::string_view(reach).substr(start, reach.find('\n', start) + 1 - start), ""});
+    copy.edit("pieces/s_0_-1.things.jsonl", {"\"z\":-1}\n", "\"z\":-1,\"mark\":3}\n"});
+    const auto number = std::to_string(number_of({{0, -1}, 3}).value_or(0));
+    copy.edit("pieces/s_-1_-1.things.jsonl", {"\"numericId\":\"117\"", "\"numericId\":\"" + number + "\""});
+    constexpr square_window healthy{{-1, -1}, {-1, -1}};
+    CHECK_FALSE(loaded_map(copy.place())->load(everything).has_value());
+
+    const auto check = [&](folder_fault fault) {
+        loaded_map map(copy.place());
+        CHECK(failure_of(map->load(square_place{0, -1})).fault == fault);
+        CHECK(map->state({0, -1}) == square_state::damaged);
+        CHECK_FALSE(map->load(healthy).has_value());
+        CHECK(map->state({-1, -1}) == square_state::loaded);
+    };
+    copy.write({"pieces/s_0_-1.ground.jsonl", "{}"});
+    check(folder_fault::wrong_length);
+    std::filesystem::remove(copy.path("pages/r_0_-1.region.jsonl"));
+    check(folder_fault::missing);
+}
+
+TEST_CASE("a transfer keeps its number unless its building lives in the same square") {
+    const map_files yard("yard");
+    const row_form form{canonical_object(yard.settings_line)};
+    // The square holds the buildings a, b, bath and tower, and canopy, which is removed.
+    struct moved {
+        std::string_view building;
+        std::int64_t number;
+        bool kept;
+    };
+    constexpr std::array<moved, 9> rows{{{"a", 201, false},
+                                         {"a", 202, false},
+                                         {"aa", 203, true},
+                                         {"canopy", 204, true},
+                                         {"canopy", 205, true},
+                                         {"canopy2", 206, true},
+                                         {"tower", 207, false},
+                                         {"tower", 208, false},
+                                         {"zoo", 209, true}}};
+    auto text = read_bytes(yard.folder / "pieces/s_0_-1.things.jsonl");
+    const auto line = [](const moved& row) {
+        const auto number = std::to_string(row.number);
+        return R"({"transfer":{"instanceId":")" + std::string(row.building) +
+               R"(","binding":{"child":{"kind":"Placement","key":")" + number + R"("},"worldId":"moved)" + number +
+               R"(","numericId":")" + number + "\",\"removed\":false}}}\n\n";
+    };
+    // The rows of the file for b and bath stand between aa and canopy.
+    std::string before, after;
+    for (const auto& row : rows)
+        (row.building < "b" ? before : after).append(line(row));
+    const auto first = text.find("{\"transfer\"");
+    const auto behind = text.find("\n\n", text.rfind("{\"transfer\"")) + 2;
+    text.insert(behind, after).insert(first, before);
+
+    folder_bytes file;
+    const auto bytes = std::as_bytes(std::span(text));
+    file.bytes.assign(bytes.begin(), bytes.end());
+    folder_budget budget;
+    const auto piece = read_things_piece(std::move(file), {0, -1}, "\"yard\"", form, budget);
+    for (const auto& row : rows) {
+        CAPTURE(row.number);
+        const auto held = std::ranges::find(piece.numbers, row.number, &held_number::number);
+        REQUIRE(held != piece.numbers.end());
+        CHECK(held->kept == row.kept);
+    }
+}
+
 TEST_CASE("every row of a piece has one form, and another one is refused at its line") {
     using enum folder_fault;
     struct change_row {

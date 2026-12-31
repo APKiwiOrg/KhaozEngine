@@ -174,13 +174,14 @@ std::vector<std::int32_t> id_buckets_of(std::string_view name, std::int32_t buck
     std::vector<std::int32_t> all;
     sha256_stream hash;
     // Every part of the name that ends before a slash, and the whole name at last.
-    for (std::size_t start = 0;;) {
-        const auto end = name.find('/', start == 0 ? 0 : start + 1);
+    for (std::size_t start = 0, next = 0;;) {
+        const auto end = name.find('/', next);
         hash.append(std::as_bytes(std::span(name.substr(start, end == std::string_view::npos ? end : end - start))));
         all.push_back(bucket_of(hash.digest(), buckets));
         if (end == std::string_view::npos)
             break;
         start = end;
+        next = end + 1;
     }
     std::vector<std::int32_t> found;
     for (const auto bucket : all | std::views::reverse)

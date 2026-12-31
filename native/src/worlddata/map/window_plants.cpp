@@ -1,6 +1,7 @@
 #include "window_plants.hpp"
 
 #include "membership_byte_sizes.hpp"
+#include "plant_raster.hpp"
 #include "scene_foliage_kernel.hpp"
 #include "scene_preparation_inventory.hpp"
 #include "window_bytes.hpp"
@@ -47,6 +48,21 @@ scene_foliage_window plan(window_inputs& window, std::int32_t owner_candidates,
     auto& result = *std::get_if<scene_foliage_window>(&planned);
     work.chunks = result.chunk_descriptors;
     return std::move(result);
+}
+
+/// The managed window skips a chunk that is proven off its raster before it looks at any limit.
+void leave_out_off_raster(window_plant_capture& capture) {
+    const fp::FpScope scope;
+    std::erase_if(capture.chunks, [&](const window_plant_key& key) {
+        const auto* layer = capture.kernel->captured_layer(capture.layers[key.layer]);
+        if (layer == nullptr)
+            return false;
+        plant_chunk_view chunk({0, 0});
+        chunk.layer = layer->description;
+        chunk.chunk = key.chunk;
+        const auto rectangle = plant_chunk_rectangle(scope, chunk);
+        return rectangle && plant_known_off_raster(scope, *layer->description, *rectangle);
+    });
 }
 
 } // namespace
@@ -109,6 +125,7 @@ bool window_plants::advance(window_step step, window_inputs& window) {
     if (step == window_step::plant_inputs) {
         capture_ =
             std::make_unique<window_plant_capture>(capture_window_plants(window, limits_.owner_candidates, work_));
+        leave_out_off_raster(*capture_);
         rows_ = std::make_unique<window_plant_rows>(window_plant_rows{window.ledger().begin()});
         made_.reserve(capture_->chunks.size());
         return true;

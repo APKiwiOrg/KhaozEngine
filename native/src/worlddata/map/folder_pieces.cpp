@@ -86,14 +86,20 @@ class number_reader {
     }
 
   private:
-    /// A building that is not in this square has no transfers here either, so its numbers are only kept.
-    [[nodiscard]] bool building_removed(std::string_view id) const {
+    /// A building that is not in this square has no transfers here either, so its numbers are only kept. The rows of
+    /// buildings and transfers have the same order, so each building is read once, however many transfers it has.
+    [[nodiscard]] bool building_removed(std::string_view id) {
         const auto buildings = piece_.of(thing_list::instance);
-        const auto found = std::ranges::lower_bound(
-            buildings, id, [](std::string_view a, std::string_view b) { return canonical_order(a, b) < 0; },
-            [](std::string_view row) { return canonical_object(row).at("id"); });
-        return found == buildings.end() || canonical_object(*found).at("id") != id ||
-               canonical_object(*found).is_true("removed");
+        for (; next_ < buildings.size(); ++next_, building_ = {}) {
+            if (building_.empty()) {
+                const canonical_object row(buildings[next_]);
+                building_ = row.at("id");
+                removed_ = row.is_true("removed");
+            }
+            if (const auto order = canonical_order(building_, id); order >= 0)
+                return order != 0 || removed_;
+        }
+        return true;
     }
 
     void add_binding(const folder_cells& cells, std::string_view text, std::uint64_t line, bool removed) {
@@ -111,6 +117,10 @@ class number_reader {
     }
 
     things_piece& piece_;
+    /// The first building that does not stand before the last transfer, and its name once it has been read.
+    std::size_t next_ = 0;
+    std::string_view building_;
+    bool removed_ = false;
 };
 
 /// How often a text stands in another one, which bounds the numbers that a piece can hold.

@@ -241,6 +241,10 @@ TEST_CASE("a number says which square has given it") {
 TEST_CASE("a name is found whichever of its pages holds it") {
     CHECK(id_buckets_of("a", 8) == std::vector<std::int32_t>{2});
     CHECK(id_buckets_of("a/b/c", 1024) == std::vector<std::int32_t>{882, 448, 274});
+    CHECK(id_buckets_of("/x", 1024) == std::vector<std::int32_t>{817, 66});
+    CHECK(id_buckets_of("//", 1024) == std::vector<std::int32_t>{918, 690, 66});
+    CHECK(id_buckets_of("/b/leaf", 1024) == std::vector<std::int32_t>{849, 185, 66});
+    CHECK(id_buckets_of("a//leaf", 1024) == std::vector<std::int32_t>{618, 438, 274});
     CHECK(id_buckets_of("prefab/tower%2F1/Light/x", 1) == std::vector<std::int32_t>{0});
     // Children stand with their building, and everything else by its own name.
     const map_copy copy("yard");

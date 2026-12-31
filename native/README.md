@@ -4063,8 +4063,8 @@ steps 19001 to 19009 for decks and of steps 20100 to 20109 for boxes. Queries ar
 others.
 
 `TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
-and compares the colliders of `TileColliderBuilder` with the frozen rows, so the WorldData tests need no reference to
-physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
+and compares its frozen managed authored projection with the frozen rows, so the WorldData tests need no
+reference to physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
 
 Steps 21001 to 21007 replay the [water mask cut](src/worlddata/tiles/water_mask.hpp). The native side calls the kernel. The
 managed side calls the C export and compares it with `TileWaterBodies`. Their payload is operation 1 `cover-mask` and the
@@ -6664,6 +6664,11 @@ collider hash format.
 heights and the `drawn-ground-v1` fingerprint. It can also return the `tile-content-v1` digest. Both reads take
 a held version and copy into caller-owned arrays. A short buffer reports the required counts before writing any
 array. The arrays can be used after the caller releases the version.
+
+Both public forms of `TileWorldColliders.Build` use these reads. Their transfer buffers are scoped native memory.
+The managed list seeds weak vertex and index arrays from the mesh output and keeps the captured plane-zero
+ground available for rebuilding those arrays. Bounds, collider hashes and movement fingerprints come from the
+native answers. `AddTo` still registers each static in list order.
 
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype

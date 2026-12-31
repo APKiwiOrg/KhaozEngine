@@ -57,6 +57,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Fixed: a query without a traversal graph and with a very large `PathQueryBudget.SnapRadius`, no open cell near, took time
   with the cube of the radius, and an infinite radius never came back. A snap looks only at cells of the grid, and a
   planning request pays only for those, so near or beyond the edge its route can be ready a call earlier.
+- `TileWorldColliders.Build` reads the ordered collider list, widened bounds, hash, and movement ground capture
+  from native worlddata. Collider hashes and movement fingerprints remain compatible with existing navigation bakes.
+  Ground mesh arrays are read-only copies and are rebuilt from captured ground if collected. In the 36-region fixture
+  the list kept 20,431,608 managed bytes after collection, down from 34,609,848. On five Linux x64 runners the median
+  Build plus AddTo changed by -3.9% to +2.2% at 36 regions and -30.2% to -4.8% at four regions.
+- **Breaking.** `TileWorldColliders.Build` refuses a tile size that is zero, negative or nonfinite with
+  `ManifestTileSizeInvalid` before it reads regions.
+- **Breaking.** When several inputs are invalid, the automatic-identity collider build refuses invalid thickness
+  before a region plane-count mismatch. Native catalog staging refuses an unlabelled catalog before a missing
+  collision height when both are present.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.
@@ -96,8 +106,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - A full collision bake without a ground rule of the game 1.29 to 0.23 ms
   - `TileCollisionBaker.Rebake` of 64 by 64 tiles 62 to 6.4 us, and the rebake after a dense scatter of 7,275 objects 49.6
     to 0.59 ms
-  - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
-    the same, so a navigation bake stays valid
 - A character step against installed boxes and meshes is faster where it needs exact sweep arithmetic, and answers the
   same bit for bit. The arithmetic now copies and clears only the words a number uses. Lowest average time per step
   over 600 steps, out of four rounds, on an Apple M2 Max, before and after:

@@ -35,10 +35,12 @@ GroundMoveContext context = new(
     movementQueries: movementView);
 ```
 
-`TileWorldColliders.Build(document, catalogs, options)` describes the loaded regions as data and registers
-nothing. Both `Build` overloads require a finite, positive tile size. An invalid size raises a
-`TileWorldException` with reason `ManifestTileSizeInvalid`, field `tileSize` and the refused size before
-reading the regions. `AddTo(fullWorld)` adds every collider as a static and returns a `TileColliderRegistration`, whose
+`TileWorldColliders.Build(document, catalogs, options)` reads the collider list, bounds, hash and movement
+ground snapshot from native worlddata. It describes the loaded regions without registering them. Both `Build`
+overloads require a finite, positive tile size. An invalid size raises a `TileWorldException` with reason
+`ManifestTileSizeInvalid`, field `tileSize` and the refused size before reading regions. Ground mesh vertices
+and indices are read-only copies. A retained shape keeps the captured ground alive and rebuilds its arrays if
+they are collected. `AddTo(fullWorld)` adds each collider as a static and returns a `TileColliderRegistration`, whose
 `Remove()` or `Dispose()` takes them out again. The complete world retains its ground meshes for simulation,
 general queries and navigation capture. `CreateMovementQueryView()` is lazy and creates a non-owning view that
 excludes only this registration's analytic ground, so walls, blocked tiles, objects, walk surfaces and later
@@ -309,10 +311,13 @@ complete collider hash and tuning unchanged. Consumer material policies belong i
 
 Inspect the reason and identifiers rather than parsing the developer-facing message.
 `TileColliderOptionsRangeException` derives from `ArgumentOutOfRangeException`, so existing range catches still
-match. Missing collision heights keep the exact `TileWorldException` type.
+match. Missing collision heights keep the exact `TileWorldException` type. Option validation precedes
+native admission. A loaded world's catalogs must have source labels before placement can report a missing
+collision height.
 
 | Exception and reason | What it refuses | Identifiers |
 | --- | --- | --- |
+| `TileWorldException`, `TileWorldRefusal.ManifestTileSizeInvalid` | A tile size that is zero, negative or nonfinite | `Field = tileSize`, `TileSize` |
 | `TileColliderOptionsRangeException`, `TileColliderOptionsRefusal.OptionNotFinitePositive` | A thickness or set blocked height that is not finite and positive | `OptionName`, `ParamName = options`, `ActualValue` |
 | `TileWorldException`, `TileWorldRefusal.ColliderCollisionHeightMissing` | A collidable placed archetype without a collision height, other than a `Solid` or `Diagonal` one that lists collision boxes | `ArchetypeId`, `CollisionKind`, `ObjectId`, `Tile` including its known plane |
 
@@ -546,7 +551,7 @@ hash, it built before the field existed.
 - Plane 0 only: its ground, its objects and their walk surfaces. Anything on another plane, every roof and an object
   whose archetype the catalogs do not define get no collider. A plane-0 `Solid` roof is still blocked by the tile
   collision map, so the two disagree there.
-- A `TileSettings.NoDraw` tile has no ground triangle and no blocked box, so it is a hole in the physics floor.
+- A `TileSettings.NoDraw` tile has no ground triangle. A void or explicitly blocked tile still gets a blocked box.
 - Nothing collides at the edge of the loaded world or across a missing region inside it. The floor sampler carries on
   level there, so a body keeps walking on an invisible floor. Author a blocked border around the playable area.
 - A down ray exactly on an outer edge of the drawn ground, the loaded world's boundary or a drawn tile beside an

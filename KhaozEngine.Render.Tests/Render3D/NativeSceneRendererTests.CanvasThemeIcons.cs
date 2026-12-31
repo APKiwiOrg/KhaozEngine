@@ -58,6 +58,17 @@ public sealed partial class NativeSceneRendererTests
         ThemePixel(pixels, 14, 20, Vector4.Zero, stride: 96);
         ThemePixel(pixels, 15, 20, paint * 0.86f, tolerance: 3, stride: 96);
 
+        rows.Clear();
+        rows.Box(new Vector4(1, 1, 4, 4), Vector4.One);
+        icons.Icon(theme, box, theme.Styles.Icon("square"), new(40, 30), 0.001f);
+        rows.BeginTransform(Matrix3x2.CreateScale(0.001f) * Matrix3x2.CreateTranslation(20, 25));
+        new ThemeTextDrawing(rows).Label(theme, box, "Tiny", new(0, 0, 80, 40), new ThemeTextLayout());
+        rows.EndTransform();
+        byte[] reduced = ReadThemeRows(device, rows, 96, 64);
+        ThemePixel(reduced, 2, 2, new Vector4(255), stride: 96);
+        ThemePixel(reduced, 40, 30, Vector4.Zero, stride: 96);
+        ThemePixel(reduced, 20, 25, Vector4.Zero, stride: 96);
+
         folder.Write("""
             "styles":{"box":{}},
             "icons":{"font":"icons","names":{"missing":"e006"}}

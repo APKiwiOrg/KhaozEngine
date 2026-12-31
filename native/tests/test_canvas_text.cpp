@@ -387,7 +387,7 @@ TEST_SUITE("CanvasText") {
         };
         plan display;
         bool changed = false;
-        for (float size : {10.0F, 11.0F, 12.0F, 13.0F, 14.0F, 15.0F, 16.0F, 17.0F, 18.0F}) {
+        for (float size : {10.0F, 11.0F, 12.0F, 13.0F, 14.0F, 15.0F, 16.0F, 17.0F, 18.0F, 20.0F, 23.0F, 26.0F}) {
             const float fitted = top_at(size, 0, display);
             const float exact = top_at(size, KHAOZ_TEXT_NO_HEIGHT_FIT, display);
             CHECK(exact == std::floor(32 + bounds.top * size + 1.0F / 128));

@@ -1572,7 +1572,7 @@ precedence. Text drawn in a box follows the box's content offset.
 The rectangle specifies left, centre or right and top, middle or bottom. Ascent and descent round to whole layout units.
 The CSS line box has 1/64-unit precision. The first baseline is the integer part of half the line height plus half the
 difference of ascent and descent. Subsequent lines advance by the line height. The baseline rounds down after the
-screen factor is applied. The canvas snaps letters horizontally to quarters of a pixel. Em size caps at 256 device
+screen factor is applied. The canvas snaps letters horizontally to quarters of a pixel. Em size caps at 512 device
 pixels and stroke growth caps at 16.
 
 A layout measures in units and keeps its broken lines until the text, resolved style, width, line limit, theme table

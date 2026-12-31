@@ -2888,7 +2888,8 @@ their graphics state again before continuing.
 `SpriteBatch` can splice canvas groups between sprite runs on a native single-sample target with one color
 attachment. The target must preserve its attachments across passes so that an isolated layer can temporarily
 use another framebuffer. Canvas rows use the device-pixel basis of the active viewport, with the remaining
-affine map applied on the canvas. The sprite scissor surrounds the rows in framebuffer space and is restored
+affine map applied on the canvas. Turned or reflected groups with text draw at rest and transform the composite,
+so the letter cache still sees its upright coordinates. The sprite scissor surrounds the rows in framebuffer space and is restored
 before later sprite draws. Canvas groups preserve submission order, including in a pass that opted into
 sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior. Batches on the same
 recording thread borrow the same canvas for a device and output format. The last batch releases it after its GPU drain.

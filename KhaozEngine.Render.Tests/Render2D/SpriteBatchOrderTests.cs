@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
@@ -42,6 +43,7 @@ namespace KhaozEngine.Tests.Render2D
             }
 
             public SpriteBatch Batch { get; }
+            internal FakeGpuDevice Device => _device;
             public RecordingGpuCommandList Commands { get; }
             public Texture2D A { get; }
             public Texture2D B { get; }
@@ -245,6 +247,45 @@ namespace KhaozEngine.Tests.Render2D
 
             Assert.Equal(5, h.Commands.DrawCount);
             Assert.Equal(2, h.Batch.FrameStats.Flushes);
+        }
+
+        [Fact]
+        public void SpriteOnlyPassKeepsItsDrawAndByteStream()
+        {
+            using var h = new BatchHarness();
+            h.Commands.CapturePayloads = true;
+            h.Commands.CaptureBindings = true;
+            h.Commands.CaptureInstancedBindings = true;
+            var writes = new List<(IGpuBuffer Buffer, uint Offset, byte[] Bytes)>();
+            h.Device.OnSpanWrite = (buffer, offset, bytes) => writes.Add((buffer, offset, bytes));
+
+            h.Batch.Begin(SamplerMode.Point);
+            h.Batch.Draw(h.A, new Rect(2, 4, 6, 8), new Color(0.25f, 0.5f, 0.75f));
+            h.Batch.End();
+
+            Matrix4x4 projection = Matrix4x4.CreateOrthographicOffCenter(0, 64, 64, 0, -1, 1);
+            Assert.Equal(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in projection, 1)).ToArray(),
+                Assert.Single(h.Commands.Uploads).Data);
+
+            var write = Assert.Single(writes);
+            Assert.Equal(0u, write.Offset);
+            float[] corners = [
+                2, 4, 0, 0,  8, 4, 1, 0,  8, 12, 1, 1,
+                2, 4, 0, 0,  8, 12, 1, 1,  2, 12, 0, 1
+            ];
+            float[] vertices = new float[6 * 16];
+            for (int index = 0; index < 6; index++)
+            {
+                corners.AsSpan(index * 4, 4).CopyTo(vertices.AsSpan(index * 16, 4));
+                vertices[index * 16 + 4] = 0.25f;
+                vertices[index * 16 + 5] = 0.5f;
+                vertices[index * 16 + 6] = 0.75f;
+                vertices[index * 16 + 7] = 1;
+            }
+            Assert.Equal(MemoryMarshal.AsBytes(vertices.AsSpan()).ToArray(), write.Bytes);
+            var draw = Assert.Single(h.Commands.Bindings);
+            Assert.Equal((6u, 0u), (draw.ElementCount, draw.VertexStart));
+            Assert.Same(write.Buffer, draw.VertexBuffers[0]);
         }
 
         [Fact]

@@ -83,15 +83,15 @@ public sealed class ThemeTextDrawingTests
     }
 
     [Theory]
-    [InlineData(2f, 8, 4)]
-    [InlineData(8f, 16, 16)]
-    [InlineData(float.MaxValue, 16, 10_000_000)]
-    public void Canvas_style_stays_within_native_limits_at_large_scales(float factor, float growth, float spacing)
+    [InlineData(2f, 256, 8, 4)]
+    [InlineData(8f, 512, 16, 16)]
+    [InlineData(float.MaxValue, 512, 16, 10_000_000)]
+    public void Canvas_style_stays_within_native_limits_at_large_scales(float factor, float em, float growth, float spacing)
     {
         using var rig = new Rig(factor, rootSize: 128);
         rig.Text.Text(rig.Assets, rig.Caption, "AB", rig.Bounds, rig.Layout);
         var style = rig.Rows.Tables.Texts[0].style;
-        Assert.Equal((256f, growth, spacing), (style.size, style.thicken, style.spacing));
+        Assert.Equal((em, growth, spacing), (style.size, style.thicken, style.spacing));
         Assert.True(rig.Assets.Font(0).Measure("AB", style) > 0);
     }
 

@@ -81,8 +81,13 @@ namespace KhaozEngine.Tests.Gpu
             OnWaitForIdle?.Invoke();
         }
 
-        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged =>
+        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged
+        {
             OnBufferUpdate?.Invoke(b);
+            if (OnSpanWrite is { } observe) observe(b, offsetBytes, MemoryMarshal.AsBytes(data).ToArray());
+        }
+
+        internal Action<IGpuBuffer, uint, byte[]>? OnSpanWrite { get; set; }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged =>
             OnBufferUpdate?.Invoke(b);
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged

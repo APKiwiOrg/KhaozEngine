@@ -6,7 +6,7 @@ namespace KhaozEngine.Gui.Styles;
 
 internal static class ThemeTextFormat
 {
-    private const float LargestEm = 256;
+    private const float LargestEm = 512;
 
     internal static CanvasTextFormat CanvasStyle(in TextLook look, float factor) => new(
         Em(look.Size, factor),

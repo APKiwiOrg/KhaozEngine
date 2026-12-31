@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render2D.Internal;
@@ -97,6 +98,19 @@ public sealed partial class NativeSceneRendererTests
         byte[] canvas = surface.Read();
         AssertCanvasRgb(surface, sprite, 18, 14, 255, 255, 255);
         Assert.Equal(sprite, canvas);
+
+        using var font = new NativeFont(DefaultFont.Bytes);
+        surface.Record(() =>
+        {
+            batch.Begin(transform, SamplerMode.Point);
+            batch.OpenCanvas(out _)!.Text(font, "Hi", new Vector2(2, 3), new khaoz_text_style { size = 8 }, Vector4.One);
+            batch.End();
+        });
+        byte[] letters = surface.Read();
+        bool visible = false;
+        for (int index = 0; index < letters.Length; index += 4)
+            visible |= letters[index] > 128;
+        Assert.True(visible);
     }
 
     private static void CanvasBatchKeepsItsWarmStorage(IGpuDevice device)

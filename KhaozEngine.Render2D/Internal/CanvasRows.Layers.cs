@@ -22,5 +22,21 @@ internal sealed partial class CanvasRows
         Write(transform[4..], new Vector4(matrix.M12, matrix.M22, matrix.M32, 0));
     }
 
+    internal void ReplaceTransformWithRestLayer(int index, Vector4 bounds)
+    {
+        ref var row = ref _rows[index];
+        row.kind = (uint)KHAOZ_CANVAS_LAYER_BEGIN;
+        row.flags = (uint)KHAOZ_CANVAS_AT_REST;
+        row.parameters[0] = 1;
+        Write(row.bounds, bounds);
+    }
+
+    internal bool HasTextSince(int first)
+    {
+        foreach (ref readonly var row in Written[first..])
+            if (row.kind == (uint)KHAOZ_CANVAS_TEXT) return true;
+        return false;
+    }
+
     internal void EndLayer() => Append(KHAOZ_CANVAS_LAYER_END);
 }

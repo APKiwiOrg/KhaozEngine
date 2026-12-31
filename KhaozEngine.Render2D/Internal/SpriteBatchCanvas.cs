@@ -15,6 +15,7 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
     private IGpuFramebuffer? _target;
     private int _count, _beforeRun, _vertexCount, _start;
     private bool _open, _transformed, _clipped;
+    private Matrix3x2 _transform;
 
     internal bool HasPendingRows => _count != 0 || _open && _rows.Written.Length > _start;
     internal int Count => _count;
@@ -31,10 +32,11 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
         _beforeRun = beforeRun;
         _open = true;
         _clipped = clip.HasValue;
-        _transformed = !space.Transform.IsIdentity;
+        _transform = space.Transform;
+        _transformed = !_transform.IsIdentity;
         if (clip is { } region)
             _rows.BeginClip(new Vector4(region.X, region.Y, region.Width, region.Height));
-        if (_transformed) _rows.BeginTransform(space.Transform);
+        if (_transformed) _rows.BeginTransform(_transform);
         _start = _rows.Written.Length;
         return _rows;
     }
@@ -49,12 +51,37 @@ internal sealed class SpriteBatchCanvas(IGpuDevice device) : IDisposable
             return;
         }
 
-        if (_transformed) _rows.EndTransform();
+        if (_transformed) EndMapping();
         if (_clipped) _rows.EndClip();
         if (_count == _groups.Count) _groups.Add(new(new CanvasRows(), _beforeRun));
         Group group = _groups[_count];
         _rows.Exchange(group.Rows);
         _groups[_count++] = group with { BeforeRun = _beforeRun };
+    }
+
+    private void EndMapping()
+    {
+        // The native letter cache takes positive, axis-aligned coordinates. Rotate or reflect its pixels as a layer.
+        bool turns = _transform.M12 != 0 || _transform.M21 != 0 || _transform.M11 <= 0 || _transform.M22 <= 0;
+        if (!turns || !_rows.HasTextSince(_start) || !Matrix3x2.Invert(_transform, out Matrix3x2 inverse))
+        {
+            _rows.EndTransform();
+            return;
+        }
+        Vector4 bounds = EnclosingTarget(inverse, _target!.Width, _target.Height);
+        _rows.ReplaceTransformWithRestLayer(_start - 1, bounds);
+        _rows.EndLayer();
+    }
+
+    private static Vector4 EnclosingTarget(Matrix3x2 inverse, uint width, uint height)
+    {
+        Vector2 origin = inverse.Translation;
+        Vector2 right = Vector2.Transform(new(width, 0), inverse);
+        Vector2 bottom = Vector2.Transform(new(0, height), inverse);
+        Vector2 corner = Vector2.Transform(new(width, height), inverse);
+        Vector2 start = Vector2.Min(Vector2.Min(origin, right), Vector2.Min(bottom, corner));
+        Vector2 end = Vector2.Max(Vector2.Max(origin, right), Vector2.Max(bottom, corner));
+        return new(start.X, start.Y, end.X - start.X, end.Y - start.Y);
     }
 
     internal int BeforeRun(int index) => _groups[index].BeforeRun;

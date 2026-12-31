@@ -2051,6 +2051,10 @@ REQUIRED = {
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasMatchesTheSpriteBatchContract(item: "{item}")'
             for item in ("box", "picture", "tinted", "rounded", "clip", "additive")
         ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
+            for foreign in ("False", "True")
+        ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
@@ -2072,6 +2076,10 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasMatchesTheSpriteBatchContract(item: "{item}")'
             for item in ("box", "picture", "tinted", "rounded", "clip", "additive")
+        ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
+            for foreign in ("False", "True")
         ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",

@@ -182,6 +182,55 @@ TEST_SUITE("CanvasPlan") {
         CHECK(items.front().geometry == vector{2, 0, 5, 3});
     }
 
+    TEST_CASE("Bad table references and excessive nesting identify the first refused row") {
+        auto image = box({0, 0, 1, 1});
+        image.kind = KHAOZ_CANVAS_PICTURE;
+        image.data = 1;
+        const std::array pictures{khaoz_canvas_picture{7, KHAOZ_CANVAS_POINT, 0}};
+        const auto good = box({0, 0, 1, 1});
+        const std::array valid{good, image};
+        plan display;
+        display.read({valid, {}, pictures});
+        REQUIRE(display.instances().size() == 2);
+
+        image.data = 2;
+        const std::array invalid{good, image};
+        try {
+            display.read({invalid, {}, pictures});
+            FAIL_CHECK("An absent picture row was accepted");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_TABLE);
+            CHECK(failure.row == 1);
+        }
+
+        auto clip = good;
+        clip.kind = KHAOZ_CANVAS_CLIP_BEGIN;
+        std::array<khaoz_canvas_row, 2 * size_t{KHAOZ_CANVAS_MAX_NESTING}> maximum{};
+        const auto clips = std::span{maximum};
+        std::ranges::fill(clips.first<KHAOZ_CANVAS_MAX_NESTING>(), clip);
+        auto end = khaoz_canvas_row{};
+        end.kind = KHAOZ_CANVAS_CLIP_END;
+        std::ranges::fill(clips.last<KHAOZ_CANVAS_MAX_NESTING>(), end);
+        display.read({maximum});
+        maximum[KHAOZ_CANVAS_MAX_NESTING] = clip;
+        try {
+            display.read({maximum});
+            FAIL_CHECK("A deeper canvas scope was accepted");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_NESTING);
+            CHECK(failure.row == KHAOZ_CANVAS_MAX_NESTING);
+        }
+
+        const std::array surplus{end};
+        try {
+            display.read({surplus});
+            FAIL_CHECK("A surplus clip end was accepted");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_SCOPE);
+            CHECK(failure.row == 0);
+        }
+    }
+
     TEST_CASE("A refused box identifies its first bad row and rule") {
         const auto good = box({1, 2, 3, 4});
         const auto infinity = std::numeric_limits<float>::infinity();

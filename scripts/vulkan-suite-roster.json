@@ -1289,6 +1289,7 @@
         "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.SingleKeyClocksMatchWhenWrappingAndHolding",
         "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.SingleKeySamplingAndPaletteMatchTheManagedPlayer",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasMatchesTheSpriteBatchContract",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference",

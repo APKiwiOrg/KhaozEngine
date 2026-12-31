@@ -18,6 +18,7 @@ render.Device.FramePacket
 render.Device.FrameStorage
 render.Device.Loss
 render.Device.Gfx
+render.Device.CanvasInputs
 render.Device.Programs
 render.Device.Resources
 render.Device.SkinnedAssets

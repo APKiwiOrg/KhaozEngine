@@ -73,6 +73,22 @@ test::product_input collider_world(region_coord region = {0, 0}, std::optional<f
                                 std::move(dropped)});
 }
 
+/// One wall and more empty decks than the count of the rows trusts.
+test::product_input crowded_world(std::optional<float> wall_height) {
+    std::vector<region_object> objects{placed(1, "wall", {3, 3, 0})};
+    for (std::int64_t id = 2; id < 67; ++id)
+        objects.push_back(placed(id, "decks", {5, 5, 0}));
+    auto body = level({0, 0}, 100, std::move(objects));
+    body.planes.front().underlay.emplace(std::size_t{region_edge} * region_edge, std::uint16_t{1});
+    auto wall = solid("wall", wall_height);
+    wall.collision = collision_kind::wall;
+    auto empty = deck(1.0F);
+    empty.min_x = 1.0F;
+    empty.max_x = 0.0F;
+    return test::catalog_world(
+        {std::move(body)}, {std::move(wall), walkable(std::string("decks"), {1, 1}, test::walk::slots(65'536, empty))});
+}
+
 std::string hex(const std::uint8_t (&bytes)[32]) {
     digest256 digest{};
     std::ranges::transform(bytes, digest.begin(), [](std::uint8_t value) { return static_cast<std::byte>(value); });
@@ -199,6 +215,37 @@ TEST_SUITE("tiles_colliders") {
         CHECK((vertices[1].x == 64.0F && vertices[1].y == 2.0F));
         CHECK((rows[1].position.x == -60.0F && rows[1].position.z == 59.5F));
         CHECK((rows[2].tile.x == -62 && rows[2].tile.z == -62));
+    }
+
+    TEST_CASE("dropped rows neither ask for room nor hide a refusal") {
+        test::product_document document;
+        const khaoz_tiles_collider_options options{0.25F, 3.0F, 0.25F};
+        khaoz_tiles_collider_buffers buffers{};
+        khaoz_tiles_collider_counts counts{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        const auto read = [&](const auto& held) {
+            return khaoz_tiles_read_colliders(held.lease.token, &held.context, &options, &buffers, &counts, &outcome,
+                                              &refusal);
+        };
+        {
+            const auto held = document.publish(crowded_world(2.0F));
+            REQUIRE(read(held) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+            REQUIRE((counts.rows_required == 2 && counts.points_required == 24'576));
+            std::array<khaoz_tiles_collider_row, 2> rows{};
+            std::vector<khaoz_tiles_vec3> vertices(counts.points_required);
+            std::vector<std::int32_t> indices(counts.points_required);
+            buffers = {rows.data(), vertices.data(), indices.data(), counts.rows_required, counts.points_required};
+            REQUIRE(read(held) == KHAOZ_OK);
+            CHECK((counts.rows_written == 2 && counts.points_written == 24'576));
+            CHECK((rows[0].kind == KHAOZ_TILES_COLLIDER_GROUND && rows[1].kind == KHAOZ_TILES_COLLIDER_WALL));
+        }
+        buffers = {};
+        const auto held = document.publish(crowded_world(std::nullopt));
+        REQUIRE(read(held) == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_COLLIDER_COLLISION_HEIGHT_MISSING);
+        CHECK(refusal.object_id == 1);
+        REQUIRE(khaoz_tiles_release_refusal(refusal.detail) == KHAOZ_OK);
     }
 
     TEST_CASE("collider export reports missing height identifiers and rejects invalid options") {

@@ -35,12 +35,25 @@ khaoz_status missing_height(const missing_collider_height& problem, khaoz_tiles_
     return input_result(KHAOZ_ERROR_INVALID_ARGUMENT, error, refusal);
 }
 
-khaoz_status give_colliders(const collider_list& found, const khaoz_tiles_collider_buffers& buffers,
+// A larger count is not trusted, because rows that the list drops could ask for room that nobody has.
+constexpr std::uint64_t most_counted_rows = std::uint64_t{1} << 22U;
+
+khaoz_status fit_colliders(collider_list_size size, const khaoz_tiles_collider_buffers& buffers,
+                           khaoz_tiles_collider_counts& counts) {
+    return size_product<product_size>(
+        {{size.rows, buffers.row_capacity, {counts.rows_written, counts.rows_required}},
+         {size.points, buffers.point_capacity, {counts.points_written, counts.points_required}}});
+}
+
+khaoz_status give_colliders(const collider_list& found, bool counted, const khaoz_tiles_collider_buffers& buffers,
                             khaoz_tiles_collider_counts& counts) {
-    std::uint64_t points = 0;
+    collider_list_size size{found.rows.size(), 0};
     for (const auto& mesh : found.meshes)
-        points += mesh.positions.size();
-    if (found.rows.size() > counts.rows_required || points > counts.points_required)
+        size.points += mesh.positions.size();
+    if (!counted)
+        if (const auto status = fit_colliders(size, buffers, counts); status != KHAOZ_OK)
+            return status;
+    if (size.rows > counts.rows_required || size.points > counts.points_required)
         return KHAOZ_ERROR_INTERNAL;
 
     std::uint32_t first = 0;
@@ -117,13 +130,13 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_colliders(khaoz_worldstore_token lease,
         const auto positive = [](float size) { return std::isfinite(size) && size > 0.0F; };
         if (!positive(options->wall_thickness) || !positive(options->deck_thickness))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
+        bool counted = true;
         return read_measured_product(
             {lease, context, product_need::catalog}, *outcome, *refusal,
             [](const auto& owner, auto&) { return count_colliders(*owner); },
             [&](collider_list_size size) {
-                return size_product<product_size>(
-                    {{size.rows, buffers->row_capacity, {counts->rows_written, counts->rows_required}},
-                     {size.points, buffers->point_capacity, {counts->points_written, counts->points_required}}});
+                counted = size.rows <= most_counted_rows;
+                return counted ? fit_colliders(size, *buffers, *counts) : khaoz_status{KHAOZ_OK};
             },
             [&](const auto& owner, auto& failure) {
                 return build_colliders(scope, *owner,
@@ -132,7 +145,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_colliders(khaoz_worldstore_token lease,
             },
             [&](const auto& found) {
                 return found.missing_height ? missing_height(*found.missing_height, *refusal)
-                                            : give_colliders(found, *buffers, *counts);
+                                            : give_colliders(found, counted, *buffers, *counts);
             });
     });
 }

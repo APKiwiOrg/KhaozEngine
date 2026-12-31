@@ -219,6 +219,10 @@ TEST_SUITE("tiles_pick") {
         CHECK((ground.tile.x == -54 && ground.tile.z == -54 && ground.distance_metres == 4.F));
         CHECK((ground.point.x == -53.5F && ground.point.y == 1.F && ground.point.z == 53.5F));
 
+        const std::array water{pool(-54, -54, 2.F)};
+        const auto shore = world.surface({0, {-53.F, 5.F, 53.F}, down, 10.F}, {regions, water, nullptr, {}, {}});
+        CHECK((shore.found && shore.tile.x == -54 && shore.tile.z == -54 && shore.distance_metres == 3.F));
+
         const auto objects = world.bodies_on(ray);
         REQUIRE(objects.size() == 1);
         CHECK((objects.front().id == 9 && objects.front().distance == 2.F));

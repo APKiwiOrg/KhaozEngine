@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 
 namespace KhaozEngine.Physics;
@@ -39,11 +40,28 @@ public sealed class ConvexHullShape(Vector3[] points) : PhysicsShape
     public Vector3[] Points { get; } = points;
 }
 
-/// <summary>A convex hull of finite local-space points with its base at the body pose.</summary>
-public sealed class TriangleMeshShape(Vector3[] vertices, int[] indices) : PhysicsShape
+/// <summary>A triangle mesh in local space.</summary>
+public sealed class TriangleMeshShape : PhysicsShape
 {
-    public Vector3[] Vertices { get; } = vertices;
-    public int[] Indices { get; } = indices;
+    readonly Vector3[]? _vertices;
+    readonly int[]? _indices;
+    readonly WeakMeshArray<Vector3>? _lazyVertices;
+    readonly WeakMeshArray<int>? _lazyIndices;
+
+    public TriangleMeshShape(Vector3[] vertices, int[] indices)
+    {
+        _vertices = vertices;
+        _indices = indices;
+    }
+
+    internal TriangleMeshShape(Func<Vector3[]> buildVertices, Func<int[]> buildIndices)
+    {
+        _lazyVertices = new(buildVertices);
+        _lazyIndices = new(buildIndices);
+    }
+
+    public Vector3[] Vertices => _lazyVertices is null ? _vertices! : _lazyVertices.Value;
+    public int[] Indices => _lazyIndices is null ? _indices! : _lazyIndices.Value;
 }
 
 /// <summary>One child of a <see cref="CompoundShape"/>, placed at a local pose.</summary>

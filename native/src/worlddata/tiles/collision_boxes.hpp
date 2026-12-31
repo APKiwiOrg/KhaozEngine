@@ -40,6 +40,8 @@ struct sourced_box {
 /// Whether physics can hold a box and the bounds it declares. The yaw has no part in it.
 [[nodiscard]] bool holds(const fp::FpScope& scope, const placed_box& box) noexcept;
 
+[[nodiscard]] vec3 rotate_collider_point(const vec3& point, const quat& turn) noexcept;
+
 /// Whether an archetype collides by its boxes: a solid or diagonal one that is no roof and lists a slot.
 [[nodiscard]] bool collides_by_boxes(const catalog_archetype& archetype) noexcept;
 

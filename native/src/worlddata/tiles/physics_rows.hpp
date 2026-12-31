@@ -7,6 +7,16 @@
 
 namespace khaoz::worlddata::tiles {
 
+struct listed_physics_object {
+    std::uint32_t slot;
+    object_handle object;
+    const catalog_archetype* archetype;
+};
+
+/// Resolved non-roof objects in z, x, id and slot order.
+[[nodiscard]] std::vector<listed_physics_object>
+list_physics_objects(const product_view& view, const region_block& body, std::int32_t plane, product_outcome& outcome);
+
 /// The box that hangs under one walk surface.
 struct sourced_deck {
     surface_source source;
@@ -15,6 +25,10 @@ struct sourced_deck {
     /// The identity for an object on a quarter turn, whose half extents lie along the world axes.
     quat orientation;
 };
+
+void add_physics_decks(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                       surface_source source, float thickness, row_tally<sourced_deck>& decks,
+                       product_outcome& outcome);
 
 /// The boxes and decks of a region in the order in which physics installs each kind.
 struct authored_rows {

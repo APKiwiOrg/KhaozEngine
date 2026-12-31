@@ -21,14 +21,6 @@ map::map()
       topology(std::make_unique<search_topology>()) {}
 map::~map() = default;
 
-int32_t managed_int(float value) noexcept {
-    if (std::isnan(value))
-        return 0;
-    if (value < -2147483648.0F)
-        return std::numeric_limits<int32_t>::lowest();
-    return value >= 2147483648.0F ? std::numeric_limits<int32_t>::max() : static_cast<int32_t>(value);
-}
-
 std::span<const khaoz_nav_link> page::links_at(std::size_t offset) const noexcept {
     const auto at = std::ranges::lower_bound(groups, offset, {}, &link_group::offset);
     if (at == groups.end() || at->offset != offset)

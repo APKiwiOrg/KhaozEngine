@@ -17,7 +17,12 @@ internal sealed class TileMovementSnapshot
     internal float MinimumY { get; }
     internal float MaximumY { get; }
 
-    internal TileMovementSnapshot(TileWorldDocument document, RegionCoord[] regions)
+    internal TileMovementSnapshot(TileWorldDocument document, RegionCoord[] regions) : this(document, regions, null)
+    {
+    }
+
+    internal TileMovementSnapshot(TileWorldDocument document, RegionCoord[] regions,
+        NativeTileGroundSnapshot? supplied)
     {
         _captured = new() { TileSize = document.TileSize, PlaneCount = document.PlaneCount, PlaneHeight = document.PlaneHeight };
         foreach (RegionCoord coord in regions)
@@ -33,8 +38,10 @@ internal sealed class TileMovementSnapshot
         _bounds = new(regions);
         try
         {
-            _ground = new(_captured, regions);
-            (MinimumY, MaximumY) = MeasureBounds(_captured, regions);
+            _ground = supplied is { } snapshot ? new(_captured, regions, snapshot) : new(_captured, regions);
+            (MinimumY, MaximumY) = supplied is { } bounds
+                ? (bounds.MinimumY, bounds.MaximumY)
+                : MeasureBounds(_captured, regions);
         }
         finally
         {

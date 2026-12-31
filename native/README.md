@@ -6586,6 +6586,18 @@ first deck, so a caller joins the arrays of several regions one kind at a time.
 - All boxes are placed before the first deck, so an outcome can belong to a box of a later object. An outcome leaves
   both arrays empty.
 
+`khaoz_tiles_read_colliders` reads the complete plane-zero list in collider-kind order, then by region Z and X,
+anchor Z and X, and object id. The source slot breaks ties among objects. Walls, blocked tiles and fallback solid
+and diagonal boxes have rows alongside authored boxes and walk decks. Each row carries its absolute pose and
+widened bounds. Ground mesh positions are region-local, with three positions per triangle and each triangle wound
+for the physics front face. The complete-list digest includes these vertices, indices and poses in the existing
+collider hash format.
+
+`khaoz_tiles_read_ground_snapshot` reads drawable plane-zero tiles with their tile-local triangles, widened ground
+heights and the `drawn-ground-v1` fingerprint. It can also return the `tile-content-v1` digest. Both reads take
+a held version and copy into caller-owned arrays. A short buffer reports the required counts before writing any
+array. The arrays can be used after the caller releases the version.
+
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype
 keys in a second array of literal UTF-16LE bytes. Each key is in it once. A short array reports both required counts and

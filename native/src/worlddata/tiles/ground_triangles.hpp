@@ -21,6 +21,7 @@ struct lattice_ends {
     lattice_point first, second;
 };
 [[nodiscard]] lattice_ends ends_of(lattice_point point) noexcept;
+[[nodiscard]] vec3 place_lattice_point(lattice_point point, const std::array<vec3, 4>& corners) noexcept;
 
 /// The tile whose southwest corner this is. It wraps at the ends of the world.
 [[nodiscard]] tile_coord corner_tile(tile_coord tile, lattice_point corner) noexcept;

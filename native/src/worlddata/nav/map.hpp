@@ -30,7 +30,6 @@ struct ground_point {
 };
 
 /// What a managed cast from float to int gives: it stops at the ends of the range, and NaN is zero.
-[[nodiscard]] int32_t managed_int(float value) noexcept;
 
 struct grid_axis {
     float origin, size;

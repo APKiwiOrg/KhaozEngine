@@ -535,11 +535,8 @@ These providers were audited for a parallel contact navigation bake, `NavBakeExe
 `Hash` is SHA-256 over every collider in order: its kind byte, its shape as `PropCollisionFormat.Write` writes it,
 and its pose as seven little-endian floats (position x, y, z, then orientation x, y, z, w). Filtering installation
 does not change this complete-set hash or create an installed-subset hash. The same world and
-catalogs hash equal on every rebuild, whatever order the regions were loaded in. Ground meshes and every box on a
-quarter turn use no trigonometry, so they hash exactly across architectures. A walk surface on an object turned off a
-whole number of quarter turns, or a collision box when its object's turn or its own whole turn is off one, takes its
-centre or orientation from `MathF` trigonometry, which can differ in the last bits between x64 and ARM64, and so can
-the hash of a world that has one. Collision boxes are
+catalogs hash equal on every rebuild, whatever order the regions were loaded in. Turned walk surfaces and collision
+boxes use the engine's portable trigonometry. Collision boxes are
 colliders like any other, so an edit to one moves the hash, and a navigation bake that folds the hash into its
 sources reports `SourcesChanged` until it is rebaked. A catalog without boxes builds exactly the colliders, and so the
 hash, it built before the field existed.

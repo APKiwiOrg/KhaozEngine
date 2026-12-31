@@ -19,6 +19,14 @@ internal sealed class CapturedTileGround
     internal float TileSize { get; }
     internal string Fingerprint { get; }
 
+    internal CapturedTileGround(TileWorldDocument document, RegionCoord[] regions, NativeTileGroundSnapshot snapshot)
+    {
+        TileSize = document.TileSize;
+        _cells = snapshot.Cells;
+        _sampler = new(document, regions, this, TileNativeWorld.Of(document).AcquireQueries());
+        Fingerprint = snapshot.Fingerprint;
+    }
+
     internal CapturedTileGround(TileWorldDocument document, RegionCoord[] regions)
     {
         TileSize = document.TileSize;

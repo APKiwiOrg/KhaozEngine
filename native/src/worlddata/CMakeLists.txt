@@ -64,6 +64,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_admission_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_physics_rows_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_collider_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_plan_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_region_shares.cpp"
@@ -335,6 +336,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/lowest_corner.cpp
     tiles/collision_boxes.cpp
     tiles/physics_rows.cpp
+    tiles/collider_rows.cpp
+    tiles/ground_snapshot.cpp
     tiles/ground_mesh.cpp
     tiles/ground_channel.cpp
     tiles/height_channel.cpp
@@ -479,6 +482,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJEC
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_admission_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_physics_rows_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_collider_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_plan_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_clearance_abi.cpp"
@@ -496,6 +500,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_blocks_abi.cpp" "${PROJEC
     tiles/lowest_corner.cpp
     tiles/collision_boxes.cpp
     tiles/physics_rows.cpp
+    tiles/collider_rows.cpp
+    tiles/ground_snapshot.cpp
     tiles/ground_mesh.cpp
     tiles/ground_channel.cpp
     tiles/height_channel.cpp
@@ -842,7 +848,6 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_path.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_path_wire.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_placement.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_whole_number.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_water_mask.cpp"
@@ -1269,7 +1274,16 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPath 6 --test-suite=tiles_path)
     khaoz_add_doctest(worlddata.TilesPathWire 5 --test-suite=tiles_path_wire)
     khaoz_add_doctest(worlddata.TilesPlacement 7 --test-suite=tiles_placement)
-    khaoz_add_doctest(worlddata.TilesWholeNumber 1 --test-suite=tiles_whole_number)
+    add_executable(khaoz_native_tiles_whole_number_tests "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_whole_number.cpp")
+    target_include_directories(khaoz_native_tiles_whole_number_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_whole_number_tests PRIVATE khaoz_native_doctest khaoz_native_warnings)
+    target_compile_options(khaoz_native_tiles_whole_number_tests PRIVATE ${worlddata_fp_options}
+        "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_tiles_whole_number.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.TilesWholeNumber 1 TARGET khaoz_native_tiles_whole_number_tests
+        --test-suite=tiles_whole_number)
     khaoz_add_doctest(worlddata.TilesWalkRows 9 --test-suite=tiles_walk_rows)
     khaoz_add_doctest(worlddata.TilesWalk 3 --test-suite=tiles_walk)
     khaoz_add_doctest(worlddata.TilesWaterMask 3 --test-suite=tiles_water_mask)

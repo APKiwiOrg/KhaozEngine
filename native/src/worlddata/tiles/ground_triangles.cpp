@@ -83,6 +83,10 @@ lattice_ends ends_of(lattice_point point) noexcept {
     return {point, point};
 }
 
+vec3 place_lattice_point(lattice_point point, const std::array<vec3, 4>& corners) noexcept {
+    return place_point(point, [&](lattice_point corner) { return corners[static_cast<std::size_t>(corner)]; });
+}
+
 tile_coord corner_tile(tile_coord tile, lattice_point corner) noexcept {
     const bool east = corner == Se || corner == Ne, north = corner == Nw || corner == Ne;
     return {wrap_add(tile.x, east ? 1 : 0), wrap_add(tile.z, north ? 1 : 0), tile.plane};

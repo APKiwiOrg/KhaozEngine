@@ -10836,8 +10836,8 @@ Change that digest when policy semantics or inputs change. `TileWorldColliders.H
 built set. Contact registration, live environment identity, format 2 and runtime profile validation do not
 automatically persist this source or replace it. Matching expectations load, while changing only this source
 returns `SourcesChanged` naming `policy/colliders`, even with identical full collider hashes and tuning.
-Prefer authored inputs to `TileWorldColliders.Hash` for walk surfaces or collision boxes turned off a quarter turn, since that hash is
-not promised equal across x64 and ARM64. Rebake when any input, option, probed tuning field or the engine pin
+Turned walk surfaces and collision boxes use the engine's portable trigonometry before computing `TileWorldColliders.Hash`.
+Rebake when any input, option, probed tuning field or the engine pin
 changes, and keep a game test that loads the shipped bake and expects `Loaded`. Load also compares the normalized
 `KhaozEngine.Movement` assembly version. Any engine version change, a patch included, therefore requires
 regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. A backend fix

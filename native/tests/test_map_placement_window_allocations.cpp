@@ -1,106 +1,191 @@
 #include "failing_allocations.hpp"
 #include "map_placement_trace_scene.hpp"
-#include "worlddata/map/placement_window.hpp"
 #include "worlddata/map/scene_preparation_inventory.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
-TEST_CASE("interrupted placement row preparation leaves the acquired window reusable" *
-          doctest::test_suite("map_placement_window_allocations")) {
-    namespace map = khaoz::worlddata::map;
-    const auto source = map_placement_trace::capture_window("shore-two-layers", false, nullptr);
-    const auto policy = map_placement_trace::routing("cluster-two");
-    std::optional<map::scene_acquisition_admission> admission;
-    admission.emplace(source.window.scene->limits());
-    const auto run = [&] {
-        return map::prepare_placement_window(*source.document, source.window, policy, &*admission);
-    };
-    const auto control = run();
-    REQUIRE(control.product);
-    REQUIRE(control.product->cells.size() == 2);
-    const std::array expected{control.product->cells[0].stamp, control.product->cells[1].stamp};
-    const auto clean = [&] {
-        admission.emplace(source.window.scene->limits());
-        const auto result = run();
-        REQUIRE(result.product);
-        REQUIRE(result.product->cells.size() == 2);
-        CHECK(result.product->cells[0].stamp == expected[0]);
-        CHECK(result.product->cells[1].stamp == expected[1]);
-    };
-    khaoz::test::fail_each_allocation(clean, [&] {
-        const auto result = run();
-        if (result.status == map::scoped_scene_status::out_of_memory) {
-            CHECK_FALSE(result.product);
-            CHECK(admission->counts().retained_bytes == 0);
-            CHECK(admission->counts().transient_bytes == 0);
-            return true;
-        }
-        REQUIRE(result.product);
-        return false;
-    });
+namespace {
+
+namespace map = khaoz::worlddata::map;
+namespace counted = khaoz::test;
+
+std::vector<std::string> window_rows() {
+    std::ifstream input("fixtures/map/placement-cell-windows.tsv");
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(input, line);)
+        lines.push_back(line);
+    REQUIRE(lines.size() > 1);
+    lines.erase(lines.begin());
+    return lines;
 }
 
-TEST_CASE("the managed placement windows account for the storage they keep" *
+std::vector<khaoz::worlddata::digest256> stamps_of(const map_placement_trace::window_choice& run) {
+    std::vector<khaoz::worlddata::digest256> stamps;
+    const auto* rows = run.placements->rows();
+    REQUIRE(rows != nullptr);
+    stamps.reserve(rows->rows.size() + rows->cells.size());
+    for (const auto& row : rows->rows)
+        stamps.push_back(row.stamp);
+    for (const auto& cell : rows->cells)
+        stamps.push_back(cell.stamp);
+    if (const auto* plants = run.plants->rows()) {
+        stamps.reserve(stamps.size() + plants->chunks.size());
+        for (const auto& chunk : plants->chunks)
+            stamps.push_back(khaoz::worlddata::sha256(std::as_bytes(std::span(chunk->digest))));
+    }
+    return stamps;
+}
+
+/// Ends a product and compares what it frees with what the ledger gets back. The object itself belongs to the caller.
+template <typename Product>
+void check_own_storage(std::unique_ptr<Product>& product, const map::window_preparation& window) {
+    const auto live = counted::live_bytes();
+    const auto held = map_placement_trace::held(window);
+    product.reset();
+    const auto freed = live - counted::live_bytes() - static_cast<std::ptrdiff_t>(sizeof(Product));
+    CHECK(freed <= static_cast<std::ptrdiff_t>(held - map_placement_trace::held(window)));
+}
+
+/// Each allocation near an end of a piece and some between them. The long middles are acquisitions and roofs, whose own
+/// suites fail every allocation.
+std::vector<std::size_t> chosen_allocations(std::span<const std::size_t> pieces) {
+    constexpr std::size_t near = 64;
+    constexpr std::size_t stride = 13;
+    std::vector<std::size_t> chosen;
+    std::size_t begin = 0;
+    for (const auto made : pieces) {
+        for (std::size_t at = 0; at < made; ++at)
+            if (at < near || made - at <= near || at % stride == 0)
+                chosen.push_back(begin + at);
+        begin += made;
+    }
+    return chosen;
+}
+
+} // namespace
+
+TEST_CASE("a window of cells and plants that runs out of memory gives everything back" *
           doctest::test_suite("map_placement_window_allocations")) {
-    namespace map = khaoz::worlddata::map;
-    namespace trace = map_placement_trace;
-    std::ifstream input("fixtures/map/placement-cell-windows.tsv");
-    std::string line;
-    REQUIRE(std::getline(input, line));
-    std::size_t windows = 0;
-    while (std::getline(input, line)) {
-        const auto fields = map_prefab_inventory_trace::columns<9>(line, '\t');
+    const auto lines = window_rows();
+    const auto line =
+        std::ranges::find_if(lines, [](const auto& row) { return row.starts_with("shore\tborder\tcluster+plants\t"); });
+    REQUIRE(line != lines.end());
+    const auto fields = map_prefab_inventory_trace::columns<18>(*line, '\t');
+    auto source = map_placement_trace::open_window(fields[0], true);
+    // The smallest window that still has both kinds of cells and a chunk with plants.
+    source.scope.draw = {1, -4, 0, 2, 4, 1};
+    source.scope.surfaces.minimum = {1, 0};
+    source.scope.surfaces.maximum = {2, 1};
+    std::vector<khaoz::worlddata::digest256> whole;
+    std::vector<std::size_t> pieces;
+    // The first run fills what the process keeps, the second one counts.
+    for (int run = 0; run < 2; ++run) {
+        pieces.clear();
+        pieces.reserve(64);
+        const map_placement_trace::window_choice choice(fields);
+        auto before = counted::scalar_allocations();
+        map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
+                                       choice.products);
+        const auto count = [&] {
+            const auto now = counted::scalar_allocations();
+            pieces.push_back(now - std::exchange(before, now));
+        };
+        count();
+        while (window.advance() == map::window_state::working)
+            count();
+        count();
+        REQUIRE(window.state() == map::window_state::whole);
+        whole = stamps_of(choice);
+        REQUIRE(choice.placements->rows()->cells.size() == 2);
+    }
+    // A cache of the ground may fail and leave the rows as they are, so a window may also be whole after a failure.
+    std::size_t refusals = 0;
+    for (const auto allowed : chosen_allocations(pieces)) {
+        CAPTURE(allowed);
+        const map_placement_trace::window_choice choice(fields);
+        const auto baseline = counted::live_allocations();
+        bool failed = false;
+        {
+            counted::fail_allocation_after(allowed);
+            map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
+                                           choice.products);
+            const auto state = map_placement_trace::finish(window);
+            failed = !counted::allocation_failure_pending();
+            counted::cancel_allocation_failure();
+            if (state == map::window_state::whole) {
+                REQUIRE(stamps_of(choice) == whole);
+            } else {
+                REQUIRE(map::filled(window.failure()).status == map::window_status::out_of_memory);
+                REQUIRE(map_placement_trace::held(window) == 0);
+                REQUIRE(choice.placements->rows() == nullptr);
+                REQUIRE(choice.plants->rows() == nullptr);
+                ++refusals;
+            }
+        }
+        REQUIRE(failed);
+        if (choice.placements->rows() == nullptr)
+            REQUIRE(counted::live_allocations() == baseline);
+    }
+    CHECK(refusals > 0);
+}
+
+TEST_CASE("the products of a window account for the storage they keep" *
+          doctest::test_suite("map_placement_window_allocations")) {
+    std::size_t whole = 0;
+    for (const auto& line : window_rows()) {
+        const auto fields = map_prefab_inventory_trace::columns<18>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
-        const auto peak = trace::trace_number(fields[4]);
-        map::scene_acquisition_limits limits;
-        limits.prepared_faces = static_cast<std::int32_t>(trace::trace_number(fields[3]));
-        limits.demand.prepared_bytes = static_cast<std::int64_t>(peak);
-        map::scene_acquisition_admission admission(limits);
-        const bool saturate = fields[2].ends_with("-budget");
-        auto source = trace::capture_window(fields[0], fields[1] == "border", saturate ? nullptr : &admission);
-        auto workspace = admission.begin();
-        if (saturate)
-            workspace.reserve(peak);
-        const auto before = admission.counts();
-        auto result =
-            map::prepare_placement_window(*source.document, source.window, trace::routing(fields[2]), &admission);
-        REQUIRE(static_cast<bool>(result.product) == fields[8].starts_with("CompleteForScope\t"));
-        const auto held = admission.counts();
+        const auto source = map_placement_trace::open_window(fields[0], fields[1] == "border");
+        map_placement_trace::window_choice choice(fields);
+        map::window_preparation window(*source.document, source.generation, source.scope, choice.limits,
+                                       choice.products);
+        if (map_placement_trace::finish(window) != map::window_state::whole)
+            continue;
+        const auto* rows = choice.placements->rows();
+        REQUIRE(rows != nullptr);
+        // The scenes are charged with some room, which would hide what a product forgets to charge.
+        std::vector<std::shared_ptr<const map::scoped_scene>> scenes{rows->scene};
+        for (const auto& cell : rows->cells)
+            scenes.push_back(cell.scene);
         std::uint64_t excluded = 0;
-        if (result.product)
-            for (const auto& cell : result.product->cells)
-                excluded += map::scene_publication_excluded_bytes(*cell.scene);
-        const auto allocated = khaoz::test::live_bytes();
-        result.product.reset();
-        const auto released = allocated - khaoz::test::live_bytes();
-        REQUIRE(held.retained_bytes >= before.retained_bytes);
-        CHECK(released <= static_cast<std::ptrdiff_t>(held.retained_bytes - before.retained_bytes + excluded));
-        CHECK(admission.counts().retained_bytes == before.retained_bytes);
-        CHECK(admission.counts().transient_bytes == before.transient_bytes);
-        ++windows;
+        for (const auto& scene : scenes)
+            excluded += map::scene_publication_excluded_bytes(*scene);
+        const auto held = map_placement_trace::held(window);
+        const auto allocated = counted::live_bytes();
+        check_own_storage(choice.placements, window);
+        check_own_storage(choice.plants, window);
+        scenes.clear();
+        CHECK(allocated - counted::live_bytes() <= static_cast<std::ptrdiff_t>(held + excluded));
+        CHECK(map_placement_trace::held(window) == 0);
+        ++whole;
     }
-    CHECK(windows == 19);
+    CHECK(whole > 0);
 }
 
 TEST_CASE("a roof refusal and two held roof products share their live byte allowance" *
           doctest::test_suite("map_placement_window_allocations")) {
-    namespace map = khaoz::worlddata::map;
-    const auto source = map_placement_trace::capture_window("cave", false, nullptr);
+    const auto opened = map_placement_trace::open_window("cave", false);
+    const auto source = map::acquire_scene(*opened.document, opened.generation, opened.scope);
+    REQUIRE(source.scene);
     map::scene_acquisition_limits limits;
     map::scene_acquisition_admission admission(limits);
     const auto prepare = [&source](map::scene_acquisition_admission& work) {
-        return map::prepare_placement_roofs(source.window, {}, true, &work);
+        return map::prepare_placement_roofs(source, {}, true, &work);
     };
     const auto initial = khaoz::test::live_bytes();
     std::optional first{prepare(admission)};

@@ -26,7 +26,7 @@ internal sealed unsafe record PinnedVulkanAdapter(GpuCapabilities Capabilities, 
     internal static PinnedVulkanAdapter Read(string adapterKey)
     {
         using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
-        using var vk = Vk.GetApi();
+        using var vk = VulkanInstanceBinding.Open();
         var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = Vk.Version13 };
         var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
         Instance instance;
@@ -44,6 +44,7 @@ internal sealed unsafe record PinnedVulkanAdapter(GpuCapabilities Capabilities, 
         }
         try
         {
+            vk.CurrentInstance = instance;
             return Read(vk, Assert.Single(vk.GetPhysicalDevices(instance), device => AdapterKey(vk, device) == adapterKey));
         }
         finally

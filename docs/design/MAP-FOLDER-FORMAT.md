@@ -1,0 +1,593 @@
+# Map folder format
+
+Map format 10 stores a world as a folder of small files. A change to one place changes one small file, two people can
+work in one world at the same time, and a game reads only the squares around its players. Two programs that follow this
+text write the same bytes.
+
+The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the
+pieces of a window. It writes the bytes of each file from its rows and makes every page from the pieces, in memory
+only. It saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads and writes
+format 9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
+
+## 1. The folder
+
+```
+map.json                          settings, written by people and tools
+world.jsonl                       the start page, made by a save and by `rebuild`. It decides which files count
+.mapdoc-save.lock                 the lock, empty, same name as in format 9 (`MapTiledSaveLock`)
+pieces/s_<x>_<z>.things.jsonl     objects, buildings, water, lights, markers of one square
+pieces/s_<x>_<z>.ground.jsonl     ground, paint and rooms of one square, one line for each patch
+pieces/r_<x>_<z>.p<layer>.plants.jsonl  plant density of one layer in one region, one row for each chunk
+pages/models.jsonl                the models in use
+pages/r_<x>_<z>.region.jsonl      one row for each square of the region
+pages/r_<x>_<z>.reach.jsonl       what reaches into each square, and where loose references lead
+pages/r_<x>_<z>.places.jsonl      markers, creature homes, named areas
+pages/ids_<n>.jsonl               name to square
+pages/r_<x>_<z>.numbers.jsonl     number to square, for numbers made in this region
+pages/numbers_<n>.jsonl           the same for the numbers that format 9 gave
+```
+
+- **`pieces/` holds what people make and merge. `pages/` holds what `rebuild` makes again.** When no staged file is left, you can delete `pages/` and `world.jsonl` and lose nothing. **`world.jsonl` stands in the root folder,** because that is where the safe writer commits a save.
+- **Plant files stand in `pieces/`,** because people paint the density.
+- A square is 64 m, a region 8 x 8 squares. Square `x` holds world x from `64x` to `64x + 64`. The lower border is inside, the upper outside, the same for z. Height never cuts. Region `x` is `x / 8`, rounded down. So -1 is the square west of 0.
+- **Every name is built from whole numbers,** in decimal, with `-` when negative, without `+`, leading zeros or `-0`. Square numbers run from -32,768 to 32,767, region numbers from -4,096 to 4,095, layers from 1 to 65,535, `n` from 0.
+- A new file is made only when it has at least one row. Exceptions are `map.json` and `world.jsonl`, which always exist. Pages without a row are deleted.
+- **A save never deletes a piece.** A square or a plant file that was emptied keeps its file, with the head and no row, and its page names it like any other. If a save deleted it and stopped halfway, or Windows held the file open, `rebuild` would read the old piece and bring its objects back. In Git, "one side empties, the other edits" is then a normal conflict. **The head of an emptied square also keeps its number mark,** see section 4.
+- While a save runs, a new file is called `<name>.<sha256>.new`, `map.json` in the root folder too. The safe writer also leaves scratch files `<name>.<32 hex digits>.tmp`. They never count, Git may ignore them, and a save may delete them under the lock.
+- All files of a map get `-text` in `.gitattributes`: `path/to/map/** -text`. The pages and `world.jsonl` also get `-merge`, so Git never writes conflict marks into them. A changed line ending changes the hash. `*.new` is never in `.gitignore`.
+
+## 2. How bytes are written
+
+- **UTF-8, no byte order mark.** Lines end with one LF on every system. .NET must set `NewLine = "\n"`, its default follows the system.
+- **JSON text, numbers and names** as `Utf8JsonWriter` writes them with the default encoder. In a text these are escaped as `\uXXXX` with capital hex digits: everything outside ASCII, control characters without a short form, and `"` `&` `'` `+` `<` `>` and the backtick. Short forms are `\\ \b \t \n \f \r`. A float or double has its shortest form that reads back equal, for example `0.25`, `2`, `1E-07`. C++ has the same writer in `native/src/worlddata/json/json_writer.cpp`, with answers in `native/tests/fixtures/map/numbers.tsv`.
+- **Base64** as `WriteBase64String` writes it, so `+` is not escaped there.
+- Slots and lattice numbers are decimal text (`MapSignedDecimal`). Numeric ids are decimal text (`MapNumericIdJsonConverter`).
+- **`map.json` is indented by two spaces** and ends with LF. An empty list is `[]`.
+- **`.jsonl` files hold one JSON value on each line,** without spaces. The first line is the head, the last line is `{"end":true}`, and every line ends with LF. In Git a changed row is then a changed line, and a new row never touches the line above it. The end line shows a cut file, even when no hash is at hand. It has no count, because a count would be a conflict in every merge.
+- **In a piece an empty line follows the head and every row,** not in a page and not in `world.jsonl`. Git takes two changed lines that touch for a conflict. With the empty line between them two people can change neighbouring rows. The same row twice is a conflict, and so are two new rows in the same gap. The answer to the second is to keep both.
+- The head of a piece is `{"formatVersion":10,"map":"<id>","piece":"things","x":0,"z":0}`. A `things` head can end with `"mark"`, a plant head ends with `"layer"` and `"id"`. The head of a page has `"page"` in place of `"piece"`, then `x` and `z` for a page of a region, or `n` for a numbered page.
+- **Text order** is `string.CompareOrdinal`, so by UTF-16 units.
+- Members stand in the order given here. Unknown members, doubled members and a wrong order are refused. A null is left out unless the type writes it in format 9. The types that write nulls are those of `MapPrefabJson` and the records of `MapSurfacePatchCodec`.
+- In the pages a file is named by `["<sha256>",<bytes>]`. The name itself is never written, the reader builds it.
+
+## 3. map.json
+
+Limit 16 MiB. Hash and length stand in `world.jsonl`.
+
+| # | Member | C# type | Left out when |
+|---:|---|---|---|
+| 1 | `formatVersion` | 10 | never |
+| 2 | `id` | text | never |
+| 3 | `displayName` | text | empty |
+| 4 | `squareMetres`, `regionSquares` | 64 and 8. Another number is refused | never |
+| 5 | `bounds` | `MapBounds` | never |
+| 6 | `playableBounds` | `MapBounds` | null |
+| 7 | `supportRecipe` | `MapSupportRecipe` | never |
+| 8 | `surfaces` | `MapSurfaceRef` without `semanticSha256`, in the list order of the map. Floors with an indoor span or a transform stand in `things` | never |
+| 9 | `water` | `{"media":[MapWaterMedium]}`, by key | the map has no water set |
+| 10 | `nativeAssets` | `MapAssetRef`, in list order | never |
+| 11 | `numericIdHighWaterMark` | decimal text, for the numbers of format 9 only. **It never changes, and a reader refuses 2^52 or more**. Below it is called the old mark | never |
+| 12 | `resolverIdentity` | `MapResolverIdentity` | null |
+| 13 | `prefabs` | `{"payloadVersion","expansionVersion"}` | no prefab set |
+| 14 | `buildingIntent` | `{"payloadVersion"}` | null |
+| 15 | `foliage` | `{"payloadVersion","layers"}` | null |
+
+A layer is written as `MapFoliageJson.WriteLayer` writes it in format 9, with these changes:
+- **`number` comes first.** It names the plant files. It is given once and not used again for another layer.
+- **`firstX` and `firstZ` stand before `width`.** They are the first sample of the raster, 0 until it grows to the west or north. `width` and `depth` still count samples. See section 9.
+- `exceptionMasks`, `ownerSupports` and `chunks` stand in pieces.
+- `clearanceRules` stay here, because they grow with the number of models, not with the area.
+
+`nativeAssets[].path` is the only path in the whole format. **An absolute path and `..` are refused:** the path is relative to the asset folder that the caller gives, its parts are divided by `/`, and each part must be a plain file name on every system (`entry_name::parse`). Letters outside ASCII are allowed.
+
+## 4. Pieces
+
+### `things`, limit 8 MiB
+
+A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in the order of the third column.
+
+| List | Row, C# type | Order | Square |
+|---|---|---|---|
+| `area` | `order`, then `MapRegion` | `order` | lower corner of the box of the shape |
+| `placement` | `MapPlacement` | id | x, z |
+| `instance` | `MapPrefabInstance` | id | position |
+| `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance |
+| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind | its placement |
+| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner |
+| `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
+| `marker` | `MapLocalMarkerDoc` | id | position, moved by its transform |
+| `spawn`, `playerSpawn` | `MapSpawn`, `MapPlayerSpawn` | id | x, z |
+| `roof` | `MapPrefabReference` from `roofs` | scope, kind, id | its target |
+| `roofLink` | `MapRoofLinkDoc` | id | its roof |
+| `roofGroup` | `MapRoofGroupDoc` | id | its first room, else (0,0) |
+| `storey` | `MapStoreyDoc` | id | first prism that names it (patch order, then record id), else its instance, else (0,0) |
+| `surface` | `MapSurfaceRef` with an indoor span or a transform, without `semanticSha256` | id | position of its transform, else the slot of its first patch, else the anchor patch of the parent room |
+| `water` | `MapWaterBody`, `MapWaterJson.WriteBody` | id | lower corner of its box, moved by its transform |
+| `plantOwner` | `layer` number, then `MapFoliageOwnerSupport` | layer, scope, kind, id | its owner |
+| `plantMask` | `layer` number, then `MapFoliageMask` | layer, id | its owner |
+
+- **A floor in `things` keeps all its patches in its own square.** The patches of an unpacked building stand at slot (0,0) and are moved by a transform. By their slot they would all collect in the squares around (0,0).
+- A child of a building stands where its building stands.
+- **`area.order` is a number that people may leave gaps in.** It keeps the order of the areas, because that order breaks ties. No other list needs one: masks have no order, and owners are looked up by name.
+- **A row names no other square.** A reference without an anchor (`MapPrefabReference`) stays as it is, and the reach page says where it leads.
+- A water row over 64 KiB is refused.
+
+### Numbers of objects
+
+An object takes its number from the square in which it is made, not from `map.json`:
+
+```
+number = 2^52 + (x + 32768) * 2^36 + (z + 32768) * 2^20 + count
+```
+
+- `count` runs from 1 to 1,048,575. All numbers stay below 2^53, so a JSON reader with doubles can hold them. They never meet a number of format 9, because those stay below 2^52. Example: square (0,0), count 5 gives `6755433800794117`.
+- **The mark is the highest count that the square ever gave.** It stands at the end of the head of the `things` piece: `{"formatVersion":10,"map":"e","piece":"things","x":0,"z":0,"mark":5}`. It is left out while it is 0.
+- **It is never lowered,** not by deleting and not by undo. A square with a mark and no row keeps its piece.
+- **It is in no digest.** The head of a piece is in none.
+- **A moved object keeps its number.** The number says where the object was made.
+- **A building takes the numbers of its placed children from the square of its own position,** in one block, one after the other, when it is bound (`MapPrefabBindings`). The most at once is what the square has left, at first 1,048,575.
+- **When a number or a block does not fit any more,** nothing is given and nothing changes. The refusal is `numbers_full`. It names the square, its mark and how many numbers were asked for. The person makes the object in the square beside it and moves it.
+- **A number is valid when** it is from 1 to the old mark in `map.json`, or when it has the range of a square whose mark is at least its count. Anything else is refused. **A reader of a window checks this, and that no number is there twice, only for the squares that it has read.** It never opens a square just for that. `rebuild --check` does it for the whole map.
+- **The number code of format 9 cannot be used on such a map.** `MapNumericIds.Reserve` lifts the one mark to the largest number in the map, and `Allocate` takes that plus one. One number of a square would lift the old mark to 2^52, and the next objects would take numbers of another square. `MapNativeValidation.ValidateNumericIds`, `MapSceneSource` and the native `numeric_ownership.cpp` check the one mark too.
+
+### `ground`, limit 32 MiB, one patch 1 MiB
+
+A line is `{"patch":<patch>}`. The patch is exactly the bytes of `MapSurfacePatchCodec`, so it has the same digest in both formats. Patches are sorted by surface, slot z, slot x (`MapPatchKey`).
+
+- A patch of a floor in `map.json` belongs to the square that holds the lower corner of its **slot**, not of its window. So a patch never moves when its window grows. For cells of 1 m and `PositiveZ`, slot z is square z. For `NegativeZ`, slot z is square `-z - 1`.
+- **A footprint stands in the patch of its own lattice slot.** So no patch grows with the world, because an outline almost always lies over ground. The patch is always there: an outline whose slot has no patch is refused (`MapTopologyReferenceValidator.Slots`). Every other record stays where it is anchored, the outdoors too.
+- **Heights at a corner that belongs to a neighbour:** both patches store the height. `cornerDependencies` names the owner, and the owner decides. The other one must be equal, or `MapSeamValidator` refuses it. An edit there writes both files and changes both ground digests.
+
+### Plant file, limit 32 MiB
+
+Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,"id":"bank"}`, with region, layer number and layer id. Rows: `{"chunk":{"x":1,"z":0,"density":"<base64>"}}`, sorted by z, then x.
+
+- `density` is 1,024 bytes, so 1,368 characters. `x` and `z` may be negative. The hash of a chunk is not written, it follows from the density.
+- **A chunk belongs to the square and the region of its first corner** (`MapFoliageRasterReads.Edge`), also when it is not aligned to 64 m.
+- An emptied file keeps its head.
+
+## 5. Pages
+
+`rebuild` and a save write the same bytes for the same pieces, settings and models. Rows with a square are sorted by z, then x.
+
+**How a position is computed.** A number that format 9 keeps in binary32 is that binary32 value, widened, before a pose is computed with it. These are the numbers of a `MapTransform`, a placement, a light, a marker, and the unit and the boxes of a model. A `MapEffectiveTransform` is binary64 already. The calculation itself is in binary64, as `MapEffectiveTransform.Compose` does it, with the correctly rounded sine and cosine. A result is written as the shortest text of that binary64 value. So packing or unpacking a building changes no row while nothing moves.
+
+**`world`**, limit 16 MiB. Rows in this order:
+1. `{"settings":[hash,bytes]}` for `map.json`.
+2. `{"models":[hash,bytes]}`, left out when no model is in use.
+3. `{"idBuckets":n}`, see `ids`.
+4. `{"region":{"x","z","digest","region","reach","places","numbers"}}` for each region with a page. `digest` is left out when the region owns nothing and something only reaches in. The last four name files and are left out when there is no file.
+5. `{"ids":{"n","file"}}`, then `{"numbers":{"n","file"}}`, by `n`.
+
+**The revision of a map is the SHA-256 of the bytes of `world.jsonl`.** It is written nowhere. It takes the place of the SHA-256 of `map.json`.
+
+**`region`**, limit 1 MiB. First `{"square":{"x","z","things","ground","digests","reach"}}`: the two files, the digests by kind in the order of section 7, and the digest of what reaches in. Each is left out when empty. An emptied square has its file and no digest, and it is not in the digest of its region. Then `{"plants":{"layer","file"}}` by layer.
+
+**`reach`**, limit 16 MiB. For each square first the `in` rows, sorted by kind, id, anchor as JSON text, owner z, owner x. Then the `ref` rows, sorted by kind, id.
+
+```
+["in",x,z,kind,id,anchor,ownerX,ownerZ,minX,minZ,maxX,maxZ,digest]
+["ref",x,z,kind,id,ownerX,ownerZ]
+```
+
+- `in` is a thing of another square whose box touches this one. Kinds are `placement`, `instance`, `light`, `water`, `patch`, `record`. `anchor` is `[surface,slotX,slotZ]` for a patch and a record, else null. For a patch, `id` is its surface.
+- The box is in whole centimetres, rounded outward. Only squares inside the world range get reach rows. A box wholly outside it reaches no square, even when its slot lies billions of squares away.
+- **Every box covers the thing as it stands, with its transform.** `kemap/thing/1` in the last column says when a thing changed inside the same box.
+
+| Thing | Its box |
+|---|---|
+| placement | `MapSceneResourceBounds`, with its widening. **Also the floors and lights that its model brings** (`supportResourceIds`, `lightResourceIds`), unless an attachment took them over |
+| building | **all children after its own changes** (`MapPrefabMaterializationOverrides.Reconcile`): added, replaced, moved, given another model, without the removed ones. Each with the pose it really has, also a captured one. For placements their models with floors and lights. Also surfaces, water, lights, markers, prisms and the points of all other records. A removed building has no row |
+| light | its radius, around the pose of its transform, else of its owner |
+| water, prism, footprint, opening, patch | the exact area. The upper border is outside, so a lake that ends on a border is not listed behind it |
+| chain, strip, portal, seam | the exact box of the points, for a strip and a portal with their chains. A line exactly on a border counts on both sides |
+| the last two, when a transform moves them | the moved points, widened like a placement |
+
+- **Points on a floor move with the transform of the floor. The transform of a record moves the shape of a prism only.** For every other record it still counts in the digests of occupied space and of water, and so it stands in `kemap/thing/1`.
+- For a widened box both ends count, so a thing that ends on a border is also listed behind it.
+- **No row has a height.** An object without `y` stands on what is under it, and that can be ground, a floor or another object. An edit there would otherwise change rows in other squares.
+- **A room is in no reach row,** and neither is a link, because they have no place of their own. A reader follows the anchor to the square of the room.
+- **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
+- `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, also inside the changes of a building, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A removed building names nothing, and a name that is only kept is no target. An anchor on a floor of `map.json` needs no row, the square follows from the slot.
+- **Plant chunks are not listed.** A reader widens its window by one chunk and the largest plant, and reads the plant files of the regions that it then touches.
+
+**`places`**, limit 16 MiB. `[kind,id,name,role,archetypeId,enabled,x,y,z,squareX,squareZ]`, sorted by square, then kind, id, name. Kinds are `marker`, `spawn`, `playerSpawn`, `area`. Markers are listed where they really stand: moved by their transform, and for a building after its own changes. `y` is the height as written, or null. An area has only its name and its square. A server reads all of these at start, so they are also the way from a place name to a square.
+
+**`ids`**, limit 4 MiB. `[id,kind,x,z]`, sorted by id, kind. Kinds are `placement`, `instance`, `light`, `marker`, `spawn`, `playerSpawn`, `roofLink`, `roofGroup`, `storey`, `water`, `surface` (the floors in `things`), `record`, `medium`, and the children of every building under their world names.
+- **A name that is only kept free has a fifth member `"kept"`.** These are the names of removed children, removed buildings and transfers, unless something living has the name. A new id must avoid them too, as `MapPrefabBindings` does.
+- The bucket of a name is the first 4 bytes, big endian, of its SHA-256 in UTF-8, modulo `idBuckets`. A child whose name starts with the name of its building and `/`, or with `prefab/`, the escaped name of the building and `/`, stands in the bucket of that **first part**, everything else in the bucket of its own name. The second form is the one that `MapPrefabBindings.WorldId` makes. So a new building changes one file, not one for each child.
+- To find a name, look in its own bucket, then in the buckets of the name cut at each `/`, from the last to the first. Names that only share a first part are spread evenly.
+- `idBuckets` is the smallest power of two with at most 2,048 rows for each bucket on average.
+- **The same kind and id twice is an error.** The same few buckets answer that for a new id.
+
+**Numbers.** `[number,kind,id,x,z]`, sorted by number, with `"kept"` at the end as in `ids`. `x` and `z` say where the object stands now.
+- `r_<x>_<z>.numbers`, limit 16 MiB: the numbers that were **made** in this region. The number itself says which file that is.
+- `numbers_<n>` holds up to 4 MiB of format 9 numbers from `4096n` to `4096n + 4095`. The largest old number is 2^52 - 1, so the page number needs 40 bits and runs from 0 to 1,099,511,627,775.
+
+**`models`**, limit 16 MiB. `["asset",id,boxes,solid]` by id, then `["prefab",id,boxes,solid]` by id. What placements and standing buildings use, **also models that only a change of a building names**. Not the plants.
+
+## 6. Where every member of format 9 goes
+
+| Format 9 | Format 10 |
+|---|---|
+| `$schema` | not there. No reader uses it |
+| `formatVersion`, `id`, `displayName`, `bounds`, `playableBounds`, `supportRecipe`, `nativeAssets`, `numericIdHighWaterMark`, `resolverIdentity` | `map.json` |
+| `schemeVersion`, `tileSize`, `tiles` | not there. The square is fixed, the region pages list the squares |
+| `terrain`, `sculptCellSize`, `terrainOverrides`, `scatterLayers`, `companionLayers`, `exclusions`, `scatterOverrides`, tile `sculpt` | not there. They belong to the generated height field, and a map that uses it stays in format 9 |
+| `regions` | `things`, `area` |
+| tile `placements`, `spawns`, `playerSpawns` | `things` |
+| `prefabs.instances`, `transfers`, `attachments` | `things`. The two version numbers stay in `map.json` |
+| `buildingIntent` lists | `things`. The version number stays in `map.json` |
+| `nativeResourceTransforms` | `things`, `transform` |
+| `water.media`, `water.bodies` | `map.json`, `things` |
+| `surfaces` | `map.json`, or `things` with an indoor span or a transform |
+| `surfaces[].semanticSha256` | not there. It needs all patches of the map |
+| `surfacePatches`, `surfaceStorage`, directory and index pages | `ground` |
+| index page `incidentRecords`, `spaceIds` | reach page, `in` rows |
+| `foliage.layers` | `map.json` |
+| `ownerSupports`, `exceptionMasks` | `things` |
+| `foliage.layers[].chunks`, `foliage.packs` | the plant file holds key and density. The hash follows from the density. `ownerRegion` and `regions` follow from the key. `dataOffset` and `chunkCount` have no use in a text file |
+
+## 7. Digests
+
+**Input** is one JSON array on one line, written as in section 2, whose first element is the name. **The answer** is SHA-256 in lower hex. The digests marked 16 keep the first 16 bytes, so 32 hex digits. They only say whether something changed, and every file is still held by its full hash. Short digests keep the region pages small.
+
+An empty kind has no digest and no entry. Rows stand in the order of the pieces.
+
+### Names of the format
+
+| Name | Covers, in this order | Read by | Not changed by |
+|---|---|---|---|
+| `kemap/ground/1` (16) | patches except the role `PaintOverride`: surface, slot x, slot z, `cellMinX`, `cellMinZ`, `width`, `depth`, `presence`, `heights`, facts, `cornerDependencies`, `edgeSubdivisions` | path files | materials, feather, a cut that has no overlay and does not turn the diagonal |
+| `kemap/solid/1` (16) | placements (`id x z y yaw scale supportBinding assetId`), standing buildings (see below), support attachments, transforms of placements | path files | number, kind, tags, names, the model file |
+| `kemap/water/1` (16) | bodies (`id surfaceY medium domain covers`), transforms of bodies | path files | material, name |
+| `kemap/rooms/1` (16) | for each patch with records: surface, slot x, slot z, records without `materialId`. Then `[id,instanceId]` of storeys, floors in `things`, transforms of surfaces and records | path files | the colour of a wall, the name of a storey |
+| `kemap/looks/1` (16) | `[id,kind,tags]` of placements, `[id,resourceSha256,overrides]` of standing buildings, `[surface,slotX,slotZ,id,materialId]` of strips, `[id,renderMaterial]` of bodies, roofs, roof links, roof groups | drawing | places and shapes |
+| `kemap/plants/1` (16) | `[layer number,x,z,density hash]` by layer, z, x, then owners, masks | plants | ground, layer settings |
+| `kemap/paint/1` (16) | for each patch: surface, slot x, slot z, window as in ground, `presence`, cells with the flags cut down to `FeatherOverlay` and the topology set to 0 | drawing | heights, walking flags |
+| `kemap/lights/1` (16) | lights, light attachments, transforms of lights | drawing | all else |
+| `kemap/game/1` (16) | `[id,kind,tags,numericId]` of placements, `[id,removed,unpacked,bindings]` of all buildings, transfers, markers, spawns, player spawns, areas, `[id,name]` of storeys, transforms of markers | servers | shapes and looks |
+| `kemap/thing/1` (16) | the kind of the row, then the parts in the table below | reach page | looks, numbers |
+| `kemap/reach/1` (16) | `[kind,id,anchor,ownerX,ownerZ,digest]` of the `in` rows, without lights | path files | the box, lights, `ref` rows |
+| `kemap/walk-settings/1` | `supportRecipe`, `resolverIdentity` or null | path files | floors, water media, bounds, plant layers, models |
+| `kemap/surface-settings/1` | one surface row of `map.json` | path files, for each floor that their squares name | every other floor |
+| `kemap/water-medium/1`, **as in format 9** | one medium: the name, a zero byte, then the object | path files, for each medium that their water names | every other medium |
+| `kemap/model-boxes/1` (16) | asset: `sourceUnitsToMetres`, `renderBounds`, `lodBounds`, `lightBounds` or null, radius of `MapSceneShapeReach`, hashes of its support files, hashes of its light files. Prefab: hash of its file, then `[asset,digest]` by id | a reader of reach pages | mesh and texture inside the same box |
+| `kemap/model-solid/1` (16) | asset: `sourceUnitsToMetres`, collider hash or null, support hashes in list order. Prefab: `[type,key,localTransform,shape]` in file order, the captured support attachments with their poses, then `[asset,digest]` by id. Water media are in it. Lights, markers and roofs are not | path files | colours, meshes, lights |
+| `kemap/square/1` | x, z, `[kind,digest]` in the order of this table | the region digest, the answer after an edit | names people read, file form |
+| `kemap/region/1` | x, z, `[x,z,square digest]` | the world digest. Stands in `world` | what reaches in, file form |
+| `kemap/settings/1` | `map.json` as one object without `formatVersion`, `displayName`, `squareMetres`, `regionSquares`, `numericIdHighWaterMark` | the world digest | a new object |
+| `kemap/world/1` | settings digest, `[x,z,region digest]` by z, x | the authored identity, tools | file form, display names |
+| `kemap/native-authored/3` | as `/2`, but `worldDigest` in place of `rootDigest`, `contentDigest` and `patches` | `MapResolverV2`, the edit tool | file form |
+| `kemap/foliage-batch/3` | as `/2`, but the raster part ends with the samples that this chunk can read | plant batches, in memory | growth of the world elsewhere |
+| `kemap/foliage-authored/2` | settings digest, `[x,z,plants digest]` of the squares whose density the window can read, by z, x | `foliage-context/1` | plants elsewhere |
+
+**A transform** goes in as `[kind,ownerId,transform]`, **an attachment** as `[placementId,resourceId,resourceSha256,retired,[[kind,key,worldId,anchor,ownerLocalPose]]]`. Their `sourceDigest` stays out, because it also covers looks.
+
+**A building** goes into `kemap/solid/1` as `[id,resourceId,transform,parentSpace,[[kind,key,worldId]],changes]`. The names are those of the children that are not removed. A change is one of these:
+
+| Change | Row |
+|---|---|
+| Add, Replace | `[type,kind,key,localTransform,shape]` |
+| Transform | `[type,kind,key,transform]` |
+| Placement | `[type,kind,key,transform,assetId]`, not written when it changes only tags |
+| Remove | `[type,kind,key]` |
+
+`shape` is the same as in `kemap/model-solid/1`: for a placement, a body and a medium the row that their own kind takes, for a record `[anchor,record]`, for a surface `[surface,ground rows,records]`, for a storey null. Changes of lights, markers and roofs are left out. The model itself is not in the digest of a square. A path file keeps `kemap/model-solid/1` for each model that its squares use.
+
+**The parts of `kemap/thing/1`** are what the thing's own kind takes for it, and null when there is none:
+
+| Thing | Parts after the kind |
+|---|---|
+| placement | its row as in solid, its support attachments, its transform |
+| building | its row as in solid |
+| water | its row as in water, its transform |
+| patch | its ground row, the row of its floor when that is in `things`, the transform of the floor |
+| record | its row, its transform, the `kemap/thing/1` of each chain that a strip or a portal names, in the order `lowerChain`, `upperChain`, `bandBottom`, `bandTop`, then `[floor,transform]` of each moved floor under its own points |
+| light | its row, its transform |
+
+A **transfer** is in `kemap/game/1` and in no thing. It exists only for an unpacked building (`MapPrefabValidation.RequireDocument`), and that one is removed, brings no shape and has no reach row. Transfers hold names and numbers.
+
+**A chain** has a digest of its own, with its row, its transform and the moved floors under its points. So a strip changes when only its chain moves. Many strips can name one chain, and a save makes the digest of a chain once.
+
+**Who makes the settings digests.** The reader makes `walk-settings`, `surface-settings` and `water-medium` from `map.json` when it opens the map. It gives them out by surface id and by medium key. None stands in a file. A floor in `things` is in `kemap/rooms/1` of its square.
+
+**Facts of a cell** in the ground digest are two bytes, little endian, base64 over all cells. A missing cell is 0.
+
+| Bit | Meaning |
+|---|---|
+| 0 | the diagonal runs from south west to north east, the answer of `MapSurfaceTopology.SplitSwNe` |
+| 1 to 3 | 0, or `rotation + 1` when a corner is cut **and** the cell has an overlay |
+| 4 | the underlay is 0 |
+| 5, 6, 7, 8 | `NoDraw`, `Blocked`, `Indoor`, `LegacyBridge` |
+
+- A half cut turns the diagonal even without an overlay. Bit 0 takes that.
+- A quarter and a three quarter cut have the same triangles, so both give the same bits.
+- **The raster part of `/3`** is `raster|<originX>|<originZ>|<cellSize>|<first x>|<first z>|<last x>|<last z>`. The first three are the bits of the float as int32. The rest is the range of `MapFoliageRasterReads.Samples`. A chunk that can read nothing ends with `|off`.
+
+### Names shared with format 9
+
+Every name that is not in the table above is the same in both formats. The ones next to this format are: `kemap/surface-patch/1`, the SHA-256 of a plant chunk, `prefab-child/1`, `effective-annotations`, `effective-roof/1`, `effective-frame/1`, `effective-world-frame/1`, `water-body-doc/1`, `water-relation/1`, `paint-regions/1`, `scope-request/1`, `scene-scope/1`, `placement-row/3`, `placement-cell/2`, `native-cluster/1`, `terrain-window/1`, `terrain-dependencies/2`.
+
+These have the same name and form but other values, because they take the root of the map in: `scoped/1`, `complete-view/1`, `effective-resources/1`, `foliage-context/1`, `window-foliage-context/1`. In format 10 the world digest stands in the place of the root digest, and the revision in the place of the hash of `map.json`.
+
+`native-root/2`, `surface/1`, `foliage-authored/1`, `native-content/1`, the tile hash and the world hash of `MapDocumentHash` belong to format 9 only.
+
+## 8. Reading safely
+
+**The chain.** `world` holds `map.json`, `models`, the region, reach, places, numbers and ids pages. A region page holds its pieces and plant files. Nothing else is trusted.
+
+For every file, in this order:
+1. Build the name from numbers. Open it without following a link. A link, a folder or a device in the place of the file, and a link in the place of `pieces` or `pages`, is `not_a_plain_file`, wherever it leads. The map folder itself may be a link.
+2. The stated length is above the limit: `over_limit`. The file has another length: `wrong_length`. Both before a byte is used, and a longer file before one is read.
+3. Hash the bytes. A difference is `wrong_hash`.
+4. Only then parse. The head must name this format, this map and this square, region or number, else the answer is `other_version`, `other_map` or `other_owner`. The bytes must be the canonical form, else it is `malformed` with the line. A name or a row that stands there twice is not the canonical form.
+
+**A row has the bytes that a save writes for it.** A reader takes each row, and each value in `map.json`, through the types of format 9 and writes it again. Other bytes are `malformed`, so both formats take the same values and one thing has one text.
+
+**Names from a page cannot leave the folder, because pages hold no names.** A number outside its range is `out_of_range` before a name is built.
+
+**The spelling on the disk counts.** A file whose name differs from the built one only in capital letters is `missing`, also on a system that would open it. Otherwise a map could work on one system and be damaged on another.
+
+**Memory is counted before it is taken.** What goes over the bytes that the caller allows is `over_budget`, and nothing stays taken. When the system has no memory, the answer is `out_of_memory` at every step. Both say something about this moment and nothing about the file. Opening reads `world.jsonl` and `map.json` and no other file. So its memory grows with the number of regions and of name pages, and never with the content of a square.
+
+**Normal, staged, normal.** If the normal file is missing or wrong, try `<name>.<sha256>.new`, then the normal name once more. The second try catches a save that renamed the file in between.
+
+**If a file is still wrong,** read `world.jsonl` again. If its bytes changed, a save ran in between. The answer is then `newer_revision`, and the caller opens the map again. If not, the piece is damaged. A reader without room or memory for this look answers `over_budget` or `out_of_memory` and calls nothing damaged.
+
+| Case | Answer |
+|---|---|
+| no row for the square | empty |
+| not asked for yet | not loaded, its own answer beside empty, missing and damaged |
+| piece gone | `missing` |
+| a number above its mark, or an old mark of 2^52 or more | `number_refused`, with the number and the square |
+| a row names something that does not exist | `missing_target`, with the file and the line of the row. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it |
+| cut file | `wrong_length`. `rebuild` finds it as `cut`, by the missing end line |
+| piece of another map or another square | `wrong_hash` or `wrong_length`. `rebuild` says `other_map` or `other_owner` |
+| piece of an older or newer save, a merge, a hand edit | `wrong_hash` or `wrong_length` |
+| page older than its piece | the same, reported at the piece |
+| region page wrong | its 64 squares are damaged, never empty |
+| a page gives a file a length over its limit | `over_limit` at that file |
+| `world.jsonl` missing, unreadable or with conflict marks | `rebuild_needed` |
+| `map.json` edited by hand | `wrong_length` or `wrong_hash` at `map.json` |
+| a model has another box than in `models` | `models_changed`, with its name |
+
+- Every answer names the file, the expected and the found length and hash.
+- **A reader cannot tell a merge from damage.** Both are a wrong hash. The text says so: "Run `rebuild` if you merged or edited. Otherwise take the file from Git."
+- **What makes a reach page stale:** a moved or changed thing, which the save handles, or a model with another box, which it cannot see. A reader with the models compares `kemap/model-boxes/1` for every row of `models` when it opens the map. A reader without models takes the page as it is and says `models_unchecked`.
+- A reader never lists the folder. A save and `rebuild` do. They name files that do not fit the rule of section 1 and never delete them.
+
+**A load never makes a page again. It refuses, and only `rebuild` writes pages.** The region page is what holds the hashes of its pieces. A load that made it again would accept 64 squares that nobody has checked, and damage would become the new truth without a word. It would also bring the writer, the lock and all models into every game client, and could read thousands of files in the middle of a load. It would save one flush for each page of an edit.
+
+## 9. Saving, merging, growing
+
+### What a reader sees while a save stops
+
+`world.jsonl` decides. Four rules hold for every save:
+- `map.json` is staged like a piece, because a save can change settings and pieces together.
+- Pieces and `map.json` are renamed first, pages last. So an old page still holds the old hash of every piece that waits.
+- A save checks each piece that it replaces against the hash that it loaded. A hand edit without `rebuild` changes no page, so nothing else would notice it.
+- It reads `world.jsonl` again just before it renames it.
+
+| The save stopped | The reader sees |
+|---|---|
+| while it wrote `.new` files | the old map. No page names these files |
+| by a power cut, after `world` was renamed and before that was on the disk | the old or the new map, whole, because nothing is renamed or deleted before `world` is on the disk |
+| after `world` was renamed | the new map. Files that are still staged are found under their `.new` name |
+| while it renamed staged files | the new map, through the order normal, staged, normal |
+| while it deleted pages that are no longer used | the new map |
+
+After such a stop **a staged file can be the only copy.** A reader reports it: the answer to `open` counts the files that it found staged, and the editor shows "The last save did not finish". A person sees `*.new` in `git status`. The next save or `rebuild` finishes the renames under the lock. Until then nobody should commit or copy the folder.
+
+### `rebuild`
+
+It takes the lock and then does this:
+1. **Finish the old save.** If `world` names staged files, put `world`, the root folder and both folders on the disk first. Then check the hash of each staged file and rename it, pieces and `map.json` first, pages last. A page can be staged itself, so follow the chain through it. If a normal piece has neither the old nor the new hash, somebody edited it: stop and name both files.
+2. **Other staged pieces.** If the whole chain could be read and names none of them, they belong to a save that never counted: name them and stop. `--drop-staged` then deletes them. If the chain could not be read, a staged piece can be the only copy: name it, stop, and refuse `--drop-staged`. A person decides. Staged pages never stop `rebuild`, it writes them again.
+3. Read `map.json` and all pieces. Check form, head, limits, and that everything with a position stands in its square.
+4. Check that no id and no number is there twice, kept ones too, and that every reference has its target. It names both squares of a double. Check each number against the mark of the square that made it, an old number against `map.json`.
+5. Write all pages, `world` last, in the safe order of a save.
+
+It may put the lines of a piece in order again, because a merge can leave them unsorted. **It never changes, adds or drops a row, and it never writes `map.json`.** When it finds an error in step 3 or 4 it writes no page. Renames of step 1 stay, they only finish a save that already counted.
+
+### After a merge in Git
+
+1. Solve conflicts in `map.json` and `pieces/` as in code. For a mark take the larger number. For two new rows in one gap keep both.
+2. Conflicts in `pages/` and `world.jsonl` do not matter. Take either side, or delete them.
+3. Run `rebuild`, then commit pieces and pages together.
+
+Before step 3 a reader refuses with `rebuild_needed`, or with a wrong hash at the first merged file. It never shows a mixture. Two people who paint the same plant layer get a conflict only where both painted the same chunk, or where both added new chunks in the same gap.
+
+**Known gap, two people who both add objects in the SAME square.** Both take the same next numbers, and both raise the mark in the head of that piece. Git shows a conflict there only when the two marks differ. When both made the same number of objects, the merge is clean. In both cases `rebuild` finds every number twice. It names them and stops, as it must, because game saves hold these numbers. Give one side's objects new numbers by making them again. People who add in different squares no longer meet.
+
+`rebuild --check` writes nothing and is the check for CI. It fails on a wrong hash, a staged file or a page that differs from its pieces.
+
+### Growth to the west and north
+
+- Squares and regions may be negative from the start. Rounding is always down, never toward zero.
+- **The origin of a plant layer never moves,** because chunk keys count from it. The raster grows by `firstX` or `firstZ` going down and `width` or `depth` going up by the same number. Chunk -1 then holds the samples -32 to -1. No existing chunk gets another key, and no batch far from the edge gets another name.
+- `bounds` and `playableBounds` change in `map.json`. They are in the settings digest and in no square and no path digest.
+
+## 10. Worked answers
+
+One small square of the map `e`, square (0,0). The patch has one cell: underlay 1, overlay 2, corner quarter, rotation 1, flags `Blocked` and `FeatherOverlay`, heights 0, 0, 0 and 100. It is only an input for the digests, not a valid map. The same answers stand in `native/tests/fixtures/map/format-10/examples.tsv`, and `worlddata.MapFolderDigests` holds the native code against them.
+
+**`kemap/ground/1`** gives `acbe5a00cd20f0f1ea90546d775cd39f`
+
+```
+["kemap/ground/1",[["f","0","0",0,0,1,1,"AQAAAAAAAAA=","AAAAAAAAAAAAAAAAZAAAAA==","RAA=",[],[]]]]
+```
+
+**`kemap/solid/1`** gives `e52361fb5c0eacb749ad66b5a2921c60`
+
+```
+["kemap/solid/1",[{"id":"door","x":2,"z":0.5,"y":0.25,"yaw":0,"scale":1,"assetId":"tree"}],[],[],[]]
+```
+
+**`kemap/water/1`** gives `f25b708b86c81a1430d7c485c7b94b52`
+
+```
+["kemap/water/1",[{"id":"pond","surfaceY":0,"medium":"fresh","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"rects":[{"minX":"0","minZ":"0","maxX":"1","maxZ":"1"}],"rings":[]},"covers":[]}],[]]
+```
+
+**`kemap/rooms/1`** gives `84b000f00dfca9f67d709994c649e695`
+
+```
+["kemap/rooms/1",[["f","0","0",[{"type":"space","id":"yard","kind":1,"parent":null,"aliasOf":null,"domainTags":[],"walls":[],"portals":[],"links":[]},{"type":"strip","id":"w","lowerChain":{"id":"a","anchor":{"surfaceId":"f","slotX":"0","slotZ":"0"}},"upperChain":{"id":"b","anchor":{"surfaceId":"f","slotX":"0","slotZ":"0"}},"facing":0}]]],[],[],[]]
+```
+
+**`kemap/looks/1`** gives `734b2ba0d2acba206871b4c1f416d284`
+
+```
+["kemap/looks/1",[["door","door",["door"]]],[],[["f","0","0","w",7]],[["pond","blue"]],[],[],[]]
+```
+
+**`kemap/plants/1`** gives `f195359069b9a7dc50a15821122ec2ca`
+
+```
+["kemap/plants/1",[[1,-1,0,"5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"]],[],[]]
+```
+
+**`kemap/paint/1`** gives `abdac27875151db147b8dac55b33ff41`
+
+```
+["kemap/paint/1",[["f","0","0",0,0,1,1,"AQAAAAAAAAA=","AQACAAIBEAA="]]]
+```
+
+**`kemap/lights/1`** gives `4da836d5f5e55a99cda4f6021b252aad`
+
+```
+["kemap/lights/1",[{"payloadVersion":1,"id":"lamp","owner":null,"position":{"x":1,"y":2,"z":3},"colour":{"x":1,"y":1,"z":1},"intensity":1,"radius":4,"castShadows":false}],[],[]]
+```
+
+**`kemap/game/1`** gives `5a9edf493fdf3fbfb3e5d62759c0e2d1`
+
+```
+["kemap/game/1",[["door","door",["door"],"2"]],[],[],[],[{"id":"rat","archetypeId":"rat","x":1.5,"z":2,"enabled":true,"tags":[]}],[],[],[],[]]
+```
+
+**`kemap/square/1`** gives `f44f99ebdb23de4489540d0c708b6a2f45c48d9b47e16cd0a1a966a199f5797a`
+
+```
+["kemap/square/1",0,0,[["ground","acbe5a00cd20f0f1ea90546d775cd39f"],["solid","e52361fb5c0eacb749ad66b5a2921c60"],["water","f25b708b86c81a1430d7c485c7b94b52"],["rooms","84b000f00dfca9f67d709994c649e695"],["looks","734b2ba0d2acba206871b4c1f416d284"],["plants","f195359069b9a7dc50a15821122ec2ca"],["paint","abdac27875151db147b8dac55b33ff41"],["lights","4da836d5f5e55a99cda4f6021b252aad"],["game","5a9edf493fdf3fbfb3e5d62759c0e2d1"]]]
+```
+
+**`kemap/region/1`** gives `fca52eda15eb95577e7089be67701c97471a1c1111ded3b1a8031734930c0e0f`
+
+```
+["kemap/region/1",0,0,[[0,0,"f44f99ebdb23de4489540d0c708b6a2f45c48d9b47e16cd0a1a966a199f5797a"]]]
+```
+
+**`kemap/settings/1`** gives `2e688f2c358f60e689a4ab621c524893dea92eaedf764b9db8a49b0b4d1c951f`
+
+```
+["kemap/settings/1",{"id":"e","bounds":{"minX":-64,"minZ":-64,"maxX":64,"maxZ":64},"supportRecipe":"AuthoredBindingsV2","surfaces":[{"id":"f","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native"}],"water":{"media":[{"key":"fresh","kind":"Water","wadeSpeedScale":1}]},"nativeAssets":[]}]
+```
+
+**`kemap/world/1`** gives `0d169d45644a0dc79bff3983a5b95e0f2088564904a1e720492f8b93da918684`
+
+```
+["kemap/world/1","2e688f2c358f60e689a4ab621c524893dea92eaedf764b9db8a49b0b4d1c951f",[[0,0,"fca52eda15eb95577e7089be67701c97471a1c1111ded3b1a8031734930c0e0f"]]]
+```
+
+**`kemap/walk-settings/1`** gives `8ac275c21eed6b5828dd5eb63362d224bb2627711400c41f49385945264b7acf`
+
+```
+["kemap/walk-settings/1","AuthoredBindingsV2",null]
+```
+
+**`kemap/surface-settings/1`** gives `cf8bb5164865f573697a8fc8a696aa1c2ac36207ed98d1f17a38256e9069591a`
+
+```
+["kemap/surface-settings/1",{"id":"f","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native"}]
+```
+
+**`kemap/thing/1`** gives `7bc722c6919ed081cdaf6eb0cd196647`
+
+```
+["kemap/thing/1","water",{"id":"pond","surfaceY":0,"medium":"fresh","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"PositiveZ","datum":"WorldY0"},"rects":[{"minX":"0","minZ":"0","maxX":"1","maxZ":"1"}],"rings":[]},"covers":[]},null]
+```
+
+A chain on the ground, a chain that its transform raises by 1 m, and the strip `w` between the two:
+
+**`kemap/thing/1`** gives `5b31e423992253753cfe9392dbb20598`
+
+```
+["kemap/thing/1","record",{"type":"chain","id":"a","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"f","address":{"x":"0","z":"0","d":1}},"heightUnits":0},{"vertex":{"surfaceId":"f","address":{"x":"1","z":"0","d":1}},"heightUnits":0}]},null,[],[]]
+```
+
+**`kemap/thing/1`** gives `1f8e6cffabc3beaa0c95f6dfc6a730e9`
+
+```
+["kemap/thing/1","record",{"type":"chain","id":"b","kind":1,"sourcePatch":null,"vertices":[{"vertex":{"surfaceId":"f","address":{"x":"0","z":"0","d":1}},"heightUnits":300},{"vertex":{"surfaceId":"f","address":{"x":"1","z":"0","d":1}},"heightUnits":300}]},{"x":0,"y":1,"z":0,"yawRadians":0,"scale":1},[],[]]
+```
+
+**`kemap/thing/1`** gives `81d9412f5261b47a5402df469c3e8502`
+
+```
+["kemap/thing/1","record",{"type":"strip","id":"w","lowerChain":{"id":"a","anchor":{"surfaceId":"f","slotX":"0","slotZ":"0"}},"upperChain":{"id":"b","anchor":{"surfaceId":"f","slotX":"0","slotZ":"0"}},"facing":0},null,["5b31e423992253753cfe9392dbb20598","1f8e6cffabc3beaa0c95f6dfc6a730e9"],[]]
+```
+
+**`kemap/reach/1`** gives `432c673ac4cc249cc3bd09c20f6eb46d`
+
+```
+["kemap/reach/1",[["water","pond",null,0,0,"7bc722c6919ed081cdaf6eb0cd196647"]]]
+```
+
+**`kemap/model-boxes/1`** gives `d8d5aec3072d28e0d11a18c49a6105e0`
+
+```
+["kemap/model-boxes/1",0.01,{"min":{"x":-2,"y":0.5,"z":-3},"max":{"x":2,"y":8,"z":3}},null,null,0,[],[]]
+```
+
+**`kemap/model-solid/1`** gives `002cfa860a3a4aa87507c9b9e136db54`
+
+```
+["kemap/model-solid/1",0.01,"214cae017c0835a4aed3934259ce910ce742a2c4f5deb9474135be0090b71696",[]]
+```
+
+**`kemap/foliage-authored/2`** gives `40f5fed0f7b2baaa8ffa331fd01b7944ef3002e18608f63ff1c8b459977625c5`
+
+```
+["kemap/foliage-authored/2","2e688f2c358f60e689a4ab621c524893dea92eaedf764b9db8a49b0b4d1c951f",[[0,0,"f195359069b9a7dc50a15821122ec2ca"]]]
+```
+
+**`kemap/native-authored/3`** gives `60435f5ed08373229727033daf20e36ed205795a000b48e9f5cb326654cdf03a`
+
+```
+{"domain":"kemap/native-authored/3","worldDigest":"0d169d45644a0dc79bff3983a5b95e0f2088564904a1e720492f8b93da918684","effectiveResourcePolicy":"kemap/effective-resources/1","queryPolicyVersion":2,"closure":"0000000000000000000000000000000000000000000000000000000000000000","builderId":"b","builderVersion":1,"optionsHash":"o","resolverVersion":2}
+```
+
+**`kemap/foliage-batch/3`** gives `81117237e153660f3bc1c4f1e070cb115c4e86c5ebc50f6c04462d4fa1e5efb3`
+
+```
+["kemap/foliage-batch/3","bank",9,0,1,"off-raster","policy|legacy-tile|1|0","raster|-1061158912|-1073741824|1048576000|off"]
+```
+
+**`kemap/water-medium/1`** is the name, one zero byte, then `{"key":"fresh","kind":"Water","wadeSpeedScale":1}`. It gives `c34b8ddcf64b62451871b10af3ca73a712baf6aca050b0e845e6e7fa084805bd`.
+
+**Raster part of `/3`** for the layer `bank` of `shore`: chunk (0,0) gives `raster|-1061158912|-1073741824|1048576000|0|0|33|15`, chunk (1,0) gives `raster|-1061158912|-1073741824|1048576000|32|0|39|15`. The answer above is a whole batch off the raster. Whole batches with plants stand in `scene-foliage-kernel.tsv`.
+
+**Plant file** of map `e`, layer 1 `bank`, region (-1,0), one empty chunk (-1,0): 1,504 bytes, SHA-256 `9bbf3bc7ef15f4dc4df19884f742a3e58d217b60b5274b9260510ae27ffa6f5d`.
+
+**Numbers:**
+
+| Square | Count | Number |
+|---|---:|---:|
+| (-32768,-32768) | 1 | 4503599627370497 |
+| (-1,0) | 1 | 6755365081317377 |
+| (0,0) | 5 | 6755433800794117 |
+| (32767,32767) | 1,048,575 | 9007199254740991 |
+
+**Prefab** answers for `kemap/model-boxes/1` and `kemap/model-solid/1` stand in `native/tests/fixtures/map/format-10/rooms/pages/models.jsonl`, for `house`.
+
+**Whole maps** in `native/tests/fixtures/map/format-10/`:
+
+| Map | Revision | World digest |
+|---|---|---|
+| cave | `8a3bdd7c250648c1a4a86c7c67383c177829148455b796b5d0ccee383d88f6cf` | `812082f36ac9b1222cc520dbab466e92778174765857fd7ed9132e2bdd4b5bed` |
+| river | `b9aed992ddfc9087e5ca97067cdb6482e08612bda89fd67eba5502fd41c45bde` | `fc9aa534efe8395841754e5a363f1d076f6178e88d785494c65f9017147ab036` |
+| rooms | `9fa549cf098cc4fbff850abcac7ef0a6a929a411cb3fc9f794f06d69e79c9665` | `f42a2ed1f83fd26a8b6571ba4258a7cd8a671dcef0f286361785df0850fc5272` |
+| shore | `bbefb16ef55d7069fd17dac52dae57ed74d1cac742e0eece450a3f3c99693545` | `2f97d5972853c51a27294def1462d2f94b77638182c075fdc178149c452631be` |
+| stacked | `fea53816517210a4ef18f7c1e78584930097300628ca01dd18d2dc4939f72bc5` | `12d8ec6d776614cbaa0f5fd90d7edbe162a008646551c4562d66450f0f36d341` |
+| yard | `82c5a3f8c073eb6ffb755fdfc3fa1eddd7118f42f1e1c9a2f2add71f91bc2cb7` | `d65d5c4714a5428b73e544fa20112335c2ea43244dc2851227fe9df93b5593ab` |

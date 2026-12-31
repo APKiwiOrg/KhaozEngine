@@ -20,6 +20,10 @@ struct plant_density_rect {
     foliage::coord maximum;
 };
 
+/// MapFoliageRasterReads.Samples: the samples that points of the chunk can read. Nothing for a chunk that reads none.
+[[nodiscard]] std::optional<plant_density_rect>
+plant_density_samples(const fp::FpScope& scope, const foliage::layer& layer, foliage::coord chunk) noexcept;
+
 /// The density chunks touched by samples of the owned binary32 rectangle.
 [[nodiscard]] std::optional<plant_density_rect>
 plant_density_dependencies(const fp::FpScope& scope, const foliage::layer& layer, foliage::coord chunk) noexcept;

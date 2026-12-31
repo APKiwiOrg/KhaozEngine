@@ -54,6 +54,6 @@ public sealed partial class GroundNavigation
             &segment, 1, &allowed);
         GC.KeepAlive(view);
         NavNativeStatus.ThrowIfFailed(status, "segment");
-        return allowed != 0;
+        return allowed == (byte)khaoz_nav_verdict.KHAOZ_NAV_VERDICT_YES;
     }
 }

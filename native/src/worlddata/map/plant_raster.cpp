@@ -47,8 +47,8 @@ bool on_raster(const foliage::layer& layer, float u, float v) noexcept {
              v > static_cast<float>(layer.depth - 1));
 }
 
-std::optional<std::pair<std::int32_t, std::int32_t>> density_axis(std::int32_t length, plant_chunk_axis axis,
-                                                                  std::int32_t key) noexcept {
+std::optional<std::pair<std::int32_t, std::int32_t>> sample_axis(std::int32_t length, plant_chunk_axis axis,
+                                                                 std::int32_t key) noexcept {
     const auto first = axis.edge(key);
     const auto last =
         std::nextafter(axis.edge(static_cast<std::int64_t>(key) + 1), -std::numeric_limits<float>::infinity());
@@ -62,18 +62,29 @@ std::optional<std::pair<std::int32_t, std::int32_t>> density_axis(std::int32_t l
     const auto minimum = static_cast<std::int32_t>(std::floor(std::max(0.0F, low)));
     const auto maximum =
         std::min(static_cast<std::int32_t>(std::floor(std::min(static_cast<float>(end), high))) + 1, end);
-    return std::pair(minimum / foliage::chunk_size, maximum / foliage::chunk_size);
+    return std::pair(minimum, maximum);
 }
 
 } // namespace
 
-std::optional<plant_density_rect> plant_density_dependencies(const fp::FpScope&, const foliage::layer& layer,
-                                                             foliage::coord chunk) noexcept {
-    const auto xs = density_axis(layer.width, {layer, plant_axis::x}, chunk.x);
-    const auto zs = density_axis(layer.depth, {layer, plant_axis::z}, chunk.z);
+std::optional<plant_density_rect> plant_density_samples(const fp::FpScope&, const foliage::layer& layer,
+                                                        foliage::coord chunk) noexcept {
+    const auto xs = sample_axis(layer.width, {layer, plant_axis::x}, chunk.x);
+    const auto zs = sample_axis(layer.depth, {layer, plant_axis::z}, chunk.z);
     if (!xs || !zs)
         return {};
     return plant_density_rect{{xs->first, zs->first}, {xs->second, zs->second}};
+}
+
+std::optional<plant_density_rect> plant_density_dependencies(const fp::FpScope& scope, const foliage::layer& layer,
+                                                             foliage::coord chunk) noexcept {
+    auto read = plant_density_samples(scope, layer, chunk);
+    if (read)
+        for (auto* corner : {&read->minimum, &read->maximum}) {
+            corner->x /= foliage::chunk_size;
+            corner->z /= foliage::chunk_size;
+        }
+    return read;
 }
 
 std::optional<plant_rect> plant_chunk_rectangle(const fp::FpScope&, const plant_chunk_view& chunk) noexcept {

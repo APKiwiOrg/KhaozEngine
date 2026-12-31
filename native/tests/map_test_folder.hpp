@@ -22,9 +22,7 @@ inline fs::path long_path(const fs::path& path) {
 
 class scratch_folder {
   public:
-    scratch_folder()
-        : path(fs::temp_directory_path() / ("khaoz-map-pages-" + std::to_string(std::random_device{}()))),
-          cleanup_(long_path(path)) {
+    scratch_folder() : path(fs::temp_directory_path() / name()), cleanup_(long_path(path)) {
         REQUIRE(fs::create_directory(path));
     }
 
@@ -36,6 +34,12 @@ class scratch_folder {
     const fs::path path;
 
   private:
+    /// Every name has the same length, because an open map keeps it and tests compare the bytes that maps hold.
+    static std::string name() {
+        const auto number = std::to_string(std::random_device{}());
+        return "khaoz-map-pages-" + std::string(10 - number.size(), '0') + number;
+    }
+
     const fs::path cleanup_;
 };
 

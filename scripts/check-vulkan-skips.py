@@ -13,7 +13,7 @@ ROSTER = "scripts/vulkan-suite-roster.json"
 DRIVER = "scripts/windows-vulkan-leg-driver.json"
 SOLUTION = "KhaozEngine.slnx"
 # These run on the legs. Any other attribute can skip there, a new one included.
-RUNS = {"Fact", "Theory", "GpuFact", "GpuTheory", "CrossBackendGoldenFact",
+RUNS = {"Fact", "Theory", "GpuFact", "GpuTheory", "CrossBackendGoldenFact", "LinkFact", "LinkTheory",
         "TemporalProductionGateGpuTheory", "VulkanAuditFixtureFact", "WorldMapGpuFact"}
 # The legs' test filters leave these out.
 NOT_SELECTED = {("Category", "Diagnostic"), ("Category", "LiveSocket"), ("NativeRendererGpu", "Required"),

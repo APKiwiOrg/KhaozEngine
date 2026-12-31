@@ -161,6 +161,8 @@ public sealed class ThemePictureTests
             if (expected) all = all.With(StyleState.Hover);
             Assert.Equal((all, all, all), (from.PictureMixesWith, from.CoverMixesWith, from.LightMixesWith));
             Assert.Equal((expected, true), (to.CoverMixesWith.Has(StyleState.Rest), to.CoverMixesWith.Has(StyleState.Hover)));
+            foreach (StyleState shorter in (ReadOnlySpan<StyleState>)[StyleState.Selected, StyleState.Disabled])
+                Assert.False(table.Look(0, shorter).PictureMixesWith.Has(StyleState.Rest));
         }
     }
 

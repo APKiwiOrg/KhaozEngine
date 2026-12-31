@@ -2539,7 +2539,8 @@ own.
 
 `shard` limits a dispatch to one shard of the selected legs, such as `legs=windows-vulkan-native shard=rest`. A name that
 no selected leg has is refused, and no other trigger can set it. Such a run has no `full suite`, `receipt` or sync job
-and writes no qualification record, so nothing can take it for a whole leg.
+and writes no qualification record, so nothing can take it for a whole leg. The packed, headless and probe routes have
+no shards. They ignore the choice and do their whole work.
 
 #### Trying the landing shape
 

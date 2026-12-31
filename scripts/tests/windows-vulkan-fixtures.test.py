@@ -6,98 +6,34 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 
 from fixture_upload_host import FixtureUploadHost
+from packed_gpu_gate_workflows import Document
+from windows_vulkan_tools import ASSEMBLY, install, trx
 
 SCRIPTS = Path(__file__).resolve().parents[1]
+WORKFLOWS = SCRIPTS.parent / ".github/workflows"
 sys.path.insert(0, str(SCRIPTS))
 FIXTURES = runpy.run_path(str(SCRIPTS / "windows-vulkan-fixtures.py"))
 from stage_fixture_artifact import RESOLVER
-from vulkan_suite_results import TRX
 
-ASSEMBLY = "KhaozEngine.Gpu.Vulkan.Tests"
 CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests"
+
+
+def steps(workflow, job):
+    return Document(workflow, (WORKFLOWS / workflow).read_text(encoding="utf-8")).read()["jobs"][job]["steps"]
 
 
 def fact(number, name, scenario=None):
     method = f"{CLASS}.{name}"
     display = method if scenario is None else f'{method}(scenario: "{scenario}")'
     return ASSEMBLY, method, display, str(number)
-
-
-def trx(path, *rows, outcome="Passed"):
-    root = ET.Element(TRX + "TestRun")
-    for _, method, display, identity in rows:
-        class_name, method_name = method.rsplit(".", 1)
-        unit = ET.SubElement(root, TRX + "UnitTest", id=identity)
-        ET.SubElement(unit, TRX + "TestMethod", codeBase=rf"D:\tests\{ASSEMBLY.lower()}.dll",
-                      className=class_name, name=method_name)
-        ET.SubElement(root, TRX + "UnitTestResult", testId=identity, testName=display, outcome=outcome,
-                      executionId=f"run-{identity}")
-    ET.ElementTree(root).write(path)
-
-
-def holds(text, properties):
-    """Evaluate a test filter as VSTest does, where & binds closer than |."""
-    tokens = re.findall(r"[()&|]|[^()&|]+", text)
-
-    def either():
-        found = both()
-        while tokens[:1] == ["|"]:
-            tokens.pop(0)
-            found = both() or found
-        return found
-
-    def both():
-        found = condition()
-        while tokens[:1] == ["&"]:
-            tokens.pop(0)
-            found = condition() and found
-        return found
-
-    def condition():
-        token = tokens.pop(0)
-        if token == "(":
-            found = either()
-            assert tokens.pop(0) == ")", text
-            return found
-        name, operator, value = re.fullmatch(r"(\w+)(!~|!=|~|=)(.+)", token).groups()
-        known = properties.get(name, "").casefold()
-        found = value.casefold() in known if "~" in operator else value.casefold() == known
-        return found != operator.startswith("!")
-
-    found = either()
-    assert not tokens, text
-    return found
-
-
-def stand_in(name, arguments):
-    """The tools of a Windows runner, on the cases in cases.json. A step writes down which loader each test host got."""
-    if name == "cygpath":
-        return print(arguments[-1])
-    if name == "python":
-        os.execv(sys.executable, [sys.executable, "-B", str(SCRIPTS / Path(arguments[1]).name), *arguments[2:]])
-    text = arguments[1] if name == "discover" else arguments[arguments.index("--filter") + 1]
-    if '"' in text:
-        sys.exit("MSB4177: Invalid property.")
-    rows = [row for row, traits in json.loads(Path("cases.json").read_text())
-            if holds(text, {"FullyQualifiedName": row[1], "DisplayName": row[2], **traits})]
-    if name == "discover":
-        with open(arguments[0], "a", encoding="utf-8") as stream:
-            stream.writelines(json.dumps(row) + "\n" for row in rows)
-        return
-    logger = arguments[arguments.index("--logger") + 1].partition("LogFileName=")[2]
-    trx(Path(arguments[arguments.index("--results-directory") + 1], logger), *rows)
-    with open("hosts.jsonl", "a", encoding="utf-8") as stream:
-        stream.write(json.dumps([os.environ["KHAOZ_NATIVE_VULKAN_LOADER"], len(rows)]) + "\n")
-    sys.exit(int(os.environ.get("HOST_EXIT", "0")))
 
 
 class ReceiptTests(unittest.TestCase):
@@ -159,25 +95,23 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual([{"test": self.startup[2], "outcome": "NotExecuted"}], receipt["failure_attribution"])
 
 
-class ScriptTests(unittest.TestCase):
-    """The real script with its real filters. The audited part is the one that the workflow selects."""
+class StepTests(unittest.TestCase):
+    """The step of the workflow with the real script and its real filters."""
 
     LOADERS = ("missing", "stale", "missing-pipeline-export", "missing-driver-loader", "missing-loader-bootstrap")
     STARTUPS = ("missing", "stale", "missing-pipeline-export", "missing-driver-loader", "no-compatible-driver")
 
-    def setUp(self):
+    @classmethod
+    def setUpClass(cls):
+        cls.step, = (step for step in steps("cross-platform-gpu.yml", "gpu-golden") if step.get("id") == "windows_vulkan_contracts")
+
+    def run_step(self, **environment):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.results = self.root / "results"
-        for folder in ("results", "fixtures", "scripts", "tools"):
-            (self.root / folder).mkdir()
-        (self.root / "fixtures/provenance.json").write_text('{"run": 42, "attempt": 1}', encoding="utf-8")
-        call = f"import runpy, sys; runpy.run_path({str(Path(__file__).resolve())!r})['stand_in'](sys.argv[1], sys.argv[2:])"
-        for path, name in (("tools/dotnet", "dotnet"), ("tools/cygpath", "cygpath"), ("tools/python", "python"),
-                           ("scripts/vulkan-suite-discover.sh", "discover")):
-            (self.root / path).write_text(f'#!/bin/sh\nPYTHONPATH={str(Path(__file__).parent)!r} exec {sys.executable!r} -B -c "{call}" {name} "$@"\n')
-            (self.root / path).chmod(0o755)
+        self.results = self.root / "TestResults/windows-vulkan-contracts"
+        tools = install(self.root)
+        shutil.copy(SCRIPTS / "test-windows-vulkan-fixtures.sh", self.root / "scripts")
         names = [("OpensTheDevice", None, {}), ("DescribesACase", None, {"Category": "Diagnostic"}),
                  ("AWaitEnds", None, {"VulkanFixture": "Required"}), ("AWindowCloses", None, {"VulkanFixture": "Window"}),
                  ("DestroyRefusalsTellTheWindowHostWhatToDo", "busy", {"VulkanFixture": "Required"}),
@@ -185,36 +119,36 @@ class ScriptTests(unittest.TestCase):
                  *(("PinnedStartupReportsLibraryAndDriverRefusals", scenario, {}) for scenario in self.STARTUPS)]
         cases = [(fact(number, name, scenario), traits) for number, (name, scenario, traits) in enumerate(names)]
         (self.root / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
-        workflow = (SCRIPTS.parent / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
-        step = workflow.partition("- name: 'Test: Windows Vulkan provider contracts'")[2]
-        self.audited = re.search(r"^ +filter='([^']+)'$", step, re.M)[1]
-
-    def run_script(self, **environment):
-        environment = {**os.environ, "PATH": f"{self.root / 'tools'}{os.pathsep}{os.environ['PATH']}",
-                       "KE_VULKAN_SUITE_SYSTEM_LOADER": "system-loader", **environment}
-        for command in (["scripts/vulkan-suite-discover.sh", "results/discovery.jsonl", self.audited],
-                        [str(SCRIPTS / "test-windows-vulkan-fixtures.sh"), "project", "results", "fixtures"]):
-            result = subprocess.run(["sh", *command], cwd=self.root, env=environment, capture_output=True, text=True)
+        given = {name: value for name, value in self.step["env"].items() if "${{" not in value}
+        result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", self.step["run"]], cwd=self.root,
+                                capture_output=True, text=True, env={
+            **os.environ, **given, **tools, "GH_TOKEN": "token",
+            "RUNNER_TEMP": str(self.root), "KE_VULKAN_SUITE_EVIDENCE": str(self.results / "observations"),
+            "KhaozNativeLibPath": "stage", "VULKAN_SUITE_NATIVE": "library", "VULKAN_SUITE_PROFILE": "profile",
+            "KE_VULKAN_SUITE_SYSTEM_LOADER": "system-loader", "KHAOZ_NATIVE_VULKAN_LOADER": "audit-loader", **environment})
         path = self.results / "fixture-receipt.json"
         return result, json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2548
-    def test_the_two_hosts_and_the_audited_part_run_every_case_but_three(self):
-        result, receipt = self.run_script()
+    def test_the_three_hosts_run_every_case_but_three(self):
+        result, receipt = self.run_step()
         self.assertEqual((0, []), (result.returncode, receipt and receipt["problems"]), result.stderr)
         self.assertEqual({"Passed": 10}, receipt["outcomes"])
         self.assertEqual({("missing-loader-bootstrap", 1), ("missing-pipeline-export", 2)},
                          {(name, sum(name in row[2] for row in receipt["selection"]["excluded"]))
                           for name in ("missing-loader-bootstrap", "missing-pipeline-export")})
-        hosts = [json.loads(line) for line in (self.root / "hosts.jsonl").read_text().splitlines()]
-        self.assertEqual([("khaoz_gpu_wait_fixture.dll", 1), ("system-loader", 9)],
-                         [(loader.rpartition("\\")[2], count) for loader, count in hosts])
+        self.assertEqual([["audit-loader", "strict", 1], ["khaoz_gpu_wait_fixture.dll", "1", 1], ["system-loader", "1", 9]],
+                         [json.loads(line) for line in (self.root / "hosts.jsonl").read_text().splitlines()])
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2548
-    def test_a_test_host_that_ends_red_fails_the_script(self):
-        result, receipt = self.run_script(HOST_EXIT="1")
-        self.assertEqual([], receipt["problems"])
-        self.assertNotEqual(0, result.returncode)
+    def test_no_part_that_fails_leaves_the_step_green_or_takes_the_ordinary_results(self):
+        for part in ("windows-vulkan-contracts.trx", "vulkan-suite-evidence.py", "fetch", "windows-vulkan-wait.trx",
+                     "windows-vulkan-additional.trx"):
+            with self.subTest(part):
+                result, receipt = self.run_step(RED=part)
+                self.assertNotEqual(0, result.returncode)
+                self.assertTrue((self.results / "windows-vulkan-contracts.trx").is_file())
+                self.assertEqual(part == "fetch", receipt is None)
 
 
 class FetchTests(unittest.TestCase):
@@ -225,7 +159,9 @@ class FetchTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.host = FixtureUploadHost(self.root, RESOLVER, FIXTURES["RID"])
-        self.archive = self.host.publish(self.BUILD, FIXTURES["ARTIFACT"], FIXTURES["LIBRARIES"])
+        upload, = (step["with"] for step in steps("product-ci.yml", "native-build-win-x64") if "khaoz_gpu_wait_fixture.dll" in str(step.get("with")))
+        self.name, self.libraries = upload["name"], [Path(line).name for line in upload["path"].split("\n") if line]
+        self.archive = self.host.publish(self.BUILD, self.name, self.libraries)
         self.host.publish(self.LIBRARY_RUN, "khaoz-native-stage-win-x64", ["inventory.json"])
         self.host.stage(self.LIBRARY_RUN, taken_over={"run": self.BUILD, "attempt": 1})
 
@@ -237,7 +173,7 @@ class FetchTests(unittest.TestCase):
     def test_the_fixtures_of_a_passed_on_stage_come_from_its_first_build(self):
         self.fetch()
         found = {path.name: path.read_text() for path in (self.root / "fixtures").glob("*.dll")}
-        self.assertEqual({name: f"{name} of {self.BUILD}" for name in FIXTURES["LIBRARIES"]}, found)
+        self.assertEqual({name: f"{name} of {self.BUILD}" for name in self.libraries}, found)
         provenance = json.loads((self.root / "fixtures/provenance.json").read_text())
         self.assertEqual((self.BUILD, 1), (provenance["run"], provenance["attempt"]))
 
@@ -247,7 +183,7 @@ class FetchTests(unittest.TestCase):
             self.host.answers[self.archive] = RESOLVER["ArtifactUnavailable"](1, ["gh"])
             self.assertRaises(RESOLVER["ArtifactUnavailable"], self.fetch)
         with self.subTest("a library is missing"):
-            self.host.publish(self.BUILD, FIXTURES["ARTIFACT"], sorted(FIXTURES["LIBRARIES"])[1:])
+            self.host.publish(self.BUILD, self.name, self.libraries[1:])
             self.assertRaises(ValueError, self.fetch)
 
 

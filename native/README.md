@@ -2758,6 +2758,49 @@ opacity and optional mask alpha during the composite. An unmasked full-opacity g
 directly. A successful nonempty call leaves the host framebuffer bound with full viewport and scissor. Callers set
 their graphics pipeline and resource bindings before drawing again.
 
+### Text area
+
+The render domain's [text ABI](include/khaoz/khaoz_text.h) measures UTF-16 text and breaks it into lines. It needs no
+graphics card. Engine tests are the current callers. A font is a token made from the bytes of a TrueType file, which
+C++ copies. It never changes afterwards, so any thread may use it, and a call that is still running when the token is
+closed ends normally.
+
+[`stb_truetype.h`](third_party/README.md) reads the file. **It reads only font files that we ship ourselves, never one
+from a player or a server**, because it checks no offset that it finds there. Two guards stand in front of it.
+[`font_tables.cpp`](src/render/text/font_tables.cpp) refuses a file that was cut off: every table has to lie inside the
+file and be as long as the counts in it say. An assertion of stb ends the call with the reason `FONT_DATA` and never
+the process. Fonts with PostScript outlines and collections of several fonts are refused as another format, because
+stb reads the first kind without knowing where its table ends.
+
+| Rule | Meaning |
+| --- | --- |
+| Size | The distance in pixels from the ascent to the descent, as for `SpriteFont`. Zero is allowed and has no width |
+| Character | A surrogate pair is one character. A character that the font lacks and half of a pair are drawn as `?`. A control character takes no room, and the letters beside it are neighbours |
+| Kerning | On unless `NO_KERNING` is set. It comes from the pair lookups of `GPOS`, and from the old `kern` table where `GPOS` moves nothing |
+| Spacing | Stands between two letters, not before the first or after the last one. It may be negative |
+| Equal figures | Each figure takes the advance of the widest one and stands in its middle. A pair that holds a figure does not kern |
+| Numbers | A size, a spacing or a width above 10 million is refused as `RANGE`, one that is not finite as `NONFINITE` |
+
+`khaoz_text_break` follows `TextLayout.Wrap`. A line breaks at a run of spaces, at `\n` and at `\r\n`. The spaces at a
+break belong to no line. A longer run of spaces inside a line counts as one space unless `BREAK_KEEP_SPACES` is set. A
+word that is too wide keeps its own line, or is cut between two characters with `BREAK_LONG_WORDS`. Without kerning,
+each line and each width is the same as in C#, bit for bit, because both add the advances in the same order and
+precision. The one difference is a line narrower than a single character: C# then cuts a surrogate pair in half and C++
+does not.
+
+A line names a part of the text and carries the style flags that measure and draw it. Measure or draw it with those
+flags and it is exactly as wide as the line says. Its `x` is its place in the room for the chosen alignment.
+
+The call fills the lines that the caller has room for and returns in `next` where the following line starts, so a long
+text can be read in several calls. With `BREAK_ELLIPSIS` the room is the limit: the last line ends with an ellipsis
+when it leaves visible text out, and so does a word that is too wide. A font without the ellipsis character gets three
+full stops. Spaces before the ellipsis are left out.
+
+`render.Cpu.TextFont` reads the numbers of the shipped font from its tables itself and cuts the file off at many
+places. `render.Cpu.TextLines` holds the rules above. `render.Cpu.TextMemory` fails every allocation in turn while a
+font opens. They read the shipped font from `KHAOZ_REPOSITORY_ROOT`, by default the checkout that they were built from.
+`NativeTextBreakTests` compares lines and widths with the managed wrap over random texts.
+
 ### Producers area
 
 A producer makes drawable data in one call, so that a chunk or a foliage batch takes one native call instead of

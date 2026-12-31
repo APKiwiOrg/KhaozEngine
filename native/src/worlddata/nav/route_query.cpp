@@ -286,11 +286,12 @@ void route_query::begin(const view& selected, const route_question& question) {
     map_.begin(selected, question);
 }
 
-void route_query::begin(const world_view& selected, const route_question& question) {
+void route_query::begin(const world_view& selected, const route_question& question, route_entry entry) {
     if (!world_)
         world_ = std::make_unique<ground_route<world_ground>>();
     map_.abandon();
     in_world_ = true;
+    entry_ = entry;
     held_world_ = selected;
     change_reported_ = false;
     world_->begin(selected, question);

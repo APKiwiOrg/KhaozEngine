@@ -456,6 +456,28 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
     }
 
+    TEST_CASE("only the path interface that began a question can resume it") {
+        const nav_test::loaded_world loaded(strip());
+        const nav_test::world_token world(loaded.pieces);
+        for (const bool began_streaming : {false, true}) {
+            CAPTURE(began_streaming);
+            stream_question path(world.value(), loaded);
+            const auto invoke = [&](bool streaming) {
+                return streaming ? path.ask().answer : nav_test::ask(path.input.question).answer;
+            };
+            path.input.question.work_limit = 4;
+            REQUIRE(invoke(began_streaming).state == KHAOZ_NAV_STATE_WORK_LIMIT);
+            path.input.question.resume = 1;
+            path.input.question.work_limit = 0;
+            const auto refused = invoke(!began_streaming);
+            CHECK(refused.state == KHAOZ_NAV_STATE_REFUSED);
+            CHECK(refused.reason == KHAOZ_NAV_REASON_QUESTION);
+            const auto resumed = invoke(began_streaming);
+            CHECK(resumed.state == KHAOZ_NAV_STATE_READY);
+            CHECK(resumed.status == KHAOZ_NAV_STATUS_COMPLETE);
+        }
+    }
+
     TEST_CASE("a budget revokes searches before routes and waits on a drop") {
         const nav_test::loaded_world loaded(strip());
         const world_input input(loaded.pieces);

@@ -927,7 +927,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavRouteCorpus 1 --test-suite=nav_route_corpus)
     khaoz_add_doctest(worlddata.NavSquareFile 6 --test-suite=nav_square_file)
     khaoz_add_doctest(worlddata.NavWorld 28 --test-suite=nav_world)
-    khaoz_add_doctest(worlddata.NavWorldHandles 11 --test-suite=nav_world_handles)
+    khaoz_add_doctest(worlddata.NavWorldHandles 12 --test-suite=nav_world_handles)
     khaoz_add_doctest(worlddata.NavWorldRest 7 --test-suite=nav_world_rest)
     khaoz_add_doctest(worlddata.NavWorldRoute 10 --test-suite=nav_world_route)
     set_tests_properties(worlddata.NavCorpus worlddata.NavPiecesCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus PROPERTIES

@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <type_traits>
 
 namespace khaoz::worlddata::nav {
 namespace {
@@ -128,7 +129,10 @@ khaoz_nav_reason start_on(const Selection& selected, route_query& query, const k
         // A point goal that is not finite is not admitted, which answers unreachable.
         return KHAOZ_NAV_REASON_GOAL;
     }
-    query.begin(selected, question);
+    if constexpr (std::is_same_v<Selection, world_view>)
+        query.begin(selected, question, route_entry::batch);
+    else
+        query.begin(selected, question);
     return KHAOZ_NAV_REASON_NONE;
 }
 
@@ -204,6 +208,8 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
         reason = start_question(query, batch, asked);
     else if (query->state() == route_state::idle)
         reason = KHAOZ_NAV_REASON_NOTHING_TO_RESUME;
+    else if (query->streaming())
+        reason = KHAOZ_NAV_REASON_QUESTION;
     if (reason != KHAOZ_NAV_REASON_NONE) {
         owned.succeeded();
         return refusal(reason);
@@ -350,6 +356,8 @@ khaoz_status ask_world(const khaoz_nav_world_question& input, khaoz_nav_world_an
     };
     world_view selected;
     const bool resume = input.question.resume != 0;
+    if (input.question.resume == 1 && query->state() != route_state::idle && !query->streaming())
+        return checked(KHAOZ_NAV_REASON_QUESTION);
     if (acquire_world(input.question.view, selected, query, resume) != KHAOZ_OK)
         return checked(KHAOZ_NAV_REASON_VIEW);
     route_question question{};

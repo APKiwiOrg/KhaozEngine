@@ -3307,7 +3307,8 @@ on the loader thread. The last reference queues a list or block for disposal off
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
-can need another block. It can also give the stand of each waypoint and whether its incoming step leaves the level.
+can need another block. A resume must use the same interface that started the question. The world call can also
+give the stand of each waypoint and whether its incoming step leaves the level.
 
 A list holds blocks from one file hash per square. All resident blocks of a square must be replaced or removed together
 to adopt a different file. A loaded block is unavailable when its file relies on a digest that differs from a loaded

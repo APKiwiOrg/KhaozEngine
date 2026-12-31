@@ -103,6 +103,8 @@ template <class Ground> class ground_route {
 extern template class ground_route<map_ground>;
 extern template class ground_route<world_ground>;
 
+enum class route_entry : uint8_t { batch, streaming };
+
 // One route query that stops at its quota and goes on, over a whole map or a path world. Each kind of ground has
 // storage of its own, which the first question on it makes. It holds one question, so a new one gives up the other.
 class route_query {
@@ -116,7 +118,8 @@ class route_query {
     void unclaim() noexcept { claimed_.clear(std::memory_order_release); }
 
     void begin(const view& selected, const route_question& question);
-    void begin(const world_view& selected, const route_question& question);
+    void begin(const world_view& selected, const route_question& question,
+               route_entry entry = route_entry::streaming);
     [[nodiscard]] bool matches(const world_view& selected, const route_question& question) const noexcept;
     void take_list(const world_view& selected, bool close_missing);
     void evict_world(const class world_hold& held) noexcept;
@@ -129,6 +132,7 @@ class route_query {
     [[nodiscard]] const route_result& result() const noexcept;
     // Whether the question that it holds is on a path world.
     [[nodiscard]] bool in_world() const noexcept { return in_world_; }
+    [[nodiscard]] bool streaming() const noexcept { return in_world_ && entry_ == route_entry::streaming; }
 
     void meter(route_work* work) noexcept { meter_ = work; }
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
@@ -138,6 +142,7 @@ class route_query {
     ground_route<map_ground> map_;
     std::unique_ptr<ground_route<world_ground>> world_;
     world_view held_world_;
+    route_entry entry_{};
     bool in_world_{}, change_reported_{};
     route_work* meter_{};
 };

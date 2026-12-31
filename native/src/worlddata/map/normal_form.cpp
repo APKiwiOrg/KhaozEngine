@@ -22,8 +22,7 @@ std::string readable(const raw_text& text) {
     return *std::move(decoded);
 }
 
-std::string_view first_letters(std::string_view utf8) noexcept {
-    constexpr std::size_t most = 4096;
+std::string_view first_letters(std::string_view utf8, std::size_t most) noexcept {
     if (utf8.size() <= most)
         return utf8;
     auto end = most;
@@ -64,7 +63,7 @@ void form_writer::quoted(std::string_view utf8) {
     output_.push_back('"');
     // A hash takes a long text in pieces that end between two letters, so that it never stands in memory as a whole.
     for (auto rest = utf8; !rest.empty();) {
-        const auto piece = hash_ == nullptr ? rest : first_letters(rest);
+        const auto piece = hash_ == nullptr ? rest : first_letters(rest, hash_piece);
         json::append_escaped(output_, piece);
         rest.remove_prefix(piece.size());
         if (hash_ != nullptr && output_.size() >= flush_at)

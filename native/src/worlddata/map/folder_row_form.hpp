@@ -55,6 +55,8 @@ class row_form {
 
     [[nodiscard]] envelope envelope_of(thing_list list, std::string_view first) const;
     /// The text of the block, or nothing when the map has no version for it.
+    /// What building the text of a block takes, which stays beside the room for reading it.
+    [[nodiscard]] std::uint64_t block_room(thing_list list, std::span<const std::string_view> rows) const noexcept;
     [[nodiscard]] std::string block_text(thing_list list, std::span<const std::string_view> rows) const;
     [[nodiscard]] bool same(thing_list list, std::span<const std::string_view> rows, folder_budget& budget) const;
 

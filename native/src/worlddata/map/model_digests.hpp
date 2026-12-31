@@ -1,6 +1,7 @@
 #pragma once
 
 #include "folder_budget.hpp"
+#include "prefab_records.hpp"
 #include "verified_assets.hpp"
 
 #include <map>
@@ -8,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace khaoz::fp {
@@ -35,6 +37,14 @@ struct model_attachments {
                                              std::optional<std::string_view> collider,
                                              std::span<const model_file> supports);
 
+/// Gives the work the model of each placement that a prefab file has.
+template <typename Work> void each_model(const prefab_asset& prefab, const Work& work) {
+    for (const auto& child : prefab.children)
+        if (const auto* placement = std::get_if<prefab_placement>(&child.value);
+            placement != nullptr && placement->asset_id && !placement->asset_id->empty())
+            work(*placement->asset_id);
+}
+
 /// The digests of the models that a map uses. Each asset is hashed once. The budget is charged for what a hash takes
 /// while it runs and for the digests as long as this lives.
 class model_digests {
@@ -46,8 +56,6 @@ class model_digests {
     [[nodiscard]] const std::string& asset_solid(std::string_view id);
     [[nodiscard]] std::string prefab_boxes(std::string_view id);
     [[nodiscard]] std::string prefab_solid(std::string_view id);
-    /// The models of the placements that a prefab file has, each once.
-    [[nodiscard]] std::vector<std::string_view> assets_in(const prefab_asset& prefab) const;
 
   private:
     using digests = std::map<std::string, std::string, ordinal_less>;
@@ -57,7 +65,9 @@ class model_digests {
     [[nodiscard]] std::string_view resource_sha256(std::string_view id) const;
     [[nodiscard]] std::vector<model_file> files_of(const std::vector<std::string>& ids) const;
     [[nodiscard]] double radius(const asset_descriptor& asset) const;
-    [[nodiscard]] std::uint64_t prefab_room(const prefab_asset& prefab) const;
+    /// The models of the placements that a prefab file has, each once.
+    [[nodiscard]] static std::vector<std::string_view> assets_in(const prefab_asset& prefab);
+    [[nodiscard]] static std::uint64_t prefab_room(const prefab_asset& prefab);
     const std::string& keep(digests& all, std::string_view id, std::string digest);
 
     const fp::FpScope& scope_;

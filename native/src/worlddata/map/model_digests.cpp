@@ -31,20 +31,12 @@ template <typename Body> std::string model_digest(const fp::FpScope& scope, std:
     return short_hex(hash_named_list(scope, name, body));
 }
 
-/// The text of all that a digest says of a model beside its files.
-constexpr std::uint64_t model_text = 1024;
-/// An escape is six bytes long, and a hash with its marks takes less than this.
-std::uint64_t text_with_hash(std::string_view name) noexcept { return 6 * std::uint64_t{name.size()} + 80; }
-
-/// The room for the digest of a model with these files, and for the two lists of them.
+/// The room for the digest of a model with these files, and for the lists of them.
 std::uint64_t files_room(std::initializer_list<std::span<const std::string>> lists) noexcept {
-    std::uint64_t text = model_text, rows = 0;
+    std::uint64_t rows = 0;
     for (const auto files : lists)
-        for (const auto& id : files) {
-            text += text_with_hash(id);
-            rows += sizeof(model_file);
-        }
-    return hash_room(text) + rows;
+        rows += files.size() * sizeof(model_file);
+    return hash_room + rows;
 }
 
 void write_files(form_writer& out, std::span<const model_file> files) {
@@ -155,23 +147,16 @@ const std::string& model_digests::keep(digests& all, std::string_view id, std::s
     return all.emplace(id, std::move(digest)).first->second;
 }
 
-std::uint64_t model_digests::prefab_room(const prefab_asset& prefab) const {
-    // A name stands in the node of a set and in a list. A child is written out before it goes into the hash.
-    std::uint64_t text = model_text, rows = 0;
-    for (const auto& child : prefab.children)
-        if (const auto* placement = std::get_if<prefab_placement>(&child.value); placement && placement->asset_id) {
-            text += text_with_hash(*placement->asset_id);
-            rows += 128;
-        }
-    return hash_room(text) + rows;
+std::uint64_t model_digests::prefab_room(const prefab_asset& prefab) {
+    // A name stands in the node of a set and in a list.
+    std::uint64_t models = 0;
+    each_model(prefab, [&](std::string_view) { ++models; });
+    return hash_room + 128 * models;
 }
 
-std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefab) const {
+std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefab) {
     std::set<std::string_view, ordinal_less> assets;
-    for (const auto& child : prefab.children)
-        if (const auto* placement = std::get_if<prefab_placement>(&child.value);
-            placement != nullptr && placement->asset_id && !placement->asset_id->empty())
-            assets.insert(*placement->asset_id);
+    each_model(prefab, [&](std::string_view asset) { assets.insert(asset); });
     return {assets.begin(), assets.end()};
 }
 
@@ -193,7 +178,8 @@ std::string model_digests::prefab_solid(std::string_view id) {
     const auto& definition = prefab(id);
     const auto* file = assets_.graph().find_resource(id);
     const auto text = file == nullptr ? std::uint64_t{0} : std::uint64_t{file->byte_count()};
-    const budget_room room(budget_, prefab_room(definition) + hash_room(text) + 3 * text);
+    // A child is written out before it goes into the hash.
+    const budget_room room(budget_, prefab_room(definition) + 3 * text);
     return model_digest(scope_, "kemap/model-solid/1", [&](form_writer& out) {
         out.array([&] {
             for (const auto& child : definition.children) {

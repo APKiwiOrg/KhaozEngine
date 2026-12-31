@@ -77,7 +77,7 @@ class number_reader {
                 add(cells, *number, {0, row.at("id"), line, false});
         } else if (list == thing_list::instance) {
             const canonical_object row(text);
-            for (const auto entry : canonical_items(canonical_object(row.at("bindings")).at("entries")))
+            for (const auto entry : canonical_elements(canonical_object(row.at("bindings")).at("entries")))
                 add_binding(cells, entry, line, row.is_true("removed"));
         } else if (list == thing_list::transfer) {
             const canonical_object row(text);

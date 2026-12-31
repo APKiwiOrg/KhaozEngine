@@ -136,11 +136,12 @@ std::string glued(std::initializer_list<std::string_view> parts) {
     return text;
 }
 
-/// Whether a check holds for each element of a list. The room for the elements is charged first.
-template <typename Check> bool all_in_list(std::string_view list, folder_budget& budget, const Check& check) {
-    const auto count = canonical_cells(list, {});
-    const budget_room room(budget, count * sizeof(std::string_view));
-    return std::ranges::all_of(canonical_items(list, count), check);
+/// Whether a check holds for each element of a list.
+template <typename Check> bool all_in_list(std::string_view list, const Check& check) {
+    for (const auto item : canonical_elements(list))
+        if (!check(item))
+            return false;
+    return true;
 }
 
 std::string joined(std::span<const std::string_view> rows) {
@@ -288,6 +289,19 @@ row_form::envelope row_form::envelope_of(thing_list list, std::string_view first
     }
 }
 
+std::uint64_t row_form::block_room(thing_list list, std::span<const std::string_view> rows) const noexcept {
+    std::size_t longest_layer = 0;
+    for (const auto& layer : layers_)
+        longest_layer = std::max(longest_layer, layer.text.size());
+    // The names of the lists around the rows, and what map.json says there.
+    std::uint64_t size = 256;
+    size += is_plant_row(list) ? foliage_.size() + longest_layer : std::max(prefabs_.size(), intent_.size());
+    for (const auto row : rows)
+        size += row.size() + 1;
+    // The rows are joined once more, and both texts grow by doubling beside the old one.
+    return 6 * size;
+}
+
 std::string row_form::block_text(thing_list list, std::span<const std::string_view> rows) const {
     const auto around = envelope_of(list, rows.front());
     if (around.before.empty())
@@ -314,13 +328,16 @@ bool row_form::same(thing_list list, std::span<const std::string_view> rows, fol
         return same_object(type_named("MapSpawn"), rows.front(), budget);
     case thing_list::player_spawn:
         return same_object(type_named("MapPlayerSpawn"), rows.front(), budget);
-    case thing_list::area:
+    case thing_list::area: {
+        const budget_room room(budget, rows.front().size() + 1);
         return same_object(type_named("MapRegion"), without_first(rows.front(), "order"), budget);
+    }
     case thing_list::surface:
         return same_surface(rows.front(), budget);
     default:
         break;
     }
+    const budget_room room(budget, block_room(list, rows));
     const auto text = block_text(list, rows);
     return !text.empty() && same_block(reader_of(list), text, budget);
 }
@@ -381,11 +398,11 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
     if (!same_block(read_support_recipe, settings.at("supportRecipe"), budget))
         return false;
     // A floor with a span of its own stands in a square.
-    if (!all_in_list(settings.at("surfaces"), budget, [&](std::string_view row) {
+    if (!all_in_list(settings.at("surfaces"), [&](std::string_view row) {
             return !canonical_object(row).find("indoorSpan") && same_surface(row, budget);
         }))
         return false;
-    if (!all_in_list(settings.at("nativeAssets"), budget, [&](std::string_view row) {
+    if (!all_in_list(settings.at("nativeAssets"), [&](std::string_view row) {
             return same_object(type_named("MapAssetRef"), row, budget) && safe_path(canonical_object(row).at("path"));
         }))
         return false;
@@ -405,7 +422,7 @@ bool row_form::settings(const canonical_object& settings, folder_budget& budget)
                         glued({form.intent_, R"(,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[]})"}), budget))
             return false;
         if (const auto foliage = settings.find("foliage");
-            foliage && !all_in_list(canonical_object(*foliage).at("layers"), budget,
+            foliage && !all_in_list(canonical_object(*foliage).at("layers"),
                                     [](std::string_view row) { return layer_members_in_place(canonical_object(row)); }))
             return false;
         for (const auto& layer : form.layers_)

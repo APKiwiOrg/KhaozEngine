@@ -1,5 +1,6 @@
 #include "map_folder_copy.hpp"
 #include "map_folder_fixture.hpp"
+#include "map_loose_pieces.hpp"
 #include "map_prefab_inventory_trace.hpp"
 
 #include "worlddata/map/authored_identity.hpp"
@@ -472,6 +473,26 @@ TEST_CASE("the models page holds the digests of the models in use" * doctest::te
     }
     CHECK(maps == 4);
     CHECK(prefabs == 3);
+}
+
+TEST_CASE("each file of a model belongs to its digests" * doctest::test_suite("map_folder_digests")) {
+    const khaoz::fp::FpScope scope;
+    const auto models = models_of("yard");
+    const auto* deck = models->graph().find_asset("deck");
+    REQUIRE(deck != nullptr);
+    const auto one = hash_of("one"), other = hash_of("other");
+    using files = std::array<model_file, 2>;
+    const files plain{{{"a", one}, {"b", one}}};
+    const auto boxes = [&](const files& supports, const files& lights) {
+        return model_boxes_digest(scope, *deck, 1, {supports, lights});
+    };
+    const auto solid = [&](const files& supports) { return model_solid_digest(scope, *deck, std::nullopt, supports); };
+    for (const auto& changed : {files{{{"c", one}, {"b", one}}}, files{{{"a", other}, {"b", one}}},
+                                files{{{"a", one}, {"c", one}}}, files{{{"a", one}, {"b", other}}}}) {
+        CHECK(boxes(changed, plain) != boxes(plain, plain));
+        CHECK(boxes(plain, changed) != boxes(plain, plain));
+        CHECK(solid(changed) != solid(plain));
+    }
 }
 
 TEST_CASE("the floors that a prefab file holds itself belong to its solid digest" *

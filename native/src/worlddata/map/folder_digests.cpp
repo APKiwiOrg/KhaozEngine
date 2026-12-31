@@ -123,14 +123,14 @@ void write_rooms(kind_lists& into, const square_rows& square, const patches& row
     auto& out = into.out();
     into.list([&] {
         for (const auto& patch : rows) {
-            const auto records = canonical_items(patch.at("records"));
-            if (records.empty())
+            const auto records = patch.at("records");
+            if (records == "[]")
                 continue;
             into.row();
             out.array([&] {
                 write_patch_key(out, patch);
                 out.array([&] {
-                    for (const auto record : records)
+                    for (const auto record : canonical_elements(records))
                         write_record_shape(out, record);
                 });
             });
@@ -152,7 +152,7 @@ void write_looks(kind_lists& into, const square_rows& square, const patches& row
     });
     into.list([&] {
         for (const auto& patch : rows)
-            for (const auto row : canonical_items(patch.at("records"))) {
+            for (const auto row : canonical_elements(patch.at("records"))) {
                 const canonical_object record(row);
                 if (record.at("type") != "\"strip\"")
                     continue;

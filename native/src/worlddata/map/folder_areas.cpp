@@ -176,8 +176,8 @@ scene_box widened_box(const lattice_points& points) {
     return scene_value(scene_domain({points.frame, {}, std::span(&ring, 1)}, points.pose.value_or(standing_still)));
 }
 
-std::vector<lattice_address> outermost(const lattice_points& points) {
-    const auto& all = points.points;
+std::vector<lattice_address> outermost(const lattice_frame& on, std::span<const lattice_address> points,
+                                       const std::optional<effective_transform>& moved_by) {
     // Still points have exact sides, and moved ones have the sides of the widened box of each single point.
     struct sides {
         exact_xz still;
@@ -193,17 +193,17 @@ std::vector<lattice_address> outermost(const lattice_points& points) {
         [](const sides& a, const sides& b) { return a.moved.min_z < b.moved.min_z; },
         [](const sides& a, const sides& b) { return a.moved.max_x > b.moved.max_x; },
         [](const sides& a, const sides& b) { return a.moved.max_z > b.moved.max_z; }};
-    if (all.size() <= farther.size())
-        return all;
-    const ground_frame frame{points.frame, 0};
+    if (points.size() <= farther.size())
+        return {points.begin(), points.end()};
+    const ground_frame frame{on, 0};
     if (const auto error = check_frame(frame))
         reject(*error);
-    const auto pose = points.pose.value_or(standing_still);
+    const auto pose = moved_by.value_or(standing_still);
     const auto sides_of = [&](const lattice_address& address) {
         sides found{};
         require(frame_world(frame, address, found.still));
         const water_ring ring(&address, 1);
-        found.moved = scene_value(scene_domain({points.frame, {}, std::span(&ring, 1)}, pose));
+        found.moved = scene_value(scene_domain({on, {}, std::span(&ring, 1)}, pose));
         return found;
     };
     struct farthest {
@@ -211,8 +211,8 @@ std::vector<lattice_address> outermost(const lattice_points& points) {
         lattice_address point;
     };
     std::array<farthest, farther.size()> found{};
-    found.fill({sides_of(all.front()), all.front()});
-    for (const auto& address : all) {
+    found.fill({sides_of(points.front()), points.front()});
+    for (const auto& address : points) {
         const auto next = sides_of(address);
         for (std::size_t side = 0; side < farther.size(); ++side)
             if (farther[side](next, found[side].reach))

@@ -228,8 +228,8 @@ class reach_finder {
         if (added)
             for (const auto& [floor, points] : chain.points) {
                 budget_room_.charge(256 + floor.size() + 8 * sizeof(lattice_address));
-                found->second.emplace(floor, sources_.has_floor(floor) ? outermost({sources_.frame(floor), points,
-                                                                                    sources_.pose("Surface", floor)})
+                found->second.emplace(floor, sources_.has_floor(floor) ? outermost(sources_.frame(floor), points,
+                                                                                   sources_.pose("Surface", floor))
                                                                        : std::vector<lattice_address>());
             }
         return found->second;

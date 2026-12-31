@@ -187,6 +187,24 @@ add	thing	0	-1	placement	{"id":"rack","kind":"post","x":10,"z":-20,"y":0,"yaw":0
 change	3	628	151	201","removed":false},{"child":{"kind":"Placement","key":"roof"},"worldId":"prefab/b/Placement/roof","numericId":"202","removed":false}]},"overrides":[{"type":"Replace","child":{"kind":"Light","key":"lamp"},"value":{"type":"Light","key":{"kind":"Light","key":"lamp"},"value":{"payloadVersion":1,"id":"lamp","owner":{"scope":"World","kind":"Placement","id":"rack"},"position":{"x":0,"y":1,"z":0},"colour":{"x":1,"y":1,"z":1},"intensity":1,"radius":4,"castShadows":false},"localTransform":{"position":{"x":0,"y":0,"z":0},"yawRadians":0,"scale":1},"references":[]}}
 add	thing	-1	0	transfer	{"instanceId":"ghost","binding":{"child":{"kind":"Light","key":"spare"},"worldId":"spare","numericId":null,"removed":false},"retired":true}
 add	thing	-1	0	transfer	{"instanceId":"ghost","binding":{"child":{"kind":"Placement","key":"handed"},"worldId":"rack","numericId":null,"removed":false}}
+case	transfer, light that the building has taken away	saved	Corrupt	none	AuthoredOwnershipMismatch	twice
+change	3	420	359	true},{"child":{"kind":"Marker","key":"entry"},"worldId":"prefab/b/Marker/entry","numericId":null,"removed":false},{"child":{"kind":"Placement","key":"item"},"worldId":"prefab/b/Placement/item","numericId":"105","removed":false},{"child":{"kind":"Placement","key":"roof"},"worldId":"prefab/b/Placement/roof","numericId":"106","removed":false}]},"overrides":[{"type":"Remove","child":{"kind":"Light","key":"lamp"}}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Light","key":"lamp"},"worldId":"prefab/b/Light/lamp","numericId":null,"removed":true},"retired":true}
+case	transfer, light of a building that is removed	AuthoredOwnershipMismatch	Corrupt	none	AuthoredOwnershipMismatch	twice
+change	3	780	0	,"removed":true
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Light","key":"lamp"},"worldId":"prefab/b/Light/lamp","numericId":null,"removed":false},"retired":true}
+case	transfer, light of an unpacked building	saved	Ready	complete	resolved	
+change	3	780	0	,"removed":true,"unpacked":true
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Light","key":"lamp"},"worldId":"prefab/b/Light/lamp","numericId":null,"removed":false},"retired":true}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Marker","key":"entry"},"worldId":"prefab/b/Marker/entry","numericId":null,"removed":false},"retired":true}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Placement","key":"item"},"worldId":"prefab/b/Placement/item","numericId":"105","removed":false},"retired":true}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Placement","key":"roof"},"worldId":"prefab/b/Placement/roof","numericId":"106","removed":false},"retired":true}
+case	transfer, light that an unpacked building had taken away	AuthoredOwnershipMismatch	Corrupt	none	AuthoredOwnershipMismatch	twice
+change	3	420	360	true},{"child":{"kind":"Marker","key":"entry"},"worldId":"prefab/b/Marker/entry","numericId":null,"removed":false},{"child":{"kind":"Placement","key":"item"},"worldId":"prefab/b/Placement/item","numericId":"105","removed":false},{"child":{"kind":"Placement","key":"roof"},"worldId":"prefab/b/Placement/roof","numericId":"106","removed":false}]},"overrides":[{"type":"Remove","child":{"kind":"Light","key":"lamp"}}],"removed":true,"unpacked":true
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Light","key":"lamp"},"worldId":"prefab/b/Light/lamp","numericId":null,"removed":true},"retired":true}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Marker","key":"entry"},"worldId":"prefab/b/Marker/entry","numericId":null,"removed":false},"retired":true}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Placement","key":"item"},"worldId":"prefab/b/Placement/item","numericId":"105","removed":false},"retired":true}
+add	thing	-1	-1	transfer	{"instanceId":"b","binding":{"child":{"kind":"Placement","key":"roof"},"worldId":"prefab/b/Placement/roof","numericId":"106","removed":false},"retired":true}
 case	ground, strip between two chains	saved	Ready	complete	resolved	
 change	7	6435	0	,{"type":"strip","id":"wall","lowerChain":{"id":"low","anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"upperChain":{"id":"high","anchor":{"surfaceId":"exterior","slotX":"0","slotZ":"0"}},"facing":0,"materialId":1}
 case	ground, strip to a chain that is missing	ReferenceMissing	Ready	Missing	ReferenceMissing	no record ghost

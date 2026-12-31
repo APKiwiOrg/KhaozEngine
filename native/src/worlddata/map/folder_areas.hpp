@@ -52,7 +52,8 @@ void add_points(floor_points& floors, const topology_record& record);
 /// The box of points, widened as the box of every moved thing.
 [[nodiscard]] scene_box widened_box(const lattice_points& points);
 /// At most eight of these points, with which every box and every area is the same as with all of them.
-[[nodiscard]] std::vector<lattice_address> outermost(const lattice_points& points);
+[[nodiscard]] std::vector<lattice_address> outermost(const lattice_frame& on, std::span<const lattice_address> points,
+                                                     const std::optional<effective_transform>& moved_by);
 /// The area of points of which at least one stands somewhere. While no pose moves any of them it is exact: its upper
 /// border is outside, and a line without a width counts on both of its sides. Else it is widened.
 [[nodiscard]] reach_area area_of(std::span<const lattice_points> parts);

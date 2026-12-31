@@ -447,7 +447,7 @@ TEST_CASE("the outermost points of a line make the same box as all of them") {
         for (std::int64_t n = 0; n < 2'000; ++n)
             all.points.push_back(
                 {(n * 7'919) % 1'013 - 500, (n * 104'729) % 977 - 300, static_cast<std::int32_t>(1 + n % 5)});
-        const lattice_points few{frame, outermost(all), poses[at]};
+        const lattice_points few{frame, outermost(all.frame, all.points, all.pose), poses[at]};
         CHECK(few.points.size() <= 8);
         const auto same = [](const scene_box& a, const scene_box& b) {
             return a.min_x == b.min_x && a.min_z == b.min_z && a.max_x == b.max_x && a.max_z == b.max_z;

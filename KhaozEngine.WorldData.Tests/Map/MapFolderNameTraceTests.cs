@@ -128,6 +128,10 @@ public sealed class MapFolderNameTraceTests
         yield return Handed("chain that is gone", "", "a", Kind.Record, "eaves", true, Strip(new("eaves", Ground)));
         yield return Handed("object that is gone", "no placement rack", "a", Kind.Placement, "rack", true, Lamp("rack"));
         yield return Handed("object of a building that is missing", "ref placement rack", "ghost", Kind.Placement, "rack", false, Lamp("rack"));
+        yield return Left("light that the building has taken away", "twice", removed: false, unpacked: false, taken: true);
+        yield return Left("light of a building that is removed", "twice", removed: true, unpacked: false, taken: false);
+        yield return Left("light of an unpacked building", "", removed: true, unpacked: true, taken: false);
+        yield return Left("light that an unpacked building had taken away", "twice", removed: true, unpacked: true, taken: true);
 
         yield return Records("strip between two chains", "", Wall(new("high", Ground)));
         yield return Records("strip to a chain that is missing", "no record ghost", Wall(new("ghost", Ground)));
@@ -175,7 +179,7 @@ public sealed class MapFolderNameTraceTests
         string Try(Func<string> act)
         {
             try { return act(); }
-            catch (MapDocumentException refused) { return refused.Reason.ToString(); }
+            catch (MapDocumentException refused) { return $"{refused.Reason}"; }
             // One of the maps names a floor that the capture looks up without a check.
             catch (KeyNotFoundException) { return "crash"; }
         }
@@ -314,6 +318,23 @@ public sealed class MapFolderNameTraceTests
             MapPrefabBindingTransfer Transfer(Kind of, string key, string world, bool retired) => new(from, new(new(of, key), world, null, false)) { Retired = retired };
             document.Prefabs = new(1, 1, document.Prefabs!.Instances,
                 [Transfer(Kind.Light, "spare", "spare", true), Transfer(kind, "handed", id, gone)]);
+            return document;
+        });
+
+    // A building that leaves hands over all that it still has.
+    static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Left(string name, string answer, bool removed, bool unpacked, bool taken) =>
+        ("transfer, " + name, answer, (document, _) =>
+        {
+            var lamp = new MapPrefabChildKey(Kind.Light, "lamp");
+            document = Change(document, "b", b => b with
+            {
+                Removed = removed,
+                Unpacked = unpacked,
+                Overrides = taken ? [.. b.Overrides, new MapPrefabRemoveOverride(lamp, null)] : b.Overrides,
+                Bindings = new(b.Bindings.Entries.Select(e => e.Child == lamp ? e with { Removed = taken } : e).ToArray()),
+            });
+            var handed = document.Prefabs!.Instances.Single(i => i.Id == "b").Bindings.Entries.Where(e => e.Child == lamp || (unpacked && !e.Removed));
+            document.Prefabs = new(1, 1, document.Prefabs.Instances, handed.Select(e => new MapPrefabBindingTransfer("b", e) { Retired = true }).ToArray());
             return document;
         });
 

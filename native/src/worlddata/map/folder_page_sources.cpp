@@ -76,10 +76,9 @@ square_rows rows_of(const square_pieces& square) {
 }
 
 std::uint64_t rows_room(const square_pieces& square) noexcept {
-    // Beside the list a digest looks up transforms, supports and floors.
-    constexpr std::uint64_t row_bytes = 256;
-    const auto rows = (square.things ? square.things->rows.size() : 0) + square.patches().size();
-    return row_bytes * (rows + 1);
+    // Beside the list a digest looks up transforms, supports and floors, and it holds the members of every patch.
+    constexpr std::uint64_t row_bytes = 256, patch_bytes = 896;
+    return row_bytes * ((square.things ? square.things->rows.size() : 0) + 1) + patch_bytes * square.patches().size();
 }
 
 object_row::object_row(const fp::FpScope& scope, std::string_view row) {
@@ -206,22 +205,27 @@ void page_sources::read_chains(const square_pieces& square) {
     const auto patches = square.patches();
     for (const auto patch : patches) {
         const canonical_object text(patch);
-        const auto records = canonical_items(text.at("records"));
+        const canonical_elements records(text.at("records"));
         const auto is_chain = [](std::string_view record) {
             return canonical_object(record).at("type") == R"("chain")";
         };
-        if (std::ranges::none_of(records, is_chain))
+        bool any = false;
+        for (const auto record : records)
+            any = any || is_chain(record);
+        if (!any)
             continue;
         const budget_room room(budget_, row_form::typed_bytes(patch.size()));
         const auto typed = row_form::read_patch(patch);
-        for (std::size_t record = 0; record < records.size(); ++record) {
-            if (!is_chain(records[record]))
+        auto value = typed.data().records.begin();
+        for (const auto record : records) {
+            const auto& points = *value++;
+            if (!is_chain(record))
                 continue;
             // A point takes less room than the text that names its floor and its place.
-            keep(node_bytes + 2 * records[record].size());
-            chain_row row{records[record], {}};
-            add_points(row.points, typed.data().records[record]);
-            chains_.emplace(anchored_name{text.at("key"), canonical_object(records[record]).at("id")}, std::move(row));
+            keep(node_bytes + 2 * record.size());
+            chain_row row{record, {}};
+            add_points(row.points, points);
+            chains_.emplace(anchored_name{text.at("key"), canonical_object(record).at("id")}, std::move(row));
         }
     }
 }
@@ -296,8 +300,11 @@ void page_sources::follow_chains(const reading& from) {
                 continue;
             // A room with this name is no chain.
             if (const auto found = chains_.find({home->anchor, home->entry.id}); found != chains_.end()) {
+                std::pair followed(name.id, *patch);
+                if (followed_.contains(followed))
+                    continue;
                 keep(node_bytes + name.id.size() + patch->surface.size());
-                followed_.emplace(std::pair(name.id, *patch), &found->second);
+                followed_.emplace(std::move(followed), &found->second);
             }
         }
     });

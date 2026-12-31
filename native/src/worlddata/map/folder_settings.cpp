@@ -1,6 +1,7 @@
 #include "folder_settings.hpp"
 
 #include "folder_digests.hpp"
+#include "folder_hash.hpp"
 #include "folder_lines.hpp"
 #include "folder_numbers.hpp"
 #include "folder_row_form.hpp"
@@ -152,12 +153,10 @@ std::string indented_form(std::string_view line) {
 folder_settings::folder_settings(const folder_bytes& file, std::string_view map_id, folder_budget& budget) {
     // The members of one object, with the room that a growing list leaves behind, and two digests in hex.
     constexpr std::uint64_t fixed_room = 2 * canonical_member_limit * sizeof(canonical_member) + 256;
-    // The writer of a digest hashes what it holds at 64 KiB. Below that it grows by doubling, beside the old text, so a
-    // short line takes three times its size. The check at the end takes as much of a long one.
-    constexpr std::uint64_t digest_room = std::uint64_t{160} * 1024;
     const auto line = file.bytes.size() + 1;
     charge(budget, sizeof(std::string) + line + fixed_room);
-    const auto working = 3 * line + digest_room;
+    // The check at the end writes the settings again. That text grows by doubling, beside the old one.
+    const auto working = 3 * line + hash_room;
     charge(budget, working);
     line_ = one_line(file);
     read_members(map_id, budget);
@@ -167,7 +166,6 @@ folder_settings::folder_settings(const folder_bytes& file, std::string_view map_
     for (const auto row : surfaces_)
         surface_digests_.push_back({text_member(object_of(row), "id"), surface_settings_digest(scope, row)});
     finish(surface_digests_);
-    // This check builds texts out of the line again, so the room stays charged until it is done.
     if (!row_form::settings(members_, budget))
         refuse(folder_fault::malformed);
     budget.release(working);

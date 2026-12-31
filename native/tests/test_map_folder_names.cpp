@@ -285,6 +285,11 @@ TEST_CASE("the floor beside the name of a brought record leads there only out of
     const std::string room("record stage/deck-support/room");
     CHECK(names_from_pond("exterior").contains(room));
     CHECK(names_from_pond("dock/deck-support/floor").contains(room));
+    // The kiosk stands in the list of its square where the stage stands in the list of the other one.
+    auto kiosk = changed(map.row_of("dock"), {R"("id":"dock")", R"("id":"kiosk")"});
+    kiosk = changed(changed(std::move(kiosk), {"thing\t-1\t", "thing\t0\t"}), {R"("x":-2)", R"("x":40)"});
+    map.rows = changed(map.rows, {map.row_of("post"), kiosk + map.row_of("post")});
+    CHECK(names_from_pond("kiosk/deck-support/floor").contains(room));
     const auto from_stage = names_from_pond("stage/deck-support/floor");
     CHECK(from_stage.contains("surface stage/deck-support/floor"));
     CHECK_FALSE(from_stage.contains(room));

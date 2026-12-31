@@ -156,6 +156,16 @@ std::string_view canonical_object::at(std::string_view name) const {
     throw json::read_error{};
 }
 
+void canonical_elements::iterator::find_end() {
+    if (list_.size() < 2 || list_.front() != '[' || list_.back() != ']')
+        throw json::read_error{};
+    if (at_ + 1 >= list_.size())
+        return;
+    end_ = value_end(list_, at_);
+    if (end_ >= list_.size() || (list_[end_] != ',' && end_ + 1 != list_.size()))
+        throw json::read_error{};
+}
+
 std::vector<std::string_view> canonical_items(std::string_view text, std::size_t room) {
     std::vector<std::string_view> items;
     items.reserve(room);

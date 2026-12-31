@@ -34,10 +34,10 @@ void add_floors(const canonical_object& record, std::map<std::string, std::strin
         floors.try_emplace(canonical_decoded(id), id);
     };
     if (type == "\"chain\"") {
-        for (const auto vertex : canonical_items(record.at("vertices")))
+        for (const auto vertex : canonical_elements(record.at("vertices")))
             add(canonical_object(vertex).at("vertex"));
     } else if (type == "\"portal\"") {
-        for (const auto vertex : canonical_items(record.at("interval")))
+        for (const auto vertex : canonical_elements(record.at("interval")))
             add(vertex);
     } else if (type == "\"seam\"") {
         for (const auto* side : {"first", "second"})

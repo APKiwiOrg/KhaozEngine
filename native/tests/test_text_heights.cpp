@@ -97,7 +97,7 @@ TEST_SUITE("TextHeights") {
         for (const auto& lines : {serif, heavy_serif, sans, text::font{shipped_file()}.lines(),
                                   text::letter_lines{1000, -200, 500, 518, 690, 700, 740, 27}}) {
             CAPTURE(lines.flat_small);
-            for (int sixteenths = 304; sixteenths < 664; ++sixteenths) {
+            for (int sixteenths = 304; sixteenths < 960; ++sixteenths) {
                 const float size = static_cast<float>(sixteenths) / 16;
                 CHECK(row_of(size, lines, lines.capital) - row_of(size, lines, lines.flat_small) >= 2);
             }
@@ -106,12 +106,45 @@ TEST_SUITE("TextHeights") {
                 // Figures and tall letters may end within a row, and then on the nearest one.
                 const float soft = height == lines.flat_small || height == lines.capital ? 0.001F : 0.5F;
                 float below = 0;
-                for (int sixteenths = 64; sixteenths < 664; ++sixteenths) {
+                for (int sixteenths = 64; sixteenths < 960; ++sixteenths) {
                     const float size = static_cast<float>(sixteenths) / 16;
                     CAPTURE(size);
                     const float rows = row_of(size, lines, height);
                     CHECK(rows >= below - soft);
                     below = std::max(below, rows);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("A letter that outgrows the fitted rows never gets lower") {
+        // An ascender of 0.76 em has 32 rows at 42.1 pixels.
+        CHECK(row_of(42.1F, serif, serif.capital) == 31);
+        CHECK(row_of(42.2F, serif, serif.capital) == 31);
+        CHECK(row_of(42.2F, serif, serif.descender) == -10);
+        CHECK(row_of(50, serif, serif.capital) == doctest::Approx(50 * 0.714F));
+        CHECK(row_of(50, serif, serif.descender) == doctest::Approx(50 * -0.234F));
+
+        const text::font face{shipped_file()};
+        for (const char32_t code : {U'H', U'd', U'x', U'8'}) {
+            CAPTURE(static_cast<uint32_t>(code));
+            for (const float thicken : {0.0F, 0.45F}) {
+                CAPTURE(thicken);
+                int below = 0;
+                for (int tenths = 400; tenths <= 500; ++tenths) {
+                    const float size = static_cast<float>(tenths) / 10;
+                    CAPTURE(size);
+                    const float scale = face.scale(size);
+                    const float growth = face.growth(size, thicken);
+                    const int rows = draw(face, {.index = face.find(code).index,
+                                                 .scale_x = scale,
+                                                 .heights = text::height_fit{face.lines(), scale, growth},
+                                                 .shift = 0,
+                                                 .growth = growth})
+                                         .rows();
+                    CHECK(rows >= below);
+                    CHECK((below == 0 || rows <= below + 1));
+                    below = rows;
                 }
             }
         }
@@ -275,7 +308,8 @@ TEST_SUITE("TextHeights") {
             for (const int height : all)
                 CHECK(heights.pixels(height) == static_cast<float>(height) * face.scale(size));
         };
-        holds_exactly(text::font{shipped_file()}, 43);
+        // Its ascender has 32 rows at 42.7 pixels, and every letter has grown to its last rows at 45.
+        holds_exactly(text::font{shipped_file()}, 45);
         holds_exactly(text::font{shipped_file()}, 1.25F);
 
         const auto never_fitted = [&](const text::font& face) {

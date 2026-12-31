@@ -8,6 +8,7 @@ using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Gui;
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render2D.Internal;
@@ -43,6 +44,99 @@ public sealed partial class NativeSceneRendererTests
     [MetalCandidateFact]
     public void MetalCanvasDrawsZoomedThemeTextBesideSprites() =>
         CanvasDrawsZoomedThemeTextBesideSprites(new CppMetalProvider().CreateHeadless().Device);
+
+    [NativeFact]
+    public void VulkanCanvasRepeatsARefusedUpload() =>
+        CanvasRepeatsARefusedUpload(new CppVulkanProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasRepeatsARefusedUpload() =>
+        CanvasRepeatsARefusedUpload(new CppMetalProvider().CreateHeadless().Device);
+
+    [NativeFact]
+    public void VulkanCanvasKeepsEverythingUnderAnUnevenZoom() =>
+        CanvasKeepsEverythingUnderAnUnevenZoom(new CppVulkanProvider().CreateHeadless().Device);
+
+    [MetalCandidateFact]
+    public void MetalCanvasKeepsEverythingUnderAnUnevenZoom() =>
+        CanvasKeepsEverythingUnderAnUnevenZoom(new CppMetalProvider().CreateHeadless().Device);
+
+    private static void CanvasRepeatsARefusedUpload(IGpuDevice device)
+    {
+        using var owned = device;
+        var recorder = new SceneGpuCreationRecorder(device);
+        using var surface = new CanvasBatchSurface(recorder);
+        var batch = surface.Batch;
+        foreach (bool end in new[] { false, true })
+        {
+            Action submit = end ? batch.End : batch.Flush;
+            surface.Record(() =>
+            {
+                batch.Begin();
+                batch.Draw(surface.White, new Rect(1, 1, 8, 8), Color.White);
+                batch.OpenCanvas(out _)!.Box(new Vector4(20, 1, 8, 8), Vector4.One);
+                recorder.RefuseBufferWrite = new IOException();
+                Assert.Throws<IOException>(submit);
+                submit();
+                if (!end) batch.End();
+            });
+            byte[] pixels = surface.Read();
+            AssertCanvasRgb(surface, pixels, 4, 4, 255, 255, 255);
+            AssertCanvasRgb(surface, pixels, 23, 4, 255, 255, 255);
+        }
+
+        surface.Record(() =>
+        {
+            batch.Begin();
+            batch.OpenCanvas(out _)!.Box(new Vector4(1, 1, -3, 5), Vector4.One);
+            batch.Draw(surface.White, new Rect(1, 1, 8, 8), Color.White);
+            Assert.Throws<CanvasException>(batch.End);
+            batch.End();
+        });
+        AssertCanvasRgb(surface, surface.Read(), 4, 4, 0, 0, 0);
+    }
+
+    private static void CanvasKeepsEverythingUnderAnUnevenZoom(IGpuDevice device)
+    {
+        using var owned = device;
+        using var font = new NativeFont(DefaultFont.Bytes);
+        const int far = 1200;
+        // At one scale for both axes, or at the full size of a small turned text, the layer would not hold the far end.
+        // The target shows the bar of the first letter, the stems of the second and the whole third one.
+        Check(new(4, 0, 0, 0.25f, 0, 0), 64, far, text: 130, new(-120, 1050));
+        Check(new(0.25f, 0, 0, 4, 0, 0), far, 64, text: 130, new(1050, -200));
+        Check(new(0, 0.05f, -0.05f, 0, 64, 0), 64, far, text: 400, new(50, 1050));
+
+        void Check(Matrix3x2 zoom, int width, int height, float text, Vector2 letter)
+        {
+            using var surface = new CanvasBatchSurface(device, width, height);
+            var batch = surface.Batch;
+            Assert.True(Matrix3x2.Invert(zoom, out Matrix3x2 inverse));
+            bool wide = width > height;
+            surface.Record(() =>
+            {
+                batch.Begin(new Matrix4x4(zoom), SamplerMode.Point);
+                CanvasRows rows = batch.OpenCanvas(out _)!;
+                rows.Box(Enclosing(wide ? new(1150, 20, 30, 20) : new(20, 1150, 20, 30)), new Vector4(0, 1, 0, 1));
+                rows.Text(font, "H", Vector2.Transform(letter, inverse), new khaoz_text_style { size = text },
+                    new Vector4(1, 0, 0, 1));
+                batch.End();
+            });
+            byte[] pixels = surface.Read();
+            AssertCanvasRgb(surface, pixels, wide ? 1165 : 30, wide ? 30 : 1165, 0, 255, 0);
+            bool ink = false;
+            for (int index = 0; index < pixels.Length; index += 4) ink |= pixels[index] > 128;
+            Assert.True(ink);
+
+            Vector4 Enclosing(Vector4 pixel)
+            {
+                Vector2 a = Vector2.Transform(new(pixel.X, pixel.Y), inverse);
+                Vector2 b = Vector2.Transform(new(pixel.X + pixel.Z, pixel.Y + pixel.W), inverse);
+                Vector2 start = Vector2.Min(a, b), size = Vector2.Abs(b - a);
+                return new(start, size.X, size.Y);
+            }
+        }
+    }
 
     private static void CanvasKeepsClipBoundariesAndRecoversFromRefusal(IGpuDevice device)
     {

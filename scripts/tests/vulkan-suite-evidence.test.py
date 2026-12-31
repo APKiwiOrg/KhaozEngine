@@ -481,6 +481,8 @@ class ReceiptTests(unittest.TestCase):
             "MetalCanvasKeepsClipBoundariesAndRecoversFromRefusal",
             "MetalCanvasDisposalCanBeRetriedOnTheRecordingThread",
             "MetalCanvasDrawsZoomedThemeTextBesideSprites",
+            "MetalCanvasKeepsEverythingUnderAnUnevenZoom",
+            "MetalCanvasRepeatsARefusedUpload",
             "MetalCanvasKeepsTextBlendUnderARoundedClip",
         )}
         self.assertEqual(set(), canvas - approved)

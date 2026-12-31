@@ -2822,9 +2822,10 @@ letter before it fits it. A flat `x` stays a little below them. The capitals are
 ends within a fifth of a row from a whole one, and otherwise end on the row nearest to their own height. Figures and
 ascenders of another height than the capitals move as far as these do and may end within a row. Descenders stay exact.
 Chromium draws larger letters exactly. Here the upper lines are thickened before they go up to the next whole row
-from 0.375 of it. The addition reaches the full 0.0106 of the size at 20 pixels so there is no extra step at 19 pixels.
-Round letters reach a little over their line. No size has fewer rows than a smaller one until an ascender has more
-than 32 rows. From there on a letter keeps its exact shape, because one soft row is then too little of it to look soft.
+from 0.375 of it. The addition starts at zero above 18 pixels and grows evenly to the full 0.0106 of the size at 20, so
+there is no extra step at 19 pixels. Round letters reach a little over their line. Once an ascender has more than 32
+rows, one soft row is too little of a letter to look soft. The rows of the largest fitted size then hold until the letter
+itself has grown to them, and from there on it keeps its exact shape. No size has fewer rows than a smaller one.
 
 Two rows stay between the small letters and the capitals, otherwise the dots of an umlaut melt into the letter. The
 baseline, the places across and all measures stay the same. A font without an `x`, such as one of icons, is never
@@ -2890,9 +2891,9 @@ their graphics state again before continuing.
 `SpriteBatch` can splice canvas groups between sprite runs on a native single-sample target with one color
 attachment. The target must preserve its attachments across passes so that an isolated layer can temporarily
 use another framebuffer. Canvas rows use the device-pixel basis of the active viewport, with the remaining
-affine map applied on the canvas. Turned or reflected groups with text draw at rest and transform the composite. If a scale would exceed the
-canvas limits for an em, outline or shadow, the group draws at the largest permitted uniform scale and the
-composite applies the remaining scale. The sprite scissor surrounds the rows in framebuffer space and is restored
+affine map applied on the canvas. Turned or reflected groups with text draw at rest, at the scale of each axis in steps
+of 1/256, and the composite turns them. If the scale of an axis would exceed the canvas limits for an em, outline or
+shadow, that axis draws at the largest permitted scale and the composite applies the rest. The sprite scissor surrounds the rows in framebuffer space and is restored
 before later sprite draws, including after a refused canvas recording. Canvas groups preserve submission order, including in a pass that opted into
 sprite texture grouping. A sprite-only pass keeps its existing texture-grouping behavior. Batches on the same
 recording thread borrow the same canvas for a device and output format. The last batch releases it on the recording thread after its GPU drain. A refused release can be retried.

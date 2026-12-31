@@ -68,7 +68,7 @@ TEST_SUITE("TextFont") {
     }
 
     TEST_CASE("Trimmed and grouped character maps fit their declared count") {
-        for (const auto [format, count] : {std::pair{6U, 65535U}, {12U, 1000U}, {12U, 0x40000000U}, {13U, 1U}}) {
+        for (const auto& [format, count] : {std::pair{6U, 65535U}, {12U, 1000U}, {12U, 0x40000000U}, {13U, 1U}}) {
             CAPTURE(format);
             CAPTURE(count);
             auto font = font_file::read(shipped_file());
@@ -134,6 +134,18 @@ TEST_SUITE("TextFont") {
                 composite(font, {.base = chain[at], .child = chain[at + 1]});
         }
         rejects(font, "glyf");
+    }
+
+    TEST_CASE("Any negative number of contours marks a composite glyph") {
+        for (const uint32_t contours : {0xffffU, 0xfffeU, 0x8000U}) {
+            CAPTURE(contours);
+            auto font = font_file::read(shipped_file());
+            put16(font["maxp"], 30, 4);
+            composite(font, {.base = U'A', .child = U'e'});
+            put16(font["glyf"], glyph_location(font, U'A'), contours);
+            const open_font opened{font.write()};
+            CHECK(opened.token() != 0);
+        }
     }
 
     TEST_CASE("Position and kerning tables contain their headers and the lookup directory") {

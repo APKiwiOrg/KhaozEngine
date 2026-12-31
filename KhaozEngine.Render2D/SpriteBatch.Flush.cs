@@ -24,11 +24,19 @@ public sealed partial class SpriteBatch
         FlushCore();
     }
 
-    /// <summary>Flush the current batch and close it.</summary>
+    /// <summary>
+    /// Flush the current batch and close it. A failure before the first draw keeps the queued work and the open batch,
+    /// so the call can be repeated. A failure of the native canvas after it drops the work and closes the batch.
+    /// </summary>
     public void End()
     {
         try { FlushCore(); }
-        finally { _batchActive = false; }
+        catch
+        {
+            _batchActive = _runs.RunCount != 0 || _canvas is { Count: > 0 };
+            throw;
+        }
+        _batchActive = false;
     }
 
     /// <summary>

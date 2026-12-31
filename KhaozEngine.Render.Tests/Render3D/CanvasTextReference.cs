@@ -136,8 +136,7 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
     // that grows later stops short of them by as much.
     Func<float, float> Rows(List<(Vector2 From, Vector2 To)> letter, float unit, float growth)
     {
-        bool fitted = Top('d') * unit <= MostFittedRows;
-        if (!fitted && growth == 0) return height => height * unit;
+        float largest = MostFittedRows / Top('d');
         bool browser = unit * font.Em <= BrowserSize;
         float small = Top(browser ? 'o' : 'x');
         float reach = 1.5f * (Top('o') - Top('x'));
@@ -159,19 +158,27 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
 
         float Row(float line)
         {
-            if (!fitted || (browser && line <= 0)) return line * unit;
+            if (browser && line <= 0) return line * unit;
             if (browser) return line == small ? SmallRows() : CapitalRows() + (line - Top('H')) * unit;
-            float emPixels = unit * font.Em;
+            if (unit <= largest) return WholeRow(line, unit);
+            // A larger letter has at least the rows of the largest one that is fitted.
+            float held = WholeRow(line, largest);
+            return line > 0 ? MathF.Max(held, line * unit) : MathF.Min(held, line * unit);
+        }
+
+        float WholeRow(float line, float scale)
+        {
+            float emPixels = scale * font.Em;
             float growthFraction = Math.Clamp((emPixels - 18) / 2, 0, 1);
-            float pixels = line * unit;
+            float pixels = line * scale;
             if (line > 0) pixels += growthFraction * 0.0106f * emPixels;
             float row = MathF.Floor(pixels + (line > 0 ? 0.625f : 0.5f));
-            return AboveDots(line, row, line > small ? Row(small) : 0);
+            return AboveDots(line, row, line > small ? WholeRow(small, scale) : 0, scale);
         }
 
         // Two rows over the small letters are left for dots and accents.
-        float AboveDots(float line, float row, float below) =>
-            (line - Top('x')) * unit < 1.5f ? row : MathF.Max(row, below + 2);
+        float AboveDots(float line, float row, float below, float scale) =>
+            (line - Top('x')) * scale < 1.5f ? row : MathF.Max(row, below + 2);
 
         float Thick(float line) => (line + 0.0106f * font.Em) * unit;
 
@@ -182,7 +189,7 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
             float stretched = Thick(Top('H')) * SmallRows() / Thick(small);
             float near = MathF.Floor(stretched + 0.5f);
             float row = MathF.Abs(stretched - near) <= 0.2f ? near : MathF.Floor(Thick(Top('H')) + 0.5f);
-            return AboveDots(Top('H'), row, SmallRows());
+            return AboveDots(Top('H'), row, SmallRows(), unit);
         }
     }
 

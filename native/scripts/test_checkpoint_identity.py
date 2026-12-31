@@ -317,16 +317,18 @@ class CheckpointIdentity(unittest.TestCase):
         entries = json.loads(database.read_text())
         folder = known.build / "CMakeFiles/Jolt.dir"
         header = folder / "cmake_pch.hxx"
+        only = known.source / "src/common/only_precompiled.hpp"
         for name, compiled in (("cmake_pch.hxx.cxx", "cmake_pch.hxx.gch"), ("cmake_pch.cxx", "cmake_pch.cxx.obj")):
             with self.subTest(name):
-                write_tree(folder, {name: "", header.name: "#pragma once\n"})
+                only.write_text("#pragma once\n")
+                write_tree(folder, {name: "", header.name: f'#include "{only.as_posix()}"\n'})
                 database.write_text(json.dumps([*entries, {
                     "directory": known.build.as_posix(), "file": (folder / name).as_posix(),
                     "command": f'cl /Yc"{header.as_posix()}" /FI"{header.as_posix()}" /c "{(folder / name).as_posix()}"',
                     "output": f"CMakeFiles/Jolt.dir/{compiled}"}]))
                 with_header = known.identities()
                 self.assertNotEqual(first, with_header)
-                header.write_text("#pragma once\n#define VALUE 2\n")
+                only.write_text("#pragma once\n#define VALUE 2\n")
                 self.assertNotEqual(with_header, known.identities())
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
@@ -469,7 +471,9 @@ if output.suffix == ".hpp":
             manifest.write(f"build {maker}.obj: CXX_COMPILER__fixture {maker}\n")
         write_tree(build, {"compile_commands.json": json.dumps(entries), maker: "", header: "#pragma once\n"})
         note = f'if output.name == "cmake_pch.cxx.obj":\n    print("Note: including file: {header}")\n'
-        for said, refused in ((note, None), ("", "cmake_pch.cxx")):
+        write_tree(source, {"only_precompiled.hpp": ""})
+        left_out = note.replace(header, "source/native/only_precompiled.hpp")
+        for said, refused in ((note, None), ("", "cmake_pch.cxx"), (note + left_out, "only_precompiled.hpp")):
             with self.subTest("precompiled", refused=refused):
                 (build / "emit.py").write_text(emit + said)
                 for entry in entries[2:]:

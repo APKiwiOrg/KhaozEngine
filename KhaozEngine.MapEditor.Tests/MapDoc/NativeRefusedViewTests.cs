@@ -71,21 +71,21 @@ public sealed class NativeRefusedViewTests
     }
 
     const string Reason = "The game has no such style.";
-    public static TheoryData<Exception> RefusalsOfAGame => new()
-    {
-        new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, Reason),
-        new ArgumentException(Reason),
-        new MapDocumentException(MapDocumentRefusal.AssetClosureRequired, Reason),
-    };
+    static Exception RefusalOfAGame(Type type) =>
+        type == typeof(MapRenderAssetRefusal) ? new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, Reason)
+        : type == typeof(MapDocumentException) ? new MapDocumentException(MapDocumentRefusal.AssetClosureRequired, Reason)
+        : new ArgumentException(Reason);
 
     /// <summary>A file of the map can change on disk while the editor is open. The next draw asks the game again.</summary>
     [Theory]
-    [MemberData(nameof(RefusalsOfAGame), DisableDiscoveryEnumeration = true)]
-    public void AGameThatRefusesTheMapWhileItIsDrawn_LeavesTheEditorRunningAndIsNamed(Exception refusal)
+    [InlineData(typeof(MapRenderAssetRefusal))]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(MapDocumentException))]
+    public void AGameThatRefusesTheMapWhileItIsDrawn_LeavesTheEditorRunningAndIsNamed(Type refusal)
     {
         using var editor = new OpenEditor("unrelated-far");
         editor.Show(Vector3.Zero);
-        editor.Refusal = refusal;
+        editor.Refusal = RefusalOfAGame(refusal);
         editor.Scene.OnDraw3D(editor.Device.Scene);
         string line = MapEditorStrings.Resolve(MapEditorStrings.ViewRefused, Reason);
         Assert.Equal(new[] { line }, editor.Scene.NoticeLines());
@@ -99,13 +99,15 @@ public sealed class NativeRefusedViewTests
     }
 
     [Theory]
-    [MemberData(nameof(RefusalsOfAGame), DisableDiscoveryEnumeration = true)]
-    public void AGameThatRefusesTheReloadedMap_KeepsTheOldView(Exception refusal)
+    [InlineData(typeof(MapRenderAssetRefusal))]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(MapDocumentException))]
+    public void AGameThatRefusesTheReloadedMap_KeepsTheOldView(Type refusal)
     {
         using var editor = new OpenEditor("unrelated-far");
         editor.Show(Vector3.Zero);
         var view = editor.Scene.SceneViewport;
-        editor.Refusal = refusal;
+        editor.Refusal = RefusalOfAGame(refusal);
         Assert.False(editor.Scene.ReloadDocument());
         Assert.Same(view, editor.Scene.SceneViewport);
         Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.ReloadFailed, Reason), editor.Scene.StatusText);

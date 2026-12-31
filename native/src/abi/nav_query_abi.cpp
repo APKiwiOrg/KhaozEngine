@@ -1,5 +1,6 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
+#include "worlddata/nav/column_total.hpp"
 #include "worlddata/nav/exclusions.hpp"
 #include "worlddata/nav/footprint_geometry.hpp"
 #include "worlddata/nav/ground_handles.hpp"
@@ -126,12 +127,13 @@ khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token token, int
             const auto rect = among({x, z, width, height}, ground.axes({}).first, columns.size());
             if (!rect)
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
-            uint32_t size = 0;
-            visit_columns(columns, *rect, [&](auto column) { size += static_cast<uint32_t>(column.size()); });
-            if (ground.waits())
+            column_total surfaces_found;
+            visit_columns(columns, *rect, [&](auto column) { surfaces_found.add(column.size()); });
+            const auto size = surfaces_found.count();
+            if (ground.waits() || !size)
                 return KHAOZ_ERROR_UNSUPPORTED;
-            *needed = size;
-            if (size > capacity)
+            *needed = *size;
+            if (*size > capacity)
                 return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
             if (sizing)
                 return KHAOZ_OK;

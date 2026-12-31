@@ -1,3 +1,5 @@
+#include "worlddata/nav/column_total.hpp"
+
 #include "nav_test_fixture.hpp"
 #include "worlddata/nav/map_ground.hpp"
 
@@ -63,6 +65,15 @@ bool allowed(khaoz_worldstore_token token, khaoz_nav_segment segment, uint32_t r
 } // namespace
 
 TEST_SUITE("nav_queries") {
+
+    TEST_CASE("the column query refuses a total past the output count limit") {
+        khaoz::worlddata::nav::column_total total;
+        constexpr auto limit = std::numeric_limits<uint32_t>::max();
+        total.add(limit);
+        CHECK(total.count() == limit);
+        total.add(1);
+        CHECK_FALSE(total.count().has_value());
+    }
 
     TEST_CASE("map rejects a malformed descriptor or graph before returning a token") {
         fixture data;

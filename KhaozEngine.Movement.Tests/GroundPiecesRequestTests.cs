@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Numerics;
 using KhaozEngine.Movement;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
@@ -159,6 +161,22 @@ public sealed class GroundPiecesRequestTests
         changes = false;
         Assert.Equal(PathFollowState.Following, follower.Tick(Start, goal, Tuning.CapsuleRadius, 0.01f).State);
         follower.Reset();
+    }
+
+    [Fact]
+    public void AGoalThatThrowsLeavesItsListOfCellsToTheNextQuestion()
+    {
+        using var pieces = Edge();
+        khaoz_nav_cell[] pooled = ArrayPool<khaoz_nav_cell>.Shared.Rent(1);
+        ArrayPool<khaoz_nav_cell>.Shared.Return(pooled);
+        var goal = new NavGoalRegion(new(80.5f, 0f, 50.5f), 0.5f, _ => throw new NotSupportedException());
+
+        Assert.Throws<NotSupportedException>(() =>
+            pieces.Navigation.Planner.FindPath(Start, goal, Tuning.CapsuleRadius, PathQueryBudget.Default));
+
+        khaoz_nav_cell[] next = ArrayPool<khaoz_nav_cell>.Shared.Rent(1);
+        ArrayPool<khaoz_nav_cell>.Shared.Return(next);
+        Assert.Same(pooled, next);
     }
 
     [Fact]

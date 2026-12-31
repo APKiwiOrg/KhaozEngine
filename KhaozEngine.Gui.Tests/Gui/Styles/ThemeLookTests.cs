@@ -175,7 +175,8 @@ public sealed class ThemeLookTests
         {
             JsonObject json = NeutralNode();
             Set(json, "styles/below", "{ \"parent\": \"box\" }");
-            Set(json, "styles/above", "{ \"parent\": \"below\" }");
+            Set(json, "styles/between", "{ \"parent\": \"below\" }");
+            Set(json, "styles/above", "{ \"parent\": \"between\" }");
             if (parent is not null) Set(json, $"styles/below/{state}/{layer}", parent);
             if (rest is not null) Set(json, $"styles/above/rest/{layer}", rest);
             if (disabled is not null) Set(json, $"styles/above/{(state == "selected.hover" ? "selected" : state)}/{layer}", disabled);
@@ -205,6 +206,8 @@ public sealed class ThemeLookTests
     [InlineData(3840, 2160, 1, 2, false)]
     [InlineData(1920, 1080, 1.5, 1.5, true)]
     [InlineData(3840, 2160, 1.5, 3, true)]
+    [InlineData(1920, 2000, 1.5, 1.5, true)]
+    [InlineData(4000, 1080, 1.5, 1.5, true)]
     [InlineData(1500, 900, 1, 1, false)]
     [InlineData(1499, 900, 1, 1, true)]
     [InlineData(1500, 899, 1, 1, true)]

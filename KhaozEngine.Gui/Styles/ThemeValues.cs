@@ -45,7 +45,7 @@ internal sealed class ThemeValues
     {
         if (raw.Alias is null) return raw.Value;
         if (!_sizes.TryGetValue(raw.Alias, out float value)) throw Unknown(raw.Alias, raw.Place, ThemeRefusal.SizeUnknown);
-        raw.Bounds.Check(value, raw.Place);
+        raw.Bounds.Check(value, raw.Place, raw.Alias);
         return value;
     }
 

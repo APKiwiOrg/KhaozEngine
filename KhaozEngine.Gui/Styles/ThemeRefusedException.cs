@@ -74,8 +74,8 @@ internal sealed class ThemeRefusedException : MalformedDataException
         { Limit = limit, Maximum = maximum, Found = found };
     }
 
-    internal static ThemeRefusedException Outside(ThemePlace place, ThemeRefusal reason, double minimum, double maximum, double found) =>
-        new(reason, place.Theme, null, place.Spot(), $"{Number(found)} is not between {Number(minimum)} and {Number(maximum)}.")
+    internal static ThemeRefusedException Outside(ThemePlace place, ThemeRefusal reason, double minimum, double maximum, double found, string? alias = null) =>
+        new(reason, place.Theme, null, place.Spot(), $"{(alias is null ? "" : $"${alias} is {Number(found)}, and ")}{Number(found)} is not between {Number(minimum)} and {Number(maximum)}.")
         { Minimum = minimum, Maximum = maximum, Found = found };
 
     internal static ThemeRefusedException OfFile(ThemePlace place, ThemeRefusal reason, string file, string prose) =>

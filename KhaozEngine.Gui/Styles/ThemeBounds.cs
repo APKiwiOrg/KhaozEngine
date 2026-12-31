@@ -22,11 +22,11 @@ internal readonly record struct ThemeBounds(float Minimum, float Maximum, bool W
     internal static readonly ThemeBounds Frames = new(1, 1_024, Whole: true);
     internal static readonly ThemeBounds FramesPerSecond = new(0.1f, 120);
 
-    internal void Check(double value, ThemePlace place)
+    internal void Check(double value, ThemePlace place, string? alias = null)
     {
         if (!double.IsFinite(value)) throw ThemeRefusedException.At(place, ThemeRefusal.NumberNotFinite, "this number is not finite.");
         if (value < Minimum || value > Maximum)
-            throw ThemeRefusedException.Outside(place, ThemeRefusal.NumberOutOfRange, Minimum, Maximum, value);
+            throw ThemeRefusedException.Outside(place, ThemeRefusal.NumberOutOfRange, Minimum, Maximum, value, alias);
         if (Whole && value != double.Truncate(value))
             throw ThemeRefusedException.At(place, ThemeRefusal.NumberNotWhole, "this number must be whole.");
     }

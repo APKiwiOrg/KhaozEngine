@@ -2,6 +2,7 @@
 #include "dispatch.hpp"
 #include "handles.hpp"
 #include "legacy_vulkan.hpp"
+#include "recording_lifetime.hpp"
 #include "validation_delivery.hpp"
 
 #if defined(__APPLE__)
@@ -67,6 +68,16 @@ khaoz_status route_output(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, T*
 }
 
 } // namespace
+
+std::weak_ptr<const void> khaoz::gpu::recording_lifetime(command_recording_query query) {
+#if defined(__APPLE__)
+    if (legacy_for(query.owner) == legacy_backend::metal_native)
+        return khaoz::metal::recording_lifetime(query);
+#else
+    static_cast<void>(query);
+#endif
+    return {};
+}
 
 // The C ABI fixes the parameter order for distinct opaque handles and offsets.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)

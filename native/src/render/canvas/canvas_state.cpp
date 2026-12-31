@@ -5,8 +5,6 @@
 #include "render/gfx/gpu_call.hpp"
 #include "render/gfx/recorder.hpp"
 
-#include <algorithm>
-
 namespace khaoz::render::canvas {
 namespace {
 
@@ -28,12 +26,9 @@ uint32_t layer_pixel_limit(gfx::device_handle device) {
 
 state::state(gfx::device device, gfx::payload_kind format)
     : resources(device), programs(device, resources, format), gpu_(device), owner_(std::this_thread::get_id()),
-      layout_(gpu_.create_layout(layout_elements)),
-      instances_({sizeof(instance), 64, gfx::buffer_usage::structured_read}),
-      fills_({sizeof(khaoz_canvas_fill), 8, gfx::buffer_usage::structured_read}),
-      clips_({sizeof(clip), 32, gfx::buffer_usage::structured_read}), pictures_(gpu_), layers_(gpu_),
-      pixel_limit_(layer_pixel_limit(gpu_.borrow())),
-      view_(gpu_.create_buffer(sizeof(view), gfx::buffer_usage::uniform)) {}
+      layout_(gpu_.create_layout(layout_elements)), view_(gpu_.create_buffer(sizeof(view), gfx::buffer_usage::uniform)),
+      uploads_(gpu_, layout_.borrow(), view_.borrow(), sizeof(view)), pictures_(gpu_), layers_(gpu_),
+      pixel_limit_(layer_pixel_limit(gpu_.borrow())) {}
 
 gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
     const auto key = std::pair{shape.color_formats[0], shape.depth_format};
@@ -61,33 +56,6 @@ gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
     return pipelines_.emplace(key, gpu_.create_pipeline(desc)).first->second.borrow();
 }
 
-void state::resize_inputs(std::span<const instance> instances, std::span<const khaoz_canvas_fill> fills,
-                          std::span<const clip> clips) {
-    try {
-        const bool grew_instances = instances_.reserve(gpu_, instances.size());
-        const bool grew_fills = fills_.reserve(gpu_, std::max(fills.size(), size_t{1}));
-        const bool grew_clips = clips_.reserve(gpu_, std::max(clips.size(), size_t{1}));
-        if (!grew_instances && !grew_fills && !grew_clips)
-            return;
-        const auto instance_bytes = static_cast<uint32_t>(instances_.capacity() * sizeof(instance));
-        const auto fill_bytes = static_cast<uint32_t>(fills_.capacity() * sizeof(khaoz_canvas_fill));
-        const auto clip_bytes = static_cast<uint32_t>(clips_.capacity() * sizeof(clip));
-        const std::array bindings{gfx::resource_binding{instances_.buffer().id(), 0, instance_bytes},
-                                  gfx::resource_binding{view_.borrow().id(), 0, sizeof(view)},
-                                  gfx::resource_binding{fills_.buffer().id(), 0, fill_bytes},
-                                  gfx::resource_binding{clips_.buffer().id(), 0, clip_bytes}};
-        set_ = gpu_.create_set(layout_.borrow(), bindings);
-        instances_.publish();
-        fills_.publish();
-        clips_.publish();
-    } catch (...) {
-        instances_.discard();
-        fills_.discard();
-        clips_.discard();
-        throw;
-    }
-}
-
 void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result) {
     const display_list display{{desc.rows, desc.row_count},
                                {desc.fills, desc.fill_count},
@@ -98,7 +66,8 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     const auto picture_rows = plan_.picture_rows();
     for (size_t i = 0; i < picture_rows.size(); ++i)
         pictures_.require_live(display.pictures[i], picture_rows[i]);
-    const gfx::recorder commands{gpu_.borrow(), gfx::command_handle{desc.commands}};
+    const gfx::command_handle list{desc.commands};
+    const gfx::recorder commands{gpu_.borrow(), list};
     commands.require_recording();
     khaoz_gpu_framebuffer_info shape{};
     shape.size = sizeof(shape);
@@ -128,8 +97,6 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     for (const auto index : execution)
         if (index != 0)
             active_targets_[index] = layers_.acquire(targets[index].size);
-    const auto clips = plan_.clips();
-    resize_inputs(instances, display.fills, clips);
     const auto runs = plan_.runs();
     draw_sets_.clear();
     draw_sets_.reserve(runs.size());
@@ -141,11 +108,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         }
         draw_sets_.push_back(pictures_.prepare(image, batch.first_image_row));
     }
-    commands.update_buffer(instances_.buffer(), 0, std::as_bytes(instances));
-    if (!display.fills.empty())
-        commands.update_buffer(fills_.buffer(), 0, std::as_bytes(display.fills));
-    if (!clips.empty())
-        commands.update_buffer(clips_.buffer(), 0, std::as_bytes(clips));
+    const auto inputs = uploads_.write(list, {.instances = instances, .fills = display.fills, .clips = plan_.clips()});
     const gfx::framebuffer_handle host{desc.framebuffer};
     const khaoz::fp::FpScope fp;
     for (const auto index : execution) {
@@ -159,7 +122,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         if (layer)
             commands.clear_color(0, {});
         commands.set_pipeline(layer ? offscreen : screen);
-        commands.set_resource_set(0, set_.borrow());
+        commands.set_resource_set(0, inputs);
         for (auto draw_index = target.first_run; draw_index < target.end_run; ++draw_index) {
             const auto& batch = runs[draw_index];
             commands.set_resource_set(1, draw_sets_[draw_index]);
@@ -174,14 +137,11 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
 }
 
 void state::abandon() noexcept {
-    instances_.abandon();
-    fills_.abandon();
-    clips_.abandon();
+    uploads_.abandon();
     pictures_.abandon();
     layers_.abandon();
     layout_.abandon();
     view_.abandon();
-    set_.abandon();
     for (auto& [key, pipeline] : pipelines_)
         pipeline.abandon();
     resources.abandon();

@@ -20,6 +20,27 @@ khaoz_canvas_row box(const vector& bounds, const vector& color = {}) {
 } // namespace
 
 TEST_SUITE("CanvasPlan") {
+    TEST_CASE("A containing rectangular clip leaves a plain row eligible for direct drawing") {
+        auto rectangle = box({0, 0, 6, 6});
+        rectangle.kind = KHAOZ_CANVAS_CLIP_BEGIN;
+        auto rounded = rectangle;
+        rounded.radii[0] = 3;
+        auto end = khaoz_canvas_row{};
+        end.kind = KHAOZ_CANVAS_CLIP_END;
+        const auto contained = box({1, 1, 4, 4});
+        const auto crossing = box({5, 5, 2, 2});
+        const std::array rows{rectangle, contained, crossing, end, rounded, contained, end};
+
+        plan display;
+        display.read({rows});
+
+        const auto items = display.instances();
+        REQUIRE(items.size() == 3);
+        CHECK(items[0].scope_meta[0] == 0);
+        CHECK(items[1].scope_meta[0] != 0);
+        CHECK(items[2].scope_meta[0] != 0);
+    }
+
     TEST_CASE("Drawable rows preserve order and turn box sizes into edges") {
         const std::array rows{box({1, 2, 3, 4}, {1, 0, 0, 0.5F}), box({2, 1, 0, 4}), box({-2, 4, 8, 1}, {0, 1, 0, 1})};
         plan display;

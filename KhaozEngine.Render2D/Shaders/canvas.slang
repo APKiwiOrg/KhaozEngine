@@ -30,6 +30,10 @@ struct CanvasFragment
     nointerpolation uint row : TEXCOORD0;
     float2 uv : TEXCOORD1;
     float4 color : TEXCOORD2;
+    nointerpolation uint plain : TEXCOORD3;
+    nointerpolation float4 edges : TEXCOORD4;
+    nointerpolation float4 paint : TEXCOORD5;
+    nointerpolation float4 source : TEXCOORD6;
     float4 position : SV_Position;
 };
 
@@ -49,6 +53,39 @@ static const uint Arc = 4;
 static const uint Triangles = 5;
 static const uint LayerComposite = 256;
 static const uint Shadow = 10;
+static const uint PlainKind = 511u;
+static const uint PixelEdges = 512u;
+static const uint PlainAdditive = 1024u;
+
+[ForceInline]
+uint absoluteVertexIndex(uint vertex)
+{
+    // Vulkan vertex indices must include the draw's first vertex.
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm { result:$$uint = OpLoad builtin(VertexIndex:uint); };
+    default:
+        return vertex;
+    }
+}
+
+bool isPlain(uint offset, uint4 meta, float4 color)
+{
+    uint kind = meta.x;
+    if (kind != Box && kind != Image && kind != LayerComposite)
+        return false;
+    if (Instances.Load(offset + 208u) != 0 || asfloat(Instances.Load(offset + 180u)) != 0
+        || asfloat(Instances.Load(offset + 192u)) != 0)
+        return false;
+    if (kind == LayerComposite)
+        return meta.w == 0;
+    if (any(asfloat(Instances.Load4(offset + 32u)) != 0))
+        return false;
+    if (kind == Box)
+        return asfloat(Instances.Load(offset + 64u)) == 0 && meta.z == 0;
+    return color.a >= 0 && color.a <= 1;
+}
 
 CanvasInstance readInstance(uint row)
 {
@@ -78,29 +115,79 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
         float2(0, 0), float2(1, 0), float2(1, 1),
         float2(0, 0), float2(1, 1), float2(0, 1)
     };
+    vertex = absoluteVertexIndex(vertex);
     uint row = vertex / 6u;
     vertex %= 6u;
-    CanvasInstance item = readInstance(row);
+    uint offset = row * 224u;
+    uint4 meta = Instances.Load4(offset + 128u);
+    float4 color = asfloat(Instances.Load4(offset + 48u));
     CanvasFragment result;
     result.uv = 0;
     result.color = 0;
+    result.plain = 0;
+    result.edges = 0;
+    result.paint = 0;
+    result.source = 0;
     float2 point;
-    if (item.meta.x == Triangles)
+    if (meta.x == Triangles)
     {
         uint corner = vertex < 3 ? vertex : 0;
-        point = corner == 0 ? item.bounds.xy : (corner == 1 ? item.bounds.zw : item.radii.xy);
-        point = mapPoint(item.forwardX, item.forwardY, point);
-        result.uv = corner == 0 ? item.radii.zw : (corner == 1 ? item.parameters.xy : item.parameters.zw);
-        result.color = corner == 0 ? item.color : item.extra[corner - 1];
+        float4 bounds = asfloat(Instances.Load4(offset));
+        float4 third = asfloat(Instances.Load4(offset + 32u));
+        float4 parameters = asfloat(Instances.Load4(offset + 64u));
+        point = corner == 0 ? bounds.xy : (corner == 1 ? bounds.zw : third.xy);
+        point = mapPoint(asfloat(Instances.Load4(offset + 144u)), asfloat(Instances.Load4(offset + 160u)), point);
+        result.uv = corner == 0 ? third.zw : (corner == 1 ? parameters.xy : parameters.zw);
+        result.color = corner == 0 ? color : asfloat(Instances.Load4(offset + 64u + 16u * corner));
     }
     else
     {
-        point = lerp(floor(item.geometry.xy), ceil(item.geometry.zw), corners[vertex]);
+        float4 edges = asfloat(Instances.Load4(offset + 16u));
+        float2 first = floor(edges.xy);
+        float2 last = ceil(edges.zw);
+        point = lerp(first, last, corners[vertex]);
+        if (isPlain(offset, meta, color))
+        {
+            result.edges = edges;
+            result.plain = meta.x;
+            if (all(result.edges == float4(first, last)))
+                result.plain |= PixelEdges;
+            if ((meta.y & 1u) != 0)
+                result.plain |= PlainAdditive;
+            result.paint = meta.x == LayerComposite ? color.aaaa : premultiply(color, 1, false);
+            if (meta.x != Box)
+            {
+                float2 axes = asfloat(uint2(Instances.Load(offset + 176u), Instances.Load(offset + 196u)));
+                float2 uv = (point - edges.xy) / (edges.zw - edges.xy);
+                result.uv = select(axes < 0, 1 - uv, uv);
+                result.source = meta.x == Image ? asfloat(Instances.Load4(offset + 64u)) : float4(0, 0, 1, 1);
+            }
+        }
     }
     float2 device = (point - View.origin) * View.inverseExtent;
     result.position = float4(device.x - 1, 1 - device.y, 0, 1);
     result.row = row;
     return result;
+}
+
+float4 plainFragment(CanvasFragment input)
+{
+    uint kind = input.plain & PlainKind;
+    float coverage = (input.plain & PixelEdges) != 0 ? 1 : rectCoverage(input.edges, input.position.xy + View.origin);
+    float4 paint = input.paint;
+    if (kind != Box)
+    {
+        float2 uv = input.source.xy + input.source.zw * saturate(input.uv);
+        float4 sampleColor = Picture.SampleLevel(PictureSampler, uv, 0);
+        if (kind == LayerComposite)
+            return sampleColor * (paint.a * coverage);
+        paint *= float4(sampleColor.rgb, 1) * max(sampleColor.a, 0);
+        if (paint.a > 1)
+            paint /= paint.a;
+    }
+    if ((input.plain & PlainAdditive) != 0)
+        paint.a = 0;
+    return paint * coverage;
 }
 
 float4 getFill(CanvasInstance item, float2 p)
@@ -234,6 +321,8 @@ float shadowCoverage(CanvasInstance item, float2 devicePoint, float2 p)
 [shader("fragment")]
 float4 fragmentMain(CanvasFragment input) : SV_Target0
 {
+    if (input.plain != 0)
+        return plainFragment(input);
     CanvasInstance item = readInstance(input.row);
     float2 devicePoint = input.position.xy + View.origin;
     float2 p = mapPoint(item.inverseX, item.inverseY, devicePoint);

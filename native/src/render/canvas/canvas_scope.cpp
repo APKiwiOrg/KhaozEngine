@@ -59,6 +59,8 @@ void scope::store_clip(const rounded_area& area) {
     auto extent = has_area(bounds) ? current_.mapping.enclosing(bounds) : vector{};
     if (previous != 0)
         extent = intersect({current_.bounds, extent});
+    current_.clip_is_rect = (previous == 0 || current_.clip_is_rect) && radii == vector{} &&
+                            current_.mapping.x[1] == 0 && current_.mapping.y[0] == 0;
     clips_.push_back({bounds, radii, current_.inverse, {previous, 0, 0, 0}});
     current_.clip_index = static_cast<uint32_t>(clips_.size());
     current_.bounds = extent;
@@ -132,11 +134,15 @@ void scope::place(instance& primitive, const level& placement) const {
         primitive.geometry = primitive.bounds;
     }
     primitive.geometry = placement.mapping.enclosing(primitive.geometry);
-    if (placement.clip_index != 0)
-        primitive.geometry = intersect({placement.bounds, primitive.geometry});
+    primitive.scope_meta[0] = placement.clip_index;
+    if (placement.clip_index != 0) {
+        const auto clipped = intersect({placement.bounds, primitive.geometry});
+        if (placement.clip_is_rect && clipped == primitive.geometry)
+            primitive.scope_meta[0] = 0;
+        primitive.geometry = clipped;
+    }
     primitive.mapping = placement.mapping;
     primitive.inverse = placement.inverse;
-    primitive.scope_meta[0] = placement.clip_index;
 }
 
 } // namespace khaoz::render::canvas

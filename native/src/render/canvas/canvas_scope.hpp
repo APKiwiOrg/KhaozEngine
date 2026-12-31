@@ -42,6 +42,7 @@ class scope {
         uint32_t clip_index{};
         uint32_t row{};
         uint32_t kind{};
+        bool clip_is_rect{};
     };
 
     struct marker {

@@ -93,6 +93,51 @@ TEST_CASE("reach kinds and their keys cannot be repeated or reordered within a s
     }
 }
 
+TEST_CASE("each rule for a plant or a back row refuses the row that breaks it") {
+    struct reach_change {
+        std::string_view from;
+        std::string_view to;
+        /// The line of the refused row. Without one the change is allowed.
+        std::uint64_t line = 0;
+        folder_fault fault = folder_fault::malformed;
+    };
+    constexpr std::uint64_t plant = 4, back = 5;
+    for (const reach_change& row : {
+             reach_change{R"(1,"placement","tree")", R"(0,"placement","tree")"},
+             {R"(1,"placement","tree",-1,0,-63,1,20000,2,null)", R"(1,"surface","tree",-1,0,-63,1,20000,2,"mask")"},
+             {R"("instance","building")", R"("roofLink","building")"},
+             {R"("tree",-1,0,)", R"("tree",0,0,)", plant},
+             {R"(1,"placement","tree")", R"(1,"light","tree")", plant},
+             {R"(1,"placement","tree")", R"(65536,"placement","tree")", plant, folder_fault::out_of_range},
+             {R"(1,"placement","tree")", R"(0,"surface","tree")", plant},
+             {"20000,2,null", R"(20000,2,"mask")", plant},
+             {R"(1,"placement","tree",-1,0,-63,1,20000,2,null)", R"(1,"surface","tree",-1,0,-63,1,20000,2,"")", plant},
+             {R"("placement","tree")", R"("placement","")", plant},
+             {"-63,1,20000,2", "-63,1,1E+09,2", plant},
+             {"-63,1,20000,2", "-63,1,1e999,2", plant},
+             {"-63,1,20000,2", "-63,1,-1,2", plant},
+             {"-63,1,20000,2", "-63,1,20000,0", plant},
+             {"20000,2,null", "20000,2", plant},
+             {R"("building",1,0)", R"("building",0,0)", back},
+             {R"("instance","building")", R"("placement","building")", back},
+             {R"(["back",0,0,"placement")", R"(["back",0,0,"record")", back},
+             {R"(["back",0,0,"placement","target")", R"(["back",0,0,"placement","")", back},
+             {R"("instance","building")", R"("instance","")", back},
+         }) {
+        CAPTURE(row.to);
+        const auto file = changed(std::string(reach_text), {row.from, row.to});
+        folder_budget budget;
+        std::uint64_t line = 0;
+        try {
+            static_cast<void>(read_reach_page(folder_bytes_of(file), {0, 0}, map_id, budget));
+        } catch (const folder_refused& failure) {
+            CHECK(failure.detail.fault == row.fault);
+            line = failure.detail.line.value_or(0);
+        }
+        CHECK(line == row.line);
+    }
+}
+
 TEST_CASE("the optional product grid is stored independently of the square size") {
     const map_copy shore("shore");
     const auto original = canonical_line(shore.read("map.json"));

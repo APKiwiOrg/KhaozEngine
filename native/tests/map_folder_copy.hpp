@@ -29,6 +29,20 @@ inline std::string changed(std::string text, const text_change& change) {
     return text.replace(at, change.from.size(), change.to);
 }
 
+struct new_rows {
+    std::string_view list;
+    std::string_view rows;
+};
+
+/// Puts rows before the first one of a list, or into the empty list.
+inline std::string with_rows(std::string text, const new_rows& added) {
+    const auto open = "\"" + std::string(added.list) + "\":[";
+    const auto at = text.find(open);
+    REQUIRE(at != std::string::npos);
+    const auto end = at + open.size();
+    return text.insert(end, std::string(added.rows) + (text[end] == ']' ? "" : ","));
+}
+
 /// The way in which a page names a file with this content.
 inline std::string reference(std::string_view text) {
     return "[\"" + hex_text(sha256(std::as_bytes(std::span(text)))) + "\"," + std::to_string(text.size()) + "]";

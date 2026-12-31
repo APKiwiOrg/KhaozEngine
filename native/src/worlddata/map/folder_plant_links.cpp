@@ -82,7 +82,9 @@ bool folder_plant_links::wants_owner(thing_kind kind, std::string_view id,
 }
 
 void folder_plant_links::add_mask(plant_reach_layer layer, const foliage::mask& mask) {
-    masks_[{owner_kind(mask.owner.kind), keep(mask.owner.id)}].push_back(
+    const auto kind = owner_kind(mask.owner.kind);
+    wants_records_ = wants_records_ || kind == thing_kind::record;
+    masks_[{kind, keep(mask.owner.id)}].push_back(
         {layer.number, mask.footprint, door_padding(mask.kind, layer.door_clearance)});
 }
 
@@ -156,10 +158,12 @@ void folder_plant_links::emit(plant_entry row, std::string_view owner, std::opti
         throw not_exact(exact_status::overflow);
     const auto squares = plant_squares(row.bounds);
     const auto count = squares.count();
+    const plant_fanout fanout{row.kind, refusal_text(owner), row.layer,
+                              count,    max_plant_fanout,    refusal_text(mask_id.value_or(""))};
     if (count > max_plant_fanout)
-        throw plant_fanout_exceeded({row.kind, refusal_text(owner), row.layer, count});
+        throw plant_fanout_exceeded(fanout);
     if (!largest_ || count > largest_->count)
-        largest_ = plant_fanout{row.kind, refusal_text(owner), row.layer, count};
+        largest_ = fanout;
     if (count == 0 || (count == 1 && squares.contains(row.home)))
         return;
     row.id = quoted(owner);

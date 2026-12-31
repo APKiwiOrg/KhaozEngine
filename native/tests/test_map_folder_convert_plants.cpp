@@ -188,6 +188,7 @@ TEST_CASE("conversion exposes the rectangle save refusal and its measured count"
     CHECK(fanout.count == 257);
     CHECK(fanout.limit == 256);
     CHECK(fanout.layer == 1);
+    CHECK(fanout.mask.view() == "roof-mask");
 }
 
 TEST_CASE("a region reached only by plants has a page and no authored digest") {

@@ -2019,25 +2019,29 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_writing.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_outlines.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_homes.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_scene.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_check.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_refusals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_forms.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plant_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_plants.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_check.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_scene.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_plant_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapFolderDigests 6 --test-suite=map_folder_digests)
     khaoz_add_doctest(worlddata.MapFolderRead 11 --test-suite=map_folder_read)
     khaoz_add_doctest(worlddata.MapFolderDamage 9 --test-suite=map_folder_damage)
     khaoz_add_doctest(worlddata.MapFolderSquares 14 --test-suite=map_folder_squares)
     khaoz_add_doctest(worlddata.MapFolderWriting 4 --test-suite=map_folder_writing)
-    khaoz_add_doctest(worlddata.MapFolderForms 4 --test-suite=map_folder_forms)
-    khaoz_add_doctest(worlddata.MapFolderPlantPages 2 --test-suite=map_folder_plant_pages)
+    khaoz_add_doctest(worlddata.MapFolderForms 5 --test-suite=map_folder_forms)
+    khaoz_add_doctest(worlddata.MapFolderPlantPages 4 --test-suite=map_folder_plant_pages)
     set_tests_properties(worlddata.MapFolderForms worlddata.MapFolderPlantPages PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.MapFolderConvert 14 --test-suite=map_folder_convert)
+    khaoz_add_doctest(worlddata.MapFolderConvert 19 --test-suite=map_folder_convert)
     khaoz_add_doctest(worlddata.MapFolderConvertPlants 5 --test-suite=map_folder_convert_plants)
     khaoz_add_doctest(worlddata.MapFolderCheck 5 --test-suite=map_folder_check)
-    set_tests_properties(worlddata.MapFolderConvertPlants worlddata.MapFolderCheck PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(worlddata.MapFolderConvertScene 2 --test-suite=map_folder_convert_scene)
+    set_tests_properties(worlddata.MapFolderConvertPlants worlddata.MapFolderCheck worlddata.MapFolderConvertScene PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp")
     khaoz_add_doctest(worlddata.MapFolderConvertSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_folder_convert_seeds)

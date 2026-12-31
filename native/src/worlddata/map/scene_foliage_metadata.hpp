@@ -31,6 +31,11 @@ struct foliage_owner_support {
     bool has_seat{};
 };
 
+struct foliage_owner_bounds {
+    scene_dependency_key owner;
+    foliage_bounds bounds;
+};
+
 struct foliage_owner_queries {
     foliage_query_progress placements;
     foliage_query_progress layer_owners;
@@ -45,6 +50,9 @@ class scene_foliage_metadata {
     [[nodiscard]] std::vector<scene_dependency_key> owners_for(const fp::FpScope& scope, const foliage::layer& layer,
                                                                membership_rect rectangle,
                                                                const foliage_owner_queries* queries = nullptr) const;
+    /// The rectangle that finds each placement in every layer, and each owner in one layer.
+    [[nodiscard]] std::vector<foliage_owner_bounds> placement_bounds() const;
+    [[nodiscard]] std::vector<foliage_owner_bounds> owner_bounds(std::string_view layer) const;
     [[nodiscard]] std::uint64_t rule_checks() const noexcept { return rule_checks_; }
     [[nodiscard]] std::size_t placement_rows() const noexcept { return placements_.size(); }
     [[nodiscard]] std::size_t max_layer_owner_rows() const noexcept;

@@ -1,0 +1,382 @@
+#include "map_loose_pieces.hpp"
+
+#include "worlddata/map/folder_convert.hpp"
+#include "worlddata/map/folder_pages.hpp"
+#include "worlddata/map/open_map.hpp"
+#include "worlddata/map/scene_foliage_metadata.hpp"
+#include "worlddata/map/scene_generation.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using namespace khaoz::worlddata::map::test_folder;
+
+using row_set = std::set<std::string>;
+
+std::string_view folder_kind_of(std::string_view kind) {
+    constexpr std::array names{std::pair{std::string_view("Prefab"), std::string_view("instance")},
+                               std::pair{std::string_view("Placement"), std::string_view("placement")},
+                               std::pair{std::string_view("Surface"), std::string_view("surface")},
+                               std::pair{std::string_view("Record"), std::string_view("record")},
+                               std::pair{std::string_view("Marker"), std::string_view("marker")},
+                               std::pair{std::string_view("Light"), std::string_view("light")},
+                               std::pair{std::string_view("RoofLink"), std::string_view("roofLink")},
+                               std::pair{std::string_view("RoofGroup"), std::string_view("roofGroup")},
+                               std::pair{std::string_view("WaterBody"), std::string_view("water")}};
+    const auto found = std::ranges::find(names, kind, &decltype(names)::value_type::first);
+    REQUIRE(found != names.end());
+    return found->second;
+}
+
+std::string text_of(square_place square) { return std::to_string(square.x) + "," + std::to_string(square.z); }
+
+std::string text_of(thing_kind kind, std::string_view quoted_id) {
+    return std::string(thing_kind_names.at(static_cast<std::size_t>(kind))) + " " + canonical_decoded(quoted_id);
+}
+
+/// The four edges as their bits, so that two rectangles are only alike when they are the same.
+std::string text_of(const foliage_bounds& bounds) {
+    std::string text;
+    for (const auto edge : {bounds.min_x, bounds.min_z, bounds.max_x, bounds.max_z})
+        text.append(" ").append(std::to_string(std::bit_cast<std::uint64_t>(edge)));
+    return text;
+}
+
+struct reach_rows {
+    row_set plants;
+    row_set backs;
+};
+
+/// The plant rows and the links back of the pages that the conversion made.
+reach_rows made_rows(const converted_folder& folder, std::string_view map_id) {
+    reach_rows rows;
+    for (const auto& file : folder.files) {
+        if (file.name.kind != folder_kind::reach)
+            continue;
+        folder_budget budget;
+        const auto page = read_reach_page(folder_bytes_of(file.text), file.name.place, map_id, budget);
+        for (const auto& row : page.plants)
+            rows.plants.insert(text_of(row.square) + " layer " + std::to_string(row.layer) + " " +
+                               text_of(row.kind, row.id) + " at " + text_of(row.home) +
+                               (row.mask_id ? " mask " + canonical_decoded(*row.mask_id) : "") + text_of(row.bounds));
+        for (const auto& row : page.backs)
+            if (row.source_kind != thing_kind::instance)
+                rows.backs.insert(text_of(row.square) + " " + text_of(row.target_kind, row.target_id) + " from " +
+                                  text_of(row.source_kind, row.source_id) + " at " + text_of(row.source_square));
+    }
+    return rows;
+}
+
+/// The same rows out of a capture of the old map, which knows no squares and no pages.
+class captured_rows {
+  public:
+    captured_rows(const scene_generation& scene, const converted_folder& folder) : scene_(scene) {
+        for (const auto& file : folder.files) {
+            if (file.name.kind != folder_kind::ids)
+                continue;
+            for (const auto line : split(file.text, '\n')) {
+                std::array<std::string_view, 5> cells{};
+                if (line.starts_with('[') && canonical_cells(line, cells) == 4)
+                    homes_.emplace(std::string(canonical_inside(cells[1])) + " " + canonical_decoded(cells[0]),
+                                   square_place{number(cells[2]), number(cells[3])});
+            }
+        }
+    }
+
+    [[nodiscard]] reach_rows rows() {
+        plants();
+        backs();
+        return std::move(rows_);
+    }
+
+  private:
+    [[nodiscard]] std::optional<square_place> home_of(std::string_view kind, std::string_view id) const {
+        const auto found = homes_.find(std::string(folder_kind_of(kind)) + " " + std::string(id));
+        return found == homes_.end() ? std::nullopt : std::optional(found->second);
+    }
+
+    /// The square of the owner of a resource, whose name holds its kind in front of its id.
+    [[nodiscard]] std::optional<square_place> owner_home(scene_dependency_key key) const {
+        const auto& rows = scene_.contents().rows;
+        const auto found = rows.find(key);
+        const auto owner = found == rows.end() ? std::string_view{} : found->second.owner.value_or(std::string_view{});
+        if (owner.empty())
+            return std::nullopt;
+        const auto colon = owner.find(':');
+        const auto home = home_of(owner.substr(0, colon), owner.substr(colon + 1));
+        CAPTURE(owner);
+        REQUIRE(home.has_value());
+        return home;
+    }
+
+    void add_plant(std::size_t layer, scene_dependency_key key, const foliage_bounds& bounds, square_place home,
+                   std::string_view mask = {}) {
+        const auto slot = [](double metres) { return static_cast<std::int32_t>(std::floor(metres / 64)); };
+        for (auto z = slot(bounds.min_z); z <= slot(bounds.max_z); ++z)
+            for (auto x = slot(bounds.min_x); x <= slot(bounds.max_x); ++x)
+                if (const square_place square{x, z}; square != home)
+                    rows_.plants.insert(text_of(square) + " layer " + std::to_string(layer) + " " +
+                                        std::string(folder_kind_of(key.kind)) + " " + std::string(key.id) + " at " +
+                                        text_of(home) + (mask.empty() ? "" : " mask " + std::string(mask)) +
+                                        text_of(bounds));
+    }
+
+    void add_owners(std::size_t layer, const std::vector<foliage_owner_bounds>& owners) {
+        for (const auto& [key, bounds] : owners) {
+            auto home = owner_home(key);
+            if (!home)
+                home = home_of(key.kind, key.id);
+            if (home)
+                add_plant(layer, key, bounds, *home);
+            else
+                // A floor of the settings stands nowhere, so each of its masks has a row of its own.
+                CHECK(key.kind == "Surface");
+        }
+    }
+
+    void plants() {
+        const auto& metadata = scene_.foliage_metadata();
+        add_owners(0, metadata.placement_bounds());
+        const khaoz::fp::FpScope scope;
+        const auto* block = scene_.lease_owner()->picture().root->foliage();
+        REQUIRE(block != nullptr);
+        for (std::size_t at = 0; at < block->layers.size(); ++at) {
+            const auto& layer = block->layers[at];
+            add_owners(at + 1, metadata.owner_bounds(layer.id));
+            for (const auto& mask : layer.masks) {
+                const scene_dependency_key owner{foliage::child_names.at(static_cast<std::size_t>(mask.owner.kind)),
+                                                 mask.owner.id};
+                if (owner_home(owner) || home_of(owner.kind, owner.id))
+                    continue;
+                const auto door =
+                    mask.kind == foliage::clearance_kind::door ? std::optional(layer.door_clearance) : std::nullopt;
+                const auto corner = [](float metres) {
+                    return static_cast<std::int32_t>(std::floor(double{metres} / 64));
+                };
+                add_plant(at + 1, owner, foliage_proxy(scope, {0, 0, 0, 0, 1}, mask.footprint, door),
+                          {corner(mask.footprint.min_x), corner(mask.footprint.min_z)}, mask.id);
+            }
+        }
+    }
+
+    void backs() {
+        const auto& contents = scene_.contents();
+        for (const auto key : contents.encounter) {
+            const auto& row = contents.rows.find(key)->second;
+            const auto from = owner_home(key);
+            if (!from ||
+                (key.kind != "RoofLink" && key.kind != "RoofGroup" && key.kind != "Light" && key.kind != "Surface"))
+                continue;
+            for (const auto target : row.dependencies)
+                if (const auto to = owner_home(target); to && *to != *from)
+                    rows_.backs.insert(text_of(*to) + " " + std::string(folder_kind_of(target.kind)) + " " +
+                                       std::string(target.id) + " from " + std::string(folder_kind_of(key.kind)) + " " +
+                                       std::string(key.id) + " at " + text_of(*from));
+        }
+    }
+
+    const scene_generation& scene_;
+    std::map<std::string, square_place> homes_;
+    reach_rows rows_;
+};
+
+std::vector<std::string> only_in(const row_set& rows, const row_set& others) {
+    std::vector<std::string> result;
+    std::ranges::set_difference(rows, others, std::back_inserter(result));
+    return result;
+}
+
+/// Converts the map and holds its rows against a capture in format 9. Gives the rows.
+reach_rows compared(const std::string& text, convert_work work) {
+    const auto opened = open_map::from_memory(text);
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto models = models_of("yard");
+    folder_budget budget;
+    const auto answer = convert_folder(map, models, budget, work);
+    if (const auto* failure = std::get_if<convert_failure>(&answer)) {
+        CAPTURE(static_cast<int>(failure->fault));
+        CAPTURE(failure->kind.view());
+        CAPTURE(failure->name());
+        CAPTURE(static_cast<int>(failure->reason.value_or(refusal_reason{})));
+        FAIL("the map did not convert");
+    }
+    const auto& folder = std::get<converted_folder>(answer);
+    const auto captured = scene_generation::capture(map, models);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
+    const auto expected = captured_rows(*std::get<std::shared_ptr<const scene_generation>>(captured), folder).rows();
+    auto made = made_rows(folder, value_of(text, "id"));
+    CHECK(only_in(expected.plants, made.plants) == std::vector<std::string>{});
+    CHECK(only_in(made.plants, expected.plants) == std::vector<std::string>{});
+    CHECK(only_in(expected.backs, made.backs) == std::vector<std::string>{});
+    CHECK(only_in(made.backs, expected.backs) == std::vector<std::string>{});
+    return made;
+}
+
+} // namespace
+
+namespace {
+
+std::string yard() { return canonical_line(read_bytes("fixtures/map/maps/yard/whole.json")); }
+
+std::string world(std::string_view kind, std::string_view id) {
+    return R"({"scope":"World","kind":")" + std::string(kind) + R"(","id":")" + std::string(id) + "\"}";
+}
+
+/// A box that reaches over at least one border of 64 m from most places in yard.
+std::string wide_box(int step) {
+    const auto x = -70 + 9 * step, z = 20 - 11 * step;
+    return R"({"minX":)" + std::to_string(x) + R"(.5,"minZ":)" + std::to_string(z) + R"(.25,"maxX":)" +
+           std::to_string(x + 60 + step) + R"(,"maxZ":)" + std::to_string(z + 45) + "}";
+}
+
+std::string clearance(int step) {
+    constexpr std::array kinds{"Solid", "Door", "RoofAbove"};
+    return R"(","kind":")" + std::string(kinds.at(static_cast<std::size_t>(step) % kinds.size())) +
+           R"(","footprint":)" + wide_box(step) + "}";
+}
+
+struct rule_target {
+    std::string_view asset;
+    std::string_view tag{};
+};
+
+std::string rule(int step, const rule_target& target) {
+    auto text = R"({"id":"r)" + std::to_string(step) + R"(","assetId":")" + std::string(target.asset);
+    if (!target.tag.empty())
+        text.append(R"(","placementTag":")").append(target.tag);
+    return text + clearance(step);
+}
+
+std::string mask(int step, const std::string& owner) {
+    return R"({"id":"m)" + std::to_string(step) + R"(","owner":)" + owner +
+           R"(,"support":{"kind":"Surface","surfaceId":"ledge)" + R"("})" + clearance(step).substr(1);
+}
+
+std::string joined(const std::vector<std::string>& rows) {
+    std::string text;
+    for (const auto& row : rows)
+        text.append(text.empty() ? "" : ",").append(row);
+    return text;
+}
+
+/// The plants of yard twice, with masks and rules for owners of every kind.
+std::string with_owners(std::string map) {
+    const auto layers = value_of(value_of(map, "foliage"), "layers");
+    const auto moss = std::string(layers.substr(1, layers.size() - 2));
+    struct changes {
+        std::string_view id;
+        std::string_view door_clearance;
+    };
+    const auto layer = [&](const changes& own, const std::vector<std::string>& rules,
+                           const std::vector<std::string>& masks) {
+        auto text = changed(moss, {R"("id":"moss")", R"("id":")" + std::string(own.id) + "\""});
+        text =
+            changed(std::move(text), {R"("doorClearance":0)", R"("doorClearance":)" + std::string(own.door_clearance)});
+        return with_rows(with_rows(std::move(text), {"clearanceRules", joined(rules)}),
+                         {"exceptionMasks", joined(masks)});
+    };
+    std::vector<std::string> masks;
+    for (const auto& owner :
+         {world("Placement", "crate"), world("Placement", "post"), world("Placement", "b/deck"),
+          world("Placement", "a/extra-furniture"), world("Placement", "tower/item"),
+          world("Surface", "prefab/b/Surface/deck%2Fdeck-support%2Ffloor"), world("Surface", "tower/floor"),
+          world("Surface", "ledge"), world("Surface", "exterior"), world("Record", "a/room"), world("Record", "b/room"),
+          world("Record", "tower/room"), world("Marker", "a/entry"), world("Marker", "tower/entry"),
+          world("Marker", "well"), world("Marker", "b/entry")})
+        masks.push_back(mask(static_cast<int>(masks.size()), owner));
+    const auto fern = layer({"fern", "2.5"},
+                            {rule(0, {"item"}), rule(1, {"item", "first"}), rule(2, {"deck"}), rule(4, {"doorway"}),
+                             rule(5, {"roof", "none"})},
+                            masks);
+    const auto second = layer({"moss", "0.75"}, {rule(3, {"item", "second"})},
+                              {mask(7, world("Placement", "post")), mask(8, world("Marker", "well")),
+                               mask(9, world("Surface", "tower/floor"))});
+    map = changed(std::move(map), {layers, "[" + fern + "," + second + "]"});
+    return changed(std::move(map),
+                   {R"("id":"post","kind":"item","x":-2,"z":-2,"y":0,"yaw":0,"scale":1,"tags":[])",
+                    R"("id":"post","kind":"item","x":-2,"z":-2,"y":0,"yaw":1.25,"scale":2.5,"tags":["first"])"});
+}
+
+/// Yard with two buildings in other squares, and with links between them and the rest.
+std::string with_links() {
+    auto map = yard();
+    map = changed(std::move(map),
+                  {R"("position":{"x":2.25,"y":0.25,"z":-3.125})", R"("position":{"x":200,"y":0.25,"z":130})"});
+    map = changed(std::move(map),
+                  {R"("position":{"x":24.25,"y":0.25,"z":-3.125})", R"("position":{"x":-150,"y":0.25,"z":90})"});
+    map = with_rows(std::move(map), {"roofLinks", R"({"id":"across","roof":)" + world("Placement", "b/roof") +
+                                                      R"(,"rooms":[)" + world("Record", "a/room") + "," +
+                                                      world("Record", "b/room") + "," + world("Record", "tower/room") +
+                                                      R"(],"groups":[)" + world("RoofGroup", "shared-huts") + "," +
+                                                      world("RoofGroup", "towers") + R"(],"aboveY":3})"});
+    map = with_rows(std::move(map), {"roofGroups", R"({"id":"towers","rooms":[)" + world("Record", "a/room") + "," +
+                                                       world("Record", "tower/room") + "]}"});
+    map = with_rows(std::move(map), {"roofs", world("Placement", "tower/roof")});
+    // The paint of the first hut lies on the floor of the tower now.
+    const auto hut = canonical_line(read_bytes("fixtures/map/maps/yard/assets/hut"));
+    for (const auto child : canonical_items(value_of(hut, "children")))
+        if (value_of(child, "key") == R"({"kind":"Surface","key":"paint"})") {
+            std::string paint(child);
+            constexpr std::string_view old_floor = R"("exterior")";
+            for (auto at = paint.find(old_floor); at != std::string::npos; at = paint.find(old_floor, at))
+                paint.replace(at, old_floor.size(), R"("tower/floor")");
+            return with_rows(
+                std::move(map),
+                {"overrides", R"({"type":"Replace","child":{"kind":"Surface","key":"paint"},"value":)" + paint + "}"});
+        }
+    FAIL("the hut has no paint");
+    return map;
+}
+
+} // namespace
+
+TEST_SUITE_BEGIN("map_folder_convert_scene");
+
+TEST_CASE("plant rectangles are those of format 9 to the last bit for owners of every kind") {
+    const auto made = compared(with_owners(yard()), convert_work::write_and_check);
+    // Without these the comparison would hold for a page that says nothing.
+    for (const std::string_view owner :
+         {" layer 0 placement post ", " layer 2 placement post ", " surface tower/floor ",
+          " surface prefab/b/Surface/deck%2Fdeck-support%2Ffloor ", " record a/room ", " record b/room ",
+          " marker well ", " marker tower/entry ", " mask m8 "}) {
+        CAPTURE(owner);
+        CHECK(std::ranges::any_of(made.plants,
+                                  [&](const std::string& row) { return row.find(owner) != std::string::npos; }));
+    }
+}
+
+TEST_CASE("links back between squares are those that format 9 follows") {
+    // The seats of the moved huts have no ground, so format 9 does not resolve this map. It captures it.
+    const auto made = compared(with_links(), convert_work::write_only);
+    for (const std::string_view link :
+         {" record a/room from roofLink across ", " roofGroup towers from roofLink across ",
+          " record tower/room from roofGroup towers ", " surface tower/floor from surface a/paint "}) {
+        CAPTURE(link);
+        CHECK(std::ranges::any_of(made.backs,
+                                  [&](const std::string& row) { return row.find(link) != std::string::npos; }));
+    }
+}
+
+TEST_SUITE_END();

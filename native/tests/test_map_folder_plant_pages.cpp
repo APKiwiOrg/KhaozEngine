@@ -2,7 +2,10 @@
 
 #include "worlddata/map/folder_convert.hpp"
 #include "worlddata/map/folder_pages.hpp"
+#include "worlddata/map/folder_plant_links.hpp"
 #include "worlddata/map/scene_generation.hpp"
+
+#include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
@@ -228,6 +231,44 @@ TEST_CASE("cross-square reverse links agree with legacy scene ownership") {
                   "Prefab:tower"});
     check_legacy(yard_external(false), "yard",
                  {thing_kind::surface, R"("a/paint")", thing_kind::surface, R"("ledge")", {-1, -1}, {}, {}});
+}
+
+TEST_CASE("the owners of one square share the limit of rule checks, and other squares do not count") {
+    const khaoz::fp::FpScope scope;
+    folder_budget budget;
+    folder_plant_links links(scope, budget, 4);
+    for (const std::string_view id : {"first", "second"})
+        links.add_rule({1, 0}, {id, "tree", {}, foliage::clearance_kind::solid, {-1, -1, 1, 1}});
+    prefab_placement tree;
+    tree.asset_id = "tree";
+    constexpr effective_transform still{0, 0, 0, 0, 1};
+    constexpr square_place full{0, 0}, other{1, 0};
+    links.add_owner(thing_kind::placement, "a", full, still, &tree);
+    links.add_owner(thing_kind::placement, "b", other, still, &tree);
+    links.add_owner(thing_kind::placement, "c", full, still, &tree);
+    const auto largest = links.largest_rule_work().value_or(plant_rule_work{});
+    CHECK(largest.square == full);
+    CHECK(largest.count == 4);
+    try {
+        links.add_owner(thing_kind::placement, "d", full, still, &tree);
+        FAIL_CHECK("the limit let one more check through");
+    } catch (const plant_rule_work_exceeded& refused) {
+        CHECK(refused.work.square == full);
+        CHECK(refused.work.count == 5);
+        CHECK(refused.work.limit == 4);
+    }
+}
+
+TEST_CASE("a rectangle over the end of the world names no square outside of it") {
+    constexpr double end = 2'097'152;
+    const auto high = plant_squares({end - 1, end - 65, end + 1000, end + 1000});
+    CHECK(high.first == square_place{32767, 32766});
+    CHECK(high.last == square_place{32767, 32767});
+    CHECK(high.count() == 2);
+    const auto low = plant_squares({-end - 1000, -end - 1000, -end + 1, -end + 65});
+    CHECK(low.first == square_place{-32768, -32768});
+    CHECK(low.last == square_place{-32768, -32767});
+    CHECK(low.count() == 2);
 }
 
 TEST_SUITE_END();

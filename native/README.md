@@ -7469,6 +7469,9 @@ restore the caller's used-byte count.
 A successful conversion reports every footprint that changed patches, with its id and both patch
 keys. The length of the list is the number of relocated footprints.
 
+A caller opens the map in C# first. Its `MapDocumentValidator` refuses maps that the native reader accepts, for example
+one with an indoor floor in a room that nobody has.
+
 `convert_folder` gives its files only after `check_folder` has compared them with the old map. The check takes nothing
 from the converter but the files. It reads every page and every piece from the start page on, refuses a file that no
 page names, and puts the rows into a map of format 9 again. Then `expand_map_input` resolves the old and the new map as
@@ -7507,11 +7510,13 @@ maps with the independent format writer, including a number above 2^43 on its le
 `worlddata.MapFolderConvertPlants` checks settings-surface masks, the authored product grid,
 empty reached regions, and the named plant fan-out refusal.
 `worlddata.MapFolderCheck` holds the files of one map against sources with one other row for each kind, and damages files.
+`worlddata.MapFolderConvertScene` captures made-up maps in format 9 and compares every plant rectangle to the last bit,
+for owners of every kind, and every link back between squares.
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
-`worlddata.MapFolderForms` checks the form and order of plant and back rows, the optional
-product grid, and the plant owner bindings stored in settings.
-`worlddata.MapFolderPlantPages` verifies reverse owner edges and the separate external-roof
-rows from standing buildings.
+`worlddata.MapFolderForms` checks the form and order of plant and back rows with one damaged row for each rule,
+the optional product grid, and the plant owner bindings stored in settings.
+`worlddata.MapFolderPlantPages` verifies reverse owner edges, the separate external-roof rows from standing
+buildings, the limit of rule checks of a square and the end of the world.
 `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects

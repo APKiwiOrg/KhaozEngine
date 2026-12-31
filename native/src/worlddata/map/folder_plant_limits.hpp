@@ -18,6 +18,8 @@ struct plant_fanout {
     std::int32_t layer;
     std::uint64_t count;
     std::uint64_t limit = max_plant_fanout;
+    /// The mask of a floor of `map.json`, which has a rectangle of its own.
+    refusal_text mask{};
 };
 
 struct plant_rule_work {

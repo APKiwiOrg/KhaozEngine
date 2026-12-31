@@ -53,6 +53,19 @@ lattice_result<effective_transform> compose_pose(const fp::FpScope& scope, const
                               parent.yaw_radians + local.yaw_radians, parent.scale * local.scale});
 }
 
+lattice_result<posed_point> place_point(const fp::FpScope& scope, const std::optional<effective_transform>& pose,
+                                        posed_point point) noexcept {
+    if (!pose)
+        return point;
+    auto placed = compose_pose(scope, *pose, {point.x, point.y, point.z, 0, 1});
+    if (auto* error = std::get_if<refusal>(&placed))
+        return std::move(*error);
+    if (const auto* status = std::get_if<exact_status>(&placed))
+        return *status;
+    const auto& stands = std::get<effective_transform>(placed);
+    return posed_point{stands.x, stands.y, stands.z};
+}
+
 lattice_result<exact_value> freeze_coordinate(const fp::FpScope&, double value) noexcept {
     if (!std::isfinite(value))
         return refusal(refusal_reason::value_nonfinite).operation("Freeze").actual_number(value);

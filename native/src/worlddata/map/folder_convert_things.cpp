@@ -25,13 +25,12 @@ float single(const fp::FpScope& scope, std::string_view text) {
     return binary32_of(reading, json_value::document(text));
 }
 
-std::pair<double, double> moved(const fp::FpScope& scope, double x, double z,
-                                const std::optional<effective_transform>& transform) noexcept {
-    if (!transform)
-        return {x, z};
-    const auto [sine, cosine] = yaw_sin_cos(scope, transform->yaw_radians);
-    return {transform->x + (cosine * x + sine * z) * transform->scale,
-            transform->z + (-sine * x + cosine * z) * transform->scale};
+posed_point moved(const fp::FpScope& scope, const std::optional<effective_transform>& transform, posed_point point,
+                  std::string_view kind, std::string_view name) {
+    const auto placed = place_point(scope, transform, point);
+    if (const auto* stands = std::get_if<posed_point>(&placed))
+        return *stands;
+    refuse(convert_fault::square_out_of_range, kind, name);
 }
 
 std::int64_t exact_square(exact_value point) noexcept { return floor_slot(point.floor()); }
@@ -47,9 +46,10 @@ square_place water_square(const fp::FpScope& scope, const water_body& body,
         if (frame_world(frame, point, world) != exact_status::ok)
             refuse(convert_fault::square_out_of_range, "water", body.id);
         if (transform) {
-            const auto [x, z] = moved(scope, world.x.to_double(scope), world.z.to_double(scope), transform);
-            min_x = std::min(min_x, x);
-            min_z = std::min(min_z, z);
+            const auto stands =
+                moved(scope, transform, {world.x.to_double(scope), 0, world.z.to_double(scope)}, "water", body.id);
+            min_x = std::min(min_x, stands.x);
+            min_z = std::min(min_z, stands.z);
         } else {
             exact_x = std::min(exact_x, exact_square(world.x));
             exact_z = std::min(exact_z, exact_square(world.z));
@@ -72,8 +72,10 @@ square_place rows::position_of(const canonical_object& position, std::string_vie
 square_place rows::moved_position(const canonical_object& position, std::string_view kind,
                                   std::string_view subject) const {
     const auto transform = pose(kind, canonical_decoded(subject));
-    const auto [x, z] = moved(scope, single(scope, position.at("x")), single(scope, position.at("z")), transform);
-    return square_at(x, z, kind, inside(subject));
+    const auto coordinate = [&](std::string_view axis) { return double{single(scope, position.at(axis))}; };
+    const auto stands =
+        moved(scope, transform, {coordinate("x"), coordinate("y"), coordinate("z")}, kind, inside(subject));
+    return square_at(stands.x, stands.z, kind, inside(subject));
 }
 
 void rows::add_prefabs() {

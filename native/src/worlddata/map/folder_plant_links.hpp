@@ -42,6 +42,8 @@ class folder_plant_links {
     void add_rule(plant_reach_layer layer, const foliage::rule& rule);
     [[nodiscard]] bool wants_owner(thing_kind kind, std::string_view id,
                                    std::optional<std::string_view> asset_id = {}) const;
+    /// Whether a mask has a room or another record as its owner.
+    [[nodiscard]] bool wants_records() const noexcept { return wants_records_; }
     void add_mask(plant_reach_layer layer, const foliage::mask& mask);
     void add_settings_mask(plant_reach_layer layer, const foliage::mask& mask, square_place home);
 
@@ -86,6 +88,7 @@ class folder_plant_links {
     std::pmr::map<owner_key, shapes> masks_{&memory_};
     std::pmr::vector<plant_entry> links_{&memory_};
     std::optional<plant_fanout> largest_;
+    bool wants_records_ = false;
     std::pmr::map<std::pair<std::int32_t, std::int32_t>, std::uint64_t> rule_checks_{&memory_};
     std::optional<plant_rule_work> largest_rule_work_;
 };

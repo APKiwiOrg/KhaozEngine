@@ -27,10 +27,12 @@ std::optional<thing_kind> back_kind(std::string_view kind) {
     return found == resource_kinds.end() ? std::nullopt : std::optional(found->second);
 }
 
-bool adds_reverse(thing_kind kind) noexcept {
-    return kind == thing_kind::roof_link || kind == thing_kind::roof_group || kind == thing_kind::light ||
-           kind == thing_kind::surface;
-}
+/// What format 9 follows back.
+constexpr std::array followed{
+    back_kinds{thing_kind::roof_link, thing_kind::placement},  back_kinds{thing_kind::roof_link, thing_kind::record},
+    back_kinds{thing_kind::roof_link, thing_kind::roof_group}, back_kinds{thing_kind::roof_group, thing_kind::record},
+    back_kinds{thing_kind::instance, thing_kind::placement},   back_kinds{thing_kind::light, thing_kind::placement},
+    back_kinds{thing_kind::surface, thing_kind::surface},      back_kinds{thing_kind::surface, thing_kind::record}};
 
 int link_name_order(thing_kind first_kind, std::string_view first_id, thing_kind second_kind,
                     std::string_view second_id) {
@@ -42,20 +44,8 @@ int link_name_order(thing_kind first_kind, std::string_view first_id, thing_kind
 } // namespace
 
 bool can_link_back(back_kinds link) noexcept {
-    switch (link.source) {
-    case thing_kind::roof_link:
-        return link.target == thing_kind::placement || link.target == thing_kind::record ||
-               link.target == thing_kind::roof_group;
-    case thing_kind::roof_group:
-        return link.target == thing_kind::record;
-    case thing_kind::instance:
-    case thing_kind::light:
-        return link.target == thing_kind::placement;
-    case thing_kind::surface:
-        return link.target == thing_kind::surface || link.target == thing_kind::record;
-    default:
-        return false;
-    }
+    return std::ranges::any_of(followed,
+                               [&](back_kinds row) { return row.source == link.source && row.target == link.target; });
 }
 
 bool page_before(const back_entry& a, const back_entry& b) {
@@ -115,7 +105,7 @@ void folder_back_links::add_source(const prefab_child& child, resource_key key, 
 
 void folder_back_links::add_grouped(const prefab_child& child, square_place home) {
     const auto kind = back_kind(child.key.kind);
-    if (kind && adds_reverse(*kind))
+    if (kind && std::ranges::find(followed, *kind, &back_kinds::source) != followed.end())
         add_source(child, {*kind, child.key.key}, home);
 }
 

@@ -144,7 +144,8 @@ void folder_reach_sources::standalone(const square_pieces& square, const page_so
         const auto pose = sources.pose("Surface", name).value_or(standing_still);
         plants_.add_owner(thing_kind::surface, name, square.place, pose);
     }
-    for (const auto patch : square.patches()) {
+    const auto patches = plants_.wants_records() ? square.patches() : std::span<const std::string_view>{};
+    for (const auto patch : patches) {
         const budget_room workspace(budget_, row_form::typed_bytes(patch.size()));
         for (const auto text : canonical_items(canonical_object(patch).at("records"))) {
             const auto name = canonical_decoded(canonical_object(text).at("id"));

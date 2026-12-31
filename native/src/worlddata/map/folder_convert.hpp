@@ -87,6 +87,7 @@ enum class convert_work : std::uint8_t {
 
 /// Converts one pinned format 9 map, with its checked assets, into all files of format 10 in memory. It gives them only
 /// after the finished map opened as a whole and resolved to the same things as the old one.
+/// The caller opens the map in C# first: `MapDocumentValidator` refuses maps that the reader here accepts.
 [[nodiscard]] convert_answer convert_folder(const open_map& source,
                                             const std::shared_ptr<const verified_assets>& models, folder_budget& budget,
                                             convert_work work = convert_work::write_and_check) noexcept;

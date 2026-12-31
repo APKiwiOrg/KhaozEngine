@@ -634,9 +634,13 @@ shaders or the C# renderer the verdict of a final run therefore ends with the co
 window tests of the Metal leg run in the merge queue and not in a pull request. After a change of the windows, their
 presentation on Metal or the close of a device the verdict names a Metal run with the ordinary renderer for them as
 well, because `renderer=native` skips them. After any other native change it names no run, since the landing runs the full
-Metal suite, windows included. Start the runs by hand once the whole Product CI run of the commit is
-green, because they take its native build and most of their jobs fail at once without it. A new run on a branch cancels
-the last one, so a second run at the same time needs a second branch at the same commit.
+Metal suite, windows included. A new run on a branch cancels the last one, so a second run at the same time needs a
+second branch at the same commit.
+
+Start a GPU run by hand as soon as `Build: native-<rid>` is green in the Product CI run of the commit, for each platform
+that it tests. It takes the library from there, and without one most of its jobs fail at once. Its job
+`Confirm the library source` then waits for the native tests of that platform, up to 90 minutes after the GPU jobs, and
+only green ones count. See [Library of a GPU run started by hand](CROSS-PLATFORM.md#library-of-a-gpu-run-started-by-hand).
 
 The jobs of `windows-vulkan-native` take 48 to 126 minutes. Start that run together with the final gate and not after
 it. A change of code that draws enters the merge queue once the run is finished and green.
@@ -1001,7 +1005,8 @@ the gate dispatch was missing, red or at another commit.
 The tag run publishes nothing unless the complete Metal suite is green at exactly the tagged commit. Its `metal-gate`
 job reads the job `macos-26 / metal-native / full suite` of the `cross-platform-gpu` dispatches and the
 [nightly Mac runs](CROSS-PLATFORM.md#nightly-mac-run) at that commit. The newest result decides, and no answer from
-GitHub means no release. The `ci` dispatch before the tag reports the same state and never fails for it. After a refusal
+GitHub means no release. That job is red when `Confirm the library source` is not green, so its name alone is enough.
+The `ci` dispatch before the tag reports the same state and never fails for it. After a refusal
 start the suite on the tag, wait until it is green and rerun the failed job of the tag run:
 
 ```sh

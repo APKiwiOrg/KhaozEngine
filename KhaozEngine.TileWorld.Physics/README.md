@@ -313,7 +313,7 @@ Inspect the reason and identifiers rather than parsing the developer-facing mess
 `TileColliderOptionsRangeException` derives from `ArgumentOutOfRangeException`, so existing range catches still
 match. Missing collision heights keep the exact `TileWorldException` type. Option validation precedes
 native admission. A loaded world's catalogs must have source labels before placement can report a missing
-collision height.
+collision height. Invalid Unicode in a refusal identifier comes back with the replacement character U+FFFD.
 
 | Exception and reason | What it refuses | Identifiers |
 | --- | --- | --- |

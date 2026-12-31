@@ -67,6 +67,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** When several inputs are invalid, the automatic-identity collider build refuses invalid thickness
   before a region plane-count mismatch. Native catalog staging refuses an unlabelled catalog before a missing
   collision height when both are present.
+- Collider Build gives null and empty archetype IDs the same automatic identity and reports a region plane-count mismatch before an out-of-range solid footprint.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.

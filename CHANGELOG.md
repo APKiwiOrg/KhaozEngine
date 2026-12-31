@@ -114,9 +114,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - An edit, its undo, a dirty check and a marker lookup of a tile world cost the same however many regions are loaded. One
   painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
   tile size or plane height.
-- The native copy of the objects or markers of a region is freed as soon as its last holder gives it back, and it no longer
-  counts as new memory when it takes the place of another one. Three doors that turned in every tick of a server with 36
-  regions caused ten full collections in 1,000 ticks. Now they cause none.
+- The native copy of the objects or markers of a region is freed as soon as its last holder gives it back. Three doors that
+  turned in every tick of a server with 36 regions caused ten full garbage collections in 1,000 ticks. Now they cause none.
 - A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
 - **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
   only.

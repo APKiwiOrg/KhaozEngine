@@ -32,13 +32,13 @@ internal sealed class TileSavedContent
         {
             foreach (var region in doc.LoadedRegions)
                 _regions.Add(region.Coord, new(region, writer ??= new()));
+            foreach (var key in doc.UnloadedRegionHashes.Keys) _regions.Add(key, null);
         }
         catch
         {
-            foreach (var region in _regions.Values) region!.ReturnRows();
+            foreach (var entry in _regions) entry.Value?.ReturnRows();
             throw;
         }
-        foreach (var key in doc.UnloadedRegionHashes.Keys) _regions.Add(key, null);
         At = doc.Now;
         _checkedAt = At;
     }

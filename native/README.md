@@ -5529,7 +5529,10 @@ placements: the routes, one cell for each piece, the rows, and last the roofs of
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares 52 windows with the managed preparation, 33 of
+contains that placement. A row names its layer by its number in the policy. A cell has the box around its members, and
+where the layer welds its merged mesh, also the place of each member in floats of the map. The routes of all placements
+stand beside the rows, since an animated placement has none.
+`worlddata.MapPlacementWindowSeeds` compares 56 windows with the managed preparation, 33 of
 them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some

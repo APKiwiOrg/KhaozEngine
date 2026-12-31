@@ -104,6 +104,12 @@ std::variant<placement_render_geometry, refusal> make_placement_geometry(const a
     return error.detail;
 }
 
+std::variant<weld_placement, refusal> make_weld_placement(const effective_transform& pose) noexcept try {
+    return weld_placement{single(pose.x), single(pose.y), single(pose.z), single(pose.scale), single(pose.yaw_radians)};
+} catch (const refusal_error& error) {
+    return error.detail;
+}
+
 std::variant<placement_render_row, refusal> make_placement_row(const asset_graph& graph,
                                                                const placement_row_input& input) noexcept try {
     const auto id = input.placement.asset.value_or("");

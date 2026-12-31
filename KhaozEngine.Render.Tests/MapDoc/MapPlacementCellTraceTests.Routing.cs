@@ -58,7 +58,7 @@ public sealed partial class MapPlacementCellTraceTests
         }
     }
 
-    static MapPlacementPolicy Policy(string asset, float distance, IReadOnlyList<float> lods) =>
+    static MapPlacementPolicy Policy(string asset, float distance, IReadOnlyList<float> lods, float weldCell = 0) =>
         new([new MapPlacementLayer("props", new HashSet<string>(StringComparer.Ordinal) { asset }, lods, 0, 256, distance,
-            0, 0, true)], 256);
+            0, weldCell, true)], 256);
 }

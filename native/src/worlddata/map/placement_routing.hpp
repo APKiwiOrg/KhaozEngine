@@ -22,6 +22,8 @@ struct placement_layer_routing {
     std::span<const std::string_view> assets;
     std::size_t lods;
     bool clustered;
+    /// Above zero the merged mesh of a cell is welded in world space, for which its members need a place in floats.
+    float weld_cell = 0;
 };
 
 struct placement_routing_policy {

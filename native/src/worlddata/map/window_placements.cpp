@@ -167,6 +167,11 @@ std::optional<std::size_t> roof_index(const std::optional<placement_roof_product
     throw window_refused(status::invalid, refusal(reason::reference_missing).placement_id(row.placement->id));
 }
 
+std::optional<std::uint32_t> layer_number(std::span<const placement_layer_routing> layers,
+                                          const placement_layer_routing* layer) noexcept {
+    return layer == nullptr ? std::nullopt : std::optional(static_cast<std::uint32_t>(layer - layers.data()));
+}
+
 digest256 cell_content_stamp(std::span<const placement_render_row> rows) {
     sha256_stream hash;
     constexpr std::string_view prefix = "kemap/placement-cell/2";
@@ -198,16 +203,28 @@ std::vector<std::string_view> window_roof_ids(const effective_product& primary, 
 }
 
 void add_cell_rows(window_placement_rows& product, const prepared_cell& cell,
-                   std::span<const std::string_view> window_roofs) {
+                   std::span<const std::string_view> window_roofs, std::span<const placement_layer_routing> layers) {
     const auto& scene = *cell.scene;
     const auto poses = scene.product().transforms();
+    const auto layer = layer_number(layers, cell.members.front().layer);
     for (const auto& member : cell.members) {
         const bool roof = std::ranges::binary_search(window_roofs, member.placement->id, ordinal_less{});
         auto row = demand(make_placement_row(scene.generation().assets().graph(),
                                              {*member.placement, placement_pose(poses, *member.placement), cell.key,
                                               roof_index(cell.roofs, member), roof}));
+        row.layer = layer;
         product.rows.push_back(row);
     }
+}
+
+std::optional<std::size_t> add_welds(window_placement_rows& product, const prepared_cell& cell) {
+    if (!(cell.members.front().layer->weld_cell > 0))
+        return std::nullopt;
+    const auto first = product.welds.size();
+    const auto poses = cell.scene->product().transforms();
+    for (const auto& member : cell.members)
+        product.welds.push_back(demand(make_weld_placement(placement_pose(poses, *member.placement))));
+    return first;
 }
 
 void finish_cell(window_placement_rows& product, prepared_cell cell, float tile, std::size_t first) {
@@ -219,14 +236,17 @@ void finish_cell(window_placement_rows& product, prepared_cell cell, float tile,
     cell.key.layer = product.layer_ids.back();
     auto rows = std::span(product.rows).subspan(first, cell.members.size());
     auto y = std::numeric_limits<std::int64_t>::max();
+    auto bounds = rows.front().geometry.bounds;
     for (auto& row : rows) {
         row.cell = cell.key;
+        bounds = scene_union(bounds, row.geometry.bounds);
         y = std::min(y, row.geometry.anchor.y);
     }
     auto domain = demand(placement_cell_domain(tile, cell.key, y));
+    const auto first_weld = add_welds(product, cell);
     auto stamp = cell_content_stamp(rows);
-    product.cells.push_back(
-        {cell.key, domain, first, cell.members.size(), stamp, std::move(cell.scene), std::move(cell.roofs)});
+    product.cells.push_back({cell.key, domain, first, cell.members.size(), bounds, first_weld, stamp,
+                             std::move(cell.scene), std::move(cell.roofs)});
 }
 
 } // namespace
@@ -332,8 +352,16 @@ void window_placements::make_rows(window_inputs& window) {
     const auto window_roofs = window_roof_ids(product, cells, roof_index_memory);
     auto count =
         static_cast<std::size_t>(std::ranges::count(routes, placement_route::ordinary, &routed_placement::route));
-    for (const auto& cell : cells)
+    std::size_t welds = 0;
+    for (const auto& cell : cells) {
         count += cell.members.size();
+        welds += cell.members.front().layer->weld_cell > 0 ? cell.members.size() : 0;
+    }
+    result.charge.reserve(welds * sizeof(weld_placement) + routes.size() * sizeof(placement_route));
+    result.welds.reserve(welds);
+    result.routes.reserve(routes.size());
+    for (const auto& route : routes)
+        result.routes.push_back(route.route);
     result.charge.reserve(count * sizeof(placement_render_row));
     result.rows.reserve(count);
     const auto poses = product.transforms();
@@ -342,13 +370,15 @@ void window_placements::make_rows(window_inputs& window) {
             ordinary_roofs_ |= route.roof;
             const bool roof =
                 route.roof || std::ranges::binary_search(window_roofs, route.placement->id, ordinal_less{});
-            result.rows.push_back(
+            auto row =
                 demand(make_placement_row(scene.generation().assets().graph(),
-                                          {*route.placement, placement_pose(poses, *route.placement), {}, {}, roof})));
+                                          {*route.placement, placement_pose(poses, *route.placement), {}, {}, roof}));
+            row.layer = layer_number(policy_.layers, route.layer);
+            result.rows.push_back(row);
         }
     auto first = result.rows.size();
     for (const auto& cell : cells)
-        add_cell_rows(result, cell, window_roofs);
+        add_cell_rows(result, cell, window_roofs, policy_.layers);
     const auto tile = scene.generation().lease().picture().root->tile_size();
     for (auto& cell : cells) {
         const auto members = cell.members.size();

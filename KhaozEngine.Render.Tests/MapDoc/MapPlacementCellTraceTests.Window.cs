@@ -6,10 +6,12 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Terrain;
 using KhaozEngine.Tests.MapDoc.Scene;
 using KhaozEngine.Tests.WorldData.MapScenes;
 using Xunit;
@@ -21,7 +23,7 @@ public sealed partial class MapPlacementCellTraceTests
     [Fact]
     public void PlacementWindowInventoryMatchesManagedCellsAndMemberOrder()
     {
-        var rows = new List<string> { "map\twindow\tpolicy\tlimits\tpeak\tscopes\tfaces\tresources\tstep\tstatus\tcapacity\tcells\tplacements\troofs\tdomains\troof-indexes\trefusal-ids\tplants" };
+        var rows = new List<string> { "map\twindow\tpolicy\tlimits\tpeak\tscopes\tfaces\tresources\tstep\tstatus\tcapacity\tcells\tplacements\troofs\tdomains\troof-indexes\trefusal-ids\tplants\tlayers\twelds\tcell-bounds\troutes" };
         foreach (string name in new[] { "cave", "rooms", "shore" })
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
@@ -37,7 +39,8 @@ public sealed partial class MapPlacementCellTraceTests
                 if (name == "shore" && !border)
                 {
                     Add(name, border, "cluster-budget", Open(documents, assets), Policy("tree", 30, []), saturate: true);
-                    Add(name, border, "cluster-animated-budget", Open(documents, assets), Policy("tree", 30, []), saturate: true, animated: true);
+                    Add(name, border, "cluster-animated-budget", Open(documents, assets), Policy("tree", 30, []), saturate: true, animated: "tree");
+                    Add(name, border, "cluster-welded", Open(documents, assets), Policy("tree", 30, [], .5f));
                 }
             }
             if (name == "shore")
@@ -71,6 +74,15 @@ public sealed partial class MapPlacementCellTraceTests
                     MapDocumentFile.Save(doc, Path.Combine(directory, "placement-cell-" + variant + ".json"));
                 using var documents = MapDocumentSource.FromDocument(doc);
                 Add(variant, false, "cluster-two", Open(documents, unionAssets), twoLayers);
+                if (variant == "shore-two-layers")
+                {
+                    Add(variant, false, "cluster-welded", Open(documents, unionAssets), Policy("tree", 30, [], .5f));
+                    Add(variant, false, "ordinary-layered", Open(documents, unionAssets), new([
+                        new("landscape", new HashSet<string> { "ordinary-tree" }, [], 0, 256, 0, 0, 0, false),
+                        new("props", new HashSet<string> { "tree" }, [], 0, 256, 0, 0, 0, false)
+                    ], 256));
+                    Add(variant, false, "cluster-placed", Open(documents, unionAssets), Policy("tree", 30, []), animated: "ordinary-tree");
+                }
             }
         }
         Compare("placement-cell-windows.tsv", rows);
@@ -83,8 +95,8 @@ public sealed partial class MapPlacementCellTraceTests
             var ends = Add("shore", false, "cluster", Open(documents, assets), Policy("tree", 30, []), plants: true).Ends;
             Refuse(new(Scopes: ends["scene"].Scopes - 1, Chunks: ends["scene"].Chunks));
             Refuse(new(Scopes: ends["plant_inputs"].Scopes, Chunks: ends["scene"].Chunks));
-            Refuse(new(Chunks: ends["scene"].Chunks), animated: true);
-            Refuse(new(), animated: true);
+            Refuse(new(Chunks: ends["scene"].Chunks), animated: "tree");
+            Refuse(new(), animated: "tree");
             Refuse(new(Scopes: ends["plant_inputs"].Scopes, Samples: 0));
             Refuse(new(Samples: ends["plant_rows"].Samples - 1));
             Refuse(new(Scopes: ends["placement_cells"].Scopes + 1));
@@ -96,8 +108,8 @@ public sealed partial class MapPlacementCellTraceTests
             Add("shore", false, "ordinary", Open(documents, assets, roofs), new([], 256), plants: true);
             Add("shore", false, "ordinary", Open(documents, assets, roofs with { Samples = 0 }), new([], 256), plants: true);
 
-            void Refuse(WindowCeilings ceilings, bool animated = false) =>
-                Assert.Null(Add("shore", false, animated ? "cluster-animated" : "cluster", Open(documents, assets, ceilings),
+            void Refuse(WindowCeilings ceilings, string? animated = null) =>
+                Assert.Null(Add("shore", false, animated is null ? "cluster" : "cluster-animated", Open(documents, assets, ceilings),
                     Policy("tree", 30, []), animated: animated, plants: true).Whole);
         }
 
@@ -113,7 +125,7 @@ public sealed partial class MapPlacementCellTraceTests
         }
 
         WindowRun Add(string name, bool border, string label, (MapSceneSource Source, WindowCeilings Ceilings) opened, MapPlacementPolicy policy,
-            bool saturate = false, bool animated = false, bool plants = false)
+            bool saturate = false, string? animated = null, bool plants = false)
         {
             var source = opened.Source;
             var admission = new MapSceneAdmission(source.Data.Limits);
@@ -126,14 +138,14 @@ public sealed partial class MapPlacementCellTraceTests
                 ends.Add(step, new(admission.PatchScopes, admission.PreparedFaces, admission.FoliageChunks, samples));
                 step = next;
             }
-            WindowRun Row(string status, string capacity, string answer, string rowsOfPlants)
+            WindowRun Row(string status, string capacity, string answer, string rowsOfPlants, string details)
             {
                 rows.Add(FormattableString.Invariant(
-                    $"{name}\t{(border ? "border" : "full")}\t{label}{(plants ? "+plants" : "")}\t{opened.Ceilings.Text}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t{step}\t{status}\t{capacity}\t{answer}\t{ids}\t{rowsOfPlants}"));
+                    $"{name}\t{(border ? "border" : "full")}\t{label}{(plants ? "+plants" : "")}\t{opened.Ceilings.Text}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t{step}\t{status}\t{capacity}\t{answer}\t{ids}\t{rowsOfPlants}\t{details}"));
                 return new(admission.PreparedFaces, ends, status == "CompleteForScope" ? answer : null);
             }
             WindowRun Refused(object status, MapSceneCapacity? capacity) =>
-                Row($"{status}", WindowCapacity(capacity), "-\t-\t-\t-\t-", "-");
+                Row($"{status}", WindowCapacity(capacity), "-\t-\t-\t-\t-", "-", "-\t-\t-\t-");
             try
             {
                 var acquired = MapSceneAcquisition.Run(source, scope, admission);
@@ -146,7 +158,7 @@ public sealed partial class MapPlacementCellTraceTests
                 var context = plants ? MapRenderPlan.CaptureFoliage(source, scope) : null;
                 using var releaseContext = context?.PreparationOwnership;
                 End("placement_cells");
-                if (MapPlacementRouting.Create(window, policy, animated ? new HashSet<string> { "tree" } : []).Routing is not { } routing)
+                if (MapPlacementRouting.Create(window, policy, animated is null ? [] : new HashSet<string> { animated }).Routing is not { } routing)
                 {
                     ids = "props,tree";
                     throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "The animated asset has a cluster layer.");
@@ -187,7 +199,15 @@ public sealed partial class MapPlacementCellTraceTests
                     return FormattableString.Invariant($"{anchor.X},{anchor.Y},{anchor.Z},{Bits(area.MinX)},{Bits(area.MinZ)},{Bits(area.MaxX)},{Bits(area.MaxZ)}");
                 }).DefaultIfEmpty("-"));
                 string indices = string.Join(',', selected.Select(p => WindowRoofIndex(p.Placement.PlacementId, p.Roofs)).DefaultIfEmpty("-"));
-                return Row("CompleteForScope", "-", $"{summaries}\t{placements}\t{roofIds}\t{domains}\t{indices}", rowsOfPlants);
+                string layers = string.Join(',', selected.Select(p => policy.For(p.Placement.AssetId) is { } layer
+                    ? FormattableString.Invariant($"{policy.Layers.TakeWhile(l => l != layer).Count()}") : "-").DefaultIfEmpty("-"));
+                string welds = string.Join(';', cells.Cells.Select(c => policy.Layers.Single(l => l.Id == c.Key.LayerId).HlodWeldCell > 0
+                    ? string.Join('/', c.Members.Select(p => Weld(MapRenderTransform.ToWeldPlacement(p.AssetId, NativeMapPlacements.Pose(c.Scene, p))))) : "-").DefaultIfEmpty("-"));
+                string bounds = string.Join(';', cells.Cells.Select(c => Box(c.Members.Select(p =>
+                    NativeMapPlacements.Bounds(window.Source.Data.Assets.GetAsset(p.AssetId), NativeMapPlacements.Pose(c.Scene, p))).Aggregate((a, b) => a.Union(b)))).DefaultIfEmpty("-"));
+                string routes = string.Join(',', window.Placements.Select(p => $"{routing.Entries[p.PlacementId]}").DefaultIfEmpty("-"));
+                return Row("CompleteForScope", "-", $"{summaries}\t{placements}\t{roofIds}\t{domains}\t{indices}", rowsOfPlants,
+                    $"{layers}\t{welds}\t{bounds}\t{routes}");
             }
             catch (MapSceneSourceException error) { return Refused(error.Status, error.Capacity); }
             catch (MapSceneCapacityException error) { return Refused(MapSceneStatus.CapacityExceeded, error.Capacity); }
@@ -287,6 +307,10 @@ public sealed partial class MapPlacementCellTraceTests
                     return FormattableString.Invariant($"{i}");
         return "-";
     }
+
+    static string Weld(PropPlacement p) => FormattableString.Invariant($"{Bits(p.X)},{Bits(p.Y)},{Bits(p.Z)},{Bits(p.Scale)},{Bits(p.Yaw)}");
+
+    static string Box(MapBox3 b) => Numbers(Bits(b.MinX), Bits(b.MinY), Bits(b.MinZ), Bits(b.MaxX), Bits(b.MaxY), Bits(b.MaxZ));
 
     static string WindowCapacity(MapSceneCapacity? capacity) => capacity is null
         ? "-"

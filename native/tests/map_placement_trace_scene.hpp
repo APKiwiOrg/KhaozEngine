@@ -97,11 +97,22 @@ inline constexpr std::array layers{
     map::placement_layer_routing{"props", tree, 0, true},
     map::placement_layer_routing{"landscape", ordinary_tree, 0, true},
 };
+inline constexpr std::array unclustered{
+    map::placement_layer_routing{"landscape", ordinary_tree, 0, false},
+    map::placement_layer_routing{"props", tree, 0, false},
+};
+inline constexpr std::array welded{map::placement_layer_routing{"props", tree, 0, true, .5F}};
 
 inline map::placement_routing_policy routing(std::string_view policy) {
     const auto choices = std::span<const map::placement_layer_routing>(layers);
     if (policy == "cluster-two")
         return {choices, {}};
+    if (policy == "ordinary-layered")
+        return {unclustered, {}};
+    if (policy == "cluster-welded")
+        return {welded, {}};
+    if (policy == "cluster-placed")
+        return {choices.first(1), ordinary_tree};
     if (policy.starts_with("cluster"))
         return {choices.first(1), policy.starts_with("cluster-animated") ? std::span<const std::string_view>(tree)
                                                                          : std::span<const std::string_view>{}};

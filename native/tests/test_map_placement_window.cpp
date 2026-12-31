@@ -41,7 +41,7 @@ std::string refused(const map::window_failure& failure) {
         text << failure.detail->layer_id().view() << ',' << failure.detail->asset_id().view();
     else
         text << '-';
-    text << "\t-";
+    text << "\t-\t-\t-\t-\t-";
     return text.str();
 }
 
@@ -59,6 +59,45 @@ std::string planted(const map::window_plant_rows* plants) {
             text.append(std::to_string(chunk->columns.xs.size())).append(":").append(chunk->digest, 0, 16);
         }
     return text.empty() ? "-" : text;
+}
+
+template <typename Rows, typename Write> void joined(std::ostream& text, const Rows& rows, char mark, Write write) {
+    if (rows.empty())
+        text << '-';
+    for (const auto& row : rows) {
+        if (&row != &rows.front())
+            text << mark;
+        write(row);
+    }
+}
+
+void add_details(std::ostream& text, const map::window_placement_rows& product) {
+    joined(text, product.rows, ',', [&](const map::placement_render_row& row) {
+        if (row.layer)
+            text << *row.layer;
+        else
+            text << '-';
+    });
+    text << '\t';
+    joined(text, product.cells, ';', [&](const map::window_placement_cell& cell) {
+        const auto welds = cell.first_weld ? std::span(product.welds).subspan(*cell.first_weld, cell.count)
+                                           : std::span<const map::weld_placement>{};
+        joined(text, welds, '/', [&](const map::weld_placement& at) {
+            text << std::bit_cast<std::uint32_t>(at.x) << ',' << std::bit_cast<std::uint32_t>(at.y) << ','
+                 << std::bit_cast<std::uint32_t>(at.z) << ',' << std::bit_cast<std::uint32_t>(at.scale) << ','
+                 << std::bit_cast<std::uint32_t>(at.yaw);
+        });
+    });
+    text << '\t';
+    joined(text, product.cells, ';', [&](const map::window_placement_cell& cell) {
+        const auto& box = cell.bounds;
+        const std::array corners{box.min_x, box.min_y, box.min_z, box.max_x, box.max_y, box.max_z};
+        joined(text, corners, ',', [&](const double& value) { text << std::bit_cast<std::uint64_t>(value); });
+    });
+    text << '\t';
+    constexpr std::array<std::string_view, 3> names{"Ordinary", "Cluster", "Animated"};
+    joined(text, product.routes, ',',
+           [&](const map::placement_route& route) { text << names.at(static_cast<std::size_t>(route)); });
 }
 
 std::string serialized(const map::window_placement_rows& product, const map::window_plant_rows* plants) {
@@ -127,7 +166,8 @@ std::string serialized(const map::window_placement_rows& product, const map::win
         else
             text << '-';
     }
-    text << "\t-\t" << planted(plants);
+    text << "\t-\t" << planted(plants) << '\t';
+    add_details(text, product);
     return text.str();
 }
 
@@ -144,7 +184,7 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     std::optional<std::array<khaoz::worlddata::digest256, 2>> two_layer_stamps;
     std::optional<khaoz::worlddata::digest256> roof_door;
     while (std::getline(input, line)) {
-        const auto fields = trace::columns<18>(line, '\t');
+        const auto fields = trace::columns<22>(line, '\t');
         CAPTURE(fields[0]);
         CAPTURE(fields[1]);
         CAPTURE(fields[2]);
@@ -215,5 +255,5 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(count == 52);
+    CHECK(count == 56);
 }

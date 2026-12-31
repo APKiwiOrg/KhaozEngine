@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
@@ -38,7 +39,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     tracked = committed_files(native, source["commit"])
     verify_contents(snapshot.parent, tracked)
     configure = [cmake, "--preset", preset, "-B", str(build), f"-DKHAOZ_NATIVE_DOMAINS={';'.join(domains)}",
-                 "-DCMAKE_SUPPRESS_REGENERATION=ON"]
+                 "-DCMAKE_SUPPRESS_REGENERATION=ON", f"-DPython3_EXECUTABLE:FILEPATH={Path(sys.executable).as_posix()}"]
     configure += [f"-DKHAOZ_NATIVE_{domain.upper()}_TESTS=OFF" for domain in without_tests]
     if ninja is not None:
         configure.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja.as_posix()}")

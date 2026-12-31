@@ -6,12 +6,15 @@ import hashlib
 import json
 import os
 import re
-from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
 
 from checkpoint_commands import checkpoint_commands
 from checkpoint_includes import literal_includes
+
+# A virus scanner can hold each open for 20 ms, and one core reads the text of all files in a second.
+READERS = 8
 
 
 def path_normalizer(root, build):
@@ -36,7 +39,7 @@ def path_normalizer(root, build):
 
 def command_inputs(commands, root, build, identity, normalize):
     pch = {path for command in commands if command.pch_header for path in (command.source, command.pch_header)}
-    queue = deque()
+    queue = []
     recipes = []
     is_file = cache(Path.is_file)
 
@@ -61,7 +64,6 @@ def command_inputs(commands, root, build, identity, normalize):
         recipes.append((normalize(command.source.as_posix()), command.target, normalize(command.output.as_posix()),
                         normalize(command.entry["directory"]), tuple(map(normalize, command.arguments))))
 
-    @cache
     def read(path):
         data = path.read_bytes()
         hashed = normalize(data.decode("utf-8")).encode("utf-8") if path in pch else data
@@ -69,19 +71,21 @@ def command_inputs(commands, root, build, identity, normalize):
 
     files = {}
     seen = set()
-    while queue:
-        path, folders = queue.popleft()
-        if (path, folders) in seen:
-            continue
-        seen.add((path, folders))
-        files[path], includes = read(path)
-        for name, quoted in includes:
-            places = (path.parent, *folders) if quoted else folders
-            found, present = resolve(name, places)
-            if not present and quoted:
-                raise ValueError(f'{path}: no checkpoint include folder contains "{name}"')
-            queue.extend((include, folders) for include in found)
-    return sorted(recipes), files
+    with ThreadPoolExecutor(READERS) as readers:
+        while queue := [entry for entry in dict.fromkeys(queue) if entry not in seen]:
+            seen.update(queue)
+            unread = [path for path in dict.fromkeys(path for path, _ in queue) if path not in files]
+            files.update(zip(unread, readers.map(read, unread)))
+            following = []
+            for path, folders in queue:
+                for name, quoted in files[path][1]:
+                    places = (path.parent, *folders) if quoted else folders
+                    found, present = resolve(name, places)
+                    if not present and quoted:
+                        raise ValueError(f'{path}: no checkpoint include folder contains "{name}"')
+                    following.extend((include, folders) for include in found)
+            queue = following
+    return sorted(recipes), {path: digest for path, (digest, _) in files.items()}
 
 
 def candidates(name, places):

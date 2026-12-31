@@ -392,16 +392,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(("false", "false", "[]"), (plan["metal_candidate"], plan["metal_test_output"], plan["sync"]))
         self.assertTrue(all(job["runs-on"].startswith("ubuntu") for job in windows["jobs"].values() if "runs-on" in job))
 
-    def test_a_focused_windows_dispatch_can_prove_the_provider_contracts_on_one_runner(self):
-        values = {"github.event_name": "workflow_dispatch", "github.workflow": self.gpu["name"],
-                  "inputs.legs": "windows-vulkan-native", "inputs.renderTestFilter": "FullyQualifiedName~Golden"}
-        for implementation in ("stock", "candidate", "both"):
-            with self.subTest(implementation=implementation):
-                run = ScopedRun({**values, "inputs.vulkanImplementation": implementation})
-                rows = json.loads(self.planned(self.gpu, run, "legs", "pick")["matrix"])["include"]
-                enabled = [(row["runner"], row["shard"], row["provider"]) for row in rows if row.get("windowsVulkanContracts")]
-                expected = [("windows-latest", "", "candidate")] if implementation == "candidate" else []
-                self.assertEqual(expected, enabled)
+    def test_a_focused_windows_dispatch_leaves_provider_contracts_to_rest(self):
+        run = ScopedRun({"github.event_name": "workflow_dispatch", "github.workflow": self.gpu["name"],
+                         "inputs.legs": "windows-vulkan-native", "inputs.renderTestFilter": "FullyQualifiedName~Golden",
+                         "inputs.vulkanImplementation": "candidate"})
+        row, = json.loads(self.planned(self.gpu, run, "legs", "pick")["matrix"])["include"]
+        self.assertFalse(row.get("windowsVulkanContracts"))
 
     def test_sunday_keeps_both_linux_suites_native_renderer_parts_and_sync(self):
         run = ScopedRun({"github.event_name": "schedule", "github.workflow": self.gpu["name"]})

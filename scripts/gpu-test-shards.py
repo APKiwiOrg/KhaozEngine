@@ -617,15 +617,12 @@ def cmd_expand(_args):
             named = provider in ("control", "candidate") and not (windows_vulkan and mode == "candidate")
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
                        providerSuffix=f"-{provider}" if named else pinned)
-            windows_contracts = windows_vulkan and full and provider != "control"
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
             sharded = (leg["leg"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
-                focused_windows_contracts = windows_contracts and mode == "candidate" and bool(render_filter)
                 entries.append(window_contract_filter(dict(row, shard="", primary="1", nativeContracts=False,
-                                                           windowsVulkanContracts=focused_windows_contracts,
                                                            metalWindowContracts=window_contracts)))
                 continue
             summaries.append({key: row[key] for key in ("leg", "plan", "os", "backend", "providerSuffix")} |
@@ -635,7 +632,7 @@ def cmd_expand(_args):
                     row, shard=shard, primary="1" if shard == shards(plan)[0] else "",
                     metalOutput=("render" if shard.startswith("render-") else shard) if metal and provider == "stock" else "",
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
-                    windowsVulkanContracts=windows_contracts and shard == REST,
+                    windowsVulkanContracts=windows_vulkan and provider != "control" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
     if renderer != "ordinary" and not native_renderers:
         fail("Select a Vulkan or Metal leg to run native renderer tests")

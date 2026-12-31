@@ -1075,14 +1075,14 @@ jobs:
           target=KhaozEngine.slnx
           if [ "$NATIVE_RENDERER" = true ]; then
             target=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
-          elif [ -n "$SHARD" ] || [ "$WINDOWS_VULKAN_CONTRACTS" = true ]; then
+          elif [ -n "$SHARD" ]; then
             mkdir -p TestResults
             target=TestResults/gpu-build.slnx
             if [ "$PREBUILT" = true ]; then
               python3 -B scripts/metal-test-output.py check-workspace
               python3 -B scripts/metal-test-output.py solution "$PLAN" "$SHARD" "$target"
             else
-              python3 scripts/gpu-test-shards.py build-solution "$PLAN" "${SHARD:-render-1}" KhaozEngine.slnx "$target"
+              python3 scripts/gpu-test-shards.py build-solution "$PLAN" "$SHARD" KhaozEngine.slnx "$target"
             fi
           fi
           if [ "$WINDOWS_VULKAN_CONTRACTS" = true ]; then

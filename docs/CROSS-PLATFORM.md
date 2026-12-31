@@ -2405,8 +2405,7 @@ jobs retain those tests. The Linux candidate runs the additional fixture-free na
 Their discovery and results have a separate receipt.
 
 For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter for `KhaozEngine.Render.Tests` on the
-selected native legs while retaining their compiler and validation steps. On `windows-vulkan-native`, selecting
-`vulkanImplementation=candidate` with a filter also runs the headless provider contracts for focused verification.
+selected native legs while retaining their compiler and validation steps.
 Filtered dispatches retain detailed output from passing tests on every leg in the
 `filtered-render-measurements-<backend>` artifact, with the provider suffix on Vulkan comparisons, so per-device figures remain available on Windows too.
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
@@ -2465,8 +2464,8 @@ which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-v
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
 The `rest` shard builds `KhaozEngine.Gpu.Vulkan.Tests` with its Release inputs and runs its headless contracts afterward.
-The contracts turn on strict validation using the layer that the Windows native renderer parts already install. They leave out the
-native GPU and window fixtures and the two startup theories that mix fixture-dependent and fixture-free cases.
+It installs the same validation layer as the Windows native renderer parts and enables `strict` only for the provider contracts.
+The contracts leave out the native GPU and window fixtures and the two startup theories that mix fixture-dependent and fixture-free cases.
 The `windows-vulkan-contracts-<attempt>` artifact has the discovery inventory, results and provider receipt. A failed case, an
 empty suite or a discovery row without a result fails the shard.
 
@@ -2474,10 +2473,9 @@ The ordinary test suite on this leg runs with validation off. The Linux leg runs
 backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about 100 minutes.
 
-The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
-legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
-on the Windows nightly run and when a dispatch sets `renderer=native` or `both`.
+The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. A bake dispatch leaves the Windows leg out.
+The Windows nightly run and dispatches with `renderer=native` or `both` also run the renderer rows. The
+[headless Windows route](#dedicated-hosted-headless-qualification) runs the paired source qualification separately.
 
 #### Managed renderer row
 

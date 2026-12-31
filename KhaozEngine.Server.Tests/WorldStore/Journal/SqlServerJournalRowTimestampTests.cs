@@ -187,12 +187,12 @@ public sealed class SqlServerJournalRowTimestampTests : IDisposable
             secondWaited = await WaitForSchemaLockWaiterAsync();
         });
 
-        Task<SqlServerMutationJournalStore> first = Task.Run(() => new SqlServerMutationJournalStore(
+        Task<SqlServerMutationJournalStore> first = DedicatedThread.Run(() => new SqlServerMutationJournalStore(
             Options(clock, SqlServerJournalSchemaMode.AutoCreate),
             testHook: null,
             schemaTestHook: hook));
         if (await Task.WhenAny(firstHoldsSchemaLock.Task, first) == first) await first;
-        Task<SqlServerMutationJournalStore> second = Task.Run(() => Open(clock));
+        Task<SqlServerMutationJournalStore> second = DedicatedThread.Run(() => Open(clock));
         await Task.WhenAll(first, second);
 
         Assert.True(secondWaited, "The second open never waited on the schema lock the first one held.");

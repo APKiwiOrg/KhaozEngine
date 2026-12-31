@@ -124,12 +124,14 @@ public sealed class GroundPiecesRequestTests
             Target(65.1f, 50.5f), new(200f, 400f, 0.5f), context).Status);
     }
 
-    [Fact]
-    public void AGoalOfTheCallerIsJudgedOnTheMapThatIsSearched()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGoalOfTheCallerIsJudgedOnTheMapThatIsSearched(bool betweenTwoSlices)
     {
         GroundNavigation raised = SegmentAdmissionFixture.Flat(128, 64, Tuning.CapsuleRadius, ground: 0.25f);
         using var pieces = Edge();
-        bool changed = false;
+        bool changed = betweenTwoSlices;
         var goal = new NavGoalRegion(new(80.5f, 0f, 50.5f), 0.5f, feet =>
         {
             if (!changed) pieces.Show(raised);
@@ -137,10 +139,23 @@ public sealed class GroundPiecesRequestTests
             return feet.Y == 0f;
         });
 
-        NavPath route = pieces.Navigation.Planner.FindPath(Start, goal, Tuning.CapsuleRadius, PathQueryBudget.Default);
+        NavPath route = betweenTwoSlices ? Sliced()
+            : pieces.Navigation.Planner.FindPath(Start, goal, Tuning.CapsuleRadius, PathQueryBudget.Default);
 
         route.LetGo();
         Assert.Equal(NavPathStatus.Unreachable, route.Status);
+
+        NavPath Sliced()
+        {
+            using var pool = pieces.Navigation.CreatePlanningWorkspaces(1);
+            IIncrementalRegionPathPlanner planner = new GroundPlanner(pieces.Navigation, false, MissingBlocks.Wait);
+            using var request = planner.BeginPath(Start, goal, Tuning.CapsuleRadius, PathQueryBudget.Default, pool);
+            request.Advance(new(1));
+            pieces.Show(raised);
+            request.Advance(All);
+            request.Advance(All);
+            return Assert.IsType<NavPath>(request.Result);
+        }
     }
 
     [Fact]

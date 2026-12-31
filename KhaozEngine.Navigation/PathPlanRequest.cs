@@ -15,7 +15,8 @@ namespace KhaozEngine.Navigation;
 /// float, PathQueryBudget)"/> of the same planner on the same frozen inputs, including the one-shot fallback
 /// state read at begin by a planner that straightens routes. A spent quota never yields a provisional route.</para>
 /// <para>Region predicate. The first advance that holds a workspace asks a goal that is a function for every open
-/// cell of its square, outside the quota, and later advances do not ask it again. It must stay pure until then. A
+/// cell of its square, outside the quota, and later advances do not ask it again. It must stay pure until then. Over
+/// a path world the question asks it anew when it starts over, so there it must stay pure until the request ends. A
 /// predicate that reads state its owner changes later, such as the mover's current target, plans against a goal that
 /// no longer exists. A predicate must not call back into the request's pool.</para>
 /// <para>Publication. The call on which a request becomes Ready depends on its ordered operations and weights, the

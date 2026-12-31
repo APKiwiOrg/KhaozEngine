@@ -1,5 +1,6 @@
 #pragma once
 
+#include "goal_blocks.hpp"
 #include "search.hpp"
 #include "straightening.hpp"
 
@@ -92,6 +93,7 @@ template <class Ground> class ground_route {
         requires(!Ground::whole_map);
 
     [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, block_reads> reads_;
+    [[no_unique_address]] std::conditional_t<Ground::whole_map, no_block_reads, goal_blocks> chosen_from_;
     Ground ground_;
     basic_workspace<Ground> workspace_;
     std::optional<basic_search<Ground>> search_;

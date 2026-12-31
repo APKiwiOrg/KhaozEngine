@@ -33,6 +33,10 @@ template <class Ground> void ground_route<Ground>::start(const selection& select
     } else {
         reads_.begin(question_.search.block_limit, question_.search.close_missing);
         ground_.select({selected.owner, selected.body, selected.areas, &reads_}, question_.search.radius);
+        chosen_from_.clear();
+        if (const auto& goal = question_.search.goal; goal.kind == goal_kind::cells)
+            chosen_from_.note(*selected.owner,
+                              ground_.inside(ground_.region(0, goal.anchor, goal.extent), goal.anchor, goal.extent));
     }
     if (ground_.empty()) {
         finish(route_state::finished);
@@ -48,6 +52,10 @@ void ground_route<Ground>::take_list(const selection& selected, bool close_missi
 {
     const bool holds =
         state_ == route_state::running || state_ == route_state::missing_block || state_ == route_state::finished;
+    if (holds && !chosen_from_.same_in(*selected.owner)) {
+        invalidate();
+        return;
+    }
     const bool closing = close_missing && !question_.search.close_missing;
     question_.search.close_missing |= close_missing;
     if (state_ == route_state::changed || (holds && closing)) {
@@ -193,7 +201,7 @@ template <class Ground> std::size_t ground_route<Ground>::storage_bytes() const 
         if constexpr (Ground::whole_map)
             return std::size_t{0};
         else
-            return reads_.storage_bytes();
+            return reads_.storage_bytes() + chosen_from_.storage_bytes();
     }();
     return workspace_.storage_bytes() - sizeof(workspace_) + straightening_.storage_bytes() +
            cells_.capacity() * sizeof(node) + block_storage;

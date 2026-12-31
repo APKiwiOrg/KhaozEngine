@@ -420,6 +420,53 @@ TEST_SUITE("nav_world_handles") {
         }
     }
 
+    TEST_CASE("a stopped path to chosen cells starts over when their block is there in another version") {
+        // The path stops in the third square before it has read its goal in the first one.
+        level_map map(1100, 5);
+        map.fill(0, 0.0F);
+        const nav_test::loaded_world loaded(map);
+        const khaoz_nav_cell chosen{0, 30, 2, loaded.feet({0, 30, 2})};
+        for (const bool at_goal : {false, true}) {
+            auto edited = map;
+            for (int z = 0; z < 5; ++z)
+                for (int x = 0; x < 60; ++x)
+                    edited.at({0, at_goal ? x : 1099 - x, z}) = 0.25F;
+            const nav_test::loaded_world after(edited);
+            for (const bool cells : {false, true})
+                for (const bool closing : {false, true}) {
+                    CAPTURE(at_goal);
+                    CAPTURE(cells);
+                    CAPTURE(closing);
+                    const nav_test::world_token world(loaded.pieces);
+                    stream_question path(world.value(), loaded);
+                    path.input.question.start = loaded.feet({0, 600, 2});
+                    path.input.question.goal.anchor = chosen.feet;
+                    if (cells) {
+                        path.input.question.goal.kind = KHAOZ_NAV_GOAL_CELLS;
+                        path.input.question.goal.cell_count = 1;
+                        path.input.cells = &chosen;
+                        path.input.cell_count = 1;
+                    }
+                    path.input.question.work_limit = 4;
+                    REQUIRE(path.ask().answer.state == KHAOZ_NAV_STATE_WORK_LIMIT);
+                    std::array<khaoz_worldstore_token, 5> blocks{};
+                    for (int square = 0; square < 5; ++square)
+                        blocks[static_cast<std::size_t>(square)] =
+                            world_input(after.pieces).blocks(after.pieces, {square, 0}, 0xffff);
+                    khaoz_nav_refusal refusal{};
+                    REQUIRE(khaoz_nav_world_change(world.value(), blocks.data(), 5, nullptr, 0, &refusal) == KHAOZ_OK);
+                    REQUIRE(refusal.present == 0);
+                    for (const auto token : blocks)
+                        REQUIRE(khaoz_nav_blocks_release(token) == KHAOZ_OK);
+                    path.input.question.resume = 1;
+                    path.input.question.work_limit = 0;
+                    path.input.close_missing = static_cast<uint8_t>(closing);
+                    const auto found = path.ask().answer;
+                    CHECK(found.state == (cells && at_goal ? KHAOZ_NAV_STATE_CHANGED : KHAOZ_NAV_STATE_READY));
+                }
+        }
+    }
+
     TEST_CASE("a stopped path can close missing blocks and has a separate block limit") {
         const nav_test::loaded_world loaded(strip());
         const world_input input(loaded.pieces);

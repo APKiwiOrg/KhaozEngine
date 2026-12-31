@@ -3383,7 +3383,9 @@ A column beyond the edge or in a square that does not exist is empty. A streamin
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
 areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
 unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
-buffer. Its next resume starts the same question over.
+buffer. Its next resume starts the same question over. For a goal of chosen cells each loaded block of the goal's
+square counts as read from the start, because the caller read the cells there. After `CHANGED` it has to choose them
+again and ask a new question.
 
 A search does not ask for a block that a step only touches. Before a route is delivered, each block that the body
 touches on its legs has to be there, and the question stops at the first one that is not. When it has come, the same

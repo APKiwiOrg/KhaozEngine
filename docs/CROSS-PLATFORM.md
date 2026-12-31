@@ -761,7 +761,7 @@ The tooling call builds its own library on a miss.
 `windows-vulkan-native` for `rest`, all nine render parts, and the eight focused native renderer parts with their receipt.
 The `rest` shard also runs the headless `KhaozEngine.Gpu.Vulkan.Tests` provider contracts.
 It uses the verified Windows Product CI library and no Mac runner. It starts in the quiet CI window near the Mac run,
-with about 100 minutes of tests in the longest Windows part before landing traffic picks up.
+with about 50 minutes in the longest Windows part before landing traffic picks up.
 
 ### Nightly results
 
@@ -808,10 +808,9 @@ all on the C++ providers. `both` runs the two. The weekly schedule and a schedul
 
 Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
 that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
-Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe runs the render rows about three
-times slower than the one on Linux, and `strict` adds about a third on Windows
-([measured on the driver check](#windows-vulkan-leg)). The longest part took 57 minutes of test time there in its first
-run. Each part checks its own share of the leg's roster.
+Unsharded, the Windows entry would take more than two hours, and `strict` adds about a third on Windows
+([measured on the driver check](#windows-vulkan-leg)). The longest part took 27 minutes there in run `53012279606`.
+Each part checks its own share of the leg's roster.
 On Metal and on both Vulkan legs a case that ran without an entry in the roster fails too, so a new test needs its
 entry in `native/scripts/check-required-tests.py`.
 The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
@@ -2480,12 +2479,19 @@ right in all 39 variants of its shader. So the window-system probe and the other
 setting. Before the pin moves to another version without it, draw the frame with that version on an 8573C. The
 branch `feature/water-2337-drivers` has the program for it.
 
+The driver compiles shaders without optimising them, through `GALLIVM_PERF=nopt`. Mesa has no shader cache on disk
+for Windows and refuses to build with one, up to 26.3.3 at least, so each new device there compiles its shaders again.
+The 59,900 tests that two full runs share took 22,400 seconds without the optimiser (run `53012279606`) and 45,100 with
+it (run `52963765386`). Some tests became slower, such as long follow and shadow sweeps by 40 to 50%. The Linux Vulkan
+leg has the cache and keeps the optimiser, so optimised code is still tested there. Take the setting out when a pinned
+Mesa brings the cache to Windows.
+
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
-providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin
-moves. The roster approves these three cases with their arguments on Windows with that compiler, and nothing
-else. The Linux Vulkan leg runs them under that rule. The Metal leg compares them bit for
-bit. Lavapipe 25.3.3 fails the same three with the same values.
+providers. Without the optimiser the C++ provider still fails all three (run `53011796791`). The skip is bound to the
+compiler version in the device name, so the cases run again when the pin moves. The roster approves these three cases
+with their arguments on Windows with that compiler, and nothing else. The Linux Vulkan leg runs them under that rule.
+The Metal leg compares them bit for bit. Lavapipe 25.3.3 fails the same three with the same values.
 
 When a test fails on this leg, dispatch it with `vulkanImplementation=both` and a `renderTestFilter`. The two
 jobs run the managed and the C++ provider on the same driver. Equal values mean the driver, different values
@@ -2519,7 +2525,7 @@ results, a failed case or a difference between discovery and execution fails the
 
 The ordinary test suite on this leg runs with validation off. The Linux leg runs the same suite on the same
 backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
-against 98 without it (run `51439446144`), and the longest shard already takes about 100 minutes.
+against 98 without it (run `51439446144`), both with the optimiser of the driver.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. A bake dispatch leaves the Windows leg out.
 The Windows nightly run and dispatches with `renderer=native` or `both` also run the renderer rows. The
@@ -2614,8 +2620,8 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   have a projected longest job of about 13 minutes with the shared build. The four full Metal shards
   have a projected longest job of about 24 minutes. Linux Vulkan runs its render tests serially.
   Its render shards replay at 13 to 15 minutes including setup and build. The separate `rest` job
-  took about 23 minutes in run `52967605093`. The Windows Vulkan render shards replay at up to
-  about 56 minutes. Its `rest` job took 59 to 71 minutes across the source runs. Each shard uploads its TRX files as
+  took about 23 minutes in run `52967605093`. The Windows Vulkan render shards took 22 to
+  37 minutes and its `rest` job 48 minutes in run `53012279606`. Each shard uploads its TRX files as
   `shard-trx-<backend>-<shard>`, which carry the per-test durations for future rebalancing.
 
 Each shard restores a solution containing only its assigned test projects and their project references. Stock

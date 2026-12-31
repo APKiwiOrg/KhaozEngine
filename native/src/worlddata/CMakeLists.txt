@@ -1947,7 +1947,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_dense.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_pages.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_squares.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_writing.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_refusals.cpp")
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_digests.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_folder_read.cpp" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
     khaoz_add_doctest(worlddata.MapFolderDigests 6 --test-suite=map_folder_digests)
@@ -1955,7 +1956,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderDamage 9 --test-suite=map_folder_damage)
     khaoz_add_doctest(worlddata.MapFolderSquares 12 --test-suite=map_folder_squares)
     khaoz_add_doctest(worlddata.MapFolderWriting 4 --test-suite=map_folder_writing)
-    khaoz_add_doctest(worlddata.MapFolderConvert 5 --test-suite=map_folder_convert)
+    khaoz_add_doctest(worlddata.MapFolderConvert 8 --test-suite=map_folder_convert)
     target_sources(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_seeds.cpp")
     khaoz_add_doctest(worlddata.MapFolderConvertSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_folder_convert_seeds)

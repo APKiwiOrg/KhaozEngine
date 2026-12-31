@@ -105,20 +105,22 @@ void read_tiles(rows& result, const map_picture& picture) {
     }
     for (const auto& entry : result.root.tiles()) {
         const budget_room path_room(result.budget, 8 * picture.folder.size() + 1024);
+        auto tile_name = std::to_string(entry.x);
+        tile_name.append(",").append(std::to_string(entry.z));
         const auto path = map_tile_path(picture.folder, {entry.x, entry.z}, entry.hash);
         if (const auto* error = std::get_if<refusal>(&path))
-            unreadable(*error, "tile", entry.hash);
+            unreadable(*error, "tile", tile_name);
         std::error_code io;
         const auto bytes = std::filesystem::file_size(std::get<std::filesystem::path>(path), io);
         if (ran_out_of_memory(io))
             throw std::bad_alloc{};
         if (io || bytes > max_map_tile_bytes)
-            refuse(convert_fault::unreadable_source, "tile", entry.hash);
+            refuse(convert_fault::unreadable_source, "tile", tile_name);
         const auto ceiling = static_cast<std::size_t>(bytes);
         const budget_room typed(result.budget, row_form::typed_bytes(ceiling));
         const auto content = read_pinned_tile(result.root, picture.folder, entry, ceiling);
         if (const auto* refused = std::get_if<map_tile_failure>(&content))
-            unreadable(refused->first, "tile", entry.hash);
+            unreadable(refused->first, "tile", tile_name);
         result.route_tiles(std::get<map_tile_content>(content).lists);
     }
 }
@@ -237,6 +239,63 @@ convert_failure writer_failure(const folder_failure& error) noexcept {
     return result;
 }
 
+template <typename Row> const Row* writer_row_at(std::span<const Row> rows, const folder_failure& error) {
+    const auto line = error.line;
+    if (rows.empty() || !line || *line < 3)
+        return nullptr;
+    const auto start = std::ranges::lower_bound(
+        rows, error.file.place, [](square_place a, square_place b) { return place_order(a, b) < 0; }, &Row::square);
+    const auto index = (*line - 3) / 2;
+    if (index >= static_cast<std::uint64_t>(rows.end() - start))
+        return nullptr;
+    const auto& row = start[static_cast<std::ptrdiff_t>(index)];
+    return row.square == error.file.place ? &row : nullptr;
+}
+
+void name_writer_thing(convert_failure& result, const conversion::thing_row& row) {
+    result.kind = thing_list_names[static_cast<std::size_t>(row.list)];
+    const canonical_object members(row.text);
+    for (const std::string_view field_name : {"id", "placementId", "instanceId", "ownerId"}) {
+        if (const auto id = members.find(field_name)) {
+            result.subject = refusal_text(canonical_decoded(*id));
+            break;
+        }
+    }
+}
+
+void name_writer_patch(convert_failure& result, const conversion::patch_piece_row& row) {
+    const canonical_object key(conversion::field(row.text, "key"));
+    auto name = canonical_decoded(key.at("surfaceId"));
+    name.append(" (")
+        .append(conversion::inside(key.at("slotX")))
+        .append(",")
+        .append(conversion::inside(key.at("slotZ")))
+        .append(")");
+    result.kind = "patch";
+    result.subject = refusal_text(name);
+}
+
+convert_failure writer_row(const folder_failure& error, const rows& gathered, std::int64_t old_mark) {
+    auto result = writer_failure(error);
+    if (result.fault == convert_fault::out_of_memory || result.fault == convert_fault::over_budget)
+        return result;
+    const auto numeric = error.number;
+    if (numeric && (*numeric <= 0 || *numeric > old_mark))
+        result.fault = convert_fault::unreadable_source;
+    try {
+        if (error.file.kind == folder_kind::things) {
+            if (const auto* row = writer_row_at(std::span<const conversion::thing_row>(gathered.things), error))
+                name_writer_thing(result, *row);
+        } else if (error.file.kind == folder_kind::ground) {
+            if (const auto* row = writer_row_at(std::span<const conversion::patch_piece_row>(gathered.ground), error))
+                name_writer_patch(result, *row);
+        }
+    } catch (const std::bad_alloc&) {
+        result.fault = convert_fault::out_of_memory;
+    }
+    return result;
+}
+
 class converted_files {
   public:
     converted_files(rows& gathered, std::string& settings_text)
@@ -253,7 +312,7 @@ class converted_files {
         write_density();
         auto pages = write_pages({settings_, settings_ref_, squares_, plants_}, std::move(models), budget_);
         if (const auto* error = std::get_if<folder_failure>(&pages))
-            throw conversion::conversion_refused(writer_failure(*error));
+            throw conversion::conversion_refused(writer_row(*error, rows_, settings_.old_mark()));
         for (auto& file : std::get<std::vector<written_file>>(pages))
             add(file.name, std::move(file.text));
         return std::move(files_);
@@ -341,6 +400,7 @@ convert_answer convert_folder(const open_map& source, std::shared_ptr<const veri
         const auto& picture = lease->picture();
         rows gathered(scope, budget, *picture.root);
         check_height_field(gathered);
+        gathered.check_settings();
         read_tiles(gathered, picture);
         for (const auto& patch : picture.root->patches())
             gathered.add_patch(patch);

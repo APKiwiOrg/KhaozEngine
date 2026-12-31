@@ -7123,7 +7123,8 @@ Each expects the fault, the file and the line. `worlddata.MapFolderConvert` conv
 every file byte for byte and checks the digest of each patch untouched by footprint relocation. It also accounts for
 every format 9 document member. `worlddata.MapFolderConvertSeeds` compares all files of 12 seeded
 maps with the independent format writer, including a number above 2^43 on its legacy number page.
-`worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
+`worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
+`worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
 and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and

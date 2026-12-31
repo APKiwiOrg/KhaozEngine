@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <set>
 #include <string_view>
 
 namespace khaoz::worlddata::map::conversion {
@@ -154,6 +155,10 @@ void rows::add_water() {
     const auto* water = root.water();
     if (water == nullptr)
         return;
+    std::pmr::set<std::string_view> media(&memory);
+    for (const auto& medium : water->media())
+        if (!media.insert(medium.key).second)
+            refuse(convert_fault::duplicate_name, "water medium", medium.key);
     for (const auto& body : water->bodies()) {
         std::size_t size = 0;
         std::string scratch;
@@ -209,18 +214,28 @@ void rows::add_areas() {
 void rows::add_foliage() {
     if (foliage_.empty())
         return;
+    std::pmr::set<std::string_view> layers(&memory);
     std::int64_t number = 0;
     for (const auto row : items(field(foliage_, "layers"))) {
         const canonical_object layer(row);
+        const auto layer_id = layer.at("id");
+        if (!layers.insert(layer_id).second)
+            refuse(convert_fault::duplicate_name, "layer", canonical_decoded(layer_id));
         ++number;
         for (const auto owner : items(layer.at("ownerSupports"))) {
             const auto ref = field(owner, "owner");
             put(thing_list::plant_owner, prefix(owner, {"layer", number}),
                 home_of(canonical_object(ref), field(ref, "id")));
         }
-        for (const auto mask : items(layer.at("exceptionMasks")))
+        std::pmr::set<std::string_view> masks(&memory);
+        for (const auto mask : items(layer.at("exceptionMasks"))) {
+            const canonical_object fields(mask);
+            const auto id = fields.at("id");
+            if (!masks.insert(id).second)
+                refuse(convert_fault::duplicate_name, "plant mask", canonical_decoded(id));
             put(thing_list::plant_mask, prefix(mask, {"layer", number}),
-                home_of(canonical_object(field(mask, "owner")), field(mask, "id")));
+                home_of(canonical_object(fields.at("owner")), id));
+        }
     }
 }
 

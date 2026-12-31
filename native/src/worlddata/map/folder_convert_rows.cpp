@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <ranges>
 #include <set>
 #include <utility>
@@ -107,12 +108,17 @@ std::pmr::vector<std::string_view> rows::items(std::string_view text) {
 }
 
 square_place square_at(double x, double z, std::string_view kind, std::string_view name) {
-    const auto coordinate = [](double metres) {
-        return static_cast<std::int32_t>(std::clamp(std::floor(metres / square_metres), -32769.0, 32768.0));
+    const auto axis = [](double metres) -> std::optional<std::int32_t> {
+        const auto index = std::floor(metres / square_metres);
+        if (!std::isfinite(index) || index < std::numeric_limits<std::int32_t>::min() ||
+            index > std::numeric_limits<std::int32_t>::max())
+            return std::nullopt;
+        return static_cast<std::int32_t>(index);
     };
-    if (!std::isfinite(x) || !std::isfinite(z))
+    const auto sx = axis(x), sz = axis(z);
+    if (!sx || !sz)
         refuse(convert_fault::square_out_of_range, kind, name);
-    const square_place square{coordinate(x), coordinate(z)};
+    const square_place square{*sx, *sz};
     if (!square_in_range(square))
         refuse(convert_fault::square_out_of_range, kind, name, square);
     return square;
@@ -245,16 +251,26 @@ void rows::order_things() {
     }
 }
 
+void rows::check_settings() {
+    mark_ = root_member("numericIdHighWaterMark");
+    if (canonical_int64(inside(mark_)).value_or(0) >= first_square_number)
+        refuse(convert_fault::old_mark_too_high, "settings", "numericIdHighWaterMark");
+    assets_ = root_member("nativeAssets");
+    std::pmr::set<std::string_view> ids(&memory);
+    for (const auto asset : items(assets_)) {
+        const canonical_object row(asset);
+        const auto id = row.at("id");
+        if (!safe_asset_path(row.at("path")))
+            refuse(convert_fault::unsafe_asset_path, "asset", canonical_decoded(id));
+        if (!ids.insert(id).second)
+            refuse(convert_fault::duplicate_name, "asset", canonical_decoded(id));
+    }
+}
+
 std::string rows::settings() {
     const auto display = root_member("displayName"), bounds = root_member("bounds"),
                playable = root_member("playableBounds");
-    const auto recipe = root_member("supportRecipe"), assets = root_member("nativeAssets");
-    const auto mark = root_member("numericIdHighWaterMark"), resolver = root_member("resolverIdentity");
-    if (canonical_int64(inside(mark)).value_or(0) >= first_square_number)
-        refuse(convert_fault::old_mark_too_high, "settings", "numericIdHighWaterMark");
-    for (const auto asset : items(assets))
-        if (!safe_asset_path(field(asset, "path")))
-            refuse(convert_fault::unsafe_asset_path, "asset", inside(field(asset, "id")));
+    const auto recipe = root_member("supportRecipe"), resolver = root_member("resolverIdentity");
 
     std::pmr::vector<std::string_view> floors(&memory);
     for (const auto surface : items(root_member("surfaces"))) {
@@ -264,7 +280,7 @@ std::string rows::settings() {
     }
 
     std::uint64_t compact_bound = display.size() + bounds.size() + playable.size() + recipe.size() + resolver.size() +
-                                  assets.size() + mark.size() + foliage_.size() + prefabs_.size() + intent_.size() +
+                                  assets_.size() + mark_.size() + foliage_.size() + prefabs_.size() + intent_.size() +
                                   512;
     for (const auto floor : floors)
         compact_bound += floor.size() + 1;
@@ -309,8 +325,8 @@ std::string rows::settings() {
                                                 }}});
                                }});
         }
-        raw("nativeAssets", assets);
-        raw("numericIdHighWaterMark", mark);
+        raw("nativeAssets", assets_);
+        raw("numericIdHighWaterMark", mark_);
         raw("resolverIdentity", resolver);
         if (!prefabs_.empty())
             raw("prefabs", omit(prefabs_, std::array<std::string_view, 3>{"instances", "transfers", "attachments"}));

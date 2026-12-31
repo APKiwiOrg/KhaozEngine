@@ -104,6 +104,7 @@ class rows {
     [[nodiscard]] square_place home_of(const canonical_object& reference, std::string_view subject) const;
     [[nodiscard]] std::optional<effective_transform> pose(std::string_view kind, std::string_view id) const;
 
+    void check_settings();
     void add_patch(const surface_patch& patch, const surface_index_entry* index = nullptr);
     void route_patches();
     void route_things();
@@ -145,6 +146,8 @@ class rows {
     std::pmr::map<std::string_view, square_place, std::less<>> floors_{&memory};
     std::pmr::map<std::string_view, square_place, std::less<>> storeys_{&memory};
     std::pmr::vector<patch_row> patches_{&memory};
+    std::string_view assets_;
+    std::string_view mark_;
     std::string_view prefabs_;
     std::string_view intent_;
     std::string_view foliage_;

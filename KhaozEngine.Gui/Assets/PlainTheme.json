@@ -234,13 +234,8 @@
       }
     },
     "bar.front": {
-      "radius": 1,
-      "min": [
-        3,
-        3
-      ],
       "rest": {
-        "fill": "$ring",
+        "fill": "none",
         "border": "none"
       }
     },

@@ -112,7 +112,7 @@ namespace KhaozEngine.Gui
 
         float LineHeight => Measurer.LineHeight * TextScale;
 
-        Rect Inner => WidgetPaint.Content(Bounds, StyleName ?? "field", Font ?? _measurer as SpriteFont, _themeBatch, PadX, PadY);
+        Rect Inner => WidgetPaint.Content(Bounds, StyleName ?? "field", Font ?? _measurer as SpriteFont, _themeBatch, PadX, PadY, multiline: true);
 
         float MaxScroll => MathF.Max(0f, _lines.Count * LineHeight - Inner.Height);
 

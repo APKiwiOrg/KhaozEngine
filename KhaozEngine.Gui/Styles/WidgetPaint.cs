@@ -65,30 +65,40 @@ internal readonly partial struct WidgetPaint
         Inset(bounds, _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Pad,
             PassUnits, fallbackX, fallbackY);
 
-    internal static Rect Content(Rect bounds, string style, SpriteFont? font, SpriteBatch? lastBatch, float fallbackX, float fallbackY)
+    internal static Rect Content(Rect bounds, string style, SpriteFont? font, SpriteBatch? lastBatch, float fallbackX, float fallbackY,
+        bool multiline = false)
     {
         if (FindTheme(font, lastBatch) is not { } theme)
             return Inset(bounds, default, Vector2.One, fallbackX, fallbackY);
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
         float units = theme.Factor / theme.PassScales.PixelsPerUnit(pass);
         return Inset(bounds, theme.Assets.Styles.Look(theme.Assets.Styles.Style(style), StyleState.Rest).Pad,
-            new(units), fallbackX, fallbackY);
+            new(units), fallbackX, fallbackY, multiline);
     }
 
     private Vector2 PassUnits => new Vector2(_frame.Assets.DrawingFactor) / _frame.Space.Scale;
 
-    private static Rect Inset(Rect bounds, ThemeEdges pad, Vector2 units, float fallbackX, float fallbackY)
+    private static Rect Inset(Rect bounds, ThemeEdges pad, Vector2 units, float fallbackX, float fallbackY, bool multiline = false)
     {
         float left = pad == default ? fallbackX : pad.Left * units.X;
         float top = pad == default ? fallbackY : pad.Top * units.Y;
         float right = pad == default ? fallbackX : pad.Right * units.X;
         float bottom = pad == default ? fallbackY : pad.Bottom * units.Y;
+        if (multiline)
+        {
+            float side = pad == default ? fallbackX : MathF.Max(pad.Left, pad.Right) * units.Y;
+            top = MathF.Max(top, side);
+            bottom = MathF.Max(bottom, side);
+        }
         return new(bounds.X + left, bounds.Y + top,
             MathF.Max(0, bounds.Width - left - right), MathF.Max(0, bounds.Height - top - bottom));
     }
 
     internal Vector2 Minimum(string style) =>
         _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Min * PassUnits;
+
+    internal bool HasPicture(string style) =>
+        _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Picture.Count != 0;
 
     internal Vector2 IntrinsicSize(string style)
     {

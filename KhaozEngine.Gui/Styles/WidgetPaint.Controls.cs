@@ -26,7 +26,7 @@ internal readonly partial struct WidgetPaint
         Rect area = box.Content;
         var clip = new Rect(area.X, area.Y, area.Width * Math.Clamp(value, 0, 1), area.Height);
         ClippedFill(area, clip, "slider.fill", bodyState, ref fill, opacity, tint);
-        Box(thumb, "slider.knob", State(enabled, dragging, hovered: hover), ref knob, focus, opacity);
+        Box(thumb, "slider.knob", State(enabled, dragging, hovered: hover), ref knob, opacity: opacity);
         End(box);
     }
 

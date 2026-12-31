@@ -27,9 +27,10 @@ public sealed partial class ProgressBar
         if (Opacity <= 0) return;
         string style = StyleName ?? "bar";
         var track = paint.Begin(Bounds, style, StyleState.Rest, ref _themeTrack, opacity: Opacity);
-        Rect inner = track.Content;
-        Rect active = FillRectFor(inner, Fraction);
         string fill = FillStyleName ?? "bar.fill";
+        bool ownInsets = Style.Skin is not null || Style.BorderThickness != GuiStyle.Default.BorderThickness;
+        Rect inner = ownInsets ? InnerBounds : paint.HasPicture(fill) ? Bounds : track.Content;
+        Rect active = FillRectFor(inner, Fraction);
         Vector4? tint = WidgetPaint.CallerColor(FillColor, _defaultFill);
         if (SegmentCount <= 1)
         {

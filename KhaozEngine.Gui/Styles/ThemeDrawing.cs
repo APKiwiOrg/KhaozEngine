@@ -136,7 +136,9 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         ThemeTable table = _styles.Table;
         if (from.Shadow.Count + to.Shadow.Count != 0)
             _paint.Shadows(table, draw.Bounds, draw.Radii, from.Shadow, to.Shadow, Strength(from) * draw.Opacity, Strength(to) * draw.Opacity, share, _factor, inner: false);
-        _fills.Draw(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share, draw.Opacity, draw.Fill);
+        bool target = draw.Blend.Current == draw.Blend.To;
+        bool pictured = (target ? to.Picture : from.Picture).Count != 0;
+        _fills.Draw(table, draw.Bounds, draw.Radii, from.Fill, to.Fill, share, draw.Opacity, pictured ? null : draw.Fill);
         Pictures(draw, from.Picture, to.Picture, from.PictureMixesWith.Has(draw.Blend.To), fade: false);
     }
 

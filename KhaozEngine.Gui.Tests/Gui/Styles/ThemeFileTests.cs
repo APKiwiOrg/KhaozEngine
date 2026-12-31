@@ -55,18 +55,33 @@ public sealed class ThemeFileTests
     [InlineData("Fonts/Name-700_a.b.ttf", nameof(ThemeRefusal.FileLetterCase))]
     [InlineData("fonts", nameof(ThemeRefusal.FileNotPlain))]
     [InlineData("empty.ttf", nameof(ThemeRefusal.FileEmpty))]
-    [InlineData("file.link", nameof(ThemeRefusal.FileIsLink))]
-    [InlineData("inside.link", nameof(ThemeRefusal.FileIsLink))]
-    [InlineData("broken.link", nameof(ThemeRefusal.FileIsLink))]
-    [InlineData("folder.link/outside.ttf", nameof(ThemeRefusal.FileIsLink))]
-    [InlineData("folder.inside/Name-700_a.b.ttf", nameof(ThemeRefusal.FileIsLink))]
-    public void A_file_is_found_only_below_the_folder_and_without_a_link(string path, string? reason)
+    public void A_file_is_found_by_its_exact_name(string path, string? reason)
     {
         using var themes = new ThemeFixture();
         themes.WriteSmall(Main, json => json["fonts"]!["plain"]!["file"] = path);
         themes.WriteFile("fonts/Name-700_a.b.ttf", "font"u8);
         themes.WriteFile("console/com10.ttf", "font"u8);
         themes.WriteFile("empty.ttf", []);
+
+        if (reason is null)
+        {
+            using FileStream stream = Assert.Single(themes.Read().Fonts).File.Open();
+            Assert.Equal(4, stream.Length);
+        }
+        else AssertRefused(themes, reason, path);
+    }
+
+    [LinkTheory]
+    [InlineData("file.link")]
+    [InlineData("inside.link")]
+    [InlineData("broken.link")]
+    [InlineData("folder.link/outside.ttf")]
+    [InlineData("folder.inside/plain.ttf")]
+    public void A_link_on_the_way_is_refused_wherever_it_leads(string path)
+    {
+        using var themes = new ThemeFixture();
+        themes.WriteSmall(Main, json => json["fonts"]!["plain"]!["file"] = path);
+        themes.WriteFile("fonts/plain.ttf", "font"u8);
         string outside = Path.Combine(themes.Root, "elsewhere");
         Directory.CreateDirectory(outside);
         File.WriteAllText(Path.Combine(outside, "outside.ttf"), "font");
@@ -76,18 +91,10 @@ public sealed class ThemeFileTests
         Directory.CreateSymbolicLink(Path.Combine(themes.Folder(), "folder.link"), outside);
         Directory.CreateSymbolicLink(Path.Combine(themes.Folder(), "folder.inside"), Path.Combine(themes.Folder(), "fonts"));
 
-        if (reason is null)
-        {
-            using FileStream stream = Assert.Single(themes.Read().Fonts).File.Open();
-            Assert.Equal(4, stream.Length);
-            return;
-        }
-        var refused = Assert.Throws<ThemeRefusedException>(() => themes.Read());
-        Assert.Equal((reason, path, "fonts", "plain"), (refused.Reason.ToString(), refused.File, refused.Part, refused.Name));
-        Assert.DoesNotContain(themes.Root, refused.ToString());
+        AssertRefused(themes, nameof(ThemeRefusal.FileIsLink), path);
     }
 
-    [Fact]
+    [LinkFact]
     public void The_theme_file_itself_is_no_link_and_its_folder_may_be_one()
     {
         using var themes = new ThemeFixture();
@@ -102,7 +109,7 @@ public sealed class ThemeFileTests
         Assert.Equal(ThemeRefusal.FileIsLink, Assert.Throws<ThemeRefusedException>(() => themes.Read("copy")).Reason);
     }
 
-    [Fact]
+    [LinkFact]
     public void A_file_that_became_a_link_after_loading_is_not_opened()
     {
         using var themes = new ThemeFixture();
@@ -136,5 +143,12 @@ public sealed class ThemeFileTests
         Assert.Equal((ThemeRefusal.PictureForm, "it.png"), (refused.Reason, refused.File));
         themes.WriteFile("it.png", PngStart(16, 16).AsSpan(0, 32));
         Assert.Equal(ThemeRefusal.PictureForm, Assert.Throws<ThemeRefusedException>(() => themes.Read()).Reason);
+    }
+
+    private static void AssertRefused(ThemeFixture themes, string reason, string path)
+    {
+        var refused = Assert.Throws<ThemeRefusedException>(() => themes.Read());
+        Assert.Equal((reason, path, "fonts", "plain"), (refused.Reason.ToString(), refused.File, refused.Part, refused.Name));
+        Assert.DoesNotContain(themes.Root, refused.ToString());
     }
 }

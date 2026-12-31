@@ -85,9 +85,10 @@ public sealed class ThemeLookTests
         using var themes = new ThemeFixture();
         themes.WriteSmall(Main, static json =>
         {
+            Set(json, "sizes/slow", "5000");
             Set(json, "styles/box", """
                 {
-                  "pad": [1, 2, 3, 4], "radius": [5, 6, 7, 8], "move": [-3, 4], "content": { "tint": "#112233", "grey": 0.25, "bright": -0.5, "opacity": 0.75 },
+                  "change": "$slow", "pad": [1, 2, 3, 4], "radius": [5, 6, 7, 8], "move": [-3, 4], "content": { "tint": "#112233", "grey": 0.25, "bright": -0.5, "opacity": 0.75 },
                   "rest": {
                     "fill": { "from": "centre", "stops": [[0.25, "#445566"], [0.75, "#77889900"]] },
                     "shadow": [{ "color": "#010101", "spread": -2 }, { "color": "#020202", "offset": [9, 8], "soft": 7 }],
@@ -104,7 +105,7 @@ public sealed class ThemeLookTests
         Theme theme = themes.Read();
         StyleLook box = Look(theme, "box", "rest");
         Assert.Equal((new ThemeEdges(1, 2, 3, 4), new ThemeCorners(5, 6, 7, 8), new Vector2(-3, 4)), (box.Pad, box.Radius, box.Move));
-        Assert.Equal((new ThemeContent(Hex("#112233"), 0.25f, -0.5f, 0.75f), Hex("#ffffff")), (box.Content, box.Ink));
+        Assert.Equal((new ThemeContent(Hex("#112233"), 0.25f, -0.5f, 0.75f), Hex("#ffffff"), 5000f), (box.Content, box.Ink, box.Change));
         Assert.Equal((FillKind.FromCentre, new ThemeBorder(3, Hex("#030303"), BorderSides.Left | BorderSides.Top, 2)), (box.Fill.Kind, box.Border));
         Assert.Equal([new ThemeStop(0.25f, Hex("#445566")), new ThemeStop(0.75f, Hex("#77889900"))], theme.Ordinary.Stops(box.Fill.Stops).ToArray());
         Assert.Equal([new ThemeShadow(default, 0, -2, Hex("#010101")), new ThemeShadow(new Vector2(9, 8), 7, 0, Hex("#020202"))],
@@ -197,6 +198,21 @@ public sealed class ThemeLookTests
         Assert.Empty(themes.Read(findHiddenStates: true).Notices);
         Write(own, ofParent, ofParent, "selected.hover");
         Assert.Empty(themes.Read(findHiddenStates: true).Notices);
+    }
+
+    [Fact]
+    public void A_notice_names_the_theme_that_holds_the_style()
+    {
+        using var themes = new ThemeFixture();
+        themes.Offer("below");
+        themes.WriteSmall("below", static json =>
+        {
+            Set(json, "styles/one", "{ \"hover\": { \"fill\": \"#101010\" } }");
+            Set(json, "styles/two", "{ \"parent\": \"one\", \"rest\": { \"fill\": \"#202020\" } }");
+        });
+        themes.WriteSmall(Main, static json => json["extends"] = "below");
+
+        Assert.Equal(new ThemeNotice(ThemeNoticeKind.StateHidden, "below", "two", "fill", "hover"), Assert.Single(themes.Read(findHiddenStates: true).Notices));
     }
 
     [Theory]

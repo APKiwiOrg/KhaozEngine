@@ -7,6 +7,9 @@ namespace KhaozEngine.Gui.Styles;
 /// <summary>Checks every picture of a theme against its description, from the first bytes of its file.</summary>
 internal static class PictureLoader
 {
+    // Two rounded numbers can add up to a little more than the picture that they divide.
+    private const double PixelRounding = 0.001;
+
     internal static ThemePicture[] Load(Dictionary<string, RawPicture> raws)
     {
         var pictures = new ThemePicture[raws.Count];
@@ -39,12 +42,13 @@ internal static class PictureLoader
         PictureFrames frames = raw.Frames;
         if (frames.Columns > frames.Count || width % frames.Columns != 0 || height % frames.Rows != 0)
             throw ThemeRefusedException.At(raw.Place.Under("frames"), ThemeRefusal.FramesUneven, "the columns and rows of the frames must divide the picture evenly.");
-        double wide = width / frames.Columns / (double)raw.Density, high = height / frames.Rows / (double)raw.Density;
+        double density = raw.Density, wide = width / frames.Columns / density, high = height / frames.Rows / density;
         ThemeEdges cut = raw.Cut, margin = raw.Margin;
         double cutAcross = (double)cut.Left + cut.Right, cutDown = (double)cut.Top + cut.Bottom;
-        if (cutAcross > wide || cutDown > high)
+        double middleAcross = (wide - cutAcross) * density, middleDown = (high - cutDown) * density;
+        if (middleAcross < -PixelRounding || middleDown < -PixelRounding)
             throw ThemeRefusedException.At(raw.Place.Under("cut"), ThemeRefusal.CutTooLarge, "the cuts are larger than the picture.");
-        if ((double)margin.Left + margin.Right >= wide || (double)margin.Top + margin.Bottom >= high)
+        if ((wide - margin.Left - margin.Right) * density <= PixelRounding || (high - margin.Top - margin.Bottom) * density <= PixelRounding)
             throw ThemeRefusedException.At(raw.Place.Under("over"), ThemeRefusal.MarginTooLarge, "the margin leaves nothing of the picture.");
         PartsDirection direction = PartsDirection.None;
         if (raw.Parts > 1)
@@ -60,8 +64,8 @@ internal static class PictureLoader
                 direction = cutAcross > cutDown ? PartsDirection.SideBySide : PartsDirection.OneAboveTheOther;
             }
             bool across = direction != PartsDirection.OneAboveTheOther, down = direction != PartsDirection.SideBySide;
-            if (raw.Repeats && ((across && cutAcross == wide) || (down && cutDown == high)))
-                throw ThemeRefusedException.At(raw.Place.Under("middle"), ThemeRefusal.MiddleMissing, "the cuts leave no middle that could repeat.");
+            if (raw.Repeats && ((across && middleAcross < 1 - PixelRounding) || (down && middleDown < 1 - PixelRounding)))
+                throw ThemeRefusedException.At(raw.Place.Under("middle"), ThemeRefusal.MiddleMissing, "the cuts leave less than one pixel of the file as the middle that repeats.");
         }
         var size = new Vector2((float)(wide - margin.Left - margin.Right), (float)(high - margin.Top - margin.Bottom));
         return new ThemePicture(name, file, width, height, raw.Density, size, margin, cut, raw.Parts, direction, raw.Repeats, frames);

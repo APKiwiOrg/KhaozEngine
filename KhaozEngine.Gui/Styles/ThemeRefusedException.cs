@@ -84,5 +84,5 @@ internal sealed class ThemeRefusedException : MalformedDataException
     internal static ThemeRefusedException OfJson(ThemePlace place, long line, long column) =>
         new(ThemeRefusal.JsonForm, place.Theme, null, default, $"line {line}, byte {column} is not JSON.") { Line = line, Column = column };
 
-    private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

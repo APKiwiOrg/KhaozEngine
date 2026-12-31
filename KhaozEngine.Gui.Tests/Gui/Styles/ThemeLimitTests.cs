@@ -65,10 +65,10 @@ public sealed class ThemeLimitTests
                 themes.WriteSmall(Main, json => Set(json, "colors/" + new string('a', count), "\"#ffffff\""));
                 break;
             case ThemeLimit.PathLength:
-                string path = string.Concat(Enumerable.Repeat("abcdefghi/", count / 10)) + new string('a', count % 10);
-                if (path.EndsWith('/')) path = path[..^1] + "a";
-                themes.WriteFile(path, "font"u8);
-                themes.WriteSmall(Main, json => json["fonts"]!["plain"]!["file"] = path);
+                WriteFontAt(themes, string.Join('/', Enumerable.Repeat(new string('a', 49), 3)) + "/" + new string('a', count - 150));
+                break;
+            case ThemeLimit.PathParts:
+                WriteFontAt(themes, string.Concat(Enumerable.Repeat("a/", count - 1)) + "b");
                 break;
             case ThemeLimit.ExtendsInARow:
                 string next = "";
@@ -138,6 +138,12 @@ public sealed class ThemeLimitTests
             default:
                 throw new ArgumentOutOfRangeException(nameof(limit), limit, "A limit without a row.");
         }
+    }
+
+    private static void WriteFontAt(ThemeFixture themes, string path)
+    {
+        themes.WriteFile(path, "font"u8);
+        themes.WriteSmall(Main, json => json["fonts"]!["plain"]!["file"] = path);
     }
 
     private static void WritePictures(ThemeFixture themes, int count, int width, int height, Action<JsonObject>? change = null)

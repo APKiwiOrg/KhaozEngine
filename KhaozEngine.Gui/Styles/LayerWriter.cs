@@ -14,6 +14,28 @@ internal sealed class LayerWriter(ThemeValues values, ThemePicture[] pictures, D
 
     internal ThemeTable Table(StyleLook[] looks, TextLook[] texts) => new(looks, texts, [.. _placed], [.. _shadows], [.. _stops]);
 
+    /// <summary>Notes for every look with which states of the same style its pictures can be mixed.</summary>
+    internal void MarkMixes(StyleLook[] looks)
+    {
+        for (int first = 0; first < looks.Length; first += StyleStates.Count)
+        {
+            Span<StyleLook> style = looks.AsSpan(first, StyleStates.Count);
+            // Focus lies on top of the other states, so nothing changes into it.
+            for (int from = 0; from < (int)StyleState.Focus; from++)
+            {
+                StyleLook look = style[from];
+                StyleStateSet picture = default, cover = default, light = default;
+                for (int to = 0; to < (int)StyleState.Focus; to++)
+                {
+                    if (Mixes(look.Picture, style[to].Picture)) picture = picture.With((StyleState)to);
+                    if (Mixes(look.Cover, style[to].Cover)) cover = cover.With((StyleState)to);
+                    if (Mixes(look.Light, style[to].Light)) light = light.With((StyleState)to);
+                }
+                style[from] = look with { PictureMixesWith = picture, CoverMixesWith = cover, LightMixesWith = light };
+            }
+        }
+    }
+
     internal ThemeRun Shadows(RawShadows? layer) =>
         layer is null ? default : Write(layer, layer.Items, _shadows, shadow => Shadow(shadow, values));
 
@@ -40,6 +62,19 @@ internal sealed class LayerWriter(ThemeValues values, ThemePicture[] pictures, D
         run = new ThemeRun(all.Count, items.Length);
         foreach (TRaw item in items) all.Add(read(item));
         return run;
+    }
+
+    private bool Mixes(ThemeRun from, ThemeRun to)
+    {
+        if (from == to) return true;
+        if (from.Count != to.Count) return false;
+        for (int i = 0; i < from.Count; i++)
+        {
+            PlacedPicture one = _placed[from.Start + i], other = _placed[to.Start + i];
+            if (one with { Picture = other.Picture, Opacity = other.Opacity } != other) return false;
+            if (!pictures[one.Picture].HasShapeOf(pictures[other.Picture])) return false;
+        }
+        return true;
     }
 
     private PlacedPicture Placed(RawPlaced raw)

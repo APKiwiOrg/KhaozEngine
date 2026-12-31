@@ -1441,9 +1441,9 @@ letters, figures and hyphens, joined by points, such as `button.primary`.
 
 `"plain": { "file": "fonts/Name-500.ttf" }` names a font, one fixed outline for each file. Every file lies in the folder
 of the theme that names it or below it. A path has parts of letters, figures, `-`, `_` and `.`, joined by `/`. No part
-starts or ends with a point or has the name of a Windows device such as `con`. Capital letters must match the file on
-every system. No file and no folder on the way may be a link, even one that stays inside. The folder of the theme itself
-belongs to the program and may be reached through a link.
+starts or ends with a point or has the name of a Windows device such as `con`. A path has at most eight parts.
+Capital letters must match the file on every system. No file and no folder on the way may be a link, even one that stays
+inside. The folder of the theme itself belongs to the program and may be reached through a link.
 
 `icons` is `{ "font": "signs", "names": { "close": "e001" } }`. A letter is a Unicode scalar in 4 to 6 hex figures. When
 themes extend each other, the names are laid over each other and the font of the nearest theme that names one counts.
@@ -1462,7 +1462,8 @@ themes extend each other, the names are laid over each other and the font of the
 
 Three parts lie side by side when left and right are cut more than top and bottom, and one above the other when it is
 the other way round. Equal cuts are refused, because they do not tell the direction. The size of a picture is one frame
-without its margin. On a side with a cut the margin is not larger than the cut.
+without its margin. On a side with a cut the margin is not larger than the cut. A middle that repeats is at least one pixel
+of the file in each direction that it repeats.
 
 ### Styles
 
@@ -1493,6 +1494,9 @@ The settings are `radius` and `pad` (one length or four), `gap`, `min` (width an
 `content` (`tint`, `grey`, `bright` and `opacity` of the icon or picture that the widget draws), `move` (whole units) and
 `change` (milliseconds into the state). Without an `ink` anywhere the colour of the text style counts.
 
+A `border` with `sides` stays on these sides and has square corners, also when the style has a `radius`. The radius then
+shapes only the fill. Without `sides` the line goes round the box and follows the radius.
+
 Every layer and every setting falls back on its own: this state, `rest` of the same style, this state of the parent, `rest`
 of the parent, and so on up to `box`. `selected.hover` also takes `selected` of each style before its `rest`. `content` and
 `border` count as one value each. `focus` is drawn on top of the other state, so its layers never fall back to a `rest`.
@@ -1501,12 +1505,19 @@ A style that sets `fill`, `picture`, `cover` or `light` for `rest` hides the cha
 in another state. In a development build the reader names each such style, layer and state. Name the layer for that state
 too, or take it away with `"none"`.
 
+### Changes between states
+
+`change` is the time in which one state turns into another. Colours, borders and shadows change softly. The pictures of a
+layer are mixed pair by pair when both states have the same number of them, and each pair has the same size, margin,
+`parts`, `cut`, `middle`, `frames`, `at`, `over` and `move`. Only `opacity` may differ. When they cannot be mixed, a `picture`
+changes at once, and a `cover` or a `light` fades out while that of the new state fades in, also from and to `"none"`.
+
 ### Text styles
 
 An entry of `texts` has `parent`, `font`, `size`, `line` (times the size), `spacing`, `color`, `outline` (`width` and
 `color`), `shadow` (`offset`, `soft` up to 8 and `color`), `wrap` (true or false) and `end` (`cut` or `dots`). The entry
 `text` must give `font`, `size`, `line` and `color`. `"none"` takes an outline or a shadow of the parent away. Text styles
-have no states. The `ink` of a style gives the colour of a text in each state.
+have no states. A text that reacts takes the `ink` of the style that carries it, so a link is a style.
 
 ### Names that a theme does not have
 
@@ -1530,6 +1541,7 @@ entry, the state and the field, and for a number what was found and what is allo
 | Depth of the JSON | 16 |
 | One name | 64 letters |
 | One path | 200 letters |
+| Parts of a path | 8 |
 | `extends` in a row | 4 |
 | Styles and text styles together | 1,000 |
 | Parents in a row | 16 |
@@ -1545,3 +1557,24 @@ entry, the state and the field, and for a number what was found and what is allo
 | Pictures in a layer | 4 |
 
 The limits count the entries of all themes that are laid over each other. A replaced entry does not count.
+
+These numbers are allowed, the ends included:
+
+| Field | From | To |
+|---|---:|---:|
+| Entries of `sizes` | -10,000 | 10,000 |
+| `radius`, `pad`, `gap` and `min` | 0 | 4,096 |
+| `cut` and `over` in `pictures` | 0 | 4,096 |
+| `offset`, `spread`, `over` and `move` of a layer, and `move` as a setting | -4,096 | 4,096 |
+| `soft`, `width` and `outside` of a layer | 0 | 256 |
+| `opacity`, `grey` and the offsets of a gradient | 0 | 1 |
+| `bright` | -1 | 1 |
+| `change` | 0 | 10,000 |
+| `size` of a text | 1 | 512 |
+| `line` of a text | 0.5 | 4 |
+| `spacing` of a text | -64 | 64 |
+| `width` of the outline of a text | 0 | 32 |
+| `soft` of the shadow of a text | 0 | 8 |
+| `density` | 0.25 | 16 |
+| `count` and `columns` of `frames` | 1 | 1,024 |
+| `per.second` of `frames` | 0.1 | 120 |

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 
 namespace KhaozEngine.Gui.Styles;
 
@@ -30,8 +31,13 @@ internal static class ThemeNames
         });
     }
 
+    /// <summary>Whether all signs are hex figures. The parsers of .NET also take zero signs at the end.</summary>
+    internal static bool IsHex(ReadOnlySpan<char> text) => !text.ContainsAnyExcept(HexFigures);
+
     private static bool IsWord(ReadOnlySpan<char> word) => !word.IsEmpty && !word.ContainsAnyExcept(Letters);
 
-    private static readonly System.Buffers.SearchValues<char> Letters =
-        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyz0123456789-");
+    private static readonly SearchValues<char> HexFigures = SearchValues.Create("0123456789abcdefABCDEF");
+
+    private static readonly SearchValues<char> Letters =
+        SearchValues.Create("abcdefghijklmnopqrstuvwxyz0123456789-");
 }

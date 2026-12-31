@@ -22,9 +22,10 @@ internal readonly record struct PictureFrames(int Count, int Columns, float PerS
 internal sealed record ThemePicture(string Name, ThemeFile File, int PixelWidth, int PixelHeight, float Density, Vector2 Size,
     ThemeEdges Margin, ThemeEdges Cut, int Parts, PartsDirection Direction, bool RepeatsMiddle, PictureFrames Frames)
 {
-    /// <summary>Whether two pictures can be mixed exactly in one draw.</summary>
-    internal bool MixesWith(ThemePicture other) =>
-        ReferenceEquals(this, other) || (Size == other.Size && Margin == other.Margin && Parts == other.Parts && Cut == other.Cut);
+    /// <summary>Whether both pictures cover the same pieces of the same box, so that one row can mix them.</summary>
+    internal bool HasShapeOf(ThemePicture other) =>
+        ReferenceEquals(this, other) || (Size == other.Size && Margin == other.Margin && Parts == other.Parts && Cut == other.Cut
+            && RepeatsMiddle == other.RepeatsMiddle && Frames == other.Frames);
 }
 
 /// <summary>How a placed picture gets its size.</summary>

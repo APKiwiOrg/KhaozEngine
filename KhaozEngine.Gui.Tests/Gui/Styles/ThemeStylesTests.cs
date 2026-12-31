@@ -99,12 +99,28 @@ public sealed class ThemeStylesTests
 
         JsonObject json = NeutralNode();
         Set(json, "styles/button.primary.large", "{ \"parent\": \"button.primary\", \"hover\": { \"fill\": \"#123456\" } }");
+        Set(json, "styles/button.primary.bright", "{ \"parent\": \"button.primary\", \"rest\": { \"light\": \"glow\" } }");
         Set(json, "icons/names/nobody", "\"e004\"");
+        Set(json, "icons/names/close", null);
+        // Two texts more in front of the others give every text another row.
+        var texts = new JsonObject { ["text.first"] = new JsonObject(), ["text.second"] = new JsonObject() };
+        foreach ((string name, JsonNode? value) in json["texts"]!.AsObject()) texts[name] = value!.DeepClone();
+        texts["text.title"]!["size"] = 30;
+        json["texts"] = texts;
         themes.WriteTheme(json);
+        notices.Clear();
         styles.Load(themes.Library, Main);
+        Assert.Equal((30f, 16f), (styles.Look(text).Size, styles.Look(noText).Size));
+        Assert.Equal(
+        [
+            new(ThemeNoticeKind.StateHidden, Main, "button.primary.bright", "light", "disabled"),
+            new(ThemeNoticeKind.StyleUnknown, Main, "button.primary.large.left"), new(ThemeNoticeKind.StyleUnknown, Main, "nobody.at.all"),
+            new(ThemeNoticeKind.TextUnknown, Main, "text.title.long"), new(ThemeNoticeKind.TextUnknown, Main, "nobody"),
+            new(ThemeNoticeKind.IconUnknown, Main, "close"),
+        ], notices);
         Assert.Equal(Hex("#123456"), styles.Look(part, StyleState.Hover).Fill.Color);
         Assert.Equal(Hex("#3a86c6"), styles.Look(known, StyleState.Hover).Fill.Color);
-        Assert.Equal(0xE004, styles.Letter(noIcon));
+        Assert.Equal((0xE004, Theme.NoLetter), (styles.Letter(noIcon), styles.Letter(icon)));
     }
 
     [Fact]

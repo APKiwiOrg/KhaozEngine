@@ -18,6 +18,8 @@ internal sealed class ThemeFolder(string theme, string root)
     internal ThemeFile Find(string path, ThemeLimit limit, ThemePlace place)
     {
         if (path.Length > ThemeLimits.PathLength) throw ThemeRefusedException.Past(place, ThemeLimit.PathLength, path.Length);
+        int parts = path.AsSpan().Count('/') + 1;
+        if (parts > ThemeLimits.PathParts) throw ThemeRefusedException.Past(place, ThemeLimit.PathParts, parts);
         if (!ThemePath.IsPlain(path))
             throw ThemeRefusedException.At(place, ThemeRefusal.PathForm, "the path of a file must be plain and lie below the folder of the theme.");
         try

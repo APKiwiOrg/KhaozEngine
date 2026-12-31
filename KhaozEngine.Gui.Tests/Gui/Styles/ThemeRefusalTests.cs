@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.Gui.Styles;
@@ -17,6 +18,7 @@ public sealed class ThemeRefusalTests
     [InlineData("colors/ink", "\"#fff\"", nameof(ThemeRefusal.ColorForm), "colors", "ink")]
     [InlineData("colors/ink", "\"#gggggg\"", nameof(ThemeRefusal.ColorForm), "colors", "ink")]
     [InlineData("colors/ink", "\"eef1f4ff\"", nameof(ThemeRefusal.ColorForm), "colors", "ink")]
+    [InlineData("colors/ink", "\"#fff\\u0000\\u0000\\u0000\"", nameof(ThemeRefusal.ColorForm), "colors", "ink")]
     [InlineData("colors/ink", "\"$nobody\"", nameof(ThemeRefusal.ColorUnknown), "colors", "ink")]
     [InlineData("colors/ink", "\"$ink\"", nameof(ThemeRefusal.AliasCircle), "colors", "ink")]
     [InlineData("sizes/pad", "\"12\"", nameof(ThemeRefusal.ValueKind), "sizes", "pad")]
@@ -28,6 +30,7 @@ public sealed class ThemeRefusalTests
     [InlineData("icons/font", null, nameof(ThemeRefusal.ValueMissing), "icons", "font")]
     [InlineData("icons/font", "\"nobody\"", nameof(ThemeRefusal.FontUnknown), "icons", "font")]
     [InlineData("icons/names/close", "\"e01\"", nameof(ThemeRefusal.IconLetter), "icons", "names", null, "close")]
+    [InlineData("icons/names/close", "\"e01\\u0000\"", nameof(ThemeRefusal.IconLetter), "icons", "names", null, "close")]
     [InlineData("icons/names/close", "\"00e0010\"", nameof(ThemeRefusal.IconLetter), "icons", "names", null, "close")]
     [InlineData("icons/names/close", "\"d800\"", nameof(ThemeRefusal.IconLetter), "icons", "names", null, "close")]
     [InlineData("icons/names/close", "\"110000\"", nameof(ThemeRefusal.IconLetter), "icons", "names", null, "close")]
@@ -73,6 +76,38 @@ public sealed class ThemeRefusalTests
         var refused = Assert.Throws<ThemeRefusedException>(() => themes.Read());
         Assert.Equal((reason, Main, "theme.json"), (refused.Reason.ToString(), refused.Theme, refused.File));
         Assert.Equal((part, name, state, field), (refused.Part, refused.Name, refused.State, refused.Field));
+    }
+
+    [Theory]
+    [InlineData("pictures/glow/density", 0.25, 0.2499)]
+    [InlineData("pictures/glow/density", 16, 16.01)]
+    [InlineData("pictures/glow/frames/per.second", 0.1, 0.0999)]
+    [InlineData("pictures/glow/frames/per.second", 120, 120.5)]
+    [InlineData("sizes/slow", 10_000, 10_000.5)]
+    [InlineData("texts/text/size", 1, 0.99)]
+    [InlineData("texts/text/size", 512, 512.5)]
+    [InlineData("texts/text/line", 0.5, 0.49)]
+    [InlineData("texts/text/line", 4, 4.01)]
+    [InlineData("texts/text/spacing", -64, -64.5)]
+    [InlineData("texts/text.number/shadow/soft", 8, 8.5)]
+    [InlineData("styles/button/rest/shadow/soft", 256, 256.5)]
+    [InlineData("styles/button/rest/shadow/spread", -4096, -4096.5)]
+    [InlineData("styles/button/rest/border/width", 256, 256.5)]
+    [InlineData("styles/button/hover/change", 10_000, 10_000.5)]
+    [InlineData("styles/button/hover/gap", 4096, 4096.0000000001)]
+    public void The_last_number_that_the_README_allows_is_read_and_the_next_one_is_not(string way, double last, double next)
+    {
+        using ThemeFixture themes = Neutral();
+        JsonObject json = NeutralNode();
+        Set(json, way, last.ToString("R", CultureInfo.InvariantCulture));
+        themes.WriteTheme(json);
+        Assert.Equal(Main, themes.Read().Name);
+
+        Set(json, way, next.ToString("R", CultureInfo.InvariantCulture));
+        themes.WriteTheme(json);
+        var refused = Assert.Throws<ThemeRefusedException>(() => themes.Read());
+        Assert.Equal((ThemeRefusal.NumberOutOfRange, next), (refused.Reason, refused.Found));
+        Assert.Equal(last, next < last ? refused.Minimum : refused.Maximum);
     }
 
     [Theory]

@@ -31,6 +31,8 @@ internal sealed class ThemeFile
             // A pipe has no length and would hold the opening until somebody writes.
             CheckLength(new FileInfo(path).Length, _limit, RelativePath, _place);
             stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // The second look leaves only a swap during the opening. That is accepted, for a link and for a pipe,
+            // because a program that can swap files here already has the rights of the player.
             CheckWay();
             CheckLength(stream.Length, _limit, RelativePath, _place);
             return stream;

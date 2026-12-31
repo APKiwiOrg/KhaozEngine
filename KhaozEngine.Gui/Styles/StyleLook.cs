@@ -79,14 +79,14 @@ internal readonly record struct StyleLook
     /// <summary>The row of the text style in the same table.</summary>
     internal int TextRow { get; init; }
 
-    /// <summary>The states whose picture layer can be mixed with the one of this state.</summary>
-    internal StyleStateSet SoftPicture { get; init; }
+    /// <summary>The states whose pictures can be mixed with these pair by pair, each pair in one row.</summary>
+    internal StyleStateSet PictureMixesWith { get; init; }
 
-    /// <summary>The states whose cover layer can be mixed with the one of this state.</summary>
-    internal StyleStateSet SoftCover { get; init; }
+    /// <summary>The same for the cover. In a state that is not in the set the cover fades out and in.</summary>
+    internal StyleStateSet CoverMixesWith { get; init; }
 
-    /// <summary>The states whose light layer can be mixed with the one of this state.</summary>
-    internal StyleStateSet SoftLight { get; init; }
+    /// <summary>The same for the light. In a state that is not in the set the light fades out and in.</summary>
+    internal StyleStateSet LightMixesWith { get; init; }
 }
 
 /// <summary>The finished look of a text style. Lengths are units.</summary>

@@ -9,6 +9,7 @@ internal enum ThemeLimit
     JsonDepth,
     NameLength,
     PathLength,
+    PathParts,
     ExtendsInARow,
     Styles,
     ParentsInARow,
@@ -31,6 +32,7 @@ internal static class ThemeLimits
     internal const int JsonDepth = 16;
     internal const int NameLength = 64;
     internal const int PathLength = 200;
+    internal const int PathParts = 8;
     internal const int ExtendsInARow = 4;
     internal const int Styles = 1_000;
     internal const int ParentsInARow = 16;
@@ -51,6 +53,7 @@ internal static class ThemeLimits
         ThemeLimit.JsonDepth => JsonDepth,
         ThemeLimit.NameLength => NameLength,
         ThemeLimit.PathLength => PathLength,
+        ThemeLimit.PathParts => PathParts,
         ThemeLimit.ExtendsInARow => ExtendsInARow,
         ThemeLimit.Styles => Styles,
         ThemeLimit.ParentsInARow => ParentsInARow,

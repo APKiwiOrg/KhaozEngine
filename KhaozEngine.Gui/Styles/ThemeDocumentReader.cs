@@ -88,9 +88,9 @@ internal static class ThemeDocumentReader
     {
         foreach (ThemeNode size in part.Entries())
         {
-            if (size.Key != Compact) document.Sizes.Add(size.Key, size.Size(ThemeBounds.Offset));
+            if (size.Key != Compact) document.Sizes.Add(size.Key, size.Size(ThemeBounds.Named));
             else
-                foreach (ThemeNode compact in size.Entries()) document.CompactSizes.Add(compact.Key, compact.Size(ThemeBounds.Offset));
+                foreach (ThemeNode compact in size.Entries()) document.CompactSizes.Add(compact.Key, compact.Size(ThemeBounds.Named));
         }
     }
 
@@ -126,8 +126,11 @@ internal static class ThemeDocumentReader
     private static int ReadLetter(ThemeNode node)
     {
         string text = node.Text();
-        if (text.Length is >= 4 and <= 6 && int.TryParse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int letter) && Rune.IsValid(letter))
-            return letter;
+        if (text.Length is >= 4 and <= 6 && ThemeNames.IsHex(text))
+        {
+            int letter = int.Parse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            if (Rune.IsValid(letter)) return letter;
+        }
         throw ThemeRefusedException.Named(node.Place, ThemeRefusal.IconLetter, text, "is no Unicode letter in 4 to 6 hex figures.");
     }
 

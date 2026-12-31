@@ -104,8 +104,9 @@ internal readonly struct ThemeNode(JsonElement element, ThemePlace place)
     {
         if (Alias() is { } name) return new RawColor(default, name, Place);
         string text = Text();
-        if (text.Length is not (7 or 9) || text[0] != '#' || !uint.TryParse(text.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint value))
+        if (text.Length is not (7 or 9) || text[0] != '#' || !ThemeNames.IsHex(text.AsSpan(1)))
             throw ThemeRefusedException.Named(Place, ThemeRefusal.ColorForm, text, "is neither #rrggbb nor #rrggbbaa.");
+        uint value = uint.Parse(text.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
         if (text.Length == 7) value = (value << 8) | 0xFF;
         return new RawColor(Primitives.Color.FromBytes((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value), null, Place);
     }

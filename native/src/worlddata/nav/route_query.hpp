@@ -115,14 +115,14 @@ class route_query {
 
     // False when another call is using this query.
     [[nodiscard]] bool claim() noexcept { return !claimed_.test_and_set(std::memory_order_acquire); }
-    void unclaim() noexcept { claimed_.clear(std::memory_order_release); }
+    void unclaim() noexcept;
 
     void begin(const view& selected, const route_question& question);
     void begin(const world_view& selected, const route_question& question,
                route_entry entry = route_entry::streaming);
     [[nodiscard]] bool matches(const world_view& selected, const route_question& question) const noexcept;
     void take_list(const world_view& selected, bool close_missing);
-    void evict_world(const class world_hold& held) noexcept;
+    void try_evict_world(const class world_hold& held) noexcept;
     void acknowledge_change() noexcept { change_reported_ = true; }
     [[nodiscard]] const world_view& held_world() const noexcept { return held_world_; }
     // Spends whole operations up to the quota, the first one even when it is heavier. Zero runs to the end.
@@ -138,6 +138,8 @@ class route_query {
     [[nodiscard]] std::size_t storage_bytes() const noexcept;
 
   private:
+    void evict_world(const class world_hold& held) noexcept;
+
     std::atomic_flag claimed_;
     ground_route<map_ground> map_;
     std::unique_ptr<ground_route<world_ground>> world_;

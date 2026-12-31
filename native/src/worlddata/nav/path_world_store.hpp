@@ -21,7 +21,7 @@ inline constexpr uint64_t default_old_block_bytes = KHAOZ_NAV_DEFAULT_OLD_BLOCK_
 
 class world_hold {
   public:
-    [[nodiscard]] bool changed() const noexcept { return changed_.load(std::memory_order_acquire); }
+    [[nodiscard]] bool changed() const noexcept { return changed_.load(std::memory_order_seq_cst); }
     [[nodiscard]] const std::shared_ptr<const path_world>& list() const noexcept { return list_; }
     [[nodiscard]] std::span<const std::shared_ptr<const block>> blocks() const noexcept { return blocks_; }
     [[nodiscard]] const std::shared_ptr<const path_world_store>& stream() const noexcept { return stream_; }

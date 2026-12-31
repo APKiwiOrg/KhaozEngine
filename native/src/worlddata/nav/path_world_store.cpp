@@ -127,6 +127,10 @@ old_block_counts world_budget::count(const path_world_store* edited, const path_
 
 bool world_budget::admit(const path_world_store& stream, const path_world& next) {
     std::erase_if(holds_, [](const auto& held) { return held.expired(); });
+    for (const auto& weak : holds_)
+        if (const auto held = weak.lock(); held && held->kind_ == hold_kind::search && held->changed())
+            if (const auto search = held->search_.lock())
+                search->try_evict_world(*held);
     if (count(&stream, &next).bytes <= limit_)
         return true;
     using ordered_hold = std::pair<uint64_t, std::weak_ptr<world_hold>>;
@@ -146,12 +150,10 @@ bool world_budget::admit(const path_world_store& stream, const path_world& next)
                 continue;
             if (count(&stream, &next, true).bytes <= limit_)
                 break;
-            held->changed_.store(true, std::memory_order_release);
+            held->changed_.store(true, std::memory_order_seq_cst);
             if (kind == hold_kind::search)
-                if (const auto search = held->search_.lock(); search && search->claim()) {
-                    search->evict_world(*held);
-                    search->unclaim();
-                }
+                if (const auto search = held->search_.lock())
+                    search->try_evict_world(*held);
         }
     if (count(&stream, &next).bytes <= limit_)
         return true;

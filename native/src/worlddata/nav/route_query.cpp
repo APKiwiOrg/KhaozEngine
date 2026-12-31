@@ -317,6 +317,24 @@ void route_query::take_list(const world_view& selected, bool close_missing) {
     }
 }
 
+void route_query::unclaim() noexcept {
+    while (const auto pin = held_world_.pin) {
+        // The loader marks the pin before it claims the query, so one side sees the other's store.
+        claimed_.clear(std::memory_order_seq_cst);
+        if (!pin->changed() || !claim())
+            return;
+        evict_world(*pin);
+    }
+    claimed_.clear(std::memory_order_release);
+}
+
+void route_query::try_evict_world(const world_hold& held) noexcept {
+    if (!claimed_.test_and_set(std::memory_order_seq_cst)) {
+        evict_world(held);
+        unclaim();
+    }
+}
+
 void route_query::evict_world(const world_hold& held) noexcept {
     if (held_world_.pin.get() == &held) {
         world_->invalidate();

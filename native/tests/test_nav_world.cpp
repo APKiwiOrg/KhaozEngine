@@ -844,24 +844,37 @@ TEST_SUITE("nav_world") {
         level_map flat(90, 5);
         flat.fill(0, 0.0F);
         const loaded_world loaded(flat);
-        const auto budget = std::make_shared<nav::world_budget>(0);
-        const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
-        const auto search = std::make_shared<nav::route_query>();
-        REQUIRE(search->claim());
-        search->begin(store->select(0, 0, search), {loaded.question({0, 2, 2}, {0, 80, 2}), {}, false});
-        search->run(1);
-        const std::array remove{block_place{1, 0}};
-        bool admitted = true;
-        std::jthread writer([&] { admitted = store->change({}, remove); });
-        writer.join();
-        CHECK_FALSE(admitted);
-        CHECK(store->current()->find(remove[0]));
-        CHECK(search->run(0) == 0);
-        CHECK(search->state() == nav::route_state::changed);
-        search->unclaim();
-        REQUIRE(store->change({}, remove));
-        CHECK_FALSE(store->current()->find(remove[0]));
-        CHECK(budget->counts().bytes == 0);
+        enum class mark_at { before_last_run, after_last_run, after_unclaim };
+        for (const auto timing : {mark_at::before_last_run, mark_at::after_last_run, mark_at::after_unclaim}) {
+            CAPTURE(static_cast<int>(timing));
+            const auto budget = std::make_shared<nav::world_budget>(0);
+            const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
+            const auto search = std::make_shared<nav::route_query>();
+            REQUIRE(search->claim());
+            search->begin(store->select(0, 0, search), {loaded.question({0, 2, 2}, {0, 80, 2}), {}, false});
+            search->run(1);
+
+            if (timing == mark_at::after_unclaim)
+                search->unclaim();
+            const std::array remove{block_place{1, 0}};
+            bool admitted = false;
+            std::jthread writer([&] { admitted = store->change({}, remove); });
+            writer.join();
+
+            if (timing == mark_at::after_unclaim) {
+                CHECK(admitted);
+            } else {
+                CHECK_FALSE(admitted);
+                CHECK(store->current()->find(remove[0]));
+                if (timing == mark_at::before_last_run)
+                    CHECK(search->run(0) == 0);
+                search->unclaim();
+                REQUIRE(store->change({}, remove));
+            }
+            CHECK(search->state() == nav::route_state::changed);
+            CHECK_FALSE(store->current()->find(remove[0]));
+            CHECK(budget->counts().bytes == 0);
+        }
     }
 
     TEST_CASE("two worlds that start on one list count their distinct retired blocks") {

@@ -98,6 +98,9 @@ template <class Columns> uint32_t footprint_request<Columns>::step_columns(uint3
             const auto& extent = columns_->extent();
             const auto size = static_cast<double>(extent.cell_size);
             if (touches(sweep_, {extent.min_x + x * size, bottom_, size}, columns_->body().radius)) {
+                row_.require(x);
+                if (columns_->waits())
+                    return taken - 1;
                 finish(false);
                 return taken;
             }

@@ -104,6 +104,24 @@ TEST_SUITE("nav_world_route") {
         CHECK(raised.stands(raised.at(1.125F, 1.375F)));
     }
 
+    TEST_CASE("a line ignores an unavailable block outside its exact footprint") {
+        auto flat = open_ground(66, 66);
+        flat.radius = 0.0;
+        const nav_test::loaded_world loaded(flat);
+        const std::array blocks{loaded.pieces.blocks.at({0, 0}), loaded.pieces.blocks.at({0, 1}),
+                                loaded.pieces.blocks.at({1, 1})};
+        const auto partial = nav::path_world::create(nav_test::identity_of(loaded.pieces))->with(blocks);
+        const nav::world_ground ground({partial, 0, 0});
+        const khaoz_nav_segment line{{15.8125F, 0.0F, 15.9375F}, {16.0625F, 0.0F, 16.1875F}};
+        for (const bool walk : {false, true}) {
+            ground.ask_again();
+            nav::segment_request request(ground, line, walk);
+            request.advance();
+            CHECK_FALSE(ground.waits());
+            CHECK(request.accepted());
+        }
+    }
+
     TEST_CASE("a straight line runs along a border and through a corner of blocks as over one map") {
         auto map = open_ground(14, 14);
         map.at({0, 6, 10}) = nav_test::gap;

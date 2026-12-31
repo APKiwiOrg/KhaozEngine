@@ -53,6 +53,7 @@ class world_columns {
                 return {};
             return {read_, row_.column(static_cast<unsigned>(x - begin_x_))};
         }
+        void require(int x) const noexcept;
 
       private:
         [[nodiscard]] bool enter(int x) noexcept;
@@ -82,10 +83,10 @@ class world_columns {
     }
 
   private:
-    [[nodiscard]] bool enter(block_place place) const noexcept {
-        return (block_ && block_->place == place) || find(place);
+    [[nodiscard]] bool enter(block_place place, bool required = true) const noexcept {
+        return (block_ && block_->place == place) || find(place, required);
     }
-    [[nodiscard]] bool find(block_place place) const noexcept;
+    [[nodiscard]] bool find(block_place place, bool required) const noexcept;
 
     const path_world* world_{};
     const khaoz_nav_body* numbers_{};

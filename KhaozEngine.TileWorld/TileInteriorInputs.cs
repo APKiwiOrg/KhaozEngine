@@ -48,7 +48,10 @@ internal static class TileInteriorInputs
 
         // Read resolved corners, including the far edge owned by another region and derived upper planes.
         // Ceiling corners also matter when only the plane below carries the indoor flags.
+        Span<short> heights = stackalloc short[TileRegion.Size + 1];
         for (int z = rect.Z; z <= rect.Z1; z++)
+        {
+            bool readRow = false;
             for (int x = rect.X; x <= rect.X1; x++)
             {
                 bool relevant = IndoorCorner(document, x, z, plane) ||
@@ -61,10 +64,16 @@ internal static class TileInteriorInputs
                             break;
                         }
                 if (!relevant) continue;
+                if (!readRow)
+                {
+                    TileWorldRowReader.ReadCornerRow(document, rect.X, z, plane, heights);
+                    readRow = true;
+                }
                 hash.Add(x);
                 hash.Add(z);
-                hash.Add(document.CornerHeightCm(x, z, plane));
+                hash.Add(heights[x - rect.X]);
             }
+        }
         return hash.Value;
     }
 

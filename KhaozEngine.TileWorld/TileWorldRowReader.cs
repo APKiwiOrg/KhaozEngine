@@ -7,13 +7,22 @@ internal static class TileWorldRowReader
     internal static void ReadCorners(TileWorldDocument doc, TileRect rect, int plane, Span<short> heights)
     {
         doc.RequirePlane(plane);
+        if (rect.Height <= 0 || rect.Width == 0) return;
+        if (rect.Width > 0 && (long)rect.Width * rect.Height <= heights.Length)
+        {
+            TileLiveHeightQueries.ReadCorners(doc, rect, plane, heights);
+            return;
+        }
         int lift = plane * doc.PlaneHeightCm;
         for (int row = 0; row < rect.Height; row++)
             ReadCornerRow(doc, rect.X, rect.Z + row, plane, lift, heights.Slice(row * rect.Width, rect.Width));
     }
 
-    internal static void ReadCornerRow(TileWorldDocument doc, int x, int z, int plane, Span<short> heights) =>
-        ReadCornerRow(doc, x, z, plane, plane * doc.PlaneHeightCm, heights);
+    internal static void ReadCornerRow(TileWorldDocument doc, int x, int z, int plane, Span<short> heights)
+    {
+        if (!heights.IsEmpty)
+            ReadCorners(doc, new TileRect(x, z, heights.Length, 1), plane, heights);
+    }
 
     private static void ReadCornerRow(TileWorldDocument doc, int x, int z, int plane, int lift, Span<short> heights)
     {

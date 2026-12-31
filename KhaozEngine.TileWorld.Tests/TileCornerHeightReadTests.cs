@@ -8,6 +8,24 @@ namespace KhaozEngine.Tests.TileWorld;
 public class TileCornerHeightReadTests
 {
     [Fact]
+    public void CornerRectangleRefusesAMismatchedRegionOutsideTheRectangle()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        var region = new RegionCoord(-1, 0);
+        doc.GetOrCreateRegion(region);
+        doc.PlaneCount = 2;
+
+        var heights = new short[1];
+        var refusal = Assert.Throws<TileWorldException>(
+            () => TileWorldRowReader.ReadCorners(doc, new TileRect(64, 0, 1, 1), 1, heights));
+
+        Assert.Equal(TileWorldRefusal.RegionPlaneCountMismatch, refusal.Reason);
+        Assert.Equal(region, refusal.Region);
+        Assert.Equal(1, refusal.ActualPlaneCount);
+        Assert.Equal(2, refusal.ExpectedPlaneCount);
+    }
+
+    [Fact]
     public void KnownUnloadedOwnerDoesNotUseFallback()
     {
         using var temp = new TempDir();

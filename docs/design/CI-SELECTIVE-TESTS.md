@@ -207,7 +207,8 @@ the branch's sources. Its job summary lists compiler errors with file and line. 
 uses the same branch scope matcher and Windows build and test steps as Product CI. It uses a retained
 Windows library from the same native tree when available and builds one on a miss.
 Both native test jobs use Product CI's Windows native action, including its pinned tools,
-compile flag checks and CTest selection.
+compile flag checks and CTest selection. The world data job uses Product CI's timeout for
+that build and suite.
 
 ## Decision 5: product and release validation
 

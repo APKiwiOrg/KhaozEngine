@@ -14,7 +14,8 @@ public sealed partial class MoveToRange
         if (command == Vector2.Zero) return false;
         MoveState predicted = context.Step(body, command, run, dt, tuning);
         // The actual shape at the core's predicted support height must intersect this tick's segment.
-        if (!AllowsStep(body, predicted, tuning, context) || !ReachGeometry.Within(Body(predicted, tuning), target, range))
+        if (!MovementBody.IsFinite(predicted.Position) || !ReachGeometry.Within(Body(predicted, tuning), target, range) ||
+            !AllowsStep(body, predicted, tuning, context))
             return false;
         command = StopAtRange(body, tuning, target, range, run, dt, context, command, predicted, _admits);
         MoveState accepted = context.Step(body, command, run, dt, tuning);

@@ -940,6 +940,10 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.NavWorldEnd 1 --test-suite=nav_world_end)
     set_tests_properties(worlddata.NavWorldUnload worlddata.NavWorldEnd PROPERTIES
         ENVIRONMENT "KHAOZ_NAV_TEST_LIBRARY=$<TARGET_FILE:khaoz_native>" TIMEOUT 30)
+    # Each load of a library with its own libstdc++ takes a pool for exceptions that no unload gives back:
+    # https://gcc.gnu.org/onlinedocs/libstdc++/manual/using_exceptions.html
+    set_property(TEST worlddata.NavWorldUnload APPEND PROPERTY
+        ENVIRONMENT "GLIBCXX_TUNABLES=glibcxx.eh_pool.obj_count=0")
     if(CMAKE_DL_LIBS)
         target_link_libraries(khaoz_native_tests PRIVATE ${CMAKE_DL_LIBS})
     endif()

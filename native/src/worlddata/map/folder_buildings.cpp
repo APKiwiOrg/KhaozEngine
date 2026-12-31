@@ -51,7 +51,7 @@ struct by_name {
 class folder_buildings::observer {
   public:
     enum class look : std::uint8_t { box, parts, inside };
-    observer(folder_buildings& owner, look at) noexcept : owner_(owner), at_(at) {}
+    observer(folder_buildings& owner, look at) : owner_(owner), at_(at) {}
 
     static std::optional<refusal> visit(void* context, const effective_child& child, const prefab_child& world) {
         auto& self = *static_cast<observer*>(context);

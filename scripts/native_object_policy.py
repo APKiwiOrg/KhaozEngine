@@ -14,6 +14,7 @@ SWITCH_LABEL = "native-object-cache-off"
 FINDING = "native-object-compare"
 RUN_TITLE = "Product CI native library"
 CARRY_TITLE = RUN_TITLE + " carry"
+CLEAN_TITLE = RUN_TITLE + " clean"
 COMPARE_JOB = "Test: native-object-bytes-"
 EQUAL_STEP = "Record a byte-equal library"
 NO_PARTNER_STEP = "Record no Mac comparison partner"
@@ -24,7 +25,7 @@ LIBRARY_RUNS = "actions/workflows/product-ci.yml/runs?branch=main&event=workflow
 def library_runs(listed, repository):
     """The library runs of main among the listed runs, newest first."""
     return sorted((run for run in listed if run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
-                   and run["display_title"] in (RUN_TITLE, CARRY_TITLE)
+                   and run["display_title"] in (RUN_TITLE, CARRY_TITLE, CLEAN_TITLE)
                    and run["head_repository"]["full_name"] == repository),
                   key=lambda run: run["id"], reverse=True)
 

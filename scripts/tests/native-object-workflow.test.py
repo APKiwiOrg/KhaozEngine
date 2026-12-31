@@ -88,6 +88,20 @@ class ReuseTests(unittest.TestCase):
                 run = ScopedRun({"inputs.native-library": library})
                 setting = run.text(build["env"]["COMPILE_ALL"])
                 self.assertEqual(options, object_options(build["run"], "", compile_all=setting))
+        job = JOBS["native-build-osx-arm64"]
+        for event, repository, expected in (("pull_request", "own/engine", True), ("pull_request", "fork/engine", False),
+                                            ("merge_group", None, True), ("workflow_dispatch", None, False)):
+            with self.subTest(event=event, repository=repository):
+                run = ScopedRun({"github.event_name": event, "github.repository": "own/engine",
+                                 "github.event.pull_request.head.repo.full_name": repository})
+                seed = run.text(job["env"]["MAC_SEED"])
+                options = object_options(build["run"], "", mac_seed=seed)
+                self.assertEqual(expected, seed == "true")
+                if expected:
+                    self.assertEqual("mac-native-objects", Path(options[1]).name)
+                    self.assertEqual(["--ccache", "/tools/ccache", "--compile-all"], options[2:])
+                else:
+                    self.assertEqual([], options)
 
     def test_no_run_but_a_library_run_on_main_saves_an_object_cache(self):
         saves = [(name, item) for name, job in JOBS.items() for item in job.get("steps", [])
@@ -121,7 +135,7 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual((prefix + "${{ github.run_id }}", prefix), (restore["key"], restore["restore-keys"]))
 
 
-def object_options(script, mode, *, compile_all=""):
+def object_options(script, mode, *, compile_all="", mac_seed="false"):
     """Run the option lines of a build script and return what it passes to the builder."""
     start = script.index("objects=()")
     end = script.index("\n", script.index('"${objects[@]}"', start))
@@ -131,9 +145,10 @@ def object_options(script, mode, *, compile_all=""):
         builder.chmod(0o755)
         env = {**os.environ, "OBJECTS": mode, "CCACHE_EXE": "/tools/ccache", "BUILD_PYTHON": str(builder),
                "RID": "linux-x64", "PRESET": "linux-x64", "build": "/b", "DOMAINS": "core", "CMAKE_EXE": "cmake",
-               "BUILD_DIR": "/b", "NINJA_EXE": "ninja", "RUNNER_TEMP": "/runner", "COMPILE_ALL": compile_all}
+               "BUILD_DIR": "/b", "NINJA_EXE": "ninja", "RUNNER_TEMP": directory if mac_seed == "true" else "/runner",
+               "COMPILE_ALL": compile_all, "MAC_SEED": mac_seed}
         command = 'python3() { "$BUILD_PYTHON" "$@"; }\n' + script[start:end]
-        passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", command], env=env,
+        passed = subprocess.check_output(["bash", "-euo", "pipefail", "-c", command], env=env, cwd=directory,
                                          text=True).splitlines()
     first = next((index for index, argument in enumerate(passed) if argument == "--objects"), len(passed))
     return passed[first:]
@@ -334,6 +349,7 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         run, own = {}, self.OWN
         for case, runs, marks, expected in (
             ("the first one ever", [(1, run), (2, run)], {}, "2-1"),
+            ("the clean Mac run is due", [(1, run), (2, {"display_title": policy.CLEAN_TITLE})], {"1-1": own}, "2-1"),
             ("a finished one after the last mark", [(1, run), (2, run)], {"1-1": own}, "2-1"),
             ("two finished in the meantime", [(1, run), (2, run), (3, run)], {"1-1": own}, "2-1"),
             ("the newest one is done", [(1, run), (2, run)], {"2-1": own}, None),
@@ -350,7 +366,7 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
             with self.subTest(case):
                 changes = [(number, dict(change)) for number, change in runs]
                 self.assertEqual(expected, self.due(changes, marks))
-        self.assertEqual(policy.RUN_TITLE, ScopedRun({"inputs.native-library": True}).text(PRODUCT["run-name"]))
+        self.assertEqual(policy.CLEAN_TITLE, ScopedRun({"inputs.native-library": True}).text(PRODUCT["run-name"]))
         self.assertEqual("", ScopedRun({}).text(PRODUCT["run-name"]))
 
     def test_any_finished_run_of_product_ci_wakes_the_job_and_hands_it_nothing(self):
@@ -383,13 +399,22 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         triggers = self.workflow["on"]
         self.assertEqual(["main"], triggers["push"]["branches"])
         self.assertEqual(["native/**"], triggers["push"]["paths"])
-        self.assertTrue(self.holds("dispatch", {"github.event_name": "push"}))
+        main = {"github.ref": "refs/heads/main"}
+        self.assertTrue(self.holds("dispatch", {**main, "github.event_name": "push"}))
         self.assertEqual([{"cron": "10 18 * * *"}], triggers["schedule"])
-        self.assertTrue(self.holds("dispatch", {"github.event_name": "schedule"}))
+        self.assertTrue(self.holds("dispatch", {**main, "github.event_name": "schedule"}))
         self.assertFalse(self.holds("maintain", {"github.event_name": "push"}))
         jobs = self.workflow["jobs"]
         self.assertEqual({"actions": "write", "contents": "read"}, jobs["dispatch"]["permissions"])
         self.assertEqual({"contents": "read", "actions": "write", "issues": "write"}, jobs["maintain"]["permissions"])
+        job = jobs["dispatch"]
+        save, = (step for step in job["steps"] if "actions/cache/save@" in step.get("uses", ""))
+        for event in EVENTS:
+            for ref in ("refs/heads/main", "refs/heads/feature/x"):
+                with self.subTest(event=event, ref=ref):
+                    run = ScopedRun({"github.event_name": event, "github.ref": ref, "steps.promote.outputs.toolchain": "a" * 64})
+                    self.assertEqual(event == "push" and ref == "refs/heads/main",
+                                     run.runs(job) and run.holds(run.condition(save["if"])))
 
 
 if __name__ == "__main__":

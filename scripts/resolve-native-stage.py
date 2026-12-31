@@ -439,17 +439,19 @@ def verified_checkout(run, origin, checkout, native):
 
 def logged_upload(job, rows, name):
     action = r"Run actions/upload-artifact@[0-9a-f]{40}"
-    successful = [step["name"] for step in sorted(job["steps"], key=lambda step: step["number"])
-                  if (re.fullmatch(action, step["name"]) or step["name"].startswith(KEEPS_RESULTS))
-                  and step.get("status") == "completed" and step.get("conclusion") == "success"]
+    uploads = [step for step in sorted(job["steps"], key=lambda step: step["number"])
+               if (re.fullmatch(action, step["name"]) or step["name"].startswith(KEEPS_RESULTS))
+               and step.get("status") == "completed" and step.get("conclusion") in {"success", "failure"}]
     starts = [index for index, row in enumerate(rows) if re.fullmatch(r"##\[group\]" + action, row)]
     logged = [rows[index].removeprefix("##[group]") for index in starts]
-    if len(logged) != len(successful) or any(step != row and not step.startswith(KEEPS_RESULTS)
-                                             for step, row in zip(successful, logged)):
+    if len(logged) != len(uploads) or any(step["name"] != row and not step["name"].startswith(KEEPS_RESULTS)
+                                         for step, row in zip(uploads, logged)):
         raise ValueError(f"Upload steps and job log disagree for {name}")
 
     matches = []
-    for start in starts:
+    for start, step in zip(starts, uploads):
+        if step["conclusion"] != "success":
+            continue
         end = next((index for index in range(start + 1, len(rows))
                     if rows[index].startswith("##[group]Run ") or rows[index] == "Post job cleanup."),
                    len(rows))
@@ -593,7 +595,7 @@ def names_other_inputs(package, accepts):
 
 def check_stage(stage, domains, source):
     inventory = validate(stage, domains, set(LIBRARIES), source)
-    require_fresh_objects(inventory)
+    require_fresh_objects(inventory, allow_carried=False)
     return stage
 
 
@@ -647,7 +649,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         return None
 
     if not allow_reused_objects:
-        require_fresh_objects(match[0] if rid is None or whole_package else {rid: match[0][rid]})
+        require_fresh_objects(match[0] if rid is None or whole_package else {rid: match[0][rid]},
+                              allow_carried=rid is not None and not whole_package)
     parts = scratch / "parts"
     parts.mkdir()
     artifacts = {}
@@ -763,7 +766,7 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
                     raise
                 cached = validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
                 if not allow_reused_objects:
-                    require_fresh_objects(cached)
+                    require_fresh_objects(cached, allow_carried=rid is not None)
             if gpu_suite:
                 suite_rid, output = gpu_suite
                 if gpu_product_run:
@@ -944,7 +947,11 @@ def main():
         return 22
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
         print(f"native-stage: refused: {error}", file=sys.stderr)
-        print(f"Select a verified stage or dispatch Product CI ({WORKFLOW}) on the ref.", file=sys.stderr)
+        if isinstance(error, StageRefusal) and error.reason in {"KHAOZ_STAGE_REUSED_OBJECTS", "KHAOZ_STAGE_CARRIED_STAGE"}:
+            print(f"Make a library from nothing with: gh workflow run {WORKFLOW} --ref "
+                  f"{shlex.quote(dispatch_ref())} -f native-library=true", file=sys.stderr)
+        else:
+            print(f"Select a verified stage or dispatch Product CI ({WORKFLOW}) on the ref.", file=sys.stderr)
         return 21
     return 0
 

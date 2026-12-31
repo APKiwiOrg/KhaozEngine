@@ -8490,7 +8490,8 @@ A build without an object cache reports zero. Unavailable statistics prevent qua
 Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
 an older stage without a count. GPU qualification records carry the count from the selected stage.
 The local feed, releases, packaged GPU qualification and GPU qualification that requires an exact
-Product CI dispatch require an explicit zero count. Gate 3 also requires zero in its stage records and feed inventory.
+Product CI dispatch require an explicit zero count. The feed, releases and packaged GPU stages also require
+all four RIDs to have been built by the run itself. Gate 3 requires zero in its stage records and feed inventory.
 
 ### Object cache of Product CI
 
@@ -8507,7 +8508,8 @@ actual Apple Clang drivers and macOS SDK identity. The preprocessor wrapper hash
 bytes of dependency files, including SDK headers. Qualified Mac builds record the toolchain in their
 build receipt. A library run that builds on a Mac uses `--compile-all`. Apple Clang builds of Jolt
 omit timestamps in its precompiled header, including builds without ccache. The engine's own
-precompiled headers remain disabled in qualified builds.
+precompiled headers remain disabled in qualified builds. A same-repository PR or merge group starts with an
+empty Mac object folder and uploads the objects it compiled for three days. The job summary reports the size.
 
 A library run is Product CI dispatched with `native-library`. It builds the native library alone: the four
 `Build: native-<rid>` jobs, the world data jobs, `Package: native`, the Linux package smokes, `Test: secrets`
@@ -8536,9 +8538,9 @@ gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
 The command compiles all four platforms from nothing. The separate library run started by a push to `main`
-can take over Windows and macOS stages on a Linux runner when a stage with zero reused objects exists whose
-source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
-event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
+can take over Windows and macOS stages on a Linux runner when a stage exists whose source has the same
+repository tree and native inputs as this commit. The Windows stage requires zero reused objects. A Mac stage
+keeps its verified count, including a positive one, through `Package: native`. A merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
 native inputs. `Scope` looks first at the runs of this commit and of its parents. A search that takes over
 six minutes ends with no stage. The build job checks the tree again, names this commit in the
@@ -8552,12 +8554,18 @@ group of its ref and replaces a waiting run too, so rerun a job when none waits,
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
 GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run with takeover.
+Before dispatch, Ubuntu can promote the Mac object folder from the successful same-repository PR or merge
+group that tested the exact landing tree. It checks the producing job's upload digest and build receipt against
+the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
+key includes the Xcode and SDK digest. Once GitHub lists the new archive on `main`, the job removes the older
+generation. This promotion takes no Mac runner time.
 At 18:10 UTC the same workflow dispatches a clean run if the Mac has yet to compile the current native tree.
 The three-hour lead leaves room for builds, comparisons and typical queueing before Nightly Mac at 21:10 UTC.
 `Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
 landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
 Another Xcode or SDK is `no-partner`, so the older Mac verdict stands. Mac eligibility uses the latest
-comparison that had a partner, with a failed or cancelled check blocking reuse. A carry run gives no Mac verdict.
+comparison that had a partner, with a failed or cancelled check blocking reuse. Only dispatches titled
+`Product CI native library clean` can give a Mac verdict. Linux-only comparison history is ignored.
 Nightly Mac links an unsuccessful check in its summary, including before cache maintenance posts the switch issue.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for

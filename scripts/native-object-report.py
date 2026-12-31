@@ -2,6 +2,7 @@
 """Maintain the native object caches after a library run, taking the findings of that run as untrusted data."""
 
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -84,6 +85,24 @@ def trim_caches(differing, ended, problems):
                 problems.append(f"Could not trim the caches of {prefix}: {error}")
 
 
+def trim_promoted_mac(promoted):
+    prefix = cache_prefix("build", MAC_RID)
+    key = re.compile(rf"{prefix}[0-9a-f]{{64}}-[0-9]+")
+    ref = "refs/heads/main"
+    pages = api(f"actions/caches?key={prefix}&ref={ref}&per_page=100", "--paginate", "--slurp")
+    entries = [entry for page in pages for entry in page["actions_caches"]]
+    ids = {entry["id"] for entry in entries}
+    if ({page["total_count"] for page in pages} != {len(entries)} or len(ids) != len(entries)
+            or any(type(identifier) is not int or identifier < 1 for identifier in ids)):
+        raise ValueError("The Mac cache listing is incomplete or inconsistent")
+    matching = sorted((datetime.fromisoformat(entry["created_at"]), entry["id"], entry["key"])
+                      for entry in entries if entry["ref"] == ref and key.fullmatch(entry["key"]))
+    if not matching or matching[-1][2] != promoted:
+        raise ValueError("The promoted Mac object cache is not the newest entry on main")
+    for _, identifier, _ in matching[:-1]:
+        api(f"actions/caches/{int(identifier)}", "-X", "DELETE")
+
+
 def last_equal_commit(rid, run_id):
     """The commit of the newest earlier library run whose byte check of this platform found equal libraries."""
     for run in library_runs(api(LIBRARY_RUNS)["workflow_runs"], repository()):
@@ -148,8 +167,17 @@ def open_switch(rid, finding, run_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("findings", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("findings", type=Path, nargs="?")
+    mode.add_argument("--promoted-mac")
     args = parser.parse_args()
+    if args.promoted_mac:
+        try:
+            trim_promoted_mac(args.promoted_mac)
+        except (subprocess.CalledProcessError, ValueError, TypeError, KeyError) as error:
+            print(f"native-object-report: {error}", file=sys.stderr)
+            return 1
+        return 0
     run_id = int(os.environ["LIBRARY_RUN_ID"])
     head = os.environ["LIBRARY_HEAD_SHA"]
     refused, problems = [], []

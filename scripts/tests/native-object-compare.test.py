@@ -3,12 +3,11 @@
 
 import json
 import unittest
-from zipfile import ZipFile
 
 from side_by_side import SideBySide
 from native_object_fixture import RID, TODAY, Fixture
 from native_object_policy import MAC_RID
-from native_stage import library_path, read_inventory, sha256, symbol_path, write_inventory
+from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
 MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
 
@@ -103,25 +102,8 @@ class CompareTests(Fixture):
                 write_inventory(partner, entries)
                 job_name = f"Build: native-{MAC_RID}"
                 job_id = self.publish(partner, run_id=42)[job_name]
-                listing = self.host / "actions_runs_42_attempts_1_jobs?per_page=100"
-                recorded = json.loads(listing.read_text())
-                job = next(row for row in recorded["jobs"] if row["id"] == job_id)
-                artifact_id = job_id + 200
-                archive = self.host / f"actions_artifacts_{artifact_id}_zip"
-                with ZipFile(archive, "w") as bundle:
-                    for name, contents in mac_evidence(partner, digest, sdk, object_name).items():
-                        bundle.writestr(name, contents)
-                upload = job["steps"][-1]
-                name = f"native-results-{MAC_RID}"
-                job["steps"].append(dict(upload, number=upload["number"] + 1, name=f"Keep test results: {name}"))
-                listing.write_text(json.dumps(recorded))
-                (self.host / f"actions_jobs_{job_id}").write_text(json.dumps(job))
-                rows = [f"##[group]{upload['name']}", f"  name: {name}", "##[endgroup]",
-                        f"SHA256 digest of uploaded artifact is {sha256(archive)}",
-                        f"Artifact {name} has been successfully uploaded! Final size is {archive.stat().st_size} bytes. "
-                        f"Artifact ID is {artifact_id}"]
-                with (self.host / f"actions_jobs_{job_id}_logs").open("a") as log:
-                    log.writelines(f"2026-01-01T00:00:00Z {row}\n" for row in rows)
+                archive = self.publish_upload(42, job_id, f"native-results-{MAC_RID}",
+                                              mac_evidence(partner, digest, sdk, object_name), keep_results=True)
                 if corrupt:
                     archive.write_bytes(archive.read_bytes() + b"x")
                 code = int(expected in {"different", "unreadable"})

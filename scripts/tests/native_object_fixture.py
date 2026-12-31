@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -129,6 +130,30 @@ class Fixture(unittest.TestCase):
             entry["source"]["commit"] = merge
         write_inventory(stage, inventory)
         return self.publish(stage, run_id=run_id, event="pull_request", commit=head, checkout=merge, day=day)
+
+    def publish_upload(self, run, job_id, name, files, *, conclusion="success", keep_results=False):
+        listing = self.host / f"actions_runs_{run}_attempts_1_jobs?per_page=100"
+        recorded = json.loads(listing.read_text())
+        job = next(row for row in recorded["jobs"] if row["id"] == job_id)
+        upload = job["steps"][-1]
+        action = next(step["name"] for step in job["steps"] if "Run actions/upload-artifact@" in step["name"])
+        job["steps"].append(dict(upload, number=upload["number"] + 1, conclusion=conclusion,
+                                 name=f"Keep test results: {name}" if keep_results else action))
+        listing.write_text(json.dumps(recorded))
+        (self.host / f"actions_jobs_{job_id}").write_text(json.dumps(job))
+        artifact_id = job_id + 200 + upload["number"]
+        archive = self.host / f"actions_artifacts_{artifact_id}_zip"
+        rows = [f"##[group]{action}", f"  name: {name}", "##[endgroup]"]
+        if conclusion == "success":
+            with ZipFile(archive, "w") as bundle:
+                for path, contents in files.items():
+                    bundle.writestr(path, contents)
+            rows.extend((f"SHA256 digest of uploaded artifact is {sha256(archive)}",
+                         f"Artifact {name} has been successfully uploaded! Final size is {archive.stat().st_size} bytes. "
+                         f"Artifact ID is {artifact_id}"))
+        with (self.host / f"actions_jobs_{job_id}_logs").open("a") as log:
+            log.writelines(f"2026-01-01T00:00:00Z {row}\n" for row in rows)
+        return archive
 
     def another_tree(self):
         """A commit after a change outside native/, so the native inputs stay and the tree does not."""

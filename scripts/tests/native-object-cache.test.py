@@ -39,7 +39,7 @@ class SwitchTests(Fixture):
         for number, (conclusion, checks, *changes) in enumerate(runs):
             run = dict(id=900 + number, run_attempt=1, head_sha=self.commit, head_branch="main",
                        event="workflow_dispatch", status="completed" if conclusion else "in_progress",
-                       conclusion=conclusion, display_title=policy.RUN_TITLE,
+                       conclusion=conclusion, display_title=policy.CLEAN_TITLE,
                        head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
             run.update(*changes)
             attempt = run["run_attempt"]
@@ -131,6 +131,12 @@ class SwitchTests(Fixture):
         self.git("commit", "-qm", "Change native")
         self.assertEqual("true", self.run_script("mac-night")["build"])
 
+    def test_mac_lookup_does_not_read_the_older_linux_only_library_jobs(self):
+        self.publish_library_runs(("success", ("success", "success"), {"display_title": policy.RUN_TITLE}),
+                                  ("success", ("success", "success", "no-partner")))
+        (self.host / "actions_runs_900_attempts_1_jobs?per_page=100").unlink()
+        self.run_script("mac-night", "--report")
+
     def test_an_entry_that_the_run_would_restore_before_that_of_main_turns_reuse_off(self):
         group = {"event": "merge_group", "GITHUB_REF": QUEUE, "GITHUB_BASE_REF": ""}
         stacked = {"GITHUB_BASE_REF": BASE.removeprefix("refs/heads/")}
@@ -178,7 +184,11 @@ class TakeOverTests(Fixture):
         self.run_script("verify-takeover", "--rid", rid, "--producers", json.dumps(producers), str(stage), code=code)
 
     def test_a_stage_of_the_same_tree_is_taken_over_into_the_package_of_this_commit(self):
-        self.publish_pull_request(self.stage("landing", reused=5), run_id=42)
+        landing = self.stage("landing")
+        entries = read_inventory(landing)
+        entries[policy.MAC_RID]["reused_objects"] = 5
+        write_inventory(landing, entries)
+        self.publish_pull_request(landing, run_id=42)
         rids, producers, destination = self.take_over()
         self.assertEqual(["osx-arm64", "win-x64"], rids)
         self.assertEqual({rid: {"run": 42, "attempt": 1} for rid in rids}, producers)
@@ -195,6 +205,7 @@ class TakeOverTests(Fixture):
                        cwd=self.repo, check=True, capture_output=True, env=self.env)
         entries = read_inventory(merged)
         self.assertEqual({self.commit}, {entry["source"]["commit"] for entry in entries.values()})
+        self.assertEqual(5, entries[policy.MAC_RID]["reused_objects"])
         for rid in rids:
             origin = entries[rid]["taken_over"]
             self.assertEqual((42, 1), (origin["run"], origin["attempt"]))
@@ -222,10 +233,48 @@ class TakeOverTests(Fixture):
     def test_a_stage_with_reused_objects_is_built_again(self):
         stage = self.stage("reused")
         inventory = read_inventory(stage)
-        inventory["osx-arm64"]["reused_objects"] = 2
+        inventory["win-x64"]["reused_objects"] = 2
         write_inventory(stage, inventory)
         self.publish(stage, run_id=42)
-        self.assertEqual(["win-x64"], self.take_over()[0])
+        self.assertEqual([policy.MAC_RID], self.take_over()[0])
+
+    def test_mac_objects_require_the_exact_successful_landing_and_its_logged_archive(self):
+        cache = self.temp / "mac-native-objects"
+        object_path = "a/b/testR"
+        archive_name = f"native-objects-build-{policy.MAC_RID}"
+        for fault in ("none", "fork", "other tree", "wrong receipt", "changed archive", "advanced main", "upload failed"):
+            with self.subTest(fault=fault):
+                self.withdraw_runs()
+                shutil.rmtree(cache, ignore_errors=True)
+                stage = self.stage(f"stage-{fault}")
+                jobs = self.publish_pull_request(stage, run_id=42)
+                if fault == "fork":
+                    self.spoil(jobs, "comes from a fork")
+                entry = read_inventory(stage)[policy.MAC_RID]
+                source = entry["source"] if fault != "wrong receipt" else {**entry["source"], "commit": self.commit}
+                digest = "a" * 64
+                receipt = {"rid": policy.MAC_RID, "source": source, "reused_objects": 0, "mac_toolchain": {"digest": digest}}
+                archive = self.publish_upload(42, jobs[f"Build: native-{policy.MAC_RID}"], archive_name,
+                                              {object_path: "compiled", "qualified-build.json": json.dumps(receipt)},
+                                              conclusion="failure" if fault == "upload failed" else "success")
+                if fault == "changed archive":
+                    archive.write_bytes(archive.read_bytes() + b"x")
+                if fault == "other tree":
+                    self.another_tree()
+                main = self.git("rev-parse", "HEAD") if fault != "advanced main" else source["commit"]
+                (self.host / "git_ref_heads_main").write_text(json.dumps({"object": {"sha": main}}))
+                result = self.run_script("promote-mac", str(cache), code=int(fault != "none"))
+                if fault == "none":
+                    self.assertEqual({"toolchain": digest}, result)
+                    self.assertEqual("compiled", (cache / object_path).read_text())
+                    self.assertFalse((cache / "qualified-build.json").exists())
+                else:
+                    self.assertEqual({}, result)
+                    self.assertFalse(cache.exists())
+                if fault == "other tree":
+                    self.git("switch", "--detach", self.commit)
+                if fault == "upload failed":
+                    self.assertIn(policy.MAC_RID, self.take_over()[0])
 
     def test_no_stage_builds_both(self):
         self.assertEqual([], self.take_over()[0])
@@ -312,25 +361,38 @@ if args[:1] == ['api'] and '-X' not in args:
         folder.mkdir(exist_ok=True)
         (folder / f"native-object-compare-{rid}.json").write_text(json.dumps(record))
 
-    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None):
+    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None, promoted=None):
         output = self.temp / "output"
         output.write_text("")
         (self.host / "calls").unlink(missing_ok=True)
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"), str(self.findings)], cwd=self.temp,
+            [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"),
+             *(["--promoted-mac", promoted] if promoted else [str(self.findings)])], cwd=self.temp,
             env={**os.environ, "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                  "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine",
                  "LIBRARY_RUN_ID": "900", "LIBRARY_HEAD_SHA": self.head, "LIBRARY_ENDED": ended,
                  "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"},
             capture_output=True, text=True, timeout=60)
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
-        self.assertEqual("done=true\n" if code == 0 or done else "", output.read_text())
+        self.assertEqual("done=true\n" if not promoted and (code == 0 or done) else "", output.read_text())
         calls = [json.loads(line) for line in (self.host / "calls").read_text().splitlines()]
         deleted = {int(call[-1].rpartition("/")[2]) for call in calls if "DELETE" in call}
         return calls, deleted
 
     def opened(self, calls):
         return [call for call in calls if call[:2] in (["issue", "create"], ["issue", "comment"])]
+
+    def test_only_a_listed_new_mac_generation_replaces_older_main_entries(self):
+        prefix = policy.cache_prefix("build", policy.MAC_RID)
+        keys = [f"{prefix}{'a' * 64}-{number}" for number in range(1, 5)]
+        entries = [dict(id=number, key=key, created_at=f"2026-12-30T0{number}:00:00Z",
+                        ref="refs/heads/main" if number < 3 else "refs/pull/7/merge")
+                   for number, key in enumerate(keys[:3], 1)]
+        endpoint = f"actions/caches?key={prefix}&ref=refs/heads/main&per_page=100"
+        for promoted, total, deleted in ((keys[1], 3, {1}), (keys[3], 3, set()), (keys[1], 4, set())):
+            with self.subTest(promoted=promoted, total=total):
+                self.answer(endpoint, [{"total_count": total, "actions_caches": entries[::-1]}])
+                self.assertEqual(deleted, self.report(promoted=promoted, code=int(not deleted))[1])
 
     def test_without_a_difference_the_two_newest_entries_of_each_prefix_stay(self):
         for case, changes in (

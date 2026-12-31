@@ -16,8 +16,8 @@ from urllib.parse import quote
 from zipfile import BadZipFile
 
 RESOLVER = runpy.run_path(str(Path(__file__).with_name("resolve-native-stage.py")))
-from native_object_policy import (CACHE_ENTRIES, COMPARE_JOB, COMPARED_RIDS, LIBRARY_RUNS, LINUX_RIDS, MAC_RID,
-                                  NO_PARTNER_STEP, REUSE_EVENTS, RUN_TITLE, SWITCH_LABEL, TAKEOVER_RIDS,
+from native_object_policy import (CACHE_ENTRIES, CARRY_TITLE, CLEAN_TITLE, COMPARE_JOB, COMPARED_RIDS, LIBRARY_RUNS, LINUX_RIDS, MAC_RID,
+                                  NO_PARTNER_STEP, REUSE_EVENTS, SWITCH_LABEL, TAKEOVER_RIDS,
                                   byte_check_passed, library_runs, switched_off)
 from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import (domain_set, inventory_files, object_reuse_count, read_inventory, require_fresh_objects, sha256, validate,
@@ -79,8 +79,9 @@ def confirmed_rids():
 
 
 def mac_library_runs(*, clean_only=False):
+    titles = (CLEAN_TITLE,) if clean_only else (CLEAN_TITLE, CARRY_TITLE)
     for run in library_runs(library_listing()["workflow_runs"], REPO):
-        if not clean_only or run["display_title"] == RUN_TITLE:
+        if run["display_title"] in titles:
             jobs = library_jobs(run["id"], run["run_attempt"], run["head_sha"]) if run["status"] == "completed" else []
             yield run, jobs
 
@@ -192,14 +193,18 @@ def mac_objects(folder, source, reused):
     return toolchain, objects
 
 
-def mac_differences(folder, fresh, record):
+def mac_upload(folder, record, name):
     producer = record["producer"]
     job = RESOLVER["github_object"](f"actions/jobs/{producer['job']}")
     if (job["id"], job["run_id"], job["name"], job["conclusion"]) != (
             producer["job"], producer["run"], f"Build: native-{MAC_RID}", "success"):
-        raise ValueError("Mac results do not come from the qualified stage job")
-    upload = RESOLVER["logged_upload"](job, RESOLVER["rows_for_job"](job), f"native-results-{MAC_RID}")
-    RESOLVER["download_verified"](upload, folder)
+        raise ValueError("Mac artifact does not come from the qualified stage job")
+    upload = RESOLVER["logged_upload"](job, RESOLVER["rows_for_job"](job), name)
+    return RESOLVER["download_verified"](upload, folder)
+
+
+def mac_differences(folder, fresh, record):
+    mac_upload(folder, record, f"native-results-{MAC_RID}")
     toolchain, objects = mac_objects(folder, record["producer_source"], record["reused_objects"])
     clean, expected = fresh
     if clean["digest"] != toolchain["digest"]:
@@ -320,19 +325,54 @@ def landing_runs_first():
     return sorted(RESOLVER["successful_runs"](), key=lambda run: run["headSha"] not in near)
 
 
+def promote_mac(args):
+    source = pack_source_identity()
+    candidates = [run for run in landing_runs_first() if run["event"] in REUSE_EVENTS]
+    destination = args.destination.resolve()
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        work = Path(temp)
+        _, record = hosted_stage(work / "stage", shipping_domains(), source, MAC_RID, work / "proof.json", candidates,
+                                 tree=source["tree"], allow_reused_objects=True)
+        folder = work / "objects"
+        size = mac_upload(folder, record, f"native-objects-build-{MAC_RID}")
+        receipt = folder / "qualified-build.json"
+        if receipt.stat().st_size > 65536:
+            raise ValueError("Mac object receipt is too large")
+        built = json.loads(receipt.read_text())
+        if (built["rid"], built["source"], object_reuse_count(MAC_RID, built)) != (
+                MAC_RID, record["producer_source"], record["reused_objects"]):
+            raise ValueError("The Mac object folder does not describe the tested landing")
+        toolchain = built["mac_toolchain"]["digest"]
+        if not re.fullmatch(r"[0-9a-f]{64}", toolchain) or not any(folder.glob("[0-9a-f]/**/*R")):
+            raise ValueError("The Mac object folder lacks a toolchain or compiled objects")
+        producer = record["producer"]
+        candidate = next(run for run in candidates if run["databaseId"] == producer["run"])
+        job = RESOLVER["producer"](RESOLVER["attempt_jobs"](candidate), f"Build: native-{MAC_RID}")
+        if job["id"] != producer["job"]:
+            raise ValueError("A newer Product CI attempt replaced the Mac object producer")
+        if RESOLVER["github_object"]("git/ref/heads/main")["object"]["sha"] != source["commit"]:
+            raise ValueError("Main advanced before this Mac object folder could be promoted")
+        receipt.unlink()
+        folder.rename(destination)
+    summarize(f"Promoting {size:,} bytes of Mac objects from {run_url(record['producer']['run'])}.")
+    output("toolchain", toolchain)
+
+
 def takeover(args):
     source = pack_source_identity()
     domains = shipping_domains()
     args.destination.mkdir(parents=True, exist_ok=True)
     producers = {}
+    runs = landing_runs_first()
     for rid in TAKEOVER_RIDS:
         with tempfile.TemporaryDirectory(dir=args.destination) as temp:
             try:
                 # The same tree is every source and script byte for byte, whichever commit and event built it.
                 stage, record = hosted_stage(Path(temp) / "stage", domains, source, rid, Path(temp) / "proof.json",
-                                             landing_runs_first(), tree=source["tree"])
-            except (StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
-                summarize(f"`{rid}`: no library from nothing of this tree to take over, so it is built. {error}")
+                                             runs, tree=source["tree"], allow_reused_objects=rid == MAC_RID)
+                object_reuse_count(rid, record)
+            except (ValueError, StageUnavailable, RESOLVER["GitHubTransientFailure"]) as error:
+                summarize(f"`{rid}`: no qualified library of this tree to take over, so it is built. {error}")
                 continue
             shutil.move(stage, args.destination / rid)
             producer = record["producer"]
@@ -347,9 +387,11 @@ def verify_takeover(args):
     stage = args.stage.resolve(strict=True)
     source = pack_source_identity()
     domains = shipping_domains()
-    require_fresh_objects(validate(stage, domains, {args.rid}, source))
-    entries = read_inventory(stage)
+    entries = validate(stage, domains, {args.rid}, source)
+    if args.rid != MAC_RID:
+        require_fresh_objects(entries)
     entry = entries[args.rid]
+    object_reuse_count(args.rid, entry)
     origin = entry["source"]
     if (origin["tree"], origin["native_inputs"]) != (source["tree"], source["native_inputs"]):
         raise ValueError(f"The {args.rid} stage was built from another tree than {source['commit']}")
@@ -389,6 +431,7 @@ def main():
     added.add_argument("--results", type=Path)
     added.add_argument("--finding", required=True, type=Path)
     command("mac-night", mac_night).add_argument("--report", action="store_true")
+    command("promote-mac", promote_mac).add_argument("destination", type=Path)
     command("takeover", takeover).add_argument("destination", type=Path)
     taken = {"verify-takeover": command("verify-takeover", verify_takeover), "world-data": command("world-data", world_data)}
     for added in taken.values():
@@ -398,7 +441,7 @@ def main():
     args = parser.parse_args()
     try:
         return args.handler(args) or 0
-    except (*RESOLVER["INVALID_INVENTORY"], StageUnavailable, RESOLVER["GitHubTransientFailure"],
+    except (*RESOLVER["INVALID_INVENTORY"], BadZipFile, StageUnavailable, RESOLVER["GitHubTransientFailure"],
             subprocess.CalledProcessError) as error:
         print(f"native-object-cache: {error}", file=sys.stderr)
         return 1

@@ -25,9 +25,9 @@ jobs:
   # A newer library run replaces a waiting one in Product CI's concurrency group, and never a running one.
   dispatch:
     name: Build
-    if: github.event_name == 'push' || github.event_name == 'schedule'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     concurrency:
       group: native-library-dispatch
       cancel-in-progress: false
@@ -36,11 +36,32 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'schedule'
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      - id: promote
+        name: Qualify the landing's Mac objects
+        if: github.event_name == 'push'
+        timeout-minutes: 6
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/native-object-cache.py promote-mac mac-native-objects >> "$GITHUB_OUTPUT"
+      - id: save-mac
+        if: github.event_name == 'push' && steps.promote.outputs.toolchain
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mac-native-objects
+          key: native-objects-v1-build-osx-arm64-${{ steps.promote.outputs.toolchain }}-${{ github.run_id }}
+      - name: Trim the previous Mac object generation
+        if: steps.promote.outputs.toolchain && steps.save-mac.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_KEY: native-objects-v1-build-osx-arm64-${{ steps.promote.outputs.toolchain }}-${{ github.run_id }}
+        run: python3 -B scripts/native-object-report.py --promoted-mac "$MAC_KEY"
       - id: mac-due
         if: github.event_name == 'schedule'
         env:
@@ -79,7 +100,8 @@ jobs:
           runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&per_page=100" |
             jq -r --arg repository "$GITHUB_REPOSITORY" '[.workflow_runs[] | select(.status == "completed" and
               .event == "workflow_dispatch" and .head_branch == "main" and
-              (.display_title == "Product CI native library" or .display_title == "Product CI native library carry") and
+              (.display_title == "Product CI native library" or .display_title == "Product CI native library carry" or
+                .display_title == "Product CI native library clean") and
               .head_repository.full_name == $repository)] | sort_by(-.id)[:10][] |
               "\(.id) \(.run_attempt) \(.head_sha) \(.updated_at)"')
           newest='' oldest='' marked=''

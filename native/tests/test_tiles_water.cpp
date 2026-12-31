@@ -93,9 +93,13 @@ test::product_input water_world(std::vector<test::region_draft> residents) {
     return input;
 }
 
-/// A pool of two rectangles before a higher one of a single tile, and a region whose settings end before its water.
+/// A pool of two rectangles beside water that does not draw, before a higher one of a single tile, and a region whose
+/// settings end before its water.
 test::product_input two_pool_world() {
-    auto pools = pools_at(home, {tile_index(1, 2), tile_index(2, 2), tile_index(1, 3), tile_index(6, 3)});
+    auto pools =
+        pools_at(home, {tile_index(1, 2), tile_index(2, 2), tile_index(3, 2), tile_index(1, 3), tile_index(6, 3)});
+    pools.planes.front().settings.emplace(tile_count, std::uint8_t{0});
+    test::set_tile(pools.planes.front().settings, tile_index(3, 2), tile_setting::NoDraw);
     test::set_tile(pools.planes.front().heights, tile_index(7, 4), 187);
     auto cut = pools_at(broken, {tile_index(5, 0), tile_index(1, 2)});
     cut.planes.front().settings.emplace(5, std::uint8_t{0});

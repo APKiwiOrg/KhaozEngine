@@ -22,6 +22,7 @@ internal sealed class NavPathStands
 {
     private readonly NavPathWorld _world;
     private NavNativeHandle? _hold;
+    private int _askedAt = -1;
 
     internal NavPathStands(NavPathWorld world, khaoz_nav_waypoint_stand[] rows, NavNativeHandle hold)
     {
@@ -33,7 +34,19 @@ internal sealed class NavPathStands
 
     internal khaoz_nav_waypoint_stand[] Rows { get; }
 
-    internal bool IsCurrent => _hold is { } hold && hold.RouteIsCurrent();
+    /// <summary>Whether the map still has these blocks. A route stays current until the map changes.</summary>
+    internal bool IsCurrent
+    {
+        get
+        {
+            if (_hold is not { } hold) return false;
+            int revision = _world.Revision;
+            if (revision == _askedAt) return true;
+            if (!hold.RouteIsCurrent()) return false;
+            _askedAt = revision;
+            return true;
+        }
+    }
 
     internal void LetGo()
     {

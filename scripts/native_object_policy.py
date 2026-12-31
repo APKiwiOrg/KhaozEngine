@@ -7,6 +7,7 @@ LINUX_RIDS = ("linux-x64", "linux-arm64")
 TAKEOVER_RIDS = ("osx-arm64", "win-x64")
 REUSE_EVENTS = ("pull_request", "merge_group")
 CACHE_JOBS = ("build", "worlddata")
+SANITIZER_CACHE_PREFIX = "native-sanitizer-objects-v1-"
 SHADER_CACHE_PREFIXES = tuple(f"shader-stages-v1-{platform}-"
                               for platform in ("Linux-X64", "Linux-ARM64", "macOS-ARM64", "Windows-X64"))
 KEPT_CACHE_ENTRIES = 1

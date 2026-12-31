@@ -10,12 +10,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent
 sys.path[:0] = [str(SCRIPTS), str(Path(__file__).resolve().parent)]
 import native_object_policy as policy
-from packed_gpu_gate_workflows import Document
+from packed_gpu_gate_workflows import Document, STATUS, status_checked
 
 ScopedRun = runpy.run_path(str(Path(__file__).with_name("ci-product-build.test.py")))["ScopedRun"]
 PRODUCT = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text(encoding="utf-8")).read()
@@ -260,13 +261,29 @@ class CacheTestToolTests(unittest.TestCase):
         forwarded = set(re.findall(r"(?<=-e )\w+", check["run"]))
         self.assertLessEqual({"KHAOZ_NATIVE_TEST_CCACHE", "GITHUB_ACTIONS"}, forwarded)
 
-    def test_sanitizer_retention_keeps_one_after_success_and_none_after_failure(self):
+    def test_only_a_failed_scheduled_main_run_purges_sanitizer_objects(self):
         path = ROOT / ".github/workflows/native-sanitizer-cache.yml"
         workflow = Document(path.name, path.read_text(encoding="utf-8")).read()
-        trim, = [step for step in workflow["jobs"]["objects"]["steps"] if "gh cache delete" in step.get("run", "")]
-        for status, retained in (("success", "1"), ("failure", "0")):
-            with self.subTest(status=status):
-                self.assertEqual(retained, ScopedRun({"job.status": status}).text(trim["env"]["KEEP"]))
+        self.assertEqual(policy.SANITIZER_CACHE_PREFIX, workflow["env"]["KEY"])
+        restore = step("native-sanitized", "name", "Restore sanitizer objects")
+        self.assertEqual(policy.SANITIZER_CACHE_PREFIX, restore["with"]["restore-keys"])
+        purge, = [item for item in workflow["jobs"]["objects"]["steps"]
+                  if any(command in item.get("run", "") for command in ("native-object-report.py", "gh cache delete"))]
+        self.assertEqual("python3 -B scripts/native-object-report.py --purge-sanitizer", purge["run"])
+        for event, ref, status, expected in (
+            ("schedule", "main", "failure", True),
+            ("schedule", "main", "success", False),
+            ("schedule", "main", "cancelled", False),
+            ("workflow_dispatch", "main", "failure", False),
+            ("push", "main", "failure", False),
+            ("schedule", "other", "failure", False),
+        ):
+            with self.subTest(event=event, ref=ref, status=status):
+                run = ScopedRun({"github.event_name": event, "github.ref": f"refs/heads/{ref}", "job.status": status})
+                condition = run.condition(purge["if"])
+                with patch.dict(STATUS, failure=status == "failure", cancelled=status == "cancelled"):
+                    allowed = run.holds(condition) and (status_checked(condition) or status == "success")
+                self.assertEqual(expected, allowed)
 
 
 class MaintenanceWorkflowTests(unittest.TestCase):

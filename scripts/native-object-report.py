@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, KEPT_CACHE_ENTRIES, LIBRARY_RUNS,
-                                  LINUX_RIDS, SHADER_CACHE_PREFIXES, SWITCH_LABEL, cache_prefix, library_runs, names)
+                                  LINUX_RIDS, SANITIZER_CACHE_PREFIX, SHADER_CACHE_PREFIXES, SWITCH_LABEL, cache_prefix,
+                                  library_runs, names)
 
 STATUSES = ("equal", "different", "no-partner", "unreadable")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -76,31 +77,61 @@ def cached_entries():
     ids = {entry["id"] for entry in entries}
     if ({page["total_count"] for page in pages} != {len(entries)} or len(ids) != len(entries)
             or any(type(identifier) is not int or identifier < 1 for identifier in ids)):
-        raise ValueError("The cache listing is incomplete or inconsistent")
+        return None
     return [entry for entry in entries if entry["ref"] == MAIN_REF]
 
 
-def trim_caches(differing, ended, problems):
-    """Keep one newest archive per family except those invalidated by a differing library."""
-    families = {cache_prefix(job, rid): rid for job in CACHE_JOBS for rid in LINUX_RIDS}
-    families.update(dict.fromkeys(SHADER_CACHE_PREFIXES))
+def cache_deletions(entries, differing, ended, purge_sanitizer):
+    families = {}
+    if not purge_sanitizer:
+        suffix = r"[0-9a-f]{64}-[0-9]+"
+        families.update({cache_prefix(job, rid): (suffix, rid) for job in CACHE_JOBS for rid in LINUX_RIDS})
+        families.update(dict.fromkeys(SHADER_CACHE_PREFIXES, (suffix, None)))
+    families[SANITIZER_CACHE_PREFIX] = (r"[0-9]+", None)
+    cutoff = datetime.fromisoformat(ended) if differing else None
+    keep = 0 if purge_sanitizer else KEPT_CACHE_ENTRIES
+    deletes = []
+    for prefix, (suffix, rid) in families.items():
+        key = re.compile(re.escape(prefix) + suffix)
+        matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"])
+                    for entry in entries if key.fullmatch(entry["key"])]
+        if rid in differing:
+            deletes.extend(identifier for created, identifier in matching if created <= cutoff)
+        else:
+            deletes.extend(identifier for _, identifier in sorted(matching, reverse=True)[keep:])
+    return deletes
+
+
+def delete_cache(identifier):
+    command = ["gh", "api", "--include", "-X", "DELETE", f"repos/{repository()}/actions/caches/{identifier}"]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        status = re.match(r"HTTP/\S+ ([0-9]{3})(?:\s|$)", result.stdout)
+        if status is None:
+            raise ValueError(f"gh exited with code {result.returncode}")
+        if status[1] != "404":
+            raise ValueError(f"GitHub returned HTTP {status[1]}")
+
+
+def trim_caches(differing, ended, problems, *, purge_sanitizer=False):
     try:
         entries = cached_entries()
-        deletes = []
-        for prefix, rid in families.items():
-            key = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}-[0-9]+")
-            matching = [(datetime.fromisoformat(entry["created_at"]), entry["id"])
-                        for entry in entries if key.fullmatch(entry["key"])]
-            if rid in differing:
-                cutoff = datetime.fromisoformat(ended)
-                deletes.extend(identifier for created, identifier in matching if created <= cutoff)
+        if entries is None:
+            message = "The cache listing is incomplete or inconsistent. Skipping deletion."
+            if differing or purge_sanitizer:
+                problems.append(message)
             else:
-                matching.sort(reverse=True)
-                deletes.extend(identifier for _, identifier in matching[KEPT_CACHE_ENTRIES:])
-        for identifier in deletes:
-            api(f"actions/caches/{identifier}", "-X", "DELETE")
-    except (subprocess.CalledProcessError, ValueError, TypeError, KeyError) as error:
+                print(f"native-object-report: {message}", file=sys.stderr)
+            return
+        deletes = cache_deletions(entries, differing, ended, purge_sanitizer)
+    except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
         problems.append(f"Could not trim the caches: {error}")
+        return
+    for identifier in deletes:
+        try:
+            delete_cache(identifier)
+        except (OSError, ValueError) as error:
+            problems.append(f"Could not delete cache {identifier}: {error}")
 
 
 def last_equal_commit(rid, run_id):
@@ -167,15 +198,19 @@ def open_switch(rid, finding, run_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("findings", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("findings", type=Path, nargs="?")
+    mode.add_argument("--purge-sanitizer", action="store_true")
     args = parser.parse_args()
-    run_id = int(value) if (value := os.environ.get("LIBRARY_RUN_ID")) else None
+    run_id = None
+    if not args.purge_sanitizer and (value := os.environ.get("LIBRARY_RUN_ID")):
+        run_id = int(value)
     refused, problems = [], []
     findings = (read_findings(args.findings, os.environ["LIBRARY_HEAD_SHA"], refused)
                 if run_id and args.findings.is_dir() else {})
     differing = {rid: finding for rid, finding in findings.items() if finding["status"] == "different"}
     # The caches go first, so a switch that cannot be opened still leaves nothing to reuse.
-    trim_caches(differing, os.environ.get("LIBRARY_ENDED"), problems)
+    trim_caches(differing, os.environ.get("LIBRARY_ENDED"), problems, purge_sanitizer=args.purge_sanitizer)
     for rid, finding in differing.items():
         try:
             open_switch(rid, finding, run_id)

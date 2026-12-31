@@ -8521,8 +8521,9 @@ failed the result is `unreadable`, unless another run differs.
 `no-partner` means that no run holds such a library. A run that built none, one whose artifact expired and one
 from a fork hold none. A run that does hold one and cannot be read, such as after a missing log, a changed log
 format or an artifact that differs from its logged digest, makes the result `unreadable`, unless another run
-differs. The job is then red and saves nothing, but no cache is deleted and no switch opens. Rerun the failed job
-to repair it, within the day for which the compiled objects are kept, or dispatch a new library run.
+differs. The job is then red and saves nothing. Maintenance can still trim old generations. An unreadable
+finding triggers neither a difference purge nor a switch issue. Rerun the failed job within the day for which the
+compiled objects are kept, or dispatch a new library run.
 
 ```sh
 gh workflow run product-ci.yml --ref main -f native-library=true
@@ -8551,12 +8552,14 @@ It takes nothing from the run that woke it. It asks GitHub for the finished libr
 artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
 oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-Maintenance keeps the newest archive on `main` for each Linux object job and platform and each shader runner OS
-and architecture, even when no library is due. An incomplete or failed cache listing leaves the archives alone.
+Maintenance keeps the newest archive on `main` for each Linux object job and platform, each shader runner OS
+and architecture, and the sanitizer objects, even when no library is due. An incomplete or failed cache listing
+leaves the archives alone. If the pages disagree, maintenance logs the deferral and exits successfully unless a
+difference purge is due. A failed list request leaves the job red. An archive already removed counts as deleted.
 A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
-`different` it deletes all entries of that platform from
-before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
-every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
+`different` it deletes all entries of that platform created at or before the end of that run and opens the switch
+issue, or comments on the open one, with the differing files and every landing since the last good comparison of
+a library run. A comparison is good when the bytes were equal to
 those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
@@ -8564,10 +8567,14 @@ no difference. When GitHub lets the job down it leaves no mark, and the next one
 The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
 archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
 around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
-caches use 0.84 GB. The sanitizer workflow retains its newest archive and purges its family after a failed
-scheduled clean run. A fill can briefly hold both the old and new archives. The planned macOS generation has
-0.65 GB of room and brings the projected total to 5.86 GB lasting and 9.58 GB when the native, sanitizer and
-shader fills overlap. Make room before adding a cache family and check both budgets.
+caches use 0.84 GB. The planned macOS generation has 0.65 GB of room and brings the projected lasting total
+to 5.86 GB. With one replacement each for the native, sanitizer and shader archives, simultaneous fills
+are projected at 9.58 GB using the measured Linux sizes before level 9 compression. Trimming waits for the
+end of the next Product CI or Shader stage cache run. A second library run can save archives before then
+and take usage over 10 GB. [GitHub evicts archives in order of oldest access](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
+when the cache exceeds its quota. An evicted archive can cost a rebuild. The same object checks still apply to any
+cache hit.
+Make room before adding a cache family and check both budgets. Windows caching waits until its budget is settled.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 
@@ -8773,8 +8780,9 @@ Nothing that ships reads the cache, and the qualified shipping builds compile ev
 
 Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
 the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
-tests, so a wrongly reused object shows within a day. When that run fails it deletes the saved objects, and every build
-compiles from nothing until a run on `main` saves new ones.
+tests, so a wrongly reused object shows within a day. When the scheduled run fails it purges the sanitizer archives
+on `main` after a complete listing. Once the purge succeeds, every build compiles from nothing until a run on
+`main` saves new objects.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

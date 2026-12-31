@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import shutil
 import subprocess
@@ -422,22 +423,29 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             git(root, "add", "native")
             git(root, "commit", "-qm", "Install cache inputs")
             build = root / "build"
+            objects = root / "objects"
+            filled_objects = root / "filled-objects"
 
-            def compile_fixture(*, compile_all=False):
-                BUILD(rid, "fixture", build, [], native, objects=root / "objects", compile_all=compile_all, ccache=ccache)
+            def compile_fixture(cache, *, compile_all=False):
+                BUILD(rid, "fixture", build, [], native, objects=cache, compile_all=compile_all, ccache=ccache)
                 receipt = json.loads((build / "qualified-build.json").read_text())
                 shutil.rmtree(build)
                 return receipt
 
-            cold = compile_fixture()
+            cold = compile_fixture(objects)
             self.assertEqual(cold["reused_objects"], 0)
-            warm = compile_fixture()
+            warm = compile_fixture(objects)
             self.assertEqual(warm["reused_objects"], 2)
             self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
-            fresh = compile_fixture(compile_all=True)
+            fresh = compile_fixture(filled_objects, compile_all=True)
             self.assertEqual(fresh["reused_objects"], 0)
             self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
-            reused_after_fill = compile_fixture()
+            entry = next((path for path in filled_objects.rglob("*") if path.is_file() and
+                          re.fullmatch(r"[0-9a-f]{40}", "".join(path.relative_to(filled_objects).parts))), None)
+            self.assertIsNotNone(entry, "Compile-all must store a ccache object in the empty cache")
+            header = subprocess.check_output([ccache, "--inspect", entry], text=True).splitlines()
+            self.assertIn("Compression level: 9", header)
+            reused_after_fill = compile_fixture(filled_objects)
             self.assertEqual(reused_after_fill["reused_objects"], warm["reused_objects"])
             self.assertEqual(reused_after_fill["build_library_sha256"], fresh["build_library_sha256"])
 
@@ -446,7 +454,7 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             wrapper.write_text(f'#!/bin/sh\n[ "$1" != "--print-log-stats" ] || exit 1\nexec "{ccache}" "$@"\n')
             wrapper.chmod(0o755)
             with self.assertRaises(subprocess.CalledProcessError):
-                BUILD(rid, "fixture", build, [], native, objects=root / "objects", ccache=wrapper)
+                BUILD(rid, "fixture", build, [], native, objects=objects, ccache=wrapper)
             self.assertFalse((build / "qualified-build.json").exists())
 
     def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):

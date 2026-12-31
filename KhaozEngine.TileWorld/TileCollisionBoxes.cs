@@ -65,8 +65,7 @@ internal readonly struct TileLoadedCorners
 /// object is placed. The ONE placement rule tile world physics builds its object colliders from and the tile editor
 /// draws and reports, so the two never disagree about where a seat is.
 /// <para>Planar: the box's local centre goes through the object's anchor and planar basis exactly as a walk surface
-/// rect does (<see cref="TileObjectPlacement.AnchorPlanar"/> and <see cref="TileObjectPlacement.PlanarBasis(TileObjectArchetype, int, out float, out float)"/>),
-/// and the box's own axes turn by the whole turn: the instance rotation, the archetype's yaw offset and the box's
+/// rect does. The box's own axes turn by the instance rotation, the archetype's yaw offset and the box's
 /// own yaw. Each of the two turns that is a whole number of quarter turns answers exact axes with no trigonometry,
 /// and a whole turn that is one makes the box axis-aligned.</para>
 /// <para>Vertical: the top is the standing height (the document height at the anchor) plus the box's

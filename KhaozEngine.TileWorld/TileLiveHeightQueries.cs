@@ -144,9 +144,6 @@ internal static unsafe class TileLiveHeightQueries
         finally { view.Return(); }
     }
 
-    internal static short LowestCorner(TileWorldDocument document, int plane, int x0, int z0, int x1, int z1) =>
-        LowestCorner(document, new() { plane = plane, x0 = x0, z0 = z0, x1 = x1, z1 = z1 }, out _);
-
     internal static bool PlaceBox(TileWorldDocument document, khaoz_tiles_corner_range loaded,
         khaoz_tiles_box_request request, out TilePlacedCollisionBox placed)
     {

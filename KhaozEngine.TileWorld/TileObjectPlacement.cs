@@ -52,31 +52,4 @@ public static class TileObjectPlacement
         worldX = TileWorldSpace.WorldX(o.X + sizeX / 2f, tileSize);
         worldZ = TileWorldSpace.WorldZ(o.Z + sizeZ / 2f, tileSize);
     }
-
-    // Exact quarter-turn axes keep points on an inclusive deck edge when the radian approximation would move them.
-    internal static void PlanarBasis(TileObjectArchetype archetype, int rotation, out float cos, out float sin) =>
-        PlanarBasis(rotation * (double)DegreesPerRotation + archetype.YawOffsetDegrees, YawRadians(archetype, rotation),
-            out cos, out sin);
-
-    // The same basis for any whole turn in degrees, which decides the exact quarter-turn case, with the yaw in radians
-    // the trigonometry takes otherwise. A collision box turns by the instance rotation, the archetype's yaw offset and
-    // its own yaw together, so it shares this one rule with the object it belongs to.
-    internal static void PlanarBasis(double turnDegrees, float yawRadians, out float cos, out float sin)
-    {
-        double quarters = turnDegrees / DegreesPerRotation;
-        if (quarters == Math.Floor(quarters) && Math.Abs(quarters) < 1e15)
-        {
-            // The yaw is minus the turn, so quarter k is an angle of -k * 90 degrees.
-            switch ((int)(((long)quarters % 4 + 4) % 4))
-            {
-                case 0: cos = 1f; sin = 0f; return;
-                case 1: cos = 0f; sin = -1f; return;
-                case 2: cos = -1f; sin = 0f; return;
-                default: cos = 0f; sin = 1f; return;
-            }
-        }
-        (sin, cos) = PortableTurn.SinCos(yawRadians);
-    }
-
-    internal static Quaternion YawOrientation(float yawRadians) => PortableTurn.Orientation(yawRadians);
 }

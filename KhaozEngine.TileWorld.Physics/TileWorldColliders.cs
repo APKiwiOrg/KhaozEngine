@@ -90,6 +90,7 @@ public sealed partial class TileWorldColliders
     /// <param name="options">Thicknesses and the blocked height, defaults when null.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="catalogs"/> is
     /// null.</exception>
+    /// <exception cref="TileWorldException">The tile size is zero, negative or nonfinite. Carries <see cref="TileWorldRefusal.ManifestTileSizeInvalid"/>, <see cref="TileWorldException.Field"/> set to <c>tileSize</c> and <see cref="TileWorldException.TileSize"/>.</exception>
     /// <exception cref="TileColliderOptionsRangeException"><see cref="TileColliderOptions.WallThickness"/>,
     /// <see cref="TileColliderOptions.WalkSurfaceThickness"/> or a set <see cref="TileColliderOptions.BlockedHeight"/>
     /// is not a finite number above 0. Carries <see cref="TileColliderOptionsRefusal.OptionNotFinitePositive"/>,
@@ -110,6 +111,7 @@ public sealed partial class TileWorldColliders
     }
 
     /// <summary>Builds a captured ordinary movement world under the installer's authoritative world identity.</summary>
+    /// <exception cref="TileWorldException">The tile size is zero, negative or nonfinite. Carries <see cref="TileWorldRefusal.ManifestTileSizeInvalid"/>, <see cref="TileWorldException.Field"/> set to <c>tileSize</c> and <see cref="TileWorldException.TileSize"/>.</exception>
     public static TileWorldColliders Build(TileWorldDocument document, TileWorldCatalogs catalogs,
         string worldId, TileColliderOptions? options = null)
     {

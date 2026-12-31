@@ -20,7 +20,7 @@ sh scripts/tests/gpu-test-shards.test.sh # slow
 sh scripts/tests/hooks-file-change-guard.test.sh
 sh scripts/tests/hooks-filesize-guard.test.sh
 sh scripts/tests/ledger.test.sh
-sh scripts/tests/session-context.test.sh
+python3 -B scripts/tests/session-context.test.py
 sh scripts/tests/pack-local-feed.test.sh # slow
 python3 -B scripts/tests/desktop-feed.test.py
 python3 -B scripts/tests/packed-gpu-cell.test.py

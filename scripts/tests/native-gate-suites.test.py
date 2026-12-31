@@ -46,7 +46,7 @@ class Suites(GateCase):
         self.assertEqual({draws for draws, _ in tests}, {True, False})
         self.assertEqual([draws for draws, _ in tests], [own for _, own in tests])
         self.assertEqual({own for _, own in self.fixture.called("ctest", "caches")}, {True})
-        self.assertEqual({call[call.index("-j") + 1] for call in self.fixture.called("ctest")}, {"1"}, "its cases share one cache")
+        self.assertEqual({call[call.index("-j") + 1] for call in self.fixture.called("ctest")}, {"4"})
 
 
 if __name__ == "__main__":

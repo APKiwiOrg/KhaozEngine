@@ -8604,14 +8604,17 @@ group that tested the exact landing tree. It checks the producing job's upload d
 the qualified stage. A refusal leaves the previous archive available and the dispatch continues. The Mac archive
 key includes the Xcode and SDK digest. The next cache maintenance run keeps the newest generation. Promotion
 takes no Mac runner time.
-At 18:10 UTC the same workflow dispatches a clean run if the current native tree has no `equal` or `different`
-comparison from a finished clean run, or the last equal comparison is more than six days old. A replaced,
-cancelled, carried, unreadable or partnerless run does not satisfy this check. The three-hour lead leaves room
-for builds, comparisons and typical queueing before Nightly Mac at 21:10 UTC.
+At 18:10 UTC the same workflow dispatches a clean run unless the newest finished Mac comparison covers the current
+native tree and is `different`, or `equal` and at most four days old. The artifacts of a landing live seven days, so
+a refresh after four days still finds its partner. An `unreadable` comparison starts a run, and a replaced, carried
+or partnerless run is no finished comparison. The three-hour lead leaves room for builds, comparisons and typical
+queueing before Nightly Mac at 21:10 UTC.
 `Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
 landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
 Another Xcode or SDK is `no-partner`. Mac reuse requires an equal comparison at most seven days old with no
-later red comparison. Only dispatches titled `Product CI native library clean` can give a Mac verdict.
+later red comparison. Both `different` and `unreadable` are red. A red comparison still counts when its run or a
+rerun of it was cancelled. While a clean run is being rerun its verdict is open, so the Mac reuses nothing. Only
+dispatches titled `Product CI native library clean` can give a Mac verdict.
 Nightly Mac reports the last passing comparison and its age, reuse status and the reason it is off. It also warns
 when the newest native landing has no Mac cache entry.
 

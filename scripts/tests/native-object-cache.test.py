@@ -36,7 +36,8 @@ class SwitchTests(Fixture):
                 json.dumps({"total_count": refs.count(ref)}))
 
     def publish_library_runs(self, *runs, total=None):
-        """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last."""
+        """Dispatch runs of main, each with the conclusion of its byte check jobs, newest last. "first" holds those that
+        a rerun replaced."""
         listed = []
         for number, (conclusion, checks, *changes) in enumerate(runs):
             run = dict(id=900 + number, run_attempt=1, head_sha=self.commit, head_branch="main",
@@ -44,16 +45,18 @@ class SwitchTests(Fixture):
                        conclusion=conclusion, display_title=policy.CLEAN_TITLE,
                        head_repository=dict(full_name="APKiwiOrg/KhaozEngine"))
             run.update(*changes)
-            attempt = run["run_attempt"]
             completed = (datetime.now(timezone.utc) - timedelta(days=run.get("age", 1))).isoformat()
             marker = {"no-partner": policy.NO_PARTNER_STEP, "different": "Record a Mac object difference"}
-            jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=self.commit,
-                         name=f"Test: native-object-bytes-{rid}", completed_at=completed,
-                         conclusion={"no-partner": "success", "different": "failure"}.get(check, check),
-                         steps=[dict(name=marker[check], conclusion="success")] if check in marker else [])
-                    for index, (rid, check) in enumerate(zip(policy.COMPARED_RIDS, checks))]
-            (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
-                json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+            replaced = run.pop("first", checks)
+            for attempt in range(1, run["run_attempt"] + 1):
+                found = checks if attempt == run["run_attempt"] else replaced
+                jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=run["head_sha"],
+                             name=f"Test: native-object-bytes-{rid}", completed_at=completed,
+                             conclusion={"no-partner": "success", "different": "failure"}.get(check, check),
+                             steps=[dict(name=marker[check], conclusion="success")] if check in marker else [])
+                        for index, (rid, check) in enumerate(zip(policy.COMPARED_RIDS, found))]
+                (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
+                    json.dumps(dict(total_count=len(jobs), jobs=jobs)))
             # GitHub leaves an unfinished run, and so one that is being rerun, out of a listing of completed runs.
             if run["status"] == "completed" or "status=completed" not in policy.LIBRARY_RUNS:
                 listed.insert(0, run)
@@ -129,26 +132,53 @@ class SwitchTests(Fixture):
 
     def test_mac_reuse_requires_a_recent_equal_comparison_without_a_later_red_one(self):
         (self.host / "issues").write_text("[]")
-        for runs, allowed in (([], False), ([("success", ("success", "success", "success"), {"age": 7.1})], False),
-                              ([("success", ("success", "success", "success"), {"age": 6.9})], True),
-                              ([("success", ("success", "success", "success")), ("failure", ("success", "success", "different"))], False)):
-            with self.subTest(runs=runs):
+        def checks(mac):
+            return "success", "success", mac
+
+        equal, red = ("success", checks("success"), {"age": 2}), checks("different")
+        rerun = {"run_attempt": 2, "first": red}
+        for case, runs, allowed in (
+            ("none", [], False),
+            ("an old equal one", [("success", checks("success"), {"age": 7.1})], False),
+            ("an equal one", [("success", checks("success"), {"age": 6.9})], True),
+            ("a later red one", [equal, ("failure", red)], False),
+            ("the red one is being rerun", [equal, (None, checks(None), rerun)], False),
+            ("the rerun of the red one was cancelled", [equal, ("cancelled", checks("cancelled"), rerun)], False),
+            ("the run was cancelled after its red comparison", [equal, ("cancelled", red)], False),
+            ("the rerun of the red one was equal", [equal, ("success", checks("success"), rerun)], True),
+            ("a later run was cancelled before its comparison", [equal, ("cancelled", checks("cancelled"))], True),
+            ("a later run is in its first attempt", [equal, (None, checks(None))], True),
+        ):
+            with self.subTest(case):
                 self.publish_library_runs(*runs)
                 outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
                 self.assertIs(allowed, json.loads(outputs["mac-reuse"]))
 
     def test_a_night_needs_a_finished_comparison_of_current_inputs_and_refreshes_an_old_equal_one(self):
-        for check, changes, expected in (("no-partner", {}, True), ("failure", {}, True), ("cancelled", {}, True),
-                                         ("success", {"display_title": policy.CARRY_TITLE}, True),
-                                         ("success", {"age": 6.5}, True), ("different", {}, False), ("success", {}, False)):
-            with self.subTest(check=check, changes=changes):
-                self.publish_library_runs(("failure" if check == "different" else check, ("success", "success", check), changes))
+        def run(check, **changes):
+            return "failure" if check == "different" else check, ("success", "success", check), changes
+
+        equal = run("success", age=2)
+        for case, runs, expected in (
+            ("no partner", [run("no-partner")], True), ("unreadable", [run("failure")], True),
+            ("cancelled", [run("cancelled")], True), ("carried", [run("success", display_title=policy.CARRY_TITLE)], True),
+            ("equal, with its partner about to expire", [run("success", age=4.1)], True),
+            ("unreadable after an equal one", [equal, run("failure")], True),
+            ("different after an equal one", [equal, run("different")], False), ("different", [run("different")], False),
+            ("equal", [run("success", age=3.9)], False),
+        ):
+            with self.subTest(case):
+                self.publish_library_runs(*runs)
                 self.assertIs(expected, json.loads(self.run_script("mac-night")["build"]))
         self.another_tree()
         self.assertEqual("false", self.run_script("mac-night")["build"])
         (self.repo / "native/input.txt").write_text("New source")
         self.git("add", "native/input.txt")
         self.git("commit", "-qm", "Change native")
+        self.assertEqual("true", self.run_script("mac-night")["build"])
+        self.publish_library_runs(equal, run("different", head_sha=self.git("rev-parse", "HEAD")))
+        self.assertEqual("false", self.run_script("mac-night")["build"])
+        self.git("revert", "--no-edit", "HEAD")
         self.assertEqual("true", self.run_script("mac-night")["build"])
 
     def test_mac_lookup_does_not_read_the_older_linux_only_library_jobs(self):

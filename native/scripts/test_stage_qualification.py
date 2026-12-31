@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 from native_source import GROUND_CORPUS_SETS, NATIVE, pack_source_identity
-from native_build_recipe import needs_pinned_llvm
+from native_build_recipe import needs_pinned_llvm, read_recipe
 from native_macos_toolchain import MacToolchain
 from native_notices import MissingVendorNotice, render_notices
 from native_stage import LIBRARIES, StageRefusal, validate, write_inventory
@@ -514,6 +514,38 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
                 toolchain.verify_compilers(f"CMAKE_C_COMPILER:FILEPATH={clang}\nCMAKE_OBJCXX_COMPILER:FILEPATH=/usr/bin/c++")
                 with self.assertRaises(ValueError):
                     toolchain.verify_compilers(f"CMAKE_CXX_COMPILER:FILEPATH={root / 'OtherXcode/clang++'}")
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_a_mac_build_drops_driver_overrides_and_refuses_a_compiler_outside_its_cache_key(self):
+        class Toolchain(MacToolchain):
+            def __init__(self, **_):
+                self.drivers = (Path("/usr/bin/clang"), Path("/usr/bin/clang++"))
+                self.record = {"digest": "a" * 64}
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            native, rid = native_project(root)
+            (native / "ci").mkdir()
+            shutil.copy2(NATIVE / "ci/build-recipe.json", native / "ci")
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "Add the recipe")
+            compiler, ccache, log = (root / name for name in ("clang", "ccache", "compiles"))
+            compiler.write_text(f'#!/bin/sh\necho "${{CCC_OVERRIDE_OPTIONS-none}} $*" >> "{log}"\n'
+                                f'exec "{shutil.which("cc") or shutil.which("gcc")}" "$@"\n')
+            version = read_recipe()["shipping"]["osx-arm64"]["build_tools"]["ccache"]["version"]
+            ccache.write_text(f'#!/bin/sh\n[ "$1" != --version ] || {{ echo "ccache version {version}"; exit; }}\nexec "$@"\n')
+            for program in (compiler, ccache):
+                program.chmod(0o755)
+            # The host's own flags and library name stand in, so Linux runs this too.
+            with (mock.patch.dict(os.environ, CC=str(compiler), CCC_OVERRIDE_OPTIONS="#", GITHUB_STEP_SUMMARY=""),
+                  mock.patch.dict(BUILD.__globals__, MacToolchain=Toolchain, audit_target_flags=lambda *_, **__: {}),
+                  mock.patch.dict(LIBRARIES, {"osx-arm64": LIBRARIES[rid]})):
+                with self.assertRaises(ValueError):
+                    BUILD("osx-arm64", "fixture", root / "cached", [], native, objects=root / "objects", ccache=ccache)
+                self.assertNotIn("vendor.c", log.read_text())
+                BUILD("osx-arm64", "fixture", root / "clean", [], native)
+            compiled = [line.split()[0] for line in log.read_text().splitlines() if "vendor.c" in line]
+            self.assertEqual(["none"], compiled)
 
     def test_qualified_receipt_requires_a_nonnegative_integer_reuse_count(self):
         with tempfile.TemporaryDirectory() as temp:

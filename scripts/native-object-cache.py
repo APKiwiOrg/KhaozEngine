@@ -81,19 +81,36 @@ def confirmed_rids():
     return set(LINUX_RIDS)
 
 
+def mac_comparison(run, attempt):
+    """The status and age of the finished comparison of one attempt."""
+    for job in library_jobs(run["id"], attempt, run["head_sha"]):
+        if job["name"] != COMPARE_JOB + MAC_RID or job["conclusion"] not in {"success", "failure"}:
+            continue
+        steps = {step["name"] for step in job["steps"] if step["conclusion"] == "success"}
+        if NO_PARTNER_STEP in steps:
+            continue
+        status = ("equal" if job["conclusion"] == "success" else
+                  "different" if "Record a Mac object difference" in steps else "unreadable")
+        return status, datetime.now(timezone.utc) - datetime.fromisoformat(job["completed_at"])
+    return None, None
+
+
 def mac_comparisons():
     for run in library_runs(library_listing()["workflow_runs"], REPO):
-        if run["display_title"] != CLEAN_TITLE or run["status"] != "completed" or run["conclusion"] == "cancelled":
+        if run["display_title"] != CLEAN_TITLE:
             continue
-        for job in library_jobs(run["id"], run["run_attempt"], run["head_sha"]):
-            if job["name"] != COMPARE_JOB + MAC_RID or job["conclusion"] not in {"success", "failure"}:
-                continue
-            steps = {step["name"] for step in job["steps"] if step["conclusion"] == "success"}
-            if NO_PARTNER_STEP in steps:
-                continue
-            status = ("equal" if job["conclusion"] == "success" else
-                      "different" if "Record a Mac object difference" in steps else "unreadable")
-            yield run, status, datetime.now(timezone.utc) - datetime.fromisoformat(job["completed_at"])
+        last = run["run_attempt"]
+        if run["status"] != "completed":
+            # A rerun takes back the verdict of its run, and an older equal one must not stand in for it.
+            if last > 1:
+                yield run, "open", None
+            continue
+        for attempt in range(last, 0, -1):
+            status, age = mac_comparison(run, attempt)
+            # Of a cancelled run or a replaced attempt only a red comparison counts.
+            if status and (status != "equal" or attempt == last and run["conclusion"] != "cancelled"):
+                yield run, status, age
+                break
 
 
 def mac_verdict():
@@ -101,13 +118,14 @@ def mac_verdict():
     for run, status, age in mac_comparisons():
         if status == "equal":
             return run, age, red
-        red = red or run
+        red = red or (run, status)
     return None, None, red
 
 
 def mac_reuse_refusal(passing, age, red):
     if red:
-        return f"[Product CI]({run_url(red['id'])}) had a red Mac comparison"
+        run, status = red
+        return f"[Product CI]({run_url(run['id'])}) {'is being rerun' if status == 'open' else 'had a red Mac comparison'}"
     if passing is None:
         return "no equal Mac comparison"
     if age > timedelta(days=7):
@@ -115,8 +133,8 @@ def mac_reuse_refusal(passing, age, red):
 
 
 def mac_night(args):
-    passing, age, red = mac_verdict()
     if args.report:
+        passing, age, red = mac_verdict()
         last = f"[Product CI]({run_url(passing['id'])}), {age.total_seconds() / 86400:.1f} days old" if passing else "none"
         reason = mac_reuse_refusal(passing, age, red)
         if MAC_RID in read_switch_issues():
@@ -128,10 +146,10 @@ def mac_night(args):
         if not {str(run['id']) for run in runs['workflow_runs']} & {entry['key'].rsplit('-', 1)[-1] for entry in keys['actions_caches']}:
             summarize(f"::warning::The newest native landing {landing[:12]} has no Mac object cache entry.")
         return
-    current = pack_source_identity()["native_inputs"]
-    output("build", (age is not None and age > timedelta(days=6)) or not any(
-        status in {"equal", "different"} and RESOLVER["checkout_identity"](run["head_sha"])[0]["native_inputs"] == current
-        for run, status, _ in mac_comparisons()))
+    run, status, age = next((found for found in mac_comparisons() if found[1] != "open"), (None, None, None))
+    # The artifacts of a landing live seven days, so an equal comparison is refreshed while its partner still exists.
+    output("build", status in {None, "unreadable"} or status == "equal" and age > timedelta(days=4)
+           or RESOLVER["checkout_identity"](run["head_sha"])[0]["native_inputs"] != pack_source_identity()["native_inputs"])
 
 
 def foreign_refs():

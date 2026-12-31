@@ -478,6 +478,41 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         mark = ScopedRun({"steps.due.outputs.run": "2", "steps.due.outputs.attempt": "1"}).text(upload["with"]["name"])
         self.assertIsNone(self.due([(2, {})], {mark.removeprefix("native-library-done-"): self.OWN}))
 
+    def test_a_mac_archive_lost_on_its_way_to_the_cache_warns_and_joins_the_summary(self):
+        toolchain, push = "a" * 64, {"github.event_name": "push"}
+        key = f"{policy.cache_prefix('build', policy.MAC_RID)}{toolchain}-42"
+        promoted = {**push, "steps.promote.outputs.toolchain": toolchain}
+        trimmed = {"steps.mac-seed.outcome": "success", "steps.mac-seed.outputs.started": "1"}
+        build, dispatch = JOBS["native-build-osx-arm64"], self.workflow["jobs"]["dispatch"]
+        for case, job, setting, values, cached, warns in (
+            ("the trim failed", build, "UPLOADED", {"steps.mac-seed.outcome": "failure"}, "", True),
+            ("the upload failed", build, "UPLOADED", {**trimmed, "steps.mac-upload.outcome": "failure"}, "", True),
+            ("uploaded", build, "UPLOADED", {**trimmed, "steps.mac-upload.outcome": "success"}, "", False),
+            ("nothing new to upload", build, "UPLOADED", {"steps.mac-seed.outcome": "success"}, "", None),
+            ("the promotion failed", dispatch, "TOOLCHAIN", push, "", True),
+            ("the save failed", dispatch, "TOOLCHAIN", promoted, "", True),
+            ("only a longer key was saved", dispatch, "TOOLCHAIN", promoted, f"{key}1", True),
+            ("saved", dispatch, "TOOLCHAIN", promoted, key, False),
+            ("no landing", dispatch, "TOOLCHAIN", {"github.event_name": "schedule"}, "", None),
+        ):
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                report, = [item for item in job["steps"] if setting in item.get("env", {})]
+                run = ScopedRun(values)
+                self.assertEqual(warns is not None, run.holds(run.condition(report["if"])))
+                if warns is None:
+                    continue
+                gh, summary = (Path(folder) / name for name in ("gh", "summary"))
+                gh.write_text('#!/bin/sh\n[ "$1 $2" = "cache list" ] && echo "$FIXTURE_CACHED"\n')
+                gh.chmod(0o755)
+                summary.touch()
+                shown = subprocess.run(["bash", "-e", "-c", report["run"]], check=True, capture_output=True, text=True, env={
+                    **os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "FIXTURE_CACHED": cached,
+                    "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ID": "42", "GITHUB_STEP_SUMMARY": str(summary),
+                    **{name: run.text(value) for name, value in report["env"].items()}}).stdout
+                self.assertEqual(warns, "::warning::" in shown)
+                if warns:
+                    self.assertEqual(1, len(summary.read_text().splitlines()))
+
     def test_one_job_at_a_time_and_none_is_cancelled_while_it_works(self):
         for job in ("dispatch", "maintain"):
             with self.subTest(job):

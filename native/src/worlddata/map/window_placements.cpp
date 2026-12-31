@@ -266,7 +266,8 @@ bool window_placements::advance(window_step step, window_inputs& window) try {
             add_cell(window);
         if (selection_->cells.size() < selection_->keys.size())
             return false;
-        selection_->keys = {};
+        // An empty list in braces would keep the memory.
+        selection_->keys = std::vector<selected_cell>();
         selection_->policy = {};
         selection_->choice.release(selection_->choice.bytes());
         return true;

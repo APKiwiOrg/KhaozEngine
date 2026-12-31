@@ -58,6 +58,7 @@ public sealed partial class ProgressBar
                 ref _themeFill, Opacity, tint);
         }
         if (gap <= 0) return;
+        paint.BeginClip(inner);
         for (int i = 0; i < SegmentCount - 1; i++)
         {
             Rect a = SegmentRect(inner, i, SegmentCount, gap);
@@ -66,13 +67,14 @@ public sealed partial class ProgressBar
                 : new(inner.X, MathF.Min(a.Bottom, b.Bottom), inner.Width, gap);
             paint.Box(mark, MarkStyleName ?? "bar.mark", StyleState.Rest, ref _themeMark, opacity: Opacity);
         }
+        paint.EndClip();
     }
 
     private void DrawFront(WidgetPaint paint, Rect fill)
     {
         if (!(Fraction > 0 && Fraction < 1)) return;
         string style = FrontStyleName ?? "bar.front";
-        Vector2 size = paint.Minimum(style);
+        Vector2 size = paint.IntrinsicSize(style);
         if (size.X <= 0 || size.Y <= 0) return;
         Vector2 center = FillDirection switch
         {

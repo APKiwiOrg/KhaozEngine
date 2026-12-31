@@ -146,7 +146,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         if (from.Inner.Count + to.Inner.Count != 0)
             _paint.Shadows(_styles.Table, draw.Bounds, draw.Radii, from.Inner, to.Inner, draw.Opacity, draw.Opacity, share, _factor, inner: true);
         _paint.Borders(draw.Bounds, draw.Radii, from.Border, to.Border, share, _factor, draw.Opacity);
-        Pictures(draw, from.Cover, to.Cover, from.CoverMixesWith.Has(draw.Blend.To), fade: true);
+        Pictures(draw with { Fill = null }, from.Cover, to.Cover, from.CoverMixesWith.Has(draw.Blend.To), fade: true);
         if (from.Light.Count + to.Light.Count != 0)
             Pictures(draw, from.Light, to.Light, from.LightMixesWith.Has(draw.Blend.To), fade: true, light: true,
                 fromStrength: Strength(from), toStrength: Strength(to));
@@ -202,7 +202,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         if (light)
             _lights.Add(picture, draw.Bounds, opacity, second, share, draw.Window);
         else
-            _pictures.Draw(_atlas, picture, draw.Bounds, _factor, _clock, _steady, opacity, 0, second, share);
+            _pictures.Draw(_atlas, picture, draw.Bounds, _factor, _clock, _steady, opacity, 0, second, share, draw.Fill);
     }
 
     private float Strength(in StyleLook look) => look.Pulse.Strength(_clock, _steady);

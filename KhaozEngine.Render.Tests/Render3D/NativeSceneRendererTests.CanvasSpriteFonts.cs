@@ -73,6 +73,7 @@ public sealed partial class NativeSceneRendererTests
         AssertCanvasRgb(surface, pixels, 217, 22, 0, 0, 0);
         AssertCanvasRgb(surface, pixels, 150, 94, 0, 0, 0);
         Assert.True(HasRedOutline(pixels, surface.Width));
+        WidgetLabelsUseTheMeasuredNativeAdvance(device);
     }
 
     private static bool HasRedOutline(byte[] image, int stride)

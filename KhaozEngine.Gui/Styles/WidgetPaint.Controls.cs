@@ -33,17 +33,17 @@ internal readonly partial struct WidgetPaint
     internal void ClippedFill(Rect full, Rect clip, string style, StyleState state, ref WidgetPart part, float opacity,
         Vector4? tint = null)
     {
-        if (clip.Width <= 0 || clip.Height <= 0) return;
+        if (!(clip.Width > 0 && clip.Height > 0)) return;
         BeginClip(clip);
         Box(full, style, state, ref part, opacity: opacity, fill: tint);
         EndClip();
     }
 
     internal void Button(Rect bounds, string style, string text, StyleState state, float opacity, float scale,
-        ref WidgetPart part)
+        ref WidgetPart part, bool endsWithDots = false)
     {
         var box = Begin(bounds, style, state, ref part, opacity: opacity);
-        Label(box, text, ref part, scale: scale);
+        Label(box, text, ref part, scale: scale, endsWithDots: endsWithDots);
         End(box);
     }
 
@@ -62,7 +62,7 @@ internal readonly partial struct WidgetPaint
         if (caretWidth <= 0) caretWidth = 2;
         float x = inner.X - (editing ? MathF.Max(0, prefixWidth + width + caretWidth - inner.Width) : 0);
         float textX = x + prefixWidth;
-        float caretX = selected ? textX : textX + (caretText is null ? width : font.Measure(caretText).X * scale);
+        float caretX = textX + (caretText is null ? width : font.Measure(caretText).X * scale);
 
         BeginClip(inner);
         if (selected)

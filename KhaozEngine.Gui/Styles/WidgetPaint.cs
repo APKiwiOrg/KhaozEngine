@@ -90,6 +90,20 @@ internal readonly partial struct WidgetPaint
     internal Vector2 Minimum(string style) =>
         _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Min * PassUnits;
 
+    internal Vector2 IntrinsicSize(string style)
+    {
+        ThemeAssets assets = _frame.Assets;
+        ref readonly StyleLook look = ref assets.Styles.Look(assets.Styles.Style(style), StyleState.Rest);
+        Vector2 size = look.Min * PassUnits;
+        foreach (PlacedPicture picture in assets.Styles.Table.Pictures(look.Picture))
+        {
+            ref readonly ThemeAtlasImage image = ref assets.Atlas.Image(picture.Picture);
+            Vector2 inner = assets.Atlas.Layout(image, assets.DrawingFactor).Inner / _frame.Space.Scale;
+            size = Vector2.Max(size, inner);
+        }
+        return size;
+    }
+
     internal float Gap(string style) =>
         _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Gap * PassUnits.X;
 
@@ -106,9 +120,9 @@ internal readonly partial struct WidgetPaint
         End(Begin(bounds, style, state, ref part, focus, opacity, fill));
 
     internal void Label(in WidgetBox box, string value, ref WidgetPart part,
-        ThemeTextAnchor anchor = ThemeTextAnchor.Centre, float scale = 1, Color? ink = null, bool wrap = false) =>
+        ThemeTextAnchor anchor = ThemeTextAnchor.Centre, float scale = 1, Color? ink = null, bool wrap = false, bool endsWithDots = false) =>
         _frame.Paint.Text.Label(_frame.Assets, box.Draw, value, _frame.Units(box.Content), part.Layout,
-            anchor, ink, maxLines: wrap ? int.MaxValue : 1, wrap: wrap, scale: scale, stableMetrics: true);
+            anchor, ink, maxLines: wrap ? int.MaxValue : 1, wrap: wrap, scale: scale, stableMetrics: true, endsWithDots: endsWithDots);
 
     internal SpriteFont Font(SpriteFont? font, string style, bool equalFigures = false)
     {

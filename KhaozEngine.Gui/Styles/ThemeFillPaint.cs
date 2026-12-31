@@ -19,12 +19,12 @@ internal sealed class ThemeFillPaint(CanvasRows rows)
 
     private void Paint(ThemeTable table, Vector4 box, Vector4 radii, ThemeFill fill, float opacity, Vector4? tint)
     {
-        if (fill.Kind != FillKind.None)
+        if (fill.Kind != FillKind.None || tint.HasValue)
             rows.Box(box, Ink(fill, opacity, tint), radii, flags: CanvasRows.Snap, fill: TableFill(table, box, fill, opacity, tint));
     }
 
     private static Vector4 Ink(ThemeFill fill, float opacity, Vector4? tint) =>
-        ThemeBoxPaint.WithAlpha(fill.Kind == FillKind.Plain && tint is { } color ? color : (Vector4)fill.Color, opacity);
+        ThemeBoxPaint.WithAlpha(fill.Kind is FillKind.None or FillKind.Plain && tint is { } color ? color : (Vector4)fill.Color, opacity);
 
     private uint TableFill(ThemeTable table, Vector4 box, ThemeFill fill, float opacity, Vector4? tint)
     {

@@ -8,7 +8,7 @@ namespace KhaozEngine.Gui.Styles;
 internal sealed class ThemePictureDrawing(CanvasRows rows)
 {
     internal void Draw(ThemeAtlas atlas, in PlacedPicture placed, Vector4 box, float factor, double clock,
-        bool steady, float opacity, uint flags, int secondPicture = -1, float share = 0)
+        bool steady, float opacity, uint flags, int secondPicture = -1, float share = 0, Vector4? callerTint = null)
     {
         if (opacity <= 0) return;
         ref readonly ThemeAtlasImage image = ref atlas.Image(placed.Picture);
@@ -23,7 +23,7 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
             mix = rows.Tables.PictureMix(second.Frame(clock, steady), share);
         }
         var paint = new CanvasPicturePaint(0, 0, mix, Premultiplied: true);
-        Vector4 tint = new(1, 1, 1, opacity);
+        Vector4 tint = ThemeBoxPaint.WithAlpha(callerTint ?? Vector4.One, opacity);
         ThemePictureLayout raster = image.Raster ?? image.Layout;
         Vector4 cuts = layout.Cuts;
         Vector2 tile = layout.Period;

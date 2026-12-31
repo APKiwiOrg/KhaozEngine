@@ -172,15 +172,6 @@ std::optional<std::uint32_t> layer_number(std::span<const placement_layer_routin
     return layer == nullptr ? std::nullopt : std::optional(static_cast<std::uint32_t>(layer - layers.data()));
 }
 
-digest256 cell_content_stamp(std::span<const placement_render_row> rows) {
-    sha256_stream hash;
-    constexpr std::string_view prefix = "kemap/placement-cell/2";
-    hash.append(std::as_bytes(std::span(prefix)));
-    for (const auto& row : rows)
-        hash.append(row.stamp);
-    return hash.digest();
-}
-
 std::vector<std::string_view> window_roof_ids(const effective_product& primary, std::span<const prepared_cell> cells,
                                               workspace& admission) {
     std::vector<std::string_view> ids;
@@ -217,17 +208,44 @@ void add_cell_rows(window_placement_rows& product, const prepared_cell& cell,
     }
 }
 
-std::optional<std::size_t> add_welds(window_placement_rows& product, const prepared_cell& cell) {
+std::vector<weld_placement> weld_places(const prepared_cell& cell) {
+    std::vector<weld_placement> places;
     if (!(cell.members.front().layer->weld_cell > 0))
-        return std::nullopt;
-    const auto first = product.welds.size();
+        return places;
+    places.reserve(cell.members.size());
     const auto poses = cell.scene->product().transforms();
     for (const auto& member : cell.members)
-        product.welds.push_back(demand(make_weld_placement(placement_pose(poses, *member.placement))));
-    return first;
+        places.push_back(demand(make_weld_placement(placement_pose(poses, *member.placement))));
+    return places;
 }
 
-void finish_cell(window_placement_rows& product, prepared_cell cell, float tile, std::size_t first) {
+drawn_stamp stamp_cell(const prepared_cell& cell, const submission_anchor& anchor,
+                       std::span<const placement_render_row> rows, std::span<const weld_placement> welds,
+                       std::string_view policy) {
+    const auto& graph = cell.scene->generation().assets().graph();
+    cell_stamp_writer writer({anchor, cell.members.front().layer->weld_cell, policy, rows.size()});
+    for (std::size_t at = 0; at < rows.size(); ++at) {
+        const auto& row = rows[at];
+        // The stamp of the row has already asked for the asset and its files.
+        const auto& asset = *graph.find_asset(row.asset);
+        const auto& tiers = asset.lod_resource_ids;
+        const auto& tier = *graph.find_resource(tiers.empty() ? asset.mesh_resource_id : tiers.back());
+        writer.add({row.id, row.asset, tier.declaration().reference.sha256, asset.source_units_to_metres,
+                    row.geometry.anchor, row.geometry.matrix, welds.empty() ? std::nullopt : std::optional(welds[at])});
+    }
+    return writer.finish();
+}
+
+std::vector<drawn_stamp> stamp_outlines(const drawn_stamp& cell, std::span<const placement_render_row> rows) {
+    std::vector<drawn_stamp> stamps;
+    stamps.reserve(rows.size());
+    for (const auto& row : rows)
+        stamps.push_back(roof_outline_stamp(cell, row.id));
+    return stamps;
+}
+
+void finish_cell(window_placement_rows& product, prepared_cell cell, std::size_t first, float tile,
+                 std::string_view policy) {
     // The cells come layer by layer.
     if (product.layer_ids.empty() || product.layer_ids.back() != cell.key.layer) {
         product.charge.reserve(new_text_bytes(cell.key.layer.size()));
@@ -243,10 +261,12 @@ void finish_cell(window_placement_rows& product, prepared_cell cell, float tile,
         y = std::min(y, row.geometry.anchor.y);
     }
     auto domain = demand(placement_cell_domain(tile, cell.key, y));
-    const auto first_weld = add_welds(product, cell);
-    auto stamp = cell_content_stamp(rows);
-    product.cells.push_back({cell.key, domain, first, cell.members.size(), bounds, first_weld, stamp,
-                             std::move(cell.scene), std::move(cell.roofs)});
+    auto welds = weld_places(cell);
+    const auto stamp = stamp_cell(cell, domain.anchor, rows, welds, policy);
+    auto outlines = cell.roofs ? stamp_outlines(stamp, rows) : std::vector<drawn_stamp>();
+    product.charge.reserve(list_bytes(welds) + list_bytes(outlines));
+    product.cells.push_back({cell.key, domain, first, cell.members.size(), bounds, std::move(welds),
+                             std::move(outlines), stamp, std::move(cell.scene), std::move(cell.roofs)});
 }
 
 } // namespace
@@ -352,13 +372,9 @@ void window_placements::make_rows(window_inputs& window) {
     const auto window_roofs = window_roof_ids(product, cells, roof_index_memory);
     auto count =
         static_cast<std::size_t>(std::ranges::count(routes, placement_route::ordinary, &routed_placement::route));
-    std::size_t welds = 0;
-    for (const auto& cell : cells) {
+    for (const auto& cell : cells)
         count += cell.members.size();
-        welds += cell.members.front().layer->weld_cell > 0 ? cell.members.size() : 0;
-    }
-    result.charge.reserve(welds * sizeof(weld_placement) + routes.size() * sizeof(placement_route));
-    result.welds.reserve(welds);
+    result.charge.reserve(routes.size() * sizeof(placement_route));
     result.routes.reserve(routes.size());
     for (const auto& route : routes)
         result.routes.push_back(route.route);
@@ -382,7 +398,7 @@ void window_placements::make_rows(window_inputs& window) {
     const auto tile = scene.generation().lease().picture().root->tile_size();
     for (auto& cell : cells) {
         const auto members = cell.members.size();
-        finish_cell(result, std::move(cell), tile, first);
+        finish_cell(result, std::move(cell), first, tile, policy_.digest);
         first += members;
     }
     selection_.reset();

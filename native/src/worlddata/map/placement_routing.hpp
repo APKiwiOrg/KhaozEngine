@@ -29,6 +29,8 @@ struct placement_layer_routing {
 struct placement_routing_policy {
     std::span<const placement_layer_routing> layers;
     std::span<const std::string_view> animated;
+    /// Stands in the stamps for all that the caller knows of the policy, such as its distances.
+    std::string_view digest{};
 };
 
 struct checked_placement_policy {

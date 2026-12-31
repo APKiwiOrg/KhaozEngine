@@ -85,9 +85,7 @@ void add_details(std::ostream& text, const map::window_placement_rows& product) 
     });
     text << '\t';
     joined(text, product.cells, ';', [&](const map::window_placement_cell& cell) {
-        const auto welds = cell.first_weld ? std::span(product.welds).subspan(*cell.first_weld, cell.count)
-                                           : std::span<const map::weld_placement>{};
-        joined(text, welds, '/', [&](const map::weld_placement& at) {
+        joined(text, cell.welds, '/', [&](const map::weld_placement& at) {
             text << std::bit_cast<std::uint32_t>(at.x) << ',' << std::bit_cast<std::uint32_t>(at.y) << ','
                  << std::bit_cast<std::uint32_t>(at.z) << ',' << std::bit_cast<std::uint32_t>(at.scale) << ','
                  << std::bit_cast<std::uint32_t>(at.yaw);
@@ -209,6 +207,41 @@ std::string serialized(const map::window_placement_rows& product, const map::win
 
 } // namespace
 
+TEST_CASE("the stamp of a cell covers the rows, the last tier, the weld and the policy of its window" *
+          doctest::test_suite("map_placement_window_seeds")) {
+    const auto source = map_placement_trace::open_window("shore", false);
+    const auto& graph = source.generation->assets().graph();
+    std::size_t outlines = 0;
+    for (const std::string_view policy : {"cluster", "cluster-welded"}) {
+        CAPTURE(policy);
+        auto routing = map_placement_trace::routing(policy);
+        routing.digest = "near";
+        map::window_placements placements(routing);
+        const std::array<map::window_product*, 1> products{&placements};
+        map::window_preparation window(*source.document, source.generation, source.scope, {}, products);
+        REQUIRE(map_placement_trace::finish(window) == map::window_state::whole);
+        const auto& product = *placements.rows();
+        REQUIRE(product.cells.size() == 2);
+        for (const auto& cell : product.cells) {
+            map::cell_stamp_writer writer({cell.domain.anchor, routing.layers.front().weld_cell, "near", cell.count});
+            for (std::size_t at = 0; at < cell.count; ++at) {
+                const auto& row = product.rows[cell.first + at];
+                const auto& asset = *graph.find_asset(row.asset);
+                REQUIRE_FALSE(asset.lod_resource_ids.empty());
+                const auto& tier = *graph.find_resource(asset.lod_resource_ids.back());
+                writer.add({row.id, row.asset, tier.declaration().reference.sha256, asset.source_units_to_metres,
+                            row.geometry.anchor, row.geometry.matrix,
+                            policy == "cluster-welded" ? std::optional(cell.welds.at(at)) : std::nullopt});
+            }
+            CHECK(cell.stamp == writer.finish());
+            REQUIRE(cell.outlines.size() == (cell.key.cohort == 1 ? cell.count : 0));
+            for (std::size_t at = 0; at < cell.outlines.size(); ++at, ++outlines)
+                CHECK(cell.outlines[at] == map::roof_outline_stamp(cell.stamp, product.rows[cell.first + at].id));
+        }
+    }
+    CHECK(outlines == 2);
+}
+
 TEST_CASE("the window publishes the managed cell membership, row order and first refusal" *
           doctest::test_suite("map_placement_window_seeds")) {
     std::ifstream input("fixtures/map/placement-cell-windows.tsv");
@@ -216,9 +249,9 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
     REQUIRE(std::getline(input, line));
     std::size_t count = 0;
     std::size_t overlapping_windows = 0;
-    std::optional<std::array<khaoz::worlddata::digest256, 2>> cell_stamps;
-    std::optional<std::array<khaoz::worlddata::digest256, 2>> two_layer_stamps;
-    std::optional<khaoz::worlddata::digest256> roof_door;
+    std::optional<std::array<map::drawn_stamp, 2>> cell_stamps;
+    std::optional<std::array<map::drawn_stamp, 2>> two_layer_stamps;
+    std::optional<map::drawn_stamp> roof_door;
     while (std::getline(input, line)) {
         const auto fields = trace::columns<23>(line, '\t');
         CAPTURE(fields[0]);

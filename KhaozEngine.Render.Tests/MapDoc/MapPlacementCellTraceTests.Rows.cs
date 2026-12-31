@@ -19,7 +19,6 @@ public sealed partial class MapPlacementCellTraceTests
     public void PlacementAnchorsMatricesAndExtentsMatchTheManagedReader()
     {
         var rows = new List<string> { "map\tplacement\tasset\tpose\tanswer" };
-        var stamps = new List<string> { "map\tmembers\tstamp" };
         foreach (string name in new[] { "rooms", "cave" })
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
@@ -31,15 +30,6 @@ public sealed partial class MapPlacementCellTraceTests
             Assert.NotEmpty(scene.Placements);
             foreach (var placement in scene.Placements)
                 Add(name, placement.PlacementId, assets.GetAsset(placement.AssetId), NativeMapPlacements.Pose(scene, placement));
-            var roofs = scene.CapturedBuildingIntent.Roofs.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var group in scene.Placements.GroupBy(p =>
-                         MapPlacementCells.Key("props", NativeMapPlacements.Pose(scene, p), doc.TileSize, roofs.Contains(p.PlacementId))))
-            {
-                var members = group.OrderBy(p => p.PlacementId, StringComparer.Ordinal).ToArray();
-                string ids = string.Join(',', members.Select(p => p.PlacementId));
-                stamps.Add(FormattableString.Invariant($"{name}\t{ids}\t{ClusterStamp(scene, members)}"));
-            }
-
             if (name == "rooms")
             {
                 var asset = assets.GetAsset("tree");
@@ -50,7 +40,6 @@ public sealed partial class MapPlacementCellTraceTests
             }
         }
         Compare("placement-cell-transforms.tsv", rows);
-        Compare("placement-cell-stamps.tsv", stamps);
 
         void Add(string map, string placement, MapResolvedAsset asset, MapEffectiveTransform pose)
         {
@@ -74,29 +63,6 @@ public sealed partial class MapPlacementCellTraceTests
             }
         }
     }
-
-    static string ClusterStamp(MapScopedScene scene, IReadOnlyList<MapResolvedPlacement> members) => MapPlacementDigest.Hash(writer =>
-    {
-        writer.WriteStartArray();
-        writer.WriteStringValue("kemap/native-cluster/1");
-        writer.WriteStringValue(scene.Witness.ClosureHash);
-        writer.WriteNumberValue(0.0f);
-        foreach (var member in members)
-        {
-            var pose = NativeMapPlacements.Pose(scene, member);
-            long x = checked((long)Math.Floor(pose.X)), y = checked((long)Math.Floor(pose.Y)), z = checked((long)Math.Floor(pose.Z));
-            var m = MapRenderTransform.ToLocal(pose, new(x, y, z));
-            writer.WriteStringValue(member.PlacementId);
-            writer.WriteStringValue(member.AssetId);
-            writer.WriteNumberValue(x);
-            writer.WriteNumberValue(y);
-            writer.WriteNumberValue(z);
-            foreach (float value in new[] { m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33,
-                m.M34, m.M41, m.M42, m.M43, m.M44 })
-                writer.WriteNumberValue(value);
-        }
-        writer.WriteEndArray();
-    });
 
     static string Numbers(params ulong[] values) => string.Join(',', values.Select(v => v.ToString(CultureInfo.InvariantCulture)));
 }

@@ -16,6 +16,7 @@ worlddata.MapPlacementCells
 worlddata.MapPlacementCellSeeds
 worlddata.MapPlacementRouting
 worlddata.MapPlacementRows
+worlddata.MapPlacementStamps
 worlddata.MapPlacementWindowSeeds
 worlddata.MapPlacementWindowAllocations
 worlddata.MapPlants

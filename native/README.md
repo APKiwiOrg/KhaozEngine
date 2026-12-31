@@ -5525,10 +5525,17 @@ or an acquired roof. `worlddata.MapPlacementRouting` compares the caller policy 
 routes with the managed reader.
 
 Placement render rows carry the asset and placement identities, a whole-metre submission anchor,
-the finished binary32 matrix and absolute binary64 bounds. Their 32-byte content stamp follows
-the row kind, geometry and verified render resources. A roof index addresses a separate evaluator,
+the finished binary32 matrix and absolute binary64 bounds. A roof index addresses a separate evaluator,
 so a change in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares
-matrix and bounds bits, the unwelded managed cluster digest, and roof row identity.
+matrix and bounds bits with the managed reader, and checks roof row identity.
+
+A `drawn_stamp` tells whether two rows, two merged cells or two roof outlines are the same thing, so that a window keeps
+what it has already uploaded. The managed code has digests of its own for this. The two never compare equal, since every
+native stamp starts with `native/1`, and neither goes into a file or a message. The stamp of a cell covers what its
+merged mesh is made from: the anchor, the weld size, the digest of the routing policy, and for each member the ids, the
+file and units of its last tier, the anchor, the matrix and its place in floats where the layer is welded. Texts bring
+their length and lists their count, and numbers go in with their bits. `worlddata.MapPlacementStamps` changes each input
+on its own.
 
 `window_placements` is the product of a window that prepares its rows and the canonical cells selected by clustered
 placements: the routes, one cell for each piece, the rows, and last the roofs of the window itself. It publishes

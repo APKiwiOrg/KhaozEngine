@@ -1,6 +1,7 @@
 #include "failing_allocations.hpp"
 #include "map_placement_trace_scene.hpp"
 #include "worlddata/map/scene_preparation_inventory.hpp"
+#include "worlddata/map/window_bytes.hpp"
 
 #include <doctest/doctest.h>
 
@@ -38,9 +39,9 @@ std::vector<khaoz::worlddata::digest256> stamps_of(const map_placement_trace::wi
     REQUIRE(rows != nullptr);
     stamps.reserve(rows->rows.size() + rows->cells.size());
     for (const auto& row : rows->rows)
-        stamps.push_back(row.stamp);
+        stamps.push_back(row.stamp.value);
     for (const auto& cell : rows->cells)
-        stamps.push_back(cell.stamp);
+        stamps.push_back(cell.stamp.value);
     if (const auto* plants = run.plants->rows()) {
         stamps.reserve(stamps.size() + 2 * plants->chunks.size());
         for (const auto& chunk : plants->chunks) {
@@ -178,6 +179,12 @@ TEST_CASE("the products of a window account for the storage they keep" *
         std::vector<std::shared_ptr<const map::scoped_scene>> scenes{rows->scene};
         for (const auto& cell : rows->cells)
             scenes.push_back(cell.scene);
+        // The roofs have some room too, so the lists of the rows are also compared on their own.
+        auto lists = sizeof(*rows) + map::text_list_bytes(rows->layer_ids) + map::list_bytes(rows->rows) +
+                     map::list_bytes(rows->cells) + map::list_bytes(rows->routes);
+        for (const auto& cell : rows->cells)
+            lists += map::list_bytes(cell.welds) + map::list_bytes(cell.outlines);
+        CHECK(rows->charge.bytes() >= lists);
         std::uint64_t excluded = 0;
         for (const auto& scene : scenes)
             excluded += map::scene_publication_excluded_bytes(*scene);

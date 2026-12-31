@@ -16,9 +16,12 @@ struct window_placement_cell {
     std::size_t count;
     /// Around all members, as each row has it.
     scene_box bounds;
-    /// The first of its members in welds, for a welded layer.
-    std::optional<std::size_t> first_weld;
-    digest256 stamp;
+    /// The place of each member, only where the layer is welded.
+    std::vector<weld_placement> welds;
+    /// Of the part of each member in the merged mesh, only in a cell of roofs.
+    std::vector<drawn_stamp> outlines;
+    /// Of the merged mesh.
+    drawn_stamp stamp;
     std::shared_ptr<const scoped_scene> scene;
     std::optional<placement_roof_product> roofs;
 };
@@ -31,7 +34,6 @@ struct window_placement_rows {
     /// The ordinary rows, then the members of one cell after the other.
     std::vector<placement_render_row> rows{};
     std::vector<window_placement_cell> cells{};
-    std::vector<weld_placement> welds{};
     /// The route of every placement of the scene, in its order. Animated ones have no row.
     std::vector<placement_route> routes{};
 };

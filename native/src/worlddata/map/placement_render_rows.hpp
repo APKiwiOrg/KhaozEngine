@@ -1,8 +1,8 @@
 #pragma once
 
-#include "../common/sha256.hpp"
 #include "placement_cells.hpp"
 #include "placement_routing.hpp"
+#include "placement_stamps.hpp"
 
 #include <array>
 #include <cstdint>
@@ -26,19 +26,10 @@ struct placement_render_row {
     std::optional<placement_cell_key> cell;
     std::optional<std::size_t> roof_index;
     placement_render_geometry geometry;
-    digest256 stamp;
+    drawn_stamp stamp;
     bool roof = false;
     /// The place of its layer in the policy, none for the default distances.
     std::optional<std::uint32_t> layer{};
-};
-
-/// A member as MapRenderTransform.ToWeldPlacement gives it to the mesh that is welded in world space.
-struct weld_placement {
-    float x;
-    float y;
-    float z;
-    float scale;
-    float yaw;
 };
 
 struct placement_row_input {
@@ -59,11 +50,5 @@ make_placement_geometry(const asset_descriptor& asset, effective_transform autho
                                                                              const placement_row_input& input) noexcept;
 
 [[nodiscard]] std::variant<weld_placement, refusal> make_weld_placement(const effective_transform& pose) noexcept;
-
-/// The members are in ordinal placement ID order.
-[[nodiscard]] std::string managed_cluster_stamp(std::string_view closure,
-                                                std::span<const placement_render_row> members);
-[[nodiscard]] digest256 placement_row_stamp(const asset_graph& graph, const asset_descriptor& asset,
-                                            const placement_render_row& row);
 
 } // namespace khaoz::worlddata::map

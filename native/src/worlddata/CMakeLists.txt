@@ -150,7 +150,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/placement_routing.cpp
     map/placement_render_rows.cpp
     map/placement_roofs.cpp
-    map/placement_row_stamps.cpp
+    map/placement_stamps.cpp
     map/window_placements.cpp
     map/roof_intent.cpp
     map/roof_intent_index.cpp
@@ -433,7 +433,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_S
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
     map/paint_regions.cpp map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp map/membership_prepared_view.cpp
     map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/placement_cells.cpp map/support_selection.cpp
-    map/placement_render_rows.cpp map/placement_row_stamps.cpp
+    map/placement_render_rows.cpp
     map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp" map/membership_demands.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
@@ -713,6 +713,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_cells.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_routing.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_rows.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_placement_stamps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_placement_window.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_cell_proof.cpp"
@@ -878,7 +879,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapRoofs 20 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlacementCells 1 --test-suite=map_placement_cells)
     khaoz_add_doctest(worlddata.MapPlacementRouting 1 --test-suite=map_placement_routing)
-    khaoz_add_doctest(worlddata.MapPlacementRows 2 --test-suite=map_placement_rows)
+    khaoz_add_doctest(worlddata.MapPlacementRows 3 --test-suite=map_placement_rows)
+    khaoz_add_doctest(worlddata.MapPlacementStamps 5 --test-suite=map_placement_stamps)
     khaoz_add_doctest(worlddata.MapPlants 23 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
@@ -1060,12 +1062,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapRoofSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_roof_seeds)
     khaoz_add_doctest(worlddata.MapPlacementCellSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_placement_cells_seeds)
-    khaoz_add_doctest(worlddata.MapPlacementWindowSeeds 1 TARGET khaoz_native_map_seed_tests
+    khaoz_add_doctest(worlddata.MapPlacementWindowSeeds 2 TARGET khaoz_native_map_seed_tests
         --test-suite=map_placement_window_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen
         worlddata.MapAbi worlddata.MapPrefabBlocks worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces
         worlddata.MapRoofs worlddata.MapRoomDoors worlddata.MapPlacementCells worlddata.MapPlacementRouting worlddata.MapPlacementRows
+        worlddata.MapPlacementStamps
         worlddata.MapPlacementCellSeeds worlddata.MapPlacementWindowSeeds worlddata.MapPlants
         worlddata.MapPayloads worlddata.MapPayloadSeeds
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds worlddata.MapPrefabSeeds
@@ -1089,7 +1092,7 @@ if(BUILD_TESTING)
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv room-byte-growth.tsv placement-cell-keys.tsv placement-cell-scenes.tsv
             placement-cell-routing.tsv placement-cell-routing-open.json
-            placement-cell-transforms.tsv placement-cell-stamps.tsv placement-cell-windows.tsv placement-cell-roof-union.json
+            placement-cell-transforms.tsv placement-cell-windows.tsv placement-cell-roof-union.json
             placement-cell-chain.json placement-cell-shore-two-layers.json placement-cell-shore-moved-member.json placement-cell-shore-painted.json
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv

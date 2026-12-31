@@ -96,7 +96,7 @@ void Measure(string name, int width, bool grid)
         Bounds: new Rect(part.Bounds.X * scale, part.Bounds.Y * scale, part.Bounds.Z * scale, part.Bounds.W * scale),
         part.Style,
         Button: new Button(new Rect(part.Bounds.X * scale, part.Bounds.Y * scale, part.Bounds.Z * scale, part.Bounds.W * scale),
-            new StringId(part.Text ?? ""), oldFont),
+            part.Text == null ? default(LocalizedText) : (LocalizedText)new StringId(part.Text), oldFont),
         Panel: new Panel(new Rect(part.Bounds.X * scale, part.Bounds.Y * scale, part.Bounds.Z * scale, part.Bounds.W * scale)))).ToArray();
     var layouts = parts.Select(_ => new ThemeTextLayout()).ToArray();
     void Today()

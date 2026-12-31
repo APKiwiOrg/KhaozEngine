@@ -5,13 +5,19 @@
 #include "worlddata/map/plant_compact_budget.hpp"
 #include "worlddata/map/scene_demand.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
+#include "worlddata/map/scene_owners.hpp"
 #include "worlddata/map/scene_plant_chunk.hpp"
+#include "worlddata/map/scene_roofs.hpp"
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace map_prefab_inventory_trace;
@@ -41,6 +47,34 @@ TEST_CASE("a plant batch charges a shared text reference only once" *
         return work.retained_bytes;
     };
     CHECK(bytes(layer.id) < bytes(own_text));
+}
+
+TEST_CASE("the index of the roof names keeps each text once and counts it" *
+          doctest::test_suite("map_scene_generation_allocations")) {
+    constexpr std::size_t length = 4096;
+    std::array<std::string, 8> texts;
+    std::vector<prefab_reference> names;
+    for (std::size_t index = 0; index < texts.size(); ++index) {
+        texts.at(index).assign(length, static_cast<char>('a' + index));
+        names.push_back({"World", "Placement", texts.at(index)});
+    }
+    scene_owners owners;
+    scene_scan scan({.metadata_bytes = 0});
+    const auto before = counted::live_bytes();
+    counted::reset_peak_bytes();
+    scene_roof_names index;
+    // Two buildings with the same names.
+    index.add(names, owners, scan);
+    index.add(names, owners, scan);
+    const auto made = index.finish(nullptr, owners);
+    CHECK(made.is_missing(texts.front()));
+    const auto charged = scan.work(true);
+    CHECK(charged.retained_bytes == 0);
+    CHECK(charged.roof_name_bytes == static_cast<std::int64_t>(texts.size() * (64 + length)));
+    // The rows of the sets around a text do not grow with it.
+    constexpr std::size_t row = 256;
+    CHECK(counted::peak_bytes() - before <=
+          static_cast<std::ptrdiff_t>(charged.roof_name_bytes) + static_cast<std::ptrdiff_t>(texts.size() * row));
 }
 
 TEST_CASE("a refused capture drops its draft and the same map can be captured again" *

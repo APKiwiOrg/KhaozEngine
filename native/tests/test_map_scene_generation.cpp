@@ -74,7 +74,7 @@ scene_scan_limits limits_from(std::string_view name, std::int64_t limit) {
     return limits;
 }
 
-std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 15> row) {
+std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 16> row) {
     const auto scene = row[1];
     const auto form = row[2];
     const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
@@ -106,6 +106,7 @@ std::shared_ptr<const scene_generation> capture(std::span<const std::string_view
     CHECK(work.memberships == integer(row[9]));
     CHECK(work.scanned_bytes == integer(row[10]));
     CHECK(work.retained_bytes == integer(row[11]));
+    CHECK(work.roof_name_bytes == integer(row[15]));
     if (row[12] != "-") {
         REQUIRE(error != nullptr);
         REQUIRE(error->detail.has_value());
@@ -152,7 +153,7 @@ TEST_CASE("generation capture publishes the managed rows, bounds and work" *
             line.pop_back();
         if (line.starts_with("S\t")) {
             finish();
-            const auto row = columns<15>(line, '\t');
+            const auto row = columns<16>(line, '\t');
             CAPTURE(row[1]);
             CAPTURE(row[2]);
             generation = capture(row);

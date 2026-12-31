@@ -68,10 +68,15 @@ std::optional<refusal> scene_scan::retain(std::uint64_t bytes, std::uint64_t mem
     return {};
 }
 
+void scene_scan::count_roof_name(std::string_view name) noexcept {
+    constexpr std::int64_t row_bytes = 64;
+    work_.roof_name_bytes += row_bytes + static_cast<std::int64_t>(name.size());
+}
+
 scene_scan_work scene_scan::work(bool accepted) const noexcept {
     auto result = work_;
     if (!accepted)
-        result.retained_bytes = 0;
+        result.retained_bytes = result.roof_name_bytes = 0;
     return result;
 }
 

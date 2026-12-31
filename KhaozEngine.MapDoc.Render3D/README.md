@@ -472,6 +472,9 @@ synchronization. Each plan and its pickers are serial frame consumers sharing on
 source, extent proofs, frozen render policy, capture lighting and style. The editor and ke-mapedit use
 this host contract. Native input failure refuses before any terrain-only success. The adapter adds no
 root field. MapDoc stays format 9, prefab payload 1 and foliage payload 1.
+`IMapNativeRenderHost.ResolvePolicy` returns the render policy of a style alone, or null for a host without one. By
+default it calls `Resolve`. `MapRoofReport.Of` asks it which assets are animated and compares them with every roof name
+of a map. The report never throws for what the host throws, it becomes `MapRoofCheckState.Failed`.
 
 `NativeMapView` drives `MapRenderResidency` and `MapScene3DSink`. `MapDrawRecorder` records the same
 complete registrations and typed frame values without a device, window or backend. A draw set contains

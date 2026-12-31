@@ -25,6 +25,7 @@ public sealed class NativeRoofNameTests
         ValidateResult result = f.Session.Validate();
         Assert.True(result.ClosureValid);
         Assert.False(result.Valid);
+        Assert.Equal(MapRoofCheckState.Checked, result.RoofCheck);
         Assert.Null(result.RoofsUnchecked);
         string error = Assert.Single(result.RoofErrors);
         Assert.Contains("sun-caster", error, StringComparison.Ordinal);
@@ -32,6 +33,7 @@ public sealed class NativeRoofNameTests
 
         SaveResult saved = f.Session.Save();
         Assert.True(saved.Saved);
+        Assert.Equal(MapRoofCheckState.Checked, saved.RoofCheck);
         Assert.Equal(result.RoofErrors, saved.Warnings);
         Assert.Equal("sun-caster", Assert.Single(MapDocumentFile.Load(f.Path).BuildingIntent!.Roofs).Id);
     }
@@ -44,8 +46,67 @@ public sealed class NativeRoofNameTests
         ValidateResult result = f.Session.Validate();
         Assert.True(result.Valid);
         Assert.Empty(result.RoofErrors);
-        Assert.Equal("Animated objects were not checked, because no render policy is set.", result.RoofsUnchecked);
-        Assert.Equal(result.RoofsUnchecked, Assert.Single(f.Session.Save().Warnings));
+        Assert.Equal(MapRoofCheckState.NoRenderPolicy, result.RoofCheck);
+        Assert.Equal(MapRoofReport.NoPolicy, result.RoofsUnchecked);
+        SaveResult saved = f.Session.Save();
+        Assert.Equal(MapRoofCheckState.NoRenderPolicy, saved.RoofCheck);
+        Assert.Equal(result.RoofsUnchecked, Assert.Single(saved.Warnings));
+        f.Session.NativeRenderHost = new RuledHost(() => null);
+        Assert.Equal(MapRoofCheckState.NoRenderPolicy, f.Session.Validate().RoofCheck);
+    }
+
+    [Fact]
+    public void WithoutARoofName_ThereIsNothingLeftUnchecked()
+    {
+        using var f = new SavedMap();
+        ValidateResult result = f.Session.Validate();
+        Assert.True(result.Valid);
+        Assert.Equal((MapRoofCheckState.Checked, null), (result.RoofCheck, result.RoofsUnchecked));
+        Assert.Empty(f.Session.Save().Warnings);
+    }
+
+    /// <summary>The names of the animated assets stand in the settings, so no window has to be prepared for them.</summary>
+    [Fact]
+    public void AHostThatCannotPrepareTheMap_StillAnswersWithItsSettings()
+    {
+        using var f = new SavedMap();
+        f.Name("sun-caster");
+        f.Session.NativeRenderHost = new RuledHost(() => Animating("sun"));
+        ValidateResult result = f.Session.Validate();
+        Assert.Equal((false, MapRoofCheckState.Checked), (result.Valid, result.RoofCheck));
+        Assert.Contains("sun-caster", Assert.Single(result.RoofErrors), StringComparison.Ordinal);
+        f.Session.NativeRenderHost = new RuledHost(() => Animating("point"));
+        result = f.Session.Validate();
+        Assert.Equal((true, MapRoofCheckState.Checked), (result.Valid, result.RoofCheck));
+    }
+
+    [Fact]
+    public void AHostThatRefuses_FailsTheValidationAndNeverTheSave()
+    {
+        using var f = new SavedMap();
+        f.Name("sun-caster");
+        f.Session.NativeRenderHost = new RuledHost(() => throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "no such style"));
+        ValidateResult result = f.Session.Validate();
+        Assert.Equal((false, true, MapRoofCheckState.Failed), (result.Valid, result.ClosureValid, result.RoofCheck));
+        Assert.Contains("no such style", result.RoofsUnchecked, StringComparison.Ordinal);
+        SaveResult saved = f.Session.Save();
+        Assert.Equal((true, MapRoofCheckState.Failed), (saved.Saved, saved.RoofCheck));
+        Assert.Equal(result.RoofsUnchecked, Assert.Single(saved.Warnings));
+        Assert.Equal("sun-caster", Assert.Single(MapDocumentFile.Load(f.Path).BuildingIntent!.Roofs).Id);
+    }
+
+    [Fact]
+    public void TheHostOfTheTool_GivesItsPolicyWithoutReadingTheMap()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "roof-policy-" + Guid.NewGuid().ToString("N") + ".json");
+        File.WriteAllText(path, NativeRenderMaterialSchemaTests.PolicyJson());
+        try
+        {
+            IMapNativeRenderHost host = new FileNativeRenderHost(path);
+            Assert.NotNull(host.ResolvePolicy(new MapDocument(), "nowhere.map.json", ""));
+            Assert.Throws<ArgumentException>(() => host.ResolvePolicy(new MapDocument(), "nowhere.map.json", "no-style"));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]
@@ -71,8 +132,34 @@ public sealed class NativeRoofNameTests
         new SceneManager().Push(scene);
         SavedMap.Name(scene.Document.Doc, "sun-caster");
         Assert.True(scene.SaveDocument());
-        Assert.Contains("'sun-caster'", scene.StatusText, StringComparison.Ordinal);
+        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.RoofsAnimated, 1, "sun-caster", "sun"), scene.NoticeLine());
         Assert.NotNull(MapDocumentFile.Load(f.Path).BuildingIntent);
+    }
+
+    [Fact]
+    public void Editor_SavesAMapThatItCannotCheckAndSaysWhy()
+    {
+        using var f = new SavedMap();
+        Func<MapRenderPolicy?> answer = () => throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "no such style");
+        var scene = new SavingScene();
+        scene.Init(null!, null!, null!, new MapEditorOptions { DocumentPath = f.Path, NativeRenderHost = new RuledHost(() => answer()) });
+        new SceneManager().Push(scene);
+        SavedMap.Name(scene.Document.Doc, "sun-caster");
+        Assert.True(scene.SaveDocument());
+        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.RoofsUnchecked, "no such style"), scene.NoticeLine());
+        answer = () => null;
+        Assert.True(scene.SaveDocument());
+        Assert.Equal(MapEditorStrings.Resolve(MapEditorStrings.RoofsNoPolicy), scene.NoticeLine());
+        answer = () => Animating("point");
+        Assert.True(scene.SaveDocument());
+        Assert.Equal("", scene.NoticeLine());
+        Assert.Equal("sun-caster", Assert.Single(MapDocumentFile.Load(f.Path).BuildingIntent!.Roofs).Id);
+    }
+
+    static MapRenderPolicy Animating(string asset)
+    {
+        var basis = CaptureDependencyFixtures.Policy();
+        return new(basis.Placements, new HashSet<string> { asset }, basis.Foliage, basis.Water, [], new Dictionary<ushort, string>());
     }
 
     sealed class SavedMap : IDisposable
@@ -109,9 +196,14 @@ public sealed class NativeRoofNameTests
         {
             var closure = MapAssetClosure.Load(document.NativeAssets, new MapDirectoryAssetSource(resources));
             using var documents = MapDocumentSource.FromDocument(document);
-            var basis = CaptureDependencyFixtures.Policy();
-            var policy = new MapRenderPolicy(basis.Placements, new HashSet<string> { "sun" }, basis.Foliage, basis.Water, [], new Dictionary<ushort, string>());
-            return new(closure, MapSceneSource.Capture(documents, closure).Source!, null!, policy, CaptureDependencyFixtures.Lighting(), styleId);
+            return new(closure, MapSceneSource.Capture(documents, closure).Source!, null!, Animating("sun"), CaptureDependencyFixtures.Lighting(), styleId);
         }
+    }
+
+    /// <summary>A game that knows its settings and cannot prepare any map.</summary>
+    sealed class RuledHost(Func<MapRenderPolicy?> policy) : IMapNativeRenderHost
+    {
+        public MapNativeRenderContext Resolve(MapDocument document, string documentPath, string styleId) => throw new InvalidOperationException("The map was prepared.");
+        public MapRenderPolicy? ResolvePolicy(MapDocument document, string documentPath, string styleId) => policy();
     }
 }

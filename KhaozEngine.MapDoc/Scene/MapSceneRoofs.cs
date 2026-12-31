@@ -8,7 +8,6 @@ namespace KhaozEngine.MapDoc.Scene;
 /// <summary>Which objects are roofs: those that the map or any standing building names, whatever a window sees of them.</summary>
 internal sealed class MapSceneRoofs
 {
-    internal const long NameBytes = 64;
     readonly HashSet<string> _roofs = new(StringComparer.Ordinal);
     readonly HashSet<string> _missing = new(StringComparer.Ordinal);
 
@@ -21,9 +20,7 @@ internal sealed class MapSceneRoofs
     {
         foreach (var name in names)
         {
-            if (_roofs.Contains(name.Id)) continue;
-            scan.RetainBytes(NameBytes);
-            _roofs.Add(name.Id);
+            if (_roofs.Add(name.Id)) scan.CountRoofName(name.Id);
         }
     }
 

@@ -64,7 +64,7 @@ public sealed class MapSceneGenerationTraceTests
         Row(output, "S", scene, form, limit, Number(allowance), result.Status.ToString(), result.Source?.SourceGeneration ?? "-",
             Number(work.TileReads), Number(work.MetadataRows), Number(work.Memberships), Number(work.ScannedBytes), Number(work.RetainedBytes),
             result.Capacity?.LimitName ?? "-", result.Capacity?.Requested.ToString(CultureInfo.InvariantCulture) ?? "-",
-            result.Capacity?.Allowance.ToString(CultureInfo.InvariantCulture) ?? "-");
+            result.Capacity?.Allowance.ToString(CultureInfo.InvariantCulture) ?? "-", Number(work.RoofNameBytes));
         if (result.Source is not { } source || limit != "default")
             return;
         var data = source.Data;

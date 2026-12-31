@@ -481,7 +481,7 @@ public sealed partial class MapEditSession
                 };
             }
 
-            if (NativeDocumentService.IsNative(_doc!)) result = WithRoofsLocked(WithClosureLocked(result));
+            if (NativeDocumentService.IsNative(_doc!)) result = WithRoofsLocked(WithClosureLocked(result, out var verified), verified);
             if (!verifyWholeWorld) return result;
 
             if (_doc!.Tiles?.SourceDirectory is not { } directory)
@@ -576,11 +576,12 @@ public sealed partial class MapEditSession
     /// <summary>Whether a document is currently open.</summary>
     public bool HasDocument { get { lock (_lock) return _doc is not null; } }
 
-    ValidateResult WithClosureLocked(ValidateResult result)
+    ValidateResult WithClosureLocked(ValidateResult result, out MapAssetClosure? verified)
     {
+        verified = null;
         try
         {
-            NativeDocumentService.Verify(_doc!, _storagePath!, _storageForm, _path!);
+            verified = NativeDocumentService.Verify(_doc!, _storagePath!, _storageForm, _path!).AssetClosure;
             return result with { ClosureChecked = true, ClosureValid = true };
         }
         catch (MapDocumentException ex)

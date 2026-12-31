@@ -290,17 +290,17 @@ public sealed class MapSceneSource
     {
         ArgumentNullException.ThrowIfNull(proofs);
         if (proofs.ClosureHash != ClosureHash || RequiredAssetIds.Any(id => !proofs.ByAsset.ContainsKey(id)))
-            return new(MapSceneSourceStatus.Invalid, null, _data.CaptureWork with { RetainedBytes = 0 });
+            return new(MapSceneSourceStatus.Invalid, null, _data.CaptureWork with { RetainedBytes = 0, RoofNameBytes = 0 });
         foreach (string id in RequiredAssetIds)
         {
             var asset = _data.Assets.GetAsset(id); var proof = proofs.ByAsset[id];
             if (proof.SourceUnitsToMetres != asset.SourceUnitsToMetres || proof.ValidationVersion < 1 ||
                 proof.Resources.Count != 1 + asset.LodResourceIds.Count ||
                 proof.Resources.Any(r => _data.Assets.GetResource(r.ResourceId).Reference.Sha256 != r.Sha256 || !Contains(r.DeclaredBounds, r.VerifiedBounds)))
-                return new(MapSceneSourceStatus.Invalid, null, _data.CaptureWork with { RetainedBytes = 0 });
+                return new(MapSceneSourceStatus.Invalid, null, _data.CaptureWork with { RetainedBytes = 0, RoofNameBytes = 0 });
         }
         if (DemandDiagnostics.Check(this, "MapSceneSource.MaxMetadataBytes.1", "MaxMetadataBytes", _data.CaptureWork.RetainedBytes, proofs.MetadataBytes, _data.Limits.MaxMetadataBytes, proofs.MetadataBytes > _data.Limits.MaxMetadataBytes - _data.CaptureWork.RetainedBytes, CapacityDemandLifetime.Inventory, allowanceSource: _data.Limits))
-            return new(MapSceneSourceStatus.CapacityExceeded, null, _data.CaptureWork with { RetainedBytes = 0 })
+            return new(MapSceneSourceStatus.CapacityExceeded, null, _data.CaptureWork with { RetainedBytes = 0, RoofNameBytes = 0 })
             {
                 Capacity = new(nameof(MapSceneLimits.MaxMetadataBytes), (decimal)_data.CaptureWork.RetainedBytes + proofs.MetadataBytes, _data.Limits.MaxMetadataBytes),
                 Findings = [new MapSceneCapacity(nameof(MapSceneLimits.MaxMetadataBytes), (decimal)_data.CaptureWork.RetainedBytes + proofs.MetadataBytes, _data.Limits.MaxMetadataBytes).Message]

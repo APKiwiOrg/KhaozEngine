@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.MapDoc;
-using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.Terrain;
 
 namespace KhaozEngine.MapEditor;
@@ -73,7 +72,8 @@ public partial class MapEditorScene
             else
                 MapDocumentFile.SaveAuto(_document.Doc, _options.DocumentPath, _document.Registry);
             _document.MarkSaved();
-            _statusText = "Saved " + _options.DocumentPath + RoofWarning();
+            _statusText = "Saved " + _options.DocumentPath;
+            _roofNotice = RoofNotice();
             return true;
         }
         catch (MapDocumentException ex)
@@ -81,13 +81,5 @@ public partial class MapEditorScene
             _statusText = "Save failed: " + ex.Message;
             return false;
         }
-    }
-
-    /// <summary>The render policy belongs to the game and can change without the map, so a bad roof never refuses the save.</summary>
-    string RoofWarning()
-    {
-        if (_options.NativeRenderHost is not { } host || _document.Doc.ResolverIdentity is null) return "";
-        var findings = MapRoofReport.Of(_document.Doc, _options.DocumentPath!, host, _options.NativeStyleId).Findings;
-        return findings.Count == 0 ? "" : $". {findings.Count} bad roof name(s). {findings[0].Message}";
     }
 }

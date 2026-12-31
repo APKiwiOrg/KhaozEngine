@@ -3,10 +3,8 @@
 #include "building_records.hpp"
 #include "map_text.hpp"
 
-#include <cstdint>
 #include <set>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -27,20 +25,18 @@ class scene_roofs {
     friend class scene_roof_names;
 
     std::vector<std::string_view> roofs_;
-    std::vector<std::string> missing_;
+    std::vector<std::string_view> missing_;
 };
 
-/// The names that a capture has read so far.
+/// The names that a capture has read so far. Their text belongs to the owners, which outlive the index.
 class scene_roof_names {
   public:
-    static constexpr std::uint64_t name_bytes = 64;
-
-    void add(std::span<const prefab_reference> names, scene_scan& scan);
+    void add(std::span<const prefab_reference> names, scene_owners& owners, scene_scan& scan);
     /// Keeps the names of standing objects. The name of an object that went with its building counts for nothing.
-    [[nodiscard]] scene_roofs finish(const prefab_set_records* prefabs, const scene_owners& owners) const;
+    [[nodiscard]] scene_roofs finish(const prefab_set_records* prefabs, const scene_owners& owners);
 
   private:
-    std::set<std::string, ordinal_less> names_;
+    std::set<std::string_view, ordinal_less> names_;
 };
 
 } // namespace khaoz::worlddata::map

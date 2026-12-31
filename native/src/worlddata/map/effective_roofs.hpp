@@ -7,8 +7,6 @@
 #include "roof_intent.hpp"
 #include "scene_roofs.hpp"
 
-#include <set>
-
 namespace khaoz::worlddata::map {
 
 struct effective_roof_intent {
@@ -52,9 +50,18 @@ using effective_roof_result = std::variant<effective_roof_intent, refusal>;
 
 /// Copies the selected roof intent in product order and raises thresholds through each current frame.
 [[nodiscard]] effective_roof_result build_effective_roof_intent(const effective_roof_input& input) noexcept;
-/// The world ids of placements whose building, binding or transfer has retired.
-[[nodiscard]] std::set<std::string_view> gone_placements(effective_authored_instances instances,
-                                                         std::span<const prefab_binding_transfer> transfers);
+/// Visits the world ids of placements whose building, binding or transfer has retired.
+template <class Visit>
+void visit_gone_placements(effective_authored_instances instances, std::span<const prefab_binding_transfer> transfers,
+                           Visit visit) {
+    for (const auto& instance : instances)
+        for (const auto& binding : instance.bindings.entries)
+            if (binding.child.kind == "Placement" && (instance.removed || binding.removed))
+                visit(binding.world_id);
+    for (const auto& transfer : transfers)
+        if (transfer.retired && transfer.binding.child.kind == "Placement")
+            visit(transfer.binding.world_id);
+}
 void select_roof_inventory(std::vector<prefab_reference>& rows, effective_authored_instances instances,
                            std::span<const prefab_binding_transfer> transfers,
                            std::span<const std::string_view> live_placements);

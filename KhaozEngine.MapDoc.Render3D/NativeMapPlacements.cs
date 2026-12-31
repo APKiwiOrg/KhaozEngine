@@ -181,6 +181,8 @@ public static class NativeMapPlacements
                     var mesh = build.BorrowMesh;
                     if (mesh.TriangleCount == 0) { cellPreparation.Complete(clusterBytes); continue; }
                     var bounds = members.Select(i => boundsById[i.Id]).Aggregate(Union);
+                    // The weld averages binary32 world positions, which can leave the boxes of the members.
+                    if (layer.HlodWeldCell > 0) bounds = Union(bounds, MeshBounds(mesh, anchor));
                     var key = new MapRenderKey(cell.Key.Cohort == 1 ? MapRenderKind.Roof : MapRenderKind.Placement, MapPlacementCells.Owner(cell.Key), "hlod", 0);
                     parts.Add(new(key, new(nextHandle++), anchor, bounds, MapPlacementPayloadPreparation.Copy(mesh, default, preparation),
                         MapAnchorRelativeDigest.Hash(anchor, w =>

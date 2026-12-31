@@ -91,25 +91,13 @@ ids room_ids(std::span<const effective_patch_input> patches) {
 
 } // namespace
 
-std::set<std::string_view> gone_placements(effective_authored_instances instances,
-                                           std::span<const prefab_binding_transfer> transfers) {
-    ids gone;
-    for (const auto& instance : instances)
-        for (const auto& binding : instance.bindings.entries)
-            if (binding.child.kind == "Placement" && (instance.removed || binding.removed))
-                gone.insert(binding.world_id);
-    for (const auto& transfer : transfers)
-        if (transfer.retired && transfer.binding.child.kind == "Placement")
-            gone.insert(transfer.binding.world_id);
-    return gone;
-}
-
 void select_roof_inventory(std::vector<prefab_reference>& rows, effective_authored_instances instances,
                            std::span<const prefab_binding_transfer> transfers,
                            std::span<const std::string_view> live_placements) {
     if (rows.empty())
         return;
-    const auto gone = gone_placements(instances, transfers);
+    ids gone;
+    visit_gone_placements(instances, transfers, [&gone](std::string_view name) { gone.insert(name); });
     const ids live(live_placements.begin(), live_placements.end());
     std::erase_if(rows, [&](const auto& roof) {
         return roof.scope == "World" && gone.contains(roof.id) && !live.contains(roof.id);

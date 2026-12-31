@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Support;
 
 namespace KhaozEngine.MapEdit;
@@ -17,6 +18,8 @@ public sealed record TopDownRender(byte[] Png, bool Capped, float CoveredReach);
 public sealed record SaveResult(string Path, bool Saved)
 {
     public IReadOnlyList<string> Warnings { get; init; } = System.Array.Empty<string>();
+    /// <summary>Whether the roof names were compared with the animated assets. Null for an analytic document.</summary>
+    public MapRoofCheckState? RoofCheck { get; init; }
 }
 
 /// <summary>The loaded window of the open document: <see cref="Tiled"/> false for a monolithic or in-memory
@@ -57,6 +60,8 @@ public sealed record ValidateResult(bool StructuralValid, IReadOnlyList<string> 
     public bool ClosureChecked { get; init; }
     public bool ClosureValid { get; init; }
     public IReadOnlyList<string> ClosureErrors { get; init; } = System.Array.Empty<string>();
+    /// <summary>Whether the roof names were compared with the animated assets. Null for an analytic document.</summary>
+    public MapRoofCheckState? RoofCheck { get; init; }
     /// <summary>The roof names of a native document that hit nothing or an animated object, each with who gives it.</summary>
     public IReadOnlyList<string> RoofErrors { get; init; } = System.Array.Empty<string>();
     /// <summary>What the check of the roof names left out and why, or null.</summary>

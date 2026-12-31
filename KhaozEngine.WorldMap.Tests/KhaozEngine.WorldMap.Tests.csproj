@@ -5,6 +5,9 @@
     <RootNamespace>KhaozEngine.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../test-shared/DedicatedThread.cs" Link="Shared/DedicatedThread.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

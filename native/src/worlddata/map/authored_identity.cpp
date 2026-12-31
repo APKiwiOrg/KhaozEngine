@@ -36,6 +36,20 @@ struct projected_digests {
     std::string_view content;
 };
 
+/// The members that follow the content of the map in every form of the identity.
+void add_resolver_members(form_writer& out, std::vector<form_writer::member>& members, const std::string_view& closure,
+                          const authored_options& options) {
+    if (options.resolver_version == 2) {
+        members.push_back({"effectiveResourcePolicy", [&out] { out.text("kemap/effective-resources/1"); }});
+        members.push_back({"queryPolicyVersion", [&out] { out.integer(2); }});
+    }
+    members.push_back({"closure", [&out, &closure] { out.text(closure); }});
+    members.push_back({"builderId", [&out, &options] { optional_text(out, options.builder_id); }});
+    members.push_back({"builderVersion", [&out, &options] { out.integer(options.builder_version); }});
+    members.push_back({"optionsHash", [&out, &options] { optional_text(out, options.options_hash); }});
+    members.push_back({"resolverVersion", [&out, &options] { out.integer(options.resolver_version); }});
+}
+
 std::string project(projected_digests digests, std::span<const authored_patch_fact> patches, std::string_view closure,
                     const authored_options& options) {
     auto ordered = stable_row_order(patches, [](const auto& a, const auto& b) { return key_compare(a.key, b.key); });
@@ -61,15 +75,27 @@ std::string project(projected_digests digests, std::span<const authored_patch_fa
              });
          }},
     };
-    if (options.resolver_version == 2) {
-        members.push_back({"effectiveResourcePolicy", [&] { out.text("kemap/effective-resources/1"); }});
-        members.push_back({"queryPolicyVersion", [&] { out.integer(2); }});
-    }
-    members.push_back({"closure", [&] { out.text(closure); }});
-    members.push_back({"builderId", [&] { optional_text(out, options.builder_id); }});
-    members.push_back({"builderVersion", [&] { out.integer(options.builder_version); }});
-    members.push_back({"optionsHash", [&] { optional_text(out, options.options_hash); }});
-    members.push_back({"resolverVersion", [&] { out.integer(options.resolver_version); }});
+    add_resolver_members(out, members, closure, options);
+    out.object(std::move(members));
+    out.flush();
+    return hex_text(hash.digest());
+}
+
+struct world_inputs {
+    std::string_view world;
+    std::string_view closure;
+};
+
+std::string project_world(world_inputs digests, const authored_options& options) {
+    const fp::FpScope scope;
+    std::string buffer;
+    sha256_stream hash;
+    form_writer out(scope, buffer, member_order::written, hash);
+    std::vector<form_writer::member> members{
+        {"domain", [&] { out.text("kemap/native-authored/3"); }},
+        {"worldDigest", [&] { out.text(digests.world); }},
+    };
+    add_resolver_members(out, members, digests.closure, options);
     out.object(std::move(members));
     out.flush();
     return hex_text(hash.digest());
@@ -147,6 +173,11 @@ map_hash_result project_authored_identity(std::string_view root, std::string_vie
                                           std::span<const authored_patch_fact> patches, std::string_view closure,
                                           const authored_options& options) noexcept {
     return guarded<map_hash_result>([&] { return project({root, content}, patches, closure, options); });
+}
+
+map_hash_result project_world_identity(std::string_view world_digest, std::string_view closure,
+                                       const authored_options& options) noexcept {
+    return guarded<map_hash_result>([&] { return project_world({world_digest, closure}, options); });
 }
 
 std::optional<refusal> validate_authored_identity(const map_root& root, const authored_options& options) noexcept {

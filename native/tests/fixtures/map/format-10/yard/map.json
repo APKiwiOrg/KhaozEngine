@@ -1,0 +1,160 @@
+{
+  "formatVersion": 10,
+  "id": "yard",
+  "squareMetres": 64,
+  "regionSquares": 8,
+  "bounds": {
+    "minX": -8,
+    "minZ": -32,
+    "maxX": 72,
+    "maxZ": 0
+  },
+  "playableBounds": {
+    "minX": -4,
+    "minZ": -32,
+    "maxX": 40,
+    "maxZ": 0
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "cave-ceiling",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "Ceiling",
+      "presencePolicy": "Native"
+    },
+    {
+      "id": "cave-floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native"
+    },
+    {
+      "id": "exterior",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 4,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native"
+    }
+  ],
+  "water": {
+    "media": [
+      {
+        "key": "bath/water",
+        "kind": "Water",
+        "wadeSpeedScale": 1
+      }
+    ]
+  },
+  "nativeAssets": [
+    {
+      "id": "manifest",
+      "path": "assets/manifest",
+      "sha256": "9a8a97711255baf17c8cad421c3cf460801f454d448498fe7990f1445fa5aad3",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "117",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  },
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1
+  },
+  "buildingIntent": {
+    "payloadVersion": 1
+  },
+  "foliage": {
+    "payloadVersion": 1,
+    "layers": [
+      {
+        "number": 1,
+        "payloadVersion": 1,
+        "id": "moss",
+        "support": {
+          "kind": "Surface",
+          "surfaceId": "ledge"
+        },
+        "originX": -4,
+        "originZ": -4,
+        "cellSize": 0.25,
+        "firstX": 0,
+        "firstZ": 0,
+        "width": 32,
+        "depth": 16,
+        "rowDirection": "PositiveZ",
+        "seed": 23,
+        "spacing": 0.5,
+        "scaleMin": 0.8,
+        "scaleMax": 1.4,
+        "rootOffset": -0.01,
+        "models": [
+          {
+            "assetId": "item",
+            "weight": 1
+          }
+        ],
+        "allowedVisibleMaterials": [
+          1
+        ],
+        "materials": [
+          {
+            "id": 1,
+            "resourceId": "pool-material",
+            "kind": "Ordinary"
+          }
+        ],
+        "policy": {
+          "id": "legacy-tile",
+          "version": 1,
+          "normalBoundaryHeight": 0
+        },
+        "excludeIndoors": false,
+        "excludeSolidObjects": false,
+        "doorClearance": 0,
+        "edgeFade": 0,
+        "compatibilityOrdinals": [
+          {
+            "surfaceId": "ledge",
+            "ordinal": 0
+          }
+        ],
+        "clearanceRules": []
+      }
+    ]
+  }
+}

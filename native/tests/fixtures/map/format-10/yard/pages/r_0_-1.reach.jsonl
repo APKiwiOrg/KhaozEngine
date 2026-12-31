@@ -1,0 +1,5 @@
+{"formatVersion":10,"map":"yard","page":"reach","x":0,"z":-1}
+["in",0,-1,"patch","exterior",["exterior","0","0"],0,-4,0,-3200,4000,0,"3b90c8c57161ed3fd4652a6cdf315f16"]
+["in",0,-1,"patch","ledge",["ledge","0","0"],-1,-1,0,-400,400,0,"bb9c09fb393aa8814927b41d077de621"]
+["in",0,-1,"record","exterior-domain",["exterior","0","0"],0,-4,0,-3200,4000,0,"6b93128e3528b970aaa220fab72773c2"]
+{"end":true}

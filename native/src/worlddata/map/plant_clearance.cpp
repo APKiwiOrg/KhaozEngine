@@ -147,7 +147,8 @@ struct plant_clearance::builder {
         const auto found = seats.find(key);
         if (found != seats.end())
             return found->second;
-        const auto selected = chunk.kernel->owner_for(scope, *chunk.layer, key, chunk.limits, work, chunk.dependencies);
+        const auto selected =
+            chunk.kernel->owner_for(scope, *chunk.layer, key, chunk.limits, work, chunk.dependencies, chunk.ledger);
         if (!selected)
             return {fallback.pose, {}, plant_status::missing_support};
         if (selected->refused == plant_status::complete)

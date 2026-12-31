@@ -75,7 +75,7 @@ class Tree:
             self.environment |= {f"GIT_CONFIG_KEY_{number}": name, f"GIT_CONFIG_VALUE_{number}": value}
         if refresh:
             self._refresh()
-        self.files = _entries(self._names("ls-files", "-s", "-z"))
+        self.files = _entries(self.names("ls-files", "-s", "-z"))
         if refresh and (old := self._old_spellings()):
             self._feed(old, "update-index", "--force-remove", "-z", "--stdin")
             self.files = {path: content for path, content in self.files.items() if path not in old}
@@ -89,13 +89,13 @@ class Tree:
             raise GateError(f"git {' '.join(arguments[:3])}: {result.stderr.decode('utf-8', 'replace').strip()}")
         return result.stdout
 
-    def _names(self, *arguments, **options):
+    def names(self, *arguments, **options):
         return [os.fsdecode(name) for name in self.git(*arguments, **options).split(b"\0") if name]
 
     def _tracked(self):
         """The paths in the user's own index."""
         paths = set()
-        for record in self._names("ls-files", "-s", "-z", own=False):
+        for record in self.names("ls-files", "-s", "-z", own=False):
             details, _, path = record.partition("\t")
             if not details.endswith(" 0"):
                 raise GateError(f"{path} has an unresolved merge")
@@ -108,7 +108,7 @@ class Tree:
         if not self._index.exists():
             # The user's index knows size and time of every file, so Git need not read them all again.
             shutil.copyfile(self._user_index, self._index)
-        flags = {record[2:]: record[0] for record in self._names("ls-files", "-v", "-z")}
+        flags = {record[2:]: record[0] for record in self.names("ls-files", "-v", "-z")}
         hidden = [path for path, flag in flags.items() if flag.islower() or flag == "S"]
         for flag in ("--no-assume-unchanged", "--no-skip-worktree"):
             self._feed(hidden, "update-index", flag, "-z", "--stdin")
@@ -116,7 +116,7 @@ class Tree:
         forced = [path for path in tracked - mine if os.path.lexists(self.root / path)]
         self._feed(forced, "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul")
         extra = mine - tracked
-        ignored = self._names("check-ignore", "--no-index", "-z", "--stdin", data=_joined(extra), literal=False,
+        ignored = self.names("check-ignore", "--no-index", "-z", "--stdin", data=_joined(extra), literal=False,
                               passes=(0, 1)) if extra else []
         self._feed(ignored, "update-index", "--force-remove", "-z", "--stdin")
         self._feed(self.moved(), "add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul")
@@ -142,12 +142,12 @@ class Tree:
 
     def moved(self):
         """Paths that differ from the last refresh."""
-        records = self._names("status", "--porcelain", "-z", "--no-renames")
+        records = self.names("status", "--porcelain", "-z", "--no-renames")
         return {record[3:] for record in records if record[1] != " "}
 
     def changed_since(self, commit):
         """Every path whose content or mode differs from the commit, deleted ones included."""
-        before = _entries(self._names("ls-tree", "-r", "-z", commit))
+        before = _entries(self.names("ls-tree", "-r", "-z", commit))
         return {path for path in before.keys() | self.files.keys() if before.get(path) != self.files.get(path)}
 
     def commit(self, ref):

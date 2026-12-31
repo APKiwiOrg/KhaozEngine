@@ -811,7 +811,8 @@ def main():
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
     recorded.add_argument("--retained-physics-stage", type=Path, help="Download this Product CI run's retained stage")
     parser.add_argument("--physics-qualification", type=Path, help="Write the producer qualification for a host stage")
-    parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
+    parser.add_argument("--allow-local-build", action="store_true",
+                        help="Build locally on a hosted miss, using the native gate's dev preset with --allow-reused-objects")
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
     parser.add_argument("--single-rid", action="store_true", help="Download only the GPU suite's verified RID part")

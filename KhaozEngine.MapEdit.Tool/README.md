@@ -25,11 +25,11 @@ claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine/KhaozEngi
 ```
 
 To edit without renders, a library with the `worlddata` domain is enough. This command prints the folder of a
-verified one, which can lack the gpu domain. Use `python` on Windows, and create `local-feed` before the first
-restore.
+verified library and allows a local development build with reused objects. Use `python` on Windows, and create
+`local-feed` before the first restore.
 
 ```bash
-python3 -B scripts/resolve-native-stage.py --host --world-data --allow-local-build
+python3 -B scripts/resolve-native-stage.py --host --world-data --allow-local-build --allow-reused-objects
 ```
 
 Against the packaged tool, once installed globally:

@@ -33,11 +33,12 @@ def job(parts, plan):
 class InOrder:
     """Runs every part itself, in the order of the plan. A part whose need failed does not run."""
 
-    def __init__(self, root):
+    def __init__(self, root, stdout=None):
         self.root = root
+        self.stdout = stdout
 
     def start(self, part, plan):
-        return subprocess.run(part_command(plan, part.name), cwd=self.root).returncode
+        return subprocess.run(part_command(plan, part.name), cwd=self.root, stdout=self.stdout).returncode
 
     def run(self, parts, plan):
         failed = set()
@@ -45,7 +46,7 @@ class InOrder:
             if failed.intersection(part.needs):
                 failed.add(part.name)
                 continue
-            print(f"native-gate: {part.name} started", flush=True)
+            print(f"native-gate: {part.name} started", file=self.stdout, flush=True)
             if self.start(part, plan) != 0:
                 failed.add(part.name)
 
@@ -53,17 +54,18 @@ class InOrder:
 class Job:
     """Gives each part a slot of its own kind. Parts that do not wait for each other run side by side."""
 
-    def __init__(self, root, program):
+    def __init__(self, root, program, stdout=None):
         self.root = root
         self.program = program
+        self.stdout = stdout
 
     def run(self, parts, plan):
         file = plan.with_name("job.json")
         write_json(file, job(parts, plan))
-        subprocess.run([self.program, "job", "--file", str(file)], cwd=self.root)
+        subprocess.run([self.program, "job", "--file", str(file)], cwd=self.root, stdout=self.stdout)
 
 
-def choose_runner(root, ci):
+def choose_runner(root, ci, *, stdout=None):
     """A command that holds a slot must not wait for another one."""
     program = None if ci or os.environ.get("BUILD_SLOT_HELD") else shutil.which("build-slot")
-    return Job(root, program) if program else InOrder(root)
+    return Job(root, program, stdout) if program else InOrder(root, stdout)

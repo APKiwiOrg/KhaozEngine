@@ -1,5 +1,6 @@
 """Steps that build the native library, run its tests and check it, and the guards of the repository."""
 
+from functools import partial
 import os
 import re
 import shutil
@@ -8,10 +9,11 @@ import time
 from check_conventions import CHECKS
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
+from .compile_sources import CompileSources
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
 from .receipts import read_json, stamp, write_json
-from .sources import renew
+from .sources import include_readers, renew
 from .steps import Step, Unfinished, python
 from .tools import COMPILE_VARIABLES, result_environment
 from .tree import digest, matches
@@ -51,24 +53,48 @@ class NativeCompile(Step):
         started = time.monotonic()
         budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
         folder = gate.build_folder.folder
-        # Ninja builds everything that its log does not name.
-        renew(gate, gate.preset, [path for path in gate.tree.files if path.startswith("native/")], digest(self.compiler(gate)),
-              list(folder.glob(".ninja_log")))
-        self._configure(log, folder)
-        left = budget - (time.monotonic() - started) if budget else None
-        if budget and left < budget / 3:
-            raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
-        jobs = min(gate.options.jobs, os.cpu_count() or 1)
-        self.call(log, "cmake", "--build", "--preset", gate.preset, "-j", jobs, folder=gate.root / "native", budget=left)
-        self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
+        paths = [path for path in gate.tree.files if path.startswith("native/")]
+        sources = CompileSources(gate, paths)
+        if sources.started:
+            sources.resume()
+        else:
+            doubtful = sources.doubtful()
+            if not sources.configure_stands():
+                self._forget_configured()
+            # Ninja builds everything that its log does not name.
+            renew(gate, gate.preset, paths, digest(self.compiler(gate)), list(folder.glob(".ninja_log")),
+                  readers=partial(include_readers, gate.tree), doubtful=doubtful)
+            sources.begin()
+        with sources.held():
+            self._configure(log, folder)
+            left = budget - (time.monotonic() - started) if budget else None
+            if budget and left < budget / 3:
+                raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
+            jobs = min(gate.options.jobs, os.cpu_count() or 1)
+            target = self.details.get("target")
+            targets = ("--target", target) if target else ()
+            self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
+                      folder=gate.root / "native", budget=left)
+            if not target:
+                self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
+        if target:
+            return {}
         gate.trust_build()
         return {"outputs": gate.built}
+
+    def _configured(self):
+        """The records of the last configure, for a working and for a final run."""
+        return {kind: self.gate.state / f"configured-{self.gate.preset}{'-final' if kind else ''}.json" for kind in (False, True)}
+
+    def _forget_configured(self):
+        for record in self._configured().values():
+            record.unlink(missing_ok=True)
 
     def _configure(self, log, folder):
         """Configure from nothing unless the last one still stands, and share SDL probe answers between local builds."""
         gate, final = self.gate, self.gate.options.final
         # Working and final runs share the folder. A final run takes no configure that a working run made or changed.
-        records = {kind: gate.state / f"configured-{gate.preset}{'-final' if kind else ''}.json" for kind in (False, True)}
+        records = self._configured()
         files, cache = gate.tree.files, folder / "CMakeCache.txt"
 
         def settings(kind):
@@ -79,8 +105,7 @@ class NativeCompile(Step):
         if cache.exists() and read_json(records[final]) == settings(final):
             return
 
-        for record in records.values():
-            record.unlink(missing_ok=True)
+        self._forget_configured()
         (folder / CAPTURE).unlink(missing_ok=True)
         probes = ProbeAnswers.for_gate(gate)
         forget_configure(folder)
@@ -111,9 +136,13 @@ def forget_configure(folder):
 
 
 class NativeTests(Step):
-    """Every CTest case of the build folder, and the roster that names the required ones."""
+    """The CTest cases that need a Vulkan driver, or all others, and the roster that names the required ones."""
 
     area = "native"
+
+    @property
+    def vulkan(self):
+        return self.gate.vulkan if self.details["suite"] == "ctest-gpu" else None
 
     def files(self):
         return self.gate.native_code(managed=False)
@@ -122,21 +151,25 @@ class NativeTests(Step):
         return [self.gate.tools.describe("ctest", "--version"), *self.gate.tools.compiler()]
 
     def environment(self):
-        return self.gate.vulkan.environment if self.gate.vulkan else {}
+        return self.vulkan.environment if self.vulkan else {}
 
     def outside(self):
-        return [self.gate.preset, self.gate.vulkan.files if self.gate.vulkan else None]
+        return [self.gate.preset, self.vulkan.files if self.vulkan else None]
 
     def perform(self, log):
-        gate = self.gate
+        gate, suite = self.gate, self.details["suite"]
         results = log.with_suffix(".xml")
-        without = [] if gate.vulkan else ["-LE", "gpu-driver"]
-        # On a Mac the cases share the shader cache of this step.
-        self.call(log, "ctest", "--test-dir", gate.build.folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
-                  "-j", 1 if gate.is_mac else 4, *without, "--output-junit", results, environment=self.environment(),
+        chosen, host = ("-L", ()) if self.vulkan else ("-LE", ("--rid", gate.rid))
+        # CTest writes its log and the times of the cases where it starts, and the two steps can run side by side.
+        folder = gate.state / f"{suite}-{gate.preset}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "CTestTestfile.cmake").write_text(f'subdirs("{gate.build.folder.as_posix()}")\n', encoding="utf-8")
+        # The cases that share a shader cache or the window server hold a lock from native/cmake/Doctest.cmake.
+        self.call(log, "ctest", "--test-dir", folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
+                  "-j", 4, chosen, "gpu-driver", "--output-junit", results, environment=self.environment(),
                   folder=gate.root / "native", draws=True)
-        for suite in (["ctest", "--rid", gate.rid], *([["ctest-gpu"]] if gate.vulkan else [])):
-            self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}", "--suite", *suite))
+        self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}",
+                               "--suite", suite, *host))
         return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}
 
 

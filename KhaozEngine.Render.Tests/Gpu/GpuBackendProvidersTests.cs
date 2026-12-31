@@ -212,7 +212,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             // Not disposed on purpose. The probe thread is still parked on `release` if the wait below ever
             // fails, and disposing an event out from under a waiter turns a clear test failure into an
-            // ObjectDisposedException on a pool thread. Two events for one test method is not worth that.
+            // ObjectDisposedException on the probe thread. Two events for one test method is not worth that.
             var entered = new ManualResetEventSlim(false);
             var release = new ManualResetEventSlim(false);
 
@@ -227,7 +227,7 @@ namespace KhaozEngine.Tests.Gpu
             GpuBackendProviders.Register(SentinelKind, outgoing);
             try
             {
-                Task<bool> probing = Task.Run(() => GpuBackendSelector.IsBackendSupported(SentinelKind));
+                Task<bool> probing = DedicatedThread.Run(() => GpuBackendSelector.IsBackendSupported(SentinelKind));
 
                 // Past the registry lookup and inside the outgoing provider's probe, which is the only moment
                 // the race exists at.

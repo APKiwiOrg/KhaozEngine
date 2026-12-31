@@ -1,6 +1,6 @@
 #pragma once
 
-#include "search_workspace.hpp"
+#include "search_question.hpp"
 #include "segment.hpp"
 
 namespace khaoz::worlddata::nav {
@@ -38,10 +38,10 @@ enum class straighten_operation : uint8_t {
 
 // Drops waypoints of a raw route where the walk rule admits the centre line and both side lines, one operation at a
 // time. It never moves or adds one.
-class straightening {
+template <class Ground> class straightening {
   public:
-    // The raw route stays in place until release.
-    void begin(const view& selected, khaoz_nav_vector start, int32_t start_layer, std::span<const raw_waypoint> raw);
+    // The ground and the raw route stay in place until release.
+    void begin(const Ground& ground, khaoz_nav_vector start, std::span<const raw_waypoint> raw);
     [[nodiscard]] straighten_operation next() const noexcept { return next_; }
     [[nodiscard]] operation next_guard() const noexcept { return guard_ ? guard_->next() : operation::done; }
     // Takes one operation, or up to that many columns of the guard's current row. Returns how many it took.
@@ -55,7 +55,9 @@ class straightening {
   private:
     enum class line : uint8_t { centre, plus, minus };
 
-    [[nodiscard]] bool feet_of(const raw_waypoint& waypoint, khaoz_nav_vector& feet) const noexcept;
+    [[nodiscard]] std::optional<khaoz_nav_vector> feet_of(const raw_waypoint& waypoint) const noexcept {
+        return ground_->resting_feet(waypoint.cell, {waypoint.x, waypoint.z});
+    }
     [[nodiscard]] bool mandatory(std::size_t index) const noexcept;
     void start_anchor() noexcept;
     void select_candidate() noexcept;
@@ -66,18 +68,15 @@ class straightening {
     void accept_candidate() noexcept;
     void keep_anchor();
 
-    view view_;
-    khaoz_nav_vector start_{};
-    int32_t start_layer_{};
+    const Ground* ground_{};
     std::span<const raw_waypoint> raw_;
     std::vector<raw_waypoint> kept_, out_;
-    std::optional<segment_request> guard_;
+    std::optional<segment_request<Ground>> guard_;
     std::size_t validation_{}, best_{}, candidate_{}, copied_{};
-    // The anchor before the first waypoint is the query's start.
+    // The anchor before the first waypoint is the start of the question.
     std::size_t next_anchor_{};
     khaoz_nav_vector anchor_feet_{}, candidate_feet_{};
     double offset_x_{}, offset_z_{};
-    int32_t anchor_layer_{};
     straighten_operation next_{straighten_operation::done};
     line line_{};
     bool anchor_known_{}, straightened_{};

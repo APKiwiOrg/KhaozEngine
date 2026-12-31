@@ -215,14 +215,16 @@ def _run(gate, runner, summary):
     _remember(gate, summary)
 
 
-def _build_native(gate, runner, summary):
+def _build_native(gate, runner, summary, *, target=None):
     """Build first, since the dependency log and the library decide what the other steps have to do."""
     part = native_part(gate)
     step, = part.steps
     if receipt := step.receipt():
         summary.unchanged(part.name, step, receipt)
         return True
-    plan = _write_plan(gate, [part])
+    if target:
+        part = native_part(gate, target)
+    plan = _write_plan(gate, [part], receipts=target is None)
     seconds = 0
     for _ in range(MOST_SLICES):
         (gate.run / "results" / f"{part.name}.json").unlink(missing_ok=True)
@@ -236,10 +238,11 @@ def _build_native(gate, runner, summary):
     return summary.code == PASSED
 
 
-def _write_plan(gate, parts):
+def _write_plan(gate, parts, *, receipts=True):
     path = gate.run / "plan.json"
     # The branch or commit named by --base can move on while the parts run.
-    write_json(path, {"options": {**vars(gate.options), "base": gate.fork}, "run": gate.run.name, "built": gate.built,
+    options = {**vars(gate.options), "base": gate.fork, "receipts": receipts and gate.options.receipts}
+    write_json(path, {"options": options, "run": gate.run.name, "built": gate.built,
                       "parts": {part.name: part.describe() for part in parts}})
     return path
 

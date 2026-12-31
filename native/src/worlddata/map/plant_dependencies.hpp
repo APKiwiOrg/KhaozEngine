@@ -52,8 +52,10 @@ void describe_plant_support(plant_dependency_parts& parts, const fp::FpScope& sc
                             std::span<const foliage_paint_target> paint);
 void describe_plant_pose(plant_dependency_parts& parts, std::string_view section, std::string_view kind,
                          std::string_view id, const space_pose& pose);
+/// The digest of a chunk that plant_known_off_raster proves off the raster. It prepared nothing.
+[[nodiscard]] std::string plant_off_raster_digest(const fp::FpScope& scope, const foliage::layer& layer,
+                                                  foliage::coord chunk);
 [[nodiscard]] std::string plant_dependency_digest(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                  const asset_graph& assets, plant_dependency_parts& parts,
-                                                  bool off_raster);
+                                                  const asset_graph& assets, plant_dependency_parts& parts);
 
 } // namespace khaoz::worlddata::map

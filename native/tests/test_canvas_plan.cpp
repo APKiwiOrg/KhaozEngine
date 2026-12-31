@@ -109,6 +109,25 @@ TEST_SUITE("CanvasPlan") {
         }
     }
 
+    TEST_CASE("An outside shadow expands its recording extent while an inside shadow stays in the box") {
+        auto outer = box({4, 5, 6, 7});
+        outer.kind = KHAOZ_CANVAS_SHADOW;
+        outer.parameters[0] = 2;
+        outer.parameters[1] = -1;
+        outer.parameters[2] = 1;
+        outer.parameters[3] = 1;
+        auto inner = outer;
+        inner.flags = KHAOZ_CANVAS_SHADOW_INSIDE;
+        const std::array rows{outer, inner};
+
+        plan display;
+        display.read({rows});
+        const auto items = display.instances();
+        REQUIRE(items.size() == 2);
+        CHECK(items[0].geometry == vector{1, -1, 17, 16});
+        CHECK(items[1].geometry == vector{4, 5, 10, 12});
+    }
+
     TEST_CASE("A refused box identifies its first bad row and rule") {
         const auto good = box({1, 2, 3, 4});
         const auto infinity = std::numeric_limits<float>::infinity();

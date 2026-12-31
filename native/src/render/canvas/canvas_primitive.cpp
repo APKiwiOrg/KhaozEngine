@@ -34,6 +34,29 @@ bool make_triangle(instance& output) {
     return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) != 0;
 }
 
+void place_shadow(instance& output, uint32_t index) {
+    auto [offset_x, offset_y, spread, sigma] = output.parameters;
+    if (sigma < 0)
+        throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
+    constexpr uint32_t inside_flag = KHAOZ_CANVAS_SHADOW_INSIDE;
+    constexpr uint32_t knockout_flag = KHAOZ_CANVAS_SHADOW_KNOCKOUT;
+    const bool inside = (output.meta[1] & inside_flag) != 0;
+    if (inside && (output.meta[1] & knockout_flag) != 0)
+        throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
+    const float grow = inside ? -spread : spread;
+    const auto& base = output.bounds;
+    output.extra[0] = {base[0] + offset_x - grow, base[1] + offset_y - grow, base[2] + offset_x + grow,
+                       base[3] + offset_y + grow};
+    const auto& source = output.extra[0];
+    const float limit = std::max(0.0F, 0.5F * std::min(source[2] - source[0], source[3] - source[1]));
+    for (size_t corner = 0; corner < 4; ++corner)
+        output.extra[1][corner] = std::clamp(output.radii[corner] + grow, 0.0F, limit);
+    if (!inside) {
+        const float tail = sigma * 4;
+        output.geometry = {source[0] - tail, source[1] - tail, source[2] + tail, source[3] + tail};
+    }
+}
+
 void check_frame(const instance& output, uint32_t index) {
     const auto& source = output.extra[0];
     const auto& dest = output.extra[1];
@@ -77,6 +100,8 @@ bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& outpu
     output.radii = clamped_radii(output.radii, 0.5F * std::min(width, height));
     output.bounds = edge_bounds(output.bounds);
     output.geometry = output.bounds;
+    if (row.kind == KHAOZ_CANVAS_SHADOW)
+        place_shadow(output, index);
     return width > 0 && height > 0;
 }
 

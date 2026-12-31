@@ -14,6 +14,7 @@ internal enum khaoz_canvas_kind
     KHAOZ_CANVAS_CLIP_END,
     KHAOZ_CANVAS_TRANSFORM_BEGIN,
     KHAOZ_CANVAS_TRANSFORM_END,
+    KHAOZ_CANVAS_SHADOW,
 }
 
 internal enum khaoz_canvas_flags
@@ -22,6 +23,8 @@ internal enum khaoz_canvas_flags
     KHAOZ_CANVAS_SNAP = ((int)(2U)),
     KHAOZ_CANVAS_REPEAT_EDGES = ((int)(8U)),
     KHAOZ_CANVAS_REPEAT_CENTER = ((int)(16U)),
+    KHAOZ_CANVAS_SHADOW_INSIDE = ((int)(32U)),
+    KHAOZ_CANVAS_SHADOW_KNOCKOUT = ((int)(64U)),
 }
 
 internal enum khaoz_canvas_sampler

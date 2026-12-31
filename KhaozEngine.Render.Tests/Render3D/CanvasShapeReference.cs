@@ -25,6 +25,7 @@ internal static partial class CanvasShapeReference
         "transforms" => Transforms(rows),
         "snapping" => Snapping(rows),
         "arc-modes" => ArcModes(rows),
+        "shadow-outer" or "shadow-inset" or "shadow-cutout" or "shadow-solid" => Shadow(rows, shape),
         _ => throw new ArgumentOutOfRangeException(nameof(shape)),
     };
 

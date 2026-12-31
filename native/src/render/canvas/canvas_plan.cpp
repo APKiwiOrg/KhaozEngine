@@ -58,12 +58,16 @@ uint32_t allowed_flags(const khaoz_canvas_row& row, uint32_t index) {
     constexpr uint32_t snap = KHAOZ_CANVAS_SNAP;
     constexpr uint32_t repeat_edges = KHAOZ_CANVAS_REPEAT_EDGES;
     constexpr uint32_t repeat_center = KHAOZ_CANVAS_REPEAT_CENTER;
+    constexpr uint32_t inside = KHAOZ_CANVAS_SHADOW_INSIDE;
+    constexpr uint32_t knockout = KHAOZ_CANVAS_SHADOW_KNOCKOUT;
     switch (row.kind) {
     case KHAOZ_CANVAS_BOX:
     case KHAOZ_CANVAS_PICTURE:
         return additive | snap;
     case KHAOZ_CANVAS_FRAME:
         return additive | snap | repeat_edges | repeat_center;
+    case KHAOZ_CANVAS_SHADOW:
+        return additive | inside | knockout;
     case KHAOZ_CANVAS_ARC:
     case KHAOZ_CANVAS_TRIANGLES:
         return additive;

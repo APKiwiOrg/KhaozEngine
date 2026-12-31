@@ -26,7 +26,7 @@ WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
 # The required cases of each renderer suite. The number catches a test that is lost without notice.
-RENDERER_CASES = 1191
+RENDERER_CASES = 1195
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -77,7 +77,8 @@ def canvas_cases(backend):
     return (
         *(f"{scene}PreservesBoxCoverageAndOrder(scale: {scale})" for scale in (1, 1.25, 1.5, 2)),
         *(f'{scene}ShapesMatchCpuReference(shape: "{shape}")'
-          for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes")),
+          for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
+                        "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid")),
     )
 
 

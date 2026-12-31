@@ -4,5 +4,5 @@ set_source_files_properties(canvas/canvas_plan.cpp canvas/canvas_primitive.cpp c
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_canvas_plan.cpp")
-    khaoz_add_doctest(render.Cpu.CanvasPlan 5 --test-suite=CanvasPlan)
+    khaoz_add_doctest(render.Cpu.CanvasPlan 6 --test-suite=CanvasPlan)
 endif()

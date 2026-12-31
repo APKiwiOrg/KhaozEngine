@@ -1,6 +1,7 @@
 import khaoz.canvas_shapes;
 import khaoz.canvas_fill;
 import khaoz.canvas_clips;
+import khaoz.canvas_shadow;
 
 struct CanvasInstance
 {
@@ -44,6 +45,7 @@ static const uint Image = 2;
 static const uint Frame = 3;
 static const uint Arc = 4;
 static const uint Triangles = 5;
+static const uint Shadow = 10;
 
 CanvasInstance readInstance(uint row)
 {
@@ -175,6 +177,57 @@ float2 shapeCoverage(CanvasInstance item, float2 devicePoint, float2 p, float4 i
     return coverage / 64;
 }
 
+float shadowAt(CanvasInstance item, float2 p)
+{
+    bool original = roundedDistance(item.bounds, item.radii, p) <= 0;
+    bool inset = (item.meta.y & 32u) != 0;
+    bool knockout = (item.meta.y & 64u) != 0;
+    if ((inset && !original) || (knockout && original && !inset))
+        return 0;
+    float4 source = item.extra[0];
+    float4 radii = item.extra[1];
+    float sigma = item.parameters.w;
+    float blurred = 0;
+    if (all(source.zw > source.xy))
+        blurred = sigma > 0 ? gaussianRoundedBox(p, source, radii, sigma)
+            : (roundedDistance(source, radii, p) <= 0 ? 1 : 0);
+    return inset ? 1 - blurred : blurred;
+}
+
+float shadowCoverage(CanvasInstance item, float2 devicePoint, float2 p)
+{
+    int clipClass = clipRegion(Clips, item.scopeMeta.x, devicePoint);
+    if (clipClass < 0)
+        return 0;
+    float pixelRadius = localPixelRadius(item.inverseX, item.inverseY);
+    float originalDistance = roundedDistance(item.bounds, item.radii, p);
+    if ((((item.meta.y & 32u) != 0) && originalDistance > pixelRadius) ||
+        (((item.meta.y & 64u) != 0) && originalDistance < -pixelRadius))
+        return 0;
+    bool boundary = (item.meta.y & 96u) != 0 && abs(originalDistance) <= pixelRadius;
+    bool hard = item.parameters.w == 0;
+    if (clipClass > 0 && !boundary)
+    {
+        if (item.parameters.w >= 0.6)
+            return shadowAt(item, p);
+        if (hard && abs(roundedDistance(item.extra[0], item.extra[1], p)) > pixelRadius)
+            return shadowAt(item, p);
+    }
+
+    int samples = hard ? 16 : 4;
+    float coverage = 0;
+    for (int y = 0; y < samples; ++y)
+    {
+        for (int x = 0; x < samples; ++x)
+        {
+            float2 deviceSample = devicePoint + (float2(x, y) + 0.5) / samples - 0.5;
+            if (clipClass > 0 || clipContains(Clips, item.scopeMeta.x, deviceSample))
+                coverage += shadowAt(item, mapPoint(item.inverseX, item.inverseY, deviceSample));
+        }
+    }
+    return coverage / (samples * samples);
+}
+
 [shader("fragment")]
 float4 fragmentMain(CanvasFragment input) : SV_Target0
 {
@@ -183,6 +236,8 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
     float2 p = mapPoint(item.inverseX, item.inverseY, devicePoint);
     uint kind = item.meta.x;
     bool additive = (item.meta.y & 1u) != 0;
+    if (kind == Shadow)
+        return premultiply(item.color, shadowCoverage(item, devicePoint, p), additive);
 
     float2 border = item.parameters.xx;
     if ((item.meta.y & 2u) != 0)

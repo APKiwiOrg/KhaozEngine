@@ -1,5 +1,6 @@
 import khaoz.canvas_shapes;
 import khaoz.canvas_fill;
+import khaoz.canvas_clips;
 
 struct CanvasInstance
 {
@@ -10,6 +11,11 @@ struct CanvasInstance
     float4 parameters;
     float4 extra[3];
     uint4 meta;
+    float4 forwardX;
+    float4 forwardY;
+    float4 inverseX;
+    float4 inverseY;
+    uint4 scopeMeta;
 };
 
 struct CanvasView
@@ -29,6 +35,7 @@ struct CanvasFragment
 [[vk::binding(0, 0)]] ByteAddressBuffer Instances;
 [[vk::binding(1, 0)]] ConstantBuffer<CanvasView> View;
 [[vk::binding(2, 0)]] ByteAddressBuffer Fills;
+[[vk::binding(3, 0)]] ByteAddressBuffer Clips;
 [[vk::binding(0, 1)]] Texture2D<float4> Picture;
 [[vk::binding(1, 1)]] SamplerState PictureSampler;
 
@@ -40,7 +47,7 @@ static const uint Triangles = 5;
 
 CanvasInstance readInstance(uint row)
 {
-    uint offset = row * 144u;
+    uint offset = row * 224u;
     CanvasInstance item;
     item.bounds = asfloat(Instances.Load4(offset));
     item.geometry = asfloat(Instances.Load4(offset + 16u));
@@ -51,6 +58,11 @@ CanvasInstance readInstance(uint row)
     item.extra[1] = asfloat(Instances.Load4(offset + 96u));
     item.extra[2] = asfloat(Instances.Load4(offset + 112u));
     item.meta = Instances.Load4(offset + 128u);
+    item.forwardX = asfloat(Instances.Load4(offset + 144u));
+    item.forwardY = asfloat(Instances.Load4(offset + 160u));
+    item.inverseX = asfloat(Instances.Load4(offset + 176u));
+    item.inverseY = asfloat(Instances.Load4(offset + 192u));
+    item.scopeMeta = Instances.Load4(offset + 208u);
     return item;
 }
 
@@ -72,6 +84,7 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
     {
         uint corner = vertex < 3 ? vertex : 0;
         point = corner == 0 ? item.bounds.xy : (corner == 1 ? item.bounds.zw : item.radii.xy);
+        point = mapPoint(item.forwardX, item.forwardY, point);
         result.uv = corner == 0 ? item.radii.zw : (corner == 1 ? item.parameters.xy : item.parameters.zw);
         result.color = corner == 0 ? item.color : item.extra[corner - 1];
     }
@@ -101,24 +114,89 @@ float4 getFill(CanvasInstance item, float2 p)
     return color;
 }
 
+int classifyShape(float value, float radius)
+{
+    if (value > radius) return -1;
+    if (value < -radius) return 1;
+    return 0;
+}
+
+float coverageDistance(CanvasInstance item, float2 point)
+{
+    return item.meta.x == Arc
+        ? arcDistance(point - item.bounds.xy, item.parameters)
+        : roundedDistance(item.bounds, item.radii, point);
+}
+
+float2 shapeCoverage(CanvasInstance item, float2 devicePoint, float2 p, float4 innerBounds, float4 innerRadii)
+{
+    uint clipIndex = item.scopeMeta.x;
+    int clipClass = clipRegion(Clips, clipIndex, devicePoint);
+    if (clipClass < 0)
+        return 0;
+
+    bool coverTriangle = item.meta.x == Triangles;
+    bool hasBorder = item.meta.x == Box && item.parameters.x > 0;
+    bool hasInterior = hasBorder && all(innerBounds.zw > innerBounds.xy);
+    bool unitAxes = all(item.inverseX.xy == float2(1, 0)) && all(item.inverseY.xy == float2(0, 1));
+    if (clipClass > 0 && unitAxes)
+    {
+        float outer = coverTriangle ? 1
+            : (item.meta.x == Arc ? arcCoverage(item.bounds.xy, item.parameters, p) : roundedCoverage(item.bounds, item.radii, p));
+        float inner = hasInterior ? roundedCoverage(innerBounds, innerRadii, p) : 0;
+        return float2(outer, min(inner, outer));
+    }
+
+    float pixelRadius = localPixelRadius(item.inverseX, item.inverseY);
+    int outerClass = coverTriangle ? 1 : classifyShape(coverageDistance(item, p), pixelRadius);
+    if (outerClass < 0)
+        return 0;
+    int innerClass = hasInterior ? classifyShape(roundedDistance(innerBounds, innerRadii, p), pixelRadius) : -1;
+    if (outerClass > 0 && clipClass > 0 && innerClass != 0)
+        return float2(1, innerClass > 0 ? 1 : 0);
+
+    float2 coverage = 0;
+    for (int y = 0; y < 8; ++y)
+    {
+        for (int x = 0; x < 8; ++x)
+        {
+            float2 deviceSample = devicePoint + (float2(x, y) + 0.5) / 8 - 0.5;
+            float2 localSample = mapPoint(item.inverseX, item.inverseY, deviceSample);
+            bool inside = (clipClass > 0 || clipContains(Clips, clipIndex, deviceSample))
+                && (outerClass > 0 || coverageDistance(item, localSample) <= 0);
+            if (inside)
+            {
+                coverage.x += 1;
+                if (innerClass > 0 || (innerClass == 0 && roundedDistance(innerBounds, innerRadii, localSample) <= 0))
+                    coverage.y += 1;
+            }
+        }
+    }
+    return coverage / 64;
+}
+
 [shader("fragment")]
 float4 fragmentMain(CanvasFragment input) : SV_Target0
 {
     CanvasInstance item = readInstance(input.row);
-    float2 p = input.position.xy;
+    float2 devicePoint = input.position.xy + View.origin;
+    float2 p = mapPoint(item.inverseX, item.inverseY, devicePoint);
     uint kind = item.meta.x;
     bool additive = (item.meta.y & 1u) != 0;
+
+    float2 border = item.parameters.xx;
+    if ((item.meta.y & 2u) != 0)
+        border.y = item.parameters.y;
+    float4 innerBounds = item.bounds + float4(border, -border);
+    float4 innerRadii = max(item.radii - max(border.x, border.y), 0);
+    float2 coverage = shapeCoverage(item, devicePoint, p, innerBounds, innerRadii);
     if (kind == Triangles)
     {
         float4 color = input.color;
         if (item.meta.w != 0)
             color *= Picture.SampleLevel(PictureSampler, input.uv, 0);
-        return premultiply(color, 1, additive);
+        return premultiply(color, coverage.x, additive);
     }
-    if (kind == Arc)
-        return premultiply(getFill(item, p), arcCoverage(item.bounds.xy, item.parameters, p), additive);
-
-    float outer = roundedCoverage(item.bounds, item.radii, p);
     if (kind == Image || kind == Frame)
     {
         float2 extent = item.bounds.zw - item.bounds.xy;
@@ -127,16 +205,10 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
             ? frameUv(relative, extent, item.extra[0], item.extra[1], item.extra[2].xy, item.meta.y)
             : relative / extent;
         return premultiply(item.color * Picture.SampleLevel(PictureSampler,
-            item.parameters.xy + item.parameters.zw * location, 0), outer, additive);
+            item.parameters.xy + item.parameters.zw * location, 0), coverage.x, additive);
     }
-
-    float borderWidth = item.parameters.x;
-    if (borderWidth <= 0)
-        return premultiply(getFill(item, p), outer, additive);
-    float4 innerBounds = item.bounds + float4(borderWidth, borderWidth, -borderWidth, -borderWidth);
-    float inner = all(innerBounds.zw > innerBounds.xy)
-        ? roundedCoverage(innerBounds, max(item.radii - borderWidth, 0), p)
-        : 0;
-    inner = min(inner, outer);
-    return premultiply(getFill(item, p), inner, additive) + premultiply(item.extra[0], outer - inner, additive);
+    if (kind == Box && border.x > 0)
+        return premultiply(getFill(item, p), coverage.y, additive)
+            + premultiply(item.extra[0], coverage.x - coverage.y, additive);
+    return premultiply(getFill(item, p), coverage.x, additive);
 }

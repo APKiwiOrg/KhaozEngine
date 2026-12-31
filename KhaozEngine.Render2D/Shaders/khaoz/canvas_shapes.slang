@@ -39,7 +39,7 @@ public float roundedCoverage(float4 bounds, float4 radii, float2 p)
     return covered / 64;
 }
 
-float arcDistance(float2 q, float4 shape)
+public float arcDistance(float2 q, float4 shape)
 {
     float r = length(q);
     float band = shape.x > 0 ? max(shape.x - r, r - shape.y) : r - shape.y;

@@ -78,19 +78,27 @@ void plan::read(const display_list& display) {
     const khaoz::fp::FpScope fp;
     instances_.clear();
     runs_.clear();
+    clips_.clear();
+    scope transforms(clips_);
     instances_.reserve(display.rows.size());
     picture_rows_.assign(display.pictures.size(), KHAOZ_CANVAS_NO_ROW);
     fill_rows_.assign(display.fills.size(), KHAOZ_CANVAS_NO_ROW);
 
     for (uint32_t index = 0; index < display.rows.size(); ++index) {
         const auto& row = display.rows[index];
+        if (transforms.read(row, index))
+            continue;
         if ((row.flags & ~allowed_flags(row, index)) != 0)
             throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
         const auto image = image_for(display, row, index, {.pictures = picture_rows_, .fills = fill_rows_});
         instance primitive{};
-        if (make_primitive(row, index, primitive))
-            append(primitive, image, index);
+        if (make_primitive(row, index, primitive)) {
+            transforms.place(primitive);
+            if (has_area(primitive.geometry))
+                append(primitive, image, index);
+        }
     }
+    transforms.finish();
 
     for (size_t index = 0; index < display.fills.size(); ++index)
         if (fill_rows_[index] == KHAOZ_CANVAS_NO_ROW) {

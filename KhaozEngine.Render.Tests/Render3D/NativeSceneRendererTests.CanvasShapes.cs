@@ -20,6 +20,10 @@ public sealed partial class NativeSceneRendererTests
     [InlineData("arc")]
     [InlineData("triangle")]
     [InlineData("fills")]
+    [InlineData("clips")]
+    [InlineData("transforms")]
+    [InlineData("snapping")]
+    [InlineData("arc-modes")]
     public void VulkanCanvasShapesMatchCpuReference(string shape)
     {
         using var device = new CppVulkanProvider().CreateHeadless().Device;
@@ -33,6 +37,10 @@ public sealed partial class NativeSceneRendererTests
     [InlineData("arc")]
     [InlineData("triangle")]
     [InlineData("fills")]
+    [InlineData("clips")]
+    [InlineData("transforms")]
+    [InlineData("snapping")]
+    [InlineData("arc-modes")]
     public void MetalCanvasShapesMatchCpuReference(string shape)
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
@@ -68,7 +76,7 @@ public sealed partial class NativeSceneRendererTests
             int offset = (y * CanvasWidth + x) * 4;
             Vector4 pixel = new(actual[offset], actual[offset + 1], actual[offset + 2], actual[offset + 3]);
             // Boundary coverage uses an 8 by 8 GPU grid against a 16 by 16 CPU grid. Interior pixels have only byte rounding.
-            float tolerance = shape is "arc" or "corners" ? 18f : 2f;
+            float tolerance = shape is "arc" or "corners" or "clips" or "transforms" or "arc-modes" ? 18f : 2f;
             Assert.True(Vector4.Abs(sample - pixel).MaxChannel() <= tolerance,
                 $"{shape} at ({x}, {y}), expected {sample}, got {pixel}.");
         }

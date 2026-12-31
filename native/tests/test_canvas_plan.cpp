@@ -52,6 +52,63 @@ TEST_SUITE("CanvasPlan") {
         CHECK(draws[1].image.sampler == KHAOZ_CANVAS_LINEAR);
     }
 
+    TEST_CASE("A transformed hairline stays a device pixel and intersects both clips") {
+        khaoz_canvas_row scale{};
+        scale.kind = KHAOZ_CANVAS_TRANSFORM_BEGIN;
+        scale.extra[0] = 2;
+        scale.extra[5] = 2;
+        auto outer = box({0, 0, 3, 3});
+        outer.kind = KHAOZ_CANVAS_CLIP_BEGIN;
+        auto inner = outer;
+        inner.bounds[0] = 1;
+        auto border = box({0, 0, 4, 4});
+        border.flags = KHAOZ_CANVAS_SNAP;
+        border.parameters[0] = 1;
+        khaoz_canvas_row unclip{};
+        unclip.kind = KHAOZ_CANVAS_CLIP_END;
+        khaoz_canvas_row unscale{};
+        unscale.kind = KHAOZ_CANVAS_TRANSFORM_END;
+
+        const std::array rows{scale, outer, inner, border, unclip, unclip, unscale};
+        plan display;
+        display.read({rows});
+        const auto items = display.instances();
+        REQUIRE(items.size() == 1);
+        CHECK(items[0].geometry == vector{2, 0, 6, 6});
+        CHECK(items[0].parameters[0] == 0.5F);
+        CHECK(items[0].parameters[1] == 0.5F);
+        const auto clips = display.clips();
+        REQUIRE(clips.size() == 2);
+        CHECK(clips[1].meta[0] == 1);
+    }
+
+    TEST_CASE("A mismatched end and an unclosed scope identify the responsible row") {
+        auto opening = box({0, 0, 5, 5});
+        opening.kind = KHAOZ_CANVAS_CLIP_BEGIN;
+        khaoz_canvas_row ending{};
+        ending.kind = KHAOZ_CANVAS_CLIP_END;
+        plan display;
+        const std::array matching{opening, ending};
+        display.read({matching});
+        ending.kind = KHAOZ_CANVAS_TRANSFORM_END;
+        const std::array mismatched{opening, ending};
+        const std::array unclosed{opening};
+        try {
+            display.read({mismatched});
+            FAIL_CHECK("Mismatched canvas scope was accepted");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_SCOPE);
+            CHECK(failure.row == 1);
+        }
+        try {
+            display.read({unclosed});
+            FAIL_CHECK("Unclosed canvas scope was accepted");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_SCOPE);
+            CHECK(failure.row == 0);
+        }
+    }
+
     TEST_CASE("A refused box identifies its first bad row and rule") {
         const auto good = box({1, 2, 3, 4});
         const auto infinity = std::numeric_limits<float>::infinity();

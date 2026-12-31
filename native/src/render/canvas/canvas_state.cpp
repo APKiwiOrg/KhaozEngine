@@ -11,6 +11,7 @@ namespace {
 constexpr auto graphics = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
 constexpr std::array layout_elements{gfx::layout_element{gfx::resource_kind::structured_read, graphics},
                                      gfx::layout_element{gfx::resource_kind::uniform_buffer, graphics},
+                                     gfx::layout_element{gfx::resource_kind::structured_read, graphics},
                                      gfx::layout_element{gfx::resource_kind::structured_read, graphics}};
 
 } // namespace
@@ -19,7 +20,8 @@ state::state(gfx::device device, gfx::payload_kind format)
     : resources(device), programs(device, resources, format), gpu_(device), owner_(std::this_thread::get_id()),
       layout_(gpu_.create_layout(layout_elements)),
       instances_({sizeof(instance), 64, gfx::buffer_usage::structured_read}),
-      fills_({sizeof(khaoz_canvas_fill), 8, gfx::buffer_usage::structured_read}), pictures_(gpu_),
+      fills_({sizeof(khaoz_canvas_fill), 8, gfx::buffer_usage::structured_read}),
+      clips_({sizeof(clip), 32, gfx::buffer_usage::structured_read}), pictures_(gpu_),
       view_(gpu_.create_buffer(sizeof(view), gfx::buffer_usage::uniform)) {}
 
 gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
@@ -48,23 +50,29 @@ gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape) {
     return pipelines_.emplace(key, gpu_.create_pipeline(desc)).first->second.borrow();
 }
 
-void state::resize_inputs(std::span<const instance> instances, std::span<const khaoz_canvas_fill> fills) {
+void state::resize_inputs(std::span<const instance> instances, std::span<const khaoz_canvas_fill> fills,
+                          std::span<const clip> clips) {
     try {
         const bool grew_instances = instances_.reserve(gpu_, instances.size());
         const bool grew_fills = fills_.reserve(gpu_, std::max(fills.size(), size_t{1}));
-        if (!grew_instances && !grew_fills)
+        const bool grew_clips = clips_.reserve(gpu_, std::max(clips.size(), size_t{1}));
+        if (!grew_instances && !grew_fills && !grew_clips)
             return;
         const auto instance_bytes = static_cast<uint32_t>(instances_.capacity() * sizeof(instance));
         const auto fill_bytes = static_cast<uint32_t>(fills_.capacity() * sizeof(khaoz_canvas_fill));
+        const auto clip_bytes = static_cast<uint32_t>(clips_.capacity() * sizeof(clip));
         const std::array bindings{gfx::resource_binding{instances_.buffer().id(), 0, instance_bytes},
                                   gfx::resource_binding{view_.borrow().id(), 0, sizeof(view)},
-                                  gfx::resource_binding{fills_.buffer().id(), 0, fill_bytes}};
+                                  gfx::resource_binding{fills_.buffer().id(), 0, fill_bytes},
+                                  gfx::resource_binding{clips_.buffer().id(), 0, clip_bytes}};
         set_ = gpu_.create_set(layout_.borrow(), bindings);
         instances_.publish();
         fills_.publish();
+        clips_.publish();
     } catch (...) {
         instances_.discard();
         fills_.discard();
+        clips_.discard();
         throw;
     }
 }
@@ -92,7 +100,8 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     if (instances.empty())
         return;
     const auto screen = pipeline(shape);
-    resize_inputs(instances, display.fills);
+    const auto clips = plan_.clips();
+    resize_inputs(instances, display.fills, clips);
     const auto runs = plan_.runs();
     draw_sets_.clear();
     draw_sets_.reserve(runs.size());
@@ -102,6 +111,8 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     commands.update_buffer(instances_.buffer(), 0, std::as_bytes(instances));
     if (!display.fills.empty())
         commands.update_buffer(fills_.buffer(), 0, std::as_bytes(display.fills));
+    if (!clips.empty())
+        commands.update_buffer(clips_.buffer(), 0, std::as_bytes(clips));
     commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
 
     const gfx::framebuffer_handle target{desc.framebuffer};
@@ -122,6 +133,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
 void state::abandon() noexcept {
     instances_.abandon();
     fills_.abandon();
+    clips_.abandon();
     pictures_.abandon();
     layout_.abandon();
     view_.abandon();

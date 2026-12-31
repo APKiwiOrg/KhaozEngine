@@ -1,6 +1,6 @@
 #pragma once
 
-#include "canvas_primitive.hpp"
+#include "canvas_scope.hpp"
 
 #include <compare>
 #include <span>
@@ -43,6 +43,7 @@ class plan {
     void read(const display_list& display);
     [[nodiscard]] std::span<const uint32_t> picture_rows() const noexcept { return picture_rows_; }
     [[nodiscard]] std::span<const instance> instances() const noexcept { return instances_; }
+    [[nodiscard]] std::span<const clip> clips() const noexcept { return clips_; }
     [[nodiscard]] std::span<const run> runs() const noexcept { return runs_; }
 
   private:
@@ -50,6 +51,7 @@ class plan {
 
     std::vector<instance> instances_;
     std::vector<run> runs_;
+    std::vector<clip> clips_;
     std::vector<uint32_t> picture_rows_;
     std::vector<uint32_t> fill_rows_;
 };

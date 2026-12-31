@@ -7,7 +7,7 @@ using static KhaozEngine.Native.Interop.khaoz_canvas_flags;
 
 namespace KhaozEngine.Tests.Render3D;
 
-internal static class CanvasShapeReference
+internal static partial class CanvasShapeReference
 {
     static readonly Vector4 Red = new(1, 0, 0, 1);
     static readonly Vector4 Green = new(0, 1, 0, 1);
@@ -21,6 +21,10 @@ internal static class CanvasShapeReference
         "arc" => Arc(rows),
         "triangle" => Triangle(rows, texture),
         "fills" => Fills(rows, texture),
+        "clips" => Clips(rows),
+        "transforms" => Transforms(rows),
+        "snapping" => Snapping(rows),
+        "arc-modes" => ArcModes(rows),
         _ => throw new ArgumentOutOfRangeException(nameof(shape)),
     };
 
@@ -65,18 +69,21 @@ internal static class CanvasShapeReference
         var tile = new Vector2(1.7f, 2.3f);
         uint picture = rows.Tables.Picture(texture, linear: false);
         var uv = new Vector4(0, 0, 1, 1);
-        rows.Frame(left, uv, Vector4.One, picture, source, destination, tile, 0);
+        rows.Frame(left, uv, Vector4.One, picture, source, destination, tile, (uint)KHAOZ_CANVAS_REPEAT_EDGES);
         rows.Frame(right, uv, Vector4.One, picture, source, destination, tile,
-            (uint)(KHAOZ_CANVAS_REPEAT_CENTER | KHAOZ_CANVAS_REPEAT_EDGES));
+            (uint)KHAOZ_CANVAS_REPEAT_CENTER);
         return (x, y) =>
         {
             Vector2 p = new(x + 0.5f, y + 0.5f);
             bool repeat = InRect(right, p);
             var rect = repeat ? right : left;
             if (!repeat && !InRect(left, p)) return Vector4.Zero;
+            var point = p - new Vector2(rect.X, rect.Y);
+            bool edgeX = point.Y < destination.Y || point.Y >= rect.W - destination.W;
+            bool edgeY = point.X < destination.X || point.X >= rect.Z - destination.Z;
             return Premultiply(Texel(new Vector2(
-                Slice(p.X - rect.X, rect.Z, destination.X, destination.Z, repeat ? tile.X : 0),
-                Slice(p.Y - rect.Y, rect.W, destination.Y, destination.W, repeat ? tile.Y : 0)), false));
+                Slice(point.X, rect.Z, destination.X, destination.Z, repeat != edgeX ? tile.X : 0),
+                Slice(point.Y, rect.W, destination.Y, destination.W, repeat != edgeY ? tile.Y : 0)), false));
         };
     }
 

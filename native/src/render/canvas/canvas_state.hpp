@@ -22,7 +22,8 @@ class state {
 
   private:
     [[nodiscard]] gfx::pipeline_handle pipeline(const khaoz_gpu_framebuffer_info& shape);
-    void resize_inputs(std::span<const instance> instances, std::span<const khaoz_canvas_fill> fills);
+    void resize_inputs(std::span<const instance> instances, std::span<const khaoz_canvas_fill> fills,
+                       std::span<const clip> clips);
 
     gfx::device gpu_;
     std::thread::id owner_;
@@ -30,6 +31,7 @@ class state {
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
     staged_buffer instances_;
     staged_buffer fills_;
+    staged_buffer clips_;
     images pictures_;
     std::vector<gfx::set_handle> draw_sets_;
     gfx::owned_handle<gfx::object_kind::buffer> view_;

@@ -1,0 +1,27 @@
+using System;
+using System.Numerics;
+using static KhaozEngine.Native.Interop.khaoz_canvas_kind;
+
+namespace KhaozEngine.Render2D.Internal;
+
+internal sealed partial class CanvasRows
+{
+    internal void BeginClip(Vector4 bounds, Vector4 radii = default)
+    {
+        ref var row = ref Append(KHAOZ_CANVAS_CLIP_BEGIN);
+        Write(row.bounds, bounds);
+        Write(row.radii, radii);
+    }
+
+    internal void EndClip() => Append(KHAOZ_CANVAS_CLIP_END);
+
+    internal void BeginTransform(Matrix3x2 matrix)
+    {
+        ref var row = ref Append(KHAOZ_CANVAS_TRANSFORM_BEGIN);
+        Span<float> transform = row.extra;
+        Write(transform, new Vector4(matrix.M11, matrix.M21, matrix.M31, 0));
+        Write(transform[4..], new Vector4(matrix.M12, matrix.M22, matrix.M32, 0));
+    }
+
+    internal void EndTransform() => Append(KHAOZ_CANVAS_TRANSFORM_END);
+}

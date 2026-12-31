@@ -89,7 +89,7 @@ namespace KhaozEngine.Tests.Gpu
                 ["SpriteBatch.texture"] = L(T("Tex"), S("Samp")),
                 ["SpriteBatch.maskedTexture"] = L(T("Tex"), S("Samp"), T("Mask"), S("MaskSamp")),
                 ["SpriteBatch.vp"] = L(U("Vp", V, dynamic: true)),
-                ["Canvas.rows"] = L(Ro("Instances", VF), U("View", VF), Ro("Fills", VF)),
+                ["Canvas.rows"] = L(Ro("Instances", VF), U("View", VF), Ro("Fills", VF), Ro("Clips", VF)),
                 ["Canvas.picture"] = L(T("Picture", VF), S("PictureSampler", VF)),
 
                 // Gpu/GpuScaledCopy.cs, the frame capture downscale. Fragment-stage, no uniform buffer.

@@ -10,6 +10,10 @@ internal enum khaoz_canvas_kind
     KHAOZ_CANVAS_FRAME,
     KHAOZ_CANVAS_ARC,
     KHAOZ_CANVAS_TRIANGLES,
+    KHAOZ_CANVAS_CLIP_BEGIN,
+    KHAOZ_CANVAS_CLIP_END,
+    KHAOZ_CANVAS_TRANSFORM_BEGIN,
+    KHAOZ_CANVAS_TRANSFORM_END,
 }
 
 internal enum khaoz_canvas_flags
@@ -52,6 +56,9 @@ internal enum khaoz_canvas_reason
     KHAOZ_CANVAS_REASON_TEXTURE,
     KHAOZ_CANVAS_REASON_SAMPLER,
     KHAOZ_CANVAS_REASON_FILL,
+    KHAOZ_CANVAS_REASON_NESTING,
+    KHAOZ_CANVAS_REASON_SCOPE,
+    KHAOZ_CANVAS_REASON_TRANSFORM,
 }
 
 internal partial struct khaoz_canvas_picture
@@ -277,4 +284,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_CANVAS_MAX_ROWS 65536u")]
     public const uint KHAOZ_CANVAS_MAX_ROWS = 65536U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_MAX_NESTING 32u")]
+    public const uint KHAOZ_CANVAS_MAX_NESTING = 32U;
 }

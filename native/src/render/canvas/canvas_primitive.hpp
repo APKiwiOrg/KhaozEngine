@@ -1,5 +1,6 @@
 #pragma once
 
+#include "canvas_transform.hpp"
 #include "khaoz/khaoz_canvas.h"
 
 #include <array>
@@ -9,7 +10,6 @@
 namespace khaoz::render::canvas {
 
 inline constexpr float coordinate_limit = 1.0e7F;
-using vector = std::array<float, 4>;
 
 struct input_failure final : std::exception {
     explicit input_failure(khaoz_canvas_reason reason, uint32_t row = KHAOZ_CANVAS_NO_ROW) noexcept
@@ -29,10 +29,13 @@ struct alignas(16) instance {
     vector parameters;
     std::array<vector, 3> extra;
     std::array<uint32_t, 4> meta;
+    transform mapping{};
+    transform inverse{};
+    std::array<uint32_t, 4> scope_meta{};
 };
 
 static_assert(sizeof(khaoz_canvas_row) == 128);
-static_assert(sizeof(instance) == 144);
+static_assert(sizeof(instance) == 224);
 static_assert(sizeof(khaoz_canvas_fill) == 208);
 
 [[nodiscard]] bool finite(float coordinate) noexcept;

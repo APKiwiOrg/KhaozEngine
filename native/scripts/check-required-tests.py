@@ -2043,7 +2043,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills")
+            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes")
         ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
@@ -2058,7 +2058,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills")
+            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes")
         ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using KhaozEngine.Native;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -292,7 +293,7 @@ public sealed unsafe class TilePlacementParityTests
         row.roof = archetype.IsRoof ? (byte)1 : (byte)0;
         (row.rotated_size_x, row.rotated_size_z) = TileFootprint.Rotated(archetype, placed.Rotation);
         row.yaw_radians = TileObjectPlacement.YawRadians(archetype, placed.Rotation);
-        TileObjectPlacement.PlanarBasis(archetype, placed.Rotation, out row.cos_yaw, out row.sin_yaw);
+        ReferencePlanarBasis(archetype, placed.Rotation, row.yaw_radians, out row.cos_yaw, out row.sin_yaw);
         var anchor = TileObjectPlacement.AnchorPosition(live, archetype, placed);
         row.anchor = new() { x = anchor.X, y = anchor.Y, z = anchor.Z };
         row.anchor_local_x = ((long)placed.X - asked.origin_x + row.rotated_size_x / 2f) * live.TileSize;
@@ -301,9 +302,29 @@ public sealed unsafe class TilePlacementParityTests
         MemoryMarshal.Cast<Matrix4x4, float>(new ReadOnlySpan<Matrix4x4>(in matrix)).CopyTo(row.local_to_world);
         // Both callers of the live orientation give a box that already turned its sizes the identity.
         bool quarterTurn = (row.cos_yaw == 0f && MathF.Abs(row.sin_yaw) == 1f) || (row.sin_yaw == 0f && MathF.Abs(row.cos_yaw) == 1f);
-        var turn = quarterTurn ? Quaternion.Identity : TileObjectPlacement.YawOrientation(row.yaw_radians);
+        var turn = quarterTurn ? Quaternion.Identity : PortableTurn.Orientation(row.yaw_radians);
         MemoryMarshal.Cast<Quaternion, float>(new ReadOnlySpan<Quaternion>(in turn)).CopyTo(row.orientation);
         return row;
+    }
+
+    internal static void ReferencePlanarBasis(TileObjectArchetype archetype, int rotation, float yawRadians,
+        out float cos, out float sin)
+    {
+        double turn = rotation * (double)TileObjectPlacement.DegreesPerRotation + archetype.YawOffsetDegrees;
+        double quarters = turn / TileObjectPlacement.DegreesPerRotation;
+        if (quarters == Math.Floor(quarters) && Math.Abs(quarters) < 1e15)
+        {
+            int quarter = (int)(((long)quarters % 4 + 4) % 4);
+            (cos, sin) = quarter switch
+            {
+                0 => (1f, 0f),
+                1 => (0f, -1f),
+                2 => (-1f, 0f),
+                _ => (0f, 1f),
+            };
+            return;
+        }
+        (sin, cos) = PortableTurn.SinCos(yawRadians);
     }
 
     private static khaoz_tiles_placement_desc Supplied(int sizeX, int sizeZ, float offset, TileCoord tile, int rotation, TileCoord origin) =>

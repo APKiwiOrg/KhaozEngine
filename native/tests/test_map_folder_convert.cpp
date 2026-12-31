@@ -1,0 +1,131 @@
+#include "map_loose_pieces.hpp"
+
+#include "worlddata/map/folder_convert.hpp"
+#include "worlddata/map/folder_lines.hpp"
+#include "worlddata/map/open_map.hpp"
+#include "worlddata/map/surface_patch.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <ostream>
+#include <set>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using namespace khaoz::worlddata::map::test_folder;
+
+void compare_files(const std::filesystem::path& folder, const std::vector<written_file>& files) {
+    std::set<std::string> expected;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
+        if (entry.is_regular_file())
+            expected.insert(entry.path().lexically_relative(folder).generic_string());
+
+    REQUIRE_FALSE(files.empty());
+    CHECK(files.back().name == folder_file{folder_kind::world});
+    for (const auto& file : files) {
+        const auto path = folder_path(file.name).value_or("");
+        CAPTURE(path);
+        CHECK(expected.erase(path) == 1);
+        const auto text = read_bytes(folder / path);
+        const auto made = split(file.text, '\n'), right = split(text, '\n');
+        CHECK(made.size() == right.size());
+        for (std::size_t line = 0; line < std::min(made.size(), right.size()); ++line) {
+            CAPTURE(line);
+            CHECK(made[line] == right[line]);
+        }
+        const bool equal_bytes = file.text == text;
+        CHECK(equal_bytes);
+    }
+    CHECK(expected.empty());
+}
+
+void compare_untouched_patches(const map_root& old, const std::vector<written_file>& files) {
+    const auto& settings = files.front().text;
+    const auto settings_line = canonical_line(settings);
+    const auto map_id = value_of(settings_line, "id");
+    std::map<surface_page_key, std::string_view, surface_detail::key_less> patches;
+    for (const auto& file : files)
+        if (file.name.kind == folder_kind::ground) {
+            const folder_lines lines(file.text, file.name, map_id);
+            lines.for_each([&](std::string_view row, std::uint64_t) {
+                const auto text = value_of(row, "patch");
+                const canonical_object key(value_of(text, "key"));
+                patches.emplace(surface_page_key{canonical_decoded(key.at("surfaceId")),
+                                                 std::stoll(std::string(canonical_inside(key.at("slotX")))),
+                                                 std::stoll(std::string(canonical_inside(key.at("slotZ"))))},
+                                text);
+            });
+        }
+
+    std::set<surface_page_key, surface_detail::key_less> moved;
+    const auto mark = [&](patch_key_view key) { moved.insert({std::string(key.surface_id), key.slot_x, key.slot_z}); };
+    for (const auto& patch : old.patches())
+        for (const auto& record : patch.data().records)
+            if (const auto* outline = std::get_if<space_footprint>(&record.value);
+                outline != nullptr && outline->lattice != patch.data().key) {
+                mark(outline->lattice);
+                mark(patch.data().key);
+            }
+
+    CHECK(patches.size() == old.patches().size());
+    for (const auto& old_patch : old.patches()) {
+        const auto key = old_patch.data().key;
+        CAPTURE(key.surface_id);
+        CAPTURE(key.slot_x);
+        CAPTURE(key.slot_z);
+        const auto found = patches.find(key);
+        REQUIRE(found != patches.end());
+        if (moved.contains(found->first))
+            continue;
+        const auto decoded = decode_surface_patch(found->second, key);
+        REQUIRE(std::holds_alternative<surface_patch>(decoded));
+        const auto before = surface_patch_digest(old_patch);
+        const auto after = surface_patch_digest(std::get<surface_patch>(decoded));
+        REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(before));
+        REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(after));
+        CHECK(std::get<khaoz::worlddata::digest256>(after) == std::get<khaoz::worlddata::digest256>(before));
+    }
+}
+
+} // namespace
+
+TEST_SUITE_BEGIN("map_folder_convert");
+
+TEST_CASE("format 9 public maps give all format 10 files") {
+    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
+        CAPTURE(name);
+        const auto source = std::filesystem::path("fixtures/map/maps") / name;
+        const auto opened = open_map::from_folder((source / "tiled").string());
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+        const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+        folder_budget budget;
+        const auto converted = convert_folder(map, models_of(name), budget);
+        if (const auto* failed = std::get_if<convert_failure>(&converted)) {
+            CAPTURE(static_cast<int>(failed->fault));
+            CAPTURE(failed->kind.view());
+            CAPTURE(failed->name());
+            const auto detail = failed->writer ? describe(*failed->writer) : "conversion refused";
+            FAIL_CHECK(detail);
+            continue;
+        }
+        const auto& files = std::get<std::vector<written_file>>(converted);
+        compare_files(std::filesystem::path("fixtures/map/format-10") / name, files);
+        const auto whole = open_map::from_file((source / "whole.json").string());
+        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(whole));
+        const auto snapshot = std::get<std::unique_ptr<open_map>>(whole)->lease();
+        compare_untouched_patches(*snapshot.picture().root, files);
+    }
+}
+
+TEST_SUITE_END();

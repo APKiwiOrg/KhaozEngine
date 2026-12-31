@@ -1,0 +1,153 @@
+#pragma once
+
+#include "canonical_text.hpp"
+#include "folder_convert.hpp"
+#include "map_root.hpp"
+#include "map_text.hpp"
+#include "normal_form.hpp"
+#include "resource_transforms.hpp"
+#include "surface_patch.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <exception>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+struct map_tile_lists;
+}
+
+namespace khaoz::worlddata::map::conversion {
+
+struct conversion_refused final : std::exception {
+    explicit conversion_refused(convert_failure answer) noexcept : detail(answer) {}
+    convert_failure detail;
+};
+
+struct integer_member {
+    std::string_view name;
+    std::int64_t value;
+};
+
+[[nodiscard]] convert_failure failure(convert_fault fault, std::string_view kind, std::string_view name,
+                                      std::optional<square_place> square = {}) noexcept;
+[[noreturn]] void refuse(convert_fault fault, std::string_view kind, std::string_view name,
+                         std::optional<square_place> square = {});
+[[noreturn]] void unreadable(const refusal& cause, std::string_view kind, std::string_view name);
+
+void charge(folder_budget& budget, std::uint64_t bytes);
+
+template <typename Write> std::string text_of(const fp::FpScope& scope, const Write& write) {
+    std::string text;
+    form_writer out(scope, text, member_order::written);
+    write(out);
+    if (!out.finite())
+        refuse(convert_fault::unreadable_source, "number", {});
+    return text;
+}
+
+struct row_order {
+    std::int64_t number = 0;
+    std::array<std::string_view, 3> names{"\"\"", "\"\"", "\"\""};
+};
+
+struct thing_row {
+    square_place square;
+    thing_list list;
+    std::string_view text;
+    row_order order;
+};
+
+struct patch_row {
+    surface_page_key key;
+    std::string_view text;
+};
+
+struct plant_chunk {
+    square_place region;
+    std::int32_t layer;
+    plant_row row;
+};
+
+struct patch_piece_row {
+    square_place square;
+    std::string_view text;
+    std::size_t patch_order;
+};
+
+class rows {
+    using name_key = std::pair<std::string_view, std::string_view>;
+
+  public:
+    rows(const fp::FpScope& scope, folder_budget& budget, const map_root& root);
+
+    [[nodiscard]] std::string_view keep(std::string text);
+    [[nodiscard]] std::string_view root_member(std::string_view name);
+    [[nodiscard]] std::string_view block(const root_block* value);
+    [[nodiscard]] std::string_view omit(std::string_view row, std::span<const std::string_view> names);
+    [[nodiscard]] std::string_view prefix(std::string_view row, integer_member member);
+
+    void put(thing_list list, std::string_view row, square_place square);
+    void add_home(std::string_view kind, std::string_view id, square_place square);
+    [[nodiscard]] square_place home(name_key owner, std::string_view subject) const;
+    [[nodiscard]] square_place home_of(const canonical_object& reference, std::string_view subject) const;
+    [[nodiscard]] std::optional<effective_transform> pose(std::string_view kind, std::string_view id) const;
+
+    void add_patch(const surface_patch& patch, const surface_index_entry* index = nullptr);
+    void route_patches();
+    void route_things();
+    void route_tiles(const map_tile_lists& lists);
+    [[nodiscard]] std::string settings();
+    void order_things();
+
+    const fp::FpScope& scope;
+    folder_budget& budget;
+    const map_root& root;
+    std::vector<thing_row> things;
+    std::vector<patch_piece_row> ground;
+    std::vector<plant_chunk> plants;
+
+  private:
+    void classify_surfaces();
+    void add_patch_rows();
+    void add_prefabs();
+    void add_intent();
+    void add_water();
+    void add_areas();
+    void add_foliage();
+
+    [[nodiscard]] square_place slot_square(patch_key_view key) const;
+    [[nodiscard]] square_place slot_square(std::string_view key) const;
+    [[nodiscard]] square_place patch_square(patch_key_view key) const;
+    [[nodiscard]] square_place position_of(const canonical_object& position, std::string_view kind,
+                                           std::string_view subject) const;
+    [[nodiscard]] square_place moved_position(const canonical_object& position, std::string_view kind,
+                                              std::string_view subject) const;
+
+    std::deque<std::string> texts_;
+    std::map<name_key, square_place> homes_;
+    std::map<name_key, square_place> bound_homes_;
+    std::map<name_key, effective_transform> poses_;
+    std::map<std::string_view, const root_frame*, std::less<>> frames_;
+    std::map<std::string_view, square_place, std::less<>> floors_;
+    std::map<std::string_view, square_place, std::less<>> storeys_;
+    std::vector<patch_row> patches_;
+    std::string_view prefabs_;
+    std::string_view intent_;
+    std::string_view foliage_;
+};
+
+[[nodiscard]] square_place square_at(double x, double z, std::string_view kind, std::string_view name);
+[[nodiscard]] std::string_view field(std::string_view object, std::string_view name);
+[[nodiscard]] std::string_view inside(std::string_view text);
+[[nodiscard]] std::vector<std::string_view> items(std::string_view text);
+
+} // namespace khaoz::worlddata::map::conversion

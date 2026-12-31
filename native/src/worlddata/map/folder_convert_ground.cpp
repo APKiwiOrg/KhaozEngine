@@ -1,0 +1,208 @@
+#include "folder_convert_rows.hpp"
+
+#include "exact_value.hpp"
+#include "map_json.hpp"
+#include "patch_limits.hpp"
+#include "resident_pages.hpp"
+
+#include "../common/sha256.hpp"
+#include "../tiles/byte_codec.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <ranges>
+#include <span>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace khaoz::worlddata::map::conversion {
+namespace {
+
+struct patch_record {
+    std::size_t destination;
+    std::size_t original;
+    std::string_view row;
+    std::string_view id;
+};
+
+patch_key_view key_from(std::string_view row, std::string& surface) {
+    const canonical_object key(row);
+    surface = canonical_decoded(key.at("surfaceId"));
+    const auto x = canonical_int64(inside(key.at("slotX")));
+    const auto z = canonical_int64(inside(key.at("slotZ")));
+    if (!x || !z)
+        refuse(convert_fault::unreadable_source, "patch", surface);
+    return {surface, *x, *z};
+}
+
+std::int64_t floor_ratio(std::int64_t slot, root_rational unit, bool reverse, std::string_view name) {
+    exact_value metres;
+    if (unit.numerator <= 0 || unit.denominator <= 0 ||
+        exact_value::rational_product(slot, unit.numerator, int128(unit.denominator), metres, reverse) !=
+            exact_status::ok)
+        refuse(convert_fault::square_out_of_range, "patch", name);
+    return metres.floor();
+}
+
+} // namespace
+
+square_place rows::slot_square(patch_key_view key) const {
+    const auto source = frames_.find(key.surface_id);
+    if (source == frames_.end())
+        refuse(convert_fault::missing_target, "surface", key.surface_id);
+    const auto& frame = *source->second;
+    const auto unit = frame.cell_unit;
+    const bool reverse = frame.row_direction == static_cast<std::int64_t>(row_direction::negative_z);
+    if (reverse && key.slot_z == std::numeric_limits<std::int64_t>::max())
+        refuse(convert_fault::square_out_of_range, "patch", key.surface_id);
+    const auto x = floor_ratio(key.slot_x, unit, false, key.surface_id);
+    const auto z = floor_ratio(key.slot_z + (reverse ? 1 : 0), unit, reverse, key.surface_id);
+    return square_at(static_cast<double>(x) * square_metres, static_cast<double>(z) * square_metres, "patch",
+                     key.surface_id);
+}
+
+square_place rows::slot_square(std::string_view key) const {
+    std::string surface;
+    return slot_square(key_from(key, surface));
+}
+
+square_place rows::patch_square(patch_key_view key) const {
+    const auto special = floors_.find(key.surface_id);
+    return special == floors_.end() ? slot_square(key) : special->second;
+}
+
+void rows::add_patch(const surface_patch& patch, const surface_index_entry* index) {
+    const auto key = patch.data().key;
+    auto encoded = encode_surface_patch(patch);
+    if (const auto* reason = std::get_if<refusal>(&encoded)) {
+        if (reason->reason == refusal_reason::work_capacity_exceeded)
+            refuse(convert_fault::over_limit, "patch", key.surface_id);
+        unreadable(*reason, "patch", key.surface_id);
+    }
+    if (index != nullptr) {
+        constexpr char domain[] = "kemap/surface-patch/1";
+        sha256_stream digest;
+        digest.append(std::as_bytes(std::span(domain)));
+        digest.append(std::as_bytes(std::span(std::get<std::string>(encoded))));
+        const auto actual = index_entry_of(patch.data());
+        if (tiles::digest_hex(digest.digest()) != index->semantic_sha256 || actual.cells != index->cells ||
+            actual.min_height_units != index->min_height_units || actual.max_height_units != index->max_height_units ||
+            actual.dependencies != index->dependencies || actual.record_ids != index->record_ids)
+            refuse(convert_fault::unreadable_source, "patch", key.surface_id);
+    }
+    charge(budget, 3 * sizeof(patch_row) + key.surface_id.size() + 1);
+    patches_.push_back(
+        {{std::string(key.surface_id), key.slot_x, key.slot_z}, keep(std::get<std::string>(std::move(encoded)))});
+}
+
+void rows::classify_surfaces() {
+    for (const auto surface : items(root_member("surfaces"))) {
+        const canonical_object row(surface);
+        const auto quoted_id = row.at("id");
+        const auto id = canonical_decoded(quoted_id);
+        auto transform = pose("Surface", id);
+        const auto span = row.find("indoorSpan");
+        if (!transform && !span)
+            continue;
+        const auto where = [&] {
+            if (transform)
+                return square_at(transform->x, transform->z, "surface", id);
+            const auto first =
+                std::ranges::lower_bound(patches_, std::string_view(id), ordinal_less{},
+                                         [](const patch_row& patch) { return std::string_view(patch.key.surface_id); });
+            if (first != patches_.end() && first->key.surface_id == id)
+                return slot_square(first->key.view());
+            return slot_square(field(field(*span, "parentSpace"), "anchor"));
+        }();
+        floors_.emplace(frames_.find(id)->first, where);
+        add_home(R"("Surface")", quoted_id, where);
+        put(thing_list::surface, omit(surface, std::array<std::string_view, 1>{"semanticSha256"}), where);
+    }
+}
+
+void rows::add_patch_rows() {
+    std::vector<patch_record> records;
+    std::vector<std::size_t> counts(patches_.size());
+    for (std::size_t at = 0; at < patches_.size(); ++at) {
+        const auto& patch = patches_[at];
+        const auto square = patch_square(patch.key.view());
+        for (const auto text : items(field(patch.text, "records"))) {
+            const canonical_object record(text);
+            const auto id = record.at("id"), type = record.at("type");
+            auto destination = at;
+            if (type == R"("footprint")") {
+                std::string surface;
+                const auto lattice = key_from(record.at("lattice"), surface);
+                const auto found = std::ranges::lower_bound(patches_, lattice, surface_detail::key_less{},
+                                                            [](const patch_row& input) { return input.key.view(); });
+                if (found == patches_.end() || surface_detail::key_less{}(lattice, found->key.view()))
+                    refuse(convert_fault::missing_outline_patch, "footprint", inside(id), square);
+                destination = static_cast<std::size_t>(found - patches_.begin());
+            }
+            if (type == R"("prism")")
+                storeys_.try_emplace(record.at("storeyId"), square);
+            add_home(R"("Record")", id, patch_square(patches_[destination].key.view()));
+            charge(budget, 3 * sizeof(patch_record));
+            records.push_back({destination, at, text, id});
+            ++counts[at];
+        }
+    }
+
+    std::ranges::sort(records, [](const patch_record& a, const patch_record& b) {
+        if (a.destination != b.destination)
+            return a.destination < b.destination;
+        return canonical_order(a.id, b.id) < 0;
+    });
+    auto remaining = std::span<const patch_record>(records);
+    for (std::size_t at = 0; at < patches_.size(); ++at) {
+        const auto first_other = std::ranges::upper_bound(remaining, at, {}, &patch_record::destination);
+        const auto assigned = remaining.first(static_cast<std::size_t>(first_other - remaining.begin()));
+        remaining = remaining.subspan(assigned.size());
+        const auto& patch = patches_[at];
+        auto text = patch.text;
+        if (assigned.size() != counts[at] ||
+            std::ranges::any_of(assigned, [&](const auto& row) { return row.original != at; })) {
+            const auto old = field(text, "records");
+            const auto start = static_cast<std::size_t>(old.data() - text.data());
+            std::size_t next_size = text.size() - old.size() + 2;
+            for (const auto& record : assigned)
+                next_size += record.row.size() + 1;
+            if (!assigned.empty())
+                --next_size;
+            if (next_size > max_patch_encoded_bytes)
+                refuse(convert_fault::over_limit, "patch", patch.key.surface_id, patch_square(patch.key.view()));
+            std::string updated;
+            updated.reserve(next_size);
+            updated.append(text.substr(0, start)).append("[");
+            for (const auto& record : assigned) {
+                if (updated.size() > start + 1)
+                    updated.append(",");
+                updated.append(record.row);
+            }
+            updated.append("]").append(text.substr(start + old.size()));
+            text = keep(std::move(updated));
+        }
+        charge(budget, 3 * sizeof(patch_piece_row));
+        ground.push_back({patch_square(patch.key.view()), text, at});
+    }
+    std::ranges::sort(ground, {}, [](const patch_piece_row& patch) {
+        return std::tuple(patch.square.z, patch.square.x, patch.patch_order);
+    });
+}
+
+void rows::route_patches() {
+    const auto key_of = [](const patch_row& patch) { return patch.key.view(); };
+    const surface_detail::key_less before;
+    std::ranges::sort(patches_, before, key_of);
+    const auto duplicate = std::ranges::adjacent_find(
+        patches_, [&](const patch_row& a, const patch_row& b) { return !before(a.key.view(), b.key.view()); });
+    if (duplicate != patches_.end())
+        refuse(convert_fault::duplicate_name, "patch", duplicate->key.surface_id);
+    classify_surfaces();
+    add_patch_rows();
+}
+
+} // namespace khaoz::worlddata::map::conversion

@@ -7062,6 +7062,7 @@ logging to print a specific underlying render stream.
 | `map_folder` | opens a map, gives its pages and finds a name or a number |
 | `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
+| `folder_convert` | converts an open format 9 map with its checked models into all format 10 files in memory |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
@@ -7108,8 +7109,9 @@ they may change, the digest of every thing in the six public maps, and all diges
 `tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
 parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
 loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
-Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
-and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
+Each expects the fault, the file and the line. `worlddata.MapFolderConvert` converts the six public maps, compares
+every file byte for byte and checks the digest of each patch untouched by footprint relocation.
+`worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
 and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and

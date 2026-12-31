@@ -1,0 +1,326 @@
+#include "folder_convert.hpp"
+
+#include "content_digest.hpp"
+#include "folder_convert_rows.hpp"
+#include "folder_pieces.hpp"
+#include "folder_refusal.hpp"
+#include "folder_writing.hpp"
+#include "foliage_pack_source.hpp"
+#include "open_map.hpp"
+#include "patch_limits.hpp"
+#include "root_table.hpp"
+
+#include "../common/base64.hpp"
+#include "common/fp_scope.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <new>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using conversion::charge;
+using conversion::failure;
+using conversion::refuse;
+using conversion::rows;
+using conversion::unreadable;
+
+folder_bytes copy_file(std::string_view text, folder_budget& budget) {
+    charge(budget, text.size());
+    const auto bytes = std::as_bytes(std::span(text.data(), text.size()));
+    return {{bytes.begin(), bytes.end()}};
+}
+
+std::string_view source_bytes(const surface_file_read& read, std::string_view kind, std::string_view name) {
+    if (const auto* bytes = std::get_if<std::vector<std::byte>>(&read)) {
+        const void* data = bytes->data();
+        return {static_cast<const char*>(data), bytes->size()};
+    }
+    if (const auto& error = std::get<surface_storage_failure>(read); error.detail)
+        unreadable(*error.detail, kind, name);
+    refuse(convert_fault::unreadable_source, kind, name);
+}
+
+void read_patch(rows& result, const surface_folder_source& files, const surface_index_entry& row) {
+    const auto key = row.key.view();
+    const auto file = files.read(surface_file_kind::patch, row.payload_sha256);
+    auto parsed = decode_surface_patch(source_bytes(file, "patch", key.surface_id), key);
+    if (const auto* refused = std::get_if<patch_error>(&parsed))
+        unreadable(refused->first, "patch", key.surface_id);
+    result.add_patch(std::get<surface_patch>(parsed), &row);
+}
+
+void read_surface_pages(rows& result, std::string_view folder) {
+    const surface_folder_source files(folder);
+    for (const auto& reference : result.root.directory()) {
+        const auto file = files.read(surface_file_kind::directory, reference.sha256);
+        const auto directory =
+            decode_surface_directory(source_bytes(file, "directory", reference.surface_id), reference);
+        if (const auto* refused = std::get_if<refusal>(&directory))
+            unreadable(*refused, "directory", reference.surface_id);
+        for (const auto& page : std::get<decoded_directory_page>(directory)) {
+            const auto index_file = files.read(surface_file_kind::index, page.sha256);
+            const auto index = decode_surface_index(source_bytes(index_file, "index", reference.surface_id), page,
+                                                    reference.surface_id);
+            if (const auto* refused = std::get_if<refusal>(&index))
+                unreadable(*refused, "index", reference.surface_id);
+            for (const auto& row : std::get<decoded_index_page>(index))
+                read_patch(result, files, row);
+        }
+    }
+}
+
+void read_tiles(rows& result, const map_picture& picture) {
+    if (picture.form == root_form::document) {
+        const auto lists = read_map_document_lists(result.root);
+        if (const auto* refused = std::get_if<refusal>(&lists))
+            unreadable(*refused, "map", {});
+        result.route_tiles(std::get<map_tile_lists>(lists));
+        return;
+    }
+    for (const auto& entry : result.root.tiles()) {
+        const auto content = read_pinned_tile(result.root, picture.folder, entry);
+        if (const auto* refused = std::get_if<map_tile_failure>(&content))
+            unreadable(refused->first, "tile", entry.hash);
+        result.route_tiles(std::get<map_tile_content>(content).lists);
+    }
+}
+
+void check_height_field(rows& result) {
+    const auto members = members_of(type_named("MapDocument"));
+    const auto terrain = std::ranges::find(members, "terrain", &table_member::name);
+    if (result.root_member("terrain") != terrain->fallback)
+        refuse(convert_fault::old_height_field, "settings", "terrain");
+    if (result.root.sculpt_cell_size() != 0.5F)
+        refuse(convert_fault::old_height_field, "settings", "sculptCellSize");
+    for (const std::string_view member : {"scatterLayers", "companionLayers", "exclusions", "scatterOverrides"})
+        if (result.root_member(member) != "[]")
+            refuse(convert_fault::old_height_field, "settings", member);
+}
+
+void read_density(rows& result, std::shared_ptr<const map_lease> lease, const folder_settings& settings) {
+    const auto* plants = result.root.foliage();
+    if (plants == nullptr)
+        return;
+    auto opened = foliage::foliage_pack_source::open(std::move(lease));
+    if (const auto* refused = std::get_if<refusal>(&opened))
+        unreadable(*refused, "foliage", {});
+    const auto& source = *std::get<std::shared_ptr<const foliage::foliage_pack_source>>(opened);
+
+    std::uint64_t reads = 0;
+    for (std::size_t at = 0; at < plants->layers.size(); ++at) {
+        const auto& raster = plants->layers[at];
+        const auto& layer = settings.layers().at(at);
+        std::vector<const foliage::chunk*> chunks;
+        chunks.reserve(raster.chunks.size());
+        for (const auto& chunk : raster.chunks)
+            chunks.push_back(&chunk);
+        if (plants->stored)
+            std::ranges::sort(chunks, {}, [&](const foliage::chunk* chunk) {
+                const auto& stored = raster.stored_chunks.at(chunk->index);
+                return std::tuple(stored.owner_region.z, stored.owner_region.x, chunk->key.z, chunk->key.x);
+            });
+        std::shared_ptr<const void> previous;
+        for (const auto* chunk : chunks) {
+            auto density = source.read(raster.id, chunk->key, reads);
+            if (density.status == foliage::density_read_status::out_of_memory)
+                throw std::bad_alloc{};
+            if (!density.chunk)
+                refuse(convert_fault::unreadable_source, "plant chunk", raster.id);
+            std::string base64;
+            append_base64(base64, density.chunk->values);
+            const plant_row row{chunk->key.x, chunk->key.z, result.keep(std::move(base64)), chunk->sha256};
+            const auto square = square_of_chunk(layer, row);
+            if (!square_in_range(square))
+                refuse(convert_fault::square_out_of_range, "plant chunk", raster.id, square);
+            charge(result.budget, 3 * sizeof(conversion::plant_chunk));
+            result.plants.push_back({region_of(square), layer.number, row});
+            previous = std::move(density.backing);
+        }
+    }
+    std::ranges::sort(result.plants, {}, [](const conversion::plant_chunk& chunk) {
+        return std::tuple(chunk.region.z, chunk.region.x, chunk.layer, chunk.row.z, chunk.row.x);
+    });
+}
+
+convert_fault convert_reason(const folder_failure& error) noexcept {
+    switch (error.fault) {
+    case folder_fault::over_limit:
+        return convert_fault::over_limit;
+    case folder_fault::out_of_range:
+        return convert_fault::square_out_of_range;
+    case folder_fault::missing_target:
+        return convert_fault::missing_target;
+    case folder_fault::number_refused:
+        return error.number ? convert_fault::duplicate_number : convert_fault::duplicate_name;
+    case folder_fault::over_budget:
+        return convert_fault::over_budget;
+    case folder_fault::out_of_memory:
+        return convert_fault::out_of_memory;
+    default:
+        return convert_fault::unreadable_source;
+    }
+}
+
+convert_failure writer_failure(const folder_failure& error) noexcept {
+    auto result = failure(convert_reason(error), "writer", {});
+    switch (error.file.kind) {
+    case folder_kind::ground:
+    case folder_kind::things:
+        result.square = error.file.place;
+        break;
+    default:
+        break;
+    }
+    result.writer = error;
+    return result;
+}
+
+class converted_files {
+  public:
+    converted_files(rows& gathered, std::string& settings_text)
+        : rows_(gathered), budget_(rows_.budget), map_id_(rows_.root_member("id")),
+          settings_(copy_file(settings_text, budget_), map_id_, budget_) {
+        settings_ref_ = file_ref_of(settings_text);
+        add({folder_kind::settings}, std::move(settings_text));
+    }
+
+    [[nodiscard]] const folder_settings& settings() const noexcept { return settings_; }
+
+    std::vector<written_file> finish(std::shared_ptr<const verified_assets> models) {
+        write_squares();
+        write_density();
+        auto pages = write_pages({settings_, settings_ref_, squares_, plants_}, std::move(models), budget_);
+        if (const auto* error = std::get_if<folder_failure>(&pages))
+            throw conversion::conversion_refused(writer_failure(*error));
+        for (auto& file : std::get<std::vector<written_file>>(pages))
+            add(file.name, std::move(file.text));
+        return std::move(files_);
+    }
+
+  private:
+    void add(folder_file file, std::string text) {
+        charge(budget_, 3 * sizeof(written_file));
+        files_.push_back({file, std::move(text)});
+    }
+
+    void write_squares() {
+        const row_form form(settings_.members());
+        auto things = std::span<const conversion::thing_row>(rows_.things);
+        auto ground = std::span<const conversion::patch_piece_row>(rows_.ground);
+        while (!things.empty() || !ground.empty()) {
+            const auto square =
+                ground.empty() || (!things.empty() && place_order(things.front().square, ground.front().square) < 0)
+                    ? things.front().square
+                    : ground.front().square;
+            square_rows content;
+            while (!things.empty() && things.front().square == square) {
+                charge(budget_, 3 * sizeof(std::string_view));
+                content.things[static_cast<std::size_t>(things.front().list)].push_back(things.front().text);
+                things = things.subspan(1);
+            }
+            while (!ground.empty() && ground.front().square == square) {
+                charge(budget_, 3 * sizeof(std::string_view));
+                content.patches.push_back(ground.front().text);
+                ground = ground.subspan(1);
+            }
+            charge(budget_, 3 * sizeof(square_pieces));
+            auto& piece = squares_.emplace_back(square, std::nullopt, std::nullopt);
+            if (std::ranges::any_of(content.things, [](const auto& list) { return !list.empty(); })) {
+                const folder_file name{folder_kind::things, square};
+                auto file = write_things(square, map_id_, 0, content, budget_);
+                piece.things = read_things_piece(copy_file(file, budget_), square, map_id_, form, budget_);
+                add(name, std::move(file));
+            }
+            if (!content.patches.empty()) {
+                const folder_file name{folder_kind::ground, square};
+                auto file = write_ground(square, map_id_, content.patches, budget_);
+                piece.ground = read_ground_piece(copy_file(file, budget_), square, map_id_, budget_);
+                add(name, std::move(file));
+            }
+        }
+    }
+
+    void write_density() {
+        auto all = std::span<const conversion::plant_chunk>(rows_.plants);
+        while (!all.empty()) {
+            const auto first = all.front();
+            std::vector<plant_row> chunks;
+            while (!all.empty() && all.front().region == first.region && all.front().layer == first.layer) {
+                charge(budget_, 3 * sizeof(plant_row));
+                chunks.push_back(all.front().row);
+                all = all.subspan(1);
+            }
+            const auto& layer = settings_.layers().at(static_cast<std::size_t>(first.layer - 1));
+            auto file = write_plants(first.region, map_id_, layer, chunks, budget_);
+            charge(budget_, 3 * sizeof(region_plants));
+            plants_.push_back({first.region, first.layer,
+                               read_plants_piece(copy_file(file, budget_), first.region, map_id_, layer, budget_)});
+            add({folder_kind::plants, first.region, first.layer}, std::move(file));
+        }
+    }
+
+    rows& rows_;
+    folder_budget& budget_;
+    std::string_view map_id_;
+    folder_settings settings_;
+    file_ref settings_ref_{};
+    std::vector<square_pieces> squares_;
+    std::vector<region_plants> plants_;
+    std::vector<written_file> files_;
+};
+
+} // namespace
+
+convert_answer convert_folder(const open_map& source, std::shared_ptr<const verified_assets> models,
+                              folder_budget& budget) noexcept {
+    budget_scope charge_scope(budget);
+    try {
+        const fp::FpScope scope;
+        auto lease = std::make_shared<const map_lease>(source.lease());
+        const auto& picture = lease->picture();
+        rows gathered(scope, budget, *picture.root);
+        check_height_field(gathered);
+        read_tiles(gathered, picture);
+        for (const auto& patch : picture.root->patches())
+            gathered.add_patch(patch);
+        if (picture.form == root_form::manifest)
+            read_surface_pages(gathered, picture.folder);
+        gathered.route_patches();
+        gathered.route_things();
+        auto text = gathered.settings();
+        if (text.size() > folder_limit(folder_kind::settings))
+            refuse(convert_fault::over_limit, "settings", "map.json");
+        charge(budget, text.capacity() + 1);
+        converted_files files(gathered, text);
+        read_density(gathered, std::move(lease), files.settings());
+        auto result = files.finish(std::move(models));
+        auto kept = result.capacity() * sizeof(written_file);
+        for (const auto& file : result)
+            kept += file.text.capacity() + 1;
+        charge_scope.keep(kept);
+        return result;
+    } catch (const conversion::conversion_refused& error) {
+        return error.detail;
+    } catch (const folder_refused& error) {
+        return writer_failure(error.detail);
+    } catch (const budget_exceeded&) {
+        return failure(convert_fault::over_budget, "map", {});
+    } catch (const std::bad_alloc&) {
+        return failure(convert_fault::out_of_memory, "map", {});
+    } catch (...) {
+        const auto error = caught_failure({folder_kind::settings});
+        return writer_failure(error);
+    }
+}
+
+} // namespace khaoz::worlddata::map

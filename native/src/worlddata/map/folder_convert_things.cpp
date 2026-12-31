@@ -1,0 +1,235 @@
+#include "folder_convert_rows.hpp"
+
+#include "building_intent.hpp"
+#include "folder_areas.hpp"
+#include "folder_pieces.hpp"
+#include "foliage.hpp"
+#include "ground_lattice.hpp"
+#include "prefab_set.hpp"
+#include "resource_pose.hpp"
+#include "typed_value.hpp"
+#include "water_block.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string_view>
+
+namespace khaoz::worlddata::map::conversion {
+namespace {
+
+float single(const fp::FpScope& scope, std::string_view text) {
+    const value_reading reading{scope, {}};
+    return binary32_of(reading, json_value::document(text));
+}
+
+std::pair<double, double> moved(const fp::FpScope& scope, double x, double z,
+                                const std::optional<effective_transform>& transform) noexcept {
+    if (!transform)
+        return {x, z};
+    const auto [sine, cosine] = yaw_sin_cos(scope, transform->yaw_radians);
+    return {transform->x + (cosine * x + sine * z) * transform->scale,
+            transform->z + (-sine * x + cosine * z) * transform->scale};
+}
+
+std::int64_t exact_square(exact_value point) noexcept { return floor_slot(point.floor()); }
+
+square_place water_square(const fp::FpScope& scope, const water_body& body,
+                          const std::optional<effective_transform>& transform) {
+    const auto points = points_of(body.domain, transform);
+    const ground_frame frame{points.frame};
+    double min_x = std::numeric_limits<double>::infinity(), min_z = min_x;
+    auto exact_x = std::numeric_limits<std::int64_t>::max(), exact_z = exact_x;
+    for (const auto point : points.points) {
+        exact_xz world;
+        if (frame_world(frame, point, world) != exact_status::ok)
+            refuse(convert_fault::square_out_of_range, "water", body.id);
+        if (transform) {
+            const auto [x, z] = moved(scope, world.x.to_double(scope), world.z.to_double(scope), transform);
+            min_x = std::min(min_x, x);
+            min_z = std::min(min_z, z);
+        } else {
+            exact_x = std::min(exact_x, exact_square(world.x));
+            exact_z = std::min(exact_z, exact_square(world.z));
+        }
+    }
+    if (!transform && !points.points.empty()) {
+        min_x = static_cast<double>(exact_x) * square_metres;
+        min_z = static_cast<double>(exact_z) * square_metres;
+    }
+    return square_at(min_x, min_z, "water", body.id);
+}
+
+} // namespace
+
+square_place rows::position_of(const canonical_object& position, std::string_view kind,
+                               std::string_view subject) const {
+    return square_at(single(scope, position.at("x")), single(scope, position.at("z")), kind, inside(subject));
+}
+
+square_place rows::moved_position(const canonical_object& position, std::string_view kind,
+                                  std::string_view subject) const {
+    const auto transform = pose(kind, canonical_decoded(subject));
+    const auto [x, z] = moved(scope, single(scope, position.at("x")), single(scope, position.at("z")), transform);
+    return square_at(x, z, kind, inside(subject));
+}
+
+void rows::add_prefabs() {
+    if (prefabs_.empty())
+        return;
+    const canonical_object set(prefabs_);
+    for (const auto row : items(set.at("instances"))) {
+        const canonical_object instance(row);
+        const auto id = instance.at("id");
+        const auto square = position_of(canonical_object(field(instance.at("transform"), "position")), "instance", id);
+        add_home(R"("Instance")", id, square);
+        put(thing_list::instance, row, square);
+        for (const auto text : items(field(instance.at("bindings"), "entries"))) {
+            const canonical_object binding(text);
+            const auto kind = field(binding.at("child"), "kind");
+            bound_homes_.try_emplace(name_key{kind, binding.at("worldId")}, square);
+        }
+    }
+    for (const auto row : items(set.at("transfers"))) {
+        const auto id = field(row, "instanceId");
+        put(thing_list::transfer, row, home({R"("Instance")", id}, id));
+    }
+    for (const auto row : items(set.find("attachments").value_or(""))) {
+        const auto id = field(row, "placementId");
+        put(thing_list::attachment, row, home({R"("Placement")", id}, id));
+    }
+}
+
+void rows::add_intent() {
+    if (intent_.empty())
+        return;
+    const canonical_object intent(intent_);
+    for (const auto row : items(intent.at("markers"))) {
+        const canonical_object marker(row);
+        const auto id = marker.at("id");
+        const auto square = moved_position(canonical_object(marker.at("position")), "Marker", id);
+        add_home(R"("Marker")", id, square);
+        put(thing_list::marker, row, square);
+    }
+    for (const auto row : items(intent.find("storeys").value_or(""))) {
+        const canonical_object storey(row);
+        const auto id = storey.at("id");
+        const auto instance = storey.at("instanceId");
+        const auto prism = storeys_.find(id);
+        const auto square = prism != storeys_.end() ? prism->second
+                            : instance != "null"    ? home({R"("Instance")", instance}, id)
+                                                    : square_place{};
+        add_home(R"("Storey")", id, square);
+        put(thing_list::storey, row, square);
+    }
+    for (const auto row : items(intent.at("roofGroups"))) {
+        const canonical_object group(row);
+        const auto id = group.at("id");
+        const auto rooms = items(group.at("rooms"));
+        const auto square = rooms.empty() ? square_place{} : home_of(canonical_object(rooms.front()), id);
+        add_home(R"("RoofGroup")", id, square);
+        put(thing_list::roof_group, row, square);
+    }
+    for (const auto row : items(intent.at("roofLinks"))) {
+        const canonical_object link(row);
+        const auto id = link.at("id");
+        const auto square = home_of(canonical_object(link.at("roof")), id);
+        add_home(R"("RoofLink")", id, square);
+        put(thing_list::roof_link, row, square);
+    }
+    for (const auto row : items(intent.at("lights"))) {
+        const canonical_object light(row);
+        const auto id = light.at("id"), owner = light.at("owner");
+        const auto square = owner == "null" ? moved_position(canonical_object(light.at("position")), "Light", id)
+                                            : home_of(canonical_object(owner), id);
+        add_home(R"("Light")", id, square);
+        put(thing_list::light, row, square);
+    }
+    for (const auto row : items(intent.find("roofs").value_or("")))
+        put(thing_list::roof, row, home_of(canonical_object(row), field(row, "id")));
+}
+
+void rows::add_water() {
+    const auto* water = root.water();
+    if (water == nullptr)
+        return;
+    for (const auto& body : water->bodies()) {
+        const auto row = keep(text_of(scope, [&](form_writer& out) { write_water_body(out, body); }));
+        if (row.size() > max_water_row_bytes)
+            refuse(convert_fault::over_limit, "water", body.id);
+        const auto square = water_square(scope, body, pose("WaterBody", body.id));
+        add_home(R"("WaterBody")", field(row, "id"), square);
+        put(thing_list::water, row, square);
+    }
+}
+
+void rows::add_areas() {
+    std::int64_t order = 0;
+    for (const auto row : items(root_member("regions"))) {
+        const canonical_object area(row);
+        const auto name = area.at("name");
+        const canonical_object shape(area.at("shape"));
+        const auto kind = shape.at("type");
+        const auto number = [&](std::string_view member) {
+            return static_cast<double>(single(scope, shape.at(member)));
+        };
+        auto x = std::numeric_limits<double>::infinity(), z = x;
+        if (kind == R"("disc")") {
+            x = number("centerX") - number("radius");
+            z = number("centerZ") - number("radius");
+        } else if (kind == R"("rect")") {
+            x = std::min(number("minX"), number("maxX"));
+            z = std::min(number("minZ"), number("maxZ"));
+        } else {
+            for (const auto vertex : items(shape.at("points"))) {
+                std::array<std::string_view, 2> coordinates{};
+                if (canonical_cells(vertex, coordinates) != coordinates.size())
+                    refuse(convert_fault::unreadable_source, "area", inside(name));
+                x = std::min(x, static_cast<double>(single(scope, coordinates[0])));
+                z = std::min(z, static_cast<double>(single(scope, coordinates[1])));
+            }
+        }
+        put(thing_list::area, prefix(row, {"order", order++}), square_at(x, z, "area", inside(name)));
+    }
+}
+
+void rows::add_foliage() {
+    if (foliage_.empty())
+        return;
+    std::int64_t number = 0;
+    for (const auto row : items(field(foliage_, "layers"))) {
+        const canonical_object layer(row);
+        ++number;
+        for (const auto owner : items(layer.at("ownerSupports"))) {
+            const auto ref = field(owner, "owner");
+            put(thing_list::plant_owner, prefix(owner, {"layer", number}),
+                home_of(canonical_object(ref), field(ref, "id")));
+        }
+        for (const auto mask : items(layer.at("exceptionMasks")))
+            put(thing_list::plant_mask, prefix(mask, {"layer", number}),
+                home_of(canonical_object(field(mask, "owner")), field(mask, "id")));
+    }
+}
+
+void rows::route_things() {
+    prefabs_ = block(root.prefabs());
+    intent_ = block(root.building_intent());
+    foliage_ = block(root.foliage());
+    add_prefabs();
+    add_water();
+    add_intent();
+    const auto transformations = block(root.resource_transforms());
+    for (const auto row : items(transformations)) {
+        const canonical_object transform(row);
+        const auto kind = transform.at("kind"), owner = transform.at("ownerId");
+        const auto floor = kind == R"("Surface")" ? floors_.find(canonical_decoded(owner)) : floors_.end();
+        const auto square = floor == floors_.end() ? home({kind, owner}, owner) : floor->second;
+        put(thing_list::transform, row, square);
+    }
+    add_areas();
+    add_foliage();
+    order_things();
+}
+
+} // namespace khaoz::worlddata::map::conversion

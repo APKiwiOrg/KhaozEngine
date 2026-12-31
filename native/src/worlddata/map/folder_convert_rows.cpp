@@ -1,0 +1,336 @@
+#include "folder_convert_rows.hpp"
+
+#include "folder_numbers.hpp"
+#include "map_json.hpp"
+#include "map_tile_content.hpp"
+#include "map_tile_write.hpp"
+#include "root_table.hpp"
+#include "typed_value.hpp"
+#include "water_block.hpp"
+
+#include "../files/folder_os.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <ranges>
+#include <utility>
+
+namespace khaoz::worlddata::map::conversion {
+namespace {
+
+constexpr std::string_view empty = "\"\"";
+
+row_order order_of(thing_list list, const canonical_object& row) {
+    const auto number_of_member = [&](std::string_view key) { return canonical_int64(row.at(key)).value(); };
+    switch (list) {
+    case thing_list::area:
+        return {number_of_member("order")};
+    case thing_list::transfer: {
+        const canonical_object child(field(row.at("binding"), "child"));
+        return {0, {row.at("instanceId"), child.at("kind"), child.at("key")}};
+    }
+    case thing_list::attachment:
+        return {0, {row.at("placementId"), row.at("kind"), empty}};
+    case thing_list::transform:
+        return {0, {row.at("kind"), row.at("ownerId"), empty}};
+    case thing_list::roof:
+        return {0, {row.at("scope"), row.at("kind"), row.at("id")}};
+    case thing_list::plant_owner: {
+        const canonical_object owner(row.at("owner"));
+        return {number_of_member("layer"), {owner.at("scope"), owner.at("kind"), owner.at("id")}};
+    }
+    case thing_list::plant_mask:
+        return {number_of_member("layer"), {row.at("id"), empty, empty}};
+    default:
+        return {0, {row.at("id"), empty, empty}};
+    }
+}
+
+int compare(const row_order& left, const row_order& right) {
+    if (left.number != right.number)
+        return left.number < right.number ? -1 : 1;
+    for (std::size_t at = 0; at < left.names.size(); ++at)
+        if (const auto order = canonical_order(left.names[at], right.names[at]); order != 0)
+            return order;
+    return 0;
+}
+
+bool safe_asset_path(std::string_view quoted_path) {
+    const auto units = canonical_units(quoted_path);
+    std::u16string_view path(units);
+    while (true) {
+        const auto end = path.find(u'/');
+        if (!files::valid_name(path.substr(0, end)))
+            return false;
+        if (end == std::u16string_view::npos)
+            return true;
+        path.remove_prefix(end + 1);
+    }
+}
+
+} // namespace
+
+convert_failure failure(convert_fault fault, std::string_view kind, std::string_view name,
+                        std::optional<square_place> square) noexcept {
+    return {fault, kind, name, square};
+}
+
+void refuse(convert_fault fault, std::string_view kind, std::string_view name, std::optional<square_place> square) {
+    throw conversion_refused(failure(fault, kind, name, square));
+}
+
+void unreadable(const refusal& cause, std::string_view kind, std::string_view name) {
+    if (cause.reason == refusal_reason::out_of_memory)
+        throw std::bad_alloc{};
+    refuse(convert_fault::unreadable_source, kind, name);
+}
+
+void charge(folder_budget& budget, std::uint64_t bytes) {
+    if (!budget.charge(bytes))
+        throw budget_exceeded{};
+}
+
+std::string_view field(std::string_view object, std::string_view name) { return canonical_object(object).at(name); }
+
+std::string_view inside(std::string_view text) { return text.starts_with('"') ? canonical_inside(text) : text; }
+
+std::vector<std::string_view> items(std::string_view text) {
+    return text.empty() ? std::vector<std::string_view>{} : canonical_items(text, canonical_cells(text, {}));
+}
+
+square_place square_at(double x, double z, std::string_view kind, std::string_view name) {
+    const auto coordinate = [](double metres) {
+        return static_cast<std::int32_t>(std::clamp(std::floor(metres / square_metres), -32769.0, 32768.0));
+    };
+    if (!std::isfinite(x) || !std::isfinite(z))
+        refuse(convert_fault::square_out_of_range, kind, name);
+    const square_place square{coordinate(x), coordinate(z)};
+    if (!square_in_range(square))
+        refuse(convert_fault::square_out_of_range, kind, name, square);
+    return square;
+}
+
+rows::rows(const fp::FpScope& active, folder_budget& memory, const map_root& source)
+    : scope(active), budget(memory), root(source) {
+    for (const auto& floor : source.surfaces()) {
+        if (!floor.id || !floor.frame)
+            refuse(convert_fault::unreadable_source, "surface", floor.id ? *floor.id : "");
+        if (!frames_.emplace(*floor.id, &*floor.frame).second)
+            refuse(convert_fault::duplicate_name, "surface", *floor.id);
+    }
+    if (const auto* transforms = root.resource_transforms())
+        for (const auto& row : transforms->rows())
+            if (!poses_.emplace(name_key{row.kind, row.owner_id}, row.pose).second)
+                refuse(convert_fault::duplicate_name, "transform", row.owner_id);
+}
+
+std::string_view rows::keep(std::string text) {
+    charge(budget, sizeof(std::string) + text.capacity() + 1);
+    return texts_.emplace_back(std::move(text));
+}
+
+std::string_view rows::root_member(std::string_view name) {
+    const auto members = members_of(type_named("MapDocument"));
+    const auto info = std::ranges::find(members, name, &table_member::name);
+    if (info == members.end())
+        return {};
+    const auto found = root.member(name);
+    if (!found || found->kind() == json_kind::null)
+        return info->fallback;
+    value_reading reading{scope, {}};
+    return keep(text_of(scope, [&](form_writer& out) { write_value(info->value, *found, out, reading); }));
+}
+
+std::string_view rows::block(const root_block* value) {
+    if (value == nullptr)
+        return {};
+    return keep(text_of(scope, [&](form_writer& out) { value->write(out); }));
+}
+
+std::string_view rows::omit(std::string_view row, std::span<const std::string_view> names) {
+    const canonical_object members(row);
+    return keep(text_of(scope, [&](form_writer& out) {
+        std::vector<form_writer::member> fields;
+        for (const auto& [name, value] : members.members())
+            if (!names_contain(names, name))
+                fields.push_back({name, [&out, value] { out.encoded(value); }});
+        out.object(std::move(fields));
+    }));
+}
+
+std::string_view rows::prefix(std::string_view row, integer_member member) {
+    auto text =
+        text_of(scope, [&](form_writer& out) { out.object({{member.name, [&] { out.integer(member.value); }}}); });
+    text.pop_back();
+    return keep(text.append(",").append(row.substr(1)));
+}
+
+void rows::put(thing_list list, std::string_view row, square_place square) {
+    charge(budget, 3 * sizeof(thing_row));
+    const canonical_object object(row);
+    things.push_back({square, list, row, order_of(list, object)});
+}
+
+void rows::add_home(std::string_view kind, std::string_view id, square_place square) {
+    if (!homes_.emplace(name_key{kind, id}, square).second)
+        refuse(convert_fault::duplicate_name, inside(kind), inside(id), square);
+}
+
+square_place rows::home(name_key owner, std::string_view subject) const {
+    if (const auto found = homes_.find(owner); found != homes_.end())
+        return found->second;
+    if (const auto found = bound_homes_.find(owner); found != bound_homes_.end())
+        return found->second;
+    refuse(convert_fault::missing_target, inside(owner.first), inside(subject));
+}
+
+square_place rows::home_of(const canonical_object& reference, std::string_view subject) const {
+    return home({reference.at("kind"), reference.at("id")}, subject);
+}
+
+std::optional<effective_transform> rows::pose(std::string_view kind, std::string_view id) const {
+    const auto found = poses_.find({kind, id});
+    return found == poses_.end() ? std::nullopt : std::optional(found->second);
+}
+
+void rows::route_tiles(const map_tile_lists& lists) {
+    if (!lists.sculpt.empty())
+        refuse(convert_fault::old_height_field, "sculpt", {});
+    const auto add = [&](const auto& entities, thing_list list, std::string_view kind) {
+        if (!entities)
+            return;
+        for (const auto& entity : *entities) {
+            if (!entity)
+                refuse(convert_fault::unreadable_source, inside(kind), {});
+            const auto id = lists.view(entity->id).value_or("");
+            const auto square = square_at(entity->x, entity->z, inside(kind), id);
+            const auto row = keep(text_of(scope, [&](form_writer& out) { write_map_tile_row(out, lists, *entity); }));
+            add_home(kind, field(row, "id"), square);
+            put(list, row, square);
+        }
+    };
+    add(lists.placements, thing_list::placement, R"("Placement")");
+    add(lists.spawns, thing_list::spawn, R"("Spawn")");
+    add(lists.player_spawns, thing_list::player_spawn, R"("PlayerSpawn")");
+}
+
+void rows::order_things() {
+    std::ranges::sort(things, [](const thing_row& left, const thing_row& right) {
+        if (const auto order = place_order(left.square, right.square); order != 0)
+            return order < 0;
+        if (left.list != right.list)
+            return left.list < right.list;
+        return compare(left.order, right.order) < 0;
+    });
+    const auto duplicate = std::ranges::adjacent_find(things, [](const thing_row& a, const thing_row& b) {
+        return a.square == b.square && a.list == b.list && compare(a.order, b.order) == 0;
+    });
+    if (duplicate != things.end()) {
+        const auto name = thing_list_names[static_cast<std::size_t>(duplicate->list)];
+        const auto id = canonical_object(duplicate->text).find("id").value_or(duplicate->order.names.front());
+        refuse(convert_fault::duplicate_name, name, inside(id), duplicate->square);
+    }
+}
+
+std::string rows::settings() {
+    const auto display = root_member("displayName"), bounds = root_member("bounds"),
+               playable = root_member("playableBounds");
+    const auto recipe = root_member("supportRecipe"), assets = root_member("nativeAssets");
+    const auto mark = root_member("numericIdHighWaterMark"), resolver = root_member("resolverIdentity");
+    if (canonical_int64(inside(mark)).value_or(0) >= first_square_number)
+        refuse(convert_fault::old_mark_too_high, "settings", "numericIdHighWaterMark");
+    for (const auto asset : items(assets))
+        if (!safe_asset_path(field(asset, "path")))
+            refuse(convert_fault::unsafe_asset_path, "asset", inside(field(asset, "id")));
+
+    std::vector<std::string_view> floors;
+    for (const auto surface : items(root_member("surfaces"))) {
+        const auto id = canonical_decoded(field(surface, "id"));
+        if (!floors_.contains(id))
+            floors.push_back(omit(surface, std::array<std::string_view, 1>{"semanticSha256"}));
+    }
+
+    const auto compact = text_of(scope, [&](form_writer& out) {
+        std::vector<form_writer::member> members;
+        const auto raw = [&](std::string_view key, std::string_view value) {
+            if (!value.empty())
+                members.push_back({key, [&out, value] { out.encoded(value); }});
+        };
+        raw("formatVersion", "10");
+        raw("id", root_member("id"));
+        if (display != empty)
+            raw("displayName", display);
+        raw("squareMetres", "64");
+        raw("regionSquares", "8");
+        raw("bounds", bounds);
+        raw("playableBounds", playable);
+        raw("supportRecipe", recipe);
+        members.push_back({"surfaces", [&] {
+                               out.array([&] {
+                                   for (const auto floor : floors)
+                                       out.encoded(floor);
+                               });
+                           }});
+        if (const auto* water = root.water()) {
+            members.push_back({"water", [&out, water] {
+                                   std::vector<const water_medium*> media;
+                                   for (const auto& medium : water->media())
+                                       media.push_back(&medium);
+                                   std::ranges::sort(media, [](const auto* a, const auto* b) {
+                                       return ordinal_less{}(a->key, b->key);
+                                   });
+                                   out.object({{"media", [&] {
+                                                    out.array([&] {
+                                                        for (const auto* medium : media)
+                                                            write_water_medium(out, *medium);
+                                                    });
+                                                }}});
+                               }});
+        }
+        raw("nativeAssets", assets);
+        raw("numericIdHighWaterMark", mark);
+        raw("resolverIdentity", resolver);
+        if (!prefabs_.empty())
+            raw("prefabs", omit(prefabs_, std::array<std::string_view, 3>{"instances", "transfers", "attachments"}));
+        if (!intent_.empty())
+            raw("buildingIntent", omit(intent_, std::array<std::string_view, 6>{"roofLinks", "roofGroups", "lights",
+                                                                                "markers", "roofs", "storeys"}));
+        if (!foliage_.empty()) {
+            members.push_back(
+                {"foliage", [&] {
+                     out.object({
+                         {"payloadVersion", [&] { out.encoded(field(foliage_, "payloadVersion")); }},
+                         {"layers",
+                          [&] {
+                              out.array([&] {
+                                  std::int32_t number = 0;
+                                  for (const auto layer : items(field(foliage_, "layers"))) {
+                                      const canonical_object fields(layer);
+                                      std::vector<form_writer::member> values{{"number", [&] { out.integer(number); }}};
+                                      if (++number > 65535)
+                                          refuse(convert_fault::over_limit, "layer", inside(fields.at("id")));
+                                      constexpr std::array<std::string_view, 3> moved{"exceptionMasks", "ownerSupports",
+                                                                                      "chunks"};
+                                      for (const auto& [name, value] : fields.members()) {
+                                          if (name == "width") {
+                                              values.push_back({"firstX", [&] { out.integer(0); }});
+                                              values.push_back({"firstZ", [&] { out.integer(0); }});
+                                          }
+                                          if (!names_contain(moved, name))
+                                              values.push_back({name, [&out, value] { out.encoded(value); }});
+                                      }
+                                      out.object(std::move(values));
+                                  }
+                              });
+                          }},
+                     });
+                 }});
+        }
+        out.object(std::move(members));
+    });
+    return indented_form(compact);
+}
+
+} // namespace khaoz::worlddata::map::conversion

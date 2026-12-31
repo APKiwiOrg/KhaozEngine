@@ -260,6 +260,7 @@ worlddata.MapFolderRead
 worlddata.MapFolderDamage
 worlddata.MapFolderSquares
 worlddata.MapFolderWriting
+worlddata.MapFolderConvert
 worlddata.MapFolderPages
 worlddata.MapFolderDense
 worlddata.MapFolderMemory

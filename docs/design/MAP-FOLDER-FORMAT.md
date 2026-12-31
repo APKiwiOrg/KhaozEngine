@@ -6,8 +6,9 @@ text write the same bytes.
 
 The native code computes every digest of section 7 and reads a map by section 8: its settings, its pages and the
 pieces of a window. It writes the bytes of each file from its rows and makes every page from the pieces, in memory
-only. It saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads and writes
-format 9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
+only. The native converter takes an open format 9 map with its checked models and returns the settings, pieces and
+pages in memory. It saves nothing yet, and `rebuild`, the command that makes the pages again, does not exist. C# reads
+and writes format 9. Where this text says "in format 9", it means the form that `KhaozEngine.MapDoc` writes.
 
 ## 1. The folder
 

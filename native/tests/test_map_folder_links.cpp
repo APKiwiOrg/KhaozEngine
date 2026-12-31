@@ -439,6 +439,62 @@ TEST_CASE("an anchor leads to a room only when its floor stands where the room s
     }
 }
 
+/// Yard where no object that stands has the model `item` any more, so that only the files of two buildings name it.
+std::string model_in_files_alone() {
+    auto map = yard();
+    constexpr std::string_view used = R"("assetId":"item"})", other = R"("assetId":"roof"})";
+    for (auto at = map.find(used); at != std::string::npos; at = map.find(used, at))
+        map.replace(at, used.size(), other);
+    constexpr std::string_view removal = R"({"type":"Remove","child":{"kind":"Light","key":"lamp"}})";
+    return changed(
+        std::move(map),
+        {removal,
+         std::string(removal) + R"(,{"type":"Placement","child":{"kind":"Placement","key":"item"},"assetId":"roof"})"});
+}
+
+TEST_CASE("a page names what nothing else on the pages leads to") {
+    struct lonely {
+        std::string_view assets;
+        std::string map;
+        folder_file page;
+        /// The rows that only this map needs.
+        std::vector<std::string_view> rows;
+    };
+    const auto moved = [](std::string map, std::string_view x) {
+        const auto from = "\"originX\":" + std::string(x), to = std::string(R"("originX":-100)");
+        for (auto at = map.find(from); at != std::string::npos; at = map.find(from, at))
+            map.replace(at, from.size(), to);
+        return map;
+    };
+    const auto shore = canonical_line(read_bytes("fixtures/map/maps/shore/whole.json"));
+    constexpr folder_file region{folder_kind::region, {-1, -1}}, reach{folder_kind::reach, {-1, -1}};
+    const std::array maps{
+        // Plants two squares away from their floor, which stands in a square of its own.
+        lonely{"yard", moved(yard(), "-4"), reach, {R"(["ref",-2,-1,"surface","ledge",-1,-1])"}},
+        // Plants on a floor of map.json, in a square where nothing else is.
+        lonely{"shore", moved(shore, "-6"), region, {R"({"square":{"x":-2,"z":-1)"}},
+        lonely{"yard", model_in_files_alone(), {folder_kind::models}, {R"(["asset","item",)"}},
+    };
+    for (const auto& row : maps) {
+        CAPTURE(row.rows.front());
+        const auto map = map_in(row.map);
+        folder_budget budget;
+        const auto answer = convert_folder(*map, models_of(row.assets), budget);
+        const auto failure =
+            std::holds_alternative<convert_failure>(answer) ? std::get<convert_failure>(answer) : convert_failure{};
+        CAPTURE(static_cast<int>(failure.fault));
+        CAPTURE(failure.kind.view());
+        CAPTURE(failure.name());
+        REQUIRE(std::holds_alternative<converted_folder>(answer));
+        const auto& files = std::get<converted_folder>(answer).files;
+        const auto page = std::ranges::find(files, row.page, &written_file::name);
+        REQUIRE(page != files.end());
+        CAPTURE(page->text);
+        for (const auto text : row.rows)
+            CHECK(page->text.find(text) != std::string::npos);
+    }
+}
+
 TEST_CASE("a page that does not lead to a name, or a name that is new, makes the check fail") {
     using enum check_kind;
     struct wrong {

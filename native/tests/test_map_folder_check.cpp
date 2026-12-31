@@ -256,7 +256,10 @@ TEST_CASE("a row of a list arrives with all its values, and each of them is comp
         R"("surfaceId":"ledge","referenceY":1,"searchBelow":2,"searchAbove":3},"numericId":"117")"};
     constexpr text_change rat{R"("z":-12,"enabled":true,"tags":[])", R"("z":-12,"enabled":false,"tags":["night"])"};
     constexpr text_change gate{R"("yaw":0,"enabled":true,"tags":[])", R"("yaw":1.5,"enabled":false,"tags":["north"])"};
-    const std::vector<text_change> full{post, rat, gate};
+    constexpr text_change moss{
+        R"("excludeIndoors":false,"excludeSolidObjects":false,"doorClearance":0,"edgeFade":0)",
+        R"("excludeIndoors":true,"excludeSolidObjects":true,"doorClearance":0.5,"edgeFade":0.25)"};
+    const std::vector<text_change> full{post, rat, gate, moss};
     struct value {
         check_kind kind;
         std::string_view name;
@@ -276,6 +279,7 @@ TEST_CASE("a row of a list arrives with all its values, and each of them is comp
         value{player_spawn, "gate", {R"("yaw":1.5,)", R"("yaw":1.25,)"}},
         value{player_spawn, "gate", {R"("enabled":false,"tags":["north"])", R"("enabled":true,"tags":["north"])"}},
         value{player_spawn, "gate", {R"("tags":["north"])", R"("tags":[])"}},
+        value{plant_layer, "moss", {R"("edgeFade":0.25)", R"("edgeFade":0.5)"}},
     };
     // The converter holds its own files against the map, so a value that it loses is refused here.
     const auto files = files_of(with(full));

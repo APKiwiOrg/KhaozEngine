@@ -16,5 +16,6 @@ run_suite windows-covered "$product_filter&Category!=Native&Category!=NativePhys
 run_suite windows-default "$product_filter"
 jq -r '.windows_test_roots[] | split("/")[-1] | sub("\\.csproj$"; "")' "$plan" > "$RUNNER_TEMP/windows-test-assemblies"
 mapfile -t assemblies < "$RUNNER_TEMP/windows-test-assemblies"
-python -B scripts/ci-product-trx.py "$results" "${assemblies[@]}" || status=1
+# Native jq can write CRLF when Git Bash redirects its output.
+python -B scripts/ci-product-trx.py "$results" "${assemblies[@]%$'\r'}" || status=1
 exit "$status"

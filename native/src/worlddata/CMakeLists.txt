@@ -681,6 +681,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_rest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_route.cpp"
         "${PROJECT_SOURCE_DIR}/tests/nav_answer_judge.cpp"

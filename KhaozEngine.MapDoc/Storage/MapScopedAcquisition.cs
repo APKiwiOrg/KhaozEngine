@@ -102,6 +102,7 @@ internal sealed class MapScopedAcquisition
         }
         foreach (MapPatchKey key in ReservationSnapshot()) _reserved.Add(key);
         if (found.Status == MapFindStatus.CapacityExceeded) throw new MapSurfaceCapacityException(found.Diagnostic, found.Capacity);
+        if (found.Status == MapFindStatus.Incomplete) _facts.EndSearchEarly();
         foreach (MapCoveredRange range in found.KnownEmpty)
         {
             Surface(range.SurfaceId);

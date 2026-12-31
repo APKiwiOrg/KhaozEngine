@@ -25,6 +25,7 @@ internal sealed class MapAcquiredFacts
     [ThreadStatic] static long t_recordSteps;
     internal static long ThreadRecordSteps => t_recordSteps;
     long _readBytes, _recordBytes, _emptyBytes, _unavailableBytes;
+    bool _searchEndedEarly;
     internal long ContainerBytes => checked((Unsafe.SizeOf<MapPatchKey>() + 32L) * _reads.EnsureCapacity(0) +
         (Unsafe.SizeOf<string>() + Unsafe.SizeOf<RecordRow>() + 24L) * _recordIds.EnsureCapacity(0) + 32L * (_empty.EnsureCapacity(0) + _unavailable.EnsureCapacity(0)) +
         64L * _reads.Count + _surfaces.Values.Sum(s => 192L + 8L * (s.IndoorSpan?.DomainTags.Count ?? 0)));
@@ -39,7 +40,9 @@ internal sealed class MapAcquiredFacts
     internal int RecordCount => _recordIds.Count;
     internal IEnumerable<MapRecordRef> Records => _recordIds.Select(row => new MapRecordRef(row.Key, _reads.GetAt(row.Value.Read).Key))
         .OrderBy(r => r.Anchor).ThenBy(r => r.Id, StringComparer.Ordinal);
-    internal bool Complete => _unavailable.Count == 0;
+    internal bool Complete => _unavailable.Count == 0 && !_searchEndedEarly;
+    /// <summary>Keeps the word of a source that did not find everything, also when it names nothing that is unavailable.</summary>
+    internal void EndSearchEarly() => _searchEndedEarly = true;
     internal bool IsKnownEmpty(MapPatchKey key) => _empty.Any(r => r.SurfaceId == key.SurfaceId && r.Slots.Contains(key.SlotX, key.SlotZ));
     internal bool HasRead(MapPatchKey key) => _reads.ContainsKey(key);
     internal bool TrySurface(string id, out MapSurfaceRef? surface) => _surfaces.TryGetValue(id, out surface);

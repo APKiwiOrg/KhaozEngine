@@ -5,6 +5,7 @@
 #include "worlddata/map/effective_acquire.hpp"
 #include "worlddata/map/effective_annotation_geometry.hpp"
 #include "worlddata/map/effective_seats.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/surface_page_lookup.hpp"
@@ -337,8 +338,9 @@ struct seat_window {
                  std::bit_cast<float>(static_cast<std::uint32_t>(std::stoul(corner[1], nullptr, 16)))};
         scope.minimum = {point.x - 2, point.z - 2};
         scope.maximum = {point.x + 2, point.z + 2};
-        scope.roles =
-            row[4] == "roles" ? std::span<const surface_role>(ceilings) : std::span<const surface_role>(roles);
+        scope.roles = row[4] == "roles"    ? std::span<const surface_role>(ceilings)
+                      : row[4] == "floors" ? std::span<const surface_role>(floor_role)
+                                           : std::span<const surface_role>(roles);
         if (row[4] == "-,10")
             scope.max_y = 10.0F;
         if (row[4] == "-10,-")
@@ -347,6 +349,17 @@ struct seat_window {
             scope.space_ids = region;
     }
 };
+
+/// The span that a refused membership names, with the slot and the state of the patch, or a dash when it names none.
+std::string refused_text(const membership_cold_observation& answer) {
+    const auto& reason = answer.reason();
+    if (!reason || !reason->detail.has(refusal_field::record_id))
+        return "-";
+    const auto& key = reason->detail.patch();
+    return std::string(reason->detail.record_id().view()) + "/" +
+           key_text({key.surface_id.view(), key.slot_x, key.slot_z}) + "=" +
+           std::to_string(static_cast<int>(filled(reason->patch_status)));
+}
 
 std::string seat_answer(const khaoz::fp::FpScope& fp, const composed_source& source,
                         const std::vector<std::string>& row) {
@@ -367,7 +380,7 @@ std::string seat_answer(const khaoz::fp::FpScope& fp, const composed_source& sou
         seated = support_text(sample_effective_support(fp, world, {"Space", {}, "yard", 0.0F, reach, reach},
                                                        {source, hashes, window.scope.limits, "seat", false})
                                   .result);
-    const patch_key_view slot{"ledge", 0, 0};
+    const patch_key_view slot{"ledge", window.point.x < 0 ? -1 : 0, 0};
     const auto reads = join_rows(view.reads, ' ', [](const space_patch_read& read) {
         return key_text(read.key) + "=" + std::to_string(static_cast<int>(read.status));
     });
@@ -375,9 +388,48 @@ std::string seat_answer(const khaoz::fp::FpScope& fp, const composed_source& sou
            (view.has_no_patch_in_window(slot, static_cast<std::uint8_t>(surface_role::support_floor)) ? "1" : "0") +
            "|" + std::to_string(static_cast<int>(member.status())) + "," + std::string(member.space.value_or("-")) +
            "," + join_rows(member.domain_keys, '/', [](std::string_view key) { return std::string(key); }) + "," +
-           std::string(member.witness.scoped_digest) + "|" + support_text(named.result) + "|" +
-           support_text(highest.result) + "|" + seated;
+           std::string(member.witness.scoped_digest) + "|" + refused_text(member) + "|" + support_text(named.result) +
+           "|" + support_text(highest.result) + "|" + seated;
 }
+
+std::unique_ptr<acquisition_source> opened(const composed_source& source, const space_scope& scope) {
+    auto session = source.open(scope);
+    REQUIRE(std::holds_alternative<std::unique_ptr<acquisition_source>>(session));
+    return std::get<std::unique_ptr<acquisition_source>>(std::move(session));
+}
+
+/// A source that stops its search before one patch and names nothing that is unavailable.
+class search_that_ends_early final : public acquisition_source {
+  public:
+    search_that_ends_early(std::unique_ptr<acquisition_source> source, patch_key_view unseen)
+        : source_(std::move(source)), found_(source_->find()), reserved_(source_->reserved()) {
+        REQUIRE(std::holds_alternative<acquisition_discovery>(found_.value));
+        auto& found = std::get<acquisition_discovery>(found_.value).found;
+        found.status = find_status::incomplete;
+        REQUIRE(std::erase_if(found.patches, [&](const auto& row) { return row.key.view() == unseen; }) == 1);
+        REQUIRE(std::erase_if(reserved_, [&](const auto& key) { return key.view() == unseen; }) == 1);
+    }
+    [[nodiscard]] std::string_view snapshot_id() const noexcept override { return source_->snapshot_id(); }
+    [[nodiscard]] std::string_view root_sha256() const noexcept override { return source_->root_sha256(); }
+    [[nodiscard]] acquisition_observation<acquisition_discovery> find() noexcept override { return std::move(found_); }
+    [[nodiscard]] acquisition_observation<patch_answer> read(patch_key_view key) noexcept override {
+        return source_->read(key);
+    }
+    [[nodiscard]] lattice_result<std::optional<effective_surface>> surface(std::string_view id) noexcept override {
+        return source_->surface(id);
+    }
+    [[nodiscard]] lattice_result<std::optional<std::span<const surface_incident_record>>>
+    incidents(patch_key_view key) noexcept override {
+        return source_->incidents(key);
+    }
+    [[nodiscard]] const acquisition_reservations& reserved() const noexcept override { return reserved_; }
+    [[nodiscard]] std::int32_t pages_read() const noexcept override { return source_->pages_read(); }
+
+  private:
+    std::unique_ptr<acquisition_source> source_;
+    acquisition_observation<acquisition_discovery> found_;
+    acquisition_reservations reserved_;
+};
 
 } // namespace
 
@@ -423,7 +475,7 @@ TEST_CASE("composed discovery windows match the managed float halo" * doctest::t
 
 TEST_CASE("seats beside a slot border match the managed support" * doctest::test_suite("map_effective")) {
     const auto rows = lines_of("fixtures/map/effective-seats.tsv");
-    REQUIRE(rows.size() == 23);
+    REQUIRE(rows.size() == 25);
     const khaoz::fp::FpScope fp;
     for (const auto& line : rows) {
         const auto row = split(line, '\t');
@@ -434,6 +486,35 @@ TEST_CASE("seats beside a slot border match the managed support" * doctest::test
         const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
         REQUIRE(std::holds_alternative<composed_source>(built));
         CHECK(seat_answer(fp, std::get<composed_source>(built), row) == row[5]);
+    }
+}
+
+TEST_CASE("a search that ends early leaves the window incomplete" * doctest::test_suite("map_effective")) {
+    const auto rows = lines_of("fixtures/map/effective-seats.tsv");
+    const auto line = std::ranges::find_if(rows, [](const auto& text) { return text.starts_with("west-under\t"); });
+    REQUIRE(line != rows.end());
+    const auto row = split(*line, '\t');
+    const auto context = std::make_shared<context_rows>(std::vector<std::string>{row[0], "", row[1], row[2], "-", "-"});
+    const auto built = composed_source::build(context->geometry->lease(), context->input(), context);
+    REQUIRE(std::holds_alternative<composed_source>(built));
+    const auto& source = std::get<composed_source>(built);
+    const seat_window window(row);
+    const exact_point world{exact_annotation_value(window.point.x), {}, exact_annotation_value(window.point.z)};
+    for (const bool early : {false, true}) {
+        CAPTURE(early);
+        auto session = opened(source, window.scope);
+        if (early)
+            session = std::make_unique<search_that_ends_early>(std::move(session), patch_key_view{"ledge", 0, 0});
+        const auto acquired = scoped_acquisition::acquire(*session, {window.scope});
+        REQUIRE(std::holds_alternative<std::shared_ptr<const scoped_acquisition>>(acquired));
+        const auto& view = std::get<std::shared_ptr<const scoped_acquisition>>(acquired)->view();
+        CHECK(view.status == (early ? space_acquire_status::incomplete : space_acquire_status::complete));
+        CHECK(view.witness.complete == !early);
+        const membership_cold_view cold(view);
+        const auto member = query_cold_membership(cold, {{}, window.point.x, 0, window.point.z}, world).observation;
+        CHECK(member.status() == (early ? membership_status::missing_geometry : membership_status::resolved));
+        CHECK((std::ranges::find(member.domain_keys, "porch") != member.domain_keys.end()) == !early);
+        CHECK(refused_text(member) == (early ? "porch/" + hex("ledge") + ",0,0=2" : "-"));
     }
 }
 

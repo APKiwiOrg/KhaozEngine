@@ -1704,7 +1704,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_memory.cpp")
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_effective_allocations)
-    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 5 --test-suite=map_effective)
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 6 --test-suite=map_effective)
     khaoz_add_doctest(worlddata.MapEffectiveAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_effective_seeds)
     set_tests_properties(worlddata.MapEffectiveAcquisition worlddata.MapEffectiveAcquisitionSeeds

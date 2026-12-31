@@ -671,9 +671,6 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     view.has_effective_context = effective;
     if (limits)
         view.scope.limits = *limits;
-    static constexpr std::array roles{map::surface_role::support_floor, map::surface_role::ceiling,
-                                      map::surface_role::paint_override};
-    view.scope.roles = roles;
     view.lists_every_surface = true;
     if (effective)
         view.building.storeys = storeys_;

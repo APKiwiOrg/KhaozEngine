@@ -72,7 +72,7 @@ std::vector<membership_bound_request> all_floor_cells(const fp::FpScope& fp, con
             const auto read = view.read(key);
             const auto patch = view.patch(key);
             if (patch.status != surface_patch_status::present && patch.status != surface_patch_status::known_empty) {
-                if (view.has_no_patch_in_window(key, surface->ground.role))
+                if (read == nullptr)
                     continue;
                 space_refusal error{refusal_reason::patch_unavailable};
                 error.detail.patch(key).surface_id(surface->ground.id);

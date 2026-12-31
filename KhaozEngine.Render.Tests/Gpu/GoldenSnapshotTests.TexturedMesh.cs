@@ -9,6 +9,9 @@ namespace KhaozEngine.Tests.Gpu
     {
         [GpuFact]
         public void Golden3D_TexturedMesh()
+            => GoldenCompare.AssertOrUpdate("scene3d_textured", CaptureTexturedMesh(), W, H);
+
+        internal byte[] CaptureTexturedMesh()
         {
             using var proof = TexturedGoldenVulkanRun.Begin(output);
             // Deterministic 64x64 checkerboard (8x8 cells) in two contrasting colours.
@@ -54,7 +57,7 @@ namespace KhaozEngine.Tests.Gpu
                 frames: 2);
 
             proof?.VerifyCompleted();
-            GoldenCompare.AssertOrUpdate("scene3d_textured", rgba, W, H);
+            return rgba;
         }
     }
 }

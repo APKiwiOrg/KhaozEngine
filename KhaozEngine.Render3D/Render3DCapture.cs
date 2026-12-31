@@ -10,7 +10,7 @@ namespace KhaozEngine.Render3D
         GpuBackendKind Backend)
     {
         /// <summary>The scene renderer that recorded the captured frame.</summary>
-        public RendererKind? Renderer { get; init; }
+        internal RendererKind? Renderer { get; init; }
 
         /// <summary>Scene GPU execution time in milliseconds when requested and available.</summary>
         public double? GpuTimeMs { get; init; }

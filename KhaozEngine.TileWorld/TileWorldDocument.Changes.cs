@@ -100,16 +100,25 @@ public sealed partial class TileWorldDocument
         if (count == 0) return handover;
         int index = 0;
         int offset = 0;
-        if (changes is null)
-            foreach (var region in LoadedRegions) Lend(region);
-        else
-            foreach (var region in changes) Lend(region);
+        try
+        {
+            if (changes is null)
+                foreach (var region in LoadedRegions) Lend(region);
+            else
+                foreach (var region in changes) Lend(region);
+        }
+        catch
+        {
+            handover.ReturnRows();
+            throw;
+        }
         return handover;
 
         void Lend(TileRegion region)
         {
-            var objects = region.ObjectRows.Lend(writer);
-            var markers = region.MarkerRows.Lend(writer);
+            ref var row = ref loaded[index++];
+            row = row with { Objects = region.ObjectRows.Lend(writer) };
+            row = row with { Markers = region.MarkerRows.Lend(writer) };
             int length = region.Planes.Length * TilePlaneData.LayerCount;
             ReadOnlyMemory<TileNativeBlock?> regionLayers = layers.AsMemory(offset, length);
             foreach (TilePlaneData plane in region.Planes)
@@ -117,10 +126,11 @@ public sealed partial class TileWorldDocument
                 plane.MarkLayers(layers.AsSpan(offset, TilePlaneData.LayerCount));
                 offset += TilePlaneData.LayerCount;
             }
-            loaded[index++] = new(region, region.JoinedAt > since, UnloadedRegionHashes.EditedSince(region.Coord, editedSince))
+            row = row with
             {
-                Objects = objects,
-                Markers = markers,
+                Region = region,
+                Arrived = region.JoinedAt > since,
+                Edited = UnloadedRegionHashes.EditedSince(region.Coord, editedSince),
                 Layers = regionLayers,
             };
         }

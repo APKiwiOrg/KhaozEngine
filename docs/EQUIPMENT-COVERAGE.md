@@ -1,7 +1,6 @@
 # Equipment coverage
 
-Equipment coverage requires the managed renderer. Set `GameAppOptions.Renderer = RendererKind.Managed` or
-`KE_RENDERER=managed` before creating the scene. The native renderer reports `CoverageFailureCode.UnsupportedAdapter`.
+Equipment coverage requires the managed renderer. Set `KE_RENDERER=managed` before creating the scene. The native renderer reports `CoverageFailureCode.UnsupportedAdapter`.
 
 Equipment coverage applies an offline-verified recession table to the current skinned host pose. The
 consumer supplies an opaque animation-state key. Runtime selects a row and carries its scalars through

@@ -869,7 +869,7 @@ TEST_SUITE("nav_world") {
         level_map flat(90, 5);
         flat.fill(0, 0.0F);
         const loaded_world loaded(flat);
-        enum class mark_at { before_last_run, after_last_run, after_unclaim };
+        enum class mark_at : uint8_t { before_last_run, after_last_run, after_unclaim };
         for (const auto timing : {mark_at::before_last_run, mark_at::after_last_run, mark_at::after_unclaim}) {
             CAPTURE(static_cast<int>(timing));
             const auto budget = std::make_shared<nav::world_budget>(0);

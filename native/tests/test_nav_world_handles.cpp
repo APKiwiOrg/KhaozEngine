@@ -175,11 +175,15 @@ class navigation_module {
     template <class Function> [[nodiscard]] Function symbol(const char* name) const {
 #if defined(_WIN32)
         const auto address = GetProcAddress(handle_, name);
+        REQUIRE(address != nullptr);
+        // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast): GetProcAddress returns FARPROC for the named C export.
+        return std::bit_cast<Function>(address);
 #else
         const auto address = dlsym(handle_, name);
-#endif
         REQUIRE(address != nullptr);
-        return std::bit_cast<Function>(address);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): POSIX allows recovering the named function type.
+        return reinterpret_cast<Function>(address);
+#endif
     }
 
     bool close() noexcept {

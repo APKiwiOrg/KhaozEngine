@@ -201,15 +201,14 @@ khaoz_nav_answer ask(const khaoz_nav_batch& batch, const khaoz_nav_question& ask
     if (!owned.held())
         return refusal(KHAOZ_NAV_REASON_SEARCH_BUSY);
     khaoz_nav_reason reason = KHAOZ_NAV_REASON_NONE;
-    if (asked.resume > 1 || asked.walk_only > 1 || asked.straighten > 1 || asked.reserved != 0 ||
+    const bool crossed_interface = asked.resume == 1 && query->streaming() && query->state() != route_state::idle;
+    if (crossed_interface || asked.resume > 1 || asked.walk_only > 1 || asked.straighten > 1 || asked.reserved != 0 ||
         (asked.resume == 0 && std::ranges::any_of(asked.goal.reserved, [](uint8_t byte) { return byte != 0; })))
         reason = KHAOZ_NAV_REASON_QUESTION;
     else if (asked.resume == 0)
         reason = start_question(query, batch, asked);
     else if (query->state() == route_state::idle)
         reason = KHAOZ_NAV_REASON_NOTHING_TO_RESUME;
-    else if (query->streaming())
-        reason = KHAOZ_NAV_REASON_QUESTION;
     if (reason != KHAOZ_NAV_REASON_NONE) {
         owned.succeeded();
         return refusal(reason);

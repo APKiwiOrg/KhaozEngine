@@ -2423,7 +2423,8 @@ Detail segments may extend outside a concave fill,
 are clipped to the footprint box and are excluded from building shadows. Transparent fills leave
 terrain visible. Null geometry preserves existing bytes, feature anchors and hover targets.
 
-Keep the `TileWorldDocument` and `TileWorldCatalogs` unchanged while a `TileWorldMapSource` is in use. Its
+Construct the `TileWorldMapSource` on the document's owning thread. It holds terrain and water from
+that version. Keep the `TileWorldDocument` and `TileWorldCatalogs` unchanged while the source is in use. Its
 `Revision` stays zero and it never raises `Changed`. After edits or loaded-region changes, stop and dispose
 the old map pipeline and create a new source, cache, worker and view. `surfacePlane` selects terrain, objects
 and markers, while roofs on all planes are included.
@@ -15139,9 +15140,8 @@ prop renderer draws it and returns `clearance.overlap`, `clearance.mesh` and `cl
 meshes through `ITileMeshGeometry` (the glb implementation is `GltfTileMeshGeometry` in
 `KhaozEngine.TileWorld.Render3D`). Overlap issues expose `TileWorldIssue.Overlap`, an immutable
 `TileClearanceOverlap` containing the rule name, both object ids and the full sampled depth in metres.
-`TileWorldValidator.Validate` never runs it, the block is outside
-`TileWorldHash.OfWorld`, and the geometry core is `ClearanceMesh`, `ClearanceSolid`, `ClearanceSamples` and
-`ClearanceProbe` in `KhaozEngine.Primitives`. An obstacle is solid from its lowest point to its top surface, so a
+`TileWorldValidator.Validate` never runs it. The block is outside `TileWorldHash.OfWorld`. The check takes a native
+version before acquiring its `ClearanceMesh` inputs. An obstacle is solid from its lowest point to its top surface, so a
 hollow piece such as a bridge deck must not carry an obstacle tag. Field contracts, rule matching and the issue
 order are in the `KhaozEngine.TileWorld` package README under Clearance.
 
@@ -15298,9 +15298,9 @@ TileMarker? spawn = source.FindMarker("spawn");                  // no region re
 if (spawn is TileMarker at) source.EnsureLoaded(RegionCoord.Of(at.X, at.Z));
 ```
 
-The index rides OUTSIDE the world hash: `TileWorldHash.OfWorld` composes the region hashes and the three header
-fields, never the manifest's own rows, so adding it changed no digest. A marker MOVE still moves the world hash,
-through the region that carries it.
+`TileWorldHash.OfWorld` composes the region hashes, the three geometry header fields and foliage in C++.
+The manifest's marker index stays outside that identity. Moving a marker changes the hash through the region
+that carries it.
 
 **A marker name is unique across the WHOLE world, not just the loaded part.** `SetMarker` consults the same
 index through `document.Source` (the `TileWorldSource` it was opened through, null for a document built in
@@ -15563,7 +15563,7 @@ library requirements below.
 | The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
 | Saving | Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` yourself before a normal save |
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
-| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
+| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live queries such as `TileGroundSampler` and the map source's footprint and marker collection require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
 | The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 

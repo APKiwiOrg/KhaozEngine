@@ -125,29 +125,16 @@ map. Comparison tests ask a hold of a version, or a borrow of a map, for each an
 | Walk surface rows, heights and rays | `TileWalkSurfaces` |
 | The lowest corner under a range and placed collision boxes | `TileCollisionBoxes` |
 | Box and deck rows | The colliders of `KhaozEngine.TileWorld.Physics` |
-| Water bodies and mask cuts | `TileWaterBodies` |
-| The clearance check | `TileWorldClearance` |
 
-No game gets any of these native answers. These public methods read the managed document. Moving one to its native
-answer is a separate, later change. [Collision](#collision-bakes) has moved: its rules exist in C++ only.
+The public comparison methods in the table still read the managed document.
+[Collision](#collision-bakes), water bodies, mask cuts and clearance are answered in C++.
 
 All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
 changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
 the edit.
 A comparison leaves the dirty flags, the layers and the order of objects and tags as they were.
 
-The answers differ in these cases, which that later change has to settle:
-
-| Case | Native answer | Managed answer |
-| --- | --- | --- |
-| A clearance mesh so tall that it needs more samples than an array holds | `TileClearanceUnsupportedException` | Checks the world |
-| A clearance check with at least one rule, in a world with an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
-| A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
-| A mesh source that edits the document during a clearance check | The world of its version | Can place an object where the edit moved it |
-| A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
-
-A catalog that only holds an archetype with a null `Id` fails neither check. The sections below give the details, and
-what a source that writes into its own mesh does.
+A refused native path search keeps the scratch capacity unchanged. The managed search can raise it first.
 
 ### Collision map storage
 
@@ -218,25 +205,20 @@ passed its checks and opens a window reports that. So a refused search, a start 
   throws the exception with the same parameter name. The map has to be borrowed for every search, also for one that opens
   no window.
 
-### Clearance check comparison
+### Clearance snapshot
 
-`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on the version held by
-the caller, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
-stays managed. As long as the source leaves the world and the meshes it has built alone, both give the same findings in the
-same order, with the same code, region, tile and overlap.
+`TileWorldClearance.Check` takes a version of the document and uses an `ITileMeshGeometry` for
+the [native clearance check](../native/README.md#world-data-domain).
 
 The adapter first takes a native plan of the world and copies the list of its meshes. Then it calls `TryLoad` once for
-each of them, on the calling thread and in the order of the managed check. It holds no lock and runs no native code during
+each of them, on the calling thread and in plan order. It holds no lock and runs no native code during
 a call. It copies the positions and indices of a mesh before it asks for the next one, so a source that writes into an
 earlier mesh changes nothing. The native check gets all copies at once. The returned list owns its texts. The plan and the
 result are released on every path, before the call returns or throws.
 
-The whole check answers for the version it was given. A source can edit the document in `TryLoad`, read it again or
-start another check, and only a later version has the edit. This is a planned change from the managed check, which fixes its
-rules and its list of objects before the first mesh but places the objects after the last one. There an edit in a call can
-move an object in the same check. The other planned change concerns a source that casts the lists of a `ClearanceMesh` and
-writes an index past its positions into them before it returns. That is a `clearance.mesh` finding here, and the managed
-check throws an `IndexOutOfRangeException`. The public check is not routed, so only the comparison shows the differences.
+The whole check answers for the version it took before the first mesh callback, including object placements.
+A source can edit the document in `TryLoad`, read it again or start another check. Only a later
+version sees the edit.
 
 | `TryLoad` | Outcome |
 | --- | --- |
@@ -245,13 +227,12 @@ check throws an `IndexOutOfRangeException`. The public check is not routed, so o
 | Throws an `ArgumentException`, as `ClearanceMesh` does for bad geometry | A `clearance.mesh` finding with the message of the exception |
 | Throws anything else | The same exception object leaves the check, and no later mesh is asked for |
 
-- An object that cannot be placed throws the exception of the managed check, with the same parameter name. An obstacle
+- An object that cannot be placed throws with the same parameter name as object placement. An obstacle
   without an inverse throws its `ArgumentException` for `obstacleToWorld`.
-- `TileClearanceUnsupportedException` leaves the world to the managed check. `MeshRef` names a mesh with too many samples,
-  which that check takes. It is null when the native plan refused the world because an object without the waiver tag has an
-  archetype with a null `Id`. The managed check throws an `ArgumentNullException` for `key` there, also before the first
-  mesh. The type is its own, so a `NotSupportedException` of the source never looks like it.
-- The check needs a version with catalogs. One without throws `TileAdmissionException` before the first mesh.
+- Too many samples throws a `NotSupportedException` naming the mesh. A placed archetype with a null `Id` throws an
+  `ArgumentNullException` for `key` before the first mesh, unless the object carries the waiver tag.
+- An index changed through a mutable cast to point past the mesh's positions throws an
+  `IndexOutOfRangeException` from the public check.
 
 ## Coordinates and rotation
 
@@ -559,15 +540,17 @@ region read at all, which is how a client finds the spawn before it streams anyt
 the regions, like the collision map: `Save` rebuilds it for every region it holds and carries the rest forward
 from the document's source, so a partial save keeps the markers of regions it never materialised. A walk of
 `KnownRegions` or `Markers` keeps the keys it began with, so ask `IsKnown` or `FindMarker` after a deletion. It rides
-outside `OfWorld`, which reads region hashes and the header only, so no digest moved when it landed. A world
+outside `OfWorld`, which reads the geometry header, region hashes and foliage. A world
 saved by an older engine carries no index and answers null.
 
-`TileWorldHash` is world identity: `OfRegionBytes` over a region file's exact bytes, `OfRegion` over the
-canonical write of a live region, `OfWorld` composing loaded regions with the stored hashes of unloaded ones,
-and `OfManifestRegions` doing the same from a manifest's rows, rejecting a null hash or a duplicate region. It
-folds in `TileSize`, `PlaneCount` and `PlaneHeight`, excludes the id, display name, catalog paths and object-id
+`TileWorldHash` computes scheme 2 identity in C++. `OfRegionBytes` hashes a region file's exact bytes.
+`OfRegion` hashes the canonical write of a live region. `OfWorld` composes loaded regions with the
+stored hashes of unloaded ones. `OfManifestRegions` composes the manifest rows and refuses a null
+hash or a duplicate region. The terrain identity folds in `TileSize`, `PlaneCount` and `PlaneHeight`
+and excludes the id, display name, catalog paths and object-id
 allocator so renaming a world never desyncs a server from its clients, and formats every number invariant.
-`OfRegion` and `OfWorld` TRIM the regions they hash, so re-take any layer you were holding.
+`OfRegion` and `OfWorld` trim the regions they hash on the writing thread, so re-take any layer you were holding.
+The world digest includes foliage when the world has it.
 
 `OfCatalogs` is the second half of that identity: every material and every archetype, field by field, composed
 canonically so the digest is independent of file formatting and merge order. `OfWorldAndCatalogs` composes the
@@ -1314,8 +1297,9 @@ None of its members takes catalogs.
   drawable tile has both arrays empty. Tiles marked `FeatherOverlay` draw smaller triangles in the mesher, on this
   same surface.
 
-`TileWaterBodies` is the water body rule. `IsWater(doc, catalogs, worldX, worldZ, plane)` is true for a drawable
-tile whose UNDERLAY material has `GroundMaterialKind.Water`. An overlay in a water material is never water.
+`TileWaterBodies` reads water and cuts masks through the native worlddata library.
+`IsWater(doc, catalogs, worldX, worldZ, plane)` is true for a drawable tile whose UNDERLAY material
+has `GroundMaterialKind.Water`. An overlay in a water material is never water.
 `Collect(doc, catalogs, region, plane)` returns the region-plane's `TileWaterBody(Rects, SurfaceY)` list: the water
 tiles grouped into 4-connected bodies clipped to the region, each cut into disjoint world tile rects, with its still
 surface `SurfaceDropMetres` (2 cm) under the highest corner the body touches. `Components(mask)` and

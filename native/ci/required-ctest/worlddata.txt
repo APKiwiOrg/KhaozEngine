@@ -171,6 +171,7 @@ worlddata.TilesWalkRows
 worlddata.TilesWalk
 worlddata.TilesWaterMask
 worlddata.TilesWater
+worlddata.TilesMapSurface
 worlddata.TilesGeometry
 worlddata.TilesSolid
 worlddata.TilesProbe

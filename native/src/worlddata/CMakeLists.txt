@@ -40,6 +40,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_surface_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_batch_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_reach_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_live_map_abi.cpp"
@@ -359,6 +360,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/walk_queries.cpp
     tiles/water_mask.cpp
     tiles/water_bodies.cpp
+    tiles/map_surface.cpp
     tiles/clearance_geometry.cpp
     tiles/clearance_solid.cpp
     tiles/clearance_probe.cpp
@@ -451,6 +453,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_S
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_surface_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_admission_abi.cpp"
@@ -496,6 +499,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_S
     tiles/read_products.cpp
     tiles/water_channel.cpp
     tiles/water_bodies.cpp
+    tiles/map_surface.cpp
     tiles/clearance_geometry.cpp
     tiles/clearance_solid.cpp
     tiles/clearance_probe.cpp
@@ -1191,7 +1195,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)
     khaoz_add_doctest(worlddata.TilesCatalog 2 --test-suite=tiles_catalog)
     khaoz_add_doctest(worlddata.TilesContract 6 --test-suite=tiles_contract)
-    khaoz_add_doctest(worlddata.TilesIdentity 4 --test-suite=tiles_identity)
+    khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesFormat 7 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesWrite 12 --test-suite=tiles_write)
     khaoz_add_doctest(worlddata.TilesWriteAbi 8 --test-suite=tiles_write_abi)
@@ -1222,6 +1226,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesWalk 2 --test-suite=tiles_walk)
     khaoz_add_doctest(worlddata.TilesWaterMask 3 --test-suite=tiles_water_mask)
     khaoz_add_doctest(worlddata.TilesWater 3 --test-suite=tiles_water)
+    khaoz_add_doctest(worlddata.TilesMapSurface 2 --test-suite=tiles_map_surface)
     khaoz_add_doctest(worlddata.TilesGeometry 5 --test-suite=tiles_geometry)
     khaoz_add_doctest(worlddata.TilesSolid 4 --test-suite=tiles_solid)
     khaoz_add_doctest(worlddata.TilesProbe 2 --test-suite=tiles_probe)

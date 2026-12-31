@@ -2198,6 +2198,38 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_resolve_content_path(const khaoz_t
                                                                    uint16_t* path, uint32_t capacity,
                                                                    uint32_t* required, khaoz_tiles_refusal* refusal);
 
+/* Left and bottom are block indices. Each cell samples its block start plus stride / 2 in tiles. */
+typedef struct khaoz_tiles_map_grid {
+    int32_t left;
+    int32_t bottom;
+    int32_t stride;
+    uint32_t width;
+    uint32_t height;
+} khaoz_tiles_map_grid;
+
+typedef struct khaoz_tiles_map_cell {
+    uint32_t material;
+    float height;
+    float water;
+} khaoz_tiles_map_cell;
+
+/* Holds the version and its lazily sampled water surfaces until release. Reads may overlap. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_open_map_surface(khaoz_worldstore_token lease,
+                                                               const khaoz_tiles_read_context* context, int32_t plane,
+                                                               khaoz_worldstore_token* surface,
+                                                               khaoz_tiles_refusal* refusal);
+/* South row first. Material UINT32_MAX is void. Void heights and dry water are NaN. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_map_surface(khaoz_worldstore_token surface,
+                                                               khaoz_tiles_map_grid grid, khaoz_tiles_map_cell* cells,
+                                                               uint32_t count, khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_map_surface(khaoz_worldstore_token surface);
+
+/* Composes supplied hashes. A zero lease with null context omits foliage. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_manifest_regions(
+    khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, float tile_size, int32_t plane_count,
+    float plane_height, const khaoz_tiles_hash_case* regions, uint32_t count, khaoz_tiles_digest256* digest,
+    khaoz_tiles_refusal* refusal);
+
 #ifdef __cplusplus
 }
 #endif

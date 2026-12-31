@@ -3409,9 +3409,11 @@ lifetimes of departing blocks so an older list can be charged without scanning i
 
 A budget has two locks. The server's lock is short, because the tick takes it for each new search, route and drop. Under
 it a hold is noted and a counted list is published. The count itself, the marks and the release of old lists happen
-under a lock that only the loaders share. A publication looks at the holds that came since its count. When they no longer
-fit in, it counts again and publishes nothing before that, so the limit is never passed. `khaoz_nav_world_budget_counts`
-takes the loaders' lock and waits for a change that is being counted, so it does not belong in the tick.
+under a lock that only the loaders share. A publication looks at the holds that came since its count. When they no
+longer fit in, it counts again and publishes nothing before that, so the limit is never passed. After eight counts that
+new holds overtook it gives up with the same `OLD_BLOCKS` refusal, and the loader can repeat the call at once.
+`khaoz_nav_world_budget_counts` takes the loaders' lock and waits for a change that is being counted, so it does not
+belong in the tick.
 
 Updates to one world are serialized. Different queries, readers, movers and the loader can run concurrently. A query
 holds no publication lock while computing. A search handle takes one caller at a time and a release lets any call that
@@ -3456,12 +3458,16 @@ is enough, so the answer does not depend on how the map lies.
 | The column lies beyond the edge | As without any stand |
 
 A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
-never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when it fits
-between the level and its feet. It is also under it when it fits between the level and a captured surface that the feet
-are nearer to, whether or not anybody may stand there, because on a slope the feet can be higher than the middle of their
-column. Any other body below a level is on its way up to it: just over the border of a column it still has the height of
-the slope that it came from. A step and a height are at least a millimetre here, or a body without one would lose its
-own level to rounding.
+never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when the level
+is more than its height and more than its step over the feet. It is also under it when it fits between the level and a
+captured surface that the feet are nearer to, whether or not anybody may stand there, because on a slope the feet can be
+higher than the middle of their column. Any other body below a level is on its way up to it: just over the border of a
+column it still has the height of the slope that it came from. A height is at least twice the radius here, and a step at
+least a millimetre, or a body without one would lose its own level to rounding.
+
+At the end of a leg a body that rests on its level always gets yes, or it would wait there for ever. The height of a
+level is the one in the middle of a column, and towards the rim a level can fall by a step. A body lower than its step
+can therefore get yes on a floor less than a step below such a level.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
 a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes

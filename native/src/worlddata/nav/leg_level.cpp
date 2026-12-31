@@ -59,10 +59,14 @@ class level_way {
     }
 
   private:
-    /// Whether the body has room between the level and its feet, or a floor that they are nearer to.
+    /// Whether the body has room between the level and its feet, or a floor that they are nearer to. Between the middle
+    /// of a column and its rim a level can fall by a step, which can be more than the height of a body.
     [[nodiscard]] bool is_under(std::optional<direction> column, float feet) const noexcept {
-        const float room = std::max(static_cast<float>(columns_->numbers().height), 0.001F);
-        return height_ - feet >= room || (column && columns_->has_floor_under(*column, height_, feet, room));
+        const auto& body = columns_->numbers();
+        // A capsule is at least as high as it is wide.
+        const float room = std::max(static_cast<float>(std::max(body.height, 2.0 * body.radius)), 0.001F);
+        return height_ - feet >= std::max(room, step_) ||
+               (column && columns_->has_floor_under(*column, height_, feet, room));
     }
     [[nodiscard]] static stand_place place_of(node stand) noexcept {
         return {in_block_of(stand.x), in_block_of(stand.z), static_cast<uint8_t>(stand.layer)};

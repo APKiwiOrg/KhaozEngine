@@ -355,11 +355,49 @@ TEST_SUITE("nav_world_levels") {
         CHECK(world.only_new({node{0, 10, 2}, {0, 10, 4}}, feet) == yes);
     }
 
-    TEST_CASE("a body without a height is on the level that it stands on") {
+    TEST_CASE("a small and a large body are on their level everywhere in the column where a leg ends") {
+        auto map = nav_test::footbridge();
+        for (int x = 0; x < map.width; ++x)
+            for (int z = 6; z < map.height; ++z)
+                map.at({0, x, z}) = 0.2F * static_cast<float>(x) + 0.2F * static_cast<float>(z - 6);
+        map.lift = 0.03F;
+        const std::array ends{map_leg{node{0, 1, 4}, {1, 2, 4}, true}, map_leg{node{1, 2, 4}, {0, 1, 4}, true},
+                              map_leg{node{1, 5, 4}, {1, 4, 4}},       map_leg{node{1, 3, 4}, {1, 4, 4}},
+                              map_leg{node{1, 9, 4}, {1, 12, 4}},      map_leg{node{0, 5, 7}, {0, 10, 7}},
+                              map_leg{node{0, 12, 7}, {0, 10, 7}},     map_leg{node{0, 11, 7}, {0, 10, 7}}};
+        for (const auto& [radius, size] : {std::pair{0.2, 0.0}, {0.06, 0.05}, {0.06, 0.25}, {0.25, 1.8}, {1.2, 4.0}}) {
+            CAPTURE(size);
+            map.radius = radius;
+            map.body_height = size;
+            const level_world world(map);
+            for (const auto& leg : ends)
+                for (const float x : {-0.12F, 0.0F, 0.12F})
+                    for (const float z : {-0.12F, 0.0F, 0.12F}) {
+                        const auto place = world.at((static_cast<float>(leg.to.x) + 0.5F) * map.cell + x, 0.0F,
+                                                    (static_cast<float>(leg.to.z) + 0.5F) * map.cell + z);
+                        const khaoz_nav_rest_point point{place.x, place.z, world.stand(leg.to)};
+                        khaoz_nav_rest rest{};
+                        REQUIRE(khaoz_nav_rest_heights(world.token(), &point, 1, &rest) == KHAOZ_OK);
+                        if (rest.state != KHAOZ_NAV_REST_FOUND)
+                            continue;
+                        CAPTURE(leg.to.x);
+                        CAPTURE(x);
+                        CAPTURE(z);
+                        CAPTURE(rest.height);
+                        CHECK(world.ask(leg, {place.x, rest.height, place.z}).verdict == yes);
+                    }
+        }
+    }
+
+    TEST_CASE("the floor under a level is the captured one, also where only stands carry the ranks of a body") {
         auto map = storeys();
-        map.body_height = 0.0;
+        map.at({0, 10, 5}) = gap;
+        // The body stands at three metres, where nothing is captured.
+        map.replaced[{10, 5}] = {{0.0F, 2.9F, 0}, {2.9F, 9.0F, 0}};
         const level_world world(map);
-        CHECK(world.on({node{0, 2, 4}, {0, 18, 4}}, world.at(2.625F, 0.0F, 1.125F)) == yes);
+        const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
+        CHECK(world.only_new(deck, world.at(2.6F, 1.4F, 1.3F)) == no);
+        CHECK(world.on(deck, world.at(2.6F, 1.6F, 1.3F)) == yes);
     }
 
     TEST_CASE("a body that takes no step has a millimetre between its feet and its level") {

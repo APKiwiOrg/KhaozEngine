@@ -41,6 +41,7 @@ worlddata.NavSquareFile
 worlddata.NavWorld
 worlddata.NavWorldHandles
 worlddata.NavWorldLevels
+worlddata.NavWorldLevelsCorpus
 worlddata.NavWorldRest
 worlddata.NavWorldRoute
 worlddata.NavWorldUnload

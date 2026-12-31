@@ -58,7 +58,7 @@ internal sealed class ThemeParagraph
     internal Vector2 Measure(ThemeAssets assets, float width, int maxLines = int.MaxValue, bool dots = false)
     {
         Prepare(assets, width, maxLines, dots);
-        return Lines.Size / assets.Factor;
+        return Lines.Size / assets.DrawingFactor;
     }
 
     internal CanvasParagraphLines ForDrawing(ThemeAssets assets, float width, float height, int maxLines, bool? dots)
@@ -97,7 +97,7 @@ internal sealed class ThemeParagraph
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxLines);
         ThemeTable table = assets.Styles.Table;
-        float factor = assets.Factor;
+        float factor = assets.DrawingFactor;
         if (ReferenceEquals(_table, table) && _factor == factor && _width == width && maxLines == _maxLines && dots == _dots)
             return;
 

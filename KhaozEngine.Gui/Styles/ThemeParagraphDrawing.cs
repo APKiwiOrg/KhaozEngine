@@ -15,7 +15,7 @@ internal sealed class ThemeParagraphDrawing(CanvasRows rows)
         CanvasParagraphLines lines = paragraph.ForDrawing(assets, bounds.Z, bounds.W, maxLines, dots);
         if (lines.Count == 0) return;
 
-        float factor = assets.Factor;
+        float factor = assets.DrawingFactor;
         Vector4 clip = ThemeTextFormat.Bounds(bounds + new Vector4(box.Move, 0, 0), factor);
         float horizontal = ((int)anchor % 3) * 0.5f;
         float vertical = ((int)anchor / 3) * 0.5f;

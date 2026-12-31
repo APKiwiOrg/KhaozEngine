@@ -3,11 +3,14 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Gui.Styles;
 
-internal sealed class ThemeAtlas(ThemeAtlasImage[] images, IGpuTexture[] textures) : IDisposable
+internal sealed class ThemeAtlas(ThemeAtlasImage[] images, IGpuTexture[] textures, float factor = 1) : IDisposable
 {
     internal ref readonly ThemeAtlasImage Image(int picture) => ref images[picture];
 
     internal IGpuTexture Texture(int page) => textures[page];
+
+    internal ThemePictureLayout Layout(in ThemeAtlasImage image, float desiredFactor) =>
+        desiredFactor == factor ? image.Layout : ThemePictureLayout.Create(image.Picture, desiredFactor);
 
     internal static ThemeAtlas Upload(IGpuDevice device, ThemeAtlasData data)
     {
@@ -23,7 +26,7 @@ internal sealed class ThemeAtlas(ThemeAtlasImage[] images, IGpuTexture[] texture
                     width, height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
                 device.UpdateTexture(textures[page], pixels.Pixels, 0, 0, width, height);
             }
-            return new(data.Images, textures);
+            return new(data.Images, textures, data.Factor);
         }
         catch (Exception error)
         {

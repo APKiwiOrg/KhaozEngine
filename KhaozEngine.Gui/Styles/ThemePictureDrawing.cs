@@ -12,7 +12,8 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
     {
         if (opacity <= 0) return;
         ref readonly ThemeAtlasImage image = ref atlas.Image(placed.Picture);
-        Vector4 bounds = Place(box, placed, image.Picture, image.Layout, factor);
+        ThemePictureLayout layout = atlas.Layout(image, factor);
+        Vector4 bounds = Place(box, placed, image.Picture, layout, factor);
         if (bounds.Z <= 0 || bounds.W <= 0) return;
         Vector4 uv = image.Frame(clock, steady);
         uint mix = 0;
@@ -24,8 +25,8 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
         var paint = new CanvasPicturePaint(0, 0, mix, Premultiplied: true);
         Vector4 tint = new(1, 1, 1, opacity);
         ThemePictureLayout raster = image.Raster ?? image.Layout;
-        Vector4 cuts = image.Layout.Cuts;
-        Vector2 tile = image.Layout.Period;
+        Vector4 cuts = layout.Cuts;
+        Vector2 tile = layout.Period;
         if (image.Picture.Parts == 1 || cuts == Vector4.Zero && tile == Vector2.Zero)
         {
             bool linear = bounds.Z != raster.X.Pixels || bounds.W != raster.Y.Pixels;
@@ -34,8 +35,8 @@ internal sealed class ThemePictureDrawing(CanvasRows rows)
             return;
         }
 
-        uint frame = rows.Tables.Picture(atlas.Texture(image.Page), raster != image.Layout ||
-            Stretches(bounds.Z, image.Layout.X, tile.X) || Stretches(bounds.W, image.Layout.Y, tile.Y));
+        uint frame = rows.Tables.Picture(atlas.Texture(image.Page), raster != layout ||
+            Stretches(bounds.Z, layout.X, tile.X) || Stretches(bounds.W, layout.Y, tile.Y));
         Vector4 stored = raster.Cuts;
         float left = stored.X / raster.X.Pixels, top = stored.Y / raster.Y.Pixels;
         var source = new Vector4(left, top, Math.Min(1 - left, stored.Z / raster.X.Pixels),

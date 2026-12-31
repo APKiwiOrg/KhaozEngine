@@ -1405,6 +1405,17 @@ in [0, 1]. A zero-size child resolves a point. Its optional offsets move the res
 
 ## Theme files
 
+The built-in `plain` theme is available without a folder. Both of its font names, `plain` and `strong`, use the
+engine's embedded default face. A registered theme on disk can extend it by name.
+
+An internal window theme belongs to one `SpriteBatch`, on a window or a headless target. Begin the theme frame
+in the preparation phase before recording commands, with the framebuffer size, player UI size, animation clock
+and steady setting. It selects the compact table and scales drawing immediately. An atlas for a new factor is
+prepared from the previously admitted pixels, and the old atlas supplies sampleable pixels until the new one
+is ready. Development frames check the registered files at most once per second and install a good replacement
+between recordings. A refused replacement leaves the theme running and logs the offending file and field.
+Release frames resize from the admitted pixels and skip file polling.
+
 A theme file describes colours, sizes, fonts, pictures and styles as JSON. The engine reads it into flat tables that
 the drawing uses by index. The reader is internal for now, no widget draws from it yet, and `GuiTheme` stays the way to
 colour widgets.

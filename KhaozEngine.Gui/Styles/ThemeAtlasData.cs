@@ -23,13 +23,15 @@ internal readonly record struct ThemeAtlasPixels(ThemeFile Source, int Width, in
 
 internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels[] Pages)
 {
+    internal float Factor { get; init; }
     internal const int MaxSide = 8192;
     private const long MaxPixels = 128_000_000;
     private const long DecodePeak = 384L << 20;
 
     private readonly record struct Card(int Picture, int Frame, ThemeAtlasRect Rect);
 
-    internal static ThemeAtlasData Build(Theme theme, float factor, int maxSide = MaxSide)
+    internal static ThemeAtlasData Build(Theme theme, float factor, int maxSide = MaxSide,
+        ImageRgba[]? sources = null)
     {
         if (!float.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
         var images = new ThemeAtlasImage[theme.Pictures.Length];
@@ -51,7 +53,7 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
         }
 
         var pages = new List<ThemeAtlasPage>();
-        var sources = new List<ThemeFile>();
+        var pageSources = new List<ThemeFile>();
         int[] pageOf = new int[images.Length];
         foreach (Card[] group in Cards(theme, groups, rasters))
         {
@@ -71,7 +73,7 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
                     if (!fits) throw CannotFit(first);
                     page = pages.Count;
                     pages.Add(fresh);
-                    sources.Add(first);
+                    pageSources.Add(first);
                     placed = freshPlacements;
                 }
             }
@@ -87,20 +89,25 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
         for (int page = 0; page < pages.Count; page++)
         {
             total += (long)pages[page].Width * pages[page].Height;
-            if (total > MaxPixels) throw CannotFit(sources[page]);
+            if (total > MaxPixels) throw CannotFit(pageSources[page]);
         }
         var output = new ThemeAtlasPixels[pages.Count];
         for (int i = 0; i < pages.Count; i++)
         {
             ThemeAtlasPage page = pages[i];
-            output[i] = new(sources[i], page.Width, page.Height, new byte[checked(page.Width * page.Height * 4)]);
+            output[i] = new(pageSources[i], page.Width, page.Height, new byte[checked(page.Width * page.Height * 4)]);
         }
 
         for (int i = 0; i < images.Length; i++)
         {
             ThemePicture picture = theme.Pictures[i];
             ThemeAtlasPixels page = output[pageOf[i]];
-            ImageRgba decoded = Decode(picture);
+            ImageRgba decoded = sources is null ? default : sources[i];
+            if (decoded.Pixels is null)
+            {
+                decoded = Decode(picture);
+                if (sources is not null) sources[i] = decoded;
+            }
             var frames = new Vector4[placements[i].Length];
             for (int frame = 0; frame < frames.Length; frame++)
             {
@@ -110,7 +117,7 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
             }
             images[i] = new(picture, layouts[i], pageOf[i], frames) { Raster = rasters[i] };
         }
-        return new(images, output);
+        return new(images, output) { Factor = factor };
     }
 
     private static void SetLayouts(Theme theme, float factor, int maxSide, List<int> group,

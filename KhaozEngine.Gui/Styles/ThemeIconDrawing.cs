@@ -20,7 +20,7 @@ internal sealed class ThemeIconDrawing(CanvasRows rows)
         Vector4 ink = Paint(from, to, share);
         if (ink.W <= 0) return;
 
-        float scale = assets.Factor;
+        float scale = assets.DrawingFactor;
         float em = ThemeTextFormat.Em(size, scale);
         Vector2 centre = assets.IconCentre(letter);
         float x = ThemeTextFormat.Pixels((double)topLeft.X + box.Move.X + size * 0.5, scale) - centre.X * em;

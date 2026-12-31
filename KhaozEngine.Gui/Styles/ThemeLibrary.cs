@@ -9,6 +9,7 @@ internal sealed class ThemeLibrary
 {
     /// <summary>The name of the theme file in the folder of each theme.</summary>
     internal const string FileName = "theme.json";
+    internal const string Plain = "plain";
 
     private readonly Dictionary<string, string> _folders = new(StringComparer.Ordinal);
 
@@ -19,6 +20,7 @@ internal sealed class ThemeLibrary
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         if (!ThemeNames.IsThemeName(name))
             throw new ArgumentException("The name of a theme has small letters, figures and hyphens.", nameof(name));
+        if (name == Plain) throw new ArgumentException("The plain theme belongs to the engine.", nameof(name));
         string path = Path.GetFullPath(folder);
         lock (_folders)
             if (!_folders.TryAdd(name, path))

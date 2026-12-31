@@ -39,6 +39,7 @@ public sealed partial class SpriteBatch
         foreach (List<IGpuBuffer> buffers in _vbRing)
             foreach (var buffer in buffers) Release("vertex", () => buffer?.Dispose());
         foreach (var set in _sets.Values) Release("set", set.Dispose);
+        if (FrameTheme is { } theme) Release("theme", theme.Dispose);
         if (_canvas is { } canvas) Release("canvas", canvas.Dispose);
         if (_maskedResources != null) Release("masked", DisposeMaskedResources);
         Release("viewSet", _vpSet.Dispose);

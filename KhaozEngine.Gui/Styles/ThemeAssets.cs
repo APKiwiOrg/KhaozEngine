@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render2D.Internal;
 
 namespace KhaozEngine.Gui.Styles;
 
 internal sealed class ThemeAssets : IDisposable
 {
-    private readonly record struct Request(ThemeLibrary Library, string Name, float Factor);
+    private readonly record struct Request(ThemeLibrary? Library, string Name, float Factor);
     private sealed record Preparation(Task<PreparedTheme?> Task, List<ThemeFileStamp> Stamps, bool IsFileCheck);
     private sealed record Queued(Request Request, TaskCompletionSource<Task> Start);
 
@@ -20,6 +21,7 @@ internal sealed class ThemeAssets : IDisposable
     private Queued? _queued;
     private ThemeFileStamp[] _stamps;
     private ThemeFonts _fonts;
+    private ImageRgba[]? _sources;
     private bool _disposed;
 
     internal ThemeAssets(IGpuDevice device, PreparedTheme first, Action<ThemeNotice>? notices = null)
@@ -29,6 +31,7 @@ internal sealed class ThemeAssets : IDisposable
         using (first)
         {
             _stamps = first.Stamps;
+            _sources = first.Sources;
             Factor = first.Factor;
             Atlas = ThemeAtlas.Upload(device, first.Atlas);
             try
@@ -47,16 +50,26 @@ internal sealed class ThemeAssets : IDisposable
     internal ThemeStyles Styles { get; }
     internal ThemeAtlas Atlas { get; private set; }
     internal float Factor { get; private set; }
+    internal float? FrameFactor { get; set; }
+    internal float DrawingFactor => FrameFactor ?? Factor;
+    internal Task? PendingPreparation => _candidate?.Task;
 
     internal NativeFont Font(int index) => _fonts[index];
     internal Vector2 IconCentre(int letter) => _fonts.IconCentre(letter);
     internal float IconAscent => _fonts.IconAscent;
 
     /// <summary>Prepares a theme, or queues it to start when ApplyReady consumes the active preparation.</summary>
-    internal Task Queue(ThemeLibrary library, string name, float factor)
+    internal Task Queue(ThemeLibrary library, string name, float factor) => Queue(new(library, name, factor));
+
+    internal Task Resize(float factor)
+    {
+        if (_sources is null) throw new InvalidOperationException("The theme has no retained image sources.");
+        return Queue(new(null, Styles.Theme.Name, factor));
+    }
+
+    private Task Queue(Request request)
     {
         RequireDeviceThread();
-        var request = new Request(library, name, factor);
         if (_candidate is null) return Schedule(request, null);
         _queued?.Start.SetCanceled();
         var start = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -64,21 +77,30 @@ internal sealed class ThemeAssets : IDisposable
         return start.Task.Unwrap();
     }
 
-    internal Task? CheckForChanges(ThemeLibrary library)
+    internal Task? CheckForChanges(ThemeLibrary library, float? factor = null)
     {
         RequireDeviceThread();
-        return _candidate is null ? Schedule(new(library, Styles.Theme.Name, Factor), _stamps) : null;
+        return _candidate is null && _stamps.Length > 0
+            ? Schedule(new(library, Styles.Theme.Name, factor ?? Factor), _stamps) : null;
     }
 
     private Task Schedule(Request request, ThemeFileStamp[]? previous)
     {
         var stamps = new List<ThemeFileStamp>();
         ThemeFonts previousFonts = _fonts.Retain();
+        Theme theme = Styles.Theme;
+        ThemeFileStamp[] currentStamps = _stamps;
+        ImageRgba[]? sources = _sources;
         Task<PreparedTheme?> task = Task.Run<PreparedTheme?>(() =>
         {
             using (previousFonts)
-                return previous is null || Changed(previous)
-                    ? PreparedTheme.Read(request.Library, request.Name, request.Factor, _notices, stamps, previousFonts) : null;
+            {
+                if (request.Library is null)
+                    return PreparedTheme.Rescale(theme, request.Factor, currentStamps, previousFonts, sources!);
+                if (previous is not null && !Changed(previous)) return null;
+                return PreparedTheme.Read(request.Library, request.Name, request.Factor, _notices, stamps, previousFonts,
+                    keepImages: sources is not null);
+            }
         });
         _candidate = new(task, stamps, previous is not null);
         return task;
@@ -119,6 +141,7 @@ internal sealed class ThemeAssets : IDisposable
         Atlas = next;
         _fonts = candidate.TakeFonts();
         _stamps = candidate.Stamps;
+        _sources = candidate.Sources;
         Factor = candidate.Factor;
         Styles.Replace(candidate.Theme);
         oldAtlas.Dispose();

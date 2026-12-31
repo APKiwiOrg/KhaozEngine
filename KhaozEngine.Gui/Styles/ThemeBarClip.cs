@@ -26,7 +26,7 @@ internal static class ThemeBarClip
         foreach (ref readonly PlacedPicture placed in table.Pictures(run))
         {
             ref readonly ThemeAtlasImage image = ref atlas.Image(placed.Picture);
-            Vector4 bounds = ThemePictureDrawing.Place(box, placed, image.Picture, image.Layout, factor);
+            Vector4 bounds = ThemePictureDrawing.Place(box, placed, image.Picture, atlas.Layout(image, factor), factor);
             Include(ref reach, bounds.X, bounds.Y, bounds.Y + bounds.W);
         }
     }

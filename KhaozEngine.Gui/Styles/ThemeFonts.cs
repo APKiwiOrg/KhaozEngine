@@ -61,7 +61,7 @@ internal sealed class ThemeFonts : IDisposable
         {
             foreach (ThemeFont font in theme.Fonts)
             {
-                ThemeFileStamp stamp = stamps.Find(item => item.File == font.File);
+                ThemeFileStamp stamp = font.File.Embedded ? font.File.Stamp() : stamps.Find(item => item.File == font.File);
                 Face? kept = Find(faces.AsSpan(0, count), stamp) ?? Find(previous?._faces, stamp);
                 faces[count] = kept?.Retain() ?? Open(stamp);
                 count++;

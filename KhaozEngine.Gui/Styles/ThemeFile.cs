@@ -1,16 +1,17 @@
 using System;
 using System.IO;
+using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Gui.Styles;
 
 /// <summary>One file of a theme. Every opening checks the way to it again.</summary>
 internal sealed class ThemeFile
 {
-    private readonly string _root;
+    private readonly string? _root;
     private readonly ThemeLimit _limit;
     private readonly ThemePlace _place;
 
-    internal ThemeFile(string root, string path, ThemeLimit limit, ThemePlace place)
+    internal ThemeFile(string? root, string path, ThemeLimit limit, ThemePlace place)
     {
         _root = root;
         _limit = limit;
@@ -20,6 +21,7 @@ internal sealed class ThemeFile
 
     /// <summary>The path below the folder of the theme, with forward slashes.</summary>
     internal string RelativePath { get; }
+    internal bool Embedded => _root is null;
 
     internal bool HasSamePath(ThemeFile other) => _root == other._root && RelativePath == other.RelativePath;
 
@@ -28,6 +30,7 @@ internal sealed class ThemeFile
 
     internal ThemeFileStamp Stamp()
     {
+        if (Embedded) return new(this, DefaultFont.Bytes.Length, default);
         try
         {
             var info = new FileInfo(CheckWay());
@@ -92,6 +95,7 @@ internal sealed class ThemeFile
     /// <summary>Reads up to the length that the file has when it is opened.</summary>
     internal byte[] ReadAll()
     {
+        if (Embedded) return DefaultFont.Bytes;
         using FileStream stream = Open();
         byte[] bytes = new byte[stream.Length];
         int read = Read(stream, bytes);
@@ -125,7 +129,7 @@ internal sealed class ThemeFile
 
     private string CheckWay()
     {
-        string path = _root;
+        string path = _root!;
         foreach (string part in RelativePath.Split('/'))
         {
             path = Path.Combine(path, part);

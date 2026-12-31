@@ -1,0 +1,370 @@
+{
+  "format": 1,
+  "colors": {
+    "surface": "#282b30",
+    "raised": "#333840",
+    "trim": "#565c65",
+    "ink": "#f1f3f6",
+    "quiet": "#b7bec8",
+    "disabled": "#aab0b8",
+    "button": "#383d46",
+    "hover": "#48515d",
+    "pressed": "#2c323b",
+    "selected": "#505b69",
+    "selected.hover": "#5b6777",
+    "ring": "#d0d9e5"
+  },
+  "sizes": {
+    "radius": 6,
+    "gap": 8,
+    "compact": {
+      "gap": 6
+    }
+  },
+  "fonts": {
+    "plain": {
+      "file": "default.ttf"
+    },
+    "strong": {
+      "file": "default.ttf"
+    }
+  },
+  "texts": {
+    "text": {
+      "font": "plain",
+      "size": 16,
+      "line": 1.25,
+      "color": "$ink"
+    },
+    "text.title": {
+      "font": "strong",
+      "size": 23
+    },
+    "text.heading": {
+      "font": "strong",
+      "size": 19
+    },
+    "text.label": {
+      "size": 15
+    },
+    "text.quiet": {
+      "size": 14,
+      "color": "$quiet"
+    },
+    "text.number": {},
+    "text.positive": {},
+    "text.negative": {},
+    "text.warning": {},
+    "text.link": {
+      "color": "$ring"
+    }
+  },
+  "styles": {
+    "box": {
+      "radius": "$radius",
+      "gap": "$gap",
+      "rest": {
+        "fill": "$surface",
+        "border": {
+          "width": 1,
+          "color": "$trim"
+        }
+      }
+    },
+    "text": {
+      "text": "text",
+      "rest": {
+        "fill": "none",
+        "border": "none"
+      },
+      "disabled": {
+        "ink": "$disabled"
+      }
+    },
+    "scrim": {
+      "radius": 0,
+      "rest": {
+        "fill": "#101114bb",
+        "border": "none"
+      }
+    },
+    "window": {
+      "rest": {
+        "fill": "$surface"
+      },
+      "selected": {
+        "fill": "$raised"
+      }
+    },
+    "button": {
+      "text": "text.label",
+      "change": 105,
+      "rest": {
+        "fill": "$button"
+      },
+      "hover": {
+        "fill": "$hover"
+      },
+      "pressed": {
+        "fill": "$pressed",
+        "move": [
+          0,
+          1
+        ]
+      },
+      "selected": {
+        "fill": "$selected"
+      },
+      "selected.hover": {
+        "fill": "$selected.hover"
+      },
+      "disabled": {
+        "fill": "$surface",
+        "ink": "$disabled"
+      },
+      "focus": {
+        "border": {
+          "width": 2,
+          "color": "$ring",
+          "outside": 2
+        }
+      }
+    },
+    "field": {
+      "parent": "button"
+    },
+    "list.row": {
+      "parent": "button"
+    },
+    "toggle": {
+      "parent": "button"
+    },
+    "checkbox": {
+      "parent": "button"
+    },
+    "slider": {
+      "parent": "button"
+    },
+    "bar": {
+      "radius": 3
+    },
+    "bar.fill": {
+      "rest": {
+        "fill": "$selected"
+      }
+    },
+    "bar.front": {
+      "rest": {
+        "fill": "$ring"
+      }
+    },
+    "bar.loss": {
+      "rest": {
+        "fill": "$trim"
+      }
+    },
+    "bar.mark": {
+      "rest": {
+        "fill": "$quiet"
+      }
+    },
+    "text.title": {
+      "parent": "text",
+      "text": "text.title"
+    },
+    "text.heading": {
+      "parent": "text",
+      "text": "text.heading"
+    },
+    "text.label": {
+      "parent": "text",
+      "text": "text.label"
+    },
+    "text.quiet": {
+      "parent": "text",
+      "text": "text.quiet"
+    },
+    "text.number": {
+      "parent": "text",
+      "text": "text.number"
+    },
+    "text.positive": {
+      "parent": "text",
+      "text": "text.positive"
+    },
+    "text.negative": {
+      "parent": "text",
+      "text": "text.negative"
+    },
+    "text.warning": {
+      "parent": "text",
+      "text": "text.warning"
+    },
+    "text.link": {
+      "parent": "text",
+      "text": "text.link",
+      "hover": {
+        "ink": "$ink"
+      },
+      "pressed": {
+        "ink": "$quiet"
+      },
+      "focus": {
+        "border": {
+          "width": 1,
+          "color": "$ring"
+        }
+      }
+    },
+    "window.title": {
+      "parent": "button"
+    },
+    "window.close": {
+      "parent": "button.icon"
+    },
+    "window.footer": {
+      "parent": "box"
+    },
+    "window.divider": {
+      "parent": "box"
+    },
+    "dialog": {
+      "parent": "window"
+    },
+    "button.primary": {
+      "parent": "button"
+    },
+    "button.quiet": {
+      "parent": "button"
+    },
+    "button.danger": {
+      "parent": "button"
+    },
+    "button.icon": {
+      "parent": "button"
+    },
+    "tab": {
+      "parent": "button"
+    },
+    "tab.strip": {
+      "parent": "box"
+    },
+    "segment": {
+      "parent": "tab"
+    },
+    "list": {
+      "parent": "box"
+    },
+    "list.group": {
+      "parent": "list.row"
+    },
+    "field.error": {
+      "parent": "field"
+    },
+    "field.caret": {
+      "parent": "bar.front"
+    },
+    "field.selection": {
+      "parent": "bar.fill"
+    },
+    "dropdown": {
+      "parent": "field"
+    },
+    "menu": {
+      "parent": "box"
+    },
+    "menu.row": {
+      "parent": "list.row"
+    },
+    "menu.title": {
+      "parent": "text.heading"
+    },
+    "toggle.knob": {
+      "parent": "button"
+    },
+    "slider.fill": {
+      "parent": "bar.fill"
+    },
+    "slider.knob": {
+      "parent": "button"
+    },
+    "scrollbar": {
+      "parent": "box"
+    },
+    "scrollbar.knob": {
+      "parent": "button"
+    },
+    "slot": {
+      "parent": "button"
+    },
+    "slot.empty": {
+      "parent": "slot"
+    },
+    "slot.drop": {
+      "parent": "slot"
+    },
+    "slot.count": {
+      "parent": "text.number"
+    },
+    "slot.key": {
+      "parent": "text.label"
+    },
+    "slot.cooldown": {
+      "parent": "scrim"
+    },
+    "drag": {
+      "parent": "button"
+    },
+    "tooltip": {
+      "parent": "box"
+    },
+    "tooltip.title": {
+      "parent": "text.heading"
+    },
+    "tooltip.divider": {
+      "parent": "window.divider"
+    },
+    "toast": {
+      "parent": "box"
+    },
+    "toast.warning": {
+      "parent": "toast"
+    },
+    "toast.danger": {
+      "parent": "toast"
+    },
+    "toast.timer": {
+      "parent": "bar.fill"
+    },
+    "chat": {
+      "parent": "box"
+    },
+    "chat.input": {
+      "parent": "field"
+    },
+    "radial.segment": {
+      "parent": "button"
+    },
+    "radial.centre": {
+      "parent": "box"
+    },
+    "badge": {
+      "parent": "box"
+    },
+    "keycap": {
+      "parent": "button"
+    },
+    "sheet": {
+      "parent": "window"
+    },
+    "sheet.handle": {
+      "parent": "button"
+    },
+    "overlay": {
+      "parent": "box"
+    },
+    "overlay.row": {
+      "parent": "list.row"
+    }
+  }
+}

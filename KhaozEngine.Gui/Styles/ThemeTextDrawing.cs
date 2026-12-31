@@ -70,7 +70,7 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         layout = layout.ForDrawing(assets, row, value, bounds.Z, bounds.W, maxLines);
         if (layout.Lines.Count == 0) return;
 
-        float factor = assets.Factor;
+        float factor = assets.DrawingFactor;
         Vector4 clip = ThemeTextFormat.Bounds(bounds, factor);
         float horizontal = ((int)anchor % 3) * 0.5f;
         float vertical = ((int)anchor / 3) * 0.5f;

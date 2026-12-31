@@ -20,7 +20,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
     private bool _steady;
 
     internal void BeginFrame(ThemeAssets assets, double milliseconds, bool steady) =>
-        BeginFrame(assets.Styles, assets.Atlas, assets.Factor, milliseconds, steady);
+        BeginFrame(assets.Styles, assets.Atlas, assets.DrawingFactor, milliseconds, steady);
 
     internal void BeginFrame(ThemeStyles styles, ThemeAtlas atlas, float factor, double milliseconds, bool steady)
     {

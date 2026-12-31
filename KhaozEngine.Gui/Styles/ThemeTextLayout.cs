@@ -38,7 +38,7 @@ internal sealed class ThemeTextLayout
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxLines);
         ThemeTable table = assets.Styles.Table;
-        float factor = assets.Factor;
+        float factor = assets.DrawingFactor;
         if (ReferenceEquals(table, _table) && row == _row && width == _width &&
             factor == _factor && maxLines == _maxLines && text == _text)
             return;

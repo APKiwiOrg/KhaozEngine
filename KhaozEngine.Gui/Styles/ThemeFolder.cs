@@ -6,7 +6,7 @@ using System.Security;
 namespace KhaozEngine.Gui.Styles;
 
 /// <summary>Finds the files of one theme below its folder, without following a link.</summary>
-internal sealed class ThemeFolder(string theme, string root)
+internal sealed class ThemeFolder(string theme, string? root)
 {
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
 
@@ -23,6 +23,8 @@ internal sealed class ThemeFolder(string theme, string root)
         if (!ThemePath.IsPlain(path))
             throw ThemeRefusedException.At(place, ThemeRefusal.PathForm, "the path of a file must be plain and lie below the folder of the theme.");
         var file = new ThemeFile(root, path, limit, place);
+        if (root is null)
+            return path == "default.ttf" && limit == ThemeLimit.FontBytes ? file : throw Missing(path, place);
         try
         {
             Walk(path, limit, place);
@@ -45,7 +47,7 @@ internal sealed class ThemeFolder(string theme, string root)
     private void Walk(string path, ThemeLimit limit, ThemePlace place)
     {
         string[] parts = path.Split('/');
-        string folder = root;
+        string folder = root!;
         FileSystemInfo entry = Entry(folder, parts[0], path, place);
         for (int i = 1; i < parts.Length; i++)
         {

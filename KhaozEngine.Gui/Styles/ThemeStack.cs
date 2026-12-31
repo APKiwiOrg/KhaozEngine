@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace KhaozEngine.Gui.Styles;
 
@@ -15,9 +17,7 @@ internal static class ThemeStack
         {
             if (!names.Add(next)) throw ThemeRefusedException.Named(namedAt, ThemeRefusal.ThemeCircle, next, "extends itself.");
             if (documents.Count > ThemeLimits.ExtendsInARow) throw ThemeRefusedException.Past(namedAt, ThemeLimit.ExtendsInARow, documents.Count);
-            if (!library.TryFolder(next, out string folder))
-                throw ThemeRefusedException.Named(namedAt, ThemeRefusal.ThemeUnknown, next, "is no theme that the program offers.");
-            ThemeDocument document = ReadOne(new ThemeFolder(next, folder), stamps);
+            ThemeDocument document = ReadOne(library, next, namedAt, stamps);
             documents.Add(document);
             next = document.Extends?.Value;
             namedAt = document.Extends?.Place ?? document.Place;
@@ -28,9 +28,20 @@ internal static class ThemeStack
         return all;
     }
 
-    private static ThemeDocument ReadOne(ThemeFolder folder, List<ThemeFileStamp>? stamps)
+    private static ThemeDocument ReadOne(ThemeLibrary library, string name, ThemePlace namedAt, List<ThemeFileStamp>? stamps)
     {
-        ThemeFile file = folder.Find(ThemeLibrary.FileName, ThemeLimit.ThemeBytes, new ThemePlace(folder.Theme), stamps);
+        if (name == ThemeLibrary.Plain)
+        {
+            using Stream resource = typeof(ThemeLibrary).Assembly.GetManifestResourceStream("KhaozEngine.Gui.PlainTheme.json")
+                ?? throw new InvalidOperationException("The embedded plain theme is missing.");
+            using var buffer = new MemoryStream();
+            resource.CopyTo(buffer);
+            return ThemeDocumentReader.Read(buffer.ToArray(), new ThemeFolder(name, null));
+        }
+        if (!library.TryFolder(name, out string path))
+            throw ThemeRefusedException.Named(namedAt, ThemeRefusal.ThemeUnknown, name, "is no theme that the program offers.");
+        var folder = new ThemeFolder(name, path);
+        ThemeFile file = folder.Find(ThemeLibrary.FileName, ThemeLimit.ThemeBytes, new ThemePlace(name), stamps);
         return ThemeDocumentReader.Read(file.ReadAll(), folder);
     }
 }

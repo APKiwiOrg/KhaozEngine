@@ -1,12 +1,14 @@
 """Exercise the build identity of checkpoints: its value, what it covers and what an edit runs."""
 
 from importlib import import_module
+import json
 import os
 from pathlib import Path
 import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -16,9 +18,13 @@ from ninja_qualification import compiler_dependencies, shipping_compile_commands
 CHECK = import_module("check-checkpoint-reads").check_checkpoint_reads
 FOLDER = "src/physics/checkpoint"
 RULES = ("CMakeLists.txt", "write_identity.cmake")
+WRITER = ("write_checkpoint_identity.py", "checkpoint_commands.py", "checkpoint_includes.py", "compile_commands.py")
 # Saved checkpoints hold such a value, so rules that give another one for the tree and the settings below lose them.
-KNOWN = {"Debug": "c3be57d684fd481f0d0eea89f801a69b466bf5af5e1c1bd4ddb7d6dab5db7488",
-         "Release": "32071b56a73c435f0decbb0765ae5d8e70a7ce501366be7e6a7c8422b70116b7"}
+KNOWN = {
+    "Ninja": {"Release": "2c7361a77c10eaceedeb69d3e646b5381107b796214c3666d74ed2ed57a375da"},
+    "Ninja Multi-Config": {"Debug": "5d5d20867a42b422ddc4eb3411aa0bbd05946a231888100bcda53443ed5d1098",
+                           "Release": "5e41adb67bd079daf56ff306f0c21af3b3f12c79fc808c7d3a780b5d9c32334e"},
+}
 TARGETS = """add_library(khaoz_native_core_objects OBJECT src/abi/last_error.cpp)
 include(cmake/Rules.cmake)
 add_subdirectory(src/physics)
@@ -33,8 +39,6 @@ target_include_directories(Jolt PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/
 target_link_libraries(khaoz_native_physics_objects PRIVATE Jolt)
 add_subdirectory("${CHECKPOINT}" checkpoint)
 """
-# The configure of a test sets what this one leaves open.
-OPEN = "cmake_minimum_required(VERSION 3.28)\nproject(open_identity LANGUAGES NONE)\n" + TARGETS
 SETTINGS = """cmake_minimum_required(VERSION 3.28)
 project(known_identity LANGUAGES NONE)
 set(CMAKE_CXX_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/compiler")
@@ -89,14 +93,17 @@ LINKED = """cmake_minimum_required(VERSION 3.28)
 project(linked_identity LANGUAGES CXX)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_library(khaoz_native_core_objects OBJECT src/abi/last_error.cpp)
-add_library(khaoz_native_physics_objects OBJECT src/physics/world.cpp)
-target_include_directories(khaoz_native_physics_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
-add_library(Jolt OBJECT third_party/jolt/Jolt/Body.cpp)
-target_include_directories(Jolt PUBLIC third_party/jolt PRIVATE src)
-target_link_libraries(khaoz_native_physics_objects PRIVATE Jolt)
-add_subdirectory(src/physics/checkpoint)
+add_subdirectory(src/physics)
+add_subdirectory(src/map)
 add_library(khaoz_native SHARED src/map/map.cpp $<TARGET_OBJECTS:khaoz_native_core_objects>
     $<TARGET_OBJECTS:khaoz_native_physics_objects> $<TARGET_OBJECTS:Jolt>)
+"""
+LINKED_PHYSICS = """add_library(khaoz_native_physics_objects OBJECT world.cpp)
+target_include_directories(khaoz_native_physics_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+add_library(Jolt OBJECT "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/Body.cpp")
+target_include_directories(Jolt PUBLIC "${PROJECT_SOURCE_DIR}/third_party/jolt" PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(khaoz_native_physics_objects PRIVATE Jolt)
+add_subdirectory(checkpoint)
 """
 READER = """#include "checkpoint_build.hpp"
 const char* khaoz_build() { return KHAOZ_CHECKPOINT_BUILD; }
@@ -120,15 +127,31 @@ def write_tree(root, tree):
 class KnownBuild:
     """A build of the known tree. The rules stay outside it, where they are no input of the identity."""
 
-    def __init__(self, folder, generator, *options, project=SETTINGS):
+    def __init__(self, folder, generator, option):
         self.source, self.build = folder / "source", folder / "build"
-        write_tree(self.source, {**COVERED, **ELSEWHERE, "CMakeLists.txt": project})
+        write_tree(self.source, {**COVERED, **ELSEWHERE})
+        self.multi = generator == "Ninja Multi-Config"
+        self.configurations = option.partition("=")[2].split(";")
         self.command = ("cmake", "-S", self.source, "-B", self.build, "-G", generator,
-                        f"-DCHECKPOINT={(NATIVE / FOLDER).as_posix()}", *options)
+                        f"-DCHECKPOINT={(NATIVE / FOLDER).as_posix()}", option)
         self.configure()
 
     def configure(self):
         run(*self.command)
+        entries = []
+        for config in self.configurations:
+            for name, target in (("src/abi/last_error.cpp", "khaoz_native_core_objects"),
+                                 ("src/physics/world.cpp", "khaoz_native_physics_objects"),
+                                 ("src/abi/checkpoint_abi.cpp", "khaoz_native_physics_objects"),
+                                 ("third_party/jolt/Jolt/Body.cpp", "Jolt")):
+                subdir = f"{config}/" if self.multi else ""
+                output = f"CMakeFiles/{target}.dir/{subdir}{name}.obj"
+                tool = (f'cl -I"{self.source.as_posix()}/include" -I"{self.source.as_posix()}/src" '
+                        f'-external:I"{self.source.as_posix()}/third_party/jolt" /FI"{self.source.as_posix()}/src/common/forced.hpp"')
+                entries.append({"directory": self.build.as_posix(), "file": (self.source / name).as_posix(),
+                                "command": f'{tool} /D{config.upper()} /c "{self.source.as_posix()}/{name}" /Fo{output}',
+                                "output": output})
+        write_tree(self.build, {"compile_commands.json": json.dumps(entries)})
 
     def identities(self):
         self.ran = "checkpoint_build.hpp" in run("cmake", "--build", self.build, "--target", "khaoz_checkpoint_identity")
@@ -148,15 +171,27 @@ class LinkedBuild:
         self.source = self.build / "source/native"
         names = ("checkpoint_topology", "trace_settings", "contact_solve_trace", "trace_retained")
         body = {"third_party/jolt/Jolt/Body.cpp": "#include <Jolt/Body.h>\n", "third_party/jolt/Jolt/Body.inl": "",
-                "src/physics/world.cpp": '#include "world.hpp"\n'}
+                "src/physics/world.cpp": '#include "world.hpp"\n', "src/physics/CMakeLists.txt": LINKED_PHYSICS}
         write_tree(self.source, {**COVERED, **ELSEWHERE, **body, "CMakeLists.txt": LINKED, f"{FOLDER}/checkpoint.cpp": READER,
                                  "src/common/deep-er.hpp": "",
                                  **{f"{FOLDER}/{name}.cpp": "" for name in names}})
         for name in RULES:
             shutil.copy2(NATIVE / FOLDER / name, self.source / FOLDER)
+        (self.source / "scripts").mkdir()
+        for name in WRITER:
+            shutil.copy2(NATIVE / "scripts" / name, self.source / "scripts")
 
-    def configure(self):
-        run("cmake", "-S", self.source, "-B", self.build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release")
+    def configure(self, *options):
+        run("cmake", "-S", self.source, "-B", self.build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF", *options)
+
+    @property
+    def header(self):
+        return self.build / FOLDER / "Release/checkpoint_build.hpp"
+
+    def identity(self, configuration="Release"):
+        run("cmake", "--build", self.build, "--target", "khaoz_checkpoint_identity")
+        return (self.header.parent.parent / configuration / self.header.name).read_bytes()
 
     def compile(self):
         """Build everything and return the names of the objects that were compiled."""
@@ -176,14 +211,14 @@ class CheckpointIdentity(unittest.TestCase):
         return known, known.identities()
 
     def test_a_known_tree_keeps_its_identity_and_what_it_covers(self):
-        for generator, option, configurations in (
-                ("Ninja", "-DCMAKE_BUILD_TYPE=Release", ("Release",)),
-                ("Ninja Multi-Config", "-DCMAKE_CONFIGURATION_TYPES=Debug;Release", ("Debug", "Release"))):
+        for generator, option in (
+                ("Ninja", "-DCMAKE_BUILD_TYPE=Release"),
+                ("Ninja Multi-Config", "-DCMAKE_CONFIGURATION_TYPES=Debug;Release")):
             with self.subTest(generator):
                 known = KnownBuild(self.root / generator, generator, option)
-                self.assertEqual(known.identities(), {name: KNOWN[name] for name in configurations})
+                self.assertEqual(known.identities(), KNOWN[generator])
                 if generator == "Ninja":
-                    self.assertEqual(known.covered(), set(COVERED))
+                    self.assertEqual(known.covered(), {name for name in COVERED if not name.endswith(("CMakeLists.txt", ".cmake"))})
 
     def test_an_edit_counts_when_the_objects_can_read_the_file_and_runs_no_configure(self):
         known, first = self.known()
@@ -204,13 +239,16 @@ class CheckpointIdentity(unittest.TestCase):
         known, first = self.known()
         write_tree(known.source, {DEEP: COVERED[DEEP] + '#include "late.hpp"\n', "src/common/late.hpp": ""})
         second = known.identities()
-        self.assertEqual(known.covered(), {*COVERED, "src/common/late.hpp"})
+        self.assertEqual(known.covered(), {name for name in COVERED if not name.endswith(("CMakeLists.txt", ".cmake"))} | {"src/common/late.hpp"})
         write_tree(known.source, {"src/common/late.hpp": "// changed\n"})
         self.assertEqual(len({identity["Release"] for identity in (first, second, known.identities())}), 3)
 
     def test_an_include_that_cannot_be_followed_ends_the_build(self):
         known, first = self.known()
-        for line in ("#include LATE_HEADER", "# include\tLATE(1)", '#include "gone.hpp"'):
+        for line in ("#include LATE_HEADER", "# include\tLATE(1)", '#include "gone.hpp"',
+                     "/* leading */ #include HEADER", '%:include <vector>', '#/**/include <vector>',
+                     '#inc\\\nlude <vector>', '#include_next <vector>', '#embed "forced.hpp"',
+                     "#if __has_include(<vector>)\n#endif"):
             with self.subTest(line):
                 write_tree(known.source, {DEEP: f"{COVERED[DEEP]}{line}\n"})
                 with self.assertRaises(AssertionError):
@@ -231,22 +269,156 @@ class CheckpointIdentity(unittest.TestCase):
                 self.assertNotEqual(second, first)
                 first = second
 
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_the_same_inputs_repeat_the_identity_and_each_setting_changes_it(self):
-        for variant in ("first", "second"):
-            (self.root / variant).write_text(f"{variant} compiler\n")
+        linked = LinkedBuild(self.root / "first folder")
+        relocated = LinkedBuild(self.root / "second-folder")
+        linked.configure()
+        relocated.configure()
+        first = linked.identity()
+        self.assertEqual(first, relocated.identity())
+        linked.configure("-DCMAKE_CXX_FLAGS=-DCHANGED")
+        self.assertNotEqual(first, linked.identity())
+        linked.configure("-DCMAKE_CXX_FLAGS=", "-DCMAKE_BUILD_TYPE=Debug")
+        self.assertNotEqual(first, linked.identity("Debug"))
+        linked.configure("-DLATE=-DLATE", "-DCMAKE_BUILD_TYPE=Release")
+        self.assertNotEqual(first, linked.identity())
 
-        def identity(name, compiler="first", flags="", configuration="Release", late=""):
-            build = KnownBuild(self.root / name, "Ninja", f"-DCMAKE_CXX_COMPILER={(self.root / compiler).as_posix()}",
-                               f"-DCMAKE_CXX_FLAGS={flags}", f"-DCMAKE_BUILD_TYPE={configuration}", f"-DLATE={late}",
-                               project=OPEN)
-            return build.identities()[configuration]
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_precompiled_header_commands_and_contents_count(self):
+        linked = LinkedBuild(self.root)
+        linked.configure()
+        first = linked.identity()
+        write_tree(linked.source, {"src/map/CMakeLists.txt":
+                                   'target_precompile_headers(khaoz_native_physics_objects PRIVATE '
+                                   '"${PROJECT_SOURCE_DIR}/include/preamble.hpp")\n',
+                                   "include/preamble.hpp": "#pragma once\n"})
+        linked.configure()
+        linked.compile()
+        with_pch = linked.identity()
+        self.assertNotEqual(first, with_pch)
+        self.assertGreater(CHECK(linked.build, linked.source), 0)
+        write_tree(linked.source, {"include/preamble.hpp": "#pragma once\n#define VALUE 2\n"})
+        self.assertNotEqual(with_pch, linked.identity())
 
-        first = identity("first-build")
-        self.assertEqual(first, identity("second-build"))
-        self.assertNotEqual(first, identity("different-flags", flags="-DCHANGED"))
-        self.assertNotEqual(first, identity("different-compiler", compiler="second"))
-        self.assertNotEqual(first, identity("different-configuration", configuration="Debug"))
-        self.assertNotEqual(first, identity("option-of-a-later-folder", late="-DLATE"))
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_changes_to_the_effective_compile_command_change_the_identity(self):
+        linked = LinkedBuild(self.root)
+        for name, setting in (
+                ("interface", "add_library(settings INTERFACE)\n"
+                 "target_compile_definitions(settings INTERFACE VALUE=${VALUE})\n"
+                 "target_link_libraries(khaoz_native_physics_objects PRIVATE settings)"),
+                ("dialect", "set_target_properties(khaoz_native_physics_objects PROPERTIES CXX_STANDARD ${VALUE})"),
+                ("search order", 'target_include_directories(khaoz_native_physics_objects PRIVATE ${ORDER})')):
+            with self.subTest(name):
+                write_tree(linked.source, {"src/map/CMakeLists.txt": setting + "\n",
+                                          "choice-a/choice.hpp": "#define CHOICE 1\n",
+                                          "choice-b/choice.hpp": "#define CHOICE 2\n",
+                                          "src/physics/world.cpp": "#include <choice.hpp>\n"})
+                linked.configure("-DVALUE=17", f"-DORDER={linked.source}/choice-a;{linked.source}/choice-b")
+                first = linked.identity()
+                linked.configure("-DVALUE=20", f"-DORDER={linked.source}/choice-b;{linked.source}/choice-a")
+                self.assertNotEqual(first, linked.identity())
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_a_generated_header_outside_the_cmake_target_folder_is_refused(self):
+        linked = LinkedBuild(self.root)
+        write_tree(linked.source, {"src/map/CMakeLists.txt":
+                                   'file(WRITE "${CMAKE_BINARY_DIR}/generated/cmake_pch.hxx" "#pragma once\\n")\n'
+                                   'target_include_directories(khaoz_native_physics_objects PRIVATE "${CMAKE_BINARY_DIR}/generated")\n',
+                                   "src/physics/world.cpp": "#include <cmake_pch.hxx>\n"})
+        linked.configure()
+        linked.compile()
+        with self.assertRaisesRegex(ValueError, "generated/cmake_pch[.]hxx"):
+            CHECK(linked.build, linked.source)
+
+    def test_empty_msvc_records_cannot_prove_that_a_source_with_includes_was_covered(self):
+        build = self.root / "build"
+        source = build / "source/native"
+        header = f"{FOLDER}/Release/checkpoint_build.hpp"
+        paths = {"khaoz_native_core_objects": "core.cpp", "khaoz_native_physics_objects": f"{FOLDER}/checkpoint.cpp",
+                 "Jolt": "jolt.cpp"}
+        entries = []
+        manifest = []
+        for target, name in paths.items():
+            output = f"CMakeFiles/{target}.dir/{name}.obj"
+            entries.append({"directory": build.as_posix(), "file": (source / name).as_posix(),
+                            "command": f"cl /Fo{output} /c {name}", "output": output})
+            manifest.append(f"build {output}: CXX_COMPILER__fixture source/native/{name}")
+        ninja = shutil.which("ninja")
+        create = f'"{sys.executable}" emit.py $out'
+        emit = """from pathlib import Path
+import sys
+
+output = Path(sys.argv[1])
+output.touch()
+if output.suffix == ".hpp":
+    Path("identity.d").write_text(f"{output.as_posix()}: {' '.join(sys.argv[2:])}\\n")
+"""
+        sources = " ".join(f"source/native/{name}" for name in paths.values())
+        write_tree(build, {"build.ninja": f"rule CXX_COMPILER__fixture\n  command = {create}\n  deps = msvc\n"
+                                         f"rule identity\n  command = {create} {sources}\n  deps = gcc\n  depfile = identity.d\n"
+                                         f"build {header}: identity\n" + "\n".join(manifest) + "\n",
+                           "emit.py": emit,
+                           "compile_commands.json": json.dumps(entries),
+                           "CMakeCache.txt": f"CMAKE_MAKE_PROGRAM:FILEPATH={ninja}\nCMAKE_BUILD_TYPE:STRING=Release\n",
+                           f"source/native/{FOLDER}/checkpoint.cpp": '#include "checkpoint_build.hpp"\n',
+                           "source/native/core.cpp": "", "source/native/jolt.cpp": "",
+                           header: "", **{entry["output"]: "" for entry in entries}})
+        for file in (header, *(entry["output"] for entry in entries)):
+            (build / file).unlink()
+        subprocess.run([ninja], cwd=build, check=True, capture_output=True)
+        with self.assertRaisesRegex(ValueError, r"checkpoint[.]cpp"):
+            CHECK(build, source)
+
+        (build / "emit.py").write_text(emit +
+            f'if output.name == "checkpoint.cpp.obj":\n    print("Note: including file: {header}")\n')
+        (build / entries[1]["output"]).unlink()
+        subprocess.run([ninja], cwd=build, check=True, capture_output=True)
+        self.assertEqual(CHECK(build, source), len(paths))
+        (source / "jolt.cpp").write_text("#include <vector>\n")
+        (build / entries[2]["output"]).unlink()
+        subprocess.run([ninja], cwd=build, check=True, capture_output=True)
+        with self.assertRaisesRegex(ValueError, r"jolt[.]cpp"):
+            CHECK(build, source)
+
+    @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
+    def test_when_the_step_runs_it_reads_a_same_time_and_size_replacement(self):
+        linked = LinkedBuild(self.root)
+        linked.configure()
+        first = linked.identity()
+        header = linked.source / DEEP
+        times = header.stat()
+        header.write_bytes(header.read_bytes().replace(b"[x]", b"[y]"))
+        os.utime(header, ns=(times.st_atime_ns, times.st_mtime_ns))
+        (linked.source / "src/physics/world.cpp").touch()
+        self.assertNotEqual(first, linked.identity())
+
+    def test_a_reached_header_can_be_renamed_removed_or_added_earlier_in_the_search(self):
+        linked = LinkedBuild(self.root)
+        write_tree(linked.source, {"src/map/CMakeLists.txt":
+                                   f'target_include_directories(khaoz_native_physics_objects PRIVATE "{linked.source}/late")\n'
+                                   'set_property(SOURCE "../physics/world.cpp" TARGET_DIRECTORY khaoz_native_physics_objects '
+                                   f'PROPERTY INCLUDE_DIRECTORIES "{linked.source}/earlier")\n',
+                                   "late/choice.hpp": "// later\n", "src/physics/world.cpp": "#include <choice.hpp>\n"})
+        linked.configure()
+        first = linked.identity()
+        choice = linked.source / "late/choice.hpp"
+        choice.rename(choice.with_name("renamed.hpp"))
+        write_tree(linked.source, {"src/physics/world.cpp": "#include <renamed.hpp>\n"})
+        renamed = linked.identity()
+        self.assertNotEqual(first, renamed)
+        write_tree(linked.source, {"earlier/renamed.hpp": "// earlier\n"})
+        linked.configure()
+        earlier = linked.identity()
+        self.assertNotEqual(renamed, earlier)
+        write_tree(linked.source, {"src/physics/world.cpp": ""})
+        (linked.source / "earlier/renamed.hpp").unlink()
+        choice.with_name("renamed.hpp").unlink()
+        removed = linked.identity()
+        self.assertNotEqual(earlier, removed)
+        inputs = compiler_dependencies(linked.build, {linked.header})
+        self.assertNotIn("renamed.hpp", {path.name for path in inputs})
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_only_what_reads_an_edit_and_the_checkpoint_source_compile_again(self):
@@ -262,26 +434,17 @@ class CheckpointIdentity(unittest.TestCase):
                 self.assertEqual(linked.compile(), compiled)
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
-    def test_the_check_refuses_a_build_whose_objects_read_what_the_identity_leaves_out(self):
+    def test_the_check_refuses_even_if_the_missing_primary_source_has_dependencies(self):
         linked = LinkedBuild(self.root)
-        rules = linked.source / FOLDER / "CMakeLists.txt"
-        text = rules.read_text()
-        left_out = text.replace("            list(APPEND files \"${source}\")\n",
-                                "            if(NOT target STREQUAL \"Jolt\")\n    list(APPEND files \"${source}\")\n    endif()\n")
-        self.assertNotEqual(left_out, text)
-        hidden = {"hidden/hidden.hpp": "", "src/physics/world.cpp": '#include "world.hpp"\n#include <hidden.hpp>\n'}
-        folder = f'{LINKED}set_property(SOURCE src/physics/world.cpp PROPERTY COMPILE_OPTIONS "-I{linked.source}/hidden")\n'
-        for change, name in (({}, ""), ({f"{FOLDER}/CMakeLists.txt": left_out}, "Body.cpp"),
-                             ({f"{FOLDER}/CMakeLists.txt": text, "CMakeLists.txt": folder, **hidden}, "hidden.hpp")):
-            with self.subTest(name):
-                write_tree(linked.source, change)
-                linked.configure()
-                linked.compile()
-                if name:
-                    with self.assertRaisesRegex(ValueError, f"/{re.escape(name)}$"):
-                        CHECK(linked.build, linked.source)
-                else:
-                    self.assertGreater(CHECK(linked.build, linked.source), len(COVERED))
+        writer = linked.source / "scripts/write_checkpoint_identity.py"
+        code = writer.read_text()
+        root = "queue.append((command.source, folders))"
+        self.assertIn(root, code)
+        writer.write_text(code.replace(root, 'if command.source.name != "Body.cpp":\n            ' + root))
+        linked.configure()
+        linked.compile()
+        with self.assertRaisesRegex(ValueError, r"/Jolt/Body[.]cpp"):
+            CHECK(linked.build, linked.source)
 
     @unittest.skipIf(platform.system() == "Windows", "Fixture uses a POSIX toolchain")
     def test_qualification_knows_the_command_by_its_text(self):

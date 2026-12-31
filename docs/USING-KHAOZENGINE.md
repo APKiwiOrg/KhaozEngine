@@ -12182,9 +12182,11 @@ The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint b
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
 origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
 state. Restore requires the same native build identity and schema because it includes solver-specific state.
-The identity covers the physics sources, Jolt, every file they include, their CMake files, the compiler, target, flags
-and configuration. A build that changes none of these keeps it, so saved checkpoints survive changes to other parts of
-the engine. An engine update that changes one of them refuses older checkpoints.
+The identity covers the physics, Jolt and core ABI sources, their headers, their effective compiler commands, the
+compiler and SDK settings, and the configuration. Restore reports `PhysicsCheckpointFailure.WrongBuild` if the
+checkpoint has another build identity. Development and shipping builds have separate identities because the
+dev preset uses additional precompiled headers. Saved checkpoints survive changes elsewhere in the engine as
+long as the identity inputs stay the same.
 For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
 fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)

@@ -40,12 +40,14 @@ def wayland_generation_commands(build):
 def checkpoint_identity_command(build, depfile):
     """The command that writes the checkpoint identity. CMake names its last file by a hash of the dependency file."""
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    known = dict(re.findall(r"^(CMAKE_(?:BUILD_TYPE|COMMAND|CXX_COMPILER)):\w+=(.*)$", cache, re.M))
+    known = dict(re.findall(r"^(CMAKE_(?:BUILD_TYPE|COMMAND|CXX_COMPILER)|_Python3_EXECUTABLE):\w+=(.*)$", cache, re.M))
     native, folder = build / "source/native", build / CHECKPOINT
     output = folder / known["CMAKE_BUILD_TYPE"]
     named = hashlib.sha256(Path(depfile).as_posix().encode("utf-8")).hexdigest()
     return ("cd", *(["/D"] if os.name == "nt" else []), str(folder), "&&", known["CMAKE_COMMAND"],
-            f"-DROOT={native.as_posix()}", f"-DCOMPILER={known['CMAKE_CXX_COMPILER']}", f"-DFOLDER={output.as_posix()}",
+            f"-DROOT={native.as_posix()}", f"-DBUILD={build.as_posix()}", f"-DCOMPILER={known['CMAKE_CXX_COMPILER']}",
+            f"-DFOLDER={output.as_posix()}", f"-DCONFIGURATION={known['CMAKE_BUILD_TYPE']}", "-DMULTI_CONFIG=OFF",
+            f"-DPYTHON={known['_Python3_EXECUTABLE']}",
             "-P", (native / CHECKPOINT / "write_identity.cmake").as_posix(), "&&", known["CMAKE_COMMAND"],
             "-E", "cmake_transform_depfile", "Ninja", "gccdepfile", str(native), str(native / CHECKPOINT), str(build),
             str(folder), str(output / "checkpoint_build.d"), str(build / f"CMakeFiles/d/{named}.d"))
@@ -150,25 +152,31 @@ def target_compile_commands(build, target, *, nested=None, launcher=None):
     return selected
 
 
-def compiler_dependencies(directory, outputs):
-    paths = set()
-    selected = False
+def compiler_dependency_records(directory, outputs):
+    """Return each requested output's valid record, including any valid empty records."""
+    remaining = set(outputs)
+    records = {}
+    dependencies = None
     for line in ninja_tool(directory, "deps").decode("utf-8").splitlines():
         if line.startswith("    "):
-            if selected:
-                paths.add(directory / line.strip())
+            if dependencies is not None:
+                dependencies.add(directory / line.strip())
         else:
-            selected = False
+            dependencies = None
             header = re.fullmatch(r"(.+): #deps \d+, deps mtime \d+ \((VALID|STALE)\)", line)
             if header:
                 output = directory / header[1]
-                if output in outputs and header[2] == "VALID":
-                    outputs.remove(output)
-                    selected = True
-    if outputs:
-        missing = ", ".join(sorted(str(output.relative_to(directory)) for output in outputs))
+                if output in remaining and header[2] == "VALID":
+                    remaining.remove(output)
+                    dependencies = records[output] = set()
+    if remaining:
+        missing = ", ".join(sorted(str(output.relative_to(directory)) for output in remaining))
         raise ValueError(f"Ninja reported no valid compiler dependencies for {missing}")
-    return paths
+    return records
+
+
+def compiler_dependencies(directory, outputs):
+    return set().union(*compiler_dependency_records(directory, outputs).values())
 
 
 def shipping_notice_inputs(build, snapshot, commands):

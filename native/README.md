@@ -3079,30 +3079,32 @@ The checkpoint area captures a world between steps for restore by the same nativ
 schema. Restore refuses other build identities. The identity covers what the objects behind a checkpoint are made of,
 which are the physics objects, Jolt and the core ABI objects that physics calls:
 
-- Every file of ours or of Jolt that a compiler can read for them, on any platform and with or without the precompiled
-  headers of the dev preset.
-- The CMake files of the physics folders, of the folders above and below them, and each CMake file those name.
-- The compiler with its version and target, the flags, the configuration and the options of these targets.
+- The effective compiler commands for all three targets, including inherited options, ordered include paths and
+  precompiled-header arguments. CMake files count through the commands they generate.
+- The source files and every header of ours or of Jolt that those commands can read, including forced and precompiled
+  headers. The walk follows literal includes in every conditional branch.
+- The compiler binary, version and target, the SDK settings and the build configuration.
 
-Repeating those inputs preserves the identity, also in another folder or with the dev preset. The selected domains count
-only where they change these options, as GPU and platform do on macOS. A change of map, render, GPU, audio or platform
-sources leaves it alone, so saved checkpoints survive it. When it is not certain that a file matters, it counts, because
-a refused checkpoint costs less than one that is restored into another solver.
+The same inputs and preset give the same identity in any folder. The dev preset has its own identity because its
+precompiled headers change the compiler commands and supply additional source text. Changes to map, render, GPU,
+audio or platform sources leave the identity alone when they do not affect the three targets or their inputs.
 
-No list of these files exists. The [rules](src/physics/checkpoint/CMakeLists.txt) take the sources of the three targets
-from CMake at the end of the configure. During the build [`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)
-follows each `#include` in their text through the include folders of the targets, without judging an `#if`, and each
-header or CMake file that a CMake file names. It hashes what it finds into `checkpoint_build.hpp` and tells Ninja the
-files, so an edit of one of them or a new include counts without a configure. Between two configures it opens only files
-whose time or size changed. A configure reads all of them again, which also finds a file that was replaced by an older
-one. An include through a macro ends the build, and so does a name in quotes that no include folder holds. A name in
-angle brackets that is not found counts as a system header.
+The [rules](src/physics/checkpoint/CMakeLists.txt) make Ninja run the identity step from CMake's compile database.
+The step reads the input contents afresh, writes `checkpoint_build.hpp` and tells Ninja which files it read. Edits
+and new literal includes in a tracked file count without a configure. A configure also reruns the step, including
+after a file was replaced with another that kept the same or an older modification time. Use a fresh build to ship
+after such a replacement since Ninja can still reuse objects that it considers current.
+
+Unsupported directives such as macro includes and `__has_include` stop the build, as does a quoted include that
+the step cannot resolve. The coverage check below catches project or generated files the compiler found through
+search paths outside that walk.
 
 Two checks hold that nothing is left out:
 
-- [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) compares Ninja's record of what the compiler read for
-  these objects with the record of the identity. Every qualified build runs it, and so does the native gate. It names
-  each file that the identity misses, for example one from an include folder that only a source option adds.
+- [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
+  and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
+  generated inputs other than that header and the CMake precompiled-header files for the three targets. Every
+  qualified physics build runs it, as does the native gate.
 - The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
   source of ours does not link. Add the target of that source to the rules, the program and the check.
 

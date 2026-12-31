@@ -76,7 +76,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     if shipping_compile_commands(build, sub_builds=sub_builds, launcher=launcher) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
     if "physics" in domains:
-        CHECK_CHECKPOINT_READS(build, snapshot)
+        CHECK_CHECKPOINT_READS(build, snapshot, tracked=tracked)
     pose_object = None
     if pose_passes:
         # The sub-build compiles that one file, which shipping_compile_commands has made sure of.

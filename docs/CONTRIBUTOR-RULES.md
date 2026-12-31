@@ -397,8 +397,8 @@ native world data tests of Linux and Windows beside the build. The package waits
 builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
 by skipping. Retained-stage consumers require a successful producer run.
 
-`Build: native-win-x64` uploads the Vulkan wait and window test DLLs separately from the shipping stage.
-The Windows native branch check builds both and checks the wait DLL's entry points in the PE export table.
+`Build: native-win-x64` uploads the Vulkan wait, window and stale ABI test DLLs separately from the shipping stage.
+The Windows native branch check builds them and looks for three entry points of the wait DLL in its PE export table.
 Only the Windows Vulkan `rest` shard downloads these fixtures. It uses the Product CI build that made its
 verified stage and keeps discovery and execution evidence for the managed cases. See the
 [Windows Vulkan leg](CROSS-PLATFORM.md#windows-vulkan-leg).

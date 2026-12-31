@@ -1158,8 +1158,10 @@ jobs:
           path: |
             ${{ env.BUILD_DIR }}/khaoz_gpu_wait_fixture.dll
             ${{ env.BUILD_DIR }}/khaoz_gpu_window_fixture.dll
+            ${{ env.BUILD_DIR }}/khaoz_native_stale_abi_fixture.dll
           if-no-files-found: error
-          retention-days: 7
+          # A library run passes a stage on for seven more days, and the fixtures stay with the run that built it.
+          retention-days: 90
           overwrite: ${{ github.run_attempt > 1 }}
       - name: Verify the Metal Cocoa fixture pair
         if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}

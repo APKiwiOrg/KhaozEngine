@@ -112,6 +112,9 @@ public sealed partial class CandidateTests
         };
         using var fixture = command is not null ? new CandidateFixture() : null;
         if (command is { } value) fixture!.Invoke(value);
+        // An elevated loader ignores VK_DRIVER_FILES and finds a driver from the registry.
+        if (scenario == "no-compatible-driver" && OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
+            WindowsIntegrityLevel.LowerToMedium();
 
         var startup = CandidateStartup.RegisterPinned();
         using var result = startup.OpenHeadless();

@@ -60,7 +60,9 @@ if ($compileExit -ne 0) {
 $build = Join-Path $PWD $buildDirectory
 if ($Mode -in 'shipping', 'native' -and ($domains -split ';') -contains 'gpu') {
     $waitFixture = Get-Item -LiteralPath (Join-Path $build 'khaoz_gpu_wait_fixture.dll')
-    $null = Get-Item -LiteralPath (Join-Path $build 'khaoz_gpu_window_fixture.dll')
+    foreach ($name in 'khaoz_gpu_window_fixture.dll', 'khaoz_native_stale_abi_fixture.dll') {
+        $null = Get-Item -LiteralPath (Join-Path $build $name)
+    }
     $exports = dumpbin /NOLOGO /EXPORTS $waitFixture.FullName
     $exports | Write-Host
     foreach ($symbol in 'gpu_fixture_control', 'vkGetInstanceProcAddr', 'vkGetDeviceProcAddr') {

@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE.parent))
 import gpu_test_library as library
 from gpu_suite_stage import COMPILE_MATCH, EXACT_MATCH, check_qualification
 from native_stage import LIBRARIES, abi_version, library_path, read_inventory, sha256
-from packed_gpu_gate_workflows import EXECUTE, Call, Dispatch, Document
+from packed_gpu_gate_workflows import EXECUTE, Call, Context, Dispatch, Document
 
 ROOT, RID, Fixture, fixtures = base["ROOT"], base["RID"], base["ResolverFixture"], base["fixtures"]
 WORKFLOWS = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / ".github/workflows").glob("*.yml")}
@@ -551,6 +551,22 @@ class WorkflowTests(unittest.TestCase):
             called = self.call("workflow_call", **{"pr-stage-source": source, "legs": "windows-vulkan-native"})
             self.assertEqual("false", called.output("legs", "early_library"))
             self.assertFalse(called.runs("library-source"))
+
+    def test_a_run_of_one_shard_answers_for_no_leg(self):
+        one = self.call(legs="windows-vulkan-native", shard="rest")
+        self.assertEqual(["rest"], [row["shard"] for row in one.matrices("gpu-golden")])
+        self.assertTrue(one.runs("library-source"))
+        for job in sorted(SUMMARY_JOBS | {"gpu-vulkan-sync"}):
+            self.assertFalse(one.runs(job), job)
+        both = dict(renderer="both", vulkanImplementation="both", metalImplementation="both")
+        for name, inputs in (("Record the stock Metal suite", dict(legs="metal-native")),
+                             ("Record full desktop qualification", dict(legs="all", **both))):
+            for shard in ("", "rest"):
+                with self.subTest(name, shard=shard):
+                    call = self.call(shard=shard, **inputs)
+                    context = Context(call, "legs")
+                    context.step = next(step for step in call.jobs["legs"]["steps"] if step.get("name") == name)
+                    self.assertEqual(not shard, context.holds(context.condition(context.step["if"])))
 
     def test_the_source_job_runs_after_every_job_that_uses_a_library(self):
         job = self.jobs["library-source"]

@@ -2498,12 +2498,14 @@ which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-v
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
 The `rest` shard builds `KhaozEngine.Gpu.Vulkan.Tests` in Release and runs its provider contracts with `strict`
-validation. It gets the wait and window DLLs from the Windows build that produced its verified stage, using
-the artifact ID and digest recorded in that build's log. The stale ABI DLL comes from the same build's managed
-fixtures archive. A missing fixture fails the shard.
+validation. It gets the wait, window and stale ABI DLLs from the Windows build that produced its verified stage,
+using the artifact ID and digest recorded in that build's log. They are kept for 90 days, because a library run
+passes a stage on for seven more days while the DLLs stay with the run that built it. A missing DLL fails the
+shard after the ordinary contracts have run.
 
 The ordinary contracts use the audit loader. The wait fixture forwards to the installed system Vulkan loader,
-and the window, destroy-refusal and supported startup cases run in a separate test host. The C++ `Wait` suite
+and the window, destroy-refusal and supported startup cases run in a separate test host. Both take the settings
+that the same cases have in Product CI on Linux, so validation is on and not `strict`. The C++ `Wait` suite
 and the partial native library fixture still run on Unix. Three startup rows require that partial library:
 
 - `CandidateNativeAssetRefusalsCarryTheirIdentifiers` with `missing-pipeline-export`
@@ -2533,10 +2535,16 @@ pushes. It verifies the `vulkan-native` goldens and never writes them, so a bake
 a dispatch that picks a provider. The planner adds no `sync` row or receipt for it, and its `full suite` check is its
 own.
 
+#### One shard by hand
+
+`shard` limits a dispatch to one shard of the selected legs, such as `legs=windows-vulkan-native shard=rest`. A name that
+no selected leg has is refused, and no other trigger can set it. Such a run has no `full suite`, `receipt` or sync job
+and writes no qualification record, so nothing can take it for a whole leg.
+
 #### Trying the landing shape
 
 `planFor=pull_request` or `planFor=merge_group` makes a dispatch plan the jobs that trigger would get, golden
-subset and parallel tests included. It takes no other provider, renderer, filter or bake. The run is a
+subset and parallel tests included. It takes no other provider, renderer, filter, shard or bake. The run is a
 trial. It writes no full qualification record, and the Gate 3 collector finds none of the full-suite jobs in it.
 
 #### Shards and tiers

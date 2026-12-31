@@ -154,23 +154,26 @@ def windows_vulkan_failures(run_id, attempt):
         try:
             suites.gh("run", "download", str(run_id), "--repo", suites.repository(),
                       "--name", f"windows-vulkan-contracts-{attempt}", "--dir", folder)
-            paths = [Path(folder, name) for name in ("receipt.json", "fixture-receipt.json")]
-            receipts = [json.loads(path.read_text(encoding="utf-8")) for path in paths if path.is_file()]
-            if not receipts:
-                raise FileNotFoundError("Windows Vulkan receipts")
-            failed = sorted({row["test"] for receipt in receipts for row in receipt["failure_attribution"]})
-            missing = sorted({row[2] for receipt in receipts for row in receipt["census"]["missing"]})
-            problems = sorted({problem for receipt in receipts for problem in receipt["problems"]})
         except READ_ERRORS:
-            return ["  - The Windows Vulkan provider receipt could not be read."]
-    results = [(name, "failed") for name in failed] + [(name, "gave no result") for name in missing]
-    lines = []
+            return ["  - The Windows Vulkan receipts could not be read."]
+        failed, missing, problems, lines = set(), set(), set(), []
+        for name, label in (("receipt.json", "provider"), ("fixture-receipt.json", "fixture")):
+            try:
+                receipt = json.loads(Path(folder, name).read_text(encoding="utf-8"))
+                read = ({row["test"] for row in receipt["failure_attribution"]},
+                        {row[2] for row in receipt["census"]["missing"]}, set(receipt["problems"]))
+            except READ_ERRORS:
+                lines.append(f"  - The Windows Vulkan {label} receipt could not be read.")
+                continue
+            for known, found in zip((failed, missing, problems), read):
+                known.update(found)
+    results = [(name, "failed") for name in sorted(failed)] + [(name, "gave no result") for name in sorted(missing)]
     for name, status in results[:10]:
         display = " ".join(name.split()).replace("`", "'")[:300]
         lines.append(f"  - `{display}` {status}.")
     if len(results) > 10:
-        lines.append(f"  - {len(results) - 10} more in the Windows Vulkan provider receipt.")
-    lines.extend(f"  - `{problem}`" for problem in problems if re.fullmatch(r"[A-Z_]{1,80}", problem))
+        lines.append(f"  - {len(results) - 10} more in the Windows Vulkan receipts.")
+    lines.extend(f"  - `{problem}`" for problem in sorted(problems) if re.fullmatch(r"[A-Z_]{1,80}", problem))
     return lines
 
 

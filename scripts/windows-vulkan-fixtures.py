@@ -6,15 +6,13 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
-import runpy
-import tempfile
 
 from stage_fixture_artifact import build_uploads, fetch_upload, origin
 from vulkan_suite_results import census_errors, discoveries, reconcile, result_rows
 
 RID = "win-x64"
-PAIR = {"khaoz_gpu_wait_fixture.dll", "khaoz_gpu_window_fixture.dll"}
-STALE = "khaoz_native_stale_abi_fixture.dll"
+ARTIFACT = "windows-vulkan-test-fixtures"
+LIBRARIES = {"khaoz_gpu_wait_fixture.dll", "khaoz_gpu_window_fixture.dll", "khaoz_native_stale_abi_fixture.dll"}
 PARTIAL_CASES = {
     ("CandidateNativeAssetRefusalsCarryTheirIdentifiers", "missing-loader-bootstrap"),
     ("CandidateNativeAssetRefusalsCarryTheirIdentifiers", "missing-pipeline-export"),
@@ -25,21 +23,11 @@ PARTIAL_CASES = {
 def fetch(receipt, library, destination):
     run, attempt = origin(receipt, library.parents[1], RID)
     job, rows = build_uploads(run, attempt, RID)
-    with tempfile.TemporaryDirectory(prefix="windows-vulkan-", dir=destination.parent) as temporary:
-        scratch = Path(temporary)
-        pair = scratch / "pair"
-        artifact = fetch_upload(job, rows, "windows-vulkan-test-fixtures", pair, PAIR)
-        archive = scratch / "managed" / "native-managed-fixtures.tar"
-        managed = fetch_upload(job, rows, "native-managed-fixtures-win-x64", archive.parent, {archive.name})
-        script = Path(__file__).resolve().parents[1] / "native/scripts/managed-test-fixtures.py"
-        runpy.run_path(str(script))["unpack"](RID, scratch / "unpacked", archive)
-        (scratch / "unpacked" / STALE).rename(pair / STALE)
-        (pair / "provenance.json").write_text(json.dumps({
-            "run": run, "attempt": attempt, "job": job["id"], "stage_sha256": receipt["sha256"],
-            "fixtures": {"id": artifact[0], "sha256": artifact[1]},
-            "managed_fixtures": {"id": managed[0], "sha256": managed[1]},
-        }, indent=2) + "\n", encoding="utf-8")
-        pair.rename(destination)
+    artifact = fetch_upload(job, rows, ARTIFACT, destination, LIBRARIES)
+    (destination / "provenance.json").write_text(json.dumps({
+        "run": run, "attempt": attempt, "job": job["id"], "stage_sha256": receipt["sha256"],
+        "fixtures": {"id": artifact[0], "sha256": artifact[1]},
+    }, indent=2) + "\n", encoding="utf-8")
     print(f"Windows Vulkan fixtures of run {run}, attempt {attempt}, artifact {artifact[0]}")
 
 

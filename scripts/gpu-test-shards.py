@@ -535,7 +535,7 @@ def planned_event():
     if event != "workflow_dispatch" or plan_for not in ("pull_request", "merge_group"):
         fail(f"a {event} run cannot plan the jobs of {plan_for}")
     defaults = {"BAKE": "false", "RENDERER": "ordinary", "RENDER_FILTER": "", "VULKAN_IMPLEMENTATION": "stock",
-                "METAL_IMPLEMENTATION": "stock"}
+                "METAL_IMPLEMENTATION": "stock", "SHARD": ""}
     changed = [name for name, value in defaults.items() if os.environ.get(name, value) != value]
     if changed:
         fail(f"the jobs of {plan_for} have no {', '.join(changed)}")
@@ -562,6 +562,9 @@ def cmd_expand(_args):
     if bake and renderer != "ordinary":
         fail("A golden bake takes the ordinary suite alone")
     render_filter = os.environ.get("RENDER_FILTER", "")
+    only = os.environ.get("SHARD", "")
+    if only and event != "workflow_dispatch":
+        fail(f"a {event} run cannot choose one shard")
     selection = implementation("VULKAN_IMPLEMENTATION", event)
     metal_selection = implementation("METAL_IMPLEMENTATION", event)
     # The goldens are the references of the provider a game gets.
@@ -639,6 +642,13 @@ def cmd_expand(_args):
     entries.extend(native_renderers)
     if not entries:
         fail(f"no selected leg runs on {'a golden bake' if bake else event}")
+    if only:
+        entries = [entry for entry in entries if entry["shard"] == only]
+        if not entries:
+            fail(f"no selected leg has a shard {only}")
+        rids = [rid for rid in rids if any(entry.get("rid") == rid for entry in entries)]
+        # Nothing may answer for a whole leg that ran in part.
+        summaries, native_sharded, sync = [], [], []
     systems = set()
     for entry in entries:
         entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""

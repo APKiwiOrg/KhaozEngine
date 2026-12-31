@@ -166,6 +166,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("`CandidateTests.CloseDevice` gave no result.", body)
         self.assertIn("`TEST_CENSUS_MISMATCH`", body)
         self.assertIn("`CandidateTests.WaitForSubmission` failed.", body)
+        receipts = self.github.downloads[50, "windows-vulkan-contracts-2"]
+        for absent, named in (("receipt.json", "WaitForSubmission"), ("fixture-receipt.json", "OpenDevice")):
+            with self.subTest(absent=absent):
+                self.github.written.clear()
+                self.github.downloads[50, "windows-vulkan-contracts-2"] = {
+                    name: text for name, text in receipts.items() if name != absent}
+                self.report(platform="windows", GITHUB_RUN_ATTEMPT="2")
+                body = self.body("create")
+                self.assertEqual(1, body.count("receipt could not be read"))
+                self.assertIn(f"`CandidateTests.{named}` failed.", body)
 
     def test_a_green_run_closes_the_issue_with_a_comment(self):
         self.tonight(suite="success")

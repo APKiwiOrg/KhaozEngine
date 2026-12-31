@@ -118,7 +118,7 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), sizeof(initial), nullptr));
         const std::array lists{device.list(), device.list(), device.list()};
         auto desc = record<khaoz_gpu_buffer_desc>();
-        desc.size_bytes = lists.size() * sizeof(contents);
+        desc.size_bytes = static_cast<uint32_t>(lists.size() * sizeof(contents));
         desc.usage = abi_u32(KHAOZ_GPU_BUFFER_STAGING);
         khaoz_gpu_handle staging{};
         ok(khaoz_gpu_buffer_create(owner, &desc, &staging, nullptr));

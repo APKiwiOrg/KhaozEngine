@@ -85,8 +85,8 @@ namespace KhaozEngine.Tests.Render3D
         public async Task ResolveFor_returns_for_requests_at_and_above_the_signed_overflow_boundary()
         {
             Task<AntiAliasing[]> resolving = Task.WhenAll(
-                Task.Run(() => AntiAliasing.Msaa(1 << 30).ResolveFor(Caps(8))),
-                Task.Run(() => AntiAliasing.Msaa(int.MaxValue).ResolveFor(Caps(8))));
+                DedicatedThread.Run(() => AntiAliasing.Msaa(1 << 30).ResolveFor(Caps(8))),
+                DedicatedThread.Run(() => AntiAliasing.Msaa(int.MaxValue).ResolveFor(Caps(8))));
 
             AntiAliasing[] resolved = await resolving.WaitAsync(TimeSpan.FromSeconds(30));
 

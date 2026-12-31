@@ -110,19 +110,20 @@ bool window_plants::advance(window_step step, window_inputs& window) {
         capture_ =
             std::make_unique<window_plant_capture>(capture_window_plants(window, limits_.owner_candidates, work_));
         rows_ = std::make_unique<window_plant_rows>(window_plant_rows{window.ledger().begin()});
-        rows_->chunks.reserve(capture_->chunks.size());
+        made_.reserve(capture_->chunks.size());
         return true;
     }
-    if (rows_->chunks.size() < capture_->chunks.size())
+    if (made_.size() < capture_->chunks.size())
         make_chunk(window);
-    if (rows_->chunks.size() < capture_->chunks.size())
+    if (made_.size() < capture_->chunks.size())
         return false;
-    release_inputs();
+    finish_rows();
     return true;
 }
 
 void window_plants::discard() noexcept {
     rows_.reset();
+    made_ = decltype(made_)();
     capture_.reset();
 }
 
@@ -146,7 +147,7 @@ scene_plant_limits window_plants::chunk_limits(window_inputs& window) const {
 }
 
 void window_plants::make_chunk(window_inputs& window) {
-    const auto key = capture_->chunks[rows_->chunks.size()];
+    const auto key = capture_->chunks[made_.size()];
     auto batch =
         generate_scene_plant_chunk(*capture_->kernel, capture_->layers[key.layer], key.chunk, chunk_limits(window));
     if (batch.status != plant_status::complete)
@@ -160,18 +161,52 @@ void window_plants::make_chunk(window_inputs& window) {
                    text_list_bytes(batch.columns.supports));
     samples_ += static_cast<std::int64_t>(batch.columns.xs.size());
     chunk_bytes_ += charge.bytes();
-    rows_->chunks.push_back(std::make_shared<const window_plant_chunk>(
+    made_.push_back(std::make_shared<window_plant_chunk>(
         window_plant_chunk{std::move(charge), key, std::move(batch.columns), batch.work, std::move(batch.digest)}));
 }
 
-void window_plants::release_inputs() {
+void window_plants::number_models() {
+    std::vector<std::string_view> names;
+    for (const auto& chunk : made_)
+        names.insert(names.end(), chunk->columns.models.begin(), chunk->columns.models.end());
+    std::ranges::sort(names, ordinal_less{});
+    const auto repeated = std::ranges::unique(names);
+    names.erase(repeated.begin(), repeated.end());
+    rows_->models.assign(names.begin(), names.end());
+    for (auto& chunk : made_) {
+        const auto& columns = chunk->columns;
+        chunk->charge.reserve(columns.models.size() * sizeof(std::uint32_t));
+        chunk->models.reserve(columns.models.size());
+        for (const auto& name : columns.models)
+            chunk->models.push_back(
+                static_cast<std::uint32_t>(std::ranges::lower_bound(names, name, ordinal_less{}) - names.begin()));
+    }
+}
+
+void window_plants::finish_rows() {
     rows_->witness = std::move(capture_->witness);
     rows_->snapshot = std::move(capture_->snapshot);
     rows_->layers = std::move(capture_->layers);
     capture_.reset();
-    // The lists stay, inside the charge that just went.
+    // What follows stays inside the charge that just went.
+    number_models();
+    rows_->chunks.reserve(made_.size());
+    for (auto& chunk : made_) {
+        const auto& columns = chunk->columns;
+        const auto anchor = plant_rows_anchor(columns.transforms);
+        if (!anchor)
+            throw window_refused(window_status::not_representable, refusal(refusal_reason::geometry_not_representable));
+        chunk->view = {columns.transforms,
+                       columns.ranks,
+                       columns.model_indices,
+                       chunk->models,
+                       {anchor->x, anchor->y, anchor->z},
+                       worlddata::plant_space::world};
+        rows_->chunks.push_back(std::move(chunk));
+    }
+    made_ = decltype(made_)();
     rows_->charge.reserve(sizeof(window_plant_rows) + witness_bytes(rows_->witness) + text_bytes(rows_->snapshot) +
-                          text_list_bytes(rows_->layers) + list_bytes(rows_->chunks));
+                          text_list_bytes(rows_->layers) + text_list_bytes(rows_->models) + list_bytes(rows_->chunks));
 }
 
 } // namespace khaoz::worlddata::map

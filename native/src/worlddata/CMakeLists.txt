@@ -1,5 +1,6 @@
 add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/map_window_tokens.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_query_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/nav_route_abi.cpp"
@@ -1906,7 +1907,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp
     map/plant_binding_band.cpp map/plant_compact_budget.cpp map/plant_dependencies.cpp
     map/plant_ledger.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp map/scene_plant_input.cpp
-    map/scene_manifest.cpp map/window_inputs.cpp map/window_plants.cpp map/window_preparation.cpp
+    map/scene_manifest.cpp map/window_inputs.cpp map/window_owner.cpp map/window_plants.cpp map/window_preparation.cpp
     map/plant_chunk_summary.cpp map/plant_row_bounds.cpp
     map/flat_array_digest.cpp)
 set_property(SOURCE map/scene_foliage_kernel.cpp map/scene_foliage_clearance.cpp map/scene_plant_area.cpp map/scene_plant_chunk.cpp
@@ -1938,9 +1939,15 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_plant_window_memory.cpp")
     khaoz_add_doctest(worlddata.MapScenePlantWindowAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_plant_window_allocations)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_window.cpp")
+    khaoz_add_doctest(worlddata.MapPreparedWindow 4 --test-suite=map_prepared_window)
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_window_memory.cpp")
+    khaoz_add_doctest(worlddata.MapPreparedWindowAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_prepared_window_allocations)
     set_tests_properties(worlddata.MapSceneFoliageKernelSeeds worlddata.MapScenePlantChunkSeeds
         worlddata.MapScenePlantWindowAllocations worlddata.MapScenePlantWindowSeeds worlddata.MapScenePlantWindow
-        worlddata.MapPlantChunkSummary
+        worlddata.MapPlantChunkSummary worlddata.MapPreparedWindow worlddata.MapPreparedWindowAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture scene-foliage-kernel.tsv scene-plant-chunks.tsv scene-plant-keys.tsv scene-plant-window.tsv
             plant-chunk-summary.tsv)

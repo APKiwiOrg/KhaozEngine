@@ -80,14 +80,11 @@ plant_chunk_summary_result summarize(const fp::FpScope& scope, const plant_colum
         return {};
     plant_chunk_summary summary;
     summary.ranges.reserve((rows + plant_range_rows - 1) / plant_range_rows);
-    auto lowest = columns.transforms.front().rows[3];
     for (std::size_t row = 0; row < rows; ++row) {
         const auto& transform = columns.transforms[row];
         const auto* extent = (*models)[static_cast<std::size_t>(columns.model_indices[row])];
         if (extent == nullptr || !affine(transform))
             return {plant_status::invalid};
-        for (std::size_t axis = 0; axis < 3; ++axis)
-            lowest[axis] = std::min(lowest[axis], transform.rows[3][axis]);
         const auto& position = columns.positions[row];
         if (row % plant_range_rows == 0) {
             constexpr auto far = std::numeric_limits<float>::infinity();
@@ -102,10 +99,10 @@ plant_chunk_summary_result summarize(const fp::FpScope& scope, const plant_colum
     if (!bounds)
         return {plant_status::invalid};
     summary.bounds = *bounds;
-    const auto x = anchor_of(lowest[0]), y = anchor_of(lowest[1]), z = anchor_of(lowest[2]);
-    if (!x || !y || !z)
+    const auto anchor = plant_rows_anchor(columns.transforms);
+    if (!anchor)
         return {plant_status::not_representable};
-    summary.anchor = {*x, *y, *z};
+    summary.anchor = *anchor;
 
     std::string owner(layer);
     owner.append("/").append(std::to_string(key.x)).append("/").append(std::to_string(key.z));
@@ -130,6 +127,17 @@ plant_chunk_summary_result summarize(const fp::FpScope& scope, const plant_colum
 }
 
 } // namespace
+
+std::optional<plant_anchor> plant_rows_anchor(std::span<const tiles::world_matrix> rows) noexcept {
+    if (rows.empty())
+        return plant_anchor{};
+    auto lowest = rows.front().rows[3];
+    for (const auto& row : rows)
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            lowest[axis] = std::min(lowest[axis], row.rows[3][axis]);
+    const auto x = anchor_of(lowest[0]), y = anchor_of(lowest[1]), z = anchor_of(lowest[2]);
+    return x && y && z ? std::optional(plant_anchor{*x, *y, *z}) : std::nullopt;
+}
 
 plant_chunk_summary_result summarize_plant_chunk(const plant_columns& columns, std::string_view layer,
                                                  foliage::coord key, std::span<const plant_model_extent> extents,

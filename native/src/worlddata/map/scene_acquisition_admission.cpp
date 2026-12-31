@@ -71,6 +71,7 @@ struct scene_acquisition_admission::state {
     std::set<std::pair<std::string, std::string>, resource_less> resources;
     std::map<const surface_patch*, std::weak_ptr<const retention>> patches;
     std::set<std::string, ordinal_less> painted;
+    std::size_t forgotten_resources = 0;
     scene_foliage_discovery_work foliage;
     std::int32_t scopes = 0;
     std::uint64_t faces = 0;
@@ -141,6 +142,14 @@ void scene_acquisition_admission::before_resource(std::string_view kind, std::st
     ledger.resources.emplace(kind, id);
     if (counted)
         ++(ledger.foliage.*(row->count));
+}
+
+void scene_acquisition_admission::forget_names() noexcept {
+    auto& ledger = *control_;
+    std::scoped_lock lock(ledger.mutex);
+    ledger.forgotten_resources += ledger.resources.size();
+    ledger.resources.clear();
+    ledger.painted.clear();
 }
 
 void scene_acquisition_admission::before_patch(patch_key_view key) { before_resource("Patch", scene_patch_id(key)); }
@@ -214,8 +223,9 @@ const scene_acquisition_limits& scene_acquisition_admission::limits() const noex
 scene_admission_counts scene_acquisition_admission::counts() const {
     const auto& ledger = *control_;
     std::scoped_lock lock(ledger.mutex);
-    return {ledger.scopes,   ledger.faces, ledger.resources.size(), ledger.transient,
-            ledger.retained, ledger.peak,  ledger.foliage};
+    return {ledger.scopes,    ledger.faces,    ledger.forgotten_resources + ledger.resources.size(),
+            ledger.transient, ledger.retained, ledger.peak,
+            ledger.foliage};
 }
 
 std::uint64_t scene_acquisition_admission::peak_transient_bytes() const {

@@ -101,8 +101,11 @@ void window_preparation::piece() {
 void window_preparation::finish() noexcept {
     for (auto* product : products_)
         product->whole_ = true;
-    if (inputs_)
+    if (inputs_) {
         inputs_->release_scene();
+        // What outlives the window holds its ledger.
+        inputs_->ledger().forget_names();
+    }
     state_ = window_state::whole;
 }
 

@@ -5327,7 +5327,16 @@ come in the order of `MapRenderResidency.Build`. Each `advance` does one piece, 
 A refusal ends the window: every product gives its rows and inputs back, and nothing can be read. After the last piece
 the products are whole and no longer change.
 `window_plants` is the first product: one capture of the inputs, then one chunk for each piece. The inputs go with the
-last chunk. Every chunk of a whole window carries its own charge, so it can go before the window or stay after it.
+last chunk. Then the models of all chunks get their numbers in one table, in ordinal order, and each chunk its view.
+Every chunk of a whole window carries its own charge, so it can go before the window or stay after it.
+
+`window_owner` holds the rows of a whole window behind a token of the kind `prepared_window`. The renderer and the
+producers read them through `khaoz/worlddata/prepared_window.hpp`: `share_plant_chunk` shares one chunk without a copy.
+The rows never change, so any thread may read a share. It keeps its chunk after the window has dropped it and after
+the token has ended, and the ledger gets the bytes back with the last share. Each share also keeps the ledger, so a
+whole window lets go of the names in it and keeps the counts. `worlddata.MapPreparedWindow` checks the rows, the
+bytes, the refusals and many threads. `tests/prepared_window_fixture.hpp` makes such a window from the public map
+`shore` with two kinds of trees, for the tests of others.
 
 `summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
 bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers

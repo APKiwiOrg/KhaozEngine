@@ -126,6 +126,8 @@ class scene_acquisition_admission {
     /// Counts scopes that were left when the chunk began, and faces that the ledger may refuse, which stay uncounted.
     [[nodiscard]] std::optional<refusal> count_work(plant_chunk_work done) noexcept;
     void before_resource(std::string_view kind, std::string_view id);
+    /// Keeps the counts without the names. Nothing may be selected after it.
+    void forget_names() noexcept;
     void before_patch(patch_key_view key);
     /// Counts a target once over all acquisitions.
     void before_paint_target(std::string_view id);

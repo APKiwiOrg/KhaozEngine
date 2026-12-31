@@ -34,10 +34,13 @@ void world_columns::row::enter(int x) noexcept {
     const auto place = block_of(x + first_x, z_ + first_z);
     const auto* previous = columns_->block_;
     loaded_ = previous && previous->place == place ? previous : columns_->world_->find(place);
-    read_ = loaded_ ? &columns_->surfaces(*loaded_) : nullptr;
-    observed_ = loaded_ && (loaded_ == previous || !columns_->reads_);
-    if (read_)
+    read_ = nullptr;
+    observed_ = false;
+    if (loaded_) {
+        observed_ = loaded_ == previous || (!columns_->reads_ && columns_->observe(*loaded_));
+        read_ = observed_ ? columns_->read_ : &columns_->surfaces(*loaded_);
         row_ = read_->row_at(in_block_of(z_ + first_z));
+    }
     begin_x_ = x - in_block_of(x + first_x);
     begin_z_ = z_ - in_block_of(z_ + first_z);
 }

@@ -105,23 +105,24 @@ class GpuTestLibrary:
         matches = ((EXACT_MATCH, self.resolver["exactly"](source["native_inputs"])),
                    (COMPILE_MATCH, partial(self.compiles_alike, source, native)))
         search = dict(domains=domains, source=source, rid=rid, native=native)
-        # Listed first, so a run that turns green during the search is in one of the two lists.
-        try:
-            unfinished = self.unfinished()
-        except (self.resolver["StageUnavailable"], self.resolver["GitHubTransientFailure"]) as error:
-            unfinished = partial(self.unlisted, error)
-        for candidates in (self.finished(), unfinished):
+        unavailable, transient = self.resolver["StageUnavailable"], self.resolver["GitHubTransientFailure"]
+        looks, unread = [], []
+        # The unfinished runs are listed first, so a run that turns green in the meantime is in one of the two lists.
+        for listing in (self.unfinished, self.finished):
+            try:
+                looks.insert(0, listing())
+            except (unavailable, transient) as error:
+                print(f"native-stage: {error}", file=sys.stderr)
+                unread.append(error)
+        for candidates in looks:
             for match, accepts in matches:
                 if found := candidates(destination, accepts, **search):
                     return self.keep(destination, *found, match, qualified)
+        if unread:
+            raise next((error for error in unread if isinstance(error, transient)), unread[0])
         raise self.resolver["StageUnavailable"](
             f"No Product CI run has an available {rid} stage for {source['native_inputs']}, neither a green one nor one "
             "whose native build is ready.")
-
-    @staticmethod
-    def unlisted(error, *_, **__):
-        """Only a search without a finished green run needs the list that GitHub did not give."""
-        raise error
 
     def finished(self):
         runs, trees = self.resolver["successful_runs"](), {}
@@ -129,8 +130,8 @@ class GpuTestLibrary:
         def candidates(destination, accepts, *, domains, source, rid, native):
             proof = destination.with_name("proof.json")
             # The first look read the tree of a run from its log, which takes seconds. None is a run without a library.
-            left = [run for run in runs if run["databaseId"] not in trees
-                    or trees[run["databaseId"]] and accepts(trees[run["databaseId"]])]
+            left = (run for run in runs if run["databaseId"] not in trees
+                    or trees[run["databaseId"]] and accepts(trees[run["databaseId"]]))
             try:
                 self.resolver["hosted_stage"](destination, domains, source, rid=rid, native=native, candidates=left,
                                               physics_qualification=proof, allow_reused_objects=True, accepts=accepts,

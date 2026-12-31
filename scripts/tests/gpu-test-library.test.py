@@ -166,27 +166,38 @@ class FindTests(Fixture):
 
     def test_a_green_run_needs_no_list_of_the_unfinished_ones(self):
         self.publish(stage=self.stage)
-        lost = dict(FIXTURE_FAILED_ENDPOINT="run list", FIXTURE_FAILURES="Server Error (HTTP 502)|" * 4)
-        _, told = self.take(FIXTURE_RUNS="[42]", **lost)
-        self.assertEqual((42, False), (told["run"], told["open"]))
-        (self.hosted / "failures-run list").unlink()
-        self.take(code=26, FIXTURE_RUNS="[]", **lost)
+        lost = "Server Error (HTTP 502)|" * 4
+        for name, code, runs, failures in (("found", 0, "[42]", lost), ("not found", 26, "[]", lost),
+                                           ("both lists lost", 26, "[42]", lost + "Not found (HTTP 404)")):
+            with self.subTest(name):
+                (self.hosted / "failures-run list").unlink(missing_ok=True)
+                _, told = self.take(code=code, FIXTURE_RUNS=runs, FIXTURE_FAILED_ENDPOINT="run list", FIXTURE_FAILURES=failures)
+                self.assertEqual(None if code else (42, False), told and (told["run"], told["open"]))
 
-    def test_the_second_look_reads_no_run_again(self):
+    def test_the_second_look_goes_on_with_what_the_first_one_read(self):
         head, merge = self.merge_pull_request()
         self.publish(commit=head, checkout=merge, event="pull_request", stage=self.stage)
         # Without the tip of main no tree can be predicted, so only the log of the run tells what it built.
         self.git("update-ref", "-d", "refs/remotes/origin/main")
-        for name, code in (("src/fixture.hpp", 22), ("README.md", 0)):
-            with self.subTest(name):
-                self.git("switch", "--detach", "-q", merge)
-                self.commit_native(name, "second\n")
-                (self.hosted / "requests").write_text("")
-                self.take(code=code, FIXTURE_RUNS="[42]", FIXTURE_HEADS=json.dumps({"42": head}),
-                          FIXTURE_EVENTS='{"42": "pull_request"}')
-                requests = (self.hosted / "requests").read_text().splitlines()
-                # The second look goes on with a run only when its tree fits.
-                self.assertEqual(1 if code else 2, requests.count("actions/runs/42/attempts/1"))
+        checkout, tree, native = "a" * 40, "b" * 40, "c" * 40
+        self.publish(run_id=41, commit=head, checkout=checkout, event="pull_request", stage=self.stage)
+        (self.hosted / f"git_commits_{checkout}").write_text(
+            json.dumps(dict(sha=checkout, tree=dict(sha=tree), parents=[dict(sha=self.commit), dict(sha=head)])))
+        (self.hosted / f"git_trees_{tree}").write_text(
+            json.dumps(dict(sha=tree, tree=[dict(path="native", type="tree", sha=native)])))
+        pull_requests = dict(FIXTURE_HEADS=json.dumps({"41": head, "42": head}),
+                             FIXTURE_EVENTS='{"41": "pull_request", "42": "pull_request"}')
+        lost = ["Server Error (HTTP 502)"]
+        with self.subTest("an older run without an answer does not hide a newer one that fits"):
+            self.commit_native("README.md", "second\n")
+            _, told = self.take(FIXTURE_RUNS="[42,41]", **pull_requests,
+                                FIXTURE_ERRORS=json.dumps({f"git/trees/{native}?recursive=1": lost}))
+            self.assertEqual((42, COMPILE_MATCH), (told["run"], told["match"]))
+        with self.subTest("a run with other sources is not read again"):
+            self.git("switch", "--detach", "-q", merge)
+            self.commit_native("src/fixture.hpp", "second\n")
+            self.take(code=22, FIXTURE_RUNS="[42]", **pull_requests,
+                      FIXTURE_ERRORS=json.dumps({"actions/runs/42/attempts/1": ["", *lost]}))
 
     def test_an_exact_match_goes_first(self):
         self.publish(run_id=41, stage=self.stage)

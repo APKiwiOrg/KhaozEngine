@@ -3,6 +3,7 @@
 #include "nav_retirement.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace khaoz::worlddata::nav {
@@ -173,6 +174,21 @@ uint8_t block_body::same_layer(uint32_t surface, stand_place at, std::size_t to)
     if (!in_block(nx, nz))
         return at.rank;
     return unnoted_rank(at.rank, true, stand_count(nx, nz));
+}
+
+near_stand nearest_stand(const block_body& body, int x, int z, float height) noexcept {
+    near_stand nearest;
+    uint8_t rank = 0;
+    const auto [first, count] = body.columns().column(x, z);
+    for (uint32_t surface = first; surface < first + count; ++surface) {
+        if (!body.stands(surface))
+            continue;
+        const float resting = body.resting(surface);
+        if (const float distance = std::abs(height - resting); distance < nearest.distance)
+            nearest = {rank, resting, distance};
+        ++rank;
+    }
+    return nearest;
 }
 
 std::span<const block_link> block_body::links_from(uint32_t surface) const noexcept {

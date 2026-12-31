@@ -618,7 +618,7 @@ TEST_CASE("what buildings and models name outside of themselves charges what it 
                 auto copy = std::string(line);
                 for (const std::string_view old : {"wall-far", "wall-long", R"("id":"dock)"})
                     for (auto at = copy.find(old); at != std::string::npos; at = copy.find(old, at + 1))
-                        copy.insert(at + old.size(), std::to_string(n));
+                        copy.insert(at + old.size(), std::to_string(n) + std::string(200, 'x'));
                 constexpr std::string_view number = R"("numericId":")";
                 for (auto at = copy.find(number); at != std::string::npos; at = copy.find(number))
                     copy.replace(at, copy.find('"', at + number.size()) + 1 - at, R"("numericId":null)");

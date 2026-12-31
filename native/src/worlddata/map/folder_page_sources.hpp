@@ -159,7 +159,7 @@ class page_sources {
 
     void keep(std::uint64_t bytes);
     void read_floor(std::string_view floor);
-    void read_transforms(const square_pieces& square);
+    void read_transforms(const reading& from, const square_pieces& square);
     void read_buildings(const reading& from, std::size_t at);
     void read_objects(const reading& from, std::size_t at);
     void read_chains(const square_pieces& square);

@@ -82,7 +82,8 @@ class reach_finder {
     template <typename Work> void each(thing_list list, const Work& work) {
         const auto rows = square_->of(list);
         for (std::size_t at = 0; at < rows.size(); ++at)
-            at_row(square_->row_of(list, at), [&] { work(at, rows[at]); });
+            with_models(square_->row_of(list, at), thing_list_names[static_cast<std::size_t>(list)], rows[at],
+                        [&] { work(at, rows[at]); });
     }
 
     void add_objects() {

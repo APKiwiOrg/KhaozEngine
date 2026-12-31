@@ -91,6 +91,10 @@ class folder_buildings::observer {
                 add_box(light_box(light.position, light.radius, light.pose));
             }
         }
+        // The list of its roofs belongs to the building and to no child.
+        if (at_ == look::parts && all.roofs)
+            for (const auto& roof : materialize_effective_roofs(*all.roofs))
+                add_link({kind_of_child(roof.kind), roof.id}, false);
         for (const auto& [name, chain] : links_)
             if (!own_.contains({name.kind, name.id}))
                 parts.names.push_back({name.kind, name.id, name.patch, chain});
@@ -248,7 +252,7 @@ std::size_t folder_buildings::text_of(std::string_view resource) const noexcept 
 
 void folder_buildings::collect(const prefab_instance& instance, folder_budget& budget, observer& seen) {
     if (assets_->find_prefab(instance.resource_id) == nullptr)
-        reject(refusal(refusal_reason::reference_missing).resource_id(instance.resource_id));
+        reject(refusal(refusal_reason::reference_missing).resource_id(instance.resource_id).subject_kind("prefab"));
     const auto bytes = row_form::typed_bytes(text_of(instance.resource_id));
     if (!known_.contains(instance.resource_id)) {
         if (!budget.charge(bytes))

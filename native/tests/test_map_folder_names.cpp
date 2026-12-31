@@ -180,6 +180,10 @@ TEST_CASE("a name in the file of a building leads to its square like one in its 
             children.append(",").append(canonical_object(change).at("value"));
     REQUIRE(children.find("dock/deck-support/floor") != std::string::npos);
     pavilion.insert(pavilion.find(R"(],"roofs")"), children);
+    // Only a file has a list of roofs, and nobody has the first of these two.
+    const auto roofs = pavilion.find("]", pavilion.find(R"("roofs":[)"));
+    pavilion.insert(roofs, R"(,{"scope":"World","kind":"Placement","id":"nobody"})"
+                           R"(,{"scope":"World","kind":"Placement","id":"stage"})");
     // The new name of the way in is no part of the model.
     auto entries = std::string(wall.at("overrides"));
     map.rows = changed(map.rows, {entries, "[]"});
@@ -188,7 +192,9 @@ TEST_CASE("a name in the file of a building leads to its square like one in its 
     map.rows = changed(map.rows, {map.row_of("wall-dock"), placed});
     map.add_resource("pavilion", "assets/pavilion", "canopy", pavilion);
     const auto file = map.pages();
-    CHECK(outside_names(file, {0, -1}) == outside_names(changes, {0, -1}));
+    auto names = outside_names(changes, {0, -1});
+    CHECK(names.insert("placement stage").second);
+    CHECK(outside_names(file, {0, -1}) == names);
     CHECK(reach_of(file, "wall-dock") == reach);
 }
 
@@ -241,11 +247,39 @@ TEST_CASE("the support of an object may stand on a floor of the map") {
     // This floor has a row in the other square, and a transform moves it.
     const auto on_raft = left("raft");
     CHECK(outside_names(on_raft, {-1, -1}).contains("surface raft"));
-    const auto row = [](const folder_answer<written_files>& answer) {
-        return std::string(rows_with(answer, folder_kind::reach, R"("placement","stage")").front());
+    const auto digest = [](const folder_answer<written_files>& answer) {
+        return std::string(
+            canonical_items(rows_with(answer, folder_kind::reach, R"("placement","stage")").front())[12]);
     };
-    map.rows = changed(map.rows, {R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"});
-    CHECK(row(map.pages()) != row(on_raft));
+    const auto before = map.rows;
+    map.rows = changed(before, {R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"});
+    CHECK(digest(map.pages()) != digest(on_raft));
+    // The dock itself moves away from the border, then it gives its support away.
+    const auto reaches = [](const folder_answer<written_files>& answer, square_place square) {
+        return std::ranges::any_of(reach_of(answer, "dock"), [&](const auto& row) { return row.first == square; });
+    };
+    CHECK(reaches(on_raft, {0, -1}));
+    CHECK(reaches(on_raft, {-2, -1}));
+    const auto dock = map.row_of("dock");
+    const auto beside_dock = [&](std::string_view row) {
+        map.rows = changed(before, {dock, std::string(dock).append("thing\t-1\t-1\t").append(row).append("\n")});
+        return map.pages();
+    };
+    const auto moved = beside_dock(
+        std::string("transform\t")
+            .append(
+                R"({"kind":"Placement","ownerId":"dock","transform":{"x":-30,"y":0,"z":-47,"yawRadians":0,"scale":1},)")
+            .append(R"("sourceDigest":")")
+            .append(64, 'a')
+            .append("\"}"));
+    CHECK_FALSE(reaches(moved, {0, -1}));
+    const auto given_away =
+        beside_dock(std::string("attachment\t")
+                        .append(R"({"placementId":"dock","resourceId":"deck-support","resourceSha256":")")
+                        .append(hash_of(map.files.at("assets/deck-support")))
+                        .append(R"(","kind":"Support","children":[],"retired":true})"));
+    CHECK_FALSE(reaches(given_away, {-2, -1}));
+    map.rows = before;
     // A floor that nobody has places nothing, as in format 9.
     CHECK(reach_of(left("ghost"), "stage") == reach_of(plain, "stage"));
 }

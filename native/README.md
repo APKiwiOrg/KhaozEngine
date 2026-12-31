@@ -7416,6 +7416,7 @@ logging to print a specific underlying render stream.
 | `folder_squares` | the squares and plants that somebody has asked for, each file read once |
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_child_links` | every name that a child of a building or of a model holds |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |

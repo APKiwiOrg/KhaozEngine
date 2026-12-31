@@ -92,8 +92,8 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 | `placement` | `MapPlacement` | id | x, z |
 | `instance` | `MapPrefabInstance` | id | position |
 | `transfer` | `MapPrefabBindingTransfer` | instance, child kind, child key | its instance |
-| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind | its placement |
-| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner |
+| `attachment` | `MapPrefabAttachmentTransfer` | placement, kind | its placement, else (0,0) |
+| `transform` | `MapStandaloneResourceTransform` | kind, owner | its owner, else the object or the building that brings its owner, else its own position |
 | `light` | `MapLocalLightDoc` | id | its owner, else position, moved by its transform |
 | `marker` | `MapLocalMarkerDoc` | id | position, moved by its transform |
 | `spawn`, `playerSpawn` | `MapSpawn`, `MapPlayerSpawn` | id | x, z |
@@ -111,11 +111,12 @@ A line is `{"<list>":{row}}`. The lists stand in this order, the rows inside in 
 - **`area.order` is a number that people may leave gaps in.** It keeps the order of the areas, because that order breaks ties. No other list needs one: masks have no order, and owners are looked up by name.
 - **A row names no other square.** A reference without an anchor (`MapPrefabReference`) stays as it is, and the reach page says where it leads.
 - A water row over 64 KiB is refused.
-- **A transform and an attachment need their owner beside them,** alive and with a row of its own in the same square. The child of a standing building has none, nor has what a model brings, and a floor with a transform stands in `things` and never in `map.json`. Only a medium of `map.json` may have a transform here too. Everything else is `missing_target`. Format 9 lets such a row stand, but it moves nothing in a scene, and a full resolution refuses some of them.
-- **An attachment with `retired` names nothing.** Its object and its children may be gone.
+- **A transform is in force when its owner has a row of its own in the same square.** When that row stands in another square, or in the `surfaces` of `map.json`, the answer is `missing_target`: a floor with a transform stands in `things`.
+- **Any other transform rests.** Nobody has its owner, the owner is removed, or it comes out of a building or a model, which place it themselves. Format 9 keeps such a row and moves nothing with it in a scene, though a full resolution moves the floor, the record or the light of a model with it and refuses it for the child of a standing building. Here it stays in its file, moves nothing and leads nowhere. It counts only in the digests of its square (section 7), like every other transform. A medium of `map.json` may have a transform too, which also moves nothing.
+- **An attachment needs its object beside it,** alive and in the same square, else it is `missing_target`. With `retired` it names nothing, and its object and its children may be gone.
 - **A water row takes a medium of `map.json`.** The medium of a building belongs to that building alone.
 - **The id of an object, a spawn and a player spawn and the name of an area are not blank.** An area has its name alone in the whole map, because people and scripts find it by that name.
-- **`rebuild` looks for two more faults, which a maker of pages takes as they are:** one patch in the files of two squares, and an object far outside of the square that holds it.
+- **`rebuild` looks for more faults, which a maker of pages takes as they are:** one patch in the files of two squares, an object far outside of the square that holds it, and a transform that rests or a retired attachment in another square than the table says.
 
 ### Numbers of objects
 
@@ -194,7 +195,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 - **A room is in no reach row,** and neither is a link, because they have no place of their own. A reader follows the anchor to the square of the room.
 - **The reader of a window returns the list of squares that it read** for shapes, heights and rooms. A path file keeps the digests of those squares. This also covers ground whose patch belongs to a third square.
 - `ref` says in which square a name stands that has no square of its own in the row, when that is another square. These are: references of scope `World`, `spaceId` and `surfaceId` of a support, `storeyId`, `instanceId`, the children of an attachment, and every floor that is not in `map.json`, also one that another floor paints. A name that is only kept is no target.
-- **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
+- **A building counts with all its living children after its own changes,** whether a child comes from its file, from a change or from a model, and the model of an object counts too. So does the list `roofs` in the file of a building, which belongs to no child. Each name that they hold and that is not inside of them is one of these names. A removed building and a child that a change has taken away name nothing, and neither does a parent room that no child needs.
 - **What a floor or a plant layer of `map.json` names** counts in every square that has a patch of that floor or a chunk of that layer. The names are the painted floor, and the support and the ordinals of a layer.
 - **An anchor needs no row** when the record stands in that very patch. The slot of a floor in `map.json` says the square, and any other floor has a row of its own. A record that stands in another patch gets a row, where such a name is allowed.
 
@@ -202,7 +203,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 |---|---|
 | the ground, and the parent room of an indoor floor | a row of the map itself, in the patch that the anchor says, and of the right type. Format 9 saves nothing else |
 | the floor of an object | a floor in `map.json` or with a row of its own. Format 9 saves nothing else |
-| a child of a building, the model of an object | anything. **When nobody has the name, there is no `ref` row, and that is no error.** The reader of a window that shows this building then answers that the name is missing, as format 9 does. So no row never means that the name stands in the same square |
+| a child of a building or its list of roofs, the model of an object | anything. **When nobody has the name, there is no `ref` row, and that is no error.** The reader of a window that shows this building then answers that the name is missing, as format 9 does. So no row never means that the name stands in the same square |
 | the owner of a light inside of a building, and every other row | something that lives. Else it is `missing_target`, also where format 9 saves the map and only a window at that place fails |
 
 - **The floors, rooms and lights that the model of an object brings are targets too,** under `<object>/<resource>/<child>` as in format 9, unless an attachment row took them over. They stand in the square of the object, and `ref` names that square. **They are in no row of `ids`,** because `ids` holds what the files of the map say. A name out of a model would make a page wrong when only the model changes.
@@ -363,7 +364,7 @@ For every file, in this order:
 | not asked for yet | not loaded, its own answer beside empty, missing and damaged |
 | piece gone | `missing` |
 | a number above its mark, or an old mark of 2^52 or more | `number_refused`, with the number and the square |
-| a row names something that does not exist | `missing_target`, with the file, the line and the name of the row, and the name that it looks for. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it. For a floor or a plant layer in `map.json` there is no line |
+| a row names something that does not exist, or a model that the maker of the pages does not have | `missing_target`, with the file, the line and the name of the row, and the name that it looks for. Whoever makes pages finds it, and so does `rebuild`. The reader of a window does not look for it. For a floor or a plant layer in `map.json` there is no line |
 | a child of a building or a model names something that does not exist | the map is good, and a window that shows the building says which name is missing |
 | cut file | `wrong_length`. `rebuild` finds it as `cut`, by the missing end line |
 | piece of another map or another square | `wrong_hash` or `wrong_length`. `rebuild` says `other_map` or `other_owner` |

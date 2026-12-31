@@ -548,6 +548,12 @@ const home_row* name_table::living(thing_kind kind, std::string_view name) const
     return home == nullptr || home->entry.kept ? nullptr : home;
 }
 
+const home_row* name_table::own_row(thing_kind kind, std::string_view id) const {
+    // Only the child of a building leaves a name behind.
+    const auto* home = home_for(kind, id);
+    return home == nullptr || home->from_building || !home->object.empty() ? nullptr : home;
+}
+
 const id_entry* name_table::find(thing_kind kind, std::string_view id) const {
     const auto* row = home_for(kind, id);
     return row == nullptr ? nullptr : &row->entry;
@@ -597,12 +603,11 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
             }
         };
         // Boxes and digests take a transform and an attachment only from the square of their owner.
-        const auto stands_here = [&](const loose_name& owner) {
-            if (owner.kind == thing_kind::medium && in_settings(pieces.settings, owner.kind, owner.id))
-                return true;
-            const auto* home = names.home_for(owner.kind, owner.id);
-            return home != nullptr && !home->entry.kept && !home->from_building && home->object.empty() &&
-                   home->entry.square == square.place;
+        const auto fits_owner = [&](thing_list list, const loose_name& owner) {
+            if (in_settings(pieces.settings, owner.kind, owner.id))
+                return owner.kind == thing_kind::medium;
+            const auto* home = names.own_row(owner.kind, owner.id);
+            return home == nullptr ? list == thing_list::transform : home->entry.square == square.place;
         };
         for (std::size_t n = 0; n < thing_list_names.size(); ++n) {
             const auto list = static_cast<thing_list>(n);
@@ -611,7 +616,7 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
                 const canonical_object row(rows[at]);
                 if (list == thing_list::attachment && row.is_true("retired"))
                     continue;
-                if (const auto owner = owner_of(list, row); owner && !stands_here(*owner))
+                if (const auto owner = owner_of(list, row); owner && !fits_owner(list, *owner))
                     refuse_target(square.row_of(list, at), thing_list_names[n], rows[at], *owner);
                 const auto place = square.row_of(list, at);
                 if (list == thing_list::instance) {

@@ -2019,7 +2019,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderSquares 14 --test-suite=map_folder_squares)
     khaoz_add_doctest(worlddata.MapFolderWriting 4 --test-suite=map_folder_writing)
     khaoz_add_doctest(worlddata.MapFolderPages 13 --test-suite=map_folder_pages)
-    khaoz_add_doctest(worlddata.MapFolderBorder 9 --test-suite=map_folder_border)
+    khaoz_add_doctest(worlddata.MapFolderBorder 11 --test-suite=map_folder_border)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     khaoz_add_doctest(worlddata.MapFolderNames 6 --test-suite=map_folder_names)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE

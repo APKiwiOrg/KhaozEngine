@@ -171,6 +171,29 @@ TEST_CASE("things may stand on the floor that the model of an object brings") {
         const auto found = folder.map().find_name(name, budget);
         CHECK(std::get<std::vector<name_home>>(found).empty());
     }
+    // Format 9 saves no object on such a floor.
+    constexpr std::string_view file = "pieces/s_-1_-1.things.jsonl";
+    constexpr std::string_view stage = R"("id":"stage","kind":"deck","x":-2,"z":-56,"y":0,"yaw":0,"scale":1,"tags":[])";
+    const auto on_dock =
+        std::string(stage).append(R"(,"supportBinding":{"kind":"Surface","surfaceId":"dock/deck-support/floor"})");
+    border.folder.write({file, changed(border.folder.read(file), {stage, on_dock})});
+    const auto answer = border.pages();
+    const auto& failure = refused(answer);
+    CHECK(failure.fault == folder_fault::missing_target);
+    REQUIRE(failure.names);
+    CHECK(failure.names->thing == named_thing{"placement", "stage"});
+    CHECK(failure.names->target == named_thing{"surface", "dock/deck-support/floor"});
+}
+
+TEST_CASE("a building follows a chain only in the patch that it says") {
+    const border_map border;
+    constexpr std::string_view gate = R"("gate-top")";
+    CHECK_FALSE(rows_with(border.pages(), folder_kind::reach, gate).empty());
+    constexpr std::string_view band = R"("bandTop":{"id":"door-top","anchor":{"surfaceId":"hall-floor","slotX":)";
+    const auto here = std::string(band).append(R"("0")"), beside = std::string(band).append(R"("1")");
+    border.folder.write(
+        {border_map::things_file, changed(border.folder.read(border_map::things_file), {here, beside})});
+    CHECK(rows_with(border.pages(), folder_kind::reach, gate).empty());
 }
 
 TEST_CASE("a floor and a room of a model go with their names in its support file") {
@@ -202,11 +225,22 @@ TEST_CASE("a floor and a room of a model go with their names in its support file
         CHECK(found.names->thing == named_thing{"asset", "deck"});
     };
     // The hut stands nowhere here, but its deck has the same floor.
-    const auto renamed =
-        yard_models_with({{"assets/deck-support", changed_everywhere(plain, {R"("floor")", R"("plank")"})},
-                          {"assets/hut", changed_everywhere(hut, {"support/floor", "support/plank"})}});
+    constexpr std::string_view plank = R"(deck-support/oak \u0022plank\u0022\\)";
+    const auto renamed = yard_models_with(
+        {{"assets/deck-support", changed_everywhere(plain, {R"("floor")", R"("oak \u0022plank\u0022\\")"})},
+         {"assets/hut", changed_everywhere(hut, {"deck-support/floor", plank})}});
     changed_deck(border.models, renamed);
     refused_sign(renamed, {"surface", "stage/deck-support/floor"});
+    // Who stands on the floor has to write its name in the same way.
+    std::map<std::string_view, std::string> before;
+    for (const std::string_view things : {file, border_map::things_file}) {
+        before[things] = border.folder.read(things);
+        border.folder.write({things, changed_everywhere(before[things], {"deck-support/floor", plank})});
+    }
+    const auto stage_plank = std::string("stage/").append(plank);
+    CHECK_FALSE(rows_with(border.pages(renamed), folder_kind::reach, stage_plank).empty());
+    for (const auto& [things, text] : before)
+        border.folder.write({things, text});
 
     border.folder.write({file, changed(border.folder.read(file),
                                        {R"("supportBinding":{"kind":"Surface","surfaceId":"stage/deck-support/floor"})",
@@ -221,10 +255,11 @@ TEST_CASE("a floor and a room of a model go with their names in its support file
     changed_deck(with_room, border.models);
 }
 
-TEST_CASE("a light file with a new id and the same bytes is another model") {
-    const border_map border;
+namespace {
+
+/// The stage has given its light away, and that light is gone. So its model brings it no longer under this id.
+void give_light_away(const border_map& border) {
     constexpr std::string_view file = "pieces/s_-1_-1.things.jsonl";
-    // The object once gave its light away, and that light is gone. So the model brings it no longer under this id.
     const auto given_away =
         std::string(R"({"attachment":{"placementId":"stage","resourceId":"glow-light","resourceSha256":")")
             .append("bf31fed63e085cf0238c94528de5cd48d5a0b9014d0cab129ef155528dbe3713")
@@ -234,6 +269,13 @@ TEST_CASE("a light file with a new id and the same bytes is another model") {
             .append(64, 'a')
             .append("\"}],\"retired\":true}}\n\n{\"marker\"");
     border.folder.write({file, changed(border.folder.read(file), {R"({"marker")", given_away})});
+}
+
+} // namespace
+
+TEST_CASE("a light file with a new id and the same bytes is another model") {
+    const border_map border;
+    give_light_away(border);
     const auto renamed =
         yard_models_with({{"assets/manifest", changed_everywhere(read_bytes("fixtures/map/maps/yard/assets/manifest"),
                                                                  {R"("glow-light")", R"("glow-light-2")"})}});
@@ -258,36 +300,53 @@ TEST_CASE("a light file with a new id and the same bytes is another model") {
     CHECK(found.names->thing == named_thing{"asset", "deck"});
 }
 
-TEST_CASE("nothing else may have a name that a model brings, and nothing may move it") {
+TEST_CASE("nothing else may have a name that a model brings, and no transform moves it") {
     const border_map border;
-    const auto check = [&](const text_change& change, folder_fault fault,
-                           std::string_view file = border_map::things_file) {
+    const auto check = [&](const text_change& change) {
         CAPTURE(change.to);
-        const auto before = border.folder.read(file);
-        border.folder.write({file, changed(before, change)});
+        const auto before = border.folder.read(border_map::things_file);
+        border.folder.write({border_map::things_file, changed(before, change)});
         const auto answer = border.pages();
-        border.folder.write({file, before});
-        CHECK(refused(answer).fault == fault);
+        border.folder.write({border_map::things_file, before});
+        CHECK(refused(answer).fault == folder_fault::number_refused);
     };
-    check({R"({"light":{"payloadVersion":1,"id":"lantern")",
-           R"({"light":{"payloadVersion":1,"id":"stage/glow-light/glow")"},
-          folder_fault::number_refused);
-    check({R"({"surface":{"id":"raft")", R"({"surface":{"id":"stage/deck-support/floor")"},
-          folder_fault::number_refused);
+    const text_change taken_glow{R"({"light":{"payloadVersion":1,"id":"lantern")",
+                                 R"({"light":{"payloadVersion":1,"id":"stage/glow-light/glow")"};
+    check(taken_glow);
+    check({R"({"surface":{"id":"raft")", R"({"surface":{"id":"stage/deck-support/floor")"});
     constexpr std::string_view sill = R"("worldId":"prefab/wall-other/Surface/sill","numericId":null,"removed":false)";
-    check({sill, R"("worldId":"stage/deck-support/floor","numericId":null,"removed":false)"},
-          folder_fault::number_refused);
-    // Format 9 does not move it in a scene either. This transform would stand beside the stage.
-    const auto moving =
-        std::string(R"({"transform":{"kind":"Surface","ownerId":"stage/deck-support/floor","transform":)")
-            .append(R"({"x":-2,"y":1,"z":-56,"yawRadians":0,"scale":1},"sourceDigest":")")
-            .append(64, 'a')
-            .append("\"}}\n\n{\"marker\"");
-    check({R"({"marker")", moving}, folder_fault::missing_target, "pieces/s_-1_-1.things.jsonl");
+    check({sill, R"("worldId":"stage/deck-support/floor","numericId":null,"removed":false)"});
+    // The floor of the dock and a chain of a building, on which walls of others stand. Each transform rests, as in
+    // format 9, although it stands beside the thing that brings the name.
+    const auto still = pages_without_digests(border.pages());
+    for (const auto& [file, before_row, kind, name] :
+         {std::array<std::string_view, 4>{"pieces/s_-1_-1.things.jsonl", R"({"marker")", "Surface",
+                                          "dock/deck-support/floor"},
+          {border_map::things_file, R"({"transform":{"kind":"Surface","ownerId":"raft")", "Record",
+           "prefab/wall-far/Record/edge"}}) {
+        CAPTURE(name);
+        const auto resting = std::string(R"({"transform":{"kind":")")
+                                 .append(kind)
+                                 .append(R"(","ownerId":")")
+                                 .append(name)
+                                 .append(R"(","transform":{"x":-2,"y":1,"z":-56,"yawRadians":0,"scale":1},)")
+                                 .append(R"("sourceDigest":")")
+                                 .append(64, 'a')
+                                 .append("\"}}\n\n")
+                                 .append(before_row);
+        const auto before = border.folder.read(file);
+        border.folder.write({file, changed(before, {before_row, resting})});
+        CHECK(pages_without_digests(border.pages()) == still);
+        border.folder.write({file, before});
+    }
+
+    give_light_away(border);
+    const auto things = border.folder.read(border_map::things_file);
+    border.folder.write({border_map::things_file, changed(things, taken_glow)});
+    CHECK_FALSE(rows_with(border.pages(), folder_kind::ids, R"("stage/glow-light/glow")").empty());
 
     // The names of a building that is gone stay kept, whatever a model brings.
-    auto text = changed(border.folder.read(border_map::things_file),
-                        {sill, R"("worldId":"stage/deck-support/floor","numericId":null,"removed":false)"});
+    auto text = changed(things, {sill, R"("worldId":"stage/deck-support/floor","numericId":null,"removed":false)"});
     const auto building = text.find(R"({"instance":{"id":"wall-other")");
     text.insert(text.find("}}\n", building), R"(,"removed":true)");
     border.folder.write({border_map::things_file, text});
@@ -328,9 +387,17 @@ TEST_CASE("a thing changes with the floor or the chain that it stands on, and wi
                               .append(64, 'a')
                               .append("\"}}\n\n")
                               .append(raft);
-    check({raft, door_top}, {"Record:door-top", "Record:hall-door"});
+    check({raft, door_top}, {"Prefab:gate-top", "Record:door-top", "Record:hall-door"});
     // The second end of a chain in one building, which the strip of another one follows.
-    check({R"("x":"-89")", R"("x":"-88")"}, {"Prefab:wall-far", "Prefab:wall-long"});
+    check({R"("x":"-89")", R"("x":"-88")"},
+          {"Prefab:gate-low", "Prefab:wall-far", "Prefab:wall-long", "Prefab:wall-low"});
+}
+
+TEST_CASE("a building counts the chain of another one as the row that it would have alone") {
+    // Worked out from the format text, by hand and not with this code.
+    const border_map border;
+    const auto row = rows_with(border.pages(), folder_kind::reach, R"("wall-long")").front();
+    CHECK(canonical_items(row)[12] == R"("659f64bcd6ba45333f4fc3171e3cfa72")");
 }
 
 TEST_CASE("the digest of a record covers each moved floor under its points") {

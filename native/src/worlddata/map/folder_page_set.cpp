@@ -372,6 +372,8 @@ class page_writer {
 folder_answer<std::vector<written_file>>
 write_pages(const map_pieces& pieces, std::shared_ptr<const verified_assets> models, folder_budget& budget) noexcept {
     return folder_guarded({folder_kind::world}, [&]() -> folder_answer<std::vector<written_file>> {
+        if (models == nullptr)
+            return folder_failure{folder_fault::missing_target, {folder_kind::models}};
         budget_scope charged(budget);
         const fp::FpScope scope;
         auto files = page_writer(scope, pieces, std::move(models), budget).write();

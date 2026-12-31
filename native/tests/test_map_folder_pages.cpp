@@ -60,9 +60,15 @@ TEST_CASE("the pieces of the public maps give every page byte for byte") {
 }
 
 TEST_CASE("a name without a target is refused at the row that holds it") {
+    struct lost_name {
+        text_change change;
+        named_thing row;
+        named_thing target;
+    };
     const map_copy yard("yard"), cave("cave");
     const auto check = [](const map_copy& copy, const std::shared_ptr<const verified_assets>& models,
-                          std::string_view file, const text_change& change) {
+                          std::string_view file, const lost_name& lost) {
+        const auto& change = lost.change;
         CAPTURE(change.to);
         const auto before = copy.read(file);
         copy.write({file, changed(before, change)});
@@ -73,37 +79,74 @@ TEST_CASE("a name without a target is refused at the row that holds it") {
         CHECK(folder_path(failure.file) == file);
         const auto line = std::ranges::count(before.substr(0, before.find(change.from)), '\n') + 1;
         CHECK(failure.line == static_cast<std::uint64_t>(line));
+        REQUIRE(failure.names);
+        CHECK(failure.names->thing == lost.row);
+        CHECK(failure.names->target == lost.target);
     };
     const auto models = models_of("yard");
-    for (const text_change& lost : {
+    const named_thing crate{"placement", "crate"}, tower{"instance", "tower"};
+    for (const lost_name& lost : {
              // An object, a building and what its changes put in the place of a child.
-             text_change{R"("yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Space","spaceId":"a/room")",
-                         R"("yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Space","spaceId":"a/loft")"},
-             text_change{R"("numericId":"116","assetId":"item")", R"("numericId":"116","assetId":"iten")"},
+             lost_name{{R"("yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Space","spaceId":"a/room")",
+                        R"("yaw":0,"scale":1,"tags":[],"supportBinding":{"kind":"Space","spaceId":"a/loft")"},
+                       crate,
+                       {"record", "a/loft"}},
+             {{R"("numericId":"116","assetId":"item")", R"("numericId":"116","assetId":"iten")"},
+              crate,
+              {"asset", "iten"}},
+             {{R"("id":"tower","resourceId":"tower")", R"("id":"tower","resourceId":"spire")"},
+              tower,
+              {"prefab", "spire"}},
+             {{R"("assetId":"roof"}])", R"("assetId":"reef"}])"}, tower, {"asset", "reef"}},
              // The attachment of the deck has taken its floor over, so the model brings no other one.
-             text_change{
-                 R"("supportBinding":{"kind":"Surface","surfaceId":"prefab/b/Surface/deck%2Fdeck-support%2Ffloor")",
-                 R"("supportBinding":{"kind":"Surface","surfaceId":"b/deck/deck-support/floor")"},
-             text_change{R"("id":"tower","resourceId":"tower")", R"("id":"tower","resourceId":"spire")"},
-             text_change{R"("instanceId":"bath","binding":{"child":{"kind":"Light")",
-                         R"("instanceId":"balh","binding":{"child":{"kind":"Light")"},
+             {{R"("supportBinding":{"kind":"Surface","surfaceId":"prefab/b/Surface/deck%2Fdeck-support%2Ffloor")",
+               R"("supportBinding":{"kind":"Surface","surfaceId":"b/deck/deck-support/floor")"},
+              {"placement", "b/item"},
+              {"surface", "b/deck/deck-support/floor"}},
+             {{R"("instanceId":"bath","binding":{"child":{"kind":"Light")",
+               R"("instanceId":"balh","binding":{"child":{"kind":"Light")"},
+              {"transfer", "balh"},
+              {"instance", "balh"}},
              // The owners of lights, rooms under roofs and the floors that others paint.
-             text_change{R"("id":"sconce","owner":{"scope":"World","kind":"Placement","id":"a/roof")",
-                         R"("id":"sconce","owner":{"scope":"World","kind":"Placement","id":"a/reef")"},
-             text_change{R"("rooms":[{"scope":"World","kind":"Record","id":"a/room")",
-                         R"("rooms":[{"scope":"World","kind":"Record","id":"a/loft")"},
-             text_change{R"("paintTargetSurfaceId":"exterior")", R"("paintTargetSurfaceId":"interior")"},
-             text_change{R"({"roof":{"scope":"World","kind":"Placement","id":"bath/roof")",
-                         R"({"roof":{"scope":"World","kind":"Placement","id":"bath/reef")"},
+             {{R"("id":"sconce","owner":{"scope":"World","kind":"Placement","id":"a/roof")",
+               R"("id":"sconce","owner":{"scope":"World","kind":"Placement","id":"a/reef")"},
+              {"light", "sconce"},
+              {"placement", "a/reef"}},
+             {{R"("rooms":[{"scope":"World","kind":"Record","id":"a/room")",
+               R"("rooms":[{"scope":"World","kind":"Record","id":"a/loft")"},
+              {"roofGroup", "shared-huts"},
+              {"record", "a/loft"}},
+             {{R"("paintTargetSurfaceId":"exterior")", R"("paintTargetSurfaceId":"interior")"},
+              {"surface", "b/paint"},
+              {"surface", "interior"}},
+             {{R"({"roof":{"scope":"World","kind":"Placement","id":"bath/roof")",
+               R"({"roof":{"scope":"World","kind":"Placement","id":"bath/reef")"},
+              {"roof", "bath/reef"},
+              {"placement", "bath/reef"}},
              // The name of a removed building is kept, and nothing that lives has it.
-             text_change{R"("roof":{"scope":"World","kind":"Placement","id":"bath/roof"},"rooms")",
-                         R"("roof":{"scope":"World","kind":"Placement","id":"canopy/roof"},"rooms")"},
+             {{R"("roof":{"scope":"World","kind":"Placement","id":"bath/roof"},"rooms")",
+               R"("roof":{"scope":"World","kind":"Placement","id":"canopy/roof"},"rooms")"},
+              {"roofLink", "bath/roof-link"},
+              {"placement", "canopy/roof"}},
+             // A medium of map.json.
+             {{R"("medium":"bath/water")", R"("medium":"mud")"}, {"water", "bath/pool-water"}, {"medium", "mud"}},
          })
         check(yard, models, "pieces/s_0_-1.things.jsonl", lost);
-    // A medium of map.json.
-    check(yard, models, "pieces/s_0_-1.things.jsonl", {R"("medium":"bath/water")", R"("medium":"mud")"});
     check(cave, models_of("cave"), "pieces/s_0_0.ground.jsonl",
-          {R"("lowerChain":{"id":"back-wall-lower")", R"("lowerChain":{"id":"back-wall-loser")"});
+          {{R"("lowerChain":{"id":"back-wall-lower")", R"("lowerChain":{"id":"back-wall-loser")"},
+           {"patch", "cave-floor"},
+           {"record", "back-wall-loser"}});
+    // A refusal inside holds only the first part of a long name.
+    const auto things = yard.read("pieces/s_0_-1.things.jsonl");
+    const auto longer = std::string(R"("numericId":"116","assetId":")").append(200, 'i').append("\"");
+    yard.write({"pieces/s_0_-1.things.jsonl", changed(things, {R"("numericId":"116","assetId":"item")", longer})});
+    const auto answer = pages_of(yard.path(""), models);
+    CHECK(refused(answer).fault == folder_fault::missing_target);
+    REQUIRE(refused(answer).names);
+    CHECK(refused(answer).names->thing == crate);
+    CHECK_FALSE(refused(answer).names->target);
+    // Without any models there is not one page.
+    CHECK(refused(pages_of(cave.path(""), nullptr)).fault == folder_fault::missing_target);
 }
 
 TEST_CASE("old object numbers keep all forty bits of their page number") {
@@ -245,70 +288,73 @@ TEST_CASE("an object, a spawn and an area have a name that a person can see") {
     }
 }
 
-TEST_CASE("a transform and an attachment stand beside a living owner") {
+TEST_CASE("a transform moves only a row beside it, and an attachment needs its object there") {
     const map_copy copy("yard");
     const auto models = models_of("yard");
-    constexpr std::string_view file = "pieces/s_0_-1.things.jsonl";
-    const auto before = copy.read(file);
+    constexpr std::string_view file = "pieces/s_0_-1.things.jsonl", beyond = "pieces/s_-1_-1.things.jsonl";
+    const auto before = copy.read(file), before_beyond = copy.read(beyond);
     const auto line_of = [](std::string_view text, std::size_t at) {
         return static_cast<std::uint64_t>(std::ranges::count(text.substr(0, at), '\n') + 1);
     };
-    // Puts one more transform in its place among the others.
-    const auto with_transform = [&](std::string_view kind, std::string_view owner) {
+    // Puts one more transform in its place among the others, or before the floors.
+    const auto with_transform = [&](std::string text, std::string_view kind, std::string_view owner) {
         constexpr std::string_view start = R"({"transform":{"kind":")";
-        const auto head = [&](std::string_view of, std::string_view id) {
-            return std::string(start).append(of).append(R"(","ownerId":")").append(id).append("\"");
-        };
-        const auto made = head(kind, owner);
-        auto at = before.find(start);
-        while (before.substr(at, start.size()) == start &&
-               before.substr(at, before.find(",\"transform\"", at) - at) < made)
-            at = before.find("\n\n", at) + 2;
-        auto text = before;
-        text.insert(at, made + R"(,"transform":{"x":5,"y":1,"z":-7,"yawRadians":0.25,"scale":1},"sourceDigest":")" +
+        const auto made = std::string(start).append(kind).append(R"(","ownerId":")").append(owner).append("\"");
+        auto at = std::min(text.find(start), text.find(R"({"surface")"));
+        while (text.compare(at, start.size(), start) == 0 &&
+               text.substr(at, text.find(",\"transform\"", at) - at) < made)
+            at = text.find("\n\n", at) + 2;
+        text.insert(at, made + R"(,"transform":{"x":66,"y":1,"z":-7,"yawRadians":0.25,"scale":1},"sourceDigest":")" +
                             std::string(64, 'a') + "\"}}\n\n");
         return std::pair(text, at);
     };
+    enum class outcome : std::uint8_t { moves, rests, refused };
     struct owned_row {
         std::string_view kind;
         std::string_view owner;
-        bool stands;
+        outcome here;
+        outcome beyond;
     };
-    // Format 9 lets each of these through. It moves only the first two and the floor of map.json, and that floor
-    // would stand in things.
-    for (const auto& [kind, owner, stands] :
-         {owned_row{"Placement", "crate", true},
-          {"Light", "beacon", true},
-          {"Surface", "exterior", false},
-          // Children of a packed building, one by its own name and one that a model brings.
-          {"Placement", "a/roof", false},
-          {"Surface", "prefab/a/Surface/deck%2Fdeck-support%2Ffloor", false},
-          // The child of a removed building, a building, a thing of another kind and a thing of another square.
-          {"Placement", "canopy/roof", false},
-          {"Placement", "tower", false},
-          {"Marker", "crate", false},
-          {"Placement", "post", false},
-          {"Placement", "ghost", false},
-          {"WaterMedium", "ghost", false}}) {
-        CAPTURE(kind);
-        CAPTURE(owner);
-        const auto [text, at] = with_transform(kind, owner);
-        copy.write({file, text});
+    const auto still = pages_without_digests(pages_of(copy.path(""), models));
+    const auto check = [&](const owned_row& row, std::string_view things, const std::string& plain, outcome expected) {
+        CAPTURE(row.kind);
+        CAPTURE(row.owner);
+        CAPTURE(things);
+        const auto [text, at] = with_transform(plain, row.kind, row.owner);
+        copy.write({things, text});
         const auto answer = pages_of(copy.path(""), models);
-        CHECK(std::holds_alternative<written_files>(answer) == stands);
-        if (stands)
-            continue;
+        copy.write({things, plain});
+        if (expected != outcome::refused) {
+            CHECK((pages_without_digests(answer) == still) == (expected == outcome::rests));
+            return;
+        }
         const auto& failure = refused(answer);
         CHECK(failure.fault == folder_fault::missing_target);
+        CHECK(folder_path(failure.file) == things);
         CHECK(failure.line == line_of(text, at));
         REQUIRE(failure.names);
-        CHECK(failure.names->thing == named_thing{"transform", std::string(owner)});
-        REQUIRE(failure.names->target);
-        CHECK(failure.names->target->name == owner);
-        CHECK(failure.names->target->kind == (kind == "Placement" ? "placement"
-                                              : kind == "Surface" ? "surface"
-                                              : kind == "Marker"  ? "marker"
-                                                                  : "medium"));
+        CHECK(failure.names->thing == named_thing{"transform", std::string(row.owner)});
+        const auto kind = row.kind == "Placement" ? "placement" : row.kind == "Light" ? "light" : "surface";
+        CHECK(failure.names->target == named_thing{kind, std::string(row.owner)});
+    };
+    // Format 9 lets each of these through, wherever they stand. It moves only the first four in a scene, and the floor
+    // of map.json would stand in things.
+    for (const auto& row : {owned_row{"Placement", "crate", outcome::moves, outcome::refused},
+                            {"Light", "beacon", outcome::moves, outcome::refused},
+                            {"Placement", "post", outcome::refused, outcome::moves},
+                            {"Surface", "exterior", outcome::refused, outcome::refused},
+                            // Children of a packed building, one by its own name and one that a model brings.
+                            {"Placement", "a/roof", outcome::rests, outcome::rests},
+                            {"Surface", "prefab/a/Surface/deck%2Fdeck-support%2Ffloor", outcome::rests, outcome::rests},
+                            // The child of a removed building, a building and a thing of another kind.
+                            {"Placement", "canopy/roof", outcome::rests, outcome::rests},
+                            {"Placement", "tower", outcome::rests, outcome::rests},
+                            {"Marker", "crate", outcome::rests, outcome::rests},
+                            // What nobody has.
+                            {"Placement", "ghost", outcome::rests, outcome::rests},
+                            {"WaterMedium", "ghost", outcome::rests, outcome::rests}}) {
+        check(row, file, before, row.here);
+        check(row, beyond, before_beyond, row.beyond);
     }
 
     constexpr std::string_view attachment = R"({"attachment":{"placementId":"b/deck","resourceId":"deck-support")";

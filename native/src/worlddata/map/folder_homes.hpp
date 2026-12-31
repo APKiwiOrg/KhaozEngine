@@ -44,14 +44,17 @@ struct name_table {
     [[nodiscard]] const home_row* home_for(thing_kind kind, std::string_view id) const;
     /// The home of a living name by its plain text.
     [[nodiscard]] const home_row* living(thing_kind kind, std::string_view name) const;
+    /// The home of a living thing that has a row of its own, which nothing out of a building or a model has.
+    [[nodiscard]] const home_row* own_row(thing_kind kind, std::string_view id) const;
 };
 
 /// Throws folder_refused for a name or a number that is there twice, for a blank name of an object, a spawn or an area,
 /// and for a number that its square has not given. The budget keeps the charge for the rows.
 [[nodiscard]] name_table find_names(const map_pieces& pieces, const verified_assets& models, folder_budget& budget);
 /// The names in the rows of each square, and in what these rows bring, that stand in another square. Throws
-/// folder_refused for a row that names nothing living, and for a transform or an attachment whose owner is not in its
-/// square. A name inside of a building or of a model may name nothing, as in format 9.
+/// folder_refused for a row that names nothing living, and for a transform or an attachment whose owner stands in
+/// another square. A transform rests when its owner has no row of its own, and a name inside of a building or of a
+/// model may name nothing, as in format 9.
 [[nodiscard]] std::vector<name_entry> find_references(const map_pieces& pieces, const name_table& names,
                                                       const page_sources& sources, folder_budget& budget);
 

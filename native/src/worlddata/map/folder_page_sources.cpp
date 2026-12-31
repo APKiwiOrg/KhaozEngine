@@ -1,5 +1,6 @@
 #include "folder_page_sources.hpp"
 
+#include "folder_child_links.hpp"
 #include "folder_homes.hpp"
 #include "map_json.hpp"
 #include "normal_form.hpp"
@@ -101,7 +102,7 @@ page_sources::page_sources(const fp::FpScope& scope, const map_pieces& pieces, c
         const auto& square = pieces.squares[at];
         for (const auto floor : square.of(thing_list::surface))
             read_floor(floor);
-        read_transforms(square);
+        read_transforms(from, square);
         read_chains(square);
         read_buildings(from, at);
         read_objects(from, at);
@@ -127,16 +128,20 @@ void page_sources::read_floor(std::string_view floor) {
                                                                                : row_direction::positive_z});
 }
 
-void page_sources::read_transforms(const square_pieces& square) {
+void page_sources::read_transforms(const reading& from, const square_pieces& square) {
     const typed_rows<resource_transforms_block> typed(form_, square, thing_list::transform, budget_);
     if (!typed)
         return;
     const auto rows = square.of(thing_list::transform);
     for (std::size_t at = 0; at < rows.size(); ++at) {
         const auto& row = typed->rows()[at];
+        const canonical_object text(rows[at]);
+        // A transform whose owner has no row of its own rests, also when a building or a model brings that name.
+        const auto* home = from.names.own_row(kind_of_child(row.kind), text.at("ownerId"));
+        if (home == nullptr || home->entry.square != square.place)
+            continue;
         keep(node_bytes + row.owner_id.size());
         poses_.emplace(std::pair(std::string(row.kind), std::string(row.owner_id)), row.pose);
-        const canonical_object text(rows[at]);
         if (text.at("kind") == R"("Surface")")
             moved_floors_.emplace(text.at("ownerId"), text.at("transform"));
         else if (text.at("kind") == R"("Record")")
@@ -155,8 +160,9 @@ void page_sources::read_buildings(const reading& from, std::size_t at) {
     for (std::size_t row = 0; row < instances.size(); ++row) {
         auto& parts = buildings_[at].emplace_back();
         if (!instances[row].removed)
-            parts = at_row(square.row_of(thing_list::instance, row),
-                           [&] { return from.buildings.building(instances[row], budget_); });
+            parts =
+                with_models(square.row_of(thing_list::instance, row), "instance", square.of(thing_list::instance)[row],
+                            [&] { return from.buildings.building(instances[row], budget_); });
     }
 }
 

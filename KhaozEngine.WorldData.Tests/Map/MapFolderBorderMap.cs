@@ -123,12 +123,26 @@ internal static class MapFolderBorderMap
         Place("wall-dock", -14, Name("dock"), floor, Edge(DockFloor, MapPrefabReferenceScope.World, 0, 1));
         Place("wall-far", -8, Name("far"), floor, Edge(sill, MapPrefabReferenceScope.Local, -90, 0));
         // Its strip goes from its own chain to the one of the building before, with a square between them.
-        Place("wall-long", -5, Name("long"), floor, Edge(sill, MapPrefabReferenceScope.Local, 0, 0), Added(new MapPrefabRecordChild(new(MapPrefabChildKind.Record, "strip"),
-            new MapWallStrip("strip", new("edge", new(sill, 0, 0)), new(farEdge, new(farSill, 0, 0)), MapStripFacing.Front, 1), new(sill, 0, 0))
+        MapRecordRef own = new("edge", new(sill, 0, 0)), far = new(farEdge, new(farSill, 0, 0));
+        MapPrefabOverride ownEdge = Edge(sill, MapPrefabReferenceScope.Local, 0, 0);
+        Place("wall-long", -5, Name("long"), floor, ownEdge, Record(new MapWallStrip("strip", own, far, MapStripFacing.Front, 1),
+            PrefabFixtures.Ref("/value/lowerChain", "edge", sill), PrefabFixtures.Ref("/value/upperChain", farEdge, farSill, MapPrefabReferenceScope.World)));
+        // The other places that can name a chain outside: the lower one of a strip and the two bands of a portal.
+        Place("wall-low", -53, Name("low"), floor, ownEdge, Record(new MapWallStrip("strip", far, own, MapStripFacing.Front, 1),
+            PrefabFixtures.Ref("/value/lowerChain", farEdge, farSill, MapPrefabReferenceScope.World), PrefabFixtures.Ref("/value/upperChain", "edge", sill)));
+        Place("gate-low", -56, Name("gate"), floor, ownEdge, Gate(far, own,
+            PrefabFixtures.Ref("/value/bandBottom", farEdge, farSill, MapPrefabReferenceScope.World), PrefabFixtures.Ref("/value/bandTop", "edge", sill)));
+        Place("gate-top", -11, Name("top"), floor, ownEdge, Gate(own, new("door-top", new("hall-floor", 0, 0)),
+            PrefabFixtures.Ref("/value/bandBottom", "edge", sill), PrefabFixtures.Ref("/value/bandTop", "door-top", "hall-floor", MapPrefabReferenceScope.World)));
+        MapPrefabOverride Gate(MapRecordRef bottom, MapRecordRef top, params object[] bands)
         {
-            References = PrefabFixtures.Slots(PrefabFixtures.Anchor(sill), PrefabFixtures.Ref("/value/lowerChain", "edge", sill),
-                PrefabFixtures.Ref("/value/upperChain", farEdge, farSill, MapPrefabReferenceScope.World)),
-        }));
+            var hall = new MapRecordRef("hall", new("hall-floor", 0, 0));
+            MapLatticeVertex At(long x) => new(sill, MapLatticeAddress.Corner(x, 0));
+            return Record(new MapCavePortal("gate", hall, outside, [At(0), At(1)], bottom, top),
+                [PrefabFixtures.Ref("/value/fromSpace", hall.Id, hall.Anchor.SurfaceId, MapPrefabReferenceScope.World),
+                    PrefabFixtures.Ref("/value/toSpace", outside.Id, outside.Anchor.SurfaceId, MapPrefabReferenceScope.World),
+                    PrefabFixtures.Surf("/value/interval/0/surfaceId", sill), PrefabFixtures.Surf("/value/interval/1/surfaceId", sill), .. bands]);
+        }
         void Place(string id, float z, params MapPrefabOverride[] changes) => document = MapPrefabEdits.Prepare(document, assets,
             new MapPlacePrefab(id, "canopy", new(new(20, .25f, z), 0, 1)) { InitialOverrides = changes, ParentSpace = id == "pool" ? outside : null }).After;
 
@@ -157,14 +171,14 @@ internal static class MapFolderBorderMap
 
     static MapPrefabOverride Added(MapPrefabChild child) => new MapPrefabAddOverride(child.Key, child);
 
-    static MapPrefabOverride Edge(string surface, MapPrefabReferenceScope scope, long x, long z) => Added(new MapPrefabRecordChild(
-        new(MapPrefabChildKind.Record, "edge"), new MapBoundaryChain("edge", MapChainKind.Authored, null,
-            [new(new(surface, MapLatticeAddress.Corner(x, z)), 0), new(new(surface, MapLatticeAddress.Corner(x + 1, z)), 0)]), new("sill", 0, 0))
-    {
-        References = PrefabFixtures.Slots(PrefabFixtures.Anchor("sill"),
-            PrefabFixtures.Surf("/value/vertices/0/vertex/surfaceId", surface, scope),
-            PrefabFixtures.Surf("/value/vertices/1/vertex/surfaceId", surface, scope)),
-    });
+    static MapPrefabOverride Record(MapTopologyRecord record, params object[] slots) => Added(new MapPrefabRecordChild(
+        new(MapPrefabChildKind.Record, record.Id), record, new("sill", 0, 0))
+    { References = PrefabFixtures.Slots([PrefabFixtures.Anchor("sill"), .. slots]) });
+
+    static MapPrefabOverride Edge(string surface, MapPrefabReferenceScope scope, long x, long z) => Record(
+        new MapBoundaryChain("edge", MapChainKind.Authored, null,
+            [new(new(surface, MapLatticeAddress.Corner(x, z)), 0), new(new(surface, MapLatticeAddress.Corner(x + 1, z)), 0)]),
+        PrefabFixtures.Surf("/value/vertices/0/vertex/surfaceId", surface, scope), PrefabFixtures.Surf("/value/vertices/1/vertex/surfaceId", surface, scope));
 
     static void Add(MapDocument document, MapSurfacePatch patch, MapSurfaceRole role, int metres = 1)
     {

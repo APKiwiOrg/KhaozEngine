@@ -1,6 +1,7 @@
 #include "folder_refusal.hpp"
 
 #include "answer_errors.hpp"
+#include "canonical_text.hpp"
 #include "refusal_error.hpp"
 #include "root_digest.hpp"
 #include "scene_capture_checks.hpp"
@@ -86,6 +87,25 @@ void refuse_caught(const row_place& place) {
     if (of_the_row && !failure.line)
         failure.line = place.line();
     throw folder_refused(std::move(failure));
+}
+
+void refuse_caught(const row_place& place, std::string_view list, std::string_view row) {
+    try {
+        throw;
+    } catch (const refusal_error& refused) {
+        const auto& detail = refused.detail;
+        const auto kind = detail.subject_kind().view();
+        const bool prefab = kind == "prefab";
+        if (detail.reason == refusal_reason::reference_missing && (prefab || kind == "asset")) {
+            failure_names names{{list, canonical_decoded(canonical_object(row).at("id"))}};
+            // A refusal cuts a long name, and its first part would be another name.
+            if (const auto& model = prefab ? detail.resource_id() : detail.asset_id(); !model.truncated())
+                names.target = named_thing{prefab ? "prefab" : "asset", std::string(model.view())};
+            refuse_missing(place, std::move(names));
+        }
+    } catch (...) {
+    }
+    refuse_caught(place);
 }
 
 } // namespace khaoz::worlddata::map

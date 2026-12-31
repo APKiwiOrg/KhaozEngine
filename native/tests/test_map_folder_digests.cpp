@@ -238,6 +238,24 @@ TEST_CASE("an edit changes only the digests that cover it" * doctest::test_suite
         hidden.patches.front() = patch;
         CHECK(changed_kinds(digests, digest_square_kinds(scope, hidden, paint)) == std::set<std::string>{"paint"});
     }
+    SUBCASE("a transform counts for its square, whether anything has the name of its owner or not") {
+        for (const auto& [kind, digest] : {std::pair<std::string_view, std::string_view>{"Placement", "solid"},
+                                           {"Surface", "rooms"},
+                                           {"Record", "rooms"},
+                                           {"WaterBody", "water"},
+                                           {"Light", "lights"},
+                                           {"Marker", "game"}}) {
+            CAPTURE(kind);
+            auto square = example_square();
+            const auto resting = std::string(R"({"kind":")")
+                                     .append(kind)
+                                     .append(R"(","ownerId":"nobody","transform":{"x":1,"y":0,"z":2,)")
+                                     .append(R"("yawRadians":0,"scale":1},"sourceDigest":""})");
+            list(square, thing_list::transform).push_back(resting);
+            CHECK(changed_kinds(before, digest_square_kinds(scope, square, {})) ==
+                  std::set<std::string>{std::string(digest)});
+        }
+    }
     SUBCASE("a square without a row has no digest") {
         for (const auto& digest : digest_square_kinds(scope, {}, {}))
             CHECK_FALSE(digest);

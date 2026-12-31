@@ -133,6 +133,17 @@ inline folder_answer<written_files> pages_of(const std::filesystem::path& folder
     return write_pages(pieces.pieces(), models, budget);
 }
 
+/// The pages that say where things reach and where names stand, by their paths. The others hold the digests of squares.
+inline std::map<std::string, std::string> pages_without_digests(const folder_answer<written_files>& answer) {
+    if (const auto* failure = std::get_if<folder_failure>(&answer))
+        FAIL(describe(*failure));
+    std::map<std::string, std::string> pages;
+    for (const auto& [name, text] : std::get<written_files>(answer))
+        if (name.kind != folder_kind::world && name.kind != folder_kind::region)
+            pages.emplace(folder_path(name).value_or(""), text);
+    return pages;
+}
+
 /// The rows of a page that hold a text.
 inline std::vector<std::string_view> rows_with(const folder_answer<written_files>& answer, folder_kind kind,
                                                std::string_view part) {

@@ -26,7 +26,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapFolderNameTraceTests
 {
     const string TraceFile = "folder-names.tsv";
-    const string Room = "prefab/a/Record/room", Ceiling = "prefab/a/Surface/ceiling", Deck = "prefab/a/Surface/deck%2Fdeck-support%2Ffloor";
+    const string Room = "prefab/a/Record/room", Ceiling = "prefab/a/Surface/ceiling", Deck = "prefab/a/Surface/deck%2Fdeck-support%2Ffloor", OwnItem = "prefab/b/Placement/item";
     static readonly MapPatchKey Ground = new("exterior", 0, 0), Indoors = new(Deck, 0, 0), Elsewhere = new("exterior", 200, 0), Sill = new("sill", 0, 0);
     static readonly MapRecordRef Outside = new("exterior", Ground), Low = new("low", Ground);
 
@@ -73,11 +73,11 @@ public sealed class MapFolderNameTraceTests
         yield return Sign("in a room of a building", "ref record " + Room, In(Room));
         yield return Sign("in a room that is a chain", "ref record low", In("low"));
         yield return Sign("in a room that is missing", "no record ghost", In("ghost")); // The same.
-        yield return Bulb("of an object of a building", "ref placement prefab/a/Placement/item", "prefab/a/Placement/item");
+        yield return Bulb("of an object of a building", "", OwnItem);
         yield return Bulb("of an object that is missing", "no placement ghost", "ghost");
-        const string roof = "prefab/a/Placement/roof";
-        yield return Link("over a room of a building", $"ref placement {roof}\tref record {Room}", roof, Room);
-        yield return Link("over a room that is a chain", $"ref placement {roof}\tref record low", roof, "low");
+        const string roof = "prefab/b/Placement/roof";
+        yield return Link("over a room of a building", "ref record " + Room, roof, Room);
+        yield return Link("over a room that is a chain", "ref record low", roof, "low");
         yield return Link("of an object that is missing", "no placement ghost", "ghost", Room); // The same.
         yield return Link("over a room that is missing", "no record ghost", roof, "ghost"); // The same.
         yield return Link("with a group that is missing", "no roofGroup ghost", roof, Room, "ghost"); // The same.
@@ -93,10 +93,12 @@ public sealed class MapFolderNameTraceTests
         yield return Pond("in a medium that is missing", "no medium ghost", "ghost", Outside);
         foreach (bool mask in new[] { true, false })
         {
-            yield return Moss("fine", "", mask, World(Kind.Surface, "exterior"), On("exterior"));
+            // A mask of a floor in the settings stands where its shape stands.
+            var owner = mask ? World(Kind.Surface, "exterior") : World(Kind.Placement, OwnItem);
+            yield return Moss("fine", "", mask, owner, On("exterior"));
             yield return Moss("owned by an object that is missing", "no placement ghost", mask, World(Kind.Placement, "ghost"), On("exterior")); // The same, and the window of format 9 works.
-            yield return Moss("on a floor that is missing", "no surface ghost", mask, World(Kind.Surface, "exterior"), On("ghost"));
-            yield return Moss("in a room that is missing", "no record ghost", mask, World(Kind.Surface, "exterior"), In("ghost")); // The same, and the window of format 9 works.
+            yield return Moss("on a floor that is missing", "no surface ghost", mask, owner, On("ghost"));
+            yield return Moss("in a room that is missing", "no record ghost", mask, owner, In("ghost")); // The same, and the window of format 9 works.
         }
 
         yield return Records("strip between two chains", "", Wall(new("high", Ground)));
@@ -191,7 +193,12 @@ public sealed class MapFolderNameTraceTests
         Assert.All(before, row => Assert.Contains(after, r => Key(r) == Key(row)));
     }
 
-    // The ground, the building "a" and the post are in the square (0, -1), and everything that a case adds in the one to its west.
+    static MapSpaceFootprint Domain(string id, MapPatchKey slot, int firstX) => new(id, Outside, slot,
+        Enumerable.Range(0, 16).SelectMany(z => Enumerable.Range(firstX, 16).Select(x => z * 64 + x)).ToArray(),
+        new(MapBoundKind.SupportFloor, "exterior", null), new(MapBoundKind.OpenTop, null, null));
+
+    // The building "a" and the post are in the square (0, -1), the building "b" and everything that a case adds in the one to its
+    // west. The room of "a" lies on both sides of the border.
     static MapDocument Base(MapAssetClosure assets)
     {
         MapDocument document = MapDocumentFile.LoadText(PrefabFixtures.FormatSixJson(false));
@@ -209,15 +216,17 @@ public sealed class MapFolderNameTraceTests
         document.Placements.Add(new() { Id = "post", Kind = "post", AssetId = "lantern", X = 12, Y = 0, Z = -12, Scale = 1 });
         var patch = PrefabFixtures.Patch("exterior", 16, 16, -200);
         patch.Records.Add(new MapSpaceDoc("exterior", MapSpaceKind.Exterior, null, null, [], [], [], []));
-        patch.Records.Add(new MapSpaceFootprint("exterior-domain", Outside, Ground,
-            Enumerable.Range(0, 16).SelectMany(z => Enumerable.Range(0, 16).Select(x => z * 64 + x)).ToArray(),
-            new(MapBoundKind.SupportFloor, "exterior", null), new(MapBoundKind.OpenTop, null, null)));
+        patch.Records.Add(Domain("exterior-domain", Ground, 0));
         patch.Records.Add(Line("low", "exterior"));
         patch.Records.Add(Line("high", "exterior", 100));
         document.Surfaces.Patches.Add(Ground, patch);
+        var west = PrefabFixtures.Patch("exterior", 16, 16, -200);
+        (west.Key, west.CellMinX) = (new("exterior", -1, 0), 48);
+        west.Records.Add(Domain("exterior-west", west.Key, 48));
+        document.Surfaces.Patches.Add(west.Key, west);
         document.Surfaces.Refs.Add(PrefabFixtures.Surface("exterior", MapSurfaceRole.SupportFloor));
         MapScenesBuilder.Seal(document);
-        document = Place(document, assets, new MapPlacePrefab("a", "hut", new(new(4, 0, -4), 0, 1)) { ParentSpace = Outside });
+        document = Place(document, assets, new MapPlacePrefab("a", "hut", new(new(1, 0, -4), MathF.PI, 1)) { ParentSpace = Outside });
         document = Place(document, assets, new MapPlacePrefab("b", "canopy", new(new(-6, 0, -8), 0, 1)) { ParentSpace = Outside });
         // The numbers of a building that a case places again end below this mark.
         document.NumericIdHighWaterMark = 300;
@@ -308,10 +317,10 @@ public sealed class MapFolderNameTraceTests
         ("building in a room " + name, "", (document, _) => Change(document, building, b => b with { ParentSpace = parent }));
 
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Object(string name, string answer, MapSupportBinding support) => Own("object " + name, answer, d =>
-        d.Placements.Add(new() { Id = "thing", Kind = "item", AssetId = "item", X = 5, Z = -5, Scale = 1, SupportBinding = support }));
+        d.Placements.Add(new() { Id = "thing", Kind = "item", AssetId = "item", X = -1, Z = -2, Scale = 1, SupportBinding = support }));
 
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Sign(string name, string answer, MapSupportBinding support) => Own("marker " + name, answer, d =>
-        Intent(d, markers: [new(2, "sign", "Sign", new(5, 0, -5), 0, "landmark", true, []) { HeightMode = MapMarkerHeightMode.Support, SupportBinding = support }]));
+        Intent(d, markers: [new(2, "sign", "Sign", new(-1, 0, -2), 0, "landmark", true, []) { HeightMode = MapMarkerHeightMode.Support, SupportBinding = support }]));
 
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Bulb(string name, string answer, string owner) => Own("light " + name, answer, d =>
         Intent(d, lights: [new(1, "bulb", World(Kind.Placement, owner), new(0, 1, 0), Vector3.One, 1, 4, false)]));
@@ -320,11 +329,11 @@ public sealed class MapFolderNameTraceTests
         Intent(d, links: [new("link", World(Kind.Placement, roof), [World(Kind.Record, room)], groups.Select(g => World(Kind.RoofGroup, g)).ToArray(), 3)]));
 
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Pond(string name, string answer, string medium, MapRecordRef cover) => Own("water " + name, answer, d =>
-        d.Water!.Bodies.Add(Water("pond", medium, cover)));
+        d.Water!.Bodies.Add(Water("pond", medium, cover, -9)));
 
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Moss(string name, string answer, bool mask, MapPrefabReference owner, MapSupportBinding support) =>
         Own((mask ? "plant mask " : "plant owner ") + name, answer, d => d.Foliage = mask
-            ? Plants([new("mask", owner, support, MapFoliageClearanceKind.Solid, new MapFoliageRect(8, 8, 9, 9))], []) : Plants([], [new(owner, support)]));
+            ? Plants([new("mask", owner, support, MapFoliageClearanceKind.Solid, new MapFoliageRect(-9, -9, -8, -8))], []) : Plants([], [new(owner, support)]));
 
     static (string, string, Func<MapDocument, MapAssetClosure, MapDocument>) Records(string name, string answer, params MapTopologyRecord[] records) =>
         Own("ground, " + name, answer, d => d.Surfaces.Patches[Ground].Records.AddRange(records));
@@ -354,8 +363,8 @@ public sealed class MapFolderNameTraceTests
         new MapPrismDomain("den-domain", 1, new("den", Ground), Outside, building, storey, new(MapLatticeFrame.ImportedMetreCentimetre, [new MapWaterRect(8, 8, 10, 10)], []), 0, 3),
     ];
 
-    static MapWaterBodyDoc Water(string id, string medium, MapRecordRef cover) =>
-        new(id, 0, medium, "pool-material", new(MapLatticeFrame.ImportedMetreCentimetre, [new(8, 2, 9, 3)], []), [cover]);
+    static MapWaterBodyDoc Water(string id, string medium, MapRecordRef cover, long x = 8) =>
+        new(id, 0, medium, "pool-material", new(MapLatticeFrame.ImportedMetreCentimetre, [new(x, 2, x + 1, 3)], []), [cover]);
 
     static MapFoliageSet Plants(MapFoliageMask[] masks, MapFoliageOwnerSupport[] owners, MapSupportBinding? support = null) => new(1, [new(1, "moss", support ?? On("exterior"), 8, -16, .25f, 32, 32, MapRowDirection.PositiveZ, 23, .5f, .8f, 1.4f, -.01f, [new("item", 1)], [1],
         [new(1, "material", MapFoliageMaterialKind.Ordinary)], new("legacy-tile", 1, 0), true, false, 0, 0, [], [], masks, owners, [])]);

@@ -44,6 +44,7 @@ struct level_counts {
     std::size_t rows{}, used{}, upper{}, upper_used{}, differ{}, used_differ{}, by_band{}, today_wrong{}, new_wrong{},
         lacking{};
     std::size_t in_air{}, in_ledge{}; ///< Other answers than today where no body stands: on a link, or in the ground.
+    std::size_t late{}, latest{}, staying{}; ///< Waypoints taken later than they could be, and those never taken.
     std::map<std::string, std::size_t> kinds;
 };
 
@@ -117,11 +118,14 @@ class side_probe {
     }
 };
 
-/// Walks bodies along routes, some of them swaying to the side, and asks on every tick for the level of their leg.
+/// Walks bodies along routes, some of them swaying to the side, and asks on every tick for the level of their leg. A
+/// waypoint is taken when the answer is yes, as a follower does it.
 class level_walker {
   public:
     static constexpr float accept = 0.6F;
     static constexpr float tick_length = 0.1F;
+    /// A body that gets no yes for so many ticks at a waypoint, and comes no nearer to it, stays there.
+    static constexpr std::size_t patience = 20;
 
     level_walker(khaoz_worldstore_token token, const nav_test::whole_map& whole, unsigned seed)
         : pieces_(nav_test::cut_and_read(whole)), world_(pieces_), judge_(token, whole, pieces_),
@@ -215,35 +219,78 @@ class level_walker {
             return;
         walker_state body{route.start, under, nav_test::layer_at(map(), route.start).layer};
         float side = 0.0F;
-        std::size_t index = 0;
+        std::size_t index = 0, waited = 0;
         std::uniform_real_distribution<float> pull(-0.15F, 0.15F);
         for (int tick = 0; tick < 20'000 && index < route.steps.size(); ++tick) {
             side = std::clamp(side + pull(sway_), -aside, aside);
             const auto& target = route.steps[index];
-            const auto feet = beside(body.feet, target, side);
-            while (index < route.steps.size() && consumed(route, index, feet, body.layer, std::abs(side) > radius_))
-                ++index;
+            const auto [feet, carrier] = pushed(body, target, side);
+            auto& counts = counts_.at(std::abs(side) > radius_ ? 1 : 0);
+            auto next = tick_answer::on;
+            for (; index < route.steps.size(); ++index, waited = 0) {
+                next = consumed(route, index, feet, carrier, std::abs(side) > radius_);
+                if (next != tick_answer::taken)
+                    break;
+                counts.late += static_cast<std::size_t>(waited > 0);
+                counts.latest = std::max(counts.latest, waited);
+            }
+            waited += static_cast<std::size_t>(next == tick_answer::waits);
+            if (waited > patience + static_cast<std::size_t>(2.0F * accept / tick_length)) {
+                ++counts.staying;
+                std::cout << "LEVELS   stays, " << name_ << " waypoint " << index << " feet " << feet.x << ' ' << feet.y
+                          << ' ' << feet.z << '\n';
+                return;
+            }
             if (index < route.steps.size() && !step(route, index, body))
                 return;
         }
     }
 
-    [[nodiscard]] static khaoz_nav_vector beside(khaoz_nav_vector feet, const route_step& target, float side) {
-        const float dx = target.x - feet.x;
-        const float dz = target.z - feet.z;
+    struct pushed_body {
+        khaoz_nav_vector feet;
+        std::optional<int32_t> layer;
+    };
+
+    /// Pushes a body to the side. It rests wherever stands lead on, and keeps its last height beyond them.
+    [[nodiscard]] pushed_body pushed(const walker_state& body, const route_step& target, float side) const {
+        const float dx = target.x - body.feet.x;
+        const float dz = target.z - body.feet.z;
         const float length = std::hypot(dx, dz);
-        return length < 0.01F ? feet
-                              : khaoz_nav_vector{feet.x - dz / length * side, feet.y, feet.z + dx / length * side};
+        pushed_body now{body.feet, body.layer};
+        if (length < 0.01F)
+            return now;
+        const float reach = map().layers.front().grid.cell_size * 0.5F;
+        const int parts = static_cast<int>(std::ceil(std::abs(side) / reach));
+        auto stand = body.stand;
+        bool rests = body.layer.has_value();
+        for (int part = 1; part <= parts; ++part) {
+            const float aside = side * static_cast<float>(part) / static_cast<float>(parts);
+            now.feet.x = body.feet.x - dz / length * aside;
+            now.feet.z = body.feet.z + dx / length * aside;
+            const khaoz_nav_rest_point point{now.feet.x, now.feet.z, stand};
+            khaoz_nav_rest rest{};
+            REQUIRE(khaoz_nav_rest_heights(world(), &point, 1, &rest) == KHAOZ_OK);
+            rests &= rest.state == KHAOZ_NAV_REST_FOUND;
+            if (rests) {
+                now = {{point.x, rest.height, point.z}, layer_of(rest.stand)};
+                stand = rest.stand;
+            }
+        }
+        if (!rests && now.layer)
+            now.layer = carrier_of(now.feet).value_or(*now.layer);
+        return now;
     }
 
-    /// Asks for the active waypoint as a follower does, and says whether the body is there.
-    [[nodiscard]] bool consumed(const walked_route& route, std::size_t index, khaoz_nav_vector feet,
-                                std::optional<int32_t> truth, bool far_aside) {
+    /// What a body does about its active waypoint: goes on to it, waits beside it on its level for a yes, or takes it.
+    enum class tick_answer : uint8_t { on, waits, taken };
+
+    [[nodiscard]] tick_answer consumed(const walked_route& route, std::size_t index, khaoz_nav_vector feet,
+                                       std::optional<int32_t> truth, bool far_aside) {
         auto& counts = counts_.at(far_aside ? 1 : 0);
         const auto& target = route.steps[index];
         // A mover asks about a drop only once the body is in the column where it lands.
         if (target.kind == KHAOZ_NAV_WAYPOINT_DROP && !same_column(target, feet))
-            return false;
+            return tick_answer::on;
         const bool used = std::hypot(target.x - feet.x, target.z - feet.z) <= accept;
         const auto today = nav_test::layer_at(map(), feet);
         const bool on = today.layer == target.layer;
@@ -251,8 +298,6 @@ class level_walker {
         khaoz_nav_world_verdict verdict{};
         REQUIRE(khaoz_nav_world_check_levels(world(), &asked, 1, &verdict) == KHAOZ_OK);
         const bool now = verdict.verdict == KHAOZ_NAV_VERDICT_YES;
-        if (truth)
-            truth = carrier_of(feet).value_or(*truth);
         const bool real = truth ? *truth == target.layer : on;
         const bool stands = truth && !in_ground(feet);
         ++counts.rows;
@@ -289,7 +334,10 @@ class level_walker {
                       << " to " << target.x << ' ' << target.z << " layer " << target.layer << " body on "
                       << truth.value_or(-1) << " today " << on << " new " << now << '\n';
         }
-        return used && real;
+        // A wrong yes is counted and not followed, because the body would leave its route.
+        if (!used || !real)
+            return tick_answer::on;
+        return now ? tick_answer::taken : tick_answer::waits;
     }
 
     /// The layer whose stand lies at the height of the feet. Sway can take them across a border of layers.
@@ -464,12 +512,14 @@ TEST_SUITE("nav_world_levels_diagnostic") {
             for (const auto* counts : {&within, &farther}) {
                 const auto& found = *counts;
                 CHECK(found.lacking == 0);
+                CHECK(found.staying == 0);
                 std::cout << "LEVELS " << file.stem().string()
                           << (counts == &within ? " within the radius" : " farther") << " rows " << found.rows
                           << " near " << found.used << " to an upper layer " << found.upper << " near "
                           << found.upper_used << " differ " << found.differ << " near and differ " << found.used_differ
                           << " by band " << found.by_band << " today wrong " << found.today_wrong << " new wrong "
-                          << found.new_wrong << " in the air " << found.in_air << " in the ground " << found.in_ledge
+                          << found.new_wrong << " late " << found.late << " latest " << found.latest << " staying "
+                          << found.staying << " in the air " << found.in_air << " in the ground " << found.in_ledge
                           << '\n';
                 for (const auto& [kind, times] : found.kinds)
                     std::cout << "LEVELS   " << kind << ": " << times << '\n';

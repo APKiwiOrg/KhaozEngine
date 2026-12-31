@@ -3351,10 +3351,9 @@ the associated budget. An update drains the queue outside the publication locks,
 A retained route covers the blocks within the body's radius and half a cell along its walking legs and at airborne
 endpoints. The half cell on each axis is there because the height at which a body rests between the middle of a column
 and its border depends on the next column too. Those are the same blocks that a question asks for before it delivers the
-route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each
-step all the same, also before the first: a change in between can have replaced a block, and one that the budget refused
-can have asked old searches and routes to let go. Then the search answers `CHANGED` and the route zero, although the
-published list is still the same.
+route, unless it closed missing blocks. Ask `khaoz_nav_route_step` before each step all the same, also before the first:
+a change in between can have replaced a block, and one that the budget refused can have asked old searches and routes to
+let go. Then the search answers `CHANGED` and the route zero, although the published list is still the same.
 
 Each view and hold has its own release call. A view of a path world also works with the start, segment, cell and
 column calls. The ordinary path batch can use it for a one-off question. Use `khaoz_nav_world_path` for a question that
@@ -3389,8 +3388,8 @@ buffer. Its next resume starts the same question over.
 
 A search does not ask for a block that a step only touches. Before a route is delivered, each block within the body's
 radius and half a cell of its legs has to be there, and the question stops at the first one that is not. When it has
-come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a question asks only
-beside those.
+come, the same route is delivered. A list notes for each block in which directions an existing block is missing, so a
+question asks only beside those.
 
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
@@ -3463,27 +3462,40 @@ is enough, so the answer does not depend on how the map lies.
 
 | In the column of the feet | On the level of the leg |
 | --- | --- |
-| The level has a stand | When it rests at the height nearest to the feet, the lower one of two, and the body is not under it |
-| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every other stand there, where a tie goes to the other one, and the body is not under it |
+| The level has a stand | When it is the nearest one to the feet, the lower of two, and the body is not under it |
+| It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way and nearer to it than to every stand there, the body is not under it, and no other floor comes into question |
 | It has none, and in a column before it another stand lay within a step of that height | No |
 | The column lies beyond the edge | As without any stand |
 
-A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
-never goes on behind a hole: what stands there may be another deck behind a rail. A body is under a level when the level
-is at least its height and at least one and a half steps over the feet. It is also under it when it fits between the level and a
-captured surface that the feet are nearer to, whether or not anybody may stand there, because on a slope the feet can be
-higher than the middle of their column. Any other body below a level is on its way up to it: just over the border of a
-column it still has the height of the slope that it came from. A height is at least twice the radius here, and a step at
-least a millimetre, or a body without one would lose its own level to rounding.
+A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no.
 
-Every waypoint lies in the middle of its column, and a body that rests there is always on the level of its leg, or it
-would wait for ever. The heights here are those of the middle too, while towards a corner of its column a level rises or
-falls by up to one and a half steps. For a body low enough to fit between two levels that near each other the answer is only sure in the middle. Near
-the rim it can get no on its own level, so it has to steer on to the middle, and yes for the other one.
+*Heights.* The stands are compared by the height at which the body would rest at the very point of its feet, the one of
+`khaoz_nav_rest_heights`. The height in the middle of a column is not enough: towards a corner a level can rise or fall
+by a step and a half, which is more than the room between two floors of a low body. So a body that rests in the column of
+a waypoint, on its stand, is always on the level of the leg, wherever in the column it is.
+
+*Under a level.* A body is under a level that lies at least its height over the feet. It is also under it when it fits
+between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
+body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
+millimetre, or a body without one would lose its own level to rounding.
+
+*Floors without a stand.* A [floor that carries no stand](src/worlddata/nav/level_floors.hpp) does not say which level it
+belongs to. So the floors of each column on the way are followed by steps from the last stand of the level, and from all
+others beside it. When the level can have gone on to another floor than the one under the feet, or another level to that
+one, the answer is no. Two floors only count as two when a body can fit between them, so this concerns bodies lower than
+about three steps. The creature walks on, and a waypoint always lies on a stand.
+
+*Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
+
+*Cost.* The heights at the feet take the neighbour columns, about as much work as all the rest. A block therefore stores
+for each stand [how far its height can be from the middle one](src/worlddata/nav/rest_spread.cpp) within its column, and
+the exact heights are only worked out where that range leaves the answer open. The range comes from the block alone. A
+stand at the border of its block has none, so no neighbour can make it wrong and the order in which blocks come does not
+matter. It takes four bytes for each surface and body, and nothing in a level block.
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
-a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes
-for the level below them too. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
+a deck the answer can be yes. Feet on a surface where nothing may stand can get yes for the level below them
+too while that lies less than the body's height under them. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is
 refused as a wrong argument.
 
 The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
@@ -3493,11 +3505,13 @@ the level of the deck.
 
 A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
 route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
-column on the three ways lies within the body's radius of the leg when the feet do, and a current route holds the
-blocks of all those columns, so such feet never get it. A follower that takes a waypoint early stands farther from its
-next leg for some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on until it comes
-closer. During a drop the route may be old. Pass the drop then: the blocks that it holds answer, also when the newest
-list has others in their place, and every other block that exists counts as missing.
+column on the three ways lies within the body's radius of the leg when the feet do, the columns beside the feet lie
+within half a cell more, and a current route holds the blocks of all of these, so such feet never get it. A question
+that closed missing blocks is the exception. A follower that takes a waypoint early stands farther from its next leg for
+some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on until it comes closer. During a
+drop the route may be old. Pass the drop then: the blocks that it holds answer, also when the newest list has others in
+their place, and every other block that exists counts as missing. A landing in the last column before a block that the
+drop does not hold gets `BLOCK` between its middle and that border.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

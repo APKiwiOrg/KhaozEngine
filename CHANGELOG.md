@@ -428,7 +428,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `khaoz_nav_world_find_starts`, `khaoz_nav_world_check_segments`, `khaoz_nav_world_list_cells` and
     `khaoz_nav_world_read_columns` name the block that an answer lacks.
   - `khaoz_nav_world_check_levels` tells whether a body is on the level of the leg that it follows, and
-    `khaoz_nav_world_stands_under` names the stand under it.
+    `khaoz_nav_world_stands_under` names the stand under it. The level is judged by the height at which the body would
+    rest at the very point of its feet, so it also holds for a low body between floors close above each other. Where a
+    floor carries no stand and could belong to another level too, the answer is no and the body walks on.
   - A route waits for, and holds, the blocks within half a cell more than the body's radius, because the height beside
     it depends on them.
   - No public managed type uses them yet.

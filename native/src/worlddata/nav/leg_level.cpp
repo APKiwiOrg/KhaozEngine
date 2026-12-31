@@ -1,4 +1,5 @@
 #include "leg_level.hpp"
+#include "level_heights.hpp"
 #include "line_crossings.hpp"
 
 #include <algorithm>
@@ -11,12 +12,11 @@ namespace {
 /// Follows a level by the notes from column to column of a straight line.
 class level_way {
   public:
-    level_way(level_columns& columns, node start) noexcept
-        : columns_(&columns), step_(std::max(static_cast<float>(columns.numbers().step), 0.001F)), last_(start) {
+    level_way(level_columns& columns, node start) noexcept : columns_(&columns), size_(columns.size()), last_(start) {
         const auto* body = columns.at({start.x, start.z});
         there_ = body && start.layer >= 0 && start.layer < stand_count(*body, {start.x, start.z});
         if (there_)
-            height_ = resting(*body, start);
+            stand_on(*body, start);
     }
 
     void walk(ground_point from, ground_point to) noexcept {
@@ -44,47 +44,36 @@ class level_way {
     }
 
     /// Whether feet at the end of the way are on its level. No column stands for one beyond the edge.
-    [[nodiscard]] bool holds(std::optional<direction> column, float feet) const noexcept {
+    [[nodiscard]] bool holds(std::optional<direction> column, khaoz_nav_vector feet) const noexcept {
         if (!there_)
             return false;
-        const auto nearest = column ? columns_->nearest(*column, feet) : near_stand{};
-        if (is_under(column, feet))
+        const auto ends_in = [&](direction other) { return column && other.x == column->x && other.z == column->z; };
+        if (ends_in({last_.x, last_.z}))
+            return feet_at_level(*columns_, column, feet,
+                                 {height_, stand_here{static_cast<uint8_t>(last_.layer), surface_}});
+        if (replaced_ && !ends_in(*replaced_))
             return false;
-        if (column && last_.x == column->x && last_.z == column->z)
-            return nearest.height == height_; // Two stands can rest at one height.
-        if (replaced_ && !(column && replaced_->x == column->x && replaced_->z == column->z))
-            return false;
-        const float distance = std::abs(feet - height_);
-        return distance <= step_ && distance < nearest.distance;
+        return feet_at_level(*columns_, column, feet, {height_, std::nullopt}) &&
+               !(column && trail_.in_doubt(columns_->floors(*column), feet.y, size_));
     }
 
   private:
-    /// Whether the body has room between the level and its feet, or a floor that they are nearer to. Between the middle
-    /// of a column and a corner a level can fall by one and a half steps, which can be more than the height of a body.
-    [[nodiscard]] bool is_under(std::optional<direction> column, float feet) const noexcept {
-        const auto& body = columns_->numbers();
-        // A capsule is at least as high as it is wide.
-        const float room = std::max(static_cast<float>(std::max(body.height, 2.0 * body.radius)), 0.001F);
-        return height_ - feet >= std::max(room, 1.5F * step_) ||
-               (column && columns_->has_floor_under(*column, height_, feet, room));
-    }
     [[nodiscard]] static stand_place place_of(node stand) noexcept {
         return {in_block_of(stand.x), in_block_of(stand.z), static_cast<uint8_t>(stand.layer)};
     }
     [[nodiscard]] static int32_t stand_count(const block_body& body, direction column) noexcept {
         return static_cast<int32_t>(body.stand_count(in_block_of(column.x), in_block_of(column.z)));
     }
-    [[nodiscard]] static float resting(const block_body& body, node stand) noexcept {
-        return body.resting(body.surface_of(place_of(stand)));
+    void stand_on(const block_body& body, node stand) noexcept {
+        last_ = stand;
+        surface_ = body.surface_of(place_of(stand));
+        height_ = body.resting(surface_);
     }
 
     /// The rank that the note of the last stand names in a column beside it, or no_rank.
     [[nodiscard]] uint8_t noted(direction step) noexcept {
         const auto* body = columns_->at({last_.x, last_.z});
-        if (!body)
-            return no_rank;
-        const auto place = place_of(last_);
-        return body->same_layer(body->surface_of(place), place, direction_to(step));
+        return body ? body->same_layer(surface_, place_of(last_), direction_to(step)) : no_rank;
     }
 
     /// Goes on to the next column. A way that needs a missing block ends there.
@@ -100,21 +89,37 @@ class level_way {
             return;
         }
         if (rank < stand_count(*body, column)) {
-            last_ = {rank, column.x, column.z};
-            height_ = resting(*body, last_);
+            stand_on(*body, {rank, column.x, column.z});
             replaced_.reset();
-        } else if (!replaced_ && columns_->nearest(column, height_).distance <= step_) {
-            // The notes name no stand here, also behind a hole, so this one belongs to another level.
-            replaced_ = column;
+            off_.reset();
+            return;
         }
+        // The notes name no stand here, also behind a hole, so any one belongs to another level.
+        if (!replaced_ && columns_->nearest(column, height_).distance <= size_.step)
+            replaced_ = column;
+        follow_floors(column);
+    }
+
+    void follow_floors(direction column) noexcept {
+        if (!off_) {
+            off_ = {last_.x, last_.z};
+            if (const auto* body = columns_->at(*off_))
+                trail_ = {columns_->floors(*off_), body->columns().height(surface_), size_};
+        }
+        const auto before = columns_->floors(*off_);
+        trail_.go_on(before, size_, columns_->floors(column));
+        off_ = column;
     }
 
     level_columns* columns_;
-    float step_;
-    node last_; ///< The last stand on the level.
+    body_size size_;
+    node last_;          ///< The last stand on the level.
+    uint32_t surface_{}; ///< The one that it rests on, in its block.
     float height_{};
     bool there_{};                      ///< The way has its first stand and every block so far.
     std::optional<direction> replaced_; ///< Where another level took over at the height of the last stand.
+    std::optional<direction> off_;      ///< The last column since then, none of which has a stand of the level.
+    floor_trail trail_;                 ///< The floors there.
 };
 
 /// The point of a leg that is nearest to the feet, and the end of the leg where the level begins to be followed.
@@ -149,38 +154,6 @@ ground_point within_edge(const path_world& world, ground_point feet) noexcept {
 
 } // namespace
 
-void level_columns::enter(block_place place) noexcept {
-    known_ = true;
-    place_ = place;
-    found_ = nullptr;
-    const block* facts = nullptr;
-    if (holds_) {
-        const auto held = std::ranges::find(held_, place, [](const auto& facts) { return facts->place(); });
-        if (held != held_.end())
-            facts = held->get();
-    } else if (const auto* loaded = world_->find(place)) {
-        facts = loaded->facts.get();
-    }
-    if (facts) {
-        found_ = &facts->bodies()[body_];
-        read_ = &facts->read_by(*found_);
-    }
-    missing_ = !found_ && world_->exists(place);
-    if (missing_ && !lacking_)
-        lacking_ = place;
-}
-
-bool level_columns::has_floor_under(direction column, float height, float feet, float room) noexcept {
-    if (!at(column))
-        return false;
-    const auto [first, count] = read_->column(in_block_of(column.x), in_block_of(column.z));
-    for (uint32_t surface = first; surface < first + count; ++surface)
-        if (const float floor = read_->height(surface);
-            height - floor >= room && std::abs(feet - floor) < height - feet)
-            return true;
-    return false;
-}
-
 std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept {
     const auto column = columns.world().column_of(feet.x, feet.z);
     if (!column || !std::isfinite(feet.y))
@@ -205,7 +178,7 @@ bool on_leg_level(level_columns& columns, const route_leg& leg, khaoz_nav_vector
         auto way = along;
         way.walk(on.nearest, corner);
         way.walk(corner, place);
-        return way.holds(column, feet.y);
+        return way.holds(column, feet);
     });
 }
 

@@ -18,6 +18,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/footprint_geometry.cpp
     nav/goal_cells.cpp
     nav/leg_level.cpp
+    nav/level_columns.cpp
+    nav/level_floors.cpp
+    nav/level_heights.cpp
     nav/link_order.cpp
     nav/map.cpp
     nav/map_cut.cpp
@@ -685,6 +688,10 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_diagnostic.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_handles.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_blocks.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_fields.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_nav_world_level_follow.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels_corpus.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_nav_world_levels_diagnostic.cpp"
@@ -953,7 +960,7 @@ if(BUILD_TESTING)
     if(CMAKE_DL_LIBS)
         target_link_libraries(khaoz_native_tests PRIVATE ${CMAKE_DL_LIBS})
     endif()
-    khaoz_add_doctest(worlddata.NavWorldLevels 27 --test-suite=nav_world_levels)
+    khaoz_add_doctest(worlddata.NavWorldLevels 23 --test-suite=nav_world_levels)
     khaoz_add_doctest(worlddata.NavWorldLevelsCorpus 1 --test-suite=nav_world_levels_corpus)
     khaoz_add_doctest(worlddata.NavWorldRest 8 --test-suite=nav_world_rest)
     khaoz_add_doctest(worlddata.NavWorldRoute 12 --test-suite=nav_world_route)

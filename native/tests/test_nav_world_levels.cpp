@@ -1,168 +1,24 @@
-#include "nav_answer_judge.hpp"
-#include "nav_level_judge.hpp"
+#include "nav_level_world.hpp"
 #include "nav_world_calls.hpp"
-#include "nav_world_fixture.hpp"
 
 #include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
 
-using nav_test::gap;
-using nav_test::level_map;
-using nav_test::nav::block_place;
-using nav_test::nav::direction;
-using nav_test::nav::node;
-
-namespace {
-
 namespace nav = nav_test::nav;
 
-constexpr uint8_t no = KHAOZ_NAV_VERDICT_NO;
-constexpr uint8_t yes = KHAOZ_NAV_VERDICT_YES;
-constexpr uint8_t lacks = KHAOZ_NAV_VERDICT_BLOCK;
-
-/// Within a block, over a border, over a corner of four and over a corner of squares.
-constexpr std::array<direction, 4> places{{{0, 0}, {52, 0}, {53, 60}, {-11, 252}}};
-
-/// Two waypoints as cells of the map, whose layer is a level.
-struct map_leg {
-    std::optional<node> from;
-    node to;
-    bool new_level{};
-};
-
-/// A small map as a path world, asked in metres from the corner of its first column.
-class level_world {
-  public:
-    explicit level_world(const level_map& map, direction first = {0, 0})
-        : loaded_(map, first), cells_(loaded_.held.whole, loaded_.world), world_(loaded_.pieces) {}
-
-    [[nodiscard]] khaoz_worldstore_token token() const noexcept { return world_.value(); }
-    [[nodiscard]] khaoz_nav_vector at(float x, float y, float z) const {
-        const auto& extent = loaded_.world->extent();
-        return {extent.min_x + x, y, extent.min_z + z};
-    }
-    [[nodiscard]] khaoz_nav_stand stand(node cell) const {
-        const auto [rank, x, z] = cells_.in_world(cell);
-        return {x, z, static_cast<uint32_t>(rank)};
-    }
-    /// Without a first waypoint the way begins at the feet.
-    [[nodiscard]] khaoz_nav_leg_body body(const map_leg& leg, khaoz_nav_vector feet) const {
-        return {leg.from ? stand(*leg.from) : khaoz_nav_stand{0, 0, KHAOZ_NAV_NO_RANK},
-                feet.x,
-                feet.z,
-                {stand(leg.to), leg.new_level ? 1U : 0U},
-                feet};
-    }
-    [[nodiscard]] khaoz_nav_world_verdict ask(const map_leg& leg, khaoz_nav_vector feet) const {
-        const auto asked = body(leg, feet);
-        khaoz_nav_world_verdict verdict{};
-        verdict.verdict = 7;
-        REQUIRE(khaoz_nav_world_check_levels(token(), &asked, 1, &verdict) == KHAOZ_OK);
-        return verdict;
-    }
-    /// The answer for feet over the whole map, which has to be the one of today unless the case says otherwise.
-    [[nodiscard]] uint8_t on(const map_leg& leg, khaoz_nav_vector feet) const {
-        const auto answer = ask(leg, feet).verdict;
-        CHECK(answer == static_cast<uint8_t>(today(leg, feet)));
-        return answer;
-    }
-    [[nodiscard]] uint8_t only_new(const map_leg& leg, khaoz_nav_vector feet) const {
-        const auto answer = ask(leg, feet).verdict;
-        CHECK(answer != static_cast<uint8_t>(today(leg, feet)));
-        return answer;
-    }
-    [[nodiscard]] bool today(const map_leg& leg, khaoz_nav_vector feet) const {
-        return nav_test::layer_at(*loaded_.held.whole.bodies[0]->owner, feet).layer == leg.to.layer;
-    }
-    [[nodiscard]] const nav_test::loaded_world& loaded() const noexcept { return loaded_; }
-    void change(std::span<const khaoz_nav_block_place> remove) const {
-        khaoz_nav_refusal refusal{};
-        REQUIRE(khaoz_nav_world_change(token(), nullptr, 0, remove.data(), static_cast<uint32_t>(remove.size()),
-                                       &refusal) == KHAOZ_OK);
-        REQUIRE(refusal.present == 0);
-    }
-
-  private:
-    nav_test::loaded_world loaded_;
-    nav_test::world_judge cells_;
-    nav_test::world_token world_;
-};
-
-/// Two storeys, three metres apart.
-level_map storeys(int width = 24, int height = 9) {
-    level_map map(width, height, 2);
-    map.fill(0, 0.0F);
-    map.fill(1, 3.0F);
-    return map;
-}
-
-/// A square map can lie as it is, mirrored, with its axes changed over, or turned by 90 degrees.
-struct lying {
-    bool changed_over, mirrored;
-
-    [[nodiscard]] node of(node cell, int side) const {
-        const auto [x, z] = changed_over ? direction{cell.z, cell.x} : direction{cell.x, cell.z};
-        return {cell.layer, mirrored ? side - 1 - x : x, z};
-    }
-    [[nodiscard]] nav::ground_point of(nav::ground_point place, float side) const {
-        const auto [x, z] = changed_over ? nav::ground_point{place.z, place.x} : place;
-        return {mirrored ? side - x : x, z};
-    }
-    [[nodiscard]] level_map of(const level_map& map) const {
-        auto other = map;
-        for (std::size_t level = 0; level < map.levels.size(); ++level)
-            for (int z = 0; z < map.width; ++z)
-                for (int x = 0; x < map.width; ++x) {
-                    const auto cell = of(node{0, x, z}, map.width);
-                    other.at({level, cell.x, cell.z}) = map.at({level, x, z});
-                }
-        return other;
-    }
-};
-constexpr std::array<lying, 4> all_ways{{{false, false}, {false, true}, {true, false}, {true, true}}};
-
-/// Asks one question over a world and keeps its route.
-struct kept_route {
-    nav_test::search_token search;
-    std::array<khaoz_nav_waypoint, 512> waypoints{};
-    std::array<khaoz_nav_waypoint_stand, 512> stands{};
-    khaoz_nav_vector start;
-    khaoz_nav_world_answer answer{};
-
-    kept_route(khaoz_worldstore_token world, khaoz_nav_vector from, khaoz_nav_vector to, double radius) : start(from) {
-        khaoz_nav_world_question input{};
-        input.byte_size = sizeof(input);
-        input.abi_version = khaoz_native_abi_version();
-        input.question = nav_test::point_question(world, search.value, from, to);
-        input.question.radius = static_cast<float>(radius);
-        input.question.cell_limit = 100'000;
-        input.waypoints = waypoints.data();
-        input.stands = stands.data();
-        input.waypoint_capacity = static_cast<uint32_t>(waypoints.size());
-        input.keep_route = 1;
-        REQUIRE(khaoz_nav_world_path(&input, &answer) == KHAOZ_OK);
-        REQUIRE(answer.answer.state == KHAOZ_NAV_STATE_READY);
-        REQUIRE(answer.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
-        REQUIRE(answer.route != 0);
-    }
-    kept_route(const kept_route&) = delete;
-    kept_route& operator=(const kept_route&) = delete;
-    ~kept_route() { static_cast<void>(khaoz_nav_route_release(answer.route)); }
-
-    [[nodiscard]] uint32_t count() const noexcept { return answer.answer.waypoint_count; }
-    [[nodiscard]] khaoz_nav_stand before(uint32_t index) const {
-        return index == 0 ? khaoz_nav_stand{0, 0, KHAOZ_NAV_NO_RANK} : stands.at(index - 1).stand;
-    }
-    [[nodiscard]] bool current() const {
-        uint8_t newest = 7;
-        REQUIRE(khaoz_nav_route_step(answer.route, &newest) == KHAOZ_OK);
-        return newest == 1;
-    }
-};
-
-} // namespace
+using nav_test::gap;
+using nav_test::kept_route;
+using nav_test::lacks;
+using nav_test::level_map;
+using nav_test::level_world;
+using nav_test::map_leg;
+using nav_test::no;
+using nav_test::places;
+using nav_test::storeys;
+using nav_test::yes;
+using nav_test::nav::node;
 
 TEST_SUITE("nav_world_levels") {
 
@@ -186,20 +42,6 @@ TEST_SUITE("nav_world_levels") {
             CHECK(world.on(foot, world.at(0.63F, 0.375F, 1.1F)) == yes);
             CHECK(world.on(foot, world.at(0.63F, 0.0F, 0.9F)) == no);
             CHECK(world.on(foot, world.at(0.63F, 0.0F, 0.6F)) == no);
-        }
-    }
-
-    TEST_CASE("on a stair to another level the body belongs to the end whose column it is in") {
-        const auto map = nav_test::footbridge();
-        for (const auto first : places) {
-            CAPTURE(first.x);
-            const level_world world(map, first);
-            const map_leg up{node{0, 1, 4}, {1, 2, 4}, true};
-            CHECK(world.on(up, world.at(0.45F, 0.0F, 1.125F)) == no);
-            CHECK(world.on(up, world.at(0.55F, 0.375F, 1.125F)) == yes);
-            const map_leg down{node{1, 2, 4}, {0, 1, 4}, true};
-            CHECK(world.on(down, world.at(0.55F, 0.375F, 1.125F)) == no);
-            CHECK(world.on(down, world.at(0.45F, 0.0F, 1.125F)) == yes);
         }
     }
 
@@ -241,6 +83,17 @@ TEST_SUITE("nav_world_levels") {
         }
     }
 
+    TEST_CASE("a body is under a deck that lies just its height over it, where floats make that a little less") {
+        auto map = storeys();
+        map.fill(0, 2.0F);
+        map.fill(1, 2.8F);
+        map.body_height = 0.8;
+        map.at({0, 10, 5}) = gap;
+        map.closed[{10, 5}] = {{2.0F, 0.8F, 0}};
+        const level_world world(map);
+        CHECK(world.ask({node{1, 2, 4}, {1, 18, 4}}, world.at(2.625F, 2.0F, 1.375F)).verdict == no);
+    }
+
     TEST_CASE("a level ends at a hole, whatever stands behind it, and beside another level") {
         const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
         for (const float other : {2.65F, 3.0F, 3.3F, 3.39F}) {
@@ -262,12 +115,6 @@ TEST_SUITE("nav_world_levels") {
                 CHECK(world.on(deck, world.at(2.6F, 0.0F, 1.6F)) == no);
             }
         }
-        auto holed = storeys();
-        holed.at({1, 10, 5}) = gap;
-        const level_world behind(holed);
-        // The map does not say that it is the same deck, so the body has to come nearer or around.
-        CHECK(behind.only_new(deck, behind.at(2.63F, 3.0F, 1.6F)) == no);
-        CHECK(behind.on(deck, behind.at(2.9F, 3.0F, 1.6F)) == yes);
         // A strip of its own level lies beside the ground, a step higher.
         level_map strip(24, 9, 2);
         strip.fill(0, 0.0F);
@@ -288,75 +135,36 @@ TEST_SUITE("nav_world_levels") {
             CHECK(world.only_new(along, world.at(2.6F, 0.2F, 1.3F)) == yes);
             CHECK(world.on(along, world.at(2.6F, 0.2F, 1.8F)) == no);
         }
-    }
-
-    TEST_CASE("a body under a deck is not on it, also where the ground under it is no stand") {
-        auto map = storeys();
-        map.at({0, 10, 5}) = gap;
-        map.closed[{10, 5}] = {{0.0F, 3.0F, 0}};
-        map.at({0, 14, 5}) = gap;
-        const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
-        const map_leg ground{node{0, 2, 4}, {0, 18, 4}};
-        for (const auto first : places) {
-            CAPTURE(first.x);
-            const level_world world(map, first);
-            CHECK(world.only_new(deck, world.at(2.6F, 0.0F, 1.3F)) == no);
-            CHECK(world.only_new(ground, world.at(2.6F, 0.0F, 1.3F)) == yes);
-            // Nothing is captured under the deck here.
-            CHECK(world.only_new(deck, world.at(3.6F, 0.0F, 1.3F)) == no);
-            CHECK(world.only_new(deck, world.at(2.6F, 1.49F, 1.3F)) == no);
-            CHECK(world.on(deck, world.at(2.6F, 1.51F, 1.3F)) == yes);
-        }
-    }
-
-    TEST_CASE("a body that comes up a slope is on the deck at its end before it has the height of it") {
-        const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
-        for (const auto& [height, feet] : {std::pair{0.4F, 0.1F}, {1.5F, 1.1F}, {3.0F, 2.6F}}) {
-            auto map = storeys();
-            map.fill(1, height);
-            map.at({0, 10, 5}) = gap;
-            map.closed[{10, 5}] = {{0.0F, height, 0}};
-            const level_world world(map);
-            CHECK(world.on(deck, world.at(2.6F, feet, 1.3F)) == yes);
-        }
-    }
-
-    TEST_CASE("a body lower than its step is not on a deck that it fits under") {
-        auto map = storeys(12, 12);
-        map.fill(1, 0.375F);
-        map.radius = 0.06;
-        map.body_height = 0.25;
-        for (const auto& [x, z] : {std::pair{5, 4}, {5, 5}, {6, 5}}) {
-            map.at({1, x, z}) = gap;
-            map.at({0, x, z}) = gap;
-            map.closed[{x, z}] = {{0.0F, 0.375F, 0}, {0.375F, 9.0F, 0}};
-        }
-        const level_world world(map);
-        const map_leg up{node{1, 1, 1}, {1, 4, 4}};
-        const map_leg back{node{1, 4, 4}, {1, 1, 1}};
-        for (const auto& leg : {up, back}) {
-            CHECK(world.ask(leg, world.at(1.625F, 0.0F, 1.375F)).verdict == no);
-            CHECK(world.ask(leg, world.at(1.625F, 0.375F, 1.375F)).verdict == yes);
-        }
-    }
-
-    TEST_CASE("under a deck that slopes as the ground does a body away from the middle of its column is not on it") {
-        auto map = storeys();
-        map.radius = 0.1;
-        for (int x = 0; x < map.width; ++x)
-            for (int z = 0; z < map.height; ++z) {
-                map.at({0, x, z}) = 0.2F * static_cast<float>(x - 10);
-                map.at({1, x, z}) = map.at({0, x, z}) + 1.875F;
+        // The ground slopes through the height of the strip just at the feet, so the tie goes to it, rounding or not.
+        for (const float rise : {0.1F, 0.2F, 0.3F})
+            for (const float part : {0.1F, 0.2F, 0.3F, 0.4F}) {
+                CAPTURE(rise);
+                CAPTURE(part);
+                auto slope = strip;
+                for (int x = 0; x < slope.width; ++x)
+                    for (int z = 5; z < slope.height; ++z)
+                        slope.at({0, x, z}) = 0.3F - part * rise + (z > 5 ? rise : 0.0F);
+                for (const auto first : places) {
+                    CAPTURE(first.x);
+                    const level_world world(slope, first);
+                    CHECK(world.ask(along, world.at(2.625F, 0.3F, (5.5F + part) * 0.25F)).verdict == no);
+                }
             }
-        map.at({0, 10, 5}) = gap;
-        map.closed[{10, 5}] = {{0.0F, 1.875F, 0}};
-        const level_world world(map);
-        const auto feet = world.at(2.74F, 0.12F, 1.375F);
-        CHECK(world.only_new({node{1, 10, 2}, {1, 10, 4}}, feet) == no);
-        CHECK(world.only_new({node{0, 10, 2}, {0, 10, 4}}, feet) == yes);
+        // The floor of a deck splits in two. A low body fits between the parts, and to a high one they are one floor.
+        for (const double body_height : {0.4, 0.5, 1.8}) {
+            CAPTURE(body_height);
+            auto split = storeys();
+            split.body_height = body_height;
+            split.at({1, 10, 6}) = gap;
+            split.closed[{10, 6}] = {{2.75F, 0.5F, 0}, {3.25F, std::numeric_limits<float>::infinity(), 0}};
+            const level_world world(split);
+            const auto right = body_height > 1.0 ? yes : no;
+            CHECK(world.ask(deck, world.at(2.625F, 3.25F, 1.625F)).verdict == right);
+            CHECK(world.ask(deck, world.at(2.625F, 2.75F, 1.625F)).verdict == right);
+        }
     }
 
-    TEST_CASE("over one level alone a small and a large body are on it in the whole column where a leg ends") {
+    TEST_CASE("over one level alone a low and a large body are on it in the whole column where a leg ends") {
         auto map = nav_test::footbridge();
         for (int x = 0; x < map.width; ++x)
             for (int z = 6; z < map.height; ++z)
@@ -371,7 +179,7 @@ TEST_SUITE("nav_world_levels") {
                               map_leg{node{1, 9, 4}, {1, 12, 4}},      map_leg{node{0, 5, 7}, {0, 10, 7}},
                               map_leg{node{0, 12, 7}, {0, 10, 7}},     map_leg{node{0, 11, 7}, {0, 10, 7}},
                               map_leg{node{0, 17, 1}, {0, 16, 1}}};
-        for (const auto& [radius, size] : {std::pair{0.2, 0.0}, {0.06, 0.05}, {0.06, 0.25}, {0.25, 1.8}, {1.2, 4.0}}) {
+        for (const auto& [radius, size] : {std::pair{0.2, 0.4}, {0.2, 0.5}, {0.25, 1.8}, {1.2, 4.0}}) {
             CAPTURE(size);
             map.radius = radius;
             map.body_height = size;
@@ -395,99 +203,6 @@ TEST_SUITE("nav_world_levels") {
         }
     }
 
-    TEST_CASE("two stands that rest at one height are both the level of a body there") {
-        auto map = storeys();
-        map.fill(0, 0.99999994F);
-        map.fill(1, 1.0F);
-        map.lift = 0.25F;
-        const level_world world(map);
-        for (const int level : {0, 1})
-            CHECK(world.ask({node{level, 2, 4}, {level, 10, 4}}, world.at(2.625F, 1.25F, 1.125F)).verdict == yes);
-    }
-
-    TEST_CASE("the floor under a level is the captured one, also where only stands carry the ranks of a body") {
-        auto map = storeys();
-        map.at({0, 10, 5}) = gap;
-        // The body stands at three metres, where nothing is captured.
-        map.replaced[{10, 5}] = {{0.0F, 2.9F, 0}, {2.9F, 9.0F, 0}};
-        const level_world world(map);
-        const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
-        CHECK(world.only_new(deck, world.at(2.6F, 1.4F, 1.3F)) == no);
-        CHECK(world.on(deck, world.at(2.6F, 1.6F, 1.3F)) == yes);
-    }
-
-    TEST_CASE("a body that takes no step has a millimetre between its feet and its level") {
-        auto map = storeys();
-        map.step = 0.0;
-        map.at({1, 10, 5}) = gap;
-        const level_world world(map);
-        const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
-        CHECK(world.ask(deck, world.at(2.6F, 2.9995F, 1.3F)).verdict == yes);
-        CHECK(world.ask(deck, world.at(2.6F, 2.998F, 1.3F)).verdict == no);
-    }
-
-    TEST_CASE("one open way to the side is enough, the straight one or the one around either corner") {
-        const std::array corner_of_x{node{1, 5, 4}, node{1, 6, 4}, node{1, 6, 5}};
-        const std::array corner_of_z{node{1, 4, 5}, node{1, 4, 6}, node{1, 5, 6}};
-        const map_leg leg{node{1, 1, 1}, {1, 4, 4}};
-        for (int open = 0; open < 4; ++open) {
-            CAPTURE(open);
-            auto map = storeys(12, 12);
-            map.levels.emplace_back(map.cells(), gap);
-            const auto close = [&](node cell) {
-                map.at({1, cell.x, cell.z}) = gap;
-                map.at({2, cell.x, cell.z}) = 3.0F;
-            };
-            if (open != 0)
-                close({1, 5, 5});
-            if (open != 1)
-                std::ranges::for_each(corner_of_x, close);
-            if (open != 2)
-                std::ranges::for_each(corner_of_z, close);
-            for (const auto first : places) {
-                CAPTURE(first.x);
-                const level_world world(map, first);
-                CHECK(world.ask(leg, world.at(1.625F, 3.0F, 1.625F)).verdict == (open < 3 ? yes : no));
-            }
-        }
-    }
-
-    TEST_CASE("the answer does not depend on how the map lies") {
-        // Around the closed columns the slope leads up on one side and down on the other.
-        level_map slope(12, 12);
-        for (int z = 0; z < slope.height; ++z)
-            for (int x = 0; x < slope.width; ++x)
-                slope.at({0, x, z}) =
-                    (x == 5 || x == 6) && (z == 5 || z == 6) ? gap : 0.35F * static_cast<float>(x - z);
-        for (const auto way : all_ways) {
-            CAPTURE(way.changed_over);
-            CAPTURE(way.mirrored);
-            const level_world world(way.of(slope));
-            const map_leg leg{way.of(node{0, 1, 1}, slope.width), way.of(node{0, 4, 4}, slope.width)};
-            const auto [x, z] = way.of(nav::ground_point{1.51F, 1.52F}, 3.0F);
-            CHECK(world.on(leg, world.at(x, 0.7F, z)) == yes);
-            CHECK(world.on(leg, world.at(x, -0.7F, z)) == yes);
-            CHECK(world.only_new(leg, world.at(x, 1.2F, z)) == no);
-        }
-    }
-
-    TEST_CASE("on a slope a body behind the corner of a wall is still on the level around it") {
-        level_map map(24, 9);
-        for (int z = 0; z < map.height; ++z)
-            for (int x = 0; x < map.width; ++x)
-                map.at({0, x, z}) = 0.25F * static_cast<float>(x);
-        for (int z = 5; z < 7; ++z)
-            map.at({0, 11, z}) = gap;
-        const map_leg up{node{0, 2, 4}, {0, 10, 4}};
-        for (const auto first : places) {
-            CAPTURE(first.x);
-            const level_world world(map, first);
-            // Straight on, the two columns of the wall leave more than a step to the stand behind them.
-            CHECK(world.on(up, world.at(3.2F, 3.0F, 1.7F)) == yes);
-            CHECK(world.on(up, world.at(2.8F, 2.75F, 1.6F)) == yes);
-        }
-    }
-
     TEST_CASE("two levels that change their ranks on the way are not mixed up") {
         level_map map(24, 5, 2);
         for (int z = 0; z < map.height; ++z)
@@ -508,20 +223,10 @@ TEST_SUITE("nav_world_levels") {
         }
     }
 
-    TEST_CASE("a body in the air over two levels belongs to the nearer one, and beyond the edge to the last height") {
+    TEST_CASE("beyond the edge the last height counts, and feet or stands that are nowhere are on no level") {
         const level_world world(storeys(), {53, 60});
         const map_leg below{node{0, 2, 4}, {0, 18, 4}};
         const map_leg above{node{1, 2, 4}, {1, 18, 4}};
-        for (const float height : {0.9F, 1.5F}) {
-            CAPTURE(height);
-            CHECK(world.on(below, world.at(2.6F, height, 1.3F)) == yes);
-            CHECK(world.on(above, world.at(2.6F, height, 1.3F)) == no);
-        }
-        for (const float height : {1.6F, 9.0F}) {
-            CAPTURE(height);
-            CHECK(world.on(below, world.at(2.6F, height, 1.3F)) == no);
-            CHECK(world.on(above, world.at(2.6F, height, 1.3F)) == yes);
-        }
         CHECK(world.ask(above, world.at(2.6F, 3.1F, -0.4F)).verdict == yes);
         CHECK(world.ask(above, world.at(2.6F, 0.0F, -0.4F)).verdict == no);
         CHECK(world.ask(below, world.at(1.0e30F, 0.1F, -1.0e30F)).verdict == yes);

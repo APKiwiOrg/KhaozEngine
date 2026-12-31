@@ -609,17 +609,20 @@ typedef struct khaoz_nav_leg_body {
 /* down where it lands. In the air within a step of a level it can get YES. */
 /* The level is followed by the layers of the bake, from a waypoint along the leg and then to the side to the feet. */
 /* YES takes one of three ways to the side, the straight one or one around a corner. In the column of the feet the */
-/* stand with the nearest height decides, as in khaoz_nav_find_rests. Where the level has no stand there, beside a */
-/* wall for example, its last height on that way counts when the feet are within the body's step of it and no other */
-/* stand is nearer. A level never counts when it is at least the body's height and one and a half steps over the */
-/* feet, or when the body fits between it and a captured surface that the feet are nearer to. Behind a hole no stand */
-/* belongs to the level any more. A body that rests on a waypoint is always on the level of the leg that ends there. */
-/* Areas do not affect any of it. */
+/* stand decides that is nearest to them by the height of khaoz_nav_rest_heights at their very point, the lower one */
+/* of two. Where the level has no stand there, beside a wall for example, its last height on that way counts when the */
+/* feet are within the body's step of it and no other stand is nearer. A level never counts when it is at least the */
+/* body's height over the feet, or when the body fits between it and a captured surface that the feet are nearer to. */
+/* A floor that carries no stand does not say which level it belongs to. So the answer is NO where the level can have */
+/* gone on to another floor of that column than the one under the feet, or another level to that one. Behind a hole */
+/* no stand belongs to the level any more. A body that rests in the column of a waypoint, on its stand, is always on */
+/* the level of the leg that ends there. Areas do not affect any of it. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
 /* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
-/* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. A block that the */
-/* world does not have counts as empty. Over the blocks of a current route, feet within the body's radius of a */
-/* walking leg never get BLOCK. Other feet can. */
+/* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. Between the middle of a */
+/* column and its border the height at the feet needs the next column too. A block that the world does not have */
+/* counts as empty. Over the blocks of a current route, feet within the body's radius of a walking leg never get */
+/* BLOCK, unless its question closed missing blocks. Other feet can. */
 /* While a body falls, pass its drop in place of the view. Then the one or two blocks that the drop holds answer, */
 /* whatever the newest list has in their place, and every other block that exists counts as not loaded. */
 /* A from rank beyond KHAOZ_NAV_NO_RANK is KHAOZ_ERROR_INVALID_ARGUMENT. No row is written then. */

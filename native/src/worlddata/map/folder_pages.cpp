@@ -2,10 +2,12 @@
 
 #include "folder_cells.hpp"
 #include "folder_digests.hpp"
+#include "folder_numbers.hpp"
 #include "folder_page_rows.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -46,8 +48,9 @@ numbered_file read_numbered(const folder_cells& cells, std::string_view value, f
     folder_members members(cells, value);
     const auto n = members.need(plants ? "layer" : "n"), file = members.need("file");
     members.done();
-    const auto most = plants ? 65535 : std::numeric_limits<std::int32_t>::max();
-    name.n = static_cast<std::int32_t>(cells.whole(n, plants ? 1 : 0, most));
+    const auto last_page =
+        name.kind == folder_kind::numbers ? last_number_page : std::numeric_limits<std::int32_t>::max();
+    name.n = cells.whole(n, plants ? 1 : 0, plants ? 65535 : last_page);
     return {name.n, cells.file(file, name)};
 }
 

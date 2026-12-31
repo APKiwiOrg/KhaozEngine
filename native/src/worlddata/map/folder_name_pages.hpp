@@ -80,7 +80,7 @@ struct numbers_page {
 /// Each checks the whole file and throws folder_refused, as the functions of folder_pages.hpp do.
 [[nodiscard]] places_page read_places_page(folder_bytes file, square_place region, std::string_view map_id,
                                            folder_budget& budget);
-[[nodiscard]] ids_page read_ids_page(folder_bytes file, std::int32_t n, std::string_view map_id, folder_budget& budget);
+[[nodiscard]] ids_page read_ids_page(folder_bytes file, std::int64_t n, std::string_view map_id, folder_budget& budget);
 /// The name of the file says which numbers may stand in it.
 [[nodiscard]] numbers_page read_numbers_page(folder_bytes file, const folder_file& name, std::string_view map_id,
                                              folder_budget& budget);

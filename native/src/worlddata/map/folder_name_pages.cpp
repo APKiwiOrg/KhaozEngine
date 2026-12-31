@@ -129,7 +129,7 @@ places_page read_places_page(folder_bytes file, square_place region, std::string
     return page;
 }
 
-ids_page read_ids_page(folder_bytes file, std::int32_t n, std::string_view map_id, folder_budget& budget) {
+ids_page read_ids_page(folder_bytes file, std::int64_t n, std::string_view map_id, folder_budget& budget) {
     ids_page page{std::move(file), {}};
     const folder_lines lines(page.file.text(), {folder_kind::ids, {}, n}, map_id);
     make_room(page.ids, lines.count(), lines, budget);

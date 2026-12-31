@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <ostream>
 #include <set>
 #include <span>
 #include <string>
@@ -118,6 +119,49 @@ TEST_CASE("a name without a target is refused at the row that holds it") {
         check(yard, models, "pieces/s_0_-1.things.jsonl", lost);
     check(cave, models_of("cave"), "pieces/s_0_0.ground.jsonl",
           {R"("lowerChain":{"id":"back-wall-lower")", R"("lowerChain":{"id":"back-wall-loser")"});
+}
+
+TEST_CASE("old object numbers keep all forty bits of their page number") {
+    struct example {
+        std::int64_t before;
+        std::int64_t after;
+        std::string_view path;
+    };
+    constexpr std::array<example, 7> examples{{
+        {101, 1, "pages/numbers_0.jsonl"},
+        {102, 4095, "pages/numbers_0.jsonl"},
+        {103, 4096, "pages/numbers_1.jsonl"},
+        {104, 8'796'093'022'207, "pages/numbers_2147483647.jsonl"},
+        {105, 8'796'093'022'208, "pages/numbers_2147483648.jsonl"},
+        {110, 17'592'186'044'416, "pages/numbers_4294967296.jsonl"},
+        {111, 4'503'599'627'370'495, "pages/numbers_1099511627775.jsonl"},
+    }};
+    const map_copy copy("yard");
+    copy.edit("map.json", {R"("numericIdHighWaterMark": "117")", R"("numericIdHighWaterMark": "4503599627370495")"});
+    constexpr std::string_view piece = "pieces/s_0_-1.things.jsonl";
+    auto things = copy.read(piece);
+    const auto field = [](std::int64_t value) { return "\"numericId\":\"" + std::to_string(value) + "\""; };
+    for (const auto& row : examples)
+        things = changed(std::move(things), {field(row.before), field(row.after)});
+    copy.write({piece, things});
+    const auto written = pages_of(copy.path(""), models_of("yard"));
+    REQUIRE(std::holds_alternative<written_files>(written));
+    for (const auto& file : std::get<written_files>(written)) {
+        const auto path = folder_path(file.name);
+        if (!path)
+            FAIL("The writer gave a page without a file name");
+        else
+            copy.write({*path, file.text});
+    }
+    const opened folder(copy);
+    for (const auto& row : examples) {
+        CAPTURE(row.after);
+        folder_budget budget;
+        const auto page = folder.map().numbers_with(row.after, budget);
+        const auto& found = given(page);
+        CHECK(found.find(row.after) != nullptr);
+        CHECK(found.file.text() == copy.read(row.path));
+    }
 }
 
 TEST_CASE("a name and a number stand once in a whole map") {

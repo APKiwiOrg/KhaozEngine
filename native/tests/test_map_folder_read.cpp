@@ -86,7 +86,7 @@ TEST_CASE("the name of a file is made from its numbers alone") {
         std::string_view name;
     };
     for (const auto& row :
-         std::array<name_row, 16>{{{{settings}, "map.json"},
+         std::array<name_row, 18>{{{{settings}, "map.json"},
                                    {{world}, "world.jsonl"},
                                    {{models}, "pages/models.jsonl"},
                                    {{things, {-1, 0}}, "pieces/s_-1_0.things.jsonl"},
@@ -101,6 +101,8 @@ TEST_CASE("the name of a file is made from its numbers alone") {
                                    {{places, {0, 0}}, "pages/r_0_0.places.jsonl"},
                                    {{region_numbers, {0, -4097}}, ""},
                                    {{ids, {}, 7}, "pages/ids_7.jsonl"},
+                                   {{ids, {}, 2'147'483'648}, ""},
+                                   {{numbers, {}, 1'099'511'627'776}, ""},
                                    {{numbers, {}, -1}, ""}}})
         CHECK(folder_path(row.file).value_or("") == row.name);
 
@@ -376,7 +378,7 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
     constexpr std::string_view ids = "pages/ids_0.jsonl";
     constexpr std::string_view numbers = "pages/numbers_0.jsonl";
     constexpr std::string_view models = "pages/models.jsonl";
-    constexpr std::array<change_row, 58> rows{{
+    constexpr std::array<change_row, 59> rows{{
         // The head names the format, the map and the place.
         {"yard", region, {"Version\":10", "Version\":11"}, other_version, 1},
         {"yard", region, {"\"yard\"", "\"farm\""}, other_map, 1},
@@ -405,6 +407,7 @@ TEST_CASE("every page has one form, and another one is refused at its line") {
         {"yard", region, {"\"x\":0,\"z\":-4", "\"x\":0,\"z\":-1"}, malformed, 3},
         {"yard", region, {"\"x\":0,\"z\":-1,\"things\"", "\"x\":0,\"z\":-5,\"things\""}, malformed, 3},
         {"yard", "pages/r_-1_-1.region.jsonl", {"\"layer\":1", "\"layer\":0"}, out_of_range, 3},
+        {"yard", "pages/r_-1_-1.region.jsonl", {"\"layer\":1", "\"layer\":65536"}, out_of_range, 3},
         // What reaches in stands before the names, each in order and from another square.
         {"yard", reach, {"\"tower\",null,0,-1", "\"tower\",null,0,0"}, malformed, 2},
         {"yard", reach, {"\"tower\",null", "\"tower\",[\"a\",\"0\",\"0\"]"}, malformed, 2},
@@ -479,7 +482,7 @@ TEST_CASE("a start page of another form needs a rebuild") {
         text_change change;
         folder_fault fault;
     };
-    constexpr std::array<change_row, 20> rows{{
+    constexpr std::array<change_row, 21> rows{{
         {{"Version\":10", "Version\":9"}, other_version},
         {{"{\"formatVersion\"", "<<<<<<< HEAD\n{\"formatVersion\""}, rebuild_needed},
         {{"{\"end\":true}\n", ""}, rebuild_needed},
@@ -494,6 +497,7 @@ TEST_CASE("a start page of another form needs a rebuild") {
         {{"{\"region\":{\"x\":0,\"z\":-1", "{\"region\":{\"x\":-2,\"z\":-1"}, rebuild_needed},
         {{"{\"region\":{\"x\":0,\"z\":0", "{\"region\":{\"x\":4096,\"z\":0"}, rebuild_needed},
         {{"{\"ids\":{\"n\":0", "{\"ids\":{\"n\":1"}, rebuild_needed},
+        {{"{\"numbers\":{\"n\":0", "{\"numbers\":{\"n\":1099511627776"}, rebuild_needed},
         {{"{\"ids\"", "{\"numbers\""}, rebuild_needed},
         {{"\"digest\":\"9eaf", "\"digest\":\"9eag"}, rebuild_needed},
         // A length over the limit is an answer about the file that has it.

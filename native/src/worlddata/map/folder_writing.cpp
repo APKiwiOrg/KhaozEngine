@@ -286,7 +286,7 @@ std::string write_places(square_place region, std::string_view map_id, std::span
     return file.finish();
 }
 
-std::string write_ids(std::int32_t n, std::string_view map_id, std::span<const id_entry> ids, folder_budget& budget) {
+std::string write_ids(std::int64_t n, std::string_view map_id, std::span<const id_entry> ids, folder_budget& budget) {
     file_writer file({folder_kind::ids, {}, n}, map_id, budget);
     for (const auto& id : ids) {
         row_text row('[');

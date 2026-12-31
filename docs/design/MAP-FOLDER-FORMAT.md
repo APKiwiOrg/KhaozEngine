@@ -202,7 +202,7 @@ Head: `{"formatVersion":10,"map":"<id>","piece":"plants","x":0,"z":-1,"layer":1,
 
 **Numbers.** `[number,kind,id,x,z]`, sorted by number, with `"kept"` at the end as in `ids`. `x` and `z` say where the object stands now.
 - `r_<x>_<z>.numbers`, limit 16 MiB: the numbers that were **made** in this region. The number itself says which file that is.
-- `numbers_<n>`, limit 4 MiB: the numbers of format 9 from `4096n` to `4096n + 4095`.
+- `numbers_<n>` holds up to 4 MiB of format 9 numbers from `4096n` to `4096n + 4095`. The largest old number is 2^52 - 1, so the page number needs 40 bits and runs from 0 to 1,099,511,627,775.
 
 **`models`**, limit 16 MiB. `["asset",id,boxes,solid]` by id, then `["prefab",id,boxes,solid]` by id. What placements and standing buildings use, **also models that only a change of a building names**. Not the plants.
 

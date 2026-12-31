@@ -56,7 +56,7 @@ struct folder_file {
     folder_kind kind;
     square_place place{};
     /// The number of a plant layer or of a numbered page.
-    std::int32_t n = 0;
+    std::int64_t n = 0;
 
     bool operator==(const folder_file&) const = default;
 };

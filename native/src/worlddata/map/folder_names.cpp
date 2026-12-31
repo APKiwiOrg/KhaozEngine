@@ -1,5 +1,8 @@
 #include "folder_names.hpp"
 
+#include "folder_numbers.hpp"
+
+#include <limits>
 #include <string_view>
 
 namespace khaoz::worlddata::map {
@@ -21,8 +24,8 @@ std::optional<std::string> square_path(const folder_file& file, std::string_view
     return placed("pieces/s_", file.place).append(end);
 }
 
-std::optional<std::string> numbered_path(std::string_view start, std::int32_t n) {
-    if (n < 0)
+std::optional<std::string> numbered_path(std::string_view start, std::int64_t n, std::int64_t last) {
+    if (n < 0 || n > last)
         return std::nullopt;
     return std::string(start).append(std::to_string(n)).append(".jsonl");
 }
@@ -78,9 +81,9 @@ std::optional<std::string> folder_path(const folder_file& file) {
     case folder_kind::region_numbers:
         return region_path(file, ".numbers.jsonl");
     case folder_kind::ids:
-        return numbered_path("pages/ids_", file.n);
+        return numbered_path("pages/ids_", file.n, std::numeric_limits<std::int32_t>::max());
     case folder_kind::numbers:
-        return numbered_path("pages/numbers_", file.n);
+        return numbered_path("pages/numbers_", file.n, last_number_page);
     }
     return std::nullopt;
 }

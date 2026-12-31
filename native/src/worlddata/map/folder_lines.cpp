@@ -218,7 +218,7 @@ void folder_lines::check_head(std::string_view map_id) {
             refuse(folder_fault::malformed, 1);
         return *value;
     };
-    const auto owner = [&](std::string_view name, std::int32_t number) {
+    const auto owner = [&](std::string_view name, std::int64_t number) {
         if (canonical_int64(need(name)) != number)
             refuse(folder_fault::other_owner, 1);
     };

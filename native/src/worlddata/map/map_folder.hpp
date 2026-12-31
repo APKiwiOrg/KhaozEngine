@@ -50,7 +50,7 @@ class map_folder {
                                                                    folder_budget& budget) const noexcept;
     [[nodiscard]] folder_answer<std::optional<models_page>> models(folder_budget& budget) const noexcept;
     /// The numbered pages of names.
-    [[nodiscard]] folder_answer<std::optional<ids_page>> ids(std::int32_t n, folder_budget& budget) const noexcept;
+    [[nodiscard]] folder_answer<std::optional<ids_page>> ids(std::int64_t n, folder_budget& budget) const noexcept;
     /// The page that holds this number when anything has it.
     [[nodiscard]] folder_answer<std::optional<numbers_page>> numbers_with(std::int64_t number,
                                                                           folder_budget& budget) const noexcept;

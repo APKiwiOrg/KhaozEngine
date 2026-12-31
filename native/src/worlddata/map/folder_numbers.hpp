@@ -12,6 +12,7 @@ inline constexpr std::int64_t first_square_number = 4'503'599'627'370'496;
 inline constexpr std::int32_t last_square_count = 0xFFFFF;
 /// The numbers of format 9 that stand on one page.
 inline constexpr std::int32_t page_numbers = 4096;
+inline constexpr std::int64_t last_number_page = (first_square_number - 1) / page_numbers;
 
 /// The square that has given a number, and how many it had given then.
 struct square_number {

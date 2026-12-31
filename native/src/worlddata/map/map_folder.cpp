@@ -45,7 +45,7 @@ folder_answer<start_page> open_start(const folder_source& source, folder_budget&
     return page;
 }
 
-std::optional<file_ref> numbered(const std::vector<numbered_file>& files, std::int32_t n) noexcept {
+std::optional<file_ref> numbered(const std::vector<numbered_file>& files, std::int64_t n) noexcept {
     const auto found = std::ranges::lower_bound(files, n, {}, &numbered_file::n);
     return found != files.end() && found->n == n ? std::optional(found->file) : std::nullopt;
 }
@@ -160,7 +160,7 @@ folder_answer<std::optional<places_page>> map_folder::places(square_place region
         [&](folder_bytes&& file) { return read_places_page(std::move(file), region, start_.map_id, budget); });
 }
 
-folder_answer<std::optional<ids_page>> map_folder::ids(std::int32_t n, folder_budget& budget) const noexcept {
+folder_answer<std::optional<ids_page>> map_folder::ids(std::int64_t n, folder_budget& budget) const noexcept {
     return page<ids_page>({folder_kind::ids, {}, n}, numbered(start_.ids, n), budget, [&](folder_bytes&& file) {
         return read_ids_page(std::move(file), n, start_.map_id, budget);
     });
@@ -175,7 +175,7 @@ folder_answer<std::optional<numbers_page>> map_folder::numbers_with(std::int64_t
         const auto* entry = start_.region(name.place);
         file = entry == nullptr ? std::nullopt : entry->numbers;
     } else if (number >= 1 && number <= settings_.old_mark()) {
-        name.n = static_cast<std::int32_t>(number / page_numbers);
+        name.n = number / page_numbers;
         file = numbered(start_.numbers, name.n);
     }
     return page<numbers_page>(name, file, budget, [&](folder_bytes&& bytes) {

@@ -150,11 +150,11 @@ class page_writer {
         const auto file_of = [](std::int64_t number) -> folder_file {
             if (const auto given = given_by(number))
                 return {folder_kind::region_numbers, region_of(given->square)};
-            return {folder_kind::numbers, {}, static_cast<std::int32_t>(number / page_numbers)};
+            return {folder_kind::numbers, {}, number / page_numbers};
         };
         // Two squares of one region give numbers that do not stand together.
         std::map<square_place, std::vector<number_entry>, by_place> regions;
-        std::map<std::int32_t, std::vector<number_entry>> pages;
+        std::map<std::int64_t, std::vector<number_entry>> pages;
         for (const auto& number : names_.numbers) {
             const auto file = file_of(number.number);
             if (file.kind == folder_kind::numbers)

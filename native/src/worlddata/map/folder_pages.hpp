@@ -48,7 +48,7 @@ struct region_entry {
 };
 
 struct numbered_file {
-    std::int32_t n;
+    std::int64_t n;
     file_ref file;
 };
 

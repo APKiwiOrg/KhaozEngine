@@ -35,8 +35,17 @@ uint64_t layer_targets::image::bytes() const noexcept {
     return uint64_t{size.width} * size.height * pixel_bytes;
 }
 
-void layer_targets::begin(images& bindings) {
+void layer_targets::begin(images& bindings, const std::weak_ptr<const void>& recording) {
     constexpr uint64_t idle_recordings = 8;
+    ++call_;
+    std::erase_if(recordings_, [](const auto& entry) { return entry.expired(); });
+    if (!recording.expired()) {
+        if (std::ranges::any_of(recordings_, [&](const auto& entry) {
+                return !recording.owner_before(entry) && !entry.owner_before(recording);
+            }))
+            return;
+        recordings_.push_back(recording);
+    }
     ++epoch_;
     std::erase_if(images_, [&](const image& entry) {
         if (epoch_ - entry.last_use < idle_recordings)
@@ -50,11 +59,12 @@ void layer_targets::begin(images& bindings) {
 layer_target layer_targets::acquire(layer_size size, gfx::pixel_format format) {
     if (auto found = std::ranges::find_if(images_,
                                           [&](const image& entry) {
-                                              return entry.last_use != epoch_ && entry.size == size &&
+                                              return entry.last_call != call_ && entry.size == size &&
                                                      entry.format == format;
                                           });
         found != images_.end()) {
         found->last_use = epoch_;
+        found->last_call = call_;
         return found->target();
     }
 
@@ -64,7 +74,7 @@ layer_target layer_targets::acquire(layer_size size, gfx::pixel_format format) {
                                  .usage = gfx::texture_usage::render_target | gfx::texture_usage::sampled};
     auto picture = device_.create_texture(desc);
     auto framebuffer = device_.create_framebuffer(std::array{picture.borrow()});
-    const auto& pooled = images_.emplace_back(size, format, std::move(picture), std::move(framebuffer), epoch_);
+    const auto& pooled = images_.emplace_back(size, format, std::move(picture), std::move(framebuffer), epoch_, call_);
     bytes_ += pooled.bytes();
     return pooled.target();
 }

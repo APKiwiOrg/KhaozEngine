@@ -117,6 +117,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             case "steady-present": VerifySteadyPresent(host, bloom: false); break;
             case "steady-present-bloom": VerifySteadyPresent(host, bloom: true); break;
             case "recorder": VerifyRecorder(host); break;
+            case "canvas-split-rows": VerifyCanvasSplitRows(host); break;
+            case "canvas-split-frames": VerifyCanvasSplitFrames(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);

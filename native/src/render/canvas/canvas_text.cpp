@@ -45,7 +45,6 @@ void text_rows::begin(const text_tables& tables) {
     font_token_ = 0;
     font_.reset();
     letters_ = 0;
-    pages_.begin();
 }
 
 void text_rows::check(const source& from) {
@@ -73,7 +72,7 @@ void text_rows::read(const khaoz_canvas_row& row, uint32_t index, const text_tar
     const source from{&tables_.texts[row.data - 1], index};
     check(from);
     named_[row.data - 1] = 1;
-    if (target.hidden || from.text->style.size == 0)
+    if (target.hidden)
         return;
     try {
         append(row, from, target);

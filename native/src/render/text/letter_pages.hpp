@@ -68,12 +68,13 @@ class letter_pages {
         uint64_t last_use_{};
     };
 
-    void begin();
     [[nodiscard]] letters& open(const letter_size& size, const std::shared_ptr<const font>& face);
     // The letter if it is on a page, which then stays for this recording.
     [[nodiscard]] const placed_letter* find(const letters& from, glyph shape, uint32_t quarter);
     [[nodiscard]] const placed_letter& add(letters& to, glyph shape, uint32_t quarter, const letter_box& box);
 
+    // Ends a call into the given recording: old pages go back, and the pages above the limit that no longer matter.
+    void retire(uint64_t recording);
     void upload(const gfx::device& device);
     [[nodiscard]] gfx::texture_handle picture(uint32_t page) const { return pages_[page].picture.borrow(); }
     [[nodiscard]] page_use use() const noexcept;
@@ -109,7 +110,8 @@ class letter_pages {
     [[nodiscard]] uint32_t open_page(uint32_t extent);
     [[nodiscard]] uint32_t open_pages() const noexcept;
     void close(page& entry);
-    [[nodiscard]] page* oldest(uint64_t used_before);
+    // The page above all others that a new letter may push out.
+    [[nodiscard]] page* oldest_idle();
     void upload_shelf(const gfx::device& device, std::span<const fresh_letter> letters);
 
     std::vector<page> pages_;

@@ -1,4 +1,5 @@
 #include "gpu/metal/api.hpp"
+#include "gpu/recording_lifetime.hpp"
 #include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 #include "gpu_uniform_scene.hpp"
@@ -323,6 +324,26 @@ TEST_SUITE("GpuMetal") {
 }
 
 TEST_SUITE("GpuMetalWindowFrames") {
+    TEST_CASE("MetalSplitKeepsTheLogicalRecordingLifetime") {
+        const window_scene window;
+        const uniform_scene scene(window.owner, shaders());
+        const auto list = scene.begin();
+        const command_recording_query query{.owner = window.owner, .commands = list};
+        const auto before = khaoz::gpu::recording_lifetime(query).token;
+        const std::weak_ptr<const void> prefix = list_for(window.owner, list)->work->slot;
+        scene.write(list, 0, red);
+        scene.draw(list, 0, 0);
+        window.clear_window(list);
+        scene.wait();
+
+        const auto after = khaoz::gpu::recording_lifetime(query).token;
+        const std::weak_ptr<const void> suffix = list_for(window.owner, list)->work->slot;
+        CHECK((prefix.owner_before(suffix) || suffix.owner_before(prefix)));
+        CHECK_FALSE(before.expired());
+        CHECK_FALSE((before.owner_before(after) || after.owner_before(before)));
+        scene.submit(list);
+    }
+
     TEST_CASE("MetalListsOfOneWindowFrameSubmitWithoutAWait") {
         const window_scene window;
         const uniform_scene scene(window.owner, shaders());

@@ -11,8 +11,13 @@ struct command_recording_query {
     khaoz_gpu_handle commands;
 };
 
-// The token stays live through encoding and execution when the backend supports direct uploads.
-[[nodiscard]] std::weak_ptr<const void> recording_lifetime(command_recording_query query);
+struct recording_lifetime_info {
+    std::weak_ptr<const void> token;
+    bool direct_uploads{};
+};
+
+// The token stays live through encoding and execution of every part of the logical recording.
+[[nodiscard]] recording_lifetime_info recording_lifetime(command_recording_query query);
 
 } // namespace khaoz::gpu
 
@@ -21,3 +26,9 @@ namespace khaoz::metal {
 [[nodiscard]] std::weak_ptr<const void> recording_lifetime(gpu::command_recording_query query);
 
 } // namespace khaoz::metal
+
+namespace khaoz::vulkan {
+
+[[nodiscard]] std::weak_ptr<const void> recording_lifetime(gpu::command_recording_query query);
+
+} // namespace khaoz::vulkan

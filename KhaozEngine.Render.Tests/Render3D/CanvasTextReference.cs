@@ -15,18 +15,18 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
 
     internal Vector4[] Pixels { get; } = new Vector4[width * height];
 
-    internal void Text(string text, Vector2 place, float size, Vector4 color, float scale, Vector2 move,
+    internal void Text(string text, Vector2 place, float size, Vector4 color, Vector2 scale, Vector2 move,
         float opacity = 1, bool additive = false, Func<Vector2, bool>? clip = null)
     {
         var group = new Vector4[width * height];
         double unit = size / (double)(font.Ascent - font.Descent);
         double pen = 0;
-        int baseline = (int)Math.Floor((place.Y + font.Ascent * unit) * scale + move.Y + Tie + 0.5);
+        int baseline = (int)Math.Floor((place.Y + font.Ascent * unit) * scale.Y + move.Y + Tie + 0.5);
         foreach (char character in text)
         {
             int letter = font.Letter(character);
-            double left = Math.Floor(((place.X + pen) * scale + move.X + Tie) * 4 + 0.5) / 4;
-            Letter(group, letter, new Vector2((float)left, baseline), (float)(unit * scale), color);
+            double left = Math.Floor(((place.X + pen) * scale.X + move.X + Tie) * 4 + 0.5) / 4;
+            Letter(group, letter, new Vector2((float)left, baseline), scale * (float)unit, color);
             pen += font.Advance(letter) * unit;
         }
         for (int index = 0; index < group.Length; index++)
@@ -38,14 +38,15 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
         }
     }
 
-    void Letter(Vector4[] group, int letter, Vector2 pen, float unit, Vector4 color)
+    void Letter(Vector4[] group, int letter, Vector2 pen, Vector2 unit, Vector4 color)
     {
         var lines = font.Lines(letter);
         if (lines.Count == 0) return;
+        Vector2 down = unit * new Vector2(1, -1);
         Vector2 low = new(float.MaxValue), high = new(float.MinValue);
         for (int index = 0; index < lines.Count; index++)
         {
-            var line = (From: pen + lines[index].From * new Vector2(unit, -unit), To: pen + lines[index].To * new Vector2(unit, -unit));
+            var line = (From: pen + lines[index].From * down, To: pen + lines[index].To * down);
             lines[index] = line;
             low = Vector2.Min(low, line.From);
             high = Vector2.Max(high, line.From);

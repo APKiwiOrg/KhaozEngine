@@ -1,6 +1,5 @@
 #include "canvas_uploads.hpp"
 
-#include "gpu/recording_lifetime.hpp"
 #include "render/gfx/gpu_call.hpp"
 #include "render/gfx/recorder.hpp"
 
@@ -37,14 +36,14 @@ void uploads::reserve(slot& storage, const upload_rows& rows) {
     }
 }
 
-gfx::set_handle uploads::write(gfx::command_handle commands, const upload_rows& rows) {
+gfx::set_handle uploads::write(gfx::command_handle commands, const upload_rows& rows,
+                               const gpu::recording_lifetime_info& lifetime) {
     const auto owner = gpu_.borrow();
-    const auto lifetime = gpu::recording_lifetime({.owner = owner.id(), .commands = commands.id()});
     const auto free = std::ranges::find_if(slots_, [](const auto& storage) { return storage.recording.expired(); });
     auto& storage = free != slots_.end() ? *free : slots_.emplace_back();
     reserve(storage, rows);
 
-    const bool direct = !lifetime.expired();
+    const bool direct = lifetime.direct_uploads;
     const gfx::recorder recorder{owner, commands};
     const auto update = [&](const staged_buffer& target, std::span<const std::byte> data) {
         if (data.empty())
@@ -58,7 +57,8 @@ gfx::set_handle uploads::write(gfx::command_handle commands, const upload_rows& 
     update(storage.instances, std::as_bytes(rows.instances));
     update(storage.fills, std::as_bytes(rows.fills));
     update(storage.clips, std::as_bytes(rows.clips));
-    storage.recording = lifetime;
+    if (direct)
+        storage.recording = lifetime.token;
     return storage.set.borrow();
 }
 

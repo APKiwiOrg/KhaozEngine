@@ -9,21 +9,21 @@ namespace {
 
 // About two seconds of frames, so that a window which opens again finds its letters.
 constexpr uint64_t idle_recordings = 240;
-// A page above the limit that the last frames needed would only be drawn again.
+// At the limit, a page that the last frames needed would only be drawn again.
 constexpr uint64_t recent_recordings = 8;
 
 uint32_t letter_key(glyph shape, uint32_t quarter) { return uint32_t{shape.index} * letter_pages::shifts + quarter; }
 
 } // namespace
 
-void letter_pages::begin() {
-    ++recording_;
+void letter_pages::retire(uint64_t recording) {
+    recording_ = recording;
     for (page& entry : pages_) {
         if (entry.open() && recording_ - entry.last_use > idle_recordings)
             close(entry);
     }
     while (open_pages() > page_limit) {
-        page* const idle = recording_ > recent_recordings ? oldest(recording_ - recent_recordings) : nullptr;
+        page* const idle = oldest_idle();
         if (idle == nullptr)
             break;
         close(*idle);
@@ -110,7 +110,7 @@ std::optional<placed_letter> letter_pages::place_on_shelf(uint32_t width, uint32
 
 uint32_t letter_pages::open_page(uint32_t extent) {
     if (open_pages() >= page_limit) {
-        if (page* const idle = oldest(recording_))
+        if (page* const idle = oldest_idle())
             close(*idle);
     }
     auto free = std::ranges::find_if(pages_, [](const page& entry) { return !entry.open(); });
@@ -124,10 +124,11 @@ uint32_t letter_pages::open_pages() const noexcept {
     return static_cast<uint32_t>(std::ranges::count_if(pages_, &page::open));
 }
 
-letter_pages::page* letter_pages::oldest(uint64_t used_before) {
+letter_pages::page* letter_pages::oldest_idle() {
     page* result = nullptr;
     for (page& entry : pages_) {
-        if (entry.open() && entry.last_use < used_before && (result == nullptr || entry.last_use < result->last_use))
+        if (entry.open() && recording_ - entry.last_use > recent_recordings &&
+            (result == nullptr || entry.last_use < result->last_use))
             result = &entry;
     }
     return result;

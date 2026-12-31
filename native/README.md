@@ -2793,8 +2793,8 @@ Text at rest is drawn from the outline at its size in device pixels, after every
 baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
 and nothing is filtered. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
 rounding inside a layer cannot move a letter. A letter is drawn once for each size and quarter and kept in pages of one byte a pixel, 1024
-pixels wide and high. No place of a page is written twice. A page that no recording used for 240 recordings goes back as
-a whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
+pixels wide and high. No place of a page is written twice. A page that was not used for 240 recordings goes back as a
+whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
 them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
 
 A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
@@ -2806,9 +2806,12 @@ input limit. `FONT` identifies a font token that is not open or a letter that th
 outside the text of the call. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
 
 Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
-the complete display scale. Turned layers sample the captured image through the affine map. Isolated targets keep
+the complete display scale. Their origins are even device pixels, preserving midpoint rounding when a snapped
+edge is drawn inside the layer. Turned layers sample the captured image through the affine map. Isolated targets keep
 the host color format when it has alpha. Other formats use RGBA8 or RGBA16F according to the host's numeric type.
-The pool groups image extents in steps and returns idle images to the device. In-flight recordings retain their images.
+The pool groups image extents in steps and returns idle images to the device. For aging, all canvas calls into one
+command-list recording count once, including when the backend submits part of that recording early. In-flight
+recordings retain their images.
 `layer_pool_bytes` reports the bytes of image storage held by the pool. Full-opacity unmasked translation groups draw
 directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
 their graphics state again before continuing.

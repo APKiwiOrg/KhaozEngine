@@ -179,6 +179,7 @@ if(BUILD_TESTING)
             MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit
             MetalUniformWriteReachesAnOlderOpenList MetalUniformWriteRefusesBytesAnOlderPrefixHasRead
             MetalListsOfOneWindowFrameSubmitWithoutAWait MetalSplitWindowFrameKeepsItsUniformWritesInOrder
+            MetalSplitKeepsTheLogicalRecordingLifetime
             MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite
             MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires

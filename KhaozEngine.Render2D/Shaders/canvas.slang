@@ -70,25 +70,6 @@ uint absoluteVertexIndex(uint vertex)
     }
 }
 
-bool isPlain(uint offset, uint4 meta)
-{
-    uint kind = meta.x;
-    if (kind != Box && kind != Image && kind != LayerComposite && kind != Letter)
-        return false;
-    if (Instances.Load(offset + 208u) != 0 || asfloat(Instances.Load(offset + 180u)) != 0
-        || asfloat(Instances.Load(offset + 192u)) != 0)
-        return false;
-    if (kind == Letter)
-        return true;
-    if (kind == LayerComposite)
-        return meta.w == 0;
-    if (any(asfloat(Instances.Load4(offset + 32u)) != 0))
-        return false;
-    if (kind == Box)
-        return asfloat(Instances.Load(offset + 64u)) == 0 && meta.z == 0;
-    return true;
-}
-
 CanvasInstance readInstance(uint row)
 {
     uint offset = row * 224u;
@@ -148,7 +129,7 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
         float2 first = floor(edges.xy);
         float2 last = ceil(edges.zw);
         point = lerp(first, last, corners[vertex]);
-        if (isPlain(offset, meta))
+        if (Instances.Load(offset + 212u) != 0)
         {
             result.edges = edges;
             result.plain = meta.x;
@@ -231,16 +212,27 @@ float coverageDistance(CanvasInstance item, float2 point)
 
 float2 shapeCoverage(CanvasInstance item, float2 devicePoint, float2 p, float4 innerBounds, float4 innerRadii)
 {
+    bool axisAligned = item.inverseX.y == 0 && item.inverseY.x == 0;
+    bool hasBorder = item.meta.x == Box && item.parameters.x > 0;
+    bool hasInterior = hasBorder && all(innerBounds.zw > innerBounds.xy);
+    bool rectangle = item.meta.x == Box || item.meta.x == Image || item.meta.x == Frame || item.meta.x == LayerComposite;
+    if (item.scopeMeta.z != 0 && axisAligned && rectangle && all(item.radii == 0))
+    {
+        float outer = rectCoverage(item.geometry, devicePoint);
+        if (!hasInterior)
+            return float2(outer, 0);
+        float2 first = mapPoint(item.forwardX, item.forwardY, innerBounds.xy);
+        float2 last = mapPoint(item.forwardX, item.forwardY, innerBounds.zw);
+        float4 inner = float4(max(min(first, last), item.geometry.xy), min(max(first, last), item.geometry.zw));
+        return float2(outer, rectCoverage(inner, devicePoint));
+    }
     uint clipIndex = item.scopeMeta.x;
     int clipClass = clipRegion(Clips, clipIndex, devicePoint);
     if (clipClass < 0)
         return 0;
 
     bool coverQuad = item.meta.x == Triangles || item.meta.x == Letter;
-    bool hasBorder = item.meta.x == Box && item.parameters.x > 0;
-    bool hasInterior = hasBorder && all(innerBounds.zw > innerBounds.xy);
     float2 pixelSize = abs(float2(item.inverseX.x, item.inverseY.y));
-    bool axisAligned = item.inverseX.y == 0 && item.inverseY.x == 0;
     if (clipClass > 0 && axisAligned && (item.meta.x != Arc || all(pixelSize == 1)))
     {
         float outer = coverQuad ? 1

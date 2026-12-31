@@ -75,6 +75,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     const gfx::command_handle list{desc.commands};
     const gfx::recorder commands{gpu_.borrow(), list};
     commands.require_recording();
+    const auto lifetime = gpu::recording_lifetime({.owner = gpu_.borrow().id(), .commands = list.id()});
     khaoz_gpu_framebuffer_info shape{};
     shape.size = sizeof(shape);
     shape.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
@@ -85,9 +86,10 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     if (shape.color_count != 1 || shape.sample_count != 1)
         throw input_failure{KHAOZ_CANVAS_REASON_TARGET};
 
-    layers_.begin(pictures_);
+    layers_.begin(pictures_, lifetime.token);
     result.layer_pool_bytes = layers_.bytes();
     auto& letters = plan_.letters();
+    letters.retire(layers_.recording());
     letters.upload(gpu_);
     const auto pages = letters.use();
     result.letter_page_bytes = pages.bytes;
@@ -126,7 +128,8 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         }
         draw_sets_.push_back(pictures_.prepare(image, batch.first_image_row));
     }
-    const auto inputs = uploads_.write(list, {.instances = instances, .fills = display.fills, .clips = plan_.clips()});
+    const auto inputs =
+        uploads_.write(list, {.instances = instances, .fills = display.fills, .clips = plan_.clips()}, lifetime);
     const gfx::framebuffer_handle host{desc.framebuffer};
     const khaoz::fp::FpScope fp;
     for (const auto index : execution) {

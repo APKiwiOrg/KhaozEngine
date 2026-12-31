@@ -184,12 +184,14 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
     const auto upload_keepalive = item->buffer_uploads.empty() ? std::shared_ptr<submission>{} : item;
     const auto sequence = item->value;
     const auto slot = work.slot;
+    const auto lifetime = work.lifetime;
     const auto timestamp_keepalive = item->timestamp_keepalive ? item : std::shared_ptr<submission>{};
     work.commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
       completion->publish_failure(*finished);
       slot->release();
       // A lost device can drop pending receipts before an unretained setup buffer completes.
       static_cast<void>(setup_keepalive);
+      static_cast<void>(lifetime);
       if (timestamp_keepalive)
           timestamp_keepalive->timestamp_keepalive.reset();
       completion->before_signal_for_tests().pause();

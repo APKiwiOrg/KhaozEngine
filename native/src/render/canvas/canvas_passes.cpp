@@ -10,6 +10,17 @@ auto picture_of(const image_key& key) { return std::tie(key.texture, key.sampler
 auto mask_of(image_key& key) { return std::tie(key.mask, key.mask_sampler, key.letters); }
 auto mask_of(const image_key& key) { return std::tie(key.mask, key.mask_sampler, key.letters); }
 
+bool plain_row(const instance& item) noexcept {
+    if (item.scope_meta[0] != 0 || !axis_aligned(item.inverse))
+        return false;
+    if (item.meta[0] == layer_composite)
+        return item.meta[3] == 0;
+    if (item.radii != vector{})
+        return false;
+    return item.meta[0] == KHAOZ_CANVAS_PICTURE || item.meta[0] == KHAOZ_CANVAS_TEXT ||
+           (item.meta[0] == KHAOZ_CANVAS_BOX && item.parameters[0] == 0 && item.meta[2] == 0);
+}
+
 } // namespace
 
 bool image_key::join(const image_key& next) noexcept {
@@ -64,6 +75,7 @@ void passes::batch(const draw& item, uint32_t first_run) {
         runs_.back().first_image_row = item.row;
     ++runs_.back().count;
     instances_.push_back(item.item);
+    instances_.back().scope_meta[1] = plain_row(item.item);
 }
 
 void passes::finish() {

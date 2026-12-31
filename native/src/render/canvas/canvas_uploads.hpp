@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canvas_scope.hpp"
+#include "gpu/recording_lifetime.hpp"
 #include "render/staged_buffer.hpp"
 
 namespace khaoz::render::canvas {
@@ -16,7 +17,8 @@ class uploads {
     uploads(gfx::device gpu, gfx::layout_handle layout, gfx::buffer_handle view, uint32_t view_bytes)
         : gpu_(gpu), layout_(layout), view_(view), view_bytes_(view_bytes) {}
 
-    [[nodiscard]] gfx::set_handle write(gfx::command_handle commands, const upload_rows& rows);
+    [[nodiscard]] gfx::set_handle write(gfx::command_handle commands, const upload_rows& rows,
+                                        const gpu::recording_lifetime_info& lifetime);
     void abandon() noexcept;
 
   private:

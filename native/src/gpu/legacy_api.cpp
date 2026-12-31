@@ -70,13 +70,14 @@ khaoz_status route_output(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, T*
 
 } // namespace
 
-std::weak_ptr<const void> khaoz::gpu::recording_lifetime(command_recording_query query) {
+recording_lifetime_info khaoz::gpu::recording_lifetime(command_recording_query query) {
+    const auto backend = legacy_for(query.owner);
 #if defined(__APPLE__)
-    if (legacy_for(query.owner) == legacy_backend::metal_native)
-        return khaoz::metal::recording_lifetime(query);
-#else
-    static_cast<void>(query);
+    if (backend == legacy_backend::metal_native)
+        return {khaoz::metal::recording_lifetime(query), true};
 #endif
+    if (backend == legacy_backend::vulkan)
+        return {khaoz::vulkan::recording_lifetime(query), false};
     return {};
 }
 

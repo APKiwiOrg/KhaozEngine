@@ -19,7 +19,9 @@ namespace {
 
 using namespace khaoz::render::canvas;
 namespace text = khaoz::render::text;
+using khaoz::test::text::font_file;
 using khaoz::test::text::open_font;
+using khaoz::test::text::put16;
 using khaoz::test::text::shipped_file;
 
 // So little below halfway still goes on to the next place.
@@ -167,7 +169,10 @@ TEST_SUITE("CanvasText") {
     }
 
     TEST_CASE("The width that is measured is the width that is drawn") {
-        const open_font font{shipped_file()};
+        // All figures of the shipped font are equally wide already.
+        auto narrow_one = font_file::read(shipped_file());
+        put16(narrow_one["hmtx"], narrow_one.advance_offset(U'1'), 700);
+        const open_font font{narrow_one.write()};
         const auto face = text::fonts().get(font.token());
         constexpr std::u16string_view line = u"AVATAR  To 1171,5 T\u00f6ne  V";
         const auto last_place = [&](const khaoz_text_style& style, char32_t last, float scale) {
@@ -229,6 +234,7 @@ TEST_SUITE("CanvasText") {
             CHECK(letter.geometry[0] >= 10.5F);
             CHECK(letter.geometry[2] <= 30.5F);
             CHECK(letter.scope_meta[0] == 0);
+            CHECK(letter.scope_meta[1] == 1);
         }
         input.rows.erase(input.rows.begin(), input.rows.begin() + 3);
         plan empty;
@@ -248,6 +254,7 @@ TEST_SUITE("CanvasText") {
         display.read(input.list());
         REQUIRE(display.instances().size() == 1);
         CHECK(display.instances()[0].scope_meta[0] == 1);
+        CHECK(display.instances()[0].scope_meta[1] == 0);
     }
 
     TEST_CASE("Boxes, one picture and letters share a draw in the order of the rows") {
@@ -303,6 +310,7 @@ TEST_SUITE("CanvasText") {
         CHECK(with([](page& input) { input.texts[1].style.spacing = 1e9F; }) == KHAOZ_CANVAS_REASON_RANGE);
         CHECK(with([](page& input) { input.texts[1].style.flags = 16; }) == KHAOZ_CANVAS_REASON_FLAGS);
         CHECK(with([](page& input) { input.texts[1].start = 2; }) == KHAOZ_CANVAS_REASON_TEXT);
+        CHECK(with([](page& input) { input.texts[1].start = 4; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].unit_count = 0xffffffff; }) == KHAOZ_CANVAS_REASON_TEXT);
         CHECK(with([](page& input) { input.texts[1].font = 0; }) == KHAOZ_CANVAS_REASON_FONT);
 

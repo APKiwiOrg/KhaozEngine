@@ -30,7 +30,7 @@ void command_slot::release() noexcept {
 }
 
 recording::recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list)
-    : owner_(owner), command_id(list), slot(std::make_shared<command_slot>(slots, list)) {}
+    : owner_(owner), command_id(list), slot(std::make_shared<command_slot>(slots, list)), lifetime(slot) {}
 
 recording::~recording() { buffer_uploads.recycle(*owner_.upload_pool_); }
 

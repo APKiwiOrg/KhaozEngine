@@ -93,6 +93,7 @@ void device::prepare_drawable_write(recording& work) {
 void device::submit_prefix(recording& work) {
     const submission_turn turn(*this);
     auto prefix_work = open_recording(work.command_id);
+    prefix_work->lifetime = work.lifetime;
     flush_setup_under_turn();
     work.finish();
     work.front.split(prefix_work->front, work.uses);

@@ -1089,6 +1089,8 @@ REQUIRED = {
             "AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
             "AppWindowRetainsTheHostUntilNativeCloseFinishes",
             "CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+            "CanvasCanMakeTheFirstWindowWriteAcrossSplitFrames",
+            "CanvasKeepsBothCallsWhenTheFirstWindowWriteSplitsTheList",
             "CloseDrainCanRetryAWindowedDevice",
             "CountersFollowTheFramesAndTheDeferredWrites",
             "DeviceLossIsQuietAndSaysWhyOnce",
@@ -2043,7 +2045,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "rounded-fractional-edges", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
+            for shape in ("corners", "rounded-fractional-edges", "samplers", "frames", "arc", "triangle", "fills", "clips", "unsnapped-clip-edges", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
                           "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
                           "fill-modes", "picture-corners")
         ),
@@ -2079,7 +2081,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "rounded-fractional-edges", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
+            for shape in ("corners", "rounded-fractional-edges", "samplers", "frames", "arc", "triangle", "fills", "clips", "unsnapped-clip-edges", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
                           "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
                           "fill-modes", "picture-corners")
         ),
@@ -2152,6 +2154,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalUniformWriteReachesAnOlderOpenList",
     "gpu.Metal.MetalUniformWriteRefusesBytesAnOlderPrefixHasRead",
     "gpu.Metal.MetalListsOfOneWindowFrameSubmitWithoutAWait",
+    "gpu.Metal.MetalSplitKeepsTheLogicalRecordingLifetime",
     "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWritesInOrder",
     "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite",
     "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused",

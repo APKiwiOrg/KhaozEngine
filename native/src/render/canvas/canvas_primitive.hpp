@@ -10,6 +10,7 @@
 namespace khaoz::render::canvas {
 
 inline constexpr float coordinate_limit = 1.0e7F;
+inline constexpr uint32_t layer_composite = 0x100u;
 
 struct input_failure final : std::exception {
     explicit input_failure(khaoz_canvas_reason reason, uint32_t row = KHAOZ_CANVAS_NO_ROW) noexcept

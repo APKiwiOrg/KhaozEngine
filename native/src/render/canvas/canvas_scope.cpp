@@ -154,6 +154,7 @@ void scope::place(instance& primitive, const level& placement) const {
         if (placement.clip_is_rect && clipped == primitive.geometry)
             primitive.scope_meta[0] = 0;
         primitive.geometry = clipped;
+        primitive.scope_meta[2] = placement.clip_is_rect && primitive.scope_meta[0] != 0;
     }
 }
 

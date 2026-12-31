@@ -46,12 +46,21 @@ public sealed partial class NativeSceneRendererTests
         var move = new Vector2(0.3f, 0.4f);
         var white = Vector4.One;
         var tint = new Vector4(0.2f, 0.7f, 1, 0.8f);
-        var rows = new CanvasRows();
+        // The letters of the second call find room on a page that the first call already draws from.
+        var first = new CanvasRows();
+        var second = new CanvasRows();
+        var rows = first;
         using var font = new NativeFont(DefaultFont.Bytes);
         var reference = new CanvasTextReference(new FontOutlines(DefaultFont.Bytes), width, height);
 
+        Vector2 zoom = new(1.3f * scale, scale);
+        rows.BeginTransform(Matrix3x2.CreateScale(zoom) * Matrix3x2.CreateTranslation(move));
+        Line("AVgäß Töne 1.5", new Vector2(4, 3.3f), 12, white);
+        rows.EndTransform();
+
+        rows = second;
+        zoom = new(scale);
         rows.BeginTransform(Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(move));
-        Line("AVgäß Töne Wort 1.5", new Vector2(4, 3.3f), 12, white);
         Line("Qüjx%&@ 4826 {fil}", new Vector2(4.4f, 19), 14, tint);
         Line("Sö", new Vector2(120, 18), 64, white);
 
@@ -71,7 +80,7 @@ public sealed partial class NativeSceneRendererTests
         Line("plus", new Vector2(9, 95), 14, tint, additive: true);
         rows.EndTransform();
 
-        byte[] actual = RenderCanvasText(device, rows, width, height);
+        byte[] actual = RenderCanvasText(device, width, height, first, second);
         float worst = 0;
         string found = "";
         for (int index = 0; index < reference.Pixels.Length; index++)
@@ -91,7 +100,7 @@ public sealed partial class NativeSceneRendererTests
         {
             rows.Text(font, text, place, new khaoz_text_style { size = size, flags = (uint)KHAOZ_TEXT_NO_KERNING }, color,
                 additive ? (uint)KHAOZ_CANVAS_ADDITIVE : 0);
-            reference.Text(text, place, size, color, scale, move, opacity, additive, clip);
+            reference.Text(text, place, size, color, zoom, move, opacity, additive, clip);
         }
 
         bool InPane(Vector2 device, float radius)
@@ -104,7 +113,7 @@ public sealed partial class NativeSceneRendererTests
         }
     }
 
-    static byte[] RenderCanvasText(IGpuDevice device, CanvasRows rows, int width, int height)
+    static byte[] RenderCanvasText(IGpuDevice device, int width, int height, params ReadOnlySpan<CanvasRows> calls)
     {
         var factory = device.Factory;
         using var canvas = new NativeCanvas(device);
@@ -116,7 +125,8 @@ public sealed partial class NativeSceneRendererTests
         {
             commands.SetFramebuffer(framebuffer);
             commands.ClearColorTarget(0, new Color(0, 0, 0, 0));
-            canvas.Record(commands, framebuffer, rows);
+            foreach (CanvasRows rows in calls)
+                canvas.Record(commands, framebuffer, rows);
         }
         device.Submit(commands);
         return GpuReadback.ToRgba(device, target, width, height);

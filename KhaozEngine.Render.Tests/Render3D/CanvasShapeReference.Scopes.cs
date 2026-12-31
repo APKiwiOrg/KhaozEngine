@@ -98,6 +98,15 @@ internal static partial class CanvasShapeReference
             InRect(snapped, p) ? Blue : InRounded(shadow, new Vector4(2), p) ? Red : Vector4.Zero);
     }
 
+    static Func<int, int, Vector4> UnsnappedClipEdges(CanvasRows rows)
+    {
+        var bounds = new Vector4(1.0625f, 2.1875f, 8.125f, 7.25f);
+        rows.BeginClip(bounds);
+        rows.Box(new Vector4(0, 0, 14, 12), Blue);
+        rows.EndClip();
+        return (x, y) => Integrate(x, y, p => InRect(bounds, p) ? Blue : Vector4.Zero);
+    }
+
     static Func<int, int, Vector4> ArcModes(CanvasRows rows)
     {
         const float turn = MathF.PI * 2;

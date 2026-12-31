@@ -49,7 +49,9 @@ public sealed partial class ScrollablePanel
         var bar = paint.Begin(track, style, state, ref _themeScroll, opacity: TransitionAlpha);
         Rect inside = bar.Content;
         string thumbStyle = ScrollbarStyleName is null ? "scrollbar.knob" : style + ".knob";
-        float height = MathF.Min(inside.Height, MathF.Max(paint.Minimum(thumbStyle).Y, inside.Height * body.Height / ContentHeight));
+        float minimum = paint.Minimum(thumbStyle).Y;
+        if (minimum <= 0) minimum = paint.Height(12);
+        float height = MathF.Min(inside.Height, MathF.Max(minimum, inside.Height * body.Height / ContentHeight));
         var knob = new Rect(inside.X, inside.Y + (inside.Height - height) * Math.Clamp(ScrollOffset / MaxScroll, 0, 1),
             inside.Width, height);
         paint.Box(knob, thumbStyle, state, ref _themeThumb, opacity: TransitionAlpha);

@@ -78,8 +78,9 @@ public sealed partial class ContextMenu
         Vector4? ink = entry.Enabled ? entry.LabelColor ?? WidgetPaint.CallerColor(TextColor, GuiTheme.Default.Text) : null;
         if (entry.LabelSegments is { } segments)
         {
-            foreach (var segment in segments)
+            for (int i = 0; i < segments.Count; i++)
             {
+                var segment = segments[i];
                 string text = segment.Content.Resolve();
                 paint.Line(font, text, new(x, y), paint.Ink(row, entry.Enabled ? segment.Color ?? ink : null), 1);
                 x += font.Measure(text).X;

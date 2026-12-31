@@ -28,7 +28,7 @@ WINDOWS_SCRIPT = SCRIPTS.parents[1] / "scripts/native-windows-ci.ps1"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
 # The required cases of each renderer suite. The number catches a test that is lost without notice.
-RENDERER_CASES = 1240
+RENDERER_CASES = 1241
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")

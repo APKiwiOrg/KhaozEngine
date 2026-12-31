@@ -5,6 +5,19 @@ namespace KhaozEngine.Gui.Styles;
 
 internal readonly partial struct WidgetPaint
 {
+    internal static float WrappedLabelHeight(SpriteFont? font, SpriteBatch? batch, string style, string text, float width,
+        ref WidgetPart part)
+    {
+        WindowTheme theme = FindTheme(font, batch)!;
+        ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
+        float units = theme.Factor / theme.PassScales.PixelsPerUnit(pass);
+        ThemeStyles styles = theme.Assets.Styles;
+        ThemeTextLayout layout = part.Layout;
+        layout.Prepare(theme.Assets, styles.Look(styles.Style(style), StyleState.Rest).TextRow, text,
+            MathF.Max(0, width) / units, int.MaxValue, wrap: true, keepSpaces: true);
+        return layout.Height * units;
+    }
+
     internal static bool UsesNativeText(ITextMeasurer font) => font is SpriteFont { CanvasSource: not null };
 
     internal static float CaretAdvance(ITextMeasurer font, ReadOnlySpan<char> line, int boundary)

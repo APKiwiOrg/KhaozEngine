@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
@@ -15,7 +16,13 @@ public sealed partial class ToastView
     public string? TimerStyleName { get; set; }
 
     private SpriteBatch? _themeBatch;
-    private WidgetPart _themeToast, _themeTimer;
+    private readonly ConditionalWeakTable<Toast, ToastPaint> _parts = new();
+
+    private sealed class ToastPaint
+    {
+        internal WidgetPart Body;
+        internal WidgetPart Timer;
+    }
     private Toast? _hovered;
 
     private string ToastStyle(ToastKind kind) => StyleName ?? (kind switch
@@ -39,7 +46,7 @@ public sealed partial class ToastView
             WidgetPaint.PartFont(Measurer as SpriteFont, _themeBatch, style)!);
     }
 
-    private void DrawThemed(SpriteBatch batch, WidgetPaint paint)
+    private void DrawThemed(WidgetPaint paint)
     {
         var active = Stack.Active;
         for (int i = 0; i < active.Count; i++)
@@ -47,19 +54,18 @@ public sealed partial class ToastView
             Toast toast = active[i];
             Rect bounds = GetToastBounds(i);
             ToastLayout layout = Layout(toast);
-            var box = paint.Begin(bounds, ToastStyle(toast.Kind), WidgetPaint.State(hovered: toast == _hovered), ref _themeToast);
+            ToastPaint part = _parts.GetValue(toast, static _ => new());
+            var box = paint.Begin(bounds, ToastStyle(toast.Kind), WidgetPaint.State(hovered: toast == _hovered), ref part.Body);
             string text = toast.Message.Resolve();
-            float height = TextLayout.MeasureWrappedHeight(layout.Font, text, layout.TextWidth);
-            TextLayout.DrawWrapped(batch, (SpriteFont)layout.Font, text,
-                new(bounds.X + layout.PadX, bounds.Y + (bounds.Height - height) / 2), layout.TextWidth, TextAlign.Left,
-                (Color)paint.Ink(box));
+            Rect content = new(bounds.X + layout.PadX, bounds.Y, layout.TextWidth, bounds.Height);
+            paint.Label(box with { Content = content }, text, ref part.Body, ThemeTextAnchor.Left, wrap: true);
             if (!toast.IsSticky)
             {
                 string style = TimerStyleName ?? "toast.timer";
                 float thickness = Theme.TimerBarHeight == 2 ? MathF.Max(2, paint.Minimum(style).Y) : Theme.TimerBarHeight;
                 Rect track = new(bounds.X, bounds.Bottom - thickness, bounds.Width, thickness);
                 Rect fill = track with { Width = track.Width * Math.Clamp(toast.Remaining / toast.Duration, 0, 1) };
-                paint.ClippedFill(track, fill, style, StyleState.Rest, ref _themeTimer, 1);
+                paint.ClippedFill(track, fill, style, StyleState.Rest, ref part.Timer, 1);
             }
             paint.End(box);
         }

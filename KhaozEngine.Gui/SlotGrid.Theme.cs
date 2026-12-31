@@ -28,7 +28,14 @@ public sealed partial class SlotGrid
     public string? CooldownStyleName { get; set; }
 
     private SpriteBatch? _themeBatch;
-    private readonly Dictionary<int, WidgetPart> _themeSlots = [];
+    private readonly Dictionary<int, SlotPaint> _themeSlots = [];
+
+    private struct SlotPaint
+    {
+        internal WidgetPart Part;
+        internal int Count;
+        internal string? CountText;
+    }
 
     private string SlotStyle => StyleName ?? "slot";
 
@@ -64,9 +71,18 @@ public sealed partial class SlotGrid
         string style = drop ? DropStyleName ?? "slot.drop" : occupied ? SlotStyle : EmptyStyleName ?? "slot.empty";
         StyleState state = WidgetPaint.State(drop ? DropTargetAccepted : !content.Disabled, index == PressedSlot,
             hovered: index == HoveredSlot || drop);
-        _themeSlots.TryGetValue(index, out WidgetPart part);
-        var box = paint.Begin(bounds, style, state, ref part, opacity: Opacity, padX: IconInset, padY: IconInset);
-        if (occupied) DrawThemedContent(paint, box, index, content);
+        _themeSlots.TryGetValue(index, out SlotPaint drawn);
+        var box = paint.Begin(bounds, style, state, ref drawn.Part, opacity: Opacity, padX: IconInset, padY: IconInset);
+        if (occupied)
+        {
+            if (drawn.Count != content.Count)
+            {
+                drawn.Count = content.Count;
+                drawn.CountText = content.Count > 0 ? content.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+            }
+            string? count = CountFormatter is null ? drawn.CountText : CountFormatter(index, content);
+            DrawThemedContent(paint, box, content, count);
+        }
         DrawSlotContent?.Invoke(index, bounds, batch);
         if (KeybindLabels is { } keys && index < keys.Length && keys[index] is { Length: > 0 } keyText)
         {
@@ -75,10 +91,10 @@ public sealed partial class SlotGrid
                 KeybindLabelScale, KeybindLabelColor == GuiTheme.Default.TextMuted ? null : (Color)KeybindLabelColor);
         }
         paint.End(box);
-        _themeSlots[index] = part;
+        _themeSlots[index] = drawn;
     }
 
-    private void DrawThemedContent(WidgetPaint paint, WidgetBox box, int index, in SlotContent content)
+    private void DrawThemedContent(WidgetPaint paint, WidgetBox box, in SlotContent content, string? count)
     {
         Rect icon = IconInset == 4 ? box.Content : Inset(box.Bounds, IconInset);
         if (TryResolveIcon(content, out Texture2D texture, out Vector4 uv))
@@ -92,7 +108,7 @@ public sealed partial class SlotGrid
         if (content.Cooldown > 0)
             paint.Cooldown(icon, content.Cooldown, WidgetPaint.CallerColor(CooldownTint, GuiSurface.DefaultCooldownTint),
                 CooldownStyleName ?? "slot.cooldown", Opacity);
-        if (ResolveCountText(index, content) is { } count)
+        if (!string.IsNullOrEmpty(count))
             paint.StyledText(box, Inset(box.Bounds, CountPad), CountStyleName ?? "slot.count", count, ThemeTextAnchor.BottomRight,
                 CountScale, CountColor == GuiTheme.Default.Text ? null : (Color)CountColor);
     }

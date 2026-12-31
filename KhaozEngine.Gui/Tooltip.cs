@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.App;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
@@ -207,8 +208,12 @@ namespace KhaozEngine.Gui
         {
             _title = title.Resolve() ?? "";
             _titleRight = titleRight.Resolve() ?? "";
-            _lines.Clear();
-            for (int i = 0; i < lines.Count; i++) _lines.Add(lines[i]);
+            if (BodyChanged(lines))
+            {
+                _linesRevision++;
+                _lines.Clear();
+                for (int i = 0; i < lines.Count; i++) _lines.Add(lines[i]);
+            }
             _anchor = anchor;
             IsVisible = true;
             _showedThisFrame = true;
@@ -227,9 +232,10 @@ namespace KhaozEngine.Gui
             if (!IsVisible) { _showedThisFrame = false; return; }
             bool shownFrame = _showedThisFrame;
             _showedThisFrame = false;
-            TooltipMetrics metrics = ThemedMetrics(out Vector2 minimum);
-            Rect bounds = ComputeLayout(TitleFace, _title, _titleRight, BodyFace, BodyFace, _lines, _anchor, Viewport,
-                metrics, ResolveMaxWidth(), TitleScale, AnchorMode, out _, minimum);
+            Rect bounds = WidgetPaint.FindTheme(_bodyFont, _themeBatch) is null
+                ? ComputeLayout(_titleFont, _title, _titleRight, _bodyFont, _bodyFont, _lines, _anchor, Viewport,
+                    Metrics, ResolveMaxWidth(), TitleScale, AnchorMode, out _)
+                : ThemedLayout(TitleFace, BodyFace, out _, out _);
             if (ShouldDismiss(Dismiss, shownFrame, pointer, bounds)) IsVisible = false;
         }
 
@@ -312,6 +318,15 @@ namespace KhaozEngine.Gui
             IReadOnlyList<TooltipLine> lines, Vector2 anchor, Vector2 viewport, TooltipMetrics m, float maxWidth,
             float titleScale, TooltipAnchorMode anchorMode, out TooltipBodyLayout body, Vector2 minimum = default)
         {
+            Vector2 size = MeasureLayout(titleFont, title, titleRight, titleRightFont, bodyFont, lines, m,
+                maxWidth, titleScale, out body, minimum);
+            return PlaceLayout(size, anchor, viewport, m, anchorMode);
+        }
+
+        private static Vector2 MeasureLayout(ITextMeasurer titleFont, string title, string titleRight,
+            ITextMeasurer titleRightFont, ITextMeasurer bodyFont, IReadOnlyList<TooltipLine> lines,
+            TooltipMetrics m, float maxWidth, float titleScale, out TooltipBodyLayout body, Vector2 minimum)
+        {
             bool bounded = maxWidth > 0f && !float.IsInfinity(maxWidth);
             body = TooltipBodyLayout.Build(titleFont, bodyFont, lines, m, ContentWidthCap(maxWidth, m));
 
@@ -338,6 +353,12 @@ namespace KhaozEngine.Gui
                 w = MathF.Min(w, cap);
             }
 
+            return new(w, h);
+        }
+
+        private static Rect PlaceLayout(Vector2 size, Vector2 anchor, Vector2 viewport, TooltipMetrics m, TooltipAnchorMode anchorMode)
+        {
+            float w = size.X, h = size.Y;
             // Centered straddles the anchor (a widget's own centre). Offset puts the bubble's left edge beside it
             // (the cursor-style placement, where the anchor is a pointer the bubble must not sit on top of).
             float x = anchorMode == TooltipAnchorMode.Offset

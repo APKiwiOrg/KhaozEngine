@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
@@ -17,7 +18,22 @@ public sealed partial class Tooltip
     /// <summary>The divider style name in the canvas theme, defaulting to tooltip.divider.</summary>
     public string? DividerStyleName { get; set; }
 
+    private readonly record struct LayoutKey(SpriteFont Title, SpriteFont Body, int TitleRevision, int BodyRevision,
+        string TitleText, string RightText, int LinesRevision, float Width, float Scale, Vector2 Minimum, Vector4 Pads, Vector2 Gaps);
+
     private SpriteBatch? _themeBatch;
+    private int _linesRevision;
+    private LayoutKey _layoutKey;
+    private TooltipBodyLayout? _themeBody;
+    private Vector2 _themeSize;
+
+    private bool BodyChanged(IReadOnlyList<TooltipLine> lines)
+    {
+        if (lines.Count != _lines.Count) return true;
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i] != _lines[i]) return true;
+        return false;
+    }
     private WidgetPart _themeBox, _themeDivider;
     private string BodyStyle => StyleName ?? "tooltip";
     private SpriteFont TitleFace => WidgetPaint.TextFont(_titleFont, _themeBatch, TitleStyleName ?? "tooltip.title")!;
@@ -39,12 +55,26 @@ public sealed partial class Tooltip
         return metrics;
     }
 
+    private Rect ThemedLayout(SpriteFont title, SpriteFont font, out TooltipMetrics metrics, out TooltipBodyLayout body)
+    {
+        metrics = ThemedMetrics(out Vector2 minimum);
+        float width = ResolveMaxWidth();
+        var key = new LayoutKey(title, font, WidgetPaint.FontRevision(title), WidgetPaint.FontRevision(font),
+            _title, _titleRight, _linesRevision, width, TitleScale, minimum,
+            new(metrics.PadX, metrics.PadY, metrics.TitleGap, metrics.TitleRightGap), new(metrics.LineSpacing, metrics.IconGap));
+        if (_themeBody is null || _layoutKey != key)
+        {
+            _themeSize = MeasureLayout(title, _title, _titleRight, font, font, _lines, metrics, width, TitleScale, out _themeBody, minimum);
+            _layoutKey = key;
+        }
+        body = _themeBody;
+        return PlaceLayout(_themeSize, _anchor, Viewport, metrics, AnchorMode);
+    }
+
     private void DrawThemed(WidgetPaint paint)
     {
         SpriteFont title = TitleFace, font = BodyFace;
-        TooltipMetrics metrics = ThemedMetrics(out Vector2 minimum);
-        Rect bounds = ComputeLayout(title, _title, _titleRight, font, font, _lines, _anchor, Viewport, metrics,
-            ResolveMaxWidth(), TitleScale, AnchorMode, out var body, minimum);
+        Rect bounds = ThemedLayout(title, font, out TooltipMetrics metrics, out TooltipBodyLayout body);
         paint.BeginWindow(bounds);
         var box = paint.Begin(bounds, BodyStyle, StyleState.Rest, ref _themeBox, window: true, opacity: Opacity);
         var sink = new ThemeTooltipSink(paint, title, font, DividerStyleName ?? "tooltip.divider", _themeDivider, Opacity);

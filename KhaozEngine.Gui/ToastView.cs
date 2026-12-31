@@ -81,7 +81,18 @@ public sealed partial class ToastView
     float MeasureToastHeight(Toast toast)
     {
         ToastLayout layout = Layout(toast);
-        float wrapped = TextLayout.MeasureWrappedHeight(layout.Font, toast.Message.Resolve(), layout.TextWidth);
+        string text = toast.Message.Resolve();
+        float wrapped;
+        if (WidgetPaint.FindTheme(Measurer as SpriteFont, _themeBatch) is null)
+        {
+            wrapped = TextLayout.MeasureWrappedHeight(layout.Font, text, layout.TextWidth);
+        }
+        else
+        {
+            ToastPaint part = _parts.GetValue(toast, static _ => new());
+            wrapped = WidgetPaint.WrappedLabelHeight(Measurer as SpriteFont, _themeBatch, ToastStyle(toast.Kind), text,
+                layout.TextWidth, ref part.Body);
+        }
         return MathF.Max(layout.Minimum, 2f * layout.PadY + MathF.Ceiling(wrapped));
     }
 
@@ -134,7 +145,7 @@ public sealed partial class ToastView
         _themeBatch = batch;
         if (WidgetPaint.TryOpen(batch, out var paint))
         {
-            DrawThemed(batch, paint);
+            DrawThemed(paint);
             return;
         }
 

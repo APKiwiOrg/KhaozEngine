@@ -3329,7 +3329,8 @@ map: the same cells, kinds, price bits, status and partial end. Three things can
 A column beyond the edge or in a square that does not exist is empty. A streaming question that needs an unavailable
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
 areas and world. It continues where it stopped on the current list. If a block it read was replaced, removed or made
-unavailable, the result is `CHANGED`. Its next resume starts the same question over. The caller can turn on
+unavailable, the result is `CHANGED`. This also applies when resuming a finished answer with a larger waypoint
+buffer. Its next resume starts the same question over. The caller can turn on
 `close_missing` before or during the question. The answer reports when it treated an unavailable block as closed.
 The distinct-block limit defaults to 256. The `BLOCK_LIMIT` state ends the question when it would need another one.
 Areas that lead into an unavailable block cannot certify that the goal is unreachable.

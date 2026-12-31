@@ -50,7 +50,7 @@ void ground_route<Ground>::take_list(const selection& selected, bool close_missi
         start(selected);
         return;
     }
-    if (state_ != route_state::running && state_ != route_state::missing_block)
+    if (state_ != route_state::running && state_ != route_state::missing_block && state_ != route_state::finished)
         return;
     const bool newer = selected.owner != ground_.selected().owner;
     if (newer && !reads_.compatible(*selected.owner)) {
@@ -69,6 +69,8 @@ void ground_route<Ground>::take_list(const selection& selected, bool close_missi
         reads_.set_closed(question_.search.close_missing);
         ground_.ask_again();
     }
+    if (state_ == route_state::finished)
+        return;
     if (stage_ == stage::search && search_)
         search_->rebind_list(taking);
     result_.missing = {};
@@ -150,7 +152,8 @@ template <class Ground> void ground_route<Ground>::finish(route_state state) noe
     search_.reset();
     endpoint_.reset();
     straightening_.release();
-    ground_ = {};
+    if (Ground::whole_map || state != route_state::finished)
+        ground_ = {};
 }
 
 template <class Ground> std::size_t ground_route<Ground>::storage_bytes() const noexcept {
@@ -301,7 +304,7 @@ bool route_query::matches(const world_view& selected, const route_question& ques
 void route_query::take_list(const world_view& selected, bool close_missing) {
     if (held_world_.pin && held_world_.pin->changed())
         evict_world(*held_world_.pin);
-    if (world_->state() == route_state::finished || (world_->state() == route_state::changed && !change_reported_))
+    if (world_->state() == route_state::changed && !change_reported_)
         return;
     change_reported_ = false;
     world_->take_list(selected, close_missing);

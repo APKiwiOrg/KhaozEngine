@@ -392,6 +392,41 @@ TEST_SUITE("nav_world_handles") {
         CHECK(khaoz_nav_world_release(world) == KHAOZ_OK);
     }
 
+    TEST_CASE("a finished world question checks its reads before filling a larger buffer") {
+        const nav_test::loaded_world loaded(strip());
+        for (const bool read_removed_block : {false, true}) {
+            CAPTURE(read_removed_block);
+            const nav_test::world_token world(loaded.pieces);
+            stream_question path(world.value(), loaded);
+            if (!read_removed_block)
+                path.input.question.goal.anchor = loaded.feet({0, 50, 2});
+            path.input.keep_route = 1;
+            path.input.waypoint_capacity = 0;
+            const auto short_buffer = path.ask();
+            REQUIRE(short_buffer.answer.state == KHAOZ_NAV_STATE_ROUTE_ROOM);
+            REQUIRE(short_buffer.answer.waypoint_count > 0);
+            const khaoz_nav_block_place removed{2, 0};
+            khaoz_nav_refusal refusal{};
+            REQUIRE(khaoz_nav_world_change(world.value(), nullptr, 0, &removed, 1, &refusal) == KHAOZ_OK);
+            REQUIRE(refusal.present == 0);
+
+            path.input.question.resume = 1;
+            path.input.waypoint_capacity = static_cast<uint32_t>(path.waypoints.size());
+            const auto fetched = path.ask();
+            if (fetched.route)
+                REQUIRE(khaoz_nav_route_release(fetched.route) == KHAOZ_OK);
+            if (read_removed_block) {
+                CHECK(fetched.answer.state == KHAOZ_NAV_STATE_CHANGED);
+                CHECK(fetched.route == 0);
+                CHECK(path.ask().answer.state == KHAOZ_NAV_STATE_MISSING_BLOCK);
+            } else {
+                CHECK(fetched.answer.state == KHAOZ_NAV_STATE_READY);
+                CHECK(fetched.answer.waypoint_count == short_buffer.answer.waypoint_count);
+                CHECK(fetched.answer.price == short_buffer.answer.price);
+            }
+        }
+    }
+
     TEST_CASE("a stopped path can close missing blocks and has a separate block limit") {
         const nav_test::loaded_world loaded(strip());
         const world_input input(loaded.pieces);

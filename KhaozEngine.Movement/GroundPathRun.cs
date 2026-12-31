@@ -29,9 +29,14 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     /// the loader only hears what movers still want.</summary>
     internal bool CanGoOn()
     {
-        if (!Waits || map.World.Revision != _revision) return true;
-        map.World.Want(_lacking.Value);
-        return false;
+        if (!Waits) return true;
+        if (map.World.Revision == _revision)
+        {
+            map.World.Want(_lacking.Value);
+            return false;
+        }
+        _lacking = null;
+        return true;
     }
 
     /// <summary>Forgets what the search did, which another question now uses.</summary>
@@ -41,7 +46,6 @@ internal sealed class GroundPathRun(GroundPathMap map, GroundQuestion question, 
     internal NavNativeRoute? Advance(NavNativeSearch search, uint workLimit, ref int spent)
     {
         if (!CanGoOn()) return null;
-        _lacking = null;
         for (int start = 0; start < MostStarts; start++)
         {
             // Read first, so a change during the call makes the question look again.

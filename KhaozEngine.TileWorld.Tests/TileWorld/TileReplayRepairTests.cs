@@ -142,8 +142,24 @@ public sealed class TileReplayRepairTests
             else world.PlaneHeight++;
         });
         source.EnsureLoaded(east);
+        if (foliage)
+        {
+            AssertNamesOnlyTheLayer();
+            change.Undo(world);
+            AssertNamesOnlyTheLayer();
+            change.Redo(world);
+            AssertNamesOnlyTheLayer();
+            return;
+        }
         Assert.Contains(new TileChangedArea(new(east.OriginX, east.OriginZ, TileRegion.Size, TileRegion.Size), 1, false),
             change.Areas(world));
+
+        void AssertNamesOnlyTheLayer()
+        {
+            Assert.Empty(change.Areas(world));
+            var layer = Assert.Single(TileChangeParts.ChangedFoliage(change.Parts!.FoliageBefore, change.Parts.FoliageAfter));
+            Assert.Equal((null, "grass"), (layer.Before?.Id, layer.After?.Id));
+        }
     }
 
     [NativeTheory]

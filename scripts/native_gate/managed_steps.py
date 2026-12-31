@@ -151,10 +151,11 @@ class ManagedTests(ManagedStep):
         timings = {"classes": classes}
         if group := self.details.get("timing_group"):
             timings["timing group"] = group
-        unknown = [result.name for result in failed if result.name not in known or known[result.name] not in result.message]
+        unknown = [result for result in failed if result.name not in known or known[result.name] not in result.message]
         if unknown:
             more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
-            raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}", data=timings)
+            raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(result.name for result in unknown[:3])}{more}",
+                             data=timings, tests=unknown)
         # A part may have no test by now. The run counts the tests of all parts together.
         divided = any(label in self.details for label in ("classes", "without", "part"))
         if not ran and not divided and not self.allow_all_skipped:

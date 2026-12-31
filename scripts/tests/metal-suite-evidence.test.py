@@ -130,7 +130,8 @@ with open("hosts.jsonl", "a") as log:
 if listing:
     print("The following Tests are available:", *os.environ["LISTED"].split(), sep=chr(10) + "    ")
 else:
-    pathlib.Path("filter").write_text(sys.argv[sys.argv.index("--filter") + 1])
+    with open("filters", "a") as log:
+        log.write(sys.argv[sys.argv.index("--filter") + 1] + chr(10))
 sys.exit(not listing and os.environ["FAILS"] in names)
 """
     EDITOR, RENDER, LISTING = ["KhaozEngine.MapEditor.Tests"], ["KhaozEngine.Render.Tests"], ["listing"]
@@ -138,7 +139,7 @@ sys.exit(not listing and os.environ["FAILS"] in names)
     PLAN = runpy.run_path(str(REPO / "scripts/gpu-test-shards.py"))
 
     def hosts(self, shard, fails="", listed=True, **inputs):
-        """Whether the step passed, the test projects of each host it started and the last filter it gave one."""
+        """Whether the step passed, the test projects of each host it started and the filter of each one that runs tests."""
         call = NativeLibraryTests().call("cross-platform-gpu.yml", legs="metal-native", **inputs)
         row, = (row for row in call.matrices("gpu-golden") if row["shard"] == shard)
         context = Context(call, "gpu-golden", row)
@@ -159,7 +160,7 @@ sys.exit(not listing and os.environ["FAILS"] in names)
             run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", suite["run"]], cwd=root,
                                  env=env, capture_output=True, text=True)
             started = [json.loads(line) for line in (root / "hosts.jsonl").read_text().splitlines()]
-            return run.returncode == 0, started, (root / "filter").read_text()
+            return run.returncode == 0, started, (root / "filters").read_text().splitlines()
 
     def test_projects_1_runs_map_editor_alone_and_first_then_its_projects_then_its_guarded_slice(self):
         every = [self.EDITOR, self.MOVED, self.LISTING, self.RENDER]
@@ -172,10 +173,20 @@ sys.exit(not listing and os.environ["FAILS"] in names)
             ("the candidate", {"metalImplementation": "candidate"}, True, every[2:]),
         ):
             with self.subTest(label):
-                passed, started, selection = self.hosts("projects-1", **options)
+                passed, started, filters = self.hosts("projects-1", **options)
                 self.assertEqual((passes, stages), (passed, started))
                 self.assertEqual(stages[-1] == self.RENDER,
-                                 self.PLAN["slice_filter"]("metal-native", "projects-1") in selection)
+                                 self.PLAN["slice_filter"]("metal-native", "projects-1") in filters[-1])
+                self.assertFalse([text for text in filters if "MacLanding" in text], "only a landing leaves tests out")
+
+    def test_a_landing_takes_from_the_ordinary_projects_only_what_needs_a_mac(self):
+        landing = {Path(path).stem for path in self.PLAN["landing_projects"](REPO / "KhaozEngine.slnx")}
+        passed, started, filters = self.hosts("projects-1", planFor="merge_group")
+        self.assertEqual((True, [self.EDITOR, sorted(landing - set(self.EDITOR)), self.LISTING, self.RENDER]), (passed, started))
+        self.assertEqual([True, True, False], [self.PLAN["LANDING_FILTER"] in text for text in filters])
+        self.assertTrue(all(self.PLAN["FULL_FILTER"] in text for text in filters))
+        self.assertIn(self.PLAN["slice_filter"](self.PLAN["METAL_LANDING"], "projects-1"), filters[-1])
+        self.assertEqual((True, [self.LISTING, self.RENDER]), self.hosts("render-1", planFor="merge_group")[:2])
 
     def test_a_single_job_runs_map_editor_alone_and_then_every_other_project(self):
         tests = {Path(path).stem for path in self.PLAN["solution_test_projects"](REPO / "KhaozEngine.slnx").values()}
@@ -185,26 +196,14 @@ sys.exit(not listing and os.environ["FAILS"] in names)
 
 
 class StageTests(unittest.TestCase):
-    def test_cocoa_contracts_have_a_gpu_product_image_when_the_hosted_stage_is_unavailable(self):
+    def test_the_part_with_the_cocoa_contracts_fetches_or_builds_its_pair_and_no_other_part_waits(self):
         repo = Path(__file__).resolve().parents[2]
         workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
-        fallback = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  # FXC", 1)[0]
+        jobs = Document("cross-platform-gpu.yml", workflow).read()["jobs"]
+        golden = jobs["gpu-golden"]
         product = (repo / ".github/workflows/product-ci.yml").read_text()
         native = product.split("\n  native-build-linux-x64:\n", 1)[1].split("\n  native-build-linux-arm64:\n", 1)[0]
-        calls = NativeLibraryTests()
-        for trigger, inputs, builds in (
-            ("workflow_call", {"pr-stage-source": "current", "legs": "metal-native"}, False),
-            ("workflow_call", {"pr-stage-source": "retained", "legs": "metal-native"}, True),
-            ("workflow_dispatch", {"legs": "metal-native"}, True),
-        ):
-            with self.subTest(trigger=trigger, inputs=inputs):
-                call = calls.call("cross-platform-gpu.yml", trigger, **inputs)
-                self.assertEqual(builds, call.runs("metal-window-fixture"))
-                self.assertTrue(call.runs("gpu-golden"))
-
-        fetch = workflow.split("      - name: Fetch the Metal Cocoa test fixture\n", 1)[1]
-        fetch, run = fetch.split("      - name: 'Test: Metal Cocoa window contracts'\n", 1)
-        run = run.split("\n      # Linux:", 1)[0]
+        self.assertEqual([], [job for job in golden["needs"] if "macos" in jobs[job]["runs-on"]])
 
         legs = [{"os": "macos-26", "runner": "macos-26", "backend": "metal-native", "fullSuite": "landing"}]
         outputs = subprocess.run([sys.executable, repo / "scripts/gpu-test-shards.py", "expand"],
@@ -213,25 +212,39 @@ class StageTests(unittest.TestCase):
                                       "RENDERER": "ordinary", "PHYSICS_STAGE_AVAILABLE": "false"},
                                  input=json.dumps(legs), text=True, check=True, capture_output=True).stdout
         plan = dict(line.split("=", 1) for line in outputs.splitlines())
-        self.assertEqual("true", plan["metal_window_contracts"])
-        self.assertEqual({"control", "candidate"}, {row["provider"] for row in json.loads(plan["matrix"])["include"]
-                                                      if row.get("metalWindowContracts")})
-        for row in json.loads(plan["matrix"])["include"]:
+        rows = json.loads(plan["matrix"])["include"]
+        self.assertEqual({"control", "candidate"}, {row["provider"] for row in rows if row.get("metalWindowContracts")})
+        for row in rows:
             self.assertEqual(bool(row.get("metalWindowContracts")),
                              row["testFilter"].endswith("&Category!=MetalWindowQualification"))
 
-        for step in (fetch, run):
-            self.assertEqual("if: matrix.metalWindowContracts", step.splitlines()[0].strip())
-        artifact = next(line.strip()[len("name: "):] for line in fetch.splitlines()
-                        if line.strip().startswith("name: "))
-        fallback_upload = fallback.split(f"          name: {artifact}\n", 1)[1]
-        product_upload = native.split(f"          name: {artifact}\n", 1)[1]
-        self.assertIn("if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}\n        with:", native.split(f"          name: {artifact}\n")[0])
-        for variable, library in (("KE_METAL_WINDOW_PRODUCT_LIBRARY", "libkhaoz_native.dylib"),
-                                  ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
-            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", fallback_upload)
+        scoped_run = runpy.run_path(str(repo / "scripts/tests/ci-product-build.test.py"))["ScopedRun"]
+        names = ["Fetch the Metal Cocoa test fixture", "Install the pinned native build tools",
+                 "Build the Metal Cocoa test fixture", "Test: Metal Cocoa window contracts"]
+        steps = [step for step in golden["steps"] if step.get("name") in names]
+        self.assertEqual(names, [step["name"] for step in steps])
+        for found, contracts, expected in (("true", True, [names[0], names[3]]), ("false", True, names), ("", True, names),
+                                           ("", False, [])):
+            context = scoped_run({"matrix.metalWindowContracts": contracts, "steps.window-fixture.outputs.found": found})
+            with self.subTest(found=found, contracts=contracts):
+                self.assertEqual(expected, [step["name"] for step in steps if context.holds(context.condition(step["if"]))])
+        fetch, _, build, contracts = steps
+        run = contracts["run"]
+        # The receipt and the library folder come from the physics-test-stage action, which every Product CI call runs before.
+        self.assertIn('metal-window-fixture.py "${KE_PHYSICS_STAGE_QUALIFICATION:-}" "${KhaozNativeLibPath:-}"', fetch["run"])
+        self.assertIn('"$RUNNER_TEMP/metal-window-fixture" >> "$GITHUB_OUTPUT"', fetch["run"])
+        self.assertIn('-B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64', build["run"])
+
+        lookup = runpy.run_path(str(repo / "scripts/metal-window-fixture.py"))
+        product_upload = native.split(f"          name: {lookup['ARTIFACT']}\n", 1)[1]
+        self.assertIn("if: ${{ !matrix.takeover && matrix.rid == 'osx-arm64' }}\n        with:",
+                      native.split(f"          name: {lookup['ARTIFACT']}\n")[0])
+        pair = {"KE_METAL_WINDOW_PRODUCT_LIBRARY": "libkhaoz_native.dylib",
+                "KE_METAL_WINDOW_FIXTURE_LIBRARY": "libkhaoz_gpu_window_fixture.dylib"}
+        self.assertEqual(set(pair.values()), lookup["LIBRARIES"])
+        for variable, library in pair.items():
             self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{library}", product_upload)
-            self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
+            self.assertEqual(contracts["env"][variable], f"${{{{ runner.temp }}}}/metal-window-fixture/{library}")
 
         required = runpy.run_path(str(repo / "native/scripts/check-required-tests.py"))["REQUIRED"]
         for roster, suite in (("window_qualification", "managed-metal-window-qualification"),

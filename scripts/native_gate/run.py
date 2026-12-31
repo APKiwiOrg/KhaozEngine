@@ -257,7 +257,7 @@ def _collect(gate, part, summary):
     for step in part.steps:
         result = results.get(step.name) or missing
         summary.add(part.name, step.name, {**result, "state": "failed"} if result["state"] == "unfinished" else result)
-    if results and not finished:
+    if finished is False:
         summary.interrupted_parts.add(part.name)
         summary.fail(part.name, f"{part.name} as a whole", CUT_SHORT)
 

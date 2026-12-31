@@ -24,12 +24,12 @@ class region_list {
     /// Empty when the list stands for every region.
     [[nodiscard]] std::span<const region_coord> named() const& noexcept { return std::span(named_).first(count_); }
     /// Where a builder looks for bodies: in the named regions, or in all residents in the order of the document.
-    [[nodiscard]] std::span<const region_coord> searched(const product_view& view) const& noexcept {
-        return every_ ? view.order : named();
+    [[nodiscard]] resident_order_view searched(const product_view& view) const& noexcept {
+        return every_ ? view.order : resident_order_view(named());
     }
     // The spans point into the list, and a range-for does not keep a temporary list alive.
     std::span<const region_coord> named() const&& = delete;
-    std::span<const region_coord> searched(const product_view& view) const&& = delete;
+    resident_order_view searched(const product_view& view) const&& = delete;
 
   private:
     std::array<region_coord, capacity> named_{};

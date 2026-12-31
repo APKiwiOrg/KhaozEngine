@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -15,14 +16,29 @@ internal enum TileWorldPart
 
 public sealed partial class TileWorldDocument
 {
+    private readonly TileRegionChanges _regionChanges = new();
     private readonly ulong[] _partChangedAt = new ulong[4];
 
     /// <summary>The time of this world, which goes up at each change that counts.</summary>
     internal ulong Now { get; private set; }
 
-    internal TileNativeWorld? Native { get; set; }
+    private TileNativeWorld? _native;
+    internal TileNativeWorld? Native => Volatile.Read(ref _native);
+
+    /// <summary>The native counterpart, the same one for every thread that asks first.</summary>
+    internal TileNativeWorld NativeCounterpart() => Native ?? LazyInitializer.EnsureInitialized(ref _native, () => new(this));
     internal TileSaveState SaveState { get; set; } = TileSaveState.Empty;
     internal TileSavedContent? SavedContent { get; set; }
+
+    /// <summary>Notes what changed after this content was captured, so that a save can install it without memory.</summary>
+    internal void CatchUp(TileSavedContent content)
+    {
+        if (content.At == Now) return;
+        foreach (var region in _regionChanges.Since(content.At)) content.Note(region.Coord);
+        foreach (var key in UnloadedRegionHashes.Since(content.At).Keys) content.Note(key);
+    }
+
+    internal void NoteSavedRegion(RegionCoord key) => SavedContent?.Note(key);
     internal bool TracksSavedContent { get; private set; }
     internal ulong AuthoredAt { get; private set; }
     internal ulong RegionMembershipVersion { get; private set; }
@@ -51,6 +67,10 @@ public sealed partial class TileWorldDocument
     /// <summary>The time of the last change of a part.</summary>
     internal ulong ChangedAt(TileWorldPart part) => _partChangedAt[(int)part];
 
+    internal void ReserveRegionWrite(TileRegion region) => _regionChanges.ReserveWrite(region);
+
+    internal void RegionChanged(TileRegion region) => _regionChanges.Changed(region);
+
     /// <summary>Collects and marks the changed regions and parts for one native version.</summary>
     internal TileHandover Collect(TileVersion? from, TileVersion? shown, TileRowWriter writer)
     {
@@ -61,22 +81,18 @@ public sealed partial class TileWorldDocument
         for (int i = 0; i < _partChangedAt.Length; i++)
             if (from is null || _partChangedAt[i] > since) parts |= 1 << i;
 
-        int count = 0;
+        TileRegion[]? changes = from is null ? null : _regionChanges.Since(since);
+        int count = changes?.Length ?? _regions.Count;
         int layerCount = 0;
-        foreach (TileRegion region in LoadedRegions)
-        {
-            if (from is not null && region.ChangedAt <= since) continue;
-            count++;
-            layerCount = checked(layerCount + region.Planes.Length * TilePlaneData.LayerCount);
-        }
+        if (changes is null)
+            foreach (var region in LoadedRegions)
+                layerCount = checked(layerCount + region.Planes.Length * TilePlaneData.LayerCount);
+        else
+            foreach (var region in changes)
+                layerCount = checked(layerCount + region.Planes.Length * TilePlaneData.LayerCount);
 
-        TileHandedRegion[] loaded = [];
-        TileNativeBlock?[] layers = [];
-        if (count != 0)
-        {
-            loaded = new TileHandedRegion[count];
-            layers = new TileNativeBlock?[layerCount];
-        }
+        TileHandedRegion[] loaded = count == 0 ? [] : new TileHandedRegion[count];
+        TileNativeBlock?[] layers = layerCount == 0 ? [] : new TileNativeBlock?[layerCount];
         var departed = UnloadedRegionHashes.Since(from?.At);
         TileHandover.ThrowIfRefusedForTests();
         var handover = new TileHandover { Base = from, At = at, Loaded = loaded, Departed = departed, Parts = parts };
@@ -84,9 +100,14 @@ public sealed partial class TileWorldDocument
         if (count == 0) return handover;
         int index = 0;
         int offset = 0;
-        foreach (TileRegion region in LoadedRegions)
+        if (changes is null)
+            foreach (var region in LoadedRegions) Lend(region);
+        else
+            foreach (var region in changes) Lend(region);
+        return handover;
+
+        void Lend(TileRegion region)
         {
-            if (from is not null && region.ChangedAt <= since) continue;
             var objects = region.ObjectRows.Lend(writer);
             var markers = region.MarkerRows.Lend(writer);
             int length = region.Planes.Length * TilePlaneData.LayerCount;
@@ -103,7 +124,6 @@ public sealed partial class TileWorldDocument
                 Layers = regionLayers,
             };
         }
-        return handover;
     }
 
     /// <summary>Drops old departures and remembered edits without dropping any known hash.</summary>

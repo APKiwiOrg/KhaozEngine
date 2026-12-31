@@ -8,6 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
+[Trait("MacLanding", "KhaozEngine.TileWorld.Physics")]
 public class ContactTerrainGoldenTests
 {
     [Fact]

@@ -40,7 +40,11 @@ matrix = json.loads(lines["matrix"])["include"]
 sharded = json.loads(lines["sharded"])
 primaries = [e["leg"] for e in matrix if e["primary"] == "1"]
 assert set(primaries) == {e["leg"] for e in matrix} and len(primaries) == len(set(primaries)), "one primary entry per leg"
-assert all(e["shard"] in ("", "rest") for e in matrix if e["primary"] == "1"), "only rest is primary when sharded"
+first = {"metal-landing": "projects-1"}
+assert all(e["shard"] in ("", first.get(e["plan"], "rest")) for e in matrix if e["primary"] == "1"), "one shard of a plan is primary"
+landing = "(GpuDevice=Required|MacLanding~KhaozEngine.)"
+assert all(e["projectFilter"] == (landing if e["plan"] == "metal-landing" else "") for e in matrix), "only a landing leaves tests out"
+assert all(e["plan"] in (e["leg"], "metal-landing") for e in matrix) and all(s["plan"] in {e["plan"] for e in matrix} for s in sharded)
 print(len(matrix), ",".join(s["leg"] for s in sharded) or "none")
 golden_filter = ("(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests"
                 "|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)"
@@ -63,7 +67,7 @@ check "push keeps Metal's full suite on one job" "3 none
 metal-native $scheduled 0" "$(expand push false '')"
 check "pull request runs only goldens" "3 none
 none $landing 0" "$(expand pull_request false '')"
-check "merge group shards Metal only" "6 metal-native
+check "merge group shards Metal only" "5 metal-native
 metal-native $scheduled 0" "$(expand merge_group false '')"
 check "dispatch shards every leg" "40 metal-native,vulkan-native,windows-vulkan-native,managed-vulkan-native
 $all none 1" "$(expand workflow_dispatch false '')"
@@ -73,6 +77,14 @@ check "a bake shards nothing and keeps only the legs that own goldens" "2 none
 metal-native,vulkan-native none 0" "$(expand workflow_dispatch true '')"
 check "a render filter shards nothing" "4 none
 none none 1" "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
+
+metal_plans() { # event. Echoes "<plan>/<shard>" of each stock Metal job that is sharded
+  printf '%s' "$LEGS" | EVENT=$1 python3 "$PLAN" expand 2>/dev/null | python3 -c 'import json,sys; print(*(e["plan"]+"/"+e["shard"] for e in json.loads(next(l for l in sys.stdin if l.startswith("matrix="))[7:])["include"] if e["backend"] == "metal-native" and e["shard"]))'
+}
+check "a landing has its own three Metal parts" "metal-landing/projects-1 metal-landing/render-1 metal-landing/render-2" "$(metal_plans merge_group)"
+for event in schedule workflow_dispatch; do
+  check "$event keeps every ordinary test on a Mac" "metal-native/rest metal-native/projects-1 metal-native/render-1 metal-native/render-2" "$(metal_plans $event)"
+done
 
 echo "expand: a dispatch that plans another trigger's jobs"
 plan_for() { # event, planned trigger, then NAME=value. Echoes the outputs, or refused
@@ -167,10 +179,10 @@ print(len(matrix), ",".join(sorted({e["leg"] for e in matrix})), ",".join(sorted
 PYTHON
   cat "$OUTFILE"
 }
-check "a reused merge group runs only the four Metal full-suite shards" \
-  '4 metal-native metal-native metal-native ["osx-arm64"]' "$(called_legs metal-native merge_group)"
+check "a reused merge group runs only the three Metal shards of a landing" \
+  '3 metal-native metal-native metal-native ["osx-arm64"]' "$(called_legs metal-native merge_group)"
 check "every other merge group runs Vulkan on Windows" \
-  '6 metal-native,vulkan-native,windows-vulkan-native metal-native metal-native ["osx-arm64","linux-x64","win-x64"]' \
+  '5 metal-native,vulkan-native,windows-vulkan-native metal-native metal-native ["osx-arm64","linux-x64","win-x64"]' \
   "$(called_legs all merge_group)"
 check "a pull request runs the same three legs" \
   '3 metal-native,vulkan-native,windows-vulkan-native none none ["osx-arm64","linux-x64","win-x64"]' "$(called_legs all pull_request)"
@@ -265,7 +277,7 @@ print(",".join(shards), json.dumps(rows[0], sort_keys=True, separators=(",", ":"
       outputs["physics-rids"].count("win-x64"), outputs["gpu-rids"].count("win-x64"))
 PYTHON
 }
-windows_entry='vulkan-1,vulkan-2,vulkan-3,vulkan-4,vulkan-5,vulkan-6,vulkan-8,vulkan-7 {"backend":"vulkan-native","full":true,"fullSuite":"scheduled","leg":"windows-vulkan-native","metalEvidence":false,"nativeContracts":false,"nativeRenderer":true,"os":"windows-latest","osPrimary":"","primary":"","provider":"stock","providerSuffix":"-native-renderer","rid":"win-x64","runner":"windows-latest","vulkanDevice":"llvmpipe","vulkanEvidence":false,"vulkanValidation":"strict"} 1 1'
+windows_entry='vulkan-1,vulkan-2,vulkan-3,vulkan-4,vulkan-5,vulkan-6,vulkan-8,vulkan-7 {"backend":"vulkan-native","full":true,"fullSuite":"scheduled","leg":"windows-vulkan-native","metalEvidence":false,"nativeContracts":false,"nativeRenderer":true,"os":"windows-latest","osPrimary":"","plan":"windows-vulkan-native","primary":"","projectFilter":"","provider":"stock","providerSuffix":"-native-renderer","rid":"win-x64","runner":"windows-latest","vulkanDevice":"llvmpipe","vulkanEvidence":false,"vulkanValidation":"strict"} 1 1'
 for legs in windows-vulkan-native all; do
   for renderer in native both; do
     check "$legs with renderer=$renderer plans the Windows renderer parts" "$windows_entry" \
@@ -379,7 +391,7 @@ The following Tests are available:
     KhaozEngine.Tests.Render3D.WaterFlatPlaneGoldenTests.FlatQuadsMatchTheTessellatedFlatReferenceInEveryGridMode
     KhaozEngine.Tests.Render2D.SpriteBatchTests.A_brand_new_class_lands_in_the_last_slice
 EOF
-for backend in metal-native vulkan-native windows-vulkan-native managed-vulkan-native vulkan-headless-windows; do
+for backend in metal-native metal-landing vulkan-native windows-vulkan-native managed-vulkan-native vulkan-headless-windows; do
   check "$backend partitions the listing" 0 "$(run check-render "$backend" "$TMPROOT/list.txt")"
   check "$backend reports 25 methods, none unassigned or doubled" 1 \
     "$(grep -c '^25 Render.Tests methods listed, 0 unassigned, 0 assigned twice$' "$OUTFILE")"
@@ -396,6 +408,8 @@ run check-render metal-native "$TMPROOT/list.txt" > /dev/null
 check "metal projects-1 holds two phase sweeps" 1 "$(grep -c '^metal-native projects-1: 2 listed test methods$' "$OUTFILE")"
 check "metal render-1 holds three phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 14 listed test methods$' "$OUTFILE")"
 check "metal render-2 holds the other phase sweeps" 1 "$(grep -c '^metal-native render-2: 9 listed test methods$' "$OUTFILE")"
+run check-render metal-landing "$TMPROOT/list.txt" > /dev/null
+check "the parts of a landing share the ten phase sweeps" 4 "$(grep -c -E '^metal-landing (projects-1: 7|render-1: 5|render-2: 13) listed|^25 Render' "$OUTFILE")"
 run check-render vulkan-headless-windows "$TMPROOT/list.txt" > /dev/null
 check "the headless Windows plan gives each detail of a long sweep its own slice" 2 \
   "$(grep -c -E '^vulkan-headless-windows render-(1|2): 1 listed test methods$' "$OUTFILE")"
@@ -445,7 +459,7 @@ PY
 check "native recession, retained arithmetic, precise and poison fixtures partition exactly once" 0 "$_rc"
 cp "$TMPROOT/list.txt" "$TMPROOT/list-with-cost.txt"
 printf '    %s\n' "$G.CoverageRecessionCostGpuTests.Real_body_size_carry_and_scene_overhead_for_1_and_32_actors" >> "$TMPROOT/list-with-cost.txt"
-for backend in metal-native vulkan-native windows-vulkan-native managed-vulkan-native; do
+for backend in metal-native metal-landing vulkan-native windows-vulkan-native managed-vulkan-native; do
   check "$backend coverage inventory deliberately excludes the cost unit" 0 "$(run check-render "$backend" "$TMPROOT/list-with-cost.txt")"
   check "$backend reports the explicit cost exclusion" 1 "$(grep -c '^Separately approved coverage cost unit excluded from every default slice$' "$OUTFILE")"
 done
@@ -577,9 +591,21 @@ for name in ("KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests", "KhaozEngin
     path.parent.mkdir()
     path.write_text('<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>')
     ET.SubElement(solution.getroot(), "Project", Path=f"{name}/{name}.csproj")
+sources = {
+    "KhaozEngine.MapEditor.Tests/Draws.cs": '    [Collection("Gpu"), GpuFact]\n    public void Draws() { }\n',
+    "KhaozEngine.Movement.Tests/Paths.cs": '// [GpuFact]\nclass Paths { const string Why = "a GpuFact and a MacLanding"; }\n',
+    "KhaozEngine.Catalog.Tests/Files.cs": '[Trait("MacLanding", "Lib")]\npublic class Files { }\n',
+    "KhaozEngine.Server.Tests/MacLanding.cs": '[assembly: AssemblyTrait("MacLanding", "Lib")]\n',
+    "KhaozEngine.Render.Tests/Scene.cs": "    [GpuTheory]\n    public void Scene() { }\n",
+    "Lib/Folder.cs": "if (OperatingSystem.IsMacOS()) return;\n",
+}
+for name, text in sources.items():
+    (base / name).write_text(text)
 solution.write(base / "Fixture.slnx")
 (base / "output").mkdir()
 PY
+git -C "$S" init -q
+git -C "$S" add .
 check "rest solution excludes Render.Tests and the named projects" 0 \
   "$(run solution vulkan-native rest "$S/Fixture.slnx" "$S/output/rest.slnx")"
 check "the named project solution is generated" 0 \
@@ -597,6 +623,11 @@ check "Metal rest excludes the named projects and Render.Tests" 0 \
   "$(run solution metal-native rest "$S/Fixture.slnx" "$S/output/metal-rest.slnx")"
 check "a shard without a project that runs alone has no stages" 1 \
   "$(run solution metal-native rest "$S/Fixture.slnx" "$S/output/invalid.slnx" --others)"
+for stage in alone others; do
+  check "a landing's $stage solution is generated" 0 \
+    "$(run solution metal-landing projects-1 "$S/Fixture.slnx" "$S/output/landing-$stage.slnx" --$stage)"
+done
+check "a landing has no rest" 1 "$(run solution metal-landing rest "$S/Fixture.slnx" "$S/output/invalid.slnx")"
 check "Render slices cannot generate a project solution" 1 \
   "$(run solution vulkan-native render-1 "$S/Fixture.slnx" "$S/output/invalid.slnx")"
 _rc=0
@@ -619,6 +650,7 @@ assert paths("metal-projects-1-alone") == paths("metal--alone") == editor
 assert paths("metal-projects-1-others") == moved, paths("metal-projects-1-others")
 assert paths("metal-rest") == rest | game | catalog | server, paths("metal-rest")
 assert paths("metal--others") == paths("metal-rest") | moved | render, paths("metal--others")
+assert paths("landing-alone") == editor and paths("landing-others") == catalog | server, paths("landing-others")
 assert not paths("rest") & paths("projects"), "project shards overlap"
 assert all((base / "output" / p).exists() for p in paths("rest")), "paths were not rebased"
 PY
@@ -634,6 +666,10 @@ done
 for backend in metal-native vulkan-native; do
   check "$backend projects-1 build solution" 0 \
     "$(run build-solution "$backend" projects-1 "$S/Fixture.slnx" "$S/output/build-$backend-projects-1.slnx")"
+done
+for shard in projects-1 render-1; do
+  check "metal-landing $shard build solution" 0 \
+    "$(run build-solution metal-landing "$shard" "$S/Fixture.slnx" "$S/output/build-metal-landing-$shard.slnx")"
 done
 _rc=0
 python3 - "$S" > "$OUTFILE" 2>&1 <<'PYBUILD' || _rc=$?
@@ -657,6 +693,8 @@ assert paths("metal-native", "rest") == {"../A.Tests/A.Tests.csproj"} | game | c
 assert paths("metal-native", "projects-1") == editor | movement | physics | world | render
 assert paths("vulkan-native", "rest") == {"../A.Tests/A.Tests.csproj"} | catalog | server | physics | world | render
 assert paths("vulkan-native", "projects-1") == editor | game | movement
+assert paths("metal-landing", "projects-1") == editor | catalog | server | render
+assert paths("metal-landing", "render-1") == render
 PYBUILD
 check "build roots preserve coverage and instrumentation" 0 "$_rc"
 check "an unknown build shard fails" 1 "$(run build-solution metal-native render-3 "$S/Fixture.slnx" "$S/output/no.slnx")"
@@ -701,34 +739,41 @@ def build_stub(command, **kwargs):
 # Simulate the compile at the runner path and build and read the real archives.
 with (patch.dict(output["build"].__globals__, MAC_WORKSPACE=base),
       patch.dict(os.environ, COPYFILE_DISABLE="1"), patch.object(subprocess, "run", build_stub)):
-    output["build"](base / "archives")
-shards = {"render-1": "render", "render-2": "render", "rest": "rest", "projects-1": "projects-1"}
-union = set()
-for shard, artifact in shards.items():
+    built = {}
+    for name in ("metal-native", "metal-landing"):
+        assembled.clear()
+        output["build"](name, base / "archives" / name)
+        built[name] = set(assembled)
+names_of = {"metal-native": {"render", "rest", "projects-1"}, "metal-landing": {"render", "projects-1"}}
+for name, expected in names_of.items():
+    assert {path.name for path in (base / "archives" / name).iterdir()} == {f"{part}.tar.zst" for part in expected}, name
+union = {name: set() for name in built}
+for name, shard in ((name, shard) for name in built for shard in plan["shards"](name)):
+    artifact = "render" if shard.startswith("render-") else shard
     target = base / "output" / f"metal-original-{shard}.slnx"
     run([sys.executable, str(script.with_name("gpu-test-shards.py")), "build-solution",
-         "metal-native", shard, "KhaozEngine.slnx", target], check=True)
+         name, shard, "KhaozEngine.slnx", target], check=True)
     projects = {project.relative_to(base) for project in manifest(target)}
-    union |= projects
+    union[name] |= projects | ({canary} if name == "metal-landing" else set())
     expected = projects | {canary}
     assert (pathlib.Path(plan["RENDER_PROJECT"]) in projects) == (shard != "rest"), shard
-    archive = base / "archives" / f"{artifact}.tar.zst"
+    archive = base / "archives" / name / f"{artifact}.tar.zst"
     with subprocess.Popen(["zstd", "--long=27", "-dc", archive], stdout=subprocess.PIPE) as stream:
         with tarfile.open(fileobj=stream.stdout, mode="r|") as contents:
-            names = {pathlib.Path(member.name) for member in contents if member.isfile()}
+            files = {pathlib.Path(member.name) for member in contents if member.isfile()}
         assert stream.wait() == 0
     test_dlls = {project.parent / "bin/Release/net10.0" / f"{assembly_name(project)}.dll" for project in expected}
     expected_files = test_dlls | {
         path.parent / "runtimes" / rid / "asset" for path in test_dlls for rid in ("osx-arm64", "unix")
     }
-    assert names == expected_files, (shard, sorted(expected_files - names), sorted(names - expected_files))
-assert assembled == union, (union - assembled, assembled - union)
+    assert files == expected_files, (name, shard, sorted(expected_files - files), sorted(files - expected_files))
+assert built == union, (built, union)
 
 wrong = run([sys.executable, str(script), "check-workspace"], capture_output=True, text=True)
 canonical = subprocess.check_output([sys.executable, str(script), "workspace"], text=True).strip()
 assert wrong.returncode == 1 and canonical in wrong.stderr and str(base) in wrong.stderr
 PYMETAL
-check "Metal archives cover the four build plans and reject a mismatched workspace" 0 "$_rc"
+check "Metal archives cover both plans and reject a mismatched workspace" 0 "$_rc"
 
 project_reports() { # mutation, backend. Applied to an otherwise complete software backend
   rm -rf "$TMPROOT/reports"; mkdir -p "$TMPROOT/reports"
@@ -739,33 +784,40 @@ plan = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plan)
 out, mutation, backend = sys.argv[2:]
 one = {"total": 2, "passed": 2, "failed": 0, "skipped": 0, "runs": 1}
-if backend == "metal-native":
-    game, world = ["rest"], ["projects-1"]
+rest = [] if backend == "metal-landing" else ["rest"]
+if backend.startswith("metal-"):
+    game, world = rest, ["projects-1"] if rest else []
 else:
     game, world = ["projects-1"], ["rest"]
-where = {"a.tests": ["rest"], "Fixture.Editor.Tests": ["projects-1"],
-         "KhaozEngine.Game.Tests": game, "KhaozEngine.Movement.Tests": ["projects-1"],
+where = {"a.tests": rest, "Fixture.Editor.Tests": ["projects-1"],
+         "KhaozEngine.Game.Tests": game, "KhaozEngine.Movement.Tests": ["projects-1"] if rest else [],
          "KhaozEngine.MapDoc.Physics.Tests": world, "KhaozEngine.WorldData.Tests": world,
-         "KhaozEngine.Server.Tests": ["rest"], "KhaozEngine.Catalog.Tests": ["rest"],
+         "KhaozEngine.Server.Tests": rest or ["projects-1"], "KhaozEngine.Catalog.Tests": rest or ["projects-1"],
          "KhaozEngine.Render.Tests": [name for name, _ in plan.render_slices(backend)]}
 moved = "Fixture.Editor.Tests"
 if mutation == "duplicate":
-    where[moved].append("rest")
+    where[moved].append("render-1")
 elif mutation == "missing":
     where[moved] = []
+elif mutation == "covering project missing":
+    where["KhaozEngine.Catalog.Tests"] = []
 elif mutation == "wrong shard":
-    where[moved] = ["rest"]
+    where[moved] = ["render-1"]
 elif mutation == "new project moved":
     where["a.tests"] = ["projects-1"]
 elif mutation == "render moved":
-    where["KhaozEngine.Render.Tests"].append("rest")
+    where["KhaozEngine.Render.Tests"].append("rest" if rest else "projects-2")
 elif mutation == "slice missing":
     where["KhaozEngine.Render.Tests"].pop(0)
-for shard in plan.shards(backend):
+lost = {"part missing": "render-2"}.get(mutation)
+for shard in [*plan.shards(backend), *(["projects-2"] if mutation == "render moved" and not rest else [])]:
+    if shard == lost:
+        continue
     assemblies = {name: dict(one) for name, shards in where.items() if shard in shards}
     if mutation == "twice on one" and shard == "projects-1":
         assemblies[moved]["runs"] = 2
-    json.dump({"backend": backend, "shard": shard, "outcome": "success", "assemblies": assemblies},
+    outcome = "failure" if mutation == "part red" and shard == "render-1" else "success"
+    json.dump({"backend": backend, "shard": shard, "outcome": outcome, "assemblies": assemblies},
               open(f"{out}/{backend}-{shard}.json", "w"))
 PY
 }
@@ -778,6 +830,62 @@ for backend in metal-native vulkan-native; do
     check "$backend project coverage refuses $mutation" 1 "$(run summarize "$backend" "$TMPROOT/reports" "$S/Fixture.slnx")"
   done
 done
+
+project_reports none metal-landing
+check "a landing passes without the ordinary projects" 0 "$(run summarize metal-landing "$TMPROOT/reports" "$S/Fixture.slnx")"
+check "the summary of a landing names no project that it leaves out" 0 "$(grep -c 'A.Tests\|Movement' "$OUTFILE")"
+check "the reports of a landing do not pass for the whole suite" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
+for mutation in duplicate missing 'covering project missing' 'wrong shard' 'render moved' 'slice missing' 'twice on one' 'part missing' 'part red'; do
+  project_reports "$mutation" metal-landing
+  check "a landing refuses $mutation" 1 "$(run summarize metal-landing "$TMPROOT/reports" "$S/Fixture.slnx")"
+done
+project_reports none metal-landing
+printf '    [GpuTheory]\n    public void Draws() { }\n' >> "$S/KhaozEngine.Movement.Tests/Paths.cs"
+check "a project with its first test that draws has to run in a landing" 1 "$(run summarize metal-landing "$TMPROOT/reports" "$S/Fixture.slnx")"
+git -C "$S" checkout -q -- KhaozEngine.Movement.Tests/Paths.cs
+
+echo "check-mac-tests: shipped code for macOS needs a test on the Mac of a landing"
+mkdir -p "$S/.github"
+printf '# render: Gone/**\nsql: Lib/**\nrender: Lib/** tools/Other/**\n' > "$S/.github/ci-scope.txt"
+check_mac_tests() { # solution. Echoes the exit code
+  _rc=0
+  python3 -B "$here/../check-mac-tests.py" "$1" > "$OUTFILE" 2>&1 || _rc=$?
+  echo "$_rc"
+}
+mac_code() { # text of Lib/Folder.cs, who covers it, then the text of a comment. Echoes the exit code
+  printf '%s\n' "$1" > "$S/Lib/Folder.cs"
+  printf '[assembly: AssemblyTrait("MacLanding", "%s")]\n' "$2" > "$S/KhaozEngine.Server.Tests/MacLanding.cs"
+  printf '[Trait("MacLanding", "%s")]\npublic class Files { }\n' "$2" > "$S/KhaozEngine.Catalog.Tests/Files.cs"
+  check_mac_tests "$S/Fixture.slnx"
+}
+check "covered macOS code passes" 0 "$(mac_code 'if (OperatingSystem.IsMacOS()) return;' Lib)"
+check "macOS code that no test covers fails" 1 "$(mac_code 'if (OperatingSystem.IsMacOS()) return;' KhaozEngine.Render.Tests)"
+check "the failure names the file" 1 "$(grep -c 'Lib/Folder.cs has code for macOS' "$OUTFILE")"
+mkdir -p "$S/tools/Other" "$S/tools/Deep.Tests"
+printf '<Project />\n' > "$S/tools/Other/Other.csproj"
+cp "$S/A.Tests/A.Tests.csproj" "$S/tools/Deep.Tests/Deep.Tests.csproj"
+printf '    [GpuFact]\n' > "$S/tools/Deep.Tests/Draws.cs"
+sed 's|<Project Path="Lib/Lib.csproj" />|&<Project Path="tools/Other/Other.csproj" /><Project Path="tools/Deep.Tests/Deep.Tests.csproj" />|' \
+  "$S/Fixture.slnx" > "$S/Other.slnx"
+other_code() { # text of a file in the other project
+  printf '%s\n' "$1" > "$S/tools/Other/Code.cs"
+  git -C "$S" add .
+  check_mac_tests "$S/Other.slnx"
+}
+mac_code 'return;' Lib > /dev/null
+for code in 'if (OperatingSystem.IsMacOS()) return;' 'os == OSPlatform.OSX' '[SupportedOSPlatform("macos")]' '[DllImport("libSystem.dylib")]' 'Font("/System/Library/Fonts")'; do
+  check "a new project with $code fails" 1 "$(other_code "$code")"
+done
+check "a comment about macOS needs no test" 0 "$(other_code '    // OperatingSystem.IsMacOS() is never asked here.')"
+run solution metal-landing projects-1 "$S/Other.slnx" "$S/output/deep.slnx" --others > /dev/null
+check "a project below another folder is found too" 1 "$(grep -c 'tools/Deep.Tests/Deep.Tests.csproj' "$S/output/deep.slnx")"
+check "a trait that names no shipped project fails" 1 "$(mac_code 'return;' KhaozEngine.Gone)"
+for scope in '# render: Lib/**' 'sql: Lib/**' 'render: Library/**'; do
+  printf '%s\n' "$scope" > "$S/.github/ci-scope.txt"
+  check "a trait for a project that starts no Metal job fails with $scope" 1 "$(mac_code 'return;' Lib)"
+done
+printf 'full: Lib/**\n' > "$S/.github/ci-scope.txt"
+check "a project that selects every route starts the Metal jobs" 0 "$(mac_code 'return;' Lib)"
 
 echo "build configuration: transitive references must stay in Release"
 _rc=0

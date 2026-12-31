@@ -249,7 +249,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         if suite == 'renderer':
             reducer = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['group_reuse']
             reduced = reducer(tooling, dict(routes=['tooling'], url='', attempt=1, tree=head))
-            assert reduced['pr_tooling_rids'] == ['osx-arm64'] and not reduced['pr_physics_rids'], reduced
+            assert not reduced['pr_tooling_rids'] and not reduced['pr_physics_rids'], reduced
 
     check_tooling_stage_handoff(scratch)
     check_vulkan_candidate_stage_handoff(scratch)
@@ -797,7 +797,6 @@ def check_carried_skips(finish, needs, scratch):
 
     jobs = {*needs, 'native-added-later'}
     assert set(carried('scope test-secrets gpu-pr-metal')) == jobs - {'scope', 'test-secrets', 'gpu-pr-metal'}
-    assert set(carried('scope test-secrets gpu-pr-metal tooling-pr-macos')) == jobs - {'scope', 'test-secrets', 'gpu-pr-metal', 'tooling-pr-macos'}
     assert set(carried('scope test-secrets')) == jobs - {'scope', 'test-secrets'}
     assert set(carried('')) == jobs
 
@@ -1059,10 +1058,16 @@ def check_split_job_verdict():
         assert set(managed['needs']) == {'scope', f'native-build-{rid}'}
         assert managed['steps'] == jobs['native-managed-osx-arm64']['steps']
         assert build['steps'] == jobs['native-build-osx-arm64']['steps']
+    results, = (step['with'] for step in build['steps'] if step.get('with', {}).get('name') == 'native-results-${{ matrix.rid }}')
+    listings = [line.split()[-1].strip('"') for step in build['steps'] for line in step.get('run', '').splitlines()
+                if 'list-shipping-objects.py' in line]
+    # The container of the Linux build calls the same folder $build.
+    assert listings == ['$build/shipping-objects.txt', '$BUILD_DIR/shipping-objects.txt']
+    assert '${{ env.BUILD_DIR }}/shipping-objects.txt' in results['path'].splitlines()
     artifacts = {step['with']['name']: step['with']['retention-days'] for step in build['steps']
                  if step.get('uses', '').startswith('actions/upload-artifact@')}
-    assert artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7
-    assert artifacts['metal-cocoa-test-fixture'] == 1
+    assert (artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['metal-cocoa-test-fixture'] ==
+            artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7)
     for case, action, outputs, build, required in (
         ('every suite', 'synchronize', {'full': 'true', 'water': 'true', 'native': 'true', 'test-parts': '[1,2,3]',
                                         'ready-build': 'true'}, 'success', split | native),
@@ -1299,8 +1304,8 @@ def check_merge_group_reuse(scratch):
     outputs, summary, temp = scope_step(True, [], FULL_ROUTES, run=lambda command, env: subprocess.run(
         ['bash', '-e', '-c', command], cwd=ROOT, env=env, check=True, capture_output=True, text=True))
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal', 'tooling-pr-macos'], outputs
-    assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
+    assert 'renderer' in json.loads(outputs['pr-tooling-suites']) and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert json.loads(outputs['test-parts']) == [] and outputs['ready-build'] == 'false', outputs
     assert outputs['retained-osx-arm64'] == 'true' and outputs['retained-proof'] == 'true', outputs
@@ -1339,7 +1344,7 @@ def check_ready_build(scratch):
 def check_partial_merge_group_reuse(scratch):
     scope_step, _, _ = merge_group_scope(scratch)
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
-    assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
+    assert outputs['group-reuse'] == 'true', outputs
     assert outputs['group-reuse-required'].split() == ['test-secrets', 'base-checks', 'gpu-pr-metal'], outputs
     outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
@@ -1388,22 +1393,36 @@ def check_merge_group_jobs(scratch):
     gpu = workflow_job(workflow, 'gpu-pr-metal')
     assert 'legs: metal-native' in gpu
     tooling = workflow_job(workflow, 'tooling-pr-macos')
-    assert "group-reuse-tooling == 'true'" in tooling
+    assert "group-reuse != 'true'" in tooling
     assert """renderer-platforms: '["macos-26"]'""" in tooling
     assert """product-pr-suites: '["renderer"]'""" in tooling
 
     jobs = Document('product-ci.yml', workflow).read()['jobs']
     for metal, renderer in ((True, True), (True, False), (False, True), (False, False)):
         outputs = {'native': 'false', 'candidate': 'false', 'group-reuse': 'true',
-                   'ready-build': 'false', 'group-reuse-tooling': str(renderer).lower(), 'pr-gpu': str(metal).lower(),
+                   'ready-build': 'false', 'pr-gpu': str(metal).lower(),
                    'pr-tooling-suites': '["renderer"]' if renderer else '["nav"]'}
         results = full_scope_run('merge_group', outputs).with_results(jobs, {})
         expected = {'scope', 'test-secrets', 'base-checks', 'ci-passed'}
         if metal:
             expected.add('gpu-pr-metal')
-        if renderer:
-            expected.add('tooling-pr-macos')
         assert {name for name, result in results.items() if result == 'success'} == expected
+        # A landing that reuses no run still draws the tooling's device tests on a Mac.
+        results = full_scope_run('merge_group', outputs | {'group-reuse': 'false'}).with_results(jobs, {})
+        assert (results['tooling-pr-macos'] == 'success') == renderer, results
+
+
+def check_headless_tooling():
+    """The headless suite runs on a Mac at night, before a benchmark and by dispatch, and on the other systems always."""
+    steps = Document('tooling-validation.yml', (ROOT / '.github/workflows/tooling-validation.yml').read_text()).read()['jobs']['renderer']['steps']
+    steps = {step['name']: step for step in steps if 'name' in step}
+    for system, runner in (('macos-26', 'macOS'), ('ubuntu-26.04', 'Linux'), ('windows-latest', 'Windows')):
+        for event in ('pull_request', 'merge_group', 'push', 'schedule', 'workflow_dispatch'):
+            run = ScopedRun({'github.event_name': event, 'matrix.os': system, 'runner.os': runner})
+            assert run.holds(run.condition(steps['Test: renderer-headless']['if'])) == (
+                system != 'macos-26' or event not in ('pull_request', 'merge_group')), (system, event)
+            for name in ('Test: renderer-fft', 'Test: renderer-controls'):
+                assert run.holds(run.condition(steps[name]['if'])) == (runner != 'Windows'), (name, system, event)
 
 
 def check_native_reference_growth(matcher, rules, manifest):
@@ -1440,7 +1459,7 @@ def scope_inputs(workflow, rules):
 NON_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|("{3,}).*?\1|@"(?:""|[^"])*"|'
                       r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
 FACT_TYPE = re.compile(r'\bclass\s+(\w+Attribute)\s*:\s*(?:[\w.]+\.)?'
-                       r'(?:FactAttribute|TheoryAttribute)\s*\{')
+                       r'(?:FactAttribute|TheoryAttribute)\s*(?:,\s*[\w.]+\s*)*\{')
 TEST_GATE = re.compile(r'\b(?:GpuTestGate\s*\.\s*SkipReason\s*\(|'
                        r'Environment\s*\.\s*GetEnvironmentVariable\(\s*"KE_GPU_TESTS"\s*\))')
 
@@ -1492,6 +1511,18 @@ def device_tests(canonical, manifest):
         if root and root not in roots and use.search(source_code(path)):
             roots.add(root)
     return roots, use
+
+
+def check_gpu_traits(canonical, manifest):
+    """A landing selects by the trait, so an attribute that needs a device has to give it in every ordinary project."""
+    roots = {str(Path(path).parent) for entry in manifest.values() if entry['role'] == 'test' for path in entry['roots'] if path in canonical}
+    for path in sources_naming('GpuTestGate'):
+        if path.parts[0] not in roots - {'KhaozEngine.Render.Tests'} and path.parts[0] != 'KhaozEngine.TestSupport.Gpu':
+            continue
+        code = (ROOT / path).read_text()
+        for declaration in FACT_TYPE.finditer(code):
+            if TEST_GATE.search(class_body(code, declaration.end())):
+                assert re.search(r'\[TraitDiscoverer\([^\]]*\)\]\s*(?:\w+\s+)*$', code[:declaration.start()]), (path, declaration[1])
 
 
 def runs_path(matcher, rules, requested, path):
@@ -1598,6 +1629,11 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     assert all(manifest[segment]['role'] == 'test' for segment in requested), requested
     selected = {path for segment in requested for path in manifest[segment]['roots']}
     assert selected == gpu_roots, f'GPU segment roots differ from device tests: {sorted(selected ^ gpu_roots)}'
+    shards = runpy.run_path(str(ROOT / 'scripts/gpu-test-shards.py'))
+    drawn = shards['gpu_test_projects'](ROOT / 'KhaozEngine.slnx')
+    assert drawn == gpu_roots, f'A landing finds other projects that draw: {sorted(drawn ^ gpu_roots)}'
+    assert gpu_roots - {shards['RENDER_PROJECT']} <= shards['landing_projects'](ROOT / 'KhaozEngine.slnx')
+    check_gpu_traits(canonical, manifest)
     outside = 'tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfWaterOpticsRecipeTests.cs'
     assert use.search(source_code(outside)) and not any(
         outside.startswith(str(Path(project).parent) + '/') for project in canonical
@@ -1624,7 +1660,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     output = scratch / 'gpu-leg-output'
     for event, metal_shards in (
         ('pull_request', {''}),
-        ('merge_group', {'rest', 'projects-1', 'render-1', 'render-2'}),
+        ('merge_group', {'projects-1', 'render-1', 'render-2'}),
         ('push', {''}),
     ):
         output.write_text('')
@@ -1662,8 +1698,18 @@ def check_metal_test_output(matcher, scratch):
     assert producer in product["gpu-pr-metal"]["needs"] and producer in gpu["gpu-golden"]["needs"]
     assert not {producer} & {*product["gpu-pr"]["needs"], *product["gpu-pr"]["with"]}, "only Metal waits for its test output"
     assert product[producer]["steps"][-1]["uses"] == gpu[producer]["steps"][-1]["uses"]
+    landing = runpy.run_path(str(ROOT / "scripts/gpu-test-shards.py"))["METAL_LANDING"]
+    assert product[producer]["steps"][-1]["with"] == {"plan": landing}
+    uploads = [step for step in Document("action.yml", (ROOT / ".github/actions/metal-test-output/action.yml").read_text())
+               .read()["runs"]["steps"] if "upload-artifact" in step.get("uses", "")]
+    archives = runpy.run_path(str(ROOT / "scripts/metal-test-output.py"))["archives"]
+    for plan in (landing, "metal-native"):
+        run = ScopedRun({"inputs.plan": plan})
+        kept = {step["with"]["name"] for step in uploads if "if" not in step or run.holds(run.condition(step["if"]))}
+        assert kept == {f"metal-tests-{name}" for name in archives(plan)}, (plan, kept)
     pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
-    selected = {"render-1": "render", "render-2": "render", "rest": "rest", "projects-1": "projects-1"}
+    landed = {"render-1": "render", "render-2": "render", "projects-1": "projects-1"}
+    selected = {**landed, "rest": "rest"}
 
     def matrix(event, source, carried, use_output, plan_for, provider, renderer, expected):
         output = scratch / "metal-gpu-plan"
@@ -1685,6 +1731,9 @@ def check_metal_test_output(matcher, scratch):
             assert context.holds(context.condition(gpu["gpu-golden"]["if"])) == (
                 not standalone or result == "success"
             ), (event, result)
+        assert values["metal_plan"] == (landing if "merge_group" in (event, plan_for) else "metal-native"), (event, provider)
+        context.values["needs.legs.outputs.metal_plan"] = values["metal_plan"]
+        assert context.value(gpu[producer]["steps"][-1]["with"]["plan"]) == values["metal_plan"]
         actual = {}
         for row in json.loads(values["matrix"])["include"]:
             context.values["matrix.metalOutput"] = row.get("metalOutput")
@@ -1696,9 +1745,9 @@ def check_metal_test_output(matcher, scratch):
     for case in (
         ("pull_request", "current", False, False, "", "stock", "ordinary", {}),
         ("push", "retained", False, False, "", "stock", "ordinary", {}),
-        ("merge_group", "current", False, True, "", "stock", "ordinary", selected),
+        ("merge_group", "current", False, True, "", "stock", "ordinary", landed),
         ("merge_group", "retained", True, False, "", "stock", "ordinary", {}),
-        ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", selected),
+        ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", landed),
         ("workflow_dispatch", "", False, False, "", "both", "ordinary", {}),
         ("workflow_dispatch", "", False, False, "", "stock", "native", {}),
         ("schedule", "", False, False, "", "stock", "both", selected),
@@ -2017,6 +2066,7 @@ def main():
     check_split_calls(matcher, jobs)
     check_linux_check_jobs()
     check_product_test_weights()
+    check_headless_tooling()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path

@@ -4062,9 +4062,9 @@ A query that fails emits its outcome fields instead. The case names list objects
 steps 19001 to 19009 for decks and of steps 20100 to 20109 for boxes. Queries are for region 0 0 unless the name gives
 others.
 
-`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It builds every world again
-and compares its frozen managed authored projection with the frozen rows, so the WorldData tests need no
-reference to physics. A collider keeps no slot, so that comparison takes the order, the kind, the id, the pose and the half extents.
+`TileAuthoredProjectionTests` reads the same commands and frames in the tile physics tests. It compares the authored
+object and walk surface rows from `khaoz_tiles_read_colliders` with the frozen rows. It checks the order, kind, id, pose
+and half extents. The native trace also covers invalid deck thicknesses, short layers and empty object slots.
 
 Steps 21001 to 21007 replay the [water mask cut](src/worlddata/tiles/water_mask.hpp). The native side calls the kernel. The
 managed side calls the C export and compares it with `TileWaterBodies`. Their payload is operation 1 `cover-mask` and the

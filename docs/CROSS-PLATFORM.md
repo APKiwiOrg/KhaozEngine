@@ -2480,6 +2480,11 @@ right in all 39 variants of its shader. So the window-system probe and the other
 setting. Before the pin moves to another version without it, draw the frame with that version on an 8573C. The
 branch `feature/water-2337-drivers` has the program for it.
 
+The driver compiles shaders without optimising them, through `GALLIVM_PERF=nopt`. Mesa has no shader cache on Windows
+and refuses to build with one, up to 26.3.3 at least, so each test there compiles all its shaders again. On Linux the cache saves two
+thirds of the time. Without the optimiser the golden subset of a pull request took 12 minutes of test time on Windows
+(run `53007434609`), with it 21 (run `52990404260`). Take the setting out when a pinned Mesa brings the cache.
+
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
 providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin

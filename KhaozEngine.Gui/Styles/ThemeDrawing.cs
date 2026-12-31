@@ -9,6 +9,7 @@ internal readonly record struct ThemeBox(Vector4 Bounds, Vector4 Radii, Vector2 
 {
     internal float Opacity { get; init; } = 1;
     internal Vector4? Fill { get; init; }
+    internal ThemeBorder? Border { get; init; }
 }
 
 internal sealed class ThemeDrawing(CanvasRows rows)
@@ -80,7 +81,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         if (draw.Focus)
         {
             ref readonly StyleLook focus = ref _styles.Look(draw.Style, StyleState.Focus);
-            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus), Fill = null };
+            var overlay = draw with { Radii = ThemeBoxPaint.Scaled(focus.Radius, _factor), Blend = ThemeBlend.At(StyleState.Focus), Fill = null, Border = null };
             Back(overlay, focus, focus);
             Front(overlay, focus, focus);
         }
@@ -152,7 +153,7 @@ internal sealed class ThemeDrawing(CanvasRows rows)
         float share = draw.Blend.Share;
         if (from.Inner.Count + to.Inner.Count != 0)
             _paint.Shadows(_styles.Table, draw.Bounds, draw.Radii, from.Inner, to.Inner, draw.Opacity, draw.Opacity, share, _factor, inner: true);
-        _paint.Borders(draw.Bounds, draw.Radii, from.Border, to.Border, share, _factor, draw.Opacity);
+        _paint.Borders(draw.Bounds, draw.Radii, draw.Border ?? from.Border, draw.Border ?? to.Border, share, _factor, draw.Opacity);
         Pictures(draw with { Fill = null }, from.Cover, to.Cover, from.CoverMixesWith.Has(draw.Blend.To), fade: true);
         if (from.Light.Count + to.Light.Count != 0)
             Pictures(draw, from.Light, to.Light, from.LightMixesWith.Has(draw.Blend.To), fade: true, light: true,

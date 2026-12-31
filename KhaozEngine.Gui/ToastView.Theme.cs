@@ -33,8 +33,8 @@ public sealed partial class ToastView
         return new(
             Theme.Width == 200 ? MathF.Max(Theme.Width, metrics.Minimum.X) : Theme.Width,
             Theme.MinHeight == 36 ? MathF.Max(metrics.Minimum.Y, 1) : Theme.MinHeight,
-            Theme.PaddingX == 8 && metrics.PadX > 0 ? metrics.PadX : Theme.PaddingX,
-            Theme.PaddingY == 6 && metrics.PadY > 0 ? metrics.PadY : Theme.PaddingY,
+            Theme.PaddingX == 8 && metrics.HasPad ? metrics.PadX : Theme.PaddingX,
+            Theme.PaddingY == 6 && metrics.HasPad ? metrics.PadY : Theme.PaddingY,
             Theme.Gap == 4 && metrics.Gap > 0 ? metrics.Gap : Theme.Gap,
             WidgetPaint.PartFont(Measurer as SpriteFont, _themeBatch, style)!);
     }

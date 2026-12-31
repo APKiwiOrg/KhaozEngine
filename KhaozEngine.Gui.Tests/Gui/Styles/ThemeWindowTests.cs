@@ -73,6 +73,62 @@ public sealed class ThemeWindowTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_shared_legacy_font_follows_the_last_window_even_after_detaching_its_theme(bool themedFirst)
+    {
+        using var first = new TreeViewDrawRig();
+        using var second = new TreeViewDrawRig();
+        first.Font.Surface = first.Batch;
+        using var theme = WindowTheme.Attach(first.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        theme.BeginFrame(400, 300, milliseconds: 0);
+        var tabs = new TabBar([LocalizedText.Raw("A")], first.Font, new(10, 10, 100, 20));
+        float themedGap = tabs.Spacing;
+        Assert.True(themedGap > 0);
+
+        if (themedFirst)
+        {
+            Draw(first);
+            Assert.Equal(themedGap, tabs.Spacing);
+        }
+        Draw(second);
+        Assert.Equal(0, tabs.Spacing);
+        Draw(first);
+        Assert.Equal(themedGap, tabs.Spacing);
+        theme.Dispose();
+        Assert.Equal(0, tabs.Spacing);
+
+        void Draw(TreeViewDrawRig rig)
+        {
+            rig.Batch.NewFrame(rig.CommandList, 400, 300);
+            rig.Batch.Begin();
+            tabs.Draw(rig.Batch, rig.White);
+            rig.Batch.End();
+        }
+    }
+
+    [Fact]
+    public void Explicit_zero_padding_and_a_hover_text_style_survive_resolution()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteTheme(JsonNode.Parse("""
+            {"format":1,"extends":"plain","styles":{
+              "test":{"pad":0,"text":"text.label","hover":{"text":"text.title"}},
+              "without-pad":{"text":"text.label"}}}
+            """)!);
+        using var surface = new TreeViewDrawRig();
+        using var theme = WindowTheme.Attach(surface.Batch, fixture.Library, Main);
+        theme.BeginFrame(400, 400, milliseconds: 0);
+        var bounds = new KhaozEngine.Primitives.Rect(5, 5, 130, 40);
+
+        Assert.Equal(bounds, WidgetPaint.Content(bounds, "test", surface.Font, surface.Batch, 7, 8));
+        Assert.Equal(new KhaozEngine.Primitives.Rect(12, 13, 116, 24),
+            WidgetPaint.Content(bounds, "without-pad", surface.Font, surface.Batch, 7, 8));
+        Assert.True(theme.PartFont("test", ThemePass.Default, state: StyleState.Hover).LineHeight >
+            theme.PartFont("test", ThemePass.Default).LineHeight);
+    }
+
     [Fact]
     public void Context_menu_sizes_rows_from_the_attached_theme_before_a_draw()
     {
@@ -82,6 +138,7 @@ public sealed class ThemeWindowTests
             """)!);
         using var surface = new TreeViewDrawRig();
         SpriteFont oldFont = surface.Font;
+        oldFont.Surface = surface.Batch;
         var context = new ContextMenu(oldFont, oldFont) { Viewport = new(400, 400) };
         context.Open(new StringId("Title"), [ContextMenuEntry.Of(new StringId("An entry"))], new(40, 40));
         float before = context.EntryBounds(0).Height;

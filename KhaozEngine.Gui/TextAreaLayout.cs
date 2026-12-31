@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using KhaozEngine.Render2D;
+using KhaozEngine.Gui.Styles;
 
 namespace KhaozEngine.Gui
 {
@@ -46,8 +47,8 @@ namespace KhaozEngine.Gui
             int line = LineOf(lines, caret);
             TextAreaLine l = lines[line];
             int end = Math.Min(caret, l.Start + l.Length);
-            if (font is SpriteFont { CanvasSource: not null } themed)
-                return (line, ThemeCaret(themed, text, l.Start, end, l.Start + l.Length) * scale);
+            if (WidgetPaint.UsesNativeText(font))
+                return (line, WidgetPaint.CaretAdvance(font, text.AsSpan(l.Start, l.Length), end - l.Start) * scale);
             float x = 0f;
             for (int i = l.Start; i < end;)
             {
@@ -66,23 +67,9 @@ namespace KhaozEngine.Gui
             if (lines.Count == 0) return 0;
             line = Math.Clamp(line, 0, lines.Count - 1);
             TextAreaLine l = lines[line];
-            int end = Math.Min(l.Start + l.Length, text.Length);
-            if (l.Length > 0 && line + 1 < lines.Count && lines[line + 1].Start == end)
-                end = PreviousBoundary(text, l.Start, end);
-            if (font is SpriteFont { CanvasSource: not null } themed)
-            {
-                int lineEnd = l.Start + l.Length;
-                float previous = 0;
-                for (int i = l.Start; i < end;)
-                {
-                    int next = i + ScalarLength(text, i, end);
-                    float right = ThemeCaret(themed, text, l.Start, next, lineEnd) * scale;
-                    if (x < (previous + right) / 2) return i;
-                    previous = right;
-                    i = next;
-                }
-                return end;
-            }
+            int end = EndOfLine(text, lines, line);
+            if (WidgetPaint.UsesNativeText(font))
+                return l.Start + WidgetPaint.IndexAtCaret(font, text.AsSpan(l.Start, l.Length), end - l.Start, x, scale);
 
             float left = 0f;
             for (int i = l.Start; i < end;)
@@ -148,19 +135,19 @@ namespace KhaozEngine.Gui
             return lineWidth;
         }
 
-        private static float ThemeCaret(SpriteFont font, string text, int start, int boundary, int end)
+        internal static int EndOfLine(string text, IReadOnlyList<TextAreaLine> lines, int line)
         {
-            if (boundary <= start) return 0;
-            if (boundary >= end) return font.Measure(text.AsSpan(start, end - start)).X;
-            int units = ScalarLength(text, boundary, end);
-            return font.Measure(text.AsSpan(start, boundary + units - start)).X -
-                font.Measure(text.AsSpan(boundary, units)).X;
+            if (lines.Count == 0) return 0;
+            TextAreaLine l = lines[line];
+            int end = Math.Min(l.Start + l.Length, text.Length);
+            return l.Length > 0 && line + 1 < lines.Count && lines[line + 1].Start == end
+                ? PreviousBoundary(text, l.Start, end) : end;
         }
 
         private static float WithPredecessor(ITextMeasurer font, string text, int start, int at, int end,
             float scale, float standalone)
         {
-            if (at <= start || font is not SpriteFont { CanvasSource: not null }) return standalone;
+            if (at <= start || !WidgetPaint.UsesNativeText(font)) return standalone;
             int previous = PreviousBoundary(text, start, at);
             return (font.Measure(text.AsSpan(previous, end - previous)).X -
                 font.Measure(text.AsSpan(previous, at - previous)).X) * scale;

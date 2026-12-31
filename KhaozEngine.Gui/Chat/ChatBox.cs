@@ -141,7 +141,7 @@ public sealed partial class ChatBox
         SyncGeometry();
         if (HistoryFont is { } historyFont) RefreshLayout(historyFont, TimeZoneInfo.Local);
 
-        _themeHover = pointer.IsPointerIn(Bounds);
+        _themeHover = WidgetPaint.FindTheme(Font, _themeBatch) is not null && pointer.IsPointerIn(Bounds);
         pointer.BlockRegion(Bounds);
         _scroll.Update(pointer, input, dt);
 

@@ -21,22 +21,24 @@ public sealed partial class Dropdown
     private readonly Vector4 _defaultInk = GuiTheme.Default.TextMuted, _defaultSelectedInk = GuiTheme.Default.AccentBright;
     private WidgetPart _themeTrigger, _themeMenu, _themeScrollbar;
     private WidgetPart[]? _themeOptions;
-    private bool _themeHover, _themePressed, _themeFocus;
+    private bool _themeFocus;
+    private Pointer? _themePointer;
 
     private void DrawThemed(WidgetPaint paint)
     {
         if (Opacity <= 0) return;
         var trigger = paint.Begin(TriggerBounds, StyleName ?? "dropdown",
-            WidgetPaint.State(pressed: _themePressed, selected: IsOpen, hovered: _themeHover), ref _themeTrigger,
+            WidgetPaint.State(pressed: _themePointer?.IsPressingIn(TriggerBounds) == true, selected: IsOpen, hovered: _themePointer?.IsHoveringIn(TriggerBounds) == true), ref _themeTrigger,
             focus: _themeFocus, opacity: Opacity, padX: 6);
         Vector4? ink = WidgetPaint.CallerColor(TextColor, _defaultInk);
         Rect content = trigger.Content;
         if (ShowChevron)
         {
-            float side = MathF.Min(content.Height, 12);
+            float side = MathF.Min(content.Height, paint.Height(18));
             Rect icon = new(content.Right - side, content.Y + (content.Height - side) / 2, side, side);
-            if (!paint.Icon(trigger, IsOpen ? "chevron-up" : "chevron-down", icon, WidgetPaint.CallerColor(ChevronColor, _defaultInk)))
-                paint.Chevron(icon, IsOpen, paint.Ink(trigger, WidgetPaint.CallerColor(ChevronColor, _defaultInk)));
+            Vector4? iconInk = WidgetPaint.CallerColor(ChevronColor, _defaultInk);
+            if (!paint.Icon(trigger, IsOpen ? "up" : "open", icon, ink: iconInk))
+                paint.Arrow(icon, IsOpen, paint.Ink(trigger, iconInk));
             content = content with { Width = MathF.Max(0, content.Width - side) };
         }
         paint.Label(trigger with { Content = content }, SelectedLabel, ref _themeTrigger, ThemeTextAnchor.Left,

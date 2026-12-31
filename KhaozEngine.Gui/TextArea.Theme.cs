@@ -16,17 +16,19 @@ public sealed partial class TextArea
 
     private SpriteBatch? _themeBatch;
     private int _layoutFontRevision;
+    private float _layoutInnerHeight;
     private WidgetPart _themeField, _themeCaret;
     private bool _themeHover;
+    private StyleState FieldState => WidgetPaint.State(selected: IsFocused, hovered: _themeHover);
 
-    private void DrawThemed(SpriteBatch batch, WidgetPaint paint)
+    private void DrawThemed(WidgetPaint paint)
     {
-        _themeBatch = batch;
+        RevealIfNeeded();
         string style = StyleName ?? "field";
-        var box = paint.Begin(Bounds, style, WidgetPaint.State(selected: IsFocused, hovered: _themeHover),
+        var box = paint.Begin(Bounds, style, FieldState,
             ref _themeField, focus: IsFocused, padX: PadX, padY: PadY);
         paint.BeginClip(Inner);
-        var sink = new ThemeAreaSink(paint, box, paint.Font(Font ?? _measurer as SpriteFont, style),
+        var sink = new ThemeAreaSink(paint, box, paint.Font(Font ?? _measurer as SpriteFont, style, state: FieldState),
             TextScale, CaretStyleName ?? "field.caret", _themeCaret);
         DrawContent(ref sink, snapText: false);
         _themeCaret = sink.Caret;

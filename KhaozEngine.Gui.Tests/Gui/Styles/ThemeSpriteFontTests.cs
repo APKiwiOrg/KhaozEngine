@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json.Nodes;
 using KhaozEngine.Gui.Styles;
+using KhaozEngine.Gui;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using Xunit;
@@ -25,6 +26,7 @@ public sealed class ThemeSpriteFontTests
         theme.BeginFrame(1920, 1080, 1, 0, steady: true);
         float ordinary = font.Measure("WA").X;
         Assert.True(ordinary > 0);
+        Assert.Equal(0.5f, font.CanvasSource!.Get().Format.Thicken);
         theme.BeginFrame(1280, 720, 1, 16, steady: true);
         float compact = font.Measure("WA".AsSpan()).X;
         float compactHeight = font.LineHeight;
@@ -37,6 +39,20 @@ public sealed class ThemeSpriteFontTests
         Assert.Equal(compact, font.Measure("WA").X * 2);
         Assert.Equal(compactHeight, font.LineHeight * 2);
         Assert.Equal(compactAscent, font.Ascent * 2);
+    }
+
+    [Fact]
+    public void Insertion_before_a_kerned_letter_uses_its_drawn_position()
+    {
+        using var surface = new TreeViewDrawRig();
+        using var theme = WindowTheme.Attach(surface.Batch, new ThemeLibrary(), ThemeLibrary.Plain);
+        SpriteFont font = theme.Font("text");
+        const string value = "AV";
+        var layout = TextAreaLayout.Wrap(font, value, 150);
+
+        float expected = font.Measure(value).X - font.Measure("V").X;
+        Assert.NotEqual(font.Measure("A").X, expected);
+        Assert.Equal(expected, TextAreaLayout.CaretPosition(font, value, layout, 1).X);
     }
 
     [Fact]

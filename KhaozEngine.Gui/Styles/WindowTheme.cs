@@ -96,8 +96,8 @@ public sealed class WindowTheme : IFrameTheme
     internal SpriteFont Font(string style, ThemePass pass) =>
         (_fonts ??= new(this, _batch)).Text(style, pass);
 
-    internal SpriteFont PartFont(string style, ThemePass pass, bool equalFigures = false) =>
-        (_fonts ??= new(this, _batch)).Part(style, pass, equalFigures);
+    internal SpriteFont PartFont(string style, ThemePass pass, bool equalFigures = false, StyleState state = StyleState.Rest) =>
+        (_fonts ??= new(this, _batch)).Part(style, pass, equalFigures, state);
 
     internal Task? PendingPreparation => Assets.PendingPreparation;
 

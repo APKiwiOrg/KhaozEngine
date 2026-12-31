@@ -50,8 +50,7 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         ThemeStyles styles = assets.Styles;
         ref readonly StyleLook from = ref styles.Look(box.Style, box.Blend.From);
         ref readonly StyleLook to = ref styles.Look(box.Style, box.Blend.To);
-        int row = stableMetrics ? styles.Look(box.Style, StyleState.Rest).TextRow :
-            box.Blend.Current == box.Blend.To ? to.TextRow : from.TextRow;
+        int row = box.Blend.Current == box.Blend.To ? to.TextRow : from.TextRow;
         Vector4 ink = color is { } supplied ? supplied : ThemeInk.Blend(from.Ink, to.Ink, box.Blend.Share);
         Draw(assets, row, ThemeBoxPaint.WithAlpha(ink, box.Opacity), value, bounds + new Vector4(box.Move, 0, 0),
             layout, anchor, maxLines, wrap, scale, keepSpaces: stableMetrics, endsWithDots: endsWithDots);

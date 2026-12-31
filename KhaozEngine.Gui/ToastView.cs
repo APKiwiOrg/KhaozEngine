@@ -106,7 +106,7 @@ public sealed partial class ToastView
         for (int i = 0; i < active.Count; i++)
         {
             Rect bounds = GetToastBounds(i);
-            if (_hovered is null && pointer.IsPointerIn(bounds)) _hovered = active[i];
+            if (_hovered is null && WidgetPaint.FindTheme(Measurer as SpriteFont, _themeBatch) is not null && pointer.IsPointerIn(bounds)) _hovered = active[i];
             pointer.BlockRegion(bounds);
             if (pointer.IsTapIn(bounds))
             {

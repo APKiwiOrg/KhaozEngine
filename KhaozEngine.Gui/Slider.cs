@@ -56,7 +56,8 @@ namespace KhaozEngine.Gui
         /// </summary>
         public GuiStyle Style = GuiStyle.Default;
 
-        bool _dragging, _hovered, _focused;
+        bool _dragging, _focused;
+        Pointer? _themePointer;
         WidgetPart _themeTrack, _themeFill, _themeKnob;
         readonly Vector4 _defaultFill = GuiTheme.Default.Accent;
 
@@ -66,7 +67,7 @@ namespace KhaozEngine.Gui
         public bool Update(Pointer pointer)
         {
             _focused = false;
-            _hovered = pointer.IsHoveringIn(Bounds);
+            _themePointer = pointer;
             WasChanged = false;
             pointer.BlockRegion(Bounds); // reserve the track for click-through, even when disabled
             if (!Enabled) { _dragging = false; return false; }
@@ -130,8 +131,13 @@ namespace KhaozEngine.Gui
                     float width = ThumbWidth == 10f && minimum.X > 0 ? minimum.X : ThumbWidth;
                     float height = MathF.Max(minimum.Y, Bounds.Height);
                     var knob = new Rect(Bounds.X + Bounds.Width * Value - width / 2, (Bounds.Y + Bounds.Height / 2) - height / 2, width, height);
-                    paint.Slider(Bounds, knob, Value, Enabled, _dragging, _hovered, _focused && Enabled, Opacity,
-                        ref _themeTrack, ref _themeFill, ref _themeKnob, WidgetPaint.CallerColor(FillColor, _defaultFill));
+                    Vector4? thumbTint = _dragging
+                        ? WidgetPaint.CallerColor(ThumbDragColor, GuiTheme.Default.AccentBright)
+                        : WidgetPaint.CallerColor(ThumbColor, Vector4.One);
+                    paint.Slider(Bounds, knob, Value, Enabled, _dragging, _themePointer?.IsHoveringIn(Bounds) == true,
+                        _focused && Enabled, Opacity, ref _themeTrack, ref _themeFill, ref _themeKnob,
+                        WidgetPaint.CallerColor(FillColor, _defaultFill), WidgetPaint.CallerColor(TrackColor, GuiTheme.Default.Surface),
+                        WidgetPaint.CallerColor(BorderColor, GuiTheme.Default.Border), thumbTint);
                 }
                 return;
             }

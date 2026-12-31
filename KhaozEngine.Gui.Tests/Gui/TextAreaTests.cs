@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gui;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Platform;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
@@ -422,6 +423,20 @@ namespace KhaozEngine.Tests.Gui
             Assert.True(caret.Right <= InnerRight, $"caret right {caret.Right}");
         }
 
+        [Theory]
+        [InlineData(' ')]
+        [InlineData('A')]
+        public void Long_line_hit_testing_measures_linear_text_volume(char scalar)
+        {
+            string text = new(scalar, 5000);
+            var font = new CountingMeasurer();
+
+            Assert.Equal(text.Length, WidgetPaint.IndexAtCaret(font, text.AsSpan(), text.Length, 60000, 1));
+            Assert.InRange(font.MeasuredUnits, 5000, 15000);
+            var line = new[] { new TextAreaLine(0, text.Length) };
+            Assert.Equal(text.Length, TextAreaLayout.EndOfLine(text, line, 0));
+        }
+
         sealed class FixedMeasurer : ITextMeasurer
         {
             public float LineHeight => 20f;
@@ -434,6 +449,7 @@ namespace KhaozEngine.Tests.Gui
         sealed class CountingMeasurer : ITextMeasurer
         {
             public int Calls;
+            public int MeasuredUnits;
 
             public float LineHeight => 20f;
 
@@ -442,6 +458,7 @@ namespace KhaozEngine.Tests.Gui
             public Vector2 Measure(ReadOnlySpan<char> text)
             {
                 Calls++;
+                MeasuredUnits += text.Length;
                 return new Vector2(text.Length * 10f, LineHeight);
             }
         }

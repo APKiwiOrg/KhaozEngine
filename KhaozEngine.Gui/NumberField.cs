@@ -141,7 +141,7 @@ namespace KhaozEngine.Gui
             input.BlockInputRegion(Bounds);   // reserve the region even when disabled
 
             Pointer pointer = input.Pointer;
-            _themeHover = pointer.IsHoveringIn(Bounds);
+            _themePointer = pointer;
             if (pointer.IsJustPressed) _scrubbedThisGesture = false;   // a fresh press clears the scrub-then-tap guard
 
             if (!Enabled)

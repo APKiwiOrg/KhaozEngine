@@ -1,6 +1,7 @@
 using System.Numerics;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Render2D;
+using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Gui;
 
@@ -13,23 +14,23 @@ public sealed partial class TextInput
     public string? CaretStyleName { get; set; }
 
     private WidgetPart _themeField, _themeCaret, _themeSelection;
-    private bool _themeHover;
+    private Pointer? _themePointer;
 
     private void DrawThemed(WidgetPaint paint)
     {
         if (Opacity <= 0) return;
         string style = StyleName ?? "field";
-        SpriteFont font = paint.Font(Font, style);
-        var box = paint.Begin(Bounds, style, WidgetPaint.State(selected: IsFocused, hovered: _themeHover),
+        var box = paint.Begin(Bounds, style, WidgetPaint.State(selected: IsFocused, hovered: _themePointer?.IsHoveringIn(Bounds) == true),
             ref _themeField, focus: IsFocused, opacity: Opacity, padX: PadX);
+        SpriteFont font = paint.Font(Font, style, state: box.Draw.Blend.Current);
         bool empty = Text.Length == 0;
         Vector4? normal = WidgetPaint.CallerColor(TextColor, new(0.90f, 0.90f, 0.94f, 1));
         Vector4? ink = empty ? WidgetPaint.CallerColor(PlaceholderColor, new(0.39f, 0.39f, 0.47f, 1)) : normal;
         if (empty && ink is null) ink = paint.Ink(box) with { W = 0.65f };
         paint.FieldText(font, box, empty ? PlaceholderContent.Resolve() : Text, PrefixContent.Resolve(),
-            IsFocused && !empty, IsFocused && CursorVisible, false, TextScale,
+            IsFocused, IsFocused && CursorVisible, false, TextScale,
             ref _themeCaret, ref _themeSelection, CaretStyleName ?? "field.caret", "field.selection", ink, normal,
-            empty ? "" : Text);
+            empty ? "" : Text, WidgetPaint.CallerColor(CursorColor, new(0.70f, 0.78f, 1, 1)));
         paint.End(box);
     }
 }

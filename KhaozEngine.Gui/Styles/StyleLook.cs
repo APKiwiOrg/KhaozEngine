@@ -67,6 +67,7 @@ internal readonly record struct StyleLook
 
     internal ThemeCorners Radius { get; init; }
     internal ThemeEdges Pad { get; init; }
+    internal bool HasPad { get; init; }
     internal float Gap { get; init; }
     internal Vector2 Min { get; init; }
     internal Color Ink { get; init; }

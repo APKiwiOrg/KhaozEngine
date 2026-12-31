@@ -38,7 +38,7 @@ namespace KhaozEngine.Render2D
         public static void DrawStringOutlined(this SpriteBatch batch, SpriteFont font, string text,
             Vector2 position, Color color, Color outline, float thickness, float scale)
         {
-            if (batch.TryDrawCanvasFont(font, text, position, color, scale, outline, thickness)) return;
+            if (font.CanvasSource is not null && batch.TryDrawCanvasFont(font, text, position, color, scale, outline, thickness)) return;
             if (thickness > 0f)
             {
                 Span<Vector2> offsets = stackalloc Vector2[8];

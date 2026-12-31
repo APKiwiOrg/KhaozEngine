@@ -282,13 +282,12 @@ namespace KhaozEngine.Gui
         /// <param name="white">A one by one white texture for the fills.</param>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
+            _themeBatch = batch;
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
-                _themeBatch = batch;
                 DrawThemed(paint);
                 return;
             }
-            _themeBatch = null;
             if (Font == null) return;
 
             GuiStyle active = ActiveStyle.Faded(Opacity);

@@ -26,7 +26,7 @@ public sealed partial class PopupPanel
     private string TitleStyle => TitleStyleName ?? "window.title";
     private SpriteFont? LayoutBodyFont => WidgetPaint.TextFont(BodyFont, _themeBatch, "text");
     private float LayoutPadding => ContentPadding == 12 &&
-        WidgetMetrics.TryGet(BodyFont, _themeBatch, DialogStyle, out var metrics) && metrics.PadX > 0 ? metrics.PadX : ContentPadding;
+        WidgetMetrics.TryGet(BodyFont, _themeBatch, DialogStyle, out var metrics) && metrics.HasPad ? metrics.PadX : ContentPadding;
     private float LayoutTitleHeight => TitleBarHeight == 36 &&
         WidgetMetrics.TryGet(TitleFont, _themeBatch, TitleStyle, out var metrics)
         ? MathF.Max(metrics.Minimum.Y, WidgetPaint.TextFont(TitleFont, _themeBatch, "text.title")!.LineHeight + metrics.PadY * 2)

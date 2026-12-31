@@ -1469,6 +1469,9 @@ layout and drawing, including the measured caret and selection. Single-line fiel
 editing caret visible. Multiline layout resolves the theme through the font's surface or the last themed batch,
 including when layout happens before drawing.
 
+The dropdown requests the icons `open` and `up`. The window close button requests `close`.
+They draw a geometric fallback when a theme omits the icon.
+
 A theme font is a borrowed `SpriteFont` for a text style. Its metrics follow reloads, player size and compact
 layout. Measure it before drawing or in Update. The theme factor gives pixels per theme unit. The frame's pass
 scale gives pixels per caller unit and defaults to 1. The font reports the native pixel metrics divided by its

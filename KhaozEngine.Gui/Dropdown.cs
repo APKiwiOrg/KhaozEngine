@@ -132,8 +132,7 @@ namespace KhaozEngine.Gui
         public bool Update(Pointer pointer, float wheelDelta)
         {
             _themeFocus = false;
-            _themeHover = pointer.IsHoveringIn(TriggerBounds);
-            _themePressed = pointer.IsPressingIn(TriggerBounds);
+            _themePointer = pointer;
             WasChanged = false;
             WheelConsumed = false;
             ResolvePopup();

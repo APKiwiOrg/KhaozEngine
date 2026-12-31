@@ -29,11 +29,12 @@ public sealed partial class GuiSurface
     private ref WidgetPart Part(Rect bounds, string style, int part = 0) =>
         ref (_themeParts ??= new()).Next(bounds, style, part);
 
-    private bool DrawThemePanel(Rect bounds, Vector4 fill)
+    private bool DrawThemePanel(Rect bounds, Vector4 fill, Vector4? border = null, float width = 1)
     {
         if (!WidgetPaint.TryOpen(_batch!, out WidgetPaint paint)) return false;
         string style = PanelStyleName ?? "box";
-        paint.Box(bounds, style, StyleState.Rest, ref Part(bounds, style), fill: fill);
+        var box = paint.Begin(bounds, style, StyleState.Rest, ref Part(bounds, style), fill: fill);
+        paint.End(paint.Border(box, border, width));
         return true;
     }
 
@@ -62,14 +63,7 @@ public sealed partial class GuiSurface
     {
         if (!WidgetPaint.TryOpen(_batch!, out WidgetPaint paint)) return false;
         var icon = paint.IconBox("text");
-        return paint.Icon(icon, id, bounds, tint) || AtlasIcon(paint, bounds, id, tint);
-    }
-
-    private bool AtlasIcon(WidgetPaint paint, Rect bounds, string id, Vector4 tint)
-    {
-        if (IconAtlas is null || !IconAtlas.TryGet(id, out var texture, out var uv)) return false;
-        paint.Image(bounds, texture, uv, tint);
-        return true;
+        return paint.Icon(icon, id, bounds, tint) || paint.AtlasIcon(IconAtlas, bounds, id, tint);
     }
 
     private bool DrawThemeLabel(SpriteFont font, string text, Vector2 origin, Vector4 ink, float scale)
@@ -98,7 +92,9 @@ public sealed partial class GuiSurface
         ref WidgetPart part = ref Part(bounds, style);
         var box = paint.Begin(bounds, style, WidgetPaint.State(enabled, press, selected, hover), ref part);
         Vector4 ink = colors.ResolveText(enabled, hover, press);
-        Vector4 ordinary = Style.ResolveText(enabled, hover, press);
+        Vector4 ordinary = GuiStyle.Default.ResolveText(enabled, hover, press);
+        box = paint.Border(box, WidgetPaint.CallerColor(colors.ResolveBorder(enabled, selected, hover, press),
+            GuiStyle.Default.ResolveBorder(enabled, selected, hover, press)), colors.BorderThickness);
         paint.Label(box, text.Resolve(), ref part, scale: scale, ink: ink == ordinary ? null : (Color)ink);
         paint.End(box);
         return true;
@@ -113,7 +109,9 @@ public sealed partial class GuiSurface
         float side = MathF.Min(inner.Width, inner.Height) * 0.6f;
         Rect icon = new(inner.X + (inner.Width - side) / 2, inner.Y + (inner.Height - side) / 2, side, side);
         Vector4 ink = enabled ? colors.Text : colors.DisabledText;
-        if (!paint.Icon(box, id, icon)) AtlasIcon(paint, icon, id, paint.Ink(box, ink));
+        Vector4 initial = GuiStyle.Default.ResolveText(enabled, hover, press);
+        Vector4? supplied = WidgetPaint.CallerColor(ink, initial);
+        if (!paint.Icon(box, id, icon, ink: supplied)) paint.AtlasIcon(IconAtlas, icon, id, paint.Ink(box, supplied));
         paint.End(box);
         return true;
     }
@@ -129,7 +127,8 @@ public sealed partial class GuiSurface
         Rect inner = box.Content;
         Rect icon = new(inner.X, inner.Y, inner.Height, inner.Height);
         float left = icon.Right + pad;
-        if (!paint.Icon(box, id, icon)) AtlasIcon(paint, icon, id, paint.Ink(box, colors.Text));
+        Vector4? ink = WidgetPaint.CallerColor(colors.Text, GuiStyle.Default.Text);
+        if (!paint.Icon(box, id, icon, ink: ink)) paint.AtlasIcon(IconAtlas, icon, id, paint.Ink(box, ink));
         if (font is not null)
             paint.Label(box with { Content = inner with { X = left, Width = MathF.Max(0, inner.Right - left) } },
                 FormatStatChipText(label.Resolve(), value.Resolve()), ref part, ThemeTextAnchor.Left, scale);

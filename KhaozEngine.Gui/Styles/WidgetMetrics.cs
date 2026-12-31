@@ -3,7 +3,7 @@ using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Gui.Styles;
 
-internal readonly record struct WidgetMetrics(Vector4 Pad, Vector2 Minimum, float Gap)
+internal readonly record struct WidgetMetrics(Vector4 Pad, Vector2 Minimum, float Gap, bool HasPad)
 {
     internal static bool TryGet(SpriteFont? font, SpriteBatch? batch, string style, out WidgetMetrics metrics)
     {
@@ -18,7 +18,7 @@ internal readonly record struct WidgetMetrics(Vector4 Pad, Vector2 Minimum, floa
         ThemeStyles styles = theme.Assets.Styles;
         ref readonly StyleLook look = ref styles.Look(styles.Style(style), StyleState.Rest);
         var pad = new Vector4(look.Pad.Left, look.Pad.Top, look.Pad.Right, look.Pad.Bottom);
-        metrics = new(pad * scale, look.Min * scale, look.Gap * scale);
+        metrics = new(pad * scale, look.Min * scale, look.Gap * scale, look.HasPad);
         return true;
     }
 

@@ -32,8 +32,8 @@ public sealed partial class Tooltip
             return metrics;
         }
         minimum = theme.Minimum;
-        if (metrics.PadX == 10 && theme.PadX > 0) metrics.PadX = theme.PadX;
-        if (metrics.PadY == 8 && theme.PadY > 0) metrics.PadY = theme.PadY;
+        if (metrics.PadX == 10 && theme.HasPad) metrics.PadX = theme.PadX;
+        if (metrics.PadY == 8 && theme.HasPad) metrics.PadY = theme.PadY;
         if (metrics.TitleGap == 5 && theme.Gap > 0) metrics.TitleGap = theme.Gap;
         if (metrics.LineSpacing == 3 && theme.Gap > 0) metrics.LineSpacing = theme.Gap;
         return metrics;

@@ -36,6 +36,6 @@ internal readonly partial struct WidgetPaint
             _ => (bounds.Width - side) / 2,
         };
         Rect icon = new(bounds.X + offset, bounds.Y, side, bounds.Height);
-        return Icon(IconBox("text"), name, icon, color);
+        return Icon(IconBox("text"), name, icon, ink: color);
     }
 }

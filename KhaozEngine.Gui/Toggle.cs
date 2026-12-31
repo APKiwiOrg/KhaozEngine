@@ -49,7 +49,8 @@ namespace KhaozEngine.Gui
         public GuiStyle Style = GuiStyle.Default;
 
         WidgetPart _themeTrack, _themeKnob;
-        bool _hovered, _pressed, _focused;
+        bool _focused;
+        Pointer? _themePointer;
 
         public Toggle(Rect bounds, bool isOn = false, Action<bool>? onChanged = null)
         {
@@ -62,8 +63,7 @@ namespace KhaozEngine.Gui
         public bool Update(Pointer pointer)
         {
             _focused = false;
-            _hovered = pointer.IsHoveringIn(Bounds);
-            _pressed = pointer.IsPressingIn(Bounds);
+            _themePointer = pointer;
             WasToggled = false;
             pointer.BlockRegion(Bounds);
             if (!Enabled) return false;
@@ -126,8 +126,17 @@ namespace KhaozEngine.Gui
             if (WidgetPaint.TryOpen(batch, out WidgetPaint paint))
             {
                 if (Opacity > 0)
-                    paint.Toggle(Bounds, IsOn, WidgetPaint.State(Enabled, _pressed, IsOn, _hovered), _focused && Enabled,
-                        Opacity, ref _themeTrack, ref _themeKnob);
+                {
+                    var state = WidgetPaint.State(Enabled, _themePointer?.IsPressingIn(Bounds) == true, IsOn,
+                        _themePointer?.IsHoveringIn(Bounds) == true);
+                    Vector4? trackTint = !Enabled ? WidgetPaint.CallerColor(DisabledColor, GuiTheme.Default.SurfaceDisabled) :
+                        IsOn ? WidgetPaint.CallerColor(OnColor, GuiTheme.Default.Accent) :
+                        WidgetPaint.CallerColor(OffColor, GuiTheme.Default.Surface);
+                    Vector4? edge = IsOn && Enabled ? WidgetPaint.CallerColor(BorderColor, GuiTheme.Default.AccentBright) :
+                        WidgetPaint.CallerColor(OffBorderColor, GuiTheme.Default.Border);
+                    paint.Toggle(Bounds, IsOn, state, _focused && Enabled, Opacity, ref _themeTrack, ref _themeKnob,
+                        trackTint, edge, WidgetPaint.CallerColor(ThumbColor, Vector4.One));
+                }
                 return;
             }
             Vector4 track = !Enabled ? DisabledColor : IsOn ? OnColor : OffColor;

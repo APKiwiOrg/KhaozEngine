@@ -95,6 +95,7 @@ internal sealed class TableBuilder
             Light = layers.Pictures(raw.Light),
             Radius = values.Corners(raw.Radius),
             Pad = values.Edges(raw.Pad),
+            HasPad = raw.Pad is not null,
             Gap = values.Number(raw.Gap, 0),
             Min = values.Pair(raw.Min),
             TextRow = textRow,

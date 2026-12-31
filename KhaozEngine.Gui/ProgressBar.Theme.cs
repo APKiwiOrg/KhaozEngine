@@ -35,7 +35,8 @@ public sealed partial class ProgressBar
         if (SegmentCount <= 1)
         {
             paint.ClippedFill(inner, active, fill, StyleState.Rest, ref _themeFill, Opacity, tint);
-            DrawFront(paint, active);
+            if (Fraction is > 0 and < 1)
+                paint.BarFront(active, FillDirection, FrontStyleName ?? "bar.front", Opacity, ref _themeFront);
         }
         else
         {
@@ -71,20 +72,4 @@ public sealed partial class ProgressBar
         paint.EndClip();
     }
 
-    private void DrawFront(WidgetPaint paint, Rect fill)
-    {
-        if (!(Fraction > 0 && Fraction < 1)) return;
-        string style = FrontStyleName ?? "bar.front";
-        Vector2 size = paint.IntrinsicSize(style);
-        if (size.X <= 0 || size.Y <= 0) return;
-        Vector2 center = FillDirection switch
-        {
-            FillDirection.LeftToRight => new(fill.Right, fill.Y + fill.Height / 2),
-            FillDirection.RightToLeft => new(fill.X, fill.Y + fill.Height / 2),
-            FillDirection.TopToBottom => new(fill.X + fill.Width / 2, fill.Bottom),
-            _ => new(fill.X + fill.Width / 2, fill.Y),
-        };
-        paint.Box(new(center.X - size.X / 2, center.Y - size.Y / 2, size.X, size.Y), style,
-            StyleState.Rest, ref _themeFront, opacity: Opacity);
-    }
 }

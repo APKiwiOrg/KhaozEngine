@@ -108,11 +108,11 @@ namespace KhaozEngine.Gui
             }
         }
 
-        ITextMeasurer Measurer => WidgetPaint.PartFont(Font ?? _measurer as SpriteFont, _themeBatch, StyleName ?? "field") ?? _measurer;
+        ITextMeasurer Measurer => WidgetPaint.PartFont(Font ?? _measurer as SpriteFont, _themeBatch, StyleName ?? "field", FieldState) ?? _measurer;
 
         float LineHeight => Measurer.LineHeight * TextScale;
 
-        Rect Inner => WidgetPaint.Content(Bounds, StyleName ?? "field", Font ?? _measurer as SpriteFont, _themeBatch, PadX, PadY, multiline: true);
+        Rect Inner => WidgetPaint.Content(Bounds, StyleName ?? "field", Font ?? _measurer as SpriteFont, _themeBatch, PadX, PadY, multiline: true, state: FieldState);
 
         float MaxScroll => MathF.Max(0f, _lines.Count * LineHeight - Inner.Height);
 
@@ -137,7 +137,7 @@ namespace KhaozEngine.Gui
         /// so the host knows it consumes the keyboard.</summary>
         public bool Update(Pointer pointer, InputState input, float dt)
         {
-            _themeHover = pointer.IsHoveringIn(Bounds);
+            _themeHover = WidgetPaint.FindTheme(Font, _themeBatch) is not null && pointer.IsHoveringIn(Bounds);
             pointer.BlockRegion(Bounds);
             // A frame's edits belong to the area that held focus when the frame began (#1466). An area losing focus
             // to this frame's release still applies them, and one this frame's tap focuses starts on the next frame,
@@ -164,12 +164,7 @@ namespace KhaozEngine.Gui
             if (TextChanged) ResetBlink();
             _previousText = Text;
 
-            EnsureLayout();
-            if (_revealCaret)
-            {
-                RevealCaret();
-                _revealCaret = false;
-            }
+            RevealIfNeeded();
             if (input.ScrollDelta != 0f && pointer.IsPointerIn(Bounds))
                 ScrollY -= input.ScrollDelta * WheelLines * LineHeight;
             ScrollY = Math.Clamp(ScrollY, 0f, MaxScroll);
@@ -186,8 +181,8 @@ namespace KhaozEngine.Gui
         /// area. <paramref name="white"/> is a 1x1 white texture. Does nothing without a <see cref="Font"/>.</summary>
         public void Draw(SpriteBatch batch, Texture2D white)
         {
-            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(batch, paint); return; }
-            _themeBatch = null;
+            _themeBatch = batch;
+            if (WidgetPaint.TryOpen(batch, out WidgetPaint paint)) { DrawThemed(paint); return; }
             if (Font == null) return;
             if (IsFocused) GuiDraw.HoverGlow(batch, white, Bounds, _style);
             GuiDraw.FillStyled(batch, white, Bounds, _style, Background, IsFocused ? BorderFocused : Border);
@@ -295,7 +290,7 @@ namespace KhaozEngine.Gui
             if (input.WasTyped(Key.Right)) Caret = NextBoundary(Text, Caret);
             if (input.WasTyped(Key.Home)) Caret = Lines[CaretPosition().Line].Start;
             if (input.WasTyped(Key.End))
-                Caret = TextAreaLayout.IndexAt(Measurer, Text, Lines, CaretPosition().Line, float.MaxValue, TextScale);
+                Caret = TextAreaLayout.EndOfLine(Text, Lines, CaretPosition().Line);
             if (input.WasTyped(Key.Up)) MoveVertical(-1);
             if (input.WasTyped(Key.Down)) MoveVertical(1);
 
@@ -333,6 +328,14 @@ namespace KhaozEngine.Gui
             ResetBlink();
         }
 
+        void RevealIfNeeded()
+        {
+            EnsureLayout();
+            if (!_revealCaret) return;
+            RevealCaret();
+            _revealCaret = false;
+        }
+
         void RevealCaret()
         {
             float lineHeight = LineHeight;
@@ -359,10 +362,15 @@ namespace KhaozEngine.Gui
         {
             ITextMeasurer measurer = Measurer;
             int fontRevision = WidgetPaint.FontRevision(measurer);
-            float width = Inner.Width;
+            Rect inner = Inner;
+            float width = inner.Width;
+            bool heightChanged = _layoutInnerHeight != inner.Height;
+            _layoutInnerHeight = inner.Height;
+            if (heightChanged && IsFocused && WidgetPaint.FindTheme(Font, _themeBatch) is not null) _revealCaret = true;
             if (ReferenceEquals(_layoutText, Text) && width == _layoutWidth && TextScale == _layoutScale
                 && ReferenceEquals(measurer, _layoutMeasurer) && fontRevision == _layoutFontRevision)
                 return;
+            if (IsFocused && WidgetPaint.FindTheme(Font, _themeBatch) is not null) _revealCaret = true;
             _lines = TextAreaLayout.Wrap(measurer, Text, width, TextScale);
             _lineText = new string?[_lines.Count];
             _layoutText = Text;

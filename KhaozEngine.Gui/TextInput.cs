@@ -97,7 +97,7 @@ namespace KhaozEngine.Gui
         /// <summary>Update focus, typing, and caret blink. Returns whether the field is focused (consumes keyboard).</summary>
         public bool Update(Pointer pointer, InputState input, float dt)
         {
-            _themeHover = pointer.IsHoveringIn(Bounds);
+            _themePointer = pointer;
             pointer.BlockRegion(Bounds); // reserve the field for click-through (the click-through gate)
             // A frame's edits belong to the field that held focus when the frame began, as in TextArea (#1466).
             bool editing = IsFocused;

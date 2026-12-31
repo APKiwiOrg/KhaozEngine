@@ -9,7 +9,7 @@ internal sealed class ThemeIconDrawing(CanvasRows rows)
 {
     private static readonly Vector3 Luminance = new(0.2126f, 0.7152f, 0.0722f);
 
-    internal void Icon(ThemeAssets assets, in ThemeBox box, IconNumber icon, Vector2 topLeft, float size, Vector4? tint = null)
+    internal void Icon(ThemeAssets assets, in ThemeBox box, IconNumber icon, Vector2 topLeft, float size, Vector4? tint = null, Vector4? color = null)
     {
         int letter = assets.Styles.Letter(icon);
         if (letter == Theme.NoLetter || size <= 0) return;
@@ -17,7 +17,7 @@ internal sealed class ThemeIconDrawing(CanvasRows rows)
         float share = box.Blend.Share;
         ref readonly StyleLook from = ref assets.Styles.Look(box.Style, box.Blend.From);
         ref readonly StyleLook to = ref assets.Styles.Look(box.Style, box.Blend.To);
-        Vector4 ink = ThemeBoxPaint.WithAlpha(Paint(from, to, share) * (tint ?? Vector4.One), box.Opacity);
+        Vector4 ink = ThemeBoxPaint.WithAlpha((color ?? Paint(from, to, share)) * (tint ?? Vector4.One), box.Opacity);
         if (ink.W <= 0) return;
 
         float scale = assets.DrawingFactor;

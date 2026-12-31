@@ -40,6 +40,32 @@ internal readonly partial struct WidgetPaint
         }
     }
 
+    internal WidgetBox Border(in WidgetBox box, Vector4? color, float width = 1)
+    {
+        if (color is not { } tint) return box;
+        var line = new ThemeBorder(width / PassUnits.X, (Color)tint, BorderSides.All, 0);
+        return box with { Draw = box.Draw with { Border = line } };
+    }
+
+    internal bool AtlasIcon(IconAtlas? atlas, Rect bounds, string id, Vector4 tint)
+    {
+        if (atlas is null || !atlas.TryGet(id, out var texture, out var uv)) return false;
+        Image(bounds, texture, uv, tint);
+        return true;
+    }
+
+    internal float Height(float units) => units * PassUnits.Y;
+
+    internal void Arrow(Rect bounds, bool up, Vector4 ink)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || ink.W <= 0) return;
+        float left = bounds.X + bounds.Width / 6, right = bounds.Right - bounds.Width / 6;
+        float top = bounds.Y + bounds.Height / 3, bottom = bounds.Y + bounds.Height * 17 / 24;
+        float edge = up ? bottom : top;
+        Triangle(Pixels(new Vector2(left, edge)), Pixels(new Vector2(right, edge)),
+            Pixels(new Vector2((left + right) / 2, up ? top : bottom)), ink);
+    }
+
     internal void Cross(Rect bounds, float inset, Vector4 ink)
     {
         Vector2 topLeft = new(bounds.X + inset, bounds.Y + inset);
@@ -47,19 +73,6 @@ internal readonly partial struct WidgetPaint
         if (topLeft.X >= bottomRight.X || topLeft.Y >= bottomRight.Y) return;
         Stroke(topLeft, bottomRight, ink);
         Stroke(new(bottomRight.X, topLeft.Y), new(topLeft.X, bottomRight.Y), ink);
-    }
-
-    internal void Chevron(Rect bounds, bool up, Vector4 ink)
-    {
-        if (bounds.Width <= 0 || bounds.Height <= 0 || ink.W <= 0) return;
-        Vector2 centre = new(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-        float halfWidth = bounds.Width / 3, halfHeight = bounds.Height / 6;
-        float rise = up ? -halfHeight : halfHeight;
-        Vector2 left = centre + new Vector2(-halfWidth, -rise);
-        Vector2 tip = centre + new Vector2(0, rise);
-        Vector2 right = centre + new Vector2(halfWidth, -rise);
-        Stroke(left, tip, ink);
-        Stroke(tip, right, ink);
     }
 
     private Vector4 Pixels(Rect bounds) => _frame.Units(bounds) * _frame.Assets.DrawingFactor;

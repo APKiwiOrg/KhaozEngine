@@ -67,7 +67,9 @@ public sealed partial class NativeSceneRendererTests
             Reference(1, caption, word, Centre(1));
             Reference(2, caption, word, Centre(2));
             Reference(3, caption, word, Centre(3));
-            Reference(4, caption, word, Row(4).X + 8);
+            float inputTop = Row(4).Y + (Row(4).Height - caption.LineHeight) / 2;
+            float inputBaseline = MathF.Floor(inputTop + ((ThemeFontSource)caption.CanvasSource!).Baseline);
+            Reference(4, caption, word, Row(4).X + 8, inputBaseline - caption.Ascent);
             Reference(5, caption, word, Row(5).X + 8);
             Reference(6, numeric, number, Row(6).X + 6);
             Reference(7, caption, word, Row(7).X + 6);
@@ -102,7 +104,24 @@ public sealed partial class NativeSceneRendererTests
             Assert.True(actual.left <= actual.right && expected.left <= expected.right &&
                 Math.Abs(actual.left + 180 - expected.left) <= 1 && Math.Abs(actual.right + 180 - expected.right) <= 1,
                 $"{control} ink {actual} differs from native measured ink {expected}.");
+            if (row == 4)
+            {
+                int first = InkTop(pixels, surface.Width, 0, 180, start, start + 32);
+                int reference = InkTop(pixels, surface.Width, 180, 360, start, start + 32);
+                Assert.Equal(reference, first);
+            }
         }
+    }
+
+    private static int InkTop(byte[] pixels, int stride, int left, int right, int top, int bottom)
+    {
+        for (int y = top; y < bottom; y++)
+        for (int x = left; x < right; x++)
+        {
+            int at = (y * stride + x) * 4;
+            if (pixels[at] >= 128 && pixels[at + 1] <= 48 && pixels[at + 2] >= 128) return y;
+        }
+        return -1;
     }
 
     private static (int Left, int Right) InkRange(byte[] pixels, int stride, int from, int to, int top, int bottom)

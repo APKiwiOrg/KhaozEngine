@@ -500,7 +500,7 @@ namespace KhaozEngine.Render2D
         /// </summary>
         public void DrawString(SpriteFont font, string text, Vector2 position, Color color, float scale)
         {
-            if (TryDrawCanvasFont(font, text, position, color, scale)) return;
+            if (font.CanvasSource is not null && TryDrawCanvasFont(font, text, position, color, scale)) return;
             font = font.Resolve();
             // atlas texels -> logical pixels (glyphs are baked at the bake density), then the caller's scale.
             float k = font.RenderScale * scale;

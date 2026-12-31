@@ -74,6 +74,70 @@ public sealed partial class NativeSceneRendererTests
         AssertCanvasRgb(surface, pixels, 150, 94, 0, 0, 0);
         Assert.True(HasRedOutline(pixels, surface.Width));
         WidgetLabelsUseTheMeasuredNativeAdvance(device);
+        WidgetPartsPreserveStateAndCallerInk(device);
+    }
+
+    private static void WidgetPartsPreserveStateAndCallerInk(IGpuDevice device)
+    {
+        using var folder = new ThemeCanvasFolder();
+        System.IO.File.WriteAllBytes(folder.File("fill.png"),
+            KhaozEngine.Imaging.PngWriter.Encode([0, 0, 0, 0, 255, 255, 255, 255], 2, 1));
+        folder.Write("""
+            "extends":"plain",
+            "pictures":{"fill":{"file":"fill.png","density":1}},
+            "styles":{
+              "toggle":{"radius":0,"pad":2,"rest":{"fill":"#003000","border":"none"}},
+              "toggle.knob":{"radius":0,"rest":{"fill":"#ff0000","border":"none"}},
+              "slider":{"radius":0,"rest":{"fill":"#000000","border":"none"}},
+              "slider.fill":{"radius":0,"rest":{"fill":"#ffff00","border":"none"}},
+              "bar":{"radius":0,"pad":0,"rest":{"fill":"#000000","border":"none"}},
+              "bar.fill":{"radius":0,"rest":{"picture":"fill","fill":"none","border":"none"}},
+              "bar.front":{"min":[2,0],"radius":0,"rest":{"fill":"#ffffff","border":"none"}},
+              "field":{"radius":0,"pad":0,"rest":{"fill":"#000000","border":"none"}},
+              "field.selection":{"radius":0,"rest":{"fill":"#0000ff","border":"none"}}
+            }
+            """);
+        using var surface = new CanvasBatchSurface(device, 180, 105);
+        using var theme = WindowTheme.Attach(surface.Batch, folder.Library, "neutral");
+        theme.BeginFrame(surface.Width, surface.Height, milliseconds: 0);
+        SpriteFont font = theme.Font("text");
+        var toggle = new Toggle(new(4, 5, 50, 20), isOn: true);
+        var slider = new Slider(new(4, 30, 84, 16), .5f);
+        var progress = new ProgressBar(new(4, 51, 120, 14), .8f) { FillColor = new(0, 1, 0, .5f) };
+        var field = new NumberField(new(4, 71, 120, 30), 123.45f);
+        var input = new InputManager();
+        Vector2 click = new(15, 81);
+        input.Update(new([], [], [], [MouseButton.Left], [MouseButton.Left], click, Vector2.Zero, 0, 180, 105));
+        field.Update(input, 0);
+        input.Update(new([], [], [], [], [], click, Vector2.Zero, 0, 180, 105, mouseReleased: [MouseButton.Left]));
+        field.Update(input, 0);
+        Assert.True(field.IsEditing);
+
+        SpriteBatch batch = surface.Batch;
+        surface.Record(() =>
+        {
+            batch.Begin();
+            toggle.Draw(batch, surface.White);
+            slider.Draw(batch, surface.White);
+            progress.Draw(batch, surface.White);
+            field.Draw(batch, surface.White, font);
+            batch.End();
+        });
+        byte[] pixels = surface.Read();
+        AssertCanvasRgb(surface, pixels, 44, 14, 255, 0, 0);
+        AssertCanvasRgb(surface, pixels, 12, 37, 255, 255, 0);
+        AssertCanvasRgb(surface, pixels, 18, 58, 0, 0, 0);
+        AssertCanvasRgb(surface, pixels, 96, 58, 0, 128, 0);
+        AssertCanvasRgb(surface, pixels, 99, 53, 255, 255, 255);
+
+        bool selection = false;
+        for (int y = 74; y < 98; y++)
+        for (int x = 5; x < 40; x++)
+        {
+            int at = (y * surface.Width + x) * 4;
+            selection |= pixels[at + 2] > 240 && pixels[at] == 0 && pixels[at + 1] == 0;
+        }
+        Assert.True(selection);
     }
 
     private static bool HasRedOutline(byte[] image, int stride)

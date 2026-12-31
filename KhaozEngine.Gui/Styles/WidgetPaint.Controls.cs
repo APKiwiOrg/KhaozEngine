@@ -8,25 +8,28 @@ namespace KhaozEngine.Gui.Styles;
 internal readonly partial struct WidgetPaint
 {
     internal void Toggle(Rect bounds, bool on, StyleState state, bool focus, float opacity,
-        ref WidgetPart track, ref WidgetPart knob)
+        ref WidgetPart track, ref WidgetPart knob, Vector4? fill = null, Vector4? border = null, Vector4? thumbTint = null)
     {
-        var box = Begin(bounds, "toggle", state, ref track, focus, opacity, padX: 2, padY: 2);
+        var box = Begin(bounds, "toggle", state, ref track, focus, opacity, fill, padX: 2, padY: 2);
+        box = Border(box, border);
         Rect inner = box.Content;
         float side = MathF.Min(inner.Width, inner.Height);
         var thumb = new Rect(on ? inner.Right - side : inner.X, inner.Y, side, side);
-        Box(thumb, "toggle.knob", state, ref knob, opacity: opacity);
+        Box(thumb, "toggle.knob", state, ref knob, opacity: opacity, fill: thumbTint);
         End(box);
     }
 
     internal void Slider(Rect bounds, Rect thumb, float value, bool enabled, bool dragging, bool hover, bool focus,
-        float opacity, ref WidgetPart track, ref WidgetPart fill, ref WidgetPart knob, Vector4? tint = null)
+        float opacity, ref WidgetPart track, ref WidgetPart fill, ref WidgetPart knob, Vector4? tint = null,
+        Vector4? trackTint = null, Vector4? border = null, Vector4? thumbTint = null)
     {
         StyleState bodyState = State(enabled, hovered: hover);
-        var box = Begin(bounds, "slider", bodyState, ref track, opacity: opacity);
+        var box = Begin(bounds, "slider", bodyState, ref track, opacity: opacity, fill: trackTint);
+        box = Border(box, border);
         Rect area = box.Content;
         var clip = new Rect(area.X, area.Y, area.Width * Math.Clamp(value, 0, 1), area.Height);
         ClippedFill(area, clip, "slider.fill", bodyState, ref fill, opacity, tint);
-        Box(thumb, "slider.knob", State(enabled, dragging, hovered: hover), ref knob, opacity: opacity);
+        Box(thumb, "slider.knob", State(enabled, dragging, hovered: hover), ref knob, opacity: opacity, fill: thumbTint);
         End(box);
         if (focus)
         {
@@ -35,6 +38,24 @@ internal readonly partial struct WidgetPaint
             _frame.Paint.Boxes.FocusBox(_frame.Units(control), _frame.Assets.Styles.Style("slider"),
                 float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0);
         }
+    }
+
+    internal void BarFront(Rect fill, FillDirection direction, string style, float opacity, ref WidgetPart part)
+    {
+        Vector2 size = IntrinsicSize(style);
+        if (size.X <= 0) return;
+        bool horizontal = direction is FillDirection.LeftToRight or FillDirection.RightToLeft;
+        if (size.Y <= 0) size.Y = horizontal ? fill.Height : fill.Width;
+        if (!horizontal) size = new(size.Y, size.X);
+        Vector2 center = direction switch
+        {
+            FillDirection.LeftToRight => new(fill.Right, fill.Y + fill.Height / 2),
+            FillDirection.RightToLeft => new(fill.X, fill.Y + fill.Height / 2),
+            FillDirection.TopToBottom => new(fill.X + fill.Width / 2, fill.Bottom),
+            _ => new(fill.X + fill.Width / 2, fill.Y),
+        };
+        Box(new(center.X - size.X / 2, center.Y - size.Y / 2, size.X, size.Y), style,
+            StyleState.Rest, ref part, opacity: opacity);
     }
 
     internal void ClippedFill(Rect full, Rect clip, string style, StyleState state, ref WidgetPart part, float opacity,
@@ -56,7 +77,7 @@ internal readonly partial struct WidgetPaint
 
     internal void FieldText(SpriteFont font, in WidgetBox box, string value, string prefix, bool editing, bool caret,
         bool selected, float scale, ref WidgetPart caretPart, ref WidgetPart selectionPart, string caretStyle,
-        string selectionStyle, Vector4? ink = null, Vector4? prefixInk = null, string? caretText = null)
+        string selectionStyle, Vector4? ink = null, Vector4? prefixInk = null, string? caretText = null, Vector4? caretInk = null)
     {
         Rect inner = box.Content;
         if (inner.Width <= 0 || inner.Height <= 0 || scale <= 0 || !float.IsFinite(scale)) return;
@@ -67,17 +88,18 @@ internal readonly partial struct WidgetPaint
         float width = font.Measure(value).X * scale;
         float caretWidth = Minimum(caretStyle).X;
         if (caretWidth <= 0) caretWidth = 2;
-        float x = inner.X - (editing ? MathF.Max(0, prefixWidth + width + caretWidth - inner.Width) : 0);
+        float advance = caretText is null ? width : font.Measure(caretText).X * scale;
+        float x = inner.X - (editing ? MathF.Max(0, prefixWidth + advance + caretWidth - inner.Width) : 0);
         float textX = x + prefixWidth;
-        float caretX = textX + (caretText is null ? width : font.Measure(caretText).X * scale);
+        float caretX = textX + advance;
 
         BeginClip(inner);
         if (selected)
             Box(new(textX, y, width, height), selectionStyle, StyleState.Rest, ref selectionPart, opacity: box.Draw.Opacity);
-        _batch.TryDrawCanvasFont(font, prefix, new(x, y), (Color)Ink(box, prefixInk), scale);
-        _batch.TryDrawCanvasFont(font, value, new(textX, y), (Color)Ink(box, ink), scale);
+        Line(font, prefix, new(x, y), Ink(box, prefixInk), scale);
+        Line(font, value, new(textX, y), Ink(box, ink), scale);
         if (caret)
-            Box(new(caretX, y, caretWidth, height), caretStyle, StyleState.Rest, ref caretPart, opacity: box.Draw.Opacity);
+            Box(new(caretX, y, caretWidth, height), caretStyle, StyleState.Rest, ref caretPart, opacity: box.Draw.Opacity, fill: caretInk);
         EndClip();
     }
 
@@ -100,7 +122,15 @@ internal readonly partial struct WidgetPaint
 
     internal void Line(SpriteFont font, ReadOnlySpan<char> text, Vector2 origin, Vector4 ink, float scale)
     {
-        if (scale > 0 && float.IsFinite(scale))
-            _batch.TryDrawCanvasFont(font, text, origin, (Color)ink, scale);
+        if (!(scale > 0 && float.IsFinite(scale)) || text.IsEmpty || ink.W <= 0) return;
+        if (font.CanvasSource is ThemeFontSource source)
+        {
+            var metrics = source.Get();
+            float yScale = _frame.Space.Scale.Y;
+            float offset = _frame.Space.Offset.Y;
+            float baseline = ThemeTextFormat.BaselineAt(origin.Y * (double)yScale + offset, source.Baseline * scale * yScale, 1);
+            origin.Y = (baseline - metrics.Ascent * scale * yScale - offset) / yScale;
+        }
+        _batch.TryDrawCanvasFont(font, text, origin, (Color)ink, scale);
     }
 }

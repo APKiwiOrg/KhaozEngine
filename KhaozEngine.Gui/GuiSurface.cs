@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.App;
+using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Windowing;
@@ -110,7 +111,7 @@ namespace KhaozEngine.Gui
         {
             _blocked.Add(rect);
             if (_batch is null) return;
-            if (DrawThemePanel(rect, fill)) return;
+            if (DrawThemePanel(rect, fill, border, borderThickness)) return;
             GuiDraw.Fill(_batch, _white, rect, fill);
             GuiDraw.Border(_batch, _white, rect, borderThickness, border);
         }
@@ -120,7 +121,7 @@ namespace KhaozEngine.Gui
         {
             _blocked.Add(rect);
             if (_batch is null) return;
-            if (DrawThemePanel(rect, style.Fill)) return;
+            if (DrawThemePanel(rect, style.Fill, WidgetPaint.CallerColor(style.Border, GuiStyle.Default.Border), style.BorderThickness)) return;
             GuiDraw.FillStyled(_batch, _white, rect, style, style.Fill, style.Border);
         }
 

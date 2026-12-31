@@ -24,7 +24,7 @@ public sealed partial class ChatBox
         string field = Composer.StyleName ?? "chat.input";
         WidgetMetrics.TryGet(Font, _themeBatch, field, out var composer);
         float height = WidgetPaint.PartFont(Font, _themeBatch, field)!.LineHeight + composer.PadY * 2;
-        return (chat.PadX > 0 ? chat.PadX : Padding, MathF.Max(height, composer.Minimum.Y),
+        return (chat.HasPad ? chat.PadX : Padding, MathF.Max(height, composer.Minimum.Y),
             chat.Gap > 0 ? chat.Gap : ComposerGap, RowSpacing);
     }
 

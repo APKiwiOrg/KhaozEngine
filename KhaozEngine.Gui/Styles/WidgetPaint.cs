@@ -44,13 +44,13 @@ internal readonly partial struct WidgetPaint
         (hovered ? StyleState.SelectedHover : StyleState.Selected) : hovered ? StyleState.Hover : StyleState.Rest;
 
     internal static WindowTheme? FindTheme(SpriteFont? font, SpriteBatch? lastBatch = null) =>
-        (lastBatch?.FrameTheme ?? font?.Surface?.FrameTheme) as WindowTheme;
+        (lastBatch is null ? font?.Surface?.FrameTheme : lastBatch.FrameTheme) as WindowTheme;
 
-    internal static SpriteFont? PartFont(SpriteFont? font, SpriteBatch? lastBatch, string style)
+    internal static SpriteFont? PartFont(SpriteFont? font, SpriteBatch? lastBatch, string style, StyleState state = StyleState.Rest)
     {
         if (FindTheme(font, lastBatch) is not { } theme) return font;
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
-        return theme.PartFont(style, pass);
+        return theme.PartFont(style, pass, state: state);
     }
 
     internal static SpriteFont? TextFont(SpriteFont? font, SpriteBatch? lastBatch, string style)
@@ -71,32 +71,32 @@ internal readonly partial struct WidgetPaint
             theme.Factor / theme.PassScales.PixelsPerUnit(pass);
     }
 
-    internal Rect Content(Rect bounds, string style, float fallbackX = 0, float fallbackY = 0) =>
-        Inset(bounds, _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), StyleState.Rest).Pad,
+    internal Rect Content(Rect bounds, string style, float fallbackX = 0, float fallbackY = 0, StyleState state = StyleState.Rest) =>
+        Inset(bounds, _frame.Assets.Styles.Look(_frame.Assets.Styles.Style(style), state),
             PassUnits, fallbackX, fallbackY);
 
     internal static Rect Content(Rect bounds, string style, SpriteFont? font, SpriteBatch? lastBatch, float fallbackX, float fallbackY,
-        bool multiline = false)
+        bool multiline = false, StyleState state = StyleState.Rest)
     {
         if (FindTheme(font, lastBatch) is not { } theme)
             return Inset(bounds, default, Vector2.One, fallbackX, fallbackY);
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
         float units = theme.Factor / theme.PassScales.PixelsPerUnit(pass);
-        return Inset(bounds, theme.Assets.Styles.Look(theme.Assets.Styles.Style(style), StyleState.Rest).Pad,
+        return Inset(bounds, theme.Assets.Styles.Look(theme.Assets.Styles.Style(style), state),
             new(units), fallbackX, fallbackY, multiline);
     }
 
     private Vector2 PassUnits => new Vector2(_frame.Assets.DrawingFactor) / _frame.Space.Scale;
 
-    private static Rect Inset(Rect bounds, ThemeEdges pad, Vector2 units, float fallbackX, float fallbackY, bool multiline = false)
+    private static Rect Inset(Rect bounds, in StyleLook look, Vector2 units, float fallbackX, float fallbackY, bool multiline = false)
     {
-        float left = pad == default ? fallbackX : pad.Left * units.X;
-        float top = pad == default ? fallbackY : pad.Top * units.Y;
-        float right = pad == default ? fallbackX : pad.Right * units.X;
-        float bottom = pad == default ? fallbackY : pad.Bottom * units.Y;
+        float left = !look.HasPad ? fallbackX : look.Pad.Left * units.X;
+        float top = !look.HasPad ? fallbackY : look.Pad.Top * units.Y;
+        float right = !look.HasPad ? fallbackX : look.Pad.Right * units.X;
+        float bottom = !look.HasPad ? fallbackY : look.Pad.Bottom * units.Y;
         if (multiline)
         {
-            float side = pad == default ? fallbackX : MathF.Max(pad.Left, pad.Right) * units.Y;
+            float side = !look.HasPad ? fallbackX : MathF.Max(look.Pad.Left, look.Pad.Right) * units.Y;
             top = MathF.Max(top, side);
             bottom = MathF.Max(bottom, side);
         }
@@ -131,7 +131,7 @@ internal readonly partial struct WidgetPaint
         bool focus = false, float opacity = 1, Vector4? fill = null, float padX = 0, float padY = 0, bool window = false) =>
         new(_frame.Paint.Boxes.BeginBox(_frame.Units(bounds), _frame.Assets.Styles.Style(style), state,
                 ref part.Transition, focus, window, opacity: float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0, fill: fill),
-            Content(bounds, style, padX, padY)) { Bounds = bounds };
+            Content(bounds, style, padX, padY, state)) { Bounds = bounds };
 
     internal void End(in WidgetBox box) => _frame.Paint.Boxes.EndBox(box.Draw);
 
@@ -144,11 +144,11 @@ internal readonly partial struct WidgetPaint
         _frame.Paint.Text.Label(_frame.Assets, box.Draw, value, _frame.Units(box.Content), part.Layout,
             anchor, ink, maxLines: wrap ? int.MaxValue : 1, wrap: wrap, scale: scale, stableMetrics: true, endsWithDots: endsWithDots);
 
-    internal SpriteFont Font(SpriteFont? font, string style, bool equalFigures = false)
+    internal SpriteFont Font(SpriteFont? font, string style, bool equalFigures = false, StyleState state = StyleState.Rest)
     {
         WindowTheme theme = (WindowTheme)_batch.FrameTheme!;
         ThemePass pass = font?.CanvasSource is ThemeFontSource source ? source.Pass : ThemePass.Default;
-        return theme.PartFont(style, pass, equalFigures);
+        return theme.PartFont(style, pass, equalFigures, state);
     }
 
     internal Vector4 Ink(in WidgetBox box, Vector4? supplied = null)
@@ -160,7 +160,7 @@ internal readonly partial struct WidgetPaint
         return ThemeBoxPaint.WithAlpha(ink, draw.Opacity);
     }
 
-    internal bool Icon(in WidgetBox box, string name, Rect bounds, Vector4? tint = null)
+    internal bool Icon(in WidgetBox box, string name, Rect bounds, Vector4? tint = null, Vector4? ink = null)
     {
         ThemeStyles styles = _frame.Assets.Styles;
         if (styles.Theme.Letter(name) == Theme.NoLetter) return false;
@@ -168,7 +168,7 @@ internal readonly partial struct WidgetPaint
         Vector4 units = _frame.Units(bounds);
         float side = MathF.Min(units.Z, units.W);
         _frame.Paint.Icons.Icon(_frame.Assets, box.Draw, icon,
-            new(units.X + (units.Z - side) / 2, units.Y + (units.W - side) / 2), side, tint);
+            new(units.X + (units.Z - side) / 2, units.Y + (units.W - side) / 2), side, tint, ink);
         return true;
     }
 

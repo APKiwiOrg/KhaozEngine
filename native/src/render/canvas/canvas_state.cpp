@@ -85,7 +85,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     if (shape.color_count != 1 || shape.sample_count != 1)
         throw input_failure{KHAOZ_CANVAS_REASON_TARGET};
 
-    layers_.begin(pictures_, lifetime.token);
+    layers_.begin(pictures_, lifetime);
     result.layer_pool_bytes = layers_.bytes();
     const auto instances = plan_.instances();
     if (instances.empty())

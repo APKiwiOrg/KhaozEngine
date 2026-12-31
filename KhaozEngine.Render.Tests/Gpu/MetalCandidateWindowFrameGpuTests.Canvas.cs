@@ -71,23 +71,35 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             GpuBufferUsage.Staging));
         using var commands = factory.CreateCommandList();
         var rows = new CanvasRows();
-        const int frames = 120;
+        const int frames = 4;
 
-        for (int frame = 0; frame < frames; frame++)
+        IDisposable? unfinished = null;
+        try
         {
-            rows.Clear();
-            Vector4 color = frame % 2 == 0 ? new(1, 0, 0, 1) : new(0, 1, 0, 1);
-            rows.Box(new Vector4(0, 0, window.Width, window.Height), color);
-            using (GpuRecording.Open(device, commands, "split canvas first write"))
+            for (int frame = 0; frame < frames; frame++)
             {
-                commands.SetFramebuffer(sideTarget);
-                commands.ClearColorTarget(0, new Color(0, 0, 0, 1));
-                canvas.Record(commands, window, rows);
-                if (frame == frames - 1)
-                    host.CopyDrawable(device, commands, readback);
+                rows.Clear();
+                Vector4 color = frame % 2 == 0 ? new(1, 0, 0, 1) : new(0, 1, 0, 1);
+                rows.Box(new Vector4(0, 0, window.Width, window.Height), color);
+                using (GpuRecording.Open(device, commands, "split canvas first write"))
+                {
+                    commands.SetFramebuffer(sideTarget);
+                    commands.ClearColorTarget(0, new Color(0, 0, 0, 1));
+                    canvas.Record(commands, window, rows);
+                    if (frame == 0)
+                        unfinished = host.HoldCommands(device, commands);
+                    if (frame == frames - 1)
+                        host.CopyDrawable(device, commands, readback);
+                }
+                device.Submit(commands);
+                if (frame == 1)
+                    unfinished!.Dispose();
+                device.Present();
             }
-            device.Submit(commands);
-            device.Present();
+        }
+        finally
+        {
+            unfinished?.Dispose();
         }
 
         device.WaitForIdle();

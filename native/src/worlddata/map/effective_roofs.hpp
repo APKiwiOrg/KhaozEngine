@@ -5,6 +5,7 @@
 #include "effective_source_input.hpp"
 #include "refusal_findings.hpp"
 #include "roof_intent.hpp"
+#include "scene_roofs.hpp"
 
 namespace khaoz::worlddata::map {
 
@@ -49,9 +50,24 @@ using effective_roof_result = std::variant<effective_roof_intent, refusal>;
 
 /// Copies the selected roof intent in product order and raises thresholds through each current frame.
 [[nodiscard]] effective_roof_result build_effective_roof_intent(const effective_roof_input& input) noexcept;
+/// Visits the world ids of placements whose building, binding or transfer has retired.
+template <class Visit>
+void visit_gone_placements(effective_authored_instances instances, std::span<const prefab_binding_transfer> transfers,
+                           Visit visit) {
+    for (const auto& instance : instances)
+        for (const auto& binding : instance.bindings.entries)
+            if (binding.child.kind == "Placement" && (instance.removed || binding.removed))
+                visit(binding.world_id);
+    for (const auto& transfer : transfers)
+        if (transfer.retired && transfer.binding.child.kind == "Placement")
+            visit(transfer.binding.world_id);
+}
 void select_roof_inventory(std::vector<prefab_reference>& rows, effective_authored_instances instances,
                            std::span<const prefab_binding_transfer> transfers,
                            std::span<const std::string_view> live_placements);
+/// The objects of a scene that are roofs of its map, and what a building of the scene names in vain.
+void select_scene_roofs(std::vector<prefab_reference>& rows, const scene_roofs& roofs,
+                        std::span<const std::string_view> live_placements);
 
 using effective_annotation_validation = std::variant<std::monostate, refusal, findings_refusal>;
 

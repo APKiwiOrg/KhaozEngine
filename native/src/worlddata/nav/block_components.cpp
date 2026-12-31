@@ -55,13 +55,14 @@ connected_areas connect_stands(const block_body& body) {
     struct way_out {
         uint32_t surface;
         outer_stand to;
+        std::optional<float> landing;
     };
     std::vector<way_out> out;
-    const auto lead = [&](uint32_t surface, int x, int z, uint8_t rank) {
+    const auto lead = [&](uint32_t surface, int x, int z, uint8_t rank, std::optional<float> landing) {
         if (in_block(x, z))
             joined.join(surface, stands[first[column_index(x, z)] + rank]);
         else
-            out.push_back({surface, {static_cast<int16_t>(x), static_cast<int16_t>(z), rank, 0}});
+            out.push_back({surface, {static_cast<int16_t>(x), static_cast<int16_t>(z), rank, 0}, landing});
     };
     for (int z = 0; z < block_side; ++z)
         for (int x = 0; x < block_side; ++x) {
@@ -74,10 +75,10 @@ connected_areas connect_stands(const block_body& body) {
                     const auto to = static_cast<std::size_t>(std::countr_zero(steps));
                     // A step says that its layer goes on there, so without a note the rank is the same.
                     lead(surface, x + directions[to].x, z + directions[to].z,
-                         noted ? body.same_layer(surface, {x, z, rank}, to) : rank);
+                         noted ? body.same_layer(surface, {x, z, rank}, to) : rank, std::nullopt);
                 }
                 for (const auto& link : body.links(surface))
-                    lead(surface, x + link.dx, z + link.dz, link.rank);
+                    lead(surface, x + link.dx, z + link.dz, link.rank, link.landing);
             }
         }
 
@@ -96,13 +97,21 @@ connected_areas connect_stands(const block_body& body) {
         ++areas.sizes[areas.labels[surface]];
     for (auto& way : out)
         way.to.component = areas.labels[way.surface];
-    const auto order = [](const way_out& way) { return std::tuple(way.to.z, way.to.x, way.to.rank, way.to.component); };
+    const auto order = [](const way_out& way) {
+        return std::tuple(way.to.z, way.to.x, way.to.rank, way.to.component, way.landing);
+    };
     std::ranges::sort(out, {}, order);
     const auto twice = std::ranges::unique(out, {}, order);
     out.erase(twice.begin(), twice.end());
     areas.outer.reserve(out.size());
-    for (const auto& way : out)
-        areas.outer.push_back(way.to);
+    for (const auto& way : out) {
+        const auto& to = way.to;
+        if (way.landing)
+            areas.landings.push_back({{to.x, to.z, to.rank}, *way.landing});
+        if (areas.outer.empty() || areas.outer.back() != to)
+            areas.outer.push_back(way.to);
+    }
+    areas.outer.shrink_to_fit();
     return areas;
 }
 

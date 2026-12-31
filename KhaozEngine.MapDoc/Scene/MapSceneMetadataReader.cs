@@ -306,7 +306,7 @@ internal static class MapSceneMetadataReader
 internal sealed class MapSceneScan(MapSceneLimits limits)
 {
     internal MapSceneLimits Limits => limits;
-    internal long TileReads, MetadataRows, Memberships, ScannedBytes, RetainedBytes;
+    internal long TileReads, MetadataRows, Memberships, ScannedBytes, RetainedBytes, RoofNameBytes;
     internal void Scan(long bytes)
     {
         if (DemandDiagnostics.Check(this, "MapSceneMetadataReader.MaxScannedBytes.1", "MaxScannedBytes", ScannedBytes, bytes, limits.MaxScannedBytes, bytes < 0 || bytes > limits.MaxScannedBytes - ScannedBytes, CapacityDemandLifetime.Cumulative, allowanceSource: limits)) throw new MapSceneCapacityException(nameof(MapSceneLimits.MaxScannedBytes), (decimal)ScannedBytes + bytes, limits.MaxScannedBytes);
@@ -330,5 +330,7 @@ internal sealed class MapSceneScan(MapSceneLimits limits)
         Scratch(bytes);
         MetadataRows++; Memberships += memberships; RetainedBytes += bytes;
     }
-    internal MapSceneWork Work(bool accepted) => new(TileReads, MetadataRows, Memberships, ScannedBytes, accepted ? RetainedBytes : 0, 0, 0, 0);
+    internal void CountRoofName(string name) => RoofNameBytes = checked(RoofNameBytes + 64 + System.Text.Encoding.UTF8.GetByteCount(name));
+    internal MapSceneWork Work(bool accepted) => new(TileReads, MetadataRows, Memberships, ScannedBytes, accepted ? RetainedBytes : 0, 0, 0, 0)
+    { RoofNameBytes = accepted ? RoofNameBytes : 0 };
 }

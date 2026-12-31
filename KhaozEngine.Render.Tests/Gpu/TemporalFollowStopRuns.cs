@@ -54,14 +54,19 @@ namespace KhaozEngine.Tests.Gpu
     {
         readonly TemporalHistoryDetail _detail;
         readonly TemporalHistoryVariants<TemporalFollowStopRuns> _variants;
+        readonly TemporalSharedScenes? _scenes;
 
         public TemporalFollowStopRuns() : this(TemporalHistoryDetail.Display) { }
 
-        TemporalFollowStopRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowStopRuns>? variants = null)
+        internal TemporalFollowStopRuns(TemporalSharedScenes scenes) : this(TemporalHistoryDetail.Display, scenes: scenes) { }
+
+        TemporalFollowStopRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowStopRuns>? variants = null,
+            TemporalSharedScenes? scenes = null)
         {
             _detail = detail;
+            _scenes = scenes;
             _variants = variants ?? new TemporalHistoryVariants<TemporalFollowStopRuns>(this, detail,
-                (mode, pool) => new(mode, pool));
+                (mode, pool) => new(mode, pool, scenes));
         }
 
         internal TemporalFollowStopRuns For(TemporalHistoryDetail detail) => _variants.For(detail);
@@ -143,11 +148,12 @@ namespace KhaozEngine.Tests.Gpu
             const int first = Turn - Lead, count = Lead + After + 1;
             if (!_references.TryGetValue(scene.Name, out byte[][]? references))
                 _references[scene.Name] = references = TemporalAcceptance.ReferenceSequence(W, H,
-                    s => { scene.Setup(s, TemporalUpscale.Native); Detail(s); }, scene.Draw, first, count);
+                    s => { scene.Setup(s, TemporalUpscale.Native); Detail(s); }, scene.Draw, first, count,
+                    device: _scenes?.Device);
             byte[][] frames;
             if (_observe is null || scene.Still)
                 frames = TemporalAcceptance.Sequence(W, H, s => { scene.Setup(s, preset); Detail(s); }, scene.Draw, first, count,
-                    phase);
+                    phase, _scenes?.Device);
             else
             {
                 using var fx = new TemporalFixture(W, H, s => { scene.Setup(s, preset); Detail(s); }, renderer: RendererKind.Managed);

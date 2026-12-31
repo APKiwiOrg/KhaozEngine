@@ -732,7 +732,7 @@ publishes nothing. A dispatch of `ci` on the tag publishes too and is held to th
 reports the state and passes.
 
 - It reads the job `macos-26 / metal-native / full suite` and not the run, because a red Vulkan leg says nothing about
-  the Mac.
+  the Mac. That job needs `Confirm the library source`, so it is not green while the library of the run is unconfirmed.
 - Dispatches of `cross-platform-gpu` and nightly Mac runs count. Only a run with the part `rest` holds the complete set. A
   dispatch that plans the jobs of a merge group can lack it and then does not count, nor does a bake or a filtered run,
   which has no `full suite` job.

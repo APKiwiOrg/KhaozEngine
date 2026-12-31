@@ -13,6 +13,7 @@ namespace khaoz::worlddata::map {
 
 struct map_tile_lists;
 struct map_tile_placement;
+class scene_roofs;
 
 class effective_authored_instances {
   public:
@@ -99,6 +100,8 @@ struct effective_authored_rows {
     std::optional<std::span<const prefab_storey>> storeys;
     std::optional<std::span<const water_medium>> water_media;
     std::optional<std::span<const water_body>> water_bodies;
+    /// The roofs of the whole map for a scene that holds a part of it. A whole document answers for itself.
+    const scene_roofs* map_roofs = nullptr;
 };
 
 /// Retains the authored overrides and fills the defaults that the root already exposes as typed spans.

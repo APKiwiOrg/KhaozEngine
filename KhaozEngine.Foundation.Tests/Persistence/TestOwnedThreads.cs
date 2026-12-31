@@ -52,48 +52,6 @@ internal sealed class DedicatedDrainScheduler
         => new Thread(() => pass()) { IsBackground = true, Name = "persistence-test-drain" }.Start();
 }
 
-/// <summary>Runs an action on a new dedicated thread and reports it as a task, faulted with any exception it throws.</summary>
-internal static class DedicatedThread
-{
-    // Thread.Start flows ExecutionContext. The context keeps awaits, including Task.Yield, on owned
-    // threads too, so a timed handshake never depends on a pool continuation getting scheduled.
-    public static Task Run(Func<Task> action)
-        => Run(() =>
-        {
-            SynchronizationContext.SetSynchronizationContext(new OwnedContinuationContext());
-            action().GetAwaiter().GetResult();
-        });
-
-    public static Task Run(Action action)
-    {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        new Thread(() =>
-        {
-            try
-            {
-                action();
-                completion.SetResult();
-            }
-            catch (Exception ex)
-            {
-                completion.SetException(ex);
-            }
-        })
-        { IsBackground = true, Name = "persistence-test-actor" }.Start();
-        return completion.Task;
-    }
-
-    private sealed class OwnedContinuationContext : SynchronizationContext
-    {
-        public override void Post(SendOrPostCallback callback, object? state)
-            => _ = Run(() =>
-            {
-                SetSynchronizationContext(this);
-                callback(state);
-            });
-    }
-}
-
 /// <summary>Runs each queued task on a new dedicated thread instead of the pool. It still lets a task run inline
 /// when the caller asks, so a continuation that would run synchronously on the completing thread still does.</summary>
 internal sealed class OwnedThreadScheduler : TaskScheduler

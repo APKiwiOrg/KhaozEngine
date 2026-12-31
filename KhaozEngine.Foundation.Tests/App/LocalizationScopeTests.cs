@@ -82,8 +82,8 @@ public sealed class LocalizationScopeTests
         {
             LocalizationContext.Catalog = Catalog("process");
             using var parent = LocalizationContext.Use(Catalog("parent"));
-            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var changed = new TaskCompletionSource();
+            var observed = new TaskCompletionSource();
             Task first = DedicatedThread.Run(async () =>
             {
                 Assert.Equal("parent", Text.Resolve());
@@ -123,7 +123,7 @@ public sealed class LocalizationScopeTests
         {
             LocalizationContext.Catalog = Catalog("process");
             using var parent = LocalizationContext.Use(Catalog("parent"));
-            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource();
             Task child = DedicatedThread.Run(async () =>
             {
                 await release.Task.WaitAsync(TimeSpan.FromSeconds(10));

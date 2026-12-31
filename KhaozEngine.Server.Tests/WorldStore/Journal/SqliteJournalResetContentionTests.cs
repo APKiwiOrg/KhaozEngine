@@ -88,7 +88,7 @@ public sealed class SqliteJournalResetContentionTests : IDisposable
         using SqliteMutationJournalStore store = database.Open(path, hook: hook);
 
         // The store's own commit, parked after its writes and before its COMMIT, holding the lock it took for them.
-        Task<JournalCommitResult> commit = Task.Run(() => store.CommitAsync(new JournalCommit(
+        Task<JournalCommitResult> commit = DedicatedThread.Run(() => store.CommitAsync(new JournalCommit(
             JournalResetTestSupport.Identity(9),
             new[] { new JournalStreamMutation(seeded.Second, 1, new[] { new JournalEvent("item.granted", 1, new byte[] { 9 }) }) },
             Array.Empty<JournalProjectionWrite>(),

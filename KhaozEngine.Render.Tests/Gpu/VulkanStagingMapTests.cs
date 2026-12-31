@@ -123,11 +123,11 @@ namespace KhaozEngine.Tests.Gpu
 
         [Fact]
         public Task AReadMapInvalidatesTheWholeNonCoherentBufferAfterTheCopy()
-            => Task.Run(() => CheckNonCoherentMapDuringReadback(dispose: false)).WaitAsync(ScenarioWatchdog);
+            => DedicatedThread.Run(() => CheckNonCoherentMapDuringReadback(dispose: false)).WaitAsync(ScenarioWatchdog);
 
         [Fact]
         public Task DisposingTheDeviceCancelsAWaitingReadMapWithoutInvalidating()
-            => Task.Run(() => CheckNonCoherentMapDuringReadback(dispose: true)).WaitAsync(ScenarioWatchdog);
+            => DedicatedThread.Run(() => CheckNonCoherentMapDuringReadback(dispose: true)).WaitAsync(ScenarioWatchdog);
 
         static async Task CheckNonCoherentMapDuringReadback(bool dispose)
         {
@@ -139,8 +139,8 @@ namespace KhaozEngine.Tests.Gpu
             var allocation = staging.Allocation;
 
             Assert.True(maps.TryBeginReadback(staging));
-            var entered = Task.Run(() => waitEntered.Wait());
-            var mapping = Task.Run(() => device.Map(staging, GpuMapMode.Read));
+            var entered = DedicatedThread.Run(() => waitEntered.Wait());
+            var mapping = DedicatedThread.Run(() => device.Map(staging, GpuMapMode.Read));
             try
             {
                 Assert.Same(entered, await Task.WhenAny(entered, mapping).WaitAsync(Watchdog));
@@ -149,7 +149,7 @@ namespace KhaozEngine.Tests.Gpu
 
                 if (dispose)
                 {
-                    await Task.Run(() => device.Dispose()).WaitAsync(Watchdog);
+                    await DedicatedThread.Run(() => device.Dispose()).WaitAsync(Watchdog);
                     var refusal = await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
                     {
                         _ = await mapping.WaitAsync(Watchdog);
@@ -159,7 +159,7 @@ namespace KhaozEngine.Tests.Gpu
                     return;
                 }
 
-                await Task.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
+                await DedicatedThread.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
                 var mapped = await mapping.WaitAsync(Watchdog);
                 Assert.Equal(staging.MappedPointer, mapped.Data);
                 Assert.Contains(new FakeVulkanMappedRange(allocation.Memory, allocation.Offset, allocation.Size),
@@ -168,7 +168,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             finally
             {
-                await Task.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
+                await DedicatedThread.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
                 waitEntered.Set();
                 await entered;
                 _ = await Record.ExceptionAsync(() => mapping.WaitAsync(Watchdog));

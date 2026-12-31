@@ -96,21 +96,23 @@ public sealed class AllocationIsolationParallelContractTests
     public async Task Concurrent_reports_reach_the_sink_one_at_a_time()
     {
         using var secondQueued = new ManualResetEventSlim();
+        bool overlapped = false;
         var sink = new RecordingSink(onFirstMessage: () =>
         {
             // Hold the first delivery until the second thread is queueing, then give it time to overlap.
-            secondQueued.Wait(TimeSpan.FromSeconds(10));
+            overlapped = secondQueued.Wait(TimeSpan.FromSeconds(10));
             Thread.Sleep(50);
         });
         using var bus = new SerializedMessageBus(sink, stopOnFail: false);
-        var first = Task.Run(() => bus.QueueMessage(new DiagnosticMessage("first")));
-        SpinWait.SpinUntil(() => sink.Entered > 0, TimeSpan.FromSeconds(10));
-        var second = Task.Run(() =>
+        var first = DedicatedThread.Run(() => bus.QueueMessage(new DiagnosticMessage("first")));
+        bool entered = SpinWait.SpinUntil(() => sink.Entered > 0, TimeSpan.FromSeconds(10));
+        var second = DedicatedThread.Run(() =>
         {
             secondQueued.Set();
             return bus.QueueMessage(new DiagnosticMessage("second"));
         });
         await Task.WhenAll(first, second);
+        Assert.Equal((true, true), (entered, overlapped));
         Assert.Equal(2, sink.Threads.Count);
         Assert.Equal(1, sink.MaxConcurrent);
     }

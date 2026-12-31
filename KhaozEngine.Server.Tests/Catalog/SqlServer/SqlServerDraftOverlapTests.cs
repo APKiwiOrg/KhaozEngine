@@ -34,7 +34,7 @@ public sealed class SqlServerDraftOverlapTests
         await Store(database, "setup", () => { }).InitializeAsync(ContentAuthoringSchemaMode.AutoCreate);
 
         Task<ContentDraft> opened = OpenAsync(first, "two");
-        Assert.True(await Task.Run(() => firstInside.Wait(WaiterBound)), "the first opener never reached its insert.");
+        Assert.True(await DedicatedThread.Run(() => firstInside.Wait(WaiterBound)), "the first opener never reached its insert.");
         Task<ContentDraft> late = OpenAsync(second, "three");
         bool waited = await WaitsAsync(database, () => late.IsCompleted || secondInside.IsSet);
         firstMayLeave.Set();
@@ -59,7 +59,7 @@ public sealed class SqlServerDraftOverlapTests
         await using var removal = (SqlTransaction)await remover.BeginTransactionAsync();
         await ExecuteAsync(removal, "DELETE FROM dbo.catalog_draft_edit;");
 
-        Task<ContentDraft?> read = Task.Run(() => store.GetOpenDraftAsync());
+        Task<ContentDraft?> read = DedicatedThread.Run(() => store.GetOpenDraftAsync());
         bool waited = await WaitsAsync(database, () => read.IsCompleted);
         await ExecuteAsync(removal, "DELETE FROM dbo.catalog_draft;");
         await removal.CommitAsync();
@@ -88,7 +88,7 @@ public sealed class SqlServerDraftOverlapTests
             });
 
     static Task<ContentDraft> OpenAsync(SqlServerContentAuthoringStore store, string key)
-        => Task.Run(() => store.OpenUpgradeDraftAsync(
+        => DedicatedThread.Run(() => store.OpenUpgradeDraftAsync(
             new ContentUpgradeStamp(key, 1),
             new ContentAuthoringChanges([SqlServerTextFixtures.Add(key)], []),
             0,

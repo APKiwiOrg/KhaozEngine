@@ -30,6 +30,7 @@ from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import (LIBRARIES, StageRefusal, domain_set, read_inventory, require_fresh_objects,
                           sha256, validate)
 from gpu_suite_stage import qualification
+from gpu_test_library import GpuTestLibrary, started_by_hand
 from github_checkout_log import checkout_log_sha, job_log_rows
 
 REPO = "APKiwiOrg/KhaozEngine"
@@ -160,30 +161,38 @@ def run_window_start():
 
 
 def successful_runs():
+    return listed_runs("success")
+
+
+def listed_runs(status):
     since = run_window_start()
     try:
         response = GITHUB.run([
-            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "success",
+            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", status,
             "--created", f">={since}", "--limit", "1000", "--json", "databaseId,createdAt,event,headSha",
         ], f"gh run list {REPO}/{WORKFLOW}", text=True)
         response.check_returncode()
         return sorted(json.loads(response.stdout), key=lambda run: (run["createdAt"], run["databaseId"]), reverse=True)
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
-        raise StageUnavailable(f"Could not list successful Product CI runs: {error}") from error
+        raise StageUnavailable(f"Could not list Product CI runs with status {status}: {error}") from error
 
 
 def trusted_run(run, native=NATIVE):
-    if run["event"] in {"push", "schedule", "workflow_dispatch"}:
+    return trusted_head(run["event"], run.get("headSha", ""), native)
+
+
+@lru_cache(maxsize=None)
+def trusted_head(event, head, native):
+    if event in {"push", "schedule", "workflow_dispatch"}:
         return True
-    head = run.get("headSha", "")
-    if run["event"] not in {"pull_request", "merge_group"} or not re.fullmatch(r"[0-9a-f]{40}", head):
+    if event not in {"pull_request", "merge_group"} or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False
 
     # A public pull request can change the workflow that produces its artifacts.
     git = git_command(native)
     if subprocess.run([*git, "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode == 0:
         return True
-    if run["event"] == "merge_group":
+    if event == "merge_group":
         return False
     origin = subprocess.run([*git, "config", "--get", "remote.origin.url"], capture_output=True, text=True)
     if origin.stdout.strip().removesuffix(".git") not in {f"https://github.com/{REPO}", f"git@github.com:{REPO}"}:
@@ -239,14 +248,18 @@ def checkout_identity(commit, native=NATIVE):
     return {"commit": commit, "tree": tree, "native_inputs": native_inputs}, parents
 
 
-def merged_heads(native_inputs, native):
+def exactly(native_inputs):
+    return lambda tree: tree == native_inputs
+
+
+def merged_heads(accepts, native):
     git = git_command(native)
     merges = subprocess.check_output([*git, "rev-list", "--min-parents=2", "--parents",
                                       f"--since={run_window_start().isoformat()}T00:00:00Z", "HEAD"], text=True)
     rows = [line.split() for line in merges.splitlines()]
     trees = subprocess.run([*git, "cat-file", "--batch-check=%(objectname)"], capture_output=True, text=True,
                            check=True, input="".join(f"{row[0]}:native\n" for row in rows)).stdout.splitlines()
-    return {parent for row, tree in zip(rows, trees) if tree == native_inputs for parent in row[1:]}
+    return {parent for row, tree in zip(rows, trees) if accepts(tree) for parent in row[1:]}
 
 
 def main_tip_at(created_at, native):
@@ -278,13 +291,13 @@ def predicted_native_tree(base, head, native):
     return None
 
 
-def producer_candidate(run, native_inputs, native, merged):
+def producer_candidate(run, accepts, native, merged):
     head = run.get("headSha", "")
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False
     if run["event"] != "pull_request":
         try:
-            return checkout_identity(head, native)[0]["native_inputs"] == native_inputs
+            return accepts(checkout_identity(head, native)[0]["native_inputs"])
         except (*INVALID_INVENTORY, subprocess.CalledProcessError):
             return False
     # Product CI pull requests package GitHub's merge into main, which can change native inputs since the head.
@@ -292,11 +305,11 @@ def producer_candidate(run, native_inputs, native, merged):
     if subprocess.run([*git, "cat-file", "-e", f"{head}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
         return True
     tree = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{head}:native"], capture_output=True, text=True)
-    if tree.stdout.strip() == native_inputs or head in merged:
+    if accepts(tree.stdout.strip()) or head in merged:
         return True
     base = main_tip_at(run.get("createdAt"), native)
     prediction = predicted_native_tree(base, head, native) if base else None
-    return prediction is None or prediction == native_inputs
+    return prediction is None or accepts(prediction)
 
 
 def github_text(path):
@@ -316,12 +329,16 @@ def other_repository(metadata):
     return all(type(value) is int for value in ids) and ids[0] != ids[1]
 
 
-def matches_run(metadata, run):
+def identifies_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
-                "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
+                "path": f".github/workflows/{WORKFLOW}"}
     if "headBranch" in run:
         expected["head_branch"] = run["headBranch"]
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
+
+
+def matches_run(metadata, run):
+    return identifies_run(metadata, run) and (metadata.get("status"), metadata.get("conclusion")) == ("completed", "success")
 
 
 def attempt_jobs(run):
@@ -557,20 +574,19 @@ def resolve_physics_stage(args, stage, *, retained):
     return path
 
 
-def matching_inventory(package, native_inputs):
+def matching_inventory(package, accepts):
     try:
         entries = read_inventory(package)
-        origin = next(entry["source"] for entry in entries.values()
-                      if entry["source"]["native_inputs"] == native_inputs)
+        origin = next(entry["source"] for entry in entries.values() if accepts(entry["source"]["native_inputs"]))
         return entries, origin
     except (*INVALID_INVENTORY, StopIteration):
         return None
 
 
-def names_other_inputs(package, native_inputs):
+def names_other_inputs(package, accepts):
     try:
         entries = read_inventory(package).values()
-        return bool(entries) and all(entry["source"]["native_inputs"] != native_inputs for entry in entries)
+        return bool(entries) and not any(accepts(entry["source"]["native_inputs"]) for entry in entries)
     except INVALID_INVENTORY:
         return False
 
@@ -583,7 +599,8 @@ def check_stage(stage, domains, source):
 
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
                            pinned_jobs=None, authenticate_upload=None, allow_reused_objects=False, refused=None,
-                           whole_package=False):
+                           whole_package=False, accepts=None, other_trees=None):
+    matches = accepts or exactly(native_inputs)
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
     jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
 
@@ -593,6 +610,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
 
     # A successful run without a package job built no library.
     if pinned_jobs is None and jobs is not None and all(job["name"] != PACKAGE_JOB for job in jobs):
+        if other_trees is not None:
+            other_trees[run["databaseId"]] = None
         return None
     pack_job = producer(jobs, PACKAGE_JOB)
     build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
@@ -607,19 +626,23 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
                                job=pack_job["id"], expected=run["headSha"], actual=checkout)
         unread("The package job log does not name the checkout of the run")
         return None
+    # A GPU test run asks twice about the same runs, so it reads the tree before it fetches a whole package.
+    if accepts and not accepts(tree := checkout_identity(checkout, native)[0]["native_inputs"]):
+        other_trees[run["databaseId"]] = tree
+        return None
     package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
     if authenticate_upload is not None:
         authenticate_upload(pack_job, PACKAGE_ARTIFACT, package_artifact)
     package = scratch / "package"
     download_verified(package_artifact, package)
-    match = matching_inventory(package, native_inputs)
+    match = matching_inventory(package, matches)
     if match is None or not verified_checkout(run, match[1], checkout, native):
         if pinned_jobs is not None:
             entries = read_inventory(package)
             raise StageRefusal("SOURCE", "Product CI inventory does not describe the selected checkout",
                                job=pack_job["id"], artifact=package_artifact[0], expected=run["headSha"],
                                actual={rid: entry["source"] for rid, entry in entries.items()})
-        if match is not None or not names_other_inputs(package, native_inputs):
+        if match is not None or not names_other_inputs(package, matches):
             unread("The package inventory does not describe the checkout of the run")
         return None
 
@@ -679,16 +702,17 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None,
-                 allow_reused_objects=False, candidates=None, tree=None, refused=None):
+                 allow_reused_objects=False, candidates=None, tree=None, refused=None, accepts=None, other_trees=None):
+    matches = accepts or exactly(source["native_inputs"])
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
                  "event": "workflow_dispatch"}]
     else:
-        merged = merged_heads(source["native_inputs"], native)
+        merged = merged_heads(matches, native)
         listed = successful_runs() if candidates is None else candidates
         runs = (run for run in listed if trusted_run(run, native)
-                and producer_candidate(run, source["native_inputs"], native, merged)
+                and producer_candidate(run, matches, native, merged)
                 and gpu_run in (None, run["databaseId"]))
     for run in runs:
         run_id = run["databaseId"]
@@ -699,7 +723,8 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
                 provenance = {}
                 match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
                                                provenance=provenance, allow_reused_objects=allow_reused_objects,
-                                               refused=refused, whole_package=gpu_package is not None)
+                                               refused=refused, whole_package=gpu_package is not None,
+                                               accepts=accepts, other_trees=other_trees)
                 if match is None:
                     continue
                 inventory, origin = match
@@ -762,11 +787,13 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
 
 
 def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_package=None, gpu_product_run=None,
-            gpu_run=None, allow_reused_objects=False):
+            gpu_run=None, allow_reused_objects=False, gpu_test=None):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
+    if gpu_test:
+        return gpu_test.find(domains, source, rid, NATIVE, gpu_suite[1])
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
         return hosted_stage(destination, domains, source, gpu_suite=gpu_suite, rid=rid,
@@ -793,6 +820,25 @@ def dispatch_ref():
     return branch.stdout.strip() or "<branch>"
 
 
+def gpu_test_library(parser, args, explicit, gpu_suite):
+    """The looser rules of a GPU run that somebody started by hand, or None. A package never gets them."""
+    if args.gpu_test_run is None and args.gpu_test_inputs is None:
+        return None
+    if not started_by_hand():
+        parser.error("Only a cross-platform-gpu run that was started by hand may use the GPU test options")
+    if args.gpu_test_run and args.gpu_test_inputs or not args.allow_reused_objects:
+        parser.error("The GPU test options exclude each other and require --allow-reused-objects")
+    if (args.gpu_suite_package or args.gpu_suite_product_run or args.gpu_suite_run or args.physics_qualification
+            or args.current_physics_stage or args.retained_physics_stage or args.same_run_stage or args.checkout
+            or args.allow_ci_build or args.allow_local_build):
+        parser.error("The GPU test options take no package, pinned run, recorded stage, other checkout or build")
+    if args.gpu_test_inputs and not (args.host and explicit):
+        parser.error("--gpu-test-inputs requires --host and KHAOZ_NATIVE_STAGE")
+    if args.gpu_test_run and (explicit or not (args.host and args.rid or args.single_rid and gpu_suite)):
+        parser.error("--gpu-test-run requires a host RID or a single qualified GPU stage, and no KHAOZ_NATIVE_STAGE")
+    return GpuTestLibrary(globals(), args.gpu_test_run, args.gpu_test_inputs)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -811,7 +857,8 @@ def main():
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
     recorded.add_argument("--retained-physics-stage", type=Path, help="Download this Product CI run's retained stage")
     parser.add_argument("--physics-qualification", type=Path, help="Write the producer qualification for a host stage")
-    parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
+    parser.add_argument("--allow-local-build", action="store_true",
+                        help="Build locally on a hosted miss, using the native gate's dev preset with --allow-reused-objects")
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
     parser.add_argument("--single-rid", action="store_true", help="Download only the GPU suite's verified RID part")
@@ -820,6 +867,11 @@ def main():
                         help="Require this successful Product CI dispatch and exact checkout")
     parser.add_argument("--gpu-suite-run", type=int, metavar="RUN_ID",
                         help="Take the stage from this successful Product CI run with the checkout's native inputs")
+    parser.add_argument("--gpu-test-run", type=Path, metavar="STEP_OUTPUT",
+                        help="In a GPU run started by hand, also take a library with the same compile inputs or from a "
+                             "run that still works, and add its source and native tree to the step's outputs")
+    parser.add_argument("--gpu-test-inputs", metavar="TREE",
+                        help="Check KHAOZ_NATIVE_STAGE against the native tree that the stage job of this GPU run recorded")
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
@@ -848,6 +900,7 @@ def main():
             parser.error("A Product CI run requires a run ID, branch and single qualified GPU stage")
         gpu_product_run = (int(run_id), branch)
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
+    gpu_test = gpu_test_library(parser, args, explicit, gpu_suite)
     if args.physics_qualification and (explicit or args.allow_local_build or args.allow_ci_build):
         parser.error("Physics qualification requires a Product CI stage")
     if args.explicit_only and not explicit:
@@ -860,7 +913,7 @@ def main():
             try:
                 library = (resolve_physics_stage(args, stage, retained=args.retained_physics_stage is not None)
                            if stage else resolve_host(args, explicit, hosted_stage, StageUnavailable,
-                                                     GitHubTransientFailure))
+                                                     GitHubTransientFailure, gpu_test))
                 print(library.as_posix())
             except HostStageRefusal as error:
                 if error.code == 22:
@@ -871,7 +924,7 @@ def main():
             stage = resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite,
                             rid=args.gpu_suite_rid if args.single_rid else None, gpu_package=args.gpu_suite_package,
                             gpu_product_run=gpu_product_run, gpu_run=args.gpu_suite_run,
-                            allow_reused_objects=args.allow_reused_objects)
+                            allow_reused_objects=args.allow_reused_objects, gpu_test=gpu_test)
             print(stage.as_posix())
     except GitHubTransientFailure as error:
         print(f"native-stage: {error}", file=sys.stderr)

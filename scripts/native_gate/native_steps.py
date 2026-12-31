@@ -8,10 +8,11 @@ import time
 from check_conventions import CHECKS
 from required_test_lists import SCRIPT as REQUIRED_NAMES_SCRIPT, input_path as required_names_input
 
+from .compile_sources import CompileSources
 from .configure_probes import CAPTURE, SDL, ProbeAnswers
 from .native_build import DATABASE
 from .receipts import read_json, stamp, write_json
-from .sources import renew
+from .sources import include_readers, renew
 from .steps import Step, Unfinished, python
 from .tools import COMPILE_VARIABLES, result_environment
 from .tree import digest, matches
@@ -51,21 +52,28 @@ class NativeCompile(Step):
         started = time.monotonic()
         budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
         folder = gate.build_folder.folder
-        # Ninja builds everything that its log does not name.
-        renew(gate, gate.preset, [path for path in gate.tree.files if path.startswith("native/")], digest(self.compiler(gate)),
-              list(folder.glob(".ninja_log")))
-        self._configure(log, folder)
-        left = budget - (time.monotonic() - started) if budget else None
-        if budget and left < budget / 3:
-            raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
-        jobs = min(gate.options.jobs, os.cpu_count() or 1)
-        target = self.details.get("target")
-        targets = ("--target", target) if target else ()
-        self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
-                  folder=gate.root / "native", budget=left)
-        if target:
-            return {}
-        self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
+        paths = [path for path in gate.tree.files if path.startswith("native/")]
+        sources = CompileSources(gate)
+        sources.check(paths)
+        try:
+            # Ninja builds everything that its log does not name.
+            renew(gate, gate.preset, paths, digest(self.compiler(gate)), list(folder.glob(".ninja_log")),
+                  added_readers=include_readers)
+            self._configure(log, folder)
+            left = budget - (time.monotonic() - started) if budget else None
+            if budget and left < budget / 3:
+                raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
+            jobs = min(gate.options.jobs, os.cpu_count() or 1)
+            target = self.details.get("target")
+            targets = ("--target", target) if target else ()
+            sources.begin()
+            self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
+                      folder=gate.root / "native", budget=left)
+            if target:
+                return {}
+            self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
+        finally:
+            sources.check(paths)
         gate.trust_build()
         return {"outputs": gate.built}
 

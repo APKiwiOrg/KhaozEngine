@@ -1,6 +1,7 @@
 """Check on a small branch when the native gate configures its build folder, which working and final runs share."""
 
 from contextlib import contextmanager
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -11,7 +12,7 @@ from native_gate_fixture import DEV_BUILD, RENDER_CPP, ROOT, GateCase, Inside
 from native_gate.configure_probes import CAPTURE, ProbeAnswers
 from native_gate.gate import STATE
 from native_gate.native_steps import NativeCompile
-from native_gate.steps import StepFailed
+from native_gate.steps import StepFailed, Unfinished
 
 sys.path.insert(0, str(ROOT / "native/scripts"))
 
@@ -119,6 +120,108 @@ class LocalStageBuilds(GateCase):
         with mock.patch.object(NativeCompile, "perform", side_effect=StepFailed("Build cannot run again")):
             library = self.stage().build() / "libkhaoz_native.dylib"
         self.assertIn("int stage_input = 2;", library.read_text())
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_a_new_header_can_shadow_an_existing_include(self):
+        modes = ("resolver", "working", "final")
+        for mode in modes:
+            self.fixture.write(f"native/include/feature_{mode}.h", f"int old_{mode} = 1;\n")
+            self.fixture.append(RENDER_CPP, f'#include "feature_{mode}.h"\n')
+        self.fixture.commit("Include headers through the search path")
+        library = self.fixture.root / DEV_BUILD / "libkhaoz_native.dylib"
+        self.build()
+        self.assertIn("int old_resolver = 1;", library.read_text())
+        for mode in modes:
+            with self.subTest(mode=mode):
+                self.fixture.write(f"native/src/render/feature_{mode}.h", f"int new_{mode} = 1;\n")
+                self.fixture.commit(f"Shadow the {mode} header")
+                if mode == "resolver":
+                    built = self.stage().build() / library.name
+                else:
+                    self.build(final=mode == "final")
+                    built = library
+                self.assertIn(f"int new_{mode} = 1;", built.read_text())
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_rejects_objects_from_an_edit_restored_after_compiling(self):
+        call = NativeCompile.call
+        path = self.fixture.root / RENDER_CPP
+        for restore_mtime in (False, True):
+            with self.subTest(restore_mtime=restore_mtime):
+                self.fixture.append(RENDER_CPP, f"int before_{restore_mtime} = 1;\n")
+                self.fixture.commit("Prepare a new tree")
+                stage = self.stage()
+
+                def compile_other_text(step, log, *command, **options):
+                    if command[:2] != ("cmake", "--build"):
+                        return call(step, log, *command, **options)
+                    original, stamp = path.read_bytes(), path.stat()
+                    path.write_bytes(original.replace(b"stage_input = 1", b"stage_input = 2"))
+                    try:
+                        return call(step, log, *command, **options)
+                    finally:
+                        path.write_bytes(original)
+                        if restore_mtime:
+                            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+                with mock.patch.object(NativeCompile, "call", compile_other_text), self.assertRaises(ValueError):
+                    stage.build()
+                self.assertFalse(stage.path.exists())
+                library = self.stage().build() / "libkhaoz_native.dylib"
+                self.assertIn("int stage_input = 1;", library.read_text())
+                self.assertNotIn("int stage_input = 2;", library.read_text())
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_checks_for_edits_between_compile_slices(self):
+        call, start = NativeCompile.call, Inside.start
+        path = self.fixture.root / RENDER_CPP
+        split = False
+
+        def yield_after_compile(step, log, *command, **options):
+            result = call(step, log, *command, **options)
+            if command[:2] == ("cmake", "--build") and not split:
+                raise Unfinished("Fixture compile has another slice")
+            return result
+
+        def edit_between_slices(runner, part, plan):
+            nonlocal split
+            result = start(runner, part, plan)
+            if not split:
+                original, stamp = path.read_bytes(), path.stat()
+                path.write_bytes(original + b"\n")
+                path.write_bytes(original)
+                os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                split = True
+            return result
+
+        stage = self.stage()
+        with (mock.patch.object(NativeCompile, "call", yield_after_compile),
+              mock.patch.object(Inside, "start", edit_between_slices), self.assertRaises(ValueError)):
+            stage.build()
+        self.assertFalse(stage.path.exists())
+        library = self.stage().build() / "libkhaoz_native.dylib"
+        self.assertIn("int stage_input = 1;", library.read_text())
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_cache_refuses_a_commit_that_moves_during_the_read(self):
+        stage = self.stage()
+        directory = stage.build()
+        self.assertEqual(stage.read(), directory)
+        original_head = self.fixture.git("rev-parse", "HEAD")
+
+        def move_head(rid, library):
+            if library.parent == directory:
+                self.fixture.append(RENDER_CPP, "int other_tree = 1;\n")
+                self.fixture.commit("Move HEAD while checking the cached library")
+
+        for resolve in (stage.read, stage.build):
+            with self.subTest(resolve=resolve.__name__):
+                try:
+                    with (mock.patch("native_incremental_stage.check_binary_identity", side_effect=move_head),
+                          self.assertRaises(ValueError)):
+                        resolve()
+                finally:
+                    self.fixture.restore(original_head)
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_local_stage_refuses_native_inputs_changed_during_the_build(self):

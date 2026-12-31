@@ -8018,9 +8018,9 @@ which reuses the library's objects when it builds the remaining targets.
 Ninja knows only the headers that a source read last time. When a new native file could hide one of them, the
 shared build step makes Ninja compile everything again that names it. A native build is refused when a file under
 `native/` changed while it configured or compiled, even when the change was taken back, or when an object read a file
-there that Git does not know. After a build that was refused or stopped, or that somebody followed by a configure or a
-build by hand, the next one configures anew, compiles whatever names a file that changed since then, and keeps all
-other objects.
+there that Git does not know. After a build that was refused or stopped, or that somebody followed by one by hand,
+the next one compiles whatever names a file that changed since then, and keeps all other objects. It also configures
+anew, unless the last build ended well and nobody configured since.
 
 Incremental staging requires the committed `native/` tree and checks it again before publishing.
 It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.

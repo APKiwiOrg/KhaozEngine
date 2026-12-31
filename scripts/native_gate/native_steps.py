@@ -58,9 +58,8 @@ class NativeCompile(Step):
         if sources.started:
             sources.check()
         else:
-            doubtful = set()
-            if not sources.stands:
-                doubtful = sources.doubtful()
+            doubtful = sources.doubtful()
+            if not sources.configure_stands():
                 self._forget_configured()
             # Ninja builds everything that its log does not name.
             renew(gate, gate.preset, paths, digest(self.compiler(gate)), list(folder.glob(".ninja_log")),

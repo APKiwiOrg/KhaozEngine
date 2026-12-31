@@ -73,7 +73,10 @@ class DisturbedBuilds(StageCase):
                         record.unlink()
                 self.assertNotEqual((folder / "libkhaoz_native.dylib").read_text(), right)
                 shutil.rmtree(self.stages)
+                self.fixture.calls.write_text("")
                 self.assertEqual((self.stage().build() / "libkhaoz_native.dylib").read_text(), right)
+                configured = any("--build" not in call for call in self.fixture.called("cmake"))
+                self.assertEqual(configured, name != "a header that was away", "only a doubtful configure is worth a new one")
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_a_change_during_the_build_is_refused_and_leaves_nothing_behind(self):

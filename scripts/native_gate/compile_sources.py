@@ -8,6 +8,7 @@ from .sources import sources_record
 from .steps import StepFailed, Unfinished
 
 LOG = ".ninja_log"
+CONFIGURE = ("build.ninja", "CMakeCache.txt")
 
 
 class CompileSources:
@@ -24,14 +25,13 @@ class CompileSources:
         """The start of this run's compile, or None when it has none."""
         return self.last["started"] if self.last.get("run") == self.gate.run.name else None
 
-    @property
-    def stands(self):
-        """Whether the last compile came to a good end, and nobody configured or built in the folder since."""
-        return bool(self.last.get("end")) and self.last["end"] == self._state()
+    def configure_stands(self):
+        """Whether the last compile came to a good end and nobody configured since."""
+        return self._as_left(*CONFIGURE)
 
     def doubtful(self):
-        """The files that changed since the start of the last compile."""
-        return set(self._changed()) if self.last else set()
+        """The files that changed since the start of a compile that did not end well, or that somebody followed by hand."""
+        return set(self._changed()) if self.last and not self._as_left(LOG, *CONFIGURE) else set()
 
     def begin(self):
         self.last = {"run": self.gate.run.name, "started": time_ns(), "before": self._state()[LOG], "end": None}
@@ -72,7 +72,11 @@ class CompileSources:
                 yield path
 
     def _state(self):
-        return {name: stamp(self.gate.build_folder.folder / name) for name in (LOG, "build.ninja", "CMakeCache.txt")}
+        return {name: stamp(self.gate.build_folder.folder / name) for name in (LOG, *CONFIGURE)}
+
+    def _as_left(self, *names):
+        end, now = self.last.get("end"), self._state()
+        return bool(end) and all(end[name] == now[name] for name in names)
 
     def _older(self):
         """A gate without this record wrote the one of the sources just before it configured."""

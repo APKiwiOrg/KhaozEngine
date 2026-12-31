@@ -29,9 +29,8 @@ public sealed class GroundPursuit
     /// <exception cref="ArgumentException"><paramref name="follow"/> enables fixed-quota planning.</exception>
     public GroundPursuit(GroundNavigation navigation, PathFollowConfig? follow = null)
         : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true, MissingBlocks.Stop),
-            navigation.Map.Routes, navigation.AllowsSegment, follow)
+            navigation.Map.Routes, navigation.AllowsSegment, follow, navigation)
     {
-        _navigation = navigation;
     }
 
     // Friend tests give their own planner. Hop, Drop and unknown waypoint kinds are still refused.
@@ -42,9 +41,10 @@ public sealed class GroundPursuit
     }
 
     internal GroundPursuit(IRegionPathPlanner planner, NavRouteMap map,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow)
+        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, GroundNavigation? navigation = null)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+        _navigation = navigation;
         _map = map;
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _follow = follow ?? PathFollowConfig.Default;

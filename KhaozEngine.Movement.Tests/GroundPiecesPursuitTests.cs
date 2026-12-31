@@ -77,16 +77,40 @@ public sealed class GroundPiecesPursuitTests
     }
 
     [Theory]
-    [InlineData(false, GroundPursuitDetail.ExcludedArea)]
-    [InlineData(true, GroundPursuitDetail.MapChanged)]
-    public void TheReasonOfARefusalOnlyCountsOnTheMapOfTheRefusal(bool changes, GroundPursuitDetail reason)
+    [InlineData(0, GroundPursuitDetail.ExcludedArea)]
+    [InlineData(1, GroundPursuitDetail.ExcludedArea)]
+    [InlineData(int.MaxValue, GroundPursuitDetail.MapChanged)]
+    public void TheReasonOfARefusalOnlyCountsOnTheMapOfTheRefusal(int changes, GroundPursuitDetail reason)
     {
-        using var pieces = new PathWorldLoader(Low, InOneSquare).LoadAll();
-        long asked = pieces.World.Revision.Now;
-        if (changes) pieces.Edit(new(0, 0));
+        GroundNavigation split = SegmentAdmissionFixture.Flat(64, 64, Tuning.CapsuleRadius, (x, _) => x == 20 ? 1u : 0u);
+        using var pieces = new PathWorldLoader(split, InOneSquare).LoadAll();
+        using var context = Ground();
+        GroundNavigation around = pieces.Navigation.ExcludingAreas(1);
+        // The map is another one for a moment, and the route that ends before the area is current again after that.
+        var planner = new Planned(new GroundPlanner(around, straighten: true, MissingBlocks.Stop), () =>
+        {
+            if (changes-- <= 0) return;
+            pieces.Show(High);
+            pieces.Show(split);
+        });
+        var pursuit = new GroundPursuit(planner, around.Map.Routes, around.AllowsSegment, null, around);
 
-        Assert.Equal(reason, GroundPursuitAreaDiagnostic.Classify(pieces.Navigation.ExcludingAreas(1), asked,
-            new(5.5f, 0f, 5.5f), SegmentAdmissionFixture.Goal(new(20.5f, 0f, 5.5f)), Tuning.CapsuleRadius,
-            PathQueryBudget.Default, GroundPursuitDetail.PartialRoute));
+        var found = pursuit.Admit(At(15.5f, 20.5f), Tuning, Target(27.5f, 20.5f), new(200f, 400f, 0.5f), context);
+
+        Assert.Equal((GroundPursuitStatus.NoPath, reason), (found.Status, found.Detail));
+    }
+
+    /// <summary>A planner after whose answers something happens.</summary>
+    private sealed class Planned(IRegionPathPlanner planner, Action after) : IRegionPathPlanner
+    {
+        public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
+            => planner.FindPath(start, goal, agentRadius, budget);
+
+        public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
+        {
+            NavPath path = planner.FindPath(start, goal, agentRadius, budget);
+            after();
+            return path;
+        }
     }
 }

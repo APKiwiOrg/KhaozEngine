@@ -100,6 +100,9 @@ internal readonly record struct TextLook
     /// <summary>The height of a line in units.</summary>
     internal float LineHeight { get; init; }
     internal float Spacing { get; init; }
+
+    /// <summary>How many units wider each stroke gets in all.</summary>
+    internal float Thicken { get; init; }
     internal Color Color { get; init; }
 
     /// <summary>The width of the outline, 0 for none.</summary>

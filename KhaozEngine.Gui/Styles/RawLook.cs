@@ -117,6 +117,7 @@ internal sealed class RawText(ThemePlace place)
     internal RawNumber? Size { get; set; }
     internal RawNumber? Line { get; set; }
     internal RawNumber? Spacing { get; set; }
+    internal RawNumber? Thicken { get; set; }
     internal RawColor? Color { get; set; }
     internal RawOutline? Outline { get; set; }
     internal RawShadows? Shadow { get; set; }
@@ -129,6 +130,7 @@ internal sealed class RawText(ThemePlace place)
         Size ??= below.Size;
         Line ??= below.Line;
         Spacing ??= below.Spacing;
+        Thicken ??= below.Thicken;
         Color ??= below.Color;
         Outline ??= below.Outline;
         Shadow ??= below.Shadow;

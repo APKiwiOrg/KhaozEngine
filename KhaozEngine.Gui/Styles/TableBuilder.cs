@@ -113,6 +113,7 @@ internal sealed class TableBuilder
             Size = size,
             LineHeight = size * values.Number(raw.Line!),
             Spacing = values.Number(raw.Spacing, 0),
+            Thicken = values.Number(raw.Thicken, 0),
             Color = values.Color(raw.Color!),
             OutlineWidth = values.Number(raw.Outline?.Width, 0),
             OutlineColor = raw.Outline?.Color is { } outline ? values.Color(outline) : default,

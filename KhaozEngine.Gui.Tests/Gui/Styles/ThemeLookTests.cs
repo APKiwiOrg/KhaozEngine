@@ -117,6 +117,31 @@ public sealed class ThemeLookTests
         Assert.Equal((-1.5f, true, false, 0f, false), (calm.Spacing, calm.Wraps, calm.EndsWithDots, calm.OutlineWidth, calm.HasShadow));
     }
 
+    [Fact]
+    public void Stroke_growth_resolves_named_sizes_and_inherits_unless_overridden()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json =>
+        {
+            Set(json, "sizes/weight", "0.5");
+            Set(json, "sizes/compact/weight", "1.25");
+            Set(json, "texts/weighted/thicken", """ "$weight" """);
+            Set(json, "texts/inherited/parent", """ "weighted" """);
+            Set(json, "texts/cleared", """{"parent":"weighted","thicken":0}""");
+        });
+
+        var styles = new ThemeStyles(fixture.Library, Main);
+        var root = styles.Text("text");
+        var inherited = styles.Text("inherited");
+        var cleared = styles.Text("cleared");
+        Assert.Equal(0, styles.Look(root).Thicken);
+        Assert.Equal(0.5f, styles.Look(inherited).Thicken);
+        Assert.Equal(0, styles.Look(cleared).Thicken);
+        styles.Compact = true;
+        Assert.Equal(1.25f, styles.Look(inherited).Thicken);
+        Assert.Equal(0, styles.Look(cleared).Thicken);
+    }
+
     public static TheoryData<string, int> Steps()
     {
         var rows = new TheoryData<string, int>();

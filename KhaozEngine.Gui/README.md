@@ -1541,10 +1541,11 @@ are recorded together in the same canvas layer. A partial bar cuts only the righ
 
 ### Text styles
 
-An entry of `texts` has `parent`, `font`, `size`, `line` (times the size), `spacing`, `color`, `outline` (`width` and
+An entry of `texts` has `parent`, `font`, `size`, `line` (times the size), `spacing`, `thicken`, `color`, `outline` (`width` and
 `color`), `shadow` (`offset`, `soft` up to 8 and `color`), `wrap` (true or false) and `end` (`cut` or `dots`). The entry
 `text` must give `font`, `size`, `line` and `color`. `"none"` takes an outline or a shadow of the parent away. Text styles
-have no states. A text that reacts takes the `ink` of the style that carries it, so a link is a style.
+have no states. Thicken widens each stroke by the given number of units in total and defaults to zero. It leaves
+letter advances and line widths unchanged. A text that reacts takes the `ink` of the style that carries it, so a link is a style.
 
 ### Names that a theme does not have
 
@@ -1599,10 +1600,11 @@ These numbers are allowed, the ends included:
 | `change` | 0 | 10,000 |
 | `pulse.low` and `pulse.high` | 0 | 1 |
 | `pulse.time` in milliseconds | 800 | 10,000 |
-| `size` of a text | 1 | 512 |
+| `size` of a text | 1 | 128 |
 | `line` of a text | 0.5 | 4 |
 | `spacing` of a text | -64 | 64 |
-| `width` of the outline of a text | 0 | 32 |
+| `thicken` of a text | 0 | 4 |
+| `width` of the outline of a text | 0 | 8 |
 | `soft` of the shadow of a text | 0 | 8 |
 | `density` | 0.25 | 16 |
 | `count` and `columns` of `frames` | 1 | 1,024 |

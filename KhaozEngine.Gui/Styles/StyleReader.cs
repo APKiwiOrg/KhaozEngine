@@ -51,6 +51,9 @@ internal static class StyleReader
                 case "spacing":
                     text.Spacing = field.Size(ThemeBounds.TextSpacing);
                     break;
+                case "thicken":
+                    text.Thicken = field.Size(ThemeBounds.TextThicken);
+                    break;
                 case "color":
                     text.Color = field.Color();
                     break;

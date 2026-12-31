@@ -19,10 +19,11 @@ internal readonly record struct ThemeBounds(double Minimum, double Maximum, bool
     /// <summary>An entry of sizes, wide enough for every field that takes its name.</summary>
     internal static readonly ThemeBounds Named = new(-LongestChange, LongestChange);
 
-    internal static readonly ThemeBounds TextSize = new(1, 512);
+    internal static readonly ThemeBounds TextSize = new(1, 128);
     internal static readonly ThemeBounds TextLine = new(0.5, 4);
     internal static readonly ThemeBounds TextSpacing = new(-64, 64);
-    internal static readonly ThemeBounds TextOutline = new(0, 32);
+    internal static readonly ThemeBounds TextThicken = new(0, 4);
+    internal static readonly ThemeBounds TextOutline = new(0, 8);
     internal static readonly ThemeBounds TextShadowSoft = new(0, 8);
     internal static readonly ThemeBounds Density = new(0.25, 16);
     internal static readonly ThemeBounds Frames = new(1, 1_024, Whole: true);

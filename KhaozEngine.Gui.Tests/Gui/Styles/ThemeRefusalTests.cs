@@ -85,7 +85,10 @@ public sealed class ThemeRefusalTests
     [InlineData("pictures/glow/frames/per.second", 120, 120.5)]
     [InlineData("sizes/slow", 10_000, 10_000.5)]
     [InlineData("texts/text/size", 1, 0.99)]
-    [InlineData("texts/text/size", 512, 512.5)]
+    [InlineData("texts/text/size", 128, 128.5)]
+    [InlineData("texts/text/thicken", 0, -0.01)]
+    [InlineData("texts/text/thicken", 4, 4.01)]
+    [InlineData("texts/text/outline/width", 8, 8.01)]
     [InlineData("texts/text/line", 0.5, 0.49)]
     [InlineData("texts/text/line", 4, 4.01)]
     [InlineData("texts/text/spacing", -64, -64.5)]
@@ -99,6 +102,7 @@ public sealed class ThemeRefusalTests
     {
         using ThemeFixture themes = Neutral();
         JsonObject json = NeutralNode();
+        if (way == "texts/text/outline/width") Set(json, "texts/text/outline/color", """ "#000000" """);
         Set(json, way, last.ToString("R", CultureInfo.InvariantCulture));
         themes.WriteTheme(json);
         Assert.Equal(Main, themes.Read().Name);

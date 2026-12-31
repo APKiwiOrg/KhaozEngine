@@ -2055,6 +2055,12 @@ REQUIRED = {
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
             for foreign in ("False", "True")
         ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerMatchesInlineDevicePixels(scale: {scale})"
+            for scale in (1.25, 1.5)
+        ),
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerClampsAdditiveColorLikeTheTarget",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerPoolReusesAndReleasesResizedTargets",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
@@ -2081,6 +2087,12 @@ REQUIRED = {
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
             for foreign in ("False", "True")
         ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLayerMatchesInlineDevicePixels(scale: {scale})"
+            for scale in (1.25, 1.5)
+        ),
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLayerClampsAdditiveColorLikeTheTarget",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLayerPoolReusesAndReleasesResizedTargets",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasReusesManagedStorageAtWarmCounts",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",

@@ -64,6 +64,12 @@ gfx::set_handle images::prepare(image_key key, uint32_t source_row) {
     }
 }
 
+void images::release_sets_naming(gfx::texture_handle picture) {
+    std::erase_if(sets_, [&](const auto& entry) {
+        return entry.first.texture == picture.id() || entry.first.mask == picture.id();
+    });
+}
+
 void images::abandon() noexcept {
     layout_.abandon();
     white_.abandon();

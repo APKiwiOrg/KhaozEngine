@@ -251,6 +251,9 @@ internal partial struct khaoz_canvas_result
 
     [NativeTypeName("uint32_t")]
     public uint layers;
+
+    [NativeTypeName("uint64_t")]
+    public ulong layer_pool_bytes;
 }
 
 internal partial struct khaoz_canvas_refusal

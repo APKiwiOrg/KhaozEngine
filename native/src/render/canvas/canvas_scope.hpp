@@ -28,6 +28,7 @@ class scope {
     [[nodiscard]] bool read(const khaoz_canvas_row& row, uint32_t index);
     void finish() const;
     void place(instance& primitive) const;
+    void place_device(instance& primitive) const;
     void place(instance& primitive, const transform& motion, uint32_t row) const;
     void open_layer(const layer_control& control);
     void close_layer(uint32_t row);

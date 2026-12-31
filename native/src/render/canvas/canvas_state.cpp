@@ -79,24 +79,26 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     if (shape.color_count != 1 || shape.sample_count != 1)
         throw input_failure{KHAOZ_CANVAS_REASON_TARGET};
 
+    layers_.begin(pictures_);
+    result.layer_pool_bytes = layers_.bytes();
     const auto instances = plan_.instances();
     if (instances.empty())
         return;
     const auto screen = pipeline(shape);
     const auto execution = plan_.execution();
     const auto targets = plan_.targets();
+    const auto format = layer_format(static_cast<gfx::pixel_format>(shape.color_formats[0]));
     gfx::pipeline_handle offscreen{};
     if (execution.size() > 1) {
         khaoz_gpu_framebuffer_info layer_shape{};
-        layer_shape.color_formats[0] = KHAOZ_GPU_FORMAT_RGBA16_FLOAT;
+        layer_shape.color_formats[0] = gfx::detail::value(format);
         layer_shape.depth_format = UINT32_MAX;
         offscreen = pipeline(layer_shape);
     }
     active_targets_.resize(targets.size());
-    layers_.begin();
     for (const auto index : execution)
         if (index != 0)
-            active_targets_[index] = layers_.acquire(targets[index].size);
+            active_targets_[index] = layers_.acquire(layer_capacity(targets[index].size, pixel_limit_), format);
     const auto runs = plan_.runs();
     draw_sets_.clear();
     draw_sets_.reserve(runs.size());
@@ -114,13 +116,16 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     for (const auto index : execution) {
         const auto& target = targets[index];
         const bool layer = index != 0;
-        const view projection{2.0F / static_cast<float>(target.size.width),
-                              2.0F / static_cast<float>(target.size.height), 0, 0};
+        const auto extent = layer ? active_targets_[index].extent : target.size;
+        const view projection{2.0F / static_cast<float>(extent.width), 2.0F / static_cast<float>(extent.height), 0, 0};
         commands.update_buffer(view_.borrow(), 0, std::as_bytes(std::span{&projection, 1}));
         commands.set_framebuffer(layer ? active_targets_[index].framebuffer : host);
-        commands.set_full_scissor();
-        if (layer)
+        if (layer) {
+            commands.set_scissor(0, {0, 0, target.size.width, target.size.height});
             commands.clear_color(0, {});
+        } else {
+            commands.set_full_scissor();
+        }
         commands.set_pipeline(layer ? offscreen : screen);
         commands.set_resource_set(0, inputs);
         for (auto draw_index = target.first_run; draw_index < target.end_run; ++draw_index) {
@@ -134,6 +139,7 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     commands.set_framebuffer(host);
     result.layers = static_cast<uint32_t>(execution.size() - 1);
     result.draws = static_cast<uint32_t>(runs.size());
+    result.layer_pool_bytes = layers_.bytes();
 }
 
 void state::abandon() noexcept {

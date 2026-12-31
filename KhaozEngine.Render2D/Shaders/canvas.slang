@@ -160,7 +160,7 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
                 float2 axes = asfloat(uint2(Instances.Load(offset + 176u), Instances.Load(offset + 196u)));
                 float2 uv = (point - edges.xy) / (edges.zw - edges.xy);
                 result.uv = select(axes < 0, 1 - uv, uv);
-                result.source = meta.x == Image ? asfloat(Instances.Load4(offset + 64u)) : float4(0, 0, 1, 1);
+                result.source = asfloat(Instances.Load4(offset + 64u));
             }
         }
     }
@@ -347,6 +347,8 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
     if (kind == LayerComposite)
     {
         float2 uv = (p - item.bounds.xy) / (item.bounds.zw - item.bounds.xy);
+        float2 margin = item.extra[1].xy;
+        uv = clamp(uv * item.parameters.zw, margin, item.parameters.zw - margin);
         float mask = 1;
         if (item.meta.w != 0)
         {

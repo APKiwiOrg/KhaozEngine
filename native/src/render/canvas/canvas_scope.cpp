@@ -59,8 +59,8 @@ void scope::store_clip(const rounded_area& area) {
     auto extent = has_area(bounds) ? current_.mapping.enclosing(bounds) : vector{};
     if (previous != 0)
         extent = intersect({current_.bounds, extent});
-    current_.clip_is_rect = (previous == 0 || current_.clip_is_rect) && radii == vector{} &&
-                            current_.mapping.x[1] == 0 && current_.mapping.y[0] == 0;
+    current_.clip_is_rect =
+        (previous == 0 || current_.clip_is_rect) && radii == vector{} && axis_aligned(current_.mapping);
     clips_.push_back({bounds, radii, current_.inverse, {previous, 0, 0, 0}});
     current_.clip_index = static_cast<uint32_t>(clips_.size());
     current_.bounds = extent;
@@ -105,6 +105,13 @@ void scope::push_transform(const khaoz_canvas_row& row, uint32_t index) {
 }
 
 void scope::place(instance& primitive) const { place(primitive, current_); }
+
+void scope::place_device(instance& primitive) const {
+    auto placement = current_;
+    placement.mapping = {};
+    placement.inverse = {};
+    place(primitive, placement);
+}
 
 void scope::place(instance& primitive, const transform& motion, uint32_t row) const {
     auto placement = current_;

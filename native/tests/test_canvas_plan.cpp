@@ -182,6 +182,18 @@ TEST_SUITE("CanvasPlan") {
         CHECK(batches[2].image.layer == 1);
     }
 
+    TEST_CASE("An unturned layer keeps physical pixel spacing through a fractional crop") {
+        const layer_region region{.bounds = {0.5F, 1, 4.5F, 4}, .available = {0, 0, 20, 20}};
+        const transform scaled{{1.25F, 0, 0.5F, 0}, {0, 1.25F, 0.25F, 0}};
+        const auto layout = crop_layer(region, scaled, 64);
+
+        REQUIRE(layout);
+        CHECK(layout->crop == vector{1, 1, 7, 6});
+        CHECK(layout->size == layer_size{6, 5});
+        CHECK(layout->content.apply({0.5F, 1}) == point{0.125F, 0.5F});
+        CHECK(layout->content.apply({1.5F, 2}) == point{1.375F, 1.75F});
+    }
+
     TEST_CASE("An unmasked, fully opaque layer that only moves draws into its parent") {
         auto begin = box({0, 0, 6, 6});
         begin.kind = KHAOZ_CANVAS_LAYER_BEGIN;

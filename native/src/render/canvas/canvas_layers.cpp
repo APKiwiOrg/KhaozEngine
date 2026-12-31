@@ -70,7 +70,7 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
     const auto image = mask_binding({.index = row.data, .row = index});
     const bool moved = opacity == 1 && row.data == 0 && translation_only(motion);
     auto& layer = stack_[depth_++];
-    layer = {.bounds = bounds,
+    layer = {.mask_bounds = bounds,
              .crop = {},
              .motion = motion,
              .image = image,
@@ -78,7 +78,8 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
              .parent = target_,
              .row = index,
              .moved = moved,
-             .parent_invisible = invisible_};
+             .parent_invisible = invisible_,
+             .device_pixels = false};
 
     if (moved) {
         scopes_.open_layer({.row = index, .mapping = display, .bounds = bounds, .isolated = false});
@@ -91,8 +92,14 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
     if (!invisible_) {
         target_ = recording_.add(layout->size);
         layer.crop = layout->crop;
+        layer.device_pixels = layout->device_pixels;
         layer.image.layer = target_;
-        layer.image.sampler = KHAOZ_CANVAS_LINEAR;
+        layer.image.sampler = layout->device_pixels ? KHAOZ_CANVAS_POINT : KHAOZ_CANVAS_LINEAR;
+        if (layout->device_pixels) {
+            const auto first = display.apply({bounds[0], bounds[1]});
+            const auto last = display.apply({bounds[2], bounds[3]});
+            layer.mask_bounds = {first[0], first[1], last[0], last[1]};
+        }
     }
     scopes_.open_layer(
         {.row = index, .mapping = layout ? layout->content : transform{}, .bounds = bounds, .isolated = true});
@@ -110,11 +117,21 @@ void layers::close(uint32_t index) {
     instance composite{};
     composite.bounds = layer.crop;
     composite.geometry = layer.crop;
-    composite.extra[0] = layer.bounds;
+    composite.extra[0] = layer.mask_bounds;
+    const auto visible = recording_.targets()[target].size;
+    const auto capacity = layer_capacity(visible, limit_);
+    const auto inverse_width = 1.0F / static_cast<float>(capacity.width);
+    const auto inverse_height = 1.0F / static_cast<float>(capacity.height);
+    composite.parameters = {0, 0, static_cast<float>(visible.width) * inverse_width,
+                            static_cast<float>(visible.height) * inverse_height};
+    composite.extra[1] = {0.5F * inverse_width, 0.5F * inverse_height, 0, 0};
     composite.color = {1, 1, 1, layer.opacity};
     composite.meta[0] = composite_row;
     composite.meta[3] = layer.image.mask != 0;
-    scopes_.place(composite, layer.motion, layer.row);
+    if (layer.device_pixels)
+        scopes_.place_device(composite);
+    else
+        scopes_.place(composite, layer.motion, layer.row);
     if (has_area(composite.geometry)) {
         recording_.close(target);
         recording_.append(target_, composite, layer.image, index);

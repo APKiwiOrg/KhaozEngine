@@ -14,6 +14,7 @@ class images {
 
     [[nodiscard]] gfx::layout_handle layout() const noexcept { return layout_.borrow(); }
     void require_live(const khaoz_canvas_picture& picture, uint32_t row) const;
+    void release_sets_naming(gfx::texture_handle picture);
     [[nodiscard]] gfx::set_handle prepare(image_key key, uint32_t source_row);
     void abandon() noexcept;
 

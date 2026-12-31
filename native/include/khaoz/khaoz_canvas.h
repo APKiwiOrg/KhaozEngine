@@ -120,6 +120,7 @@ typedef struct khaoz_canvas_record_desc {
 typedef struct khaoz_canvas_result {
     uint32_t draws;
     uint32_t layers;
+    uint64_t layer_pool_bytes;
 } khaoz_canvas_result;
 
 typedef struct khaoz_canvas_refusal {

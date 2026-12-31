@@ -29,9 +29,9 @@ class font {
     explicit font(std::span<const uint8_t> file);
 
     // The letter that stands for a character: its own, the one of a question mark, or none for a control character.
-    [[nodiscard]] glyph find(char32_t code) const;
+    [[nodiscard]] glyph find(char32_t code) const { return code < latin_.size() ? latin_[code] : read(code); }
     [[nodiscard]] bool has(char32_t code) const { return file_.find(code) != 0; }
-    [[nodiscard]] int kerning(const glyph& left, const glyph& right) const;
+    [[nodiscard]] int kerning(glyph left, glyph right) const;
     // The advance of the widest figure.
     [[nodiscard]] int figure_advance() const noexcept { return figure_advance_; }
     // Pixels in one font unit.

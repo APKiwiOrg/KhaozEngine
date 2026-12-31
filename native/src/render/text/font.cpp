@@ -42,9 +42,7 @@ glyph font::read(char32_t code) const {
     return {static_cast<uint16_t>(index), static_cast<int16_t>(file_.advance(index)), ascii, false};
 }
 
-glyph font::find(char32_t code) const { return code < latin_.size() ? latin_[code] : read(code); }
-
-int font::kerning(const glyph& left, const glyph& right) const {
+int font::kerning(glyph left, glyph right) const {
     if (left.ascii < glyph::ascii_count && right.ascii < glyph::ascii_count)
         return ascii_pairs_[size_t{left.ascii} * glyph::ascii_count + right.ascii];
     return file_.kerning(left.index, right.index);

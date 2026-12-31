@@ -26,14 +26,15 @@ pen::letter pen::place(char32_t code) {
     if (shape.index == 0)
         return {};
 
+    float x = x_;
     if (last_.index != 0) {
-        x_ += spacing_;
+        x += spacing_;
         if (kerning_ && !(equal_figures_ && (last_.figure || shape.figure)))
-            x_ += static_cast<float>(face_->kerning(last_, shape)) * scale_;
+            x += static_cast<float>(face_->kerning(last_, shape)) * scale_;
     }
     const int advance = equal_figures_ && shape.figure ? face_->figure_advance() : shape.advance;
-    const letter result{shape, x_ + static_cast<float>(advance - shape.advance) * 0.5F * scale_};
-    x_ += static_cast<float>(advance) * scale_;
+    const letter result{shape, x + static_cast<float>(advance - shape.advance) * 0.5F * scale_};
+    x_ = x + static_cast<float>(advance) * scale_;
     last_ = shape;
     return result;
 }

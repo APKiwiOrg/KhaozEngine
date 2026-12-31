@@ -38,7 +38,7 @@ add_library(khaoz_native_abi_layout_fixture SHARED abi_layout_fixture.c render_l
 add_library(khaoz_native_missing_export_fixture SHARED missing_export_fixture.c)
 add_library(khaoz_native_missing_abi_fixture SHARED missing_abi_fixture.c)
 add_library(khaoz_native_diagnostics_fixture SHARED diagnostics_fixture.cpp
-    ../src/abi/abi_version.cpp ../src/abi/last_error.cpp)
+    ../src/abi/abi_version.cpp ../src/abi/last_error.cpp ../src/abi/upper_halves.cpp)
 target_include_directories(khaoz_native_diagnostics_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_diagnostics_fixture PRIVATE Threads::Threads)
 

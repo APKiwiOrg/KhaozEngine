@@ -12,7 +12,26 @@ struct vertical_metrics {
     int line_gap;
 };
 
-// All numbers are font units. The file outlives this object and has passed check_tables.
+// A letter at one size. The scales are pixels in one font unit, the shift is a part of a pixel to the right.
+struct letter_shape {
+    uint32_t index;
+    float scale_x;
+    float scale_y;
+    float shift;
+};
+
+// Whole pixels from the pen on the baseline, downwards.
+struct letter_box {
+    int left;
+    int top;
+    int right;
+    int bottom;
+
+    [[nodiscard]] int width() const noexcept { return right - left; }
+    [[nodiscard]] int height() const noexcept { return bottom - top; }
+};
+
+// Other numbers are font units. The file outlives this object and has passed check_tables.
 class truetype {
   public:
     explicit truetype(std::span<const uint8_t> file);
@@ -25,6 +44,9 @@ class truetype {
     [[nodiscard]] uint32_t find(char32_t code) const;
     [[nodiscard]] int advance(uint32_t letter) const;
     [[nodiscard]] int kerning(uint32_t left, uint32_t right) const;
+    [[nodiscard]] letter_box box(const letter_shape& letter) const;
+    // One byte a pixel, the part of it that the outline covers.
+    void draw(const letter_shape& letter, const letter_box& box, std::span<uint8_t> pixels) const;
 
   private:
     struct reader;

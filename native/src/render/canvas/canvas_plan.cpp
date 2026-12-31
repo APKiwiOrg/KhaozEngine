@@ -86,11 +86,17 @@ void plan::read(const display_list& display) {
     picture_rows_.assign(display.pictures.size(), KHAOZ_CANVAS_NO_ROW);
     fill_rows_.assign(display.fills.size(), KHAOZ_CANVAS_NO_ROW);
     layers windows(passes_, transforms, display.pictures, picture_rows_, display.pixel_limit);
+    texts_.begin(display.text);
 
     for (uint32_t index = 0; index < display.rows.size(); ++index) {
         const auto& row = display.rows[index];
         if (windows.read(row, index) || transforms.read(row, index))
             continue;
+        if (row.kind == KHAOZ_CANVAS_TEXT) {
+            texts_.read(row, index,
+                        {passes_, transforms, windows.target(), windows.invisible() || transforms.hidden()});
+            continue;
+        }
         if ((row.flags & ~allowed_flags(row, index)) != 0)
             throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
         const auto image = image_for(display, row, index, {.pictures = picture_rows_, .fills = fill_rows_});
@@ -102,6 +108,7 @@ void plan::read(const display_list& display) {
         }
     }
     transforms.finish();
+    texts_.finish();
     passes_.finish();
 
     for (size_t index = 0; index < display.fills.size(); ++index)

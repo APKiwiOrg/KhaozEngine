@@ -1,17 +1,21 @@
 target_sources(khaoz_render_objects PRIVATE canvas/canvas_abi.cpp canvas/canvas_images.cpp canvas/canvas_plan.cpp
     canvas/canvas_primitive.cpp canvas/canvas_scope.cpp canvas/canvas_state.cpp canvas/canvas_transform.cpp
     canvas/canvas_layers.cpp canvas/canvas_layer_layout.cpp canvas/canvas_layer_targets.cpp canvas/canvas_passes.cpp
-    canvas/canvas_uploads.cpp)
+    canvas/canvas_text.cpp canvas/canvas_uploads.cpp)
 set_source_files_properties(canvas/canvas_plan.cpp canvas/canvas_state.cpp
     PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
 set_source_files_properties(canvas/canvas_primitive.cpp canvas/canvas_scope.cpp canvas/canvas_transform.cpp
-    canvas/canvas_layers.cpp canvas/canvas_layer_layout.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
+    canvas/canvas_layers.cpp canvas/canvas_layer_layout.cpp canvas/canvas_text.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_canvas_plan.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_inputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp")
     khaoz_add_doctest(render.Cpu.CanvasPlan 14 --test-suite=CanvasPlan)
+    khaoz_add_doctest(render.Cpu.CanvasText 8 --test-suite=CanvasText)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp" TARGET_DIRECTORY khaoz_native_tests
+        APPEND PROPERTY COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 
     add_executable(khaoz_canvas_memory_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"

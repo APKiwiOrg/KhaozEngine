@@ -2052,6 +2052,10 @@ REQUIRED = {
             for item in ("box", "picture", "tinted", "rounded", "clip", "additive")
         ),
         *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLettersMatchTheirOutlines(scale: {scale})"
+            for scale in (1, 1.25, 1.5, 2)
+        ),
+        *(
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"
             for foreign in ("False", "True")
         ),
@@ -2082,6 +2086,10 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasMatchesTheSpriteBatchContract(item: "{item}")'
             for item in ("box", "picture", "tinted", "rounded", "clip", "additive")
+        ),
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasLettersMatchTheirOutlines(scale: {scale})"
+            for scale in (1, 1.25, 1.5, 2)
         ),
         *(
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasNamesTheRowWithAnInvalidTexture(foreign: {foreign})"

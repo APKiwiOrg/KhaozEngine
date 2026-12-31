@@ -89,7 +89,7 @@ internal sealed unsafe class NativeFont : IDisposable
         _token = 0;
     }
 
-    ulong Token => _token != 0 ? _token : throw new ObjectDisposedException(nameof(NativeFont));
+    internal ulong Token => _token != 0 ? _token : throw new ObjectDisposedException(nameof(NativeFont));
 
     static void Check(int status, khaoz_text_refusal refusal)
     {

@@ -52,6 +52,7 @@ static const uint Arc = 4;
 static const uint Triangles = 5;
 static const uint LayerComposite = 256;
 static const uint Shadow = 10;
+static const uint Letter = 13;
 static const uint PlainKind = 511u;
 static const uint PixelEdges = 512u;
 static const uint PlainAdditive = 1024u;
@@ -72,11 +73,13 @@ uint absoluteVertexIndex(uint vertex)
 bool isPlain(uint offset, uint4 meta)
 {
     uint kind = meta.x;
-    if (kind != Box && kind != Image && kind != LayerComposite)
+    if (kind != Box && kind != Image && kind != LayerComposite && kind != Letter)
         return false;
     if (Instances.Load(offset + 208u) != 0 || asfloat(Instances.Load(offset + 180u)) != 0
         || asfloat(Instances.Load(offset + 192u)) != 0)
         return false;
+    if (kind == Letter)
+        return true;
     if (kind == LayerComposite)
         return meta.w == 0;
     if (any(asfloat(Instances.Load4(offset + 32u)) != 0))
@@ -153,8 +156,11 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
                 result.plain |= PixelEdges;
             if ((meta.y & 1u) != 0)
                 result.plain |= PlainAdditive;
-            result.paint = meta.x == Box ? premultiply(color, 1, (meta.y & 1u) != 0) : color;
-            if (meta.x != Box)
+            bool single = meta.x == Box || meta.x == Letter;
+            result.paint = single ? premultiply(color, 1, (meta.y & 1u) != 0) : color;
+            if (meta.x == Letter)
+                result.source = asfloat(Instances.Load4(offset + 64u));
+            if (!single)
             {
                 float2 axes = asfloat(uint2(Instances.Load(offset + 176u), Instances.Load(offset + 196u)));
                 float2 uv = (point - edges.xy) / (edges.zw - edges.xy);
@@ -171,6 +177,12 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
     return result;
 }
 
+// The place of a letter on its page belongs to whole pixels, so no sampler takes part.
+float letterCoverage(float2 devicePoint, float2 page)
+{
+    return MaskPicture.Load(int3(int2(devicePoint + page), 0)).r;
+}
+
 float4 plainFragment(CanvasFragment input)
 {
     uint kind = input.plain & PlainKind;
@@ -178,6 +190,8 @@ float4 plainFragment(CanvasFragment input)
     float coverage = whole ? 1 : rectCoverage(input.edges, input.position.xy);
     if (kind == Box)
         return input.paint * coverage;
+    if (kind == Letter)
+        return input.paint * (coverage * letterCoverage(input.position.xy, input.source.xy));
     float2 uv = whole ? input.uv : input.source.xy + input.source.zw * saturate(input.uv);
     float4 sampleColor = Picture.SampleLevel(PictureSampler, uv, 0);
     if (kind == LayerComposite)
@@ -222,21 +236,21 @@ float2 shapeCoverage(CanvasInstance item, float2 devicePoint, float2 p, float4 i
     if (clipClass < 0)
         return 0;
 
-    bool coverTriangle = item.meta.x == Triangles;
+    bool coverQuad = item.meta.x == Triangles || item.meta.x == Letter;
     bool hasBorder = item.meta.x == Box && item.parameters.x > 0;
     bool hasInterior = hasBorder && all(innerBounds.zw > innerBounds.xy);
     float2 pixelSize = abs(float2(item.inverseX.x, item.inverseY.y));
     bool axisAligned = item.inverseX.y == 0 && item.inverseY.x == 0;
     if (clipClass > 0 && axisAligned && (item.meta.x != Arc || all(pixelSize == 1)))
     {
-        float outer = coverTriangle ? 1
+        float outer = coverQuad ? 1
             : (item.meta.x == Arc ? arcCoverage(item.bounds.xy, item.parameters, p) : roundedCoverage(item.bounds, item.radii, p, pixelSize));
         float inner = hasInterior ? roundedCoverage(innerBounds, innerRadii, p, pixelSize) : 0;
         return float2(outer, min(inner, outer));
     }
 
     float pixelRadius = localPixelRadius(item.inverseX, item.inverseY);
-    int outerClass = coverTriangle ? 1 : classifyShape(coverageDistance(item, p), pixelRadius);
+    int outerClass = coverQuad ? 1 : classifyShape(coverageDistance(item, p), pixelRadius);
     if (outerClass < 0)
         return 0;
     int innerClass = hasInterior ? classifyShape(roundedDistance(innerBounds, innerRadii, p), pixelRadius) : -1;
@@ -340,6 +354,8 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
             color *= Picture.SampleLevel(PictureSampler, input.uv, 0);
         return premultiply(color, coverage.x, additive);
     }
+    if (kind == Letter)
+        return premultiply(item.color, coverage.x * letterCoverage(devicePoint, item.parameters.xy), additive);
     if (kind == LayerComposite)
     {
         float2 uv = (p - item.bounds.xy) / (item.bounds.zw - item.bounds.xy);

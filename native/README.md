@@ -2768,6 +2768,7 @@ bottom right and bottom left. Array field indices in the table start at zero.
 | Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
 | Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
 | Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
+| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`. `color` is the ink. `data` names an entry of the text table. |
 | Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
 | Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
 
@@ -2784,10 +2785,25 @@ center and x and y radii for a radial fill. `tile` is x, y, width and height for
 `stop_count` offsets and RGBA quadruples in `offsets` and `colors` hold up to eight stops, in strictly increasing
 order from zero to one. Solid fills use one stop. Validation checks call tables even when their entries are unused.
 
+A 32-byte entry of the text table has the font token, the style of `khaoz_text_measure`, the first unit and the count of
+units of its piece in the UTF-16 text of the call, and a reserved word. Several rows may name one entry. The row draws
+exactly what `khaoz_text_measure` measures with that style and breaks no line.
+
+Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
+baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
+and nothing is filtered. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
+rounding inside a layer cannot move a letter. A letter is drawn once for each size and quarter and kept in pages of one byte a pixel, 1024
+pixels wide and high. No place of a page is written twice. A page that no recording used for 240 recordings goes back as
+a whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
+them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
+
+A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
+
 Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
 A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
 unreferenced table entry. `NONFINITE` identifies NaN or infinity. `RANGE` identifies a finite value outside the
-input limit. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
+input limit. `FONT` identifies a font token that is not open or a letter that the font cannot draw, `TEXT` a piece
+outside the text of the call. `MARGIN` identifies invalid frame margins, and `NEGATIVE_SIZE` identifies an invalid extent.
 
 Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
 the complete display scale. Turned layers sample the captured image through the affine map. Isolated targets keep
@@ -2808,8 +2824,9 @@ closed ends normally.
 from a player or a server**, because it checks no offset that it finds there. Two guards stand in front of it.
 [`font_tables.cpp`](src/render/text/font_tables.cpp) refuses a file that was cut off: every table has to lie inside the
 file and be as long as the counts in it say. An assertion of stb ends the call with the reason `FONT_DATA` and never
-the process. Fonts with PostScript outlines and collections of several fonts are refused as another format, because
-stb reads the first kind without knowing where its table ends.
+the process. Fonts with PostScript outlines (`.otf`) and collections of several fonts (`.ttc`) are refused as another
+format. We ship only `.ttf`, and stb reads the outlines of the first kind without knowing where their table ends. A file
+without known bounds does not get into the engine.
 
 | Rule | Meaning |
 | --- | --- |

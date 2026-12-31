@@ -2,6 +2,7 @@
 #define KHAOZ_CANVAS_H
 
 #include "khaoz_render.h"
+#include "khaoz_text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -11,6 +12,7 @@ extern "C" {
 #define KHAOZ_CANVAS_NO_ROW 0xffffffffu
 #define KHAOZ_CANVAS_MAX_ROWS 65536u
 #define KHAOZ_CANVAS_MAX_NESTING 32u
+#define KHAOZ_CANVAS_MAX_LETTERS 1048576u
 
 typedef uint64_t khaoz_canvas_token;
 
@@ -26,7 +28,8 @@ enum khaoz_canvas_kind {
     KHAOZ_CANVAS_TRANSFORM_END,
     KHAOZ_CANVAS_SHADOW,
     KHAOZ_CANVAS_LAYER_BEGIN,
-    KHAOZ_CANVAS_LAYER_END
+    KHAOZ_CANVAS_LAYER_END,
+    KHAOZ_CANVAS_TEXT
 };
 
 enum khaoz_canvas_flags {
@@ -65,7 +68,9 @@ enum khaoz_canvas_reason {
     KHAOZ_CANVAS_REASON_TRANSFORM,
     KHAOZ_CANVAS_REASON_OPACITY,
     KHAOZ_CANVAS_REASON_MARGIN,
-    KHAOZ_CANVAS_REASON_RANGE
+    KHAOZ_CANVAS_REASON_RANGE,
+    KHAOZ_CANVAS_REASON_FONT,
+    KHAOZ_CANVAS_REASON_TEXT
 };
 
 typedef struct khaoz_canvas_picture {
@@ -84,6 +89,15 @@ typedef struct khaoz_canvas_fill {
     float offsets[8];
     float colors[32];
 } khaoz_canvas_fill;
+
+/* A piece of the UTF-16 text of a call. The style is the one that khaoz_text_measure takes. */
+typedef struct khaoz_canvas_text {
+    khaoz_text_font_token font;
+    khaoz_text_style style;
+    uint32_t start;
+    uint32_t unit_count;
+    uint32_t reserved;
+} khaoz_canvas_text;
 
 /* The Canvas area in native/README.md defines the row fields, flags and tables. */
 typedef struct khaoz_canvas_row {
@@ -118,12 +132,21 @@ typedef struct khaoz_canvas_record_desc {
     const khaoz_canvas_fill* fills;
     const khaoz_canvas_picture* pictures;
     uint32_t picture_count;
+    uint32_t text_count;
+    const khaoz_canvas_text* texts;
+    const uint16_t* units;
+    uint32_t unit_count;
+    uint32_t reserved;
 } khaoz_canvas_record_desc;
 
 typedef struct khaoz_canvas_result {
     uint32_t draws;
     uint32_t layers;
     uint64_t layer_pool_bytes;
+    uint64_t letter_page_bytes;
+    uint32_t letter_pages;
+    /* Pages above the limit of the pool, because the frames of the moment need them. */
+    uint32_t letter_pages_over_limit;
 } khaoz_canvas_result;
 
 typedef struct khaoz_canvas_refusal {

@@ -66,7 +66,8 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
                                {desc.fills, desc.fill_count},
                                {desc.pictures, desc.picture_count},
                                {desc.width, desc.height},
-                               pixel_limit_};
+                               pixel_limit_,
+                               {{desc.texts, desc.text_count}, {desc.units, desc.unit_count}}};
     plan_.read(display);
     const auto picture_rows = plan_.picture_rows();
     for (size_t i = 0; i < picture_rows.size(); ++i)
@@ -86,6 +87,12 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
 
     layers_.begin(pictures_);
     result.layer_pool_bytes = layers_.bytes();
+    auto& letters = plan_.letters();
+    letters.upload(gpu_);
+    const auto pages = letters.use();
+    result.letter_page_bytes = pages.bytes;
+    result.letter_pages = pages.pages;
+    result.letter_pages_over_limit = pages.over_limit;
     const auto instances = plan_.instances();
     if (instances.empty())
         return;
@@ -112,6 +119,10 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         if (image.layer != 0) {
             image.texture = active_targets_[image.layer].picture.id();
             image.layer = 0;
+        }
+        if (image.letters != 0) {
+            image.mask = letters.picture(image.letters - 1).id();
+            image.letters = 0;
         }
         draw_sets_.push_back(pictures_.prepare(image, batch.first_image_row));
     }
@@ -151,6 +162,7 @@ void state::abandon() noexcept {
     uploads_.abandon();
     pictures_.abandon();
     layers_.abandon();
+    plan_.letters().abandon();
     layout_.abandon();
     view_.abandon();
     for (auto& [key, pipeline] : pipelines_)

@@ -29,7 +29,15 @@ class pen {
     // An empty shape for a character that takes no room.
     letter place(char32_t code);
     void place(std::span<const uint16_t> text);
-    void place_ellipsis();
+    void place_ellipsis() {
+        place_ellipsis([](const letter&) {});
+    }
+    template <class Draw> void place_ellipsis(const Draw& draw) {
+        constexpr char32_t ellipsis = 0x2026;
+        const bool whole = face_->has(ellipsis);
+        for (int part = 0; part < (whole ? 1 : 3); ++part)
+            draw(place(whole ? ellipsis : U'.'));
+    }
     // Sums in reading order and single precision, as SpriteFont does, so a line breaks at the same word.
     [[nodiscard]] float width() const noexcept { return x_; }
 

@@ -17,6 +17,7 @@ internal enum khaoz_canvas_kind
     KHAOZ_CANVAS_SHADOW,
     KHAOZ_CANVAS_LAYER_BEGIN,
     KHAOZ_CANVAS_LAYER_END,
+    KHAOZ_CANVAS_TEXT,
 }
 
 internal enum khaoz_canvas_flags
@@ -67,6 +68,8 @@ internal enum khaoz_canvas_reason
     KHAOZ_CANVAS_REASON_OPACITY,
     KHAOZ_CANVAS_REASON_MARGIN,
     KHAOZ_CANVAS_REASON_RANGE,
+    KHAOZ_CANVAS_REASON_FONT,
+    KHAOZ_CANVAS_REASON_TEXT,
 }
 
 internal partial struct khaoz_canvas_picture
@@ -130,6 +133,23 @@ internal partial struct khaoz_canvas_fill
     {
         public float e0;
     }
+}
+
+internal partial struct khaoz_canvas_text
+{
+    [NativeTypeName("khaoz_text_font_token")]
+    public ulong font;
+
+    public khaoz_text_style style;
+
+    [NativeTypeName("uint32_t")]
+    public uint start;
+
+    [NativeTypeName("uint32_t")]
+    public uint unit_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_canvas_row
@@ -244,6 +264,21 @@ internal unsafe partial struct khaoz_canvas_record_desc
 
     [NativeTypeName("uint32_t")]
     public uint picture_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint text_count;
+
+    [NativeTypeName("const khaoz_canvas_text *")]
+    public khaoz_canvas_text* texts;
+
+    [NativeTypeName("const uint16_t *")]
+    public ushort* units;
+
+    [NativeTypeName("uint32_t")]
+    public uint unit_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_canvas_result
@@ -256,6 +291,15 @@ internal partial struct khaoz_canvas_result
 
     [NativeTypeName("uint64_t")]
     public ulong layer_pool_bytes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong letter_page_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint letter_pages;
+
+    [NativeTypeName("uint32_t")]
+    public uint letter_pages_over_limit;
 }
 
 internal partial struct khaoz_canvas_refusal
@@ -301,4 +345,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_CANVAS_MAX_NESTING 32u")]
     public const uint KHAOZ_CANVAS_MAX_NESTING = 32U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_MAX_LETTERS 1048576u")]
+    public const uint KHAOZ_CANVAS_MAX_LETTERS = 1048576U;
 }

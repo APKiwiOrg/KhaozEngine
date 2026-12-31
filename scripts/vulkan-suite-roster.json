@@ -1298,6 +1298,7 @@
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerClampsAdditiveColorLikeTheTarget",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerMatchesInlineDevicePixels",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLayerPoolReusesAndReleasesResizedTargets",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasLettersMatchTheirOutlines",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasMatchesTheSpriteBatchContract",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasNamesTheRowWithAnInvalidTexture",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder",

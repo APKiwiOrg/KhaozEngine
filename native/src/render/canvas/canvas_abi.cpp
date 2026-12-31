@@ -135,6 +135,9 @@ khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const kha
         if (desc->fill_count > KHAOZ_CANVAS_MAX_ROWS || (desc->fill_count != 0 && !desc->fills) ||
             desc->picture_count > KHAOZ_CANVAS_MAX_ROWS || (desc->picture_count != 0 && !desc->pictures))
             throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
+        if (desc->text_count > KHAOZ_CANVAS_MAX_ROWS || (desc->text_count != 0 && !desc->texts) ||
+            desc->unit_count > KHAOZ_TEXT_MAX_UNITS || (desc->unit_count != 0 && !desc->units))
+            throw input_failure{KHAOZ_CANVAS_REASON_COUNT};
         owner->record(*desc, *result);
     });
 }

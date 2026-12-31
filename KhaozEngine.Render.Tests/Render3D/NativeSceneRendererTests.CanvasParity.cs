@@ -3,7 +3,9 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render2D.Internal;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.Native;
@@ -63,6 +65,7 @@ public sealed partial class NativeSceneRendererTests
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var commands = factory.CreateCommandList();
         using var canvas = new NativeCanvas(device);
+        using var font = new NativeFont(DefaultFont.Bytes);
 
         using (GpuRecording.Open(device, commands, nameof(CanvasReusesManagedStorageAtWarmCounts)))
         {
@@ -91,6 +94,9 @@ public sealed partial class NativeSceneRendererTests
             rows.BeginClip(new Vector4(0, 0, 40, 40), new Vector4(2));
             for (int i = 0; i < count; i++)
                 rows.Box(new Vector4(i % 20, i / 20, 1, 1), Vector4.One);
+            Span<char> number = stackalloc char[8];
+            count.TryFormat(number, out int digits);
+            rows.Text(font, number[..digits], Vector2.Zero, new khaoz_text_style { size = 14 }, Vector4.One);
             rows.EndClip();
         }
     }

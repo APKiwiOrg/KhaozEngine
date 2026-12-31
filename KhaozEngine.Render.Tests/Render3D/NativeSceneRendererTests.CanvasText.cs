@@ -1,0 +1,124 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render2D;
+using KhaozEngine.Render2D.Internal;
+using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.Native;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_canvas_flags;
+using static KhaozEngine.Native.Interop.khaoz_text_flags;
+
+namespace KhaozEngine.Tests.Render3D;
+
+public sealed partial class NativeSceneRendererTests
+{
+    [NativeTheory]
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    [InlineData(2f)]
+    public void VulkanCanvasLettersMatchTheirOutlines(float scale)
+    {
+        using var device = new CppVulkanProvider().CreateHeadless().Device;
+        CanvasLettersMatchTheirOutlines(device, scale);
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    [InlineData(2f)]
+    public void MetalCanvasLettersMatchTheirOutlines(float scale)
+    {
+        using var device = new CppMetalProvider().CreateHeadless().Device;
+        CanvasLettersMatchTheirOutlines(device, scale);
+    }
+
+    static void CanvasLettersMatchTheirOutlines(IGpuDevice device, float scale)
+    {
+        const int width = 360;
+        const int height = 440;
+        var move = new Vector2(0.3f, 0.4f);
+        var white = Vector4.One;
+        var tint = new Vector4(0.2f, 0.7f, 1, 0.8f);
+        var rows = new CanvasRows();
+        using var font = new NativeFont(DefaultFont.Bytes);
+        var reference = new CanvasTextReference(new FontOutlines(DefaultFont.Bytes), width, height);
+
+        rows.BeginTransform(Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(move));
+        Line("AVgäß Töne Wort 1.5", new Vector2(4, 3.3f), 12, white);
+        Line("Qüjx%&@ 4826 {fil}", new Vector2(4.4f, 19), 14, tint);
+        Line("Sö", new Vector2(120, 18), 64, white);
+
+        var pane = new Vector4(6.2f, 42.3f, 60, 24);
+        rows.BeginClip(pane, new Vector4(9));
+        Line("Wogen", new Vector2(4, 40), 22, white, clip: p => InPane(p, 9));
+        rows.EndClip();
+        pane = new Vector4(6.2f, 72.3f, 50.5f, 11.4f);
+        rows.BeginClip(pane);
+        Line("Hamburg", new Vector2(4, 70), 16, tint, clip: p => InPane(p, 0));
+        rows.EndClip();
+
+        pane = new Vector4(3.3f, 92.6f, 100, 24);
+        rows.BeginLayer(pane, 0.6f);
+        Line("Ebene grau", new Vector2(4, 94), 16, white, opacity: 0.6f);
+        rows.EndLayer();
+        Line("plus", new Vector2(9, 95), 14, tint, additive: true);
+        rows.EndTransform();
+
+        byte[] actual = RenderCanvasText(device, rows, width, height);
+        float worst = 0;
+        string found = "";
+        for (int index = 0; index < reference.Pixels.Length; index++)
+        for (int channel = 0; channel < 4; channel++)
+        {
+            float expected = Math.Min(1, reference.Pixels[index][channel]) * 255;
+            float difference = MathF.Abs(expected - actual[index * 4 + channel]);
+            if (difference <= worst) continue;
+            worst = difference;
+            found = $"({index % width}, {index / width}) channel {channel}, expected {expected}, got {actual[index * 4 + channel]}";
+        }
+        // One row of the 16 by 16 samples is 16 levels, and a flat edge falls between two rows.
+        Assert.True(worst <= 16, $"Difference {worst} at {found}.");
+
+        void Line(string text, Vector2 place, float size, Vector4 color, float opacity = 1, bool additive = false,
+            Func<Vector2, bool>? clip = null)
+        {
+            rows.Text(font, text, place, new khaoz_text_style { size = size, flags = (uint)KHAOZ_TEXT_NO_KERNING }, color,
+                additive ? (uint)KHAOZ_CANVAS_ADDITIVE : 0);
+            reference.Text(text, place, size, color, scale, move, opacity, additive, clip);
+        }
+
+        bool InPane(Vector2 device, float radius)
+        {
+            Vector2 p = (device - move) / scale - new Vector2(pane.X, pane.Y);
+            var extent = new Vector2(pane.Z, pane.W);
+            if (p.X < 0 || p.Y < 0 || p.X >= extent.X || p.Y >= extent.Y) return false;
+            Vector2 corner = Vector2.Max(Vector2.Abs(p - extent / 2) - extent / 2 + new Vector2(radius), Vector2.Zero);
+            return radius == 0 || corner.Length() <= radius;
+        }
+    }
+
+    static byte[] RenderCanvasText(IGpuDevice device, CanvasRows rows, int width, int height)
+    {
+        var factory = device.Factory;
+        using var canvas = new NativeCanvas(device);
+        using var target = factory.CreateTexture(GpuTextureDescription.Texture2D((uint)width, (uint)height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, target);
+        using var commands = factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(RenderCanvasText)))
+        {
+            commands.SetFramebuffer(framebuffer);
+            commands.ClearColorTarget(0, new Color(0, 0, 0, 0));
+            canvas.Record(commands, framebuffer, rows);
+        }
+        device.Submit(commands);
+        return GpuReadback.ToRgba(device, target, width, height);
+    }
+}

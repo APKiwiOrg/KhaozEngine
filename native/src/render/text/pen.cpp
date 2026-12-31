@@ -47,16 +47,6 @@ void pen::place(std::span<const uint16_t> text) {
     }
 }
 
-void pen::place_ellipsis() {
-    constexpr char32_t ellipsis = 0x2026;
-    if (face_->has(ellipsis)) {
-        place(ellipsis);
-        return;
-    }
-    for (int dot = 0; dot < 3; ++dot)
-        place(U'.');
-}
-
 float measure(const font& face, const khaoz_text_style& style, std::span<const uint16_t> text) {
     pen line{face, style};
     line.place(text);

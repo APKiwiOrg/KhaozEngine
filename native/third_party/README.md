@@ -44,7 +44,8 @@ patch context and compiles the generated header.
 `stb_truetype.h` comes from the same stb pin and is compiled unchanged. The [text area](../README.md#text-area) of the
 render domain uses it for letters, their advances and their kerning. It reads only font files that we ship ourselves,
 never one from a player or a server, because its reader does not check the offsets in a file and gives no security
-guarantee.
+guarantee. Only `.ttf` ships. An `.otf` or a `.ttc` file is refused, because a file without known bounds does not get
+into the engine.
 
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or
 security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads

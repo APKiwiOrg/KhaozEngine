@@ -37,6 +37,7 @@ class font {
     // Pixels in one font unit.
     [[nodiscard]] float scale(float size) const noexcept;
     [[nodiscard]] khaoz_text_metrics metrics(float size) const noexcept;
+    [[nodiscard]] const truetype& outlines() const noexcept { return file_; }
 
   private:
     [[nodiscard]] glyph read(char32_t code) const;

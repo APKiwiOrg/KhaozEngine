@@ -1,8 +1,8 @@
 target_sources(khaoz_render_objects PRIVATE text/call_memory.cpp text/font.cpp text/font_refusal.cpp
-    text/font_registry.cpp text/font_tables.cpp text/line_breaker.cpp text/pen.cpp text/text_abi.cpp text/truetype.cpp)
+    text/font_registry.cpp text/font_tables.cpp text/letter_pages.cpp text/line_breaker.cpp text/pen.cpp text/text_abi.cpp text/truetype.cpp)
 target_include_directories(khaoz_render_objects SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
 set_source_files_properties(text/text_abi.cpp PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
-set_source_files_properties(text/font.cpp text/line_breaker.cpp text/pen.cpp text/truetype.cpp
+set_source_files_properties(text/font.cpp text/letter_pages.cpp text/line_breaker.cpp text/pen.cpp text/truetype.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 
 if(BUILD_TESTING)

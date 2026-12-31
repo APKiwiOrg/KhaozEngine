@@ -13,7 +13,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_inputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp")
     khaoz_add_doctest(render.Cpu.CanvasPlan 15 --test-suite=CanvasPlan)
-    khaoz_add_doctest(render.Cpu.CanvasText 10 --test-suite=CanvasText)
+    khaoz_add_doctest(render.Cpu.CanvasText 12 --test-suite=CanvasText)
     set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp" TARGET_DIRECTORY khaoz_native_tests
         APPEND PROPERTY COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 

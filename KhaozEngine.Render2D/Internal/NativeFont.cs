@@ -12,6 +12,7 @@ internal sealed class NativeFontException(int status, khaoz_text_refusal refusal
     internal int Status { get; } = status;
     internal khaoz_text_reason Reason { get; } = (khaoz_text_reason)refusal.reason;
     internal uint Table { get; } = refusal.table;
+    internal uint Piece { get; } = refusal.piece;
 }
 
 /// <summary>Owns one native font. Any thread may measure with it until it is disposed.</summary>
@@ -113,7 +114,7 @@ internal sealed unsafe class NativeFont : IDisposable
 
     internal ulong Token => _token != 0 ? _token : throw new ObjectDisposedException(nameof(NativeFont));
 
-    static void Check(int status, khaoz_text_refusal refusal)
+    internal static void Check(int status, khaoz_text_refusal refusal)
     {
         if (status != 0) throw new NativeFontException(status, refusal);
     }

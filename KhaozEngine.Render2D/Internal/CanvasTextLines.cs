@@ -11,6 +11,7 @@ internal readonly record struct CanvasTextFormat(float Size, float Spacing, floa
 {
     internal const float CoordinateLimit = KHAOZ_TEXT_MAX_NUMBER;
     internal const float ThickenLimit = KHAOZ_TEXT_MAX_THICKEN;
+    internal const float EdgeLimit = KHAOZ_CANVAS_MAX_TEXT_EDGE;
 
     internal khaoz_text_style Native(uint flags = 0) =>
         new() { size = Size, spacing = Spacing, thicken = Thicken, flags = flags };
@@ -59,9 +60,9 @@ internal sealed class CanvasTextLines
     }
 
     internal void Record(CanvasRows rows, NativeFont face, CanvasTextFormat format, string text,
-        int index, Vector2 place, Vector4 ink)
+        int index, Vector2 place, Vector4 ink, CanvasTextOutline outline, CanvasTextShadow shadow)
     {
         ref readonly khaoz_text_line line = ref _lines[index];
-        rows.Text(face, text.AsSpan((int)line.start, (int)line.unit_count), place, format.Native(line.flags), ink);
+        rows.Text(face, text.AsSpan((int)line.start, (int)line.unit_count), place, format.Native(line.flags), ink, outline, shadow);
     }
 }

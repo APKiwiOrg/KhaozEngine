@@ -24,7 +24,9 @@ class pen {
         float x;
     };
 
-    pen(const font& face, const khaoz_text_style& style);
+    // Sets nothing and has no width.
+    pen() = default;
+    pen(const font& face, const khaoz_text_style& style, bool after_space = false);
 
     // An empty shape for a character that takes no room.
     letter place(char32_t code);
@@ -40,14 +42,17 @@ class pen {
     }
     // Sums in reading order and single precision, as SpriteFont does, so a line breaks at the same word.
     [[nodiscard]] float width() const noexcept { return x_; }
+    [[nodiscard]] bool after_space() const noexcept { return after_space_; }
+    // The room between the last letter and one of another style.
+    [[nodiscard]] float spacing_behind() const noexcept { return last_.index != 0 ? spacing_ : 0; }
 
   private:
-    const font* face_;
-    float scale_;
-    float spacing_;
-    bool kerning_;
-    bool equal_figures_;
-    bool collapse_spaces_;
+    const font* face_{};
+    float scale_{};
+    float spacing_{};
+    bool kerning_{};
+    bool equal_figures_{};
+    bool collapse_spaces_{};
     bool after_space_{};
     glyph last_{};
     float x_{};

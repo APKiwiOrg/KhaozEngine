@@ -49,6 +49,9 @@ font::font(std::span<const uint8_t> file) : bytes_(checked_copy(file)), file_(by
         ascii_pairs_[pair] = static_cast<int16_t>(file_.kerning(left.index, right.index));
     }
     lines_ = read_lines(file_);
+    capital_height_ = file_.vertical_box(file_.find(U'H')).top;
+    if (capital_height_ == 0)
+        capital_height_ = vertical_.ascent / 2;
 }
 
 glyph font::read(char32_t code) const {
@@ -68,6 +71,8 @@ int font::kerning(glyph left, glyph right) const {
 }
 
 float font::scale(float size) const noexcept { return size / static_cast<float>(vertical_.em); }
+
+float font::capital_height(float size) const noexcept { return static_cast<float>(capital_height_) * scale(size); }
 
 float font::growth(float size, float thicken) const noexcept {
     // With more than this part of the size, the openings of an "a" or an "e" fill up in small text.

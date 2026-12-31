@@ -61,8 +61,33 @@ namespace KhaozEngine.Tests.Render2D
                         Assert.Equal(expected, Shown(text, lines.AsSpan(0, (int)result.line_count)));
                         for (int line = 0; line < expected.Count; line++)
                             Assert.Equal(managed.Measure(expected[line]).X, lines[line].width);
+                        AssertOnePieceHasTheseLines(native, text, style, width, options, lines.AsSpan(0, expected.Count));
                     }
                 }
+            }
+        }
+
+        static void AssertOnePieceHasTheseLines(NativeFont font, string text, khaoz_text_style style, float width,
+            khaoz_text_break_options options, ReadOnlySpan<khaoz_text_line> expected)
+        {
+            const khaoz_text_align right = khaoz_text_align.KHAOZ_TEXT_ALIGN_RIGHT;
+            Span<khaoz_text_paragraph_line> lines = stackalloc khaoz_text_paragraph_line[expected.Length + 1];
+            Span<khaoz_text_run> runs = stackalloc khaoz_text_run[2 * lines.Length + 1];
+            Span<khaoz_text_line> aligned = stackalloc khaoz_text_line[expected.Length + 1];
+            font.Break(text, style, width, options, right, aligned);
+            khaoz_text_paragraph_result result = NativeParagraph.Break(text,
+                [NativeParagraph.Text(font, style, 20, text.Length)], width, options, right, lines, runs);
+            Assert.Equal(expected.Length, (int)result.line_count);
+            Assert.Equal(KhaozNative.KHAOZ_TEXT_END, result.next);
+            for (int line = 0; line < expected.Length; line++)
+            {
+                Assert.Equal(expected[line].width, lines[line].width);
+                Assert.Equal(aligned[line].x, lines[line].x);
+                Assert.Equal(expected[line].unit_count == 0 ? 0u : 1u, lines[line].run_count);
+                if (lines[line].run_count == 0) continue;
+                khaoz_text_run run = runs[(int)lines[line].first_run];
+                Assert.Equal((expected[line].start, expected[line].unit_count, expected[line].flags, expected[line].width, aligned[line].x),
+                    (run.start, run.unit_count, run.flags, run.width, run.x));
             }
         }
 

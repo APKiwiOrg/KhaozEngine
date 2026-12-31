@@ -1,0 +1,62 @@
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Gui.Styles;
+using KhaozEngine.Render2D.Internal;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_text_flags;
+using static KhaozEngine.Tests.Gui.ThemeFixture;
+
+namespace KhaozEngine.Tests.Gui;
+
+public sealed class ThemeIconDrawingTests
+{
+    [Fact]
+    public void An_icon_records_the_state_paint_without_fitting_or_growing_its_outline()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json =>
+        {
+            Set(json, "icons", """{"font":"plain","names":{"mark":"0078"}}""");
+            Set(json, "styles/box", """
+                {"ink":"#ff8000","content":{"tint":"#80ff40","grey":0.5,"bright":0.25,"opacity":0.5}}
+                """);
+        });
+        fixture.WriteRenderableFont();
+        using var device = new TreeViewDrawRig.Device();
+        var notices = new List<ThemeNotice>();
+        using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, false), notices.Add);
+        var rows = new CanvasRows();
+        var draw = new ThemeIconDrawing(rows);
+        var box = new ThemeBox(default, default, default, assets.Styles.Style("box"), ThemeBlend.At(StyleState.Rest), false, false);
+        var glyph = assets.Font(0).GlyphBounds('x');
+        var origin = new Vector2(12.622f, 26.497f) + new Vector2(glyph.X + glyph.Z, glyph.Y + glyph.W) * 12 - new Vector2(12);
+        IconNumber icon = assets.Styles.Icon("mark");
+
+        draw.Icon(assets, box, icon, origin, 24);
+        var row = rows.Written[0];
+        var style = rows.Tables.Texts[0].style;
+        Assert.Equal((24f, 0f, (uint)KHAOZ_TEXT_NO_HEIGHT_FIT), (style.size, style.thicken, style.flags));
+        Assert.Equal(12.5f, row.bounds[0]);
+        Assert.Equal(26f, row.bounds[1] + assets.Font(0).VerticalMetrics(24).X, 4);
+        Assert.Equal(0.60483f, row.color[0], 4);
+        Assert.Equal(0.60483f, row.color[1], 4);
+        Assert.Equal(0.29107f, row.color[2], 4);
+        Assert.Equal(0.5f, row.color[3]);
+
+        draw.Icon(assets, box, assets.Styles.Icon("missing"), origin, 24);
+        draw.Icon(assets, box, assets.Styles.Icon("missing"), origin, 24);
+        Assert.Single(rows.Written.ToArray());
+        Assert.Single(notices, notice => notice.Kind == ThemeNoticeKind.IconUnknown);
+    }
+
+    [Fact]
+    public void An_icon_mapping_without_a_glyph_refuses_the_theme()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, json => Set(json, "icons", """{"font":"plain","names":{"mark":"10ffff"}}"""));
+        fixture.WriteRenderableFont();
+        var refusal = Assert.Throws<ThemeRefusedException>(() => PreparedTheme.Read(fixture.Library, Main, 1, false));
+        Assert.Equal((ThemeRefusal.IconGlyphMissing, "plain.ttf", "icons", "names", "mark"),
+            (refusal.Reason, refusal.File, refusal.Part, refusal.Name, refusal.Field));
+    }
+}

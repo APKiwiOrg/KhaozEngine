@@ -39,6 +39,21 @@ void check_style(const khaoz_text_style& style, uint32_t row) {
         throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, row};
 }
 
+// Layout pixels: the width of the outline on each side, and the radius of the blur as in CSS.
+struct text_edges {
+    float outline;
+    float soft;
+};
+
+text_edges edges_of(const khaoz_canvas_row& row) { return {row.parameters[0], row.parameters[1]}; }
+
+void check_edges(const khaoz_canvas_row& row, uint32_t index) {
+    require_coordinates(std::span{row.parameters, 2}, index);
+    const auto [outline, soft] = edges_of(row);
+    if (outline < 0 || soft < 0)
+        throw input_failure{KHAOZ_CANVAS_REASON_RANGE, index};
+}
+
 } // namespace
 
 void text_rows::begin(const text_tables& tables) {
@@ -65,10 +80,11 @@ void text_rows::check(const source& from) {
 }
 
 void text_rows::read(const khaoz_canvas_row& row, uint32_t index, const text_target& target) {
-    if ((row.flags & ~uint32_t{KHAOZ_CANVAS_ADDITIVE}) != 0)
+    if ((row.flags & ~(uint32_t{KHAOZ_CANVAS_ADDITIVE} | KHAOZ_CANVAS_BASELINE)) != 0)
         throw input_failure{KHAOZ_CANVAS_REASON_FLAGS, index};
     require_coordinates(std::span{row.bounds, 2}, index);
     require_coordinates(row.color, index);
+    check_edges(row, index);
     if (row.data == 0 || row.data > tables_.texts.size())
         throw input_failure{KHAOZ_CANVAS_REASON_TABLE, index};
     const source from{&tables_.texts[row.data - 1], index};
@@ -91,21 +107,31 @@ void text_rows::append(const khaoz_canvas_row& row, const source& from, const te
     if (!axis_aligned(mapping) || scale_x <= 0 || scale_y <= 0 || style.size * scale_y > largest_at_rest)
         throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, from.row};
 
+    const auto [outline, soft] = edges_of(row);
+    if (std::max(outline, soft) * std::max(scale_x, scale_y) > KHAOZ_CANVAS_MAX_TEXT_EDGE)
+        throw input_failure{KHAOZ_CANVAS_REASON_RANGE, from.row};
+
     const float units = font_->scale(style.size);
-    auto& letters =
-        pages_.open({from.text->font, units * scale_x, units * scale_y, font_->growth(style.size, style.thicken),
-                     (style.flags & KHAOZ_TEXT_NO_HEIGHT_FIT) != 0},
-                    font_);
+    // CSS blurs with half of the radius as the deviation.
+    auto& letters = pages_.open({.font = from.text->font,
+                                 .scale_x = units * scale_x,
+                                 .scale_y = units * scale_y,
+                                 .growth = font_->growth(style.size, style.thicken),
+                                 .outline = outline / units,
+                                 .blur = soft / 2 / units,
+                                 .exact_heights = (style.flags & KHAOZ_TEXT_NO_HEIGHT_FIT) != 0},
+                                font_);
     const float left = row.bounds[0] * scale_x + mapping.x[2];
-    const float baseline =
-        std::floor((row.bounds[1] + font_->metrics(style.size).ascent) * scale_y + mapping.y[2] + tie + 0.5F);
+    // Letters of several fonts stand on one line only when nothing is added to the place that they share.
+    const float ascent = (row.flags & KHAOZ_CANVAS_BASELINE) != 0 ? 0 : font_->metrics(style.size).ascent;
+    const float baseline = std::floor((row.bounds[1] + ascent) * scale_y + mapping.y[2] + tie + 0.5F);
     const auto& extent = target.recording.targets()[target.index].size;
     const auto clip =
         target.scopes.device_clip({0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height)});
 
     instance item{};
     item.color = {row.color[0], row.color[1], row.color[2], row.color[3]};
-    item.meta = {letter_kind, row.flags, 0, 0};
+    item.meta = {letter_kind, row.flags & KHAOZ_CANVAS_ADDITIVE, 0, 0};
     item.scope_meta[0] = clip.index;
 
     const auto draw = [&](const text::pen::letter& letter) {

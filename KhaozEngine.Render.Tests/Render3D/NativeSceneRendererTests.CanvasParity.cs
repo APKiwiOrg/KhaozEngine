@@ -96,7 +96,8 @@ public sealed partial class NativeSceneRendererTests
                 rows.Box(new Vector4(i % 20, i / 20, 1, 1), Vector4.One);
             Span<char> number = stackalloc char[8];
             count.TryFormat(number, out int digits);
-            rows.Text(font, number[..digits], Vector2.Zero, new khaoz_text_style { size = 14 }, Vector4.One);
+            rows.Text(font, number[..digits], Vector2.Zero, new khaoz_text_style { size = 14 }, Vector4.One,
+                new CanvasTextOutline(1, Vector4.UnitW), new CanvasTextShadow(Vector2.One, 3, Vector4.UnitW));
             rows.EndClip();
         }
     }

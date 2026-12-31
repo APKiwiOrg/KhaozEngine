@@ -3,6 +3,8 @@
 #include "call_memory.hpp"
 #include "contour.hpp"
 #include "font_refusal.hpp"
+#include "letter_blur.hpp"
+#include "outer_path.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -125,24 +127,16 @@ fine_outline finish(std::span<const stbtt_vertex> outline, const height_map& hei
 }
 
 struct extent {
-    int left;
-    int bottom;
-    int right;
-    int top;
+    float left;
+    float bottom;
+    float right;
+    float top;
 };
 
-extent extent_of(std::span<const stbtt_vertex> outline) {
-    extent result{outline.front().x, outline.front().y, outline.front().x, outline.front().y};
-    const auto add = [&](int x, int y) {
-        result = {std::min(result.left, x), std::min(result.bottom, y), std::max(result.right, x),
-                  std::max(result.top, y)};
-    };
-    for (const stbtt_vertex& point : outline) {
-        add(point.x, point.y);
-        if (point.type == STBTT_vcurve)
-            add(point.cx, point.cy);
-    }
-    return result;
+extent extent_of(std::span<const contour_point> points) {
+    const auto [left, right] = std::ranges::minmax(points, {}, &contour_point::x);
+    const auto [bottom, top] = std::ranges::minmax(points, {}, &contour_point::y);
+    return {left.x, bottom.y, right.x, top.y};
 }
 
 // The scales are pixels in one of the numbers of the extent.
@@ -151,12 +145,40 @@ letter_box pixels_around(const extent& numbers, float scale_x, float scale_y, fl
     constexpr float nothing = 1.0F / 128;
     const auto least = [](float value) { return static_cast<int>(std::floor(value + nothing)); };
     const auto most = [](float value) { return static_cast<int>(std::ceil(value - nothing)); };
-    letter_box result{least(static_cast<float>(numbers.left) * scale_x + shift),
-                      -most(static_cast<float>(numbers.top) * scale_y),
-                      most(static_cast<float>(numbers.right) * scale_x + shift),
-                      -least(static_cast<float>(numbers.bottom) * scale_y)};
+    letter_box result{least(numbers.left * scale_x + shift), -most(numbers.top * scale_y),
+                      most(numbers.right * scale_x + shift), -least(numbers.bottom * scale_y)};
     result.right = std::max(result.right, result.left + 1);
     result.bottom = std::max(result.bottom, result.top + 1);
+    return result;
+}
+
+// Closed lines of straight edges, one after the other, and how many points each has.
+struct flat_outline {
+    std::vector<contour_point> points;
+    std::vector<int> counts;
+};
+
+// The straight edges of an outline that are close enough at the size of the letter, or the path around them.
+flat_outline flatten(fine_outline& outline, const letter_shape& letter, call_memory& memory) {
+    // With the 0.35 pixels that stb takes itself, a pixel of a small letter is wrong by up to a third.
+    constexpr float curve_error = 0.01F;
+    const float scale = std::max(letter.scale_x, letter.heights.scale()) / outline.parts;
+    int* counts = nullptr;
+    int lines = 0;
+    const stbtt__point* next = stbtt_FlattenCurves(outline.points.data(), static_cast<int>(outline.points.size()),
+                                                   curve_error / scale, &counts, &lines, &memory);
+    flat_outline result;
+    contour line;
+    for (const int count : std::span{counts, static_cast<size_t>(next == nullptr ? 0 : lines)}) {
+        line.clear();
+        for (const auto& [x, y] : std::span{next, static_cast<size_t>(count)})
+            line.push_back({x, y});
+        next += count;
+        if (letter.outline != 0)
+            line = path_around(line, letter.outline * outline.parts);
+        result.points.insert(result.points.end(), line.begin(), line.end());
+        result.counts.push_back(static_cast<int>(line.size()));
+    }
     return result;
 }
 
@@ -207,11 +229,10 @@ vertical_extent truetype::vertical_box(uint32_t letter) const {
 }
 
 letter_box truetype::unit_box(uint32_t letter) const {
-    extent units{};
-    if (letter == 0 || stbtt_GetGlyphBox(&reader_->font, static_cast<int>(letter), &units.left, &units.bottom,
-                                         &units.right, &units.top) == 0)
+    int left = 0, bottom = 0, right = 0, top = 0;
+    if (letter == 0 || stbtt_GetGlyphBox(&reader_->font, static_cast<int>(letter), &left, &bottom, &right, &top) == 0)
         return {};
-    return {units.left, -units.top, units.right, -units.bottom};
+    return {left, -top, right, -bottom};
 }
 
 fine_outline truetype::reader::outline(const letter_shape& letter, call_memory& memory) const {
@@ -226,14 +247,22 @@ fine_outline truetype::reader::outline(const letter_shape& letter, call_memory& 
 }
 
 letter_box truetype::rough_box(const letter_shape& letter) const {
-    extent units{};
-    if (stbtt_GetGlyphBox(&reader_->font, static_cast<int>(letter.index), &units.left, &units.bottom, &units.right,
-                          &units.top) == 0)
+    int left = 0;
+    int bottom = 0;
+    int right = 0;
+    int top = 0;
+    if (stbtt_GetGlyphBox(&reader_->font, static_cast<int>(letter.index), &left, &bottom, &right, &top) == 0)
         return {};
+    const extent units{static_cast<float>(left), static_cast<float>(bottom), static_cast<float>(right),
+                       static_cast<float>(top)};
     letter_box result = pixels_around(units, letter.scale_x, letter.heights.scale(), letter.shift);
-    // A corner moves by up to twice the growth, and a height by up to two rows.
-    const int across = static_cast<int>(std::ceil(2 * letter.growth * letter.scale_x));
-    const int down = static_cast<int>(std::ceil(2 * letter.growth * letter.heights.scale()));
+    // A corner moves by up to twice the growth and four times the outline, and a height by up to two rows.
+    const float corner = 2 * letter.growth + 4 * letter.outline;
+    const auto more = [&](float scale) {
+        return static_cast<int>(std::ceil(corner * scale)) + blur_reach(letter.blur * scale);
+    };
+    const int across = more(letter.scale_x);
+    const int down = more(letter.heights.scale());
     result.left -= across;
     result.right += across;
     result.top -= down + (letter.heights.active() ? 2 : 0);
@@ -241,28 +270,34 @@ letter_box truetype::rough_box(const letter_shape& letter) const {
     return result;
 }
 
-letter_box truetype::box(const letter_shape& letter) const {
-    call_memory memory;
-    const auto outline = reader_->outline(letter, memory);
-    if (outline.points.empty())
-        return {};
-    return pixels_around(extent_of(outline.points), letter.scale_x / outline.parts,
-                         letter.heights.scale() / outline.parts, letter.shift);
-}
-
-void truetype::draw(const letter_shape& letter, const letter_box& box, std::span<uint8_t> pixels) const {
-    // With the 0.35 pixels that stb takes itself, a pixel of a small letter is wrong by up to a third.
-    constexpr float curve_error = 0.01F;
+letter_box truetype::draw(const letter_shape& letter, std::vector<uint8_t>& pixels) const {
     call_memory memory;
     auto outline = reader_->outline(letter, memory);
     const float scale_x = letter.scale_x / outline.parts;
     const float scale_y = letter.heights.scale() / outline.parts;
-    // stb takes one error for both directions and measures it at the smaller scale.
-    const auto [smaller, larger] = std::minmax(scale_x, scale_y);
-    stbtt__bitmap output{box.width(), box.height(), box.width(), pixels.data()};
-    stbtt_Rasterize(&output, curve_error * smaller / larger, outline.points.data(),
-                    static_cast<int>(outline.points.size()), scale_x, scale_y, letter.shift, 0, box.left, box.top, 1,
-                    &memory);
+    auto flat = flatten(outline, letter, memory);
+    if (flat.points.empty())
+        return {};
+
+    letter_box box = pixels_around(extent_of(flat.points), scale_x, scale_y, letter.shift);
+    const blur_size soft{letter.blur * letter.scale_x, letter.blur * letter.heights.scale()};
+    box.left -= blur_reach(soft.across);
+    box.right += blur_reach(soft.across);
+    box.top -= blur_reach(soft.down);
+    box.bottom += blur_reach(soft.down);
+
+    const size_t first = pixels.size();
+    pixels.resize(first + static_cast<size_t>(box.width()) * static_cast<size_t>(box.height()));
+    const auto drawn = std::span{pixels}.subspan(first);
+    std::vector<stbtt__point> points(flat.points.size());
+    std::ranges::transform(flat.points, points.begin(),
+                           [](const contour_point& point) { return stbtt__point{point.x, point.y}; });
+    stbtt__bitmap output{box.width(), box.height(), box.width(), drawn.data()};
+    stbtt__rasterize(&output, points.data(), flat.counts.data(), static_cast<int>(flat.counts.size()), scale_x, scale_y,
+                     letter.shift, 0, box.left, box.top, 1, &memory);
+    if (letter.blur != 0)
+        blur(drawn, box.width(), soft);
+    return box;
 }
 
 } // namespace khaoz::render::text

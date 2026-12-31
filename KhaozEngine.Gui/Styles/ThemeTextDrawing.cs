@@ -38,8 +38,7 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         ThemeTextLayout layout, ThemeTextAnchor anchor = ThemeTextAnchor.TopLeft, Color? color = null, int maxLines = int.MaxValue)
     {
         int row = assets.Styles.Row(style);
-        Color ink = box.Blend.Current == StyleState.Disabled
-            ? assets.Styles.Look(box.Style, StyleState.Disabled).Ink : assets.Styles.Table.Text(row).Color;
+        Color ink = NamedInk(assets.Styles, box, assets.Styles.Table.Text(row));
         Draw(assets, row, color ?? ink, value, bounds + new Vector4(box.Move, 0, 0), layout, anchor, maxLines);
     }
 
@@ -53,6 +52,9 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         Vector4 ink = color is { } supplied ? supplied : Vector4.Lerp(from.Ink, to.Ink, box.Blend.Share);
         Draw(assets, row, ink, value, bounds + new Vector4(box.Move, 0, 0), layout, anchor, maxLines);
     }
+
+    internal static Color NamedInk(ThemeStyles styles, in ThemeBox box, in TextLook look) =>
+        box.Blend.Current == StyleState.Disabled ? styles.Look(box.Style, StyleState.Disabled).Ink : look.Color;
 
     private void Draw(ThemeAssets assets, int row, Vector4 ink, string value, Vector4 bounds, ThemeTextLayout layout,
         ThemeTextAnchor anchor, int maxLines)
@@ -73,6 +75,7 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
         float vertical = ((int)anchor / 3) * 0.5f;
         double top = bounds.Y + ((double)bounds.W - layout.Height) * vertical;
         NativeFont face = assets.Font(look.Font);
+        CanvasTextOutline outline = ThemeTextFormat.Outline(look, factor, ink.W);
         rows.BeginClip(clip);
         CanvasTextLines lines = layout.Lines;
         for (int i = 0; i < lines.Count; i++)
@@ -80,7 +83,9 @@ internal sealed class ThemeTextDrawing(CanvasRows rows)
             float x = ThemeTextFormat.Pixels(clip.X + ((double)clip.Z - lines.Width(i)) * horizontal, 1);
             float baseline = (float)Math.Floor((top + (double)i * layout.LineHeight + layout.Baseline) * factor);
             float y = ThemeTextFormat.Pixels((double)baseline - layout.Ascent, 1);
-            lines.Record(rows, face, layout.Style, value, i, new(x, y), ink);
+            var position = new Vector2(x, y);
+            lines.Record(rows, face, layout.Style, value, i, position, ink, outline,
+                ThemeTextFormat.Shadow(look, factor, ink.W, position));
         }
         rows.EndClip();
     }

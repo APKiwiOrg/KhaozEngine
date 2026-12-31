@@ -89,13 +89,17 @@ internal sealed class ThemeDrawing(CanvasRows rows)
 
     internal void Content(in ThemeBox draw, IGpuTexture texture, Vector4 bounds, Vector4 uv, bool linear = false)
     {
-        ThemeContent from = _styles.Look(draw.Style, draw.Blend.From).Content;
-        ThemeContent to = _styles.Look(draw.Style, draw.Blend.To).Content;
+        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, ContentPaint(_styles, draw), linear);
+    }
+
+    internal static ThemeContent ContentPaint(ThemeStyles styles, in ThemeBox draw)
+    {
+        ThemeContent from = styles.Look(draw.Style, draw.Blend.From).Content;
+        ThemeContent to = styles.Look(draw.Style, draw.Blend.To).Content;
         float share = draw.Blend.Share;
-        var content = new ThemeContent(Primitives.Color.FromVector4(ThemeBoxPaint.Tint(from.Tint, to.Tint, share)),
+        return new ThemeContent(Primitives.Color.FromVector4(ThemeBoxPaint.Tint(from.Tint, to.Tint, share)),
             ThemeBoxPaint.Lerp(from.Grey, to.Grey, share), ThemeBoxPaint.Lerp(from.Bright, to.Bright, share),
             ThemeBoxPaint.Lerp(from.Opacity, to.Opacity, share));
-        _pictures.Content(texture, Pixels(bounds + new Vector4(draw.Move, 0, 0)), uv, content, linear);
     }
 
     internal void Bar(Vector4 bounds, StyleNumber fill, StyleNumber front, StyleState state, float value, Vector2 frontSize)

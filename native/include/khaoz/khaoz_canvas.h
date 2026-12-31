@@ -13,6 +13,8 @@ extern "C" {
 #define KHAOZ_CANVAS_MAX_ROWS 65536u
 #define KHAOZ_CANVAS_MAX_NESTING 32u
 #define KHAOZ_CANVAS_MAX_LETTERS 1048576u
+/* The widest outline and the softest shadow of a text, in device pixels. */
+#define KHAOZ_CANVAS_MAX_TEXT_EDGE 32u
 
 typedef uint64_t khaoz_canvas_token;
 
@@ -41,7 +43,8 @@ enum khaoz_canvas_flags {
     KHAOZ_CANVAS_SHADOW_KNOCKOUT = 64u,
     KHAOZ_CANVAS_PICTURE_PAINT = 128u,
     KHAOZ_CANVAS_PICTURE_PREMULTIPLIED = 256u,
-    KHAOZ_CANVAS_BOX_MIX = 2048u
+    KHAOZ_CANVAS_BOX_MIX = 2048u,
+    KHAOZ_CANVAS_BASELINE = 4096u
 };
 
 enum khaoz_canvas_sampler { KHAOZ_CANVAS_POINT = 0, KHAOZ_CANVAS_LINEAR = 1 };

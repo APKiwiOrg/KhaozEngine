@@ -42,7 +42,7 @@ public sealed partial class NativeSceneRendererTests
     static void CanvasLettersMatchTheirOutlines(IGpuDevice device, float scale)
     {
         const int width = 360;
-        const int height = 440;
+        const int height = 460;
         var move = new Vector2(0.3f, 0.4f);
         var white = Vector4.One;
         var tint = new Vector4(0.2f, 0.7f, 1, 0.8f);
@@ -65,6 +65,11 @@ public sealed partial class NativeSceneRendererTests
         Line("Sö", new Vector2(120, 18), 64, white);
         Line("eaB8 Töne", new Vector2(4.4f, 118), 14, white, thicken: 0.45f);
         Line("8o", new Vector2(80, 116), 48, tint, thicken: 0.8f);
+        var edge = new CanvasTextOutline(2, new Vector4(0.6f, 0.1f, 0, 1));
+        Line("0oO", new Vector2(4.4f, 174), 24, white, outline: edge);
+        Line("oO.", new Vector2(60, 174), 24, tint, thicken: 0.45f, outline: edge,
+            shadow: new(new Vector2(1, 2), 3, new Vector4(0, 0.4f, 0.9f, 0.7f)));
+        Line("Glow", new Vector2(118, 178), 16, white, shadow: new(Vector2.Zero, 5, new Vector4(1, 0.8f, 0.2f, 1)));
 
         var pane = new Vector4(6.2f, 42.3f, 60, 24);
         rows.BeginClip(pane, new Vector4(9));
@@ -106,11 +111,20 @@ public sealed partial class NativeSceneRendererTests
         }
 
         void Line(string text, Vector2 place, float size, Vector4 color, float opacity = 1, bool additive = false,
-            Func<Vector2, bool>? clip = null, float thicken = 0)
+            Func<Vector2, bool>? clip = null, float thicken = 0, CanvasTextOutline outline = default,
+            CanvasTextShadow shadow = default)
         {
             var style = new khaoz_text_style { size = size, thicken = thicken, flags = (uint)KHAOZ_TEXT_NO_KERNING };
-            rows.Text(font, text, place, style, color, additive ? (uint)KHAOZ_CANVAS_ADDITIVE : 0);
-            reference.Text(text, place, size, color, zoom, move, opacity, additive, clip, thicken);
+            rows.Text(font, text, place, style, color, outline, shadow, additive ? (uint)KHAOZ_CANVAS_ADDITIVE : 0);
+            Expect(place + shadow.Offset, shadow.Color, outline.Width, shadow.Soft);
+            Expect(place, outline.Color, outline.Width, 0);
+            Expect(place, color, 0, 0);
+
+            void Expect(Vector2 at, Vector4 ink, float width, float soft)
+            {
+                if (ink.W != 0)
+                    reference.Text(text, at, size, ink, zoom, move, opacity, additive, clip, thicken, width, soft);
+            }
         }
 
         bool InPane(Vector2 device, float radius)

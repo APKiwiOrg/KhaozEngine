@@ -2768,7 +2768,7 @@ bottom right and bottom left. Array field indices in the table start at zero.
 | Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
 | Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
 | Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
-| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`. `color` is the ink. `data` names an entry of the text table. |
+| Text | One line of text, one instance for each letter that shows. `bounds.xy` is its left end at the height of the ascent, as for `SpriteBatch.DrawString`, or on the baseline with `KHAOZ_CANVAS_BASELINE`. `color` is the ink. `data` names an entry of the text table. `parameters[0]` draws the letters with a band of this width around them, and `parameters[1]` blurs them with this radius. |
 | Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
 | Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
 
@@ -2802,7 +2802,8 @@ units of its piece in the UTF-16 text of the call. Several rows may name one ent
 
 Text at rest is drawn from the outline at its size in device pixels, after every group that moves or scales it. The
 baseline stands on a whole device pixel and each letter on the nearest quarter of a pixel across, so a texel is a pixel
-and nothing is filtered. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
+and nothing is filtered. Texts of several fonts or sizes in one line are placed by their baseline, because rounding the
+sum of a place and an ascent could put them on two rows. A place halfway between two goes right and down, also from 1/256 of a pixel below it, so that
 rounding inside a layer cannot move a letter.
 
 Small letters also end on whole pixel rows, otherwise the top edge of a line of text is a row of gray at most sizes. A
@@ -2823,10 +2824,21 @@ keeps its weight at every scale. A stroke gains at most a 24th of the size, beca
 fill up beyond that in small text. Browsers on macOS thicken text too, light text on dark by about 0.45 pixels at 13 to
 18 pixels and dark text on light by about 0.15.
 
-A letter is drawn once for each size, quarter and `thicken` and kept in pages of one byte a pixel, 1024 pixels wide and high. No
-place of a page is written twice. A page that was not used for 240 recordings goes back as a whole, and the frames that
-still show it hold its texture. The pool holds 16 pages. A recording that needs more gets them, and
-`letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
+An outline and a shadow are rows of their own under the letters, and `CanvasRows.Text` writes them in the right order:
+the shadow of the whole text, its outline, then the letters, so no outline lies on the ink of a neighbour. The three
+rows name one entry of the text table, and text without an outline or a shadow is one row as before. The band goes
+around the letter with its fitted heights and its `thicken`, has sharp corners up to four times its width as in
+browsers, and may fill a hole. The blur is the bell curve of `text-shadow` in CSS, whose deviation is half of the
+radius. It follows the band, so a shadow row with both numbers is the shadow of the outlined letter. Neither may
+exceed 32 device pixels, otherwise the row is refused as `RANGE`. The rows of a text overlap letter by letter, so an
+outline that is not opaque gets darker where two letters meet, and a shadow between two letters is a little lighter
+than in a browser, which blurs all of them at once. Chromium on macOS draws a band about half a device pixel narrower
+on each side than `-webkit-text-stroke` asks for. This one is as wide as asked.
+
+A letter is drawn once for each size, quarter, `thicken`, outline and blur and kept in pages of one byte a pixel, 1024
+pixels wide and high. No place of a page is written twice. A page that was not used for 240 recordings goes back as a
+whole, and the frames that still show it hold its texture. The pool holds 16 pages. A recording that needs more gets
+them, and `letter_pages_over_limit` says how many. Letters outside the clip or the target take no room.
 
 A box, a picture and the letters of one page can share a draw, because the page is bound beside the picture.
 
@@ -2896,6 +2908,20 @@ does not.
 
 A line names a part of the text and carries the style flags that measure and draw it. Measure or draw it with those
 flags and it is exactly as wide as the line says. Its `x` is its place in the room for the chosen alignment.
+
+`khaoz_text_break_pieces` breaks a text of several styles as one paragraph. Its pieces follow each other from the first
+unit to the last one, each with a font, a style and a line height, or as a gap for a picture. Both calls use one line
+breaker, so a text in one piece gets the same lines, places and widths from both, bit for bit. It returns the lines and
+their runs. A run is the part of a line that lies in one piece, with its place and the flags to draw it.
+
+| Rule | Meaning |
+| --- | --- |
+| Border | A line breaks at spaces and line ends only, never because a piece ends. Spaces at a border count once, where the first of them stands. Two letters at a border do not kern, and the spacing of the left one stands between them |
+| Gap | Stands for one unit of the text, the character U+FFFC, and is a letter of its word. Any other unit is refused as `GAP`, because a space there could break the line. Its middle stands half as high as the capitals beside it: those of the nearest text before it, or behind it when there is none. `gap_shift` moves it down |
+| Height | All pieces of a line stand on one baseline. Half of the room that a line height leaves goes above the letters and half below, as in CSS, and the line reaches as far up and down as the highest and the lowest of its pieces. An empty line is as high as the piece that holds its line break |
+| Place | The `y` of a run counts from the top of the first line of the call. It is the baseline of text, for `KHAOZ_CANVAS_BASELINE`, and the upper edge of a gap |
+| Ellipsis | Takes the style of the piece in which it stands. Behind a gap it takes the one of the text beside the gap and is a run without units |
+| Limits | 4096 pieces. One run for each piece and two for each line are always enough, and more runs than there is room for are refused as `COUNT`. A refusal names the piece that it is about |
 
 The call fills the lines that the caller has room for and returns in `next` where the following line starts, so a long
 text can be read in several calls. With `BREAK_ELLIPSIS` the room is the limit: the last line ends with an ellipsis

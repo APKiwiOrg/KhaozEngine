@@ -11,11 +11,11 @@ character read_character(std::span<const uint16_t> text, size_t at) {
     return {first, 1};
 }
 
-pen::pen(const font& face, const khaoz_text_style& style)
+pen::pen(const font& face, const khaoz_text_style& style, bool after_space)
     : face_(&face), scale_(face.scale(style.size)), spacing_(style.spacing),
       kerning_((style.flags & KHAOZ_TEXT_NO_KERNING) == 0),
       equal_figures_((style.flags & KHAOZ_TEXT_EQUAL_FIGURES) != 0),
-      collapse_spaces_((style.flags & KHAOZ_TEXT_COLLAPSE_SPACES) != 0) {}
+      collapse_spaces_((style.flags & KHAOZ_TEXT_COLLAPSE_SPACES) != 0), after_space_(after_space) {}
 
 pen::letter pen::place(char32_t code) {
     const bool space = code == U' ';

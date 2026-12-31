@@ -148,7 +148,7 @@ TEST_SUITE("TextStrokes") {
                 const text::letter_shape shape{
                     face.find(code).index, face.scale(size), {face.lines(), face.scale(size), growth}, 0.75F, growth};
                 const auto rough = face.outlines().rough_box(shape);
-                const auto box = face.outlines().box(shape);
+                const auto box = draw(face, shape).box;
                 CHECK(rough.left <= box.left);
                 CHECK(rough.top <= box.top);
                 CHECK(rough.right >= box.right);

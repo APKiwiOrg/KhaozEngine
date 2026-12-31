@@ -13,6 +13,20 @@ internal static class ThemeTextFormat
         Pixels(look.Spacing, factor),
         (float)Math.Min((double)look.Thicken * factor, CanvasTextFormat.ThickenLimit));
 
+    internal static CanvasTextOutline Outline(in TextLook look, float factor, float opacity) =>
+        new(Edge(look.OutlineWidth, factor), ThemeBoxPaint.WithAlpha(look.OutlineColor, opacity));
+
+    internal static CanvasTextShadow Shadow(in TextLook look, float factor, float opacity, Vector2 place)
+    {
+        if (!look.HasShadow) return default;
+        Vector2 offset = look.Shadow.Offset;
+        var target = new Vector2(Pixels(place.X + (double)offset.X * factor, 1), Pixels(place.Y + (double)offset.Y * factor, 1));
+        return new(target - place, Edge(look.Shadow.Soft, factor), ThemeBoxPaint.WithAlpha(look.Shadow.Color, opacity));
+    }
+
+    private static float Edge(float units, float factor) =>
+        (float)Math.Min((double)units * factor, CanvasTextFormat.EdgeLimit);
+
     internal static float Em(float size, float factor) => (float)Math.Min((double)size * factor, LargestEm);
 
     internal static float Pixels(double units, float factor) =>

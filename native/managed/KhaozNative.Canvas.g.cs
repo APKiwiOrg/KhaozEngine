@@ -31,6 +31,7 @@ internal enum khaoz_canvas_flags
     KHAOZ_CANVAS_PICTURE_PAINT = ((int)(128U)),
     KHAOZ_CANVAS_PICTURE_PREMULTIPLIED = ((int)(256U)),
     KHAOZ_CANVAS_BOX_MIX = ((int)(2048U)),
+    KHAOZ_CANVAS_BASELINE = ((int)(4096U)),
 }
 
 internal enum khaoz_canvas_sampler
@@ -349,4 +350,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_CANVAS_MAX_LETTERS 1048576u")]
     public const uint KHAOZ_CANVAS_MAX_LETTERS = 1048576U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_MAX_TEXT_EDGE 32u")]
+    public const uint KHAOZ_CANVAS_MAX_TEXT_EDGE = 32U;
 }

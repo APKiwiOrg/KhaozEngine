@@ -8233,9 +8233,9 @@ point, so the fault then lies in the crash report and not in the product. A new 
 records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
 
 When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
-takes the call with `-Check` out of the steps `Build and test Windows` and `Test: native world data on Windows` in
-[`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
-a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
+takes the call with `-Check` out of [`native-windows-ci.ps1`](../scripts/native-windows-ci.ps1), which both Windows native
+jobs run, and names an issue for the repair. Its own run is green, because a pull request runs its own version of the
+script. Page heap stays on without the call and a crash is still red, but its
 report can be wrong or missing until the repair puts the call back.
 
 The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)

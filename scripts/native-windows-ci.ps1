@@ -29,11 +29,14 @@ $buildSelection = @(if ($Mode -eq 'library') { '--library-only' } else { $testSe
 $archiveCache = Join-Path $env:RUNNER_TEMP 'native-build-tool-archives'
 
 $PSNativeCommandUseErrorActionPreference = $false
+$lastLines = [System.Collections.Generic.Queue[string]]::new()
 $compileErrors = & python -u -B native/scripts/build-qualified.py win-x64 $env:PRESET $buildDirectory "--domains=$domains" `
     --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $archiveCache @buildSelection 2>&1 |
     ForEach-Object {
         $line = "$_"
         Write-Host $line
+        $lastLines.Enqueue($line)
+        if ($lastLines.Count -gt 30) { [void]$lastLines.Dequeue() }
         if ($line -match '^\s*(?:[A-Za-z]:)?[^\r\n]+?(?:\(\d+(?:,\d+)?\)|:\d+(?::\d+)?)\s*:\s*(?:fatal )?error\b') {
             $line.Trim()
         }
@@ -41,12 +44,16 @@ $compileErrors = & python -u -B native/scripts/build-qualified.py win-x64 $env:P
 $compileExit = $LASTEXITCODE
 $PSNativeCommandUseErrorActionPreference = $true
 if ($compileExit -ne 0) {
-    if ($compileErrors) {
-        $diagnostics = @($compileErrors | Select-Object -Unique)
-        @('', '## Windows compile errors', '') + @($diagnostics | ForEach-Object { "    $_" }) |
-            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-        Write-Host "Recorded $($diagnostics.Count) source diagnostics in the job summary."
+    $diagnostics = @($compileErrors | Select-Object -Unique)
+    $title = 'Windows compile errors'
+    if (!$diagnostics) {
+        # The linker, CMake and the build check name no source line.
+        $diagnostics = @($lastLines)
+        $title = 'Windows build failed, the last lines of its output'
     }
+    @('', "## $title", '') + @($diagnostics | ForEach-Object { "    $_" }) |
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+    Write-Host "Recorded $($diagnostics.Count) lines in the job summary."
     exit $compileExit
 }
 

@@ -140,6 +140,22 @@ jobs:
         uses: ./.github/actions/native-windows-test
         with:
           mode: ${{ inputs.windows == 'native' && 'native' || 'library' }}
+      - name: Report where Windows native tests crashed
+        if: failure() && inputs.windows == 'native'
+        # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
+        timeout-minutes: 10
+        shell: pwsh
+        run: >-
+          scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/windows-check-native-crash-report"
+          -Symbols (Join-Path $PWD native/out/build/windows-x64) -Dumps "$env:RUNNER_TEMP/native-dumps"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure() && inputs.windows == 'native'
+        with:
+          name: windows-check-native-crash-report
+          path: ${{ runner.temp }}/windows-check-native-crash-report
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Keep test results: windows-check-native'
         if: ${{ !cancelled() && inputs.windows == 'native' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -171,6 +187,22 @@ jobs:
         uses: ./.github/actions/native-windows-test
         with:
           mode: worlddata
+      - name: Report where Windows native tests crashed
+        if: failure()
+        # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
+        timeout-minutes: 10
+        shell: pwsh
+        run: >-
+          scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/windows-check-worlddata-crash-report"
+          -Symbols (Join-Path $PWD native/out/build/windows-x64) -Dumps "$env:RUNNER_TEMP/native-dumps"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: windows-check-worlddata-crash-report
+          path: ${{ runner.temp }}/windows-check-worlddata-crash-report
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Keep test results: windows-check-worlddata'
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

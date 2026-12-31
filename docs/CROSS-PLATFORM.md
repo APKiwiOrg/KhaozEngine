@@ -3153,7 +3153,8 @@ finished, was killed by the kernel or was stopped as hung after 25 minutes. A ke
 `crash.json` and the counter alongside the existing blame sequence to investigate a missing test host.
 
 No workflow may upload a process dump. `scripts/tests/dump-uploads.test.py` reads every workflow and refuses an
-upload path that can take one, by its own name or with a folder that a dump option writes to. In a job that makes dumps
+upload path that can take one, by its own name or with a folder that a dump option writes to. It follows a job into the
+repository's own actions and into the scripts that its steps start. In a job that makes dumps
 it also refuses a path or a dump folder that only a run can resolve. `actions/upload-artifact` is the one upload action it
 can read, so it refuses every other.
 

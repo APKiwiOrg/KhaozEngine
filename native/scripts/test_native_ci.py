@@ -86,6 +86,7 @@ def canvas_cases(backend):
         *(f"{scene}LettersMatchTheirOutlines(scale: {scale})" for scale in (1, 1.25, 1.5, 2)),
         *(f"{scene}NamesTheRowWithAnInvalidTexture(foreign: {foreign})" for foreign in ("False", "True")),
         *(f"{scene}LayerMatchesInlineDevicePixels(scale: {scale})" for scale in (1.25, 1.5)),
+        f"{scene}LayerAtRestIsOnePictureUnderItsMotion",
         f"{scene}LayerClampsAdditiveColorLikeTheTarget",
         f"{scene}LayerPoolReusesAndReleasesResizedTargets",
         f"{scene}ReusesManagedStorageAtWarmCounts",

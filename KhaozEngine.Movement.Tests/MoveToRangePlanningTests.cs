@@ -76,7 +76,18 @@ public sealed partial class MoveToRangePlanningTests
         using var context = new GroundMoveContext((_, _) => 0f);
         var raw = new MoveToRange(navigation, Follow(pool, 7), Straight);
         var shortened = new MoveToRange(navigation, Follow(pool, int.MaxValue), Straight);
+        var start = new Vector3(0.5f, 0f, 1.5f);
+        var end = Goal(new(4.5f, 0f, 1.5f));
         raw.Straightener!.FallBackOnce();
+        NavPath probe = shortened.Straightener!.FindPath(start, end, Tuning.CapsuleRadius, PathQueryBudget.Default);
+        try
+        {
+            AssertBits(4.5f, Assert.Single(probe.Waypoints).Position.X);
+        }
+        finally
+        {
+            probe.LetGo();
+        }
 
         HoldPending(raw, At(0.5f), Far, context);
         HoldPending(shortened, At(0.5f), Far, context);
@@ -106,9 +117,15 @@ public sealed partial class MoveToRangePlanningTests
         AssertRoute(shortened, NavPathStatus.Complete, [4.5f]);
         Assert.Same(shortened.ActivePathForTests, shortened.Straightener!.LastStraightened);
 
-        var end = Goal(new(4.5f, 0f, 1.5f));
-        NavPath next = raw.Straightener.FindPath(new(0.5f, 0f, 1.5f), end, Tuning.CapsuleRadius, PathQueryBudget.Default);
-        AssertBits(4.5f, Assert.Single(next.Waypoints).Position.X);
+        NavPath next = raw.Straightener.FindPath(start, end, Tuning.CapsuleRadius, PathQueryBudget.Default);
+        try
+        {
+            AssertBits(4.5f, Assert.Single(next.Waypoints).Position.X);
+        }
+        finally
+        {
+            next.LetGo();
+        }
     }
 
     private static int RawSlicesAtQuotaSeven()

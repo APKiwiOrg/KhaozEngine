@@ -102,6 +102,9 @@ void rows::add_patch(const surface_patch& patch, const surface_index_entry* inde
             actual.dependencies != index->dependencies || actual.record_ids != index->record_ids)
             refuse(convert_fault::unreadable_source, "patch", key.surface_id);
     }
+    for (const auto& record : data.records)
+        if (const auto* outline = std::get_if<space_footprint>(&record.value); outline && outline->lattice != key)
+            outlines_.add(record, key, transform_of("Record", record.id));
     charge(budget, key.surface_id.size() + 1);
     patches_.push_back(
         {{std::string(key.surface_id), key.slot_x, key.slot_z}, keep(std::get<std::string>(std::move(encoded)))});

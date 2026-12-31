@@ -83,6 +83,12 @@ void refuse(convert_fault fault, std::string_view kind, std::string_view name, s
     throw conversion_refused(failure(fault, kind, name, square));
 }
 
+void refuse_target(convert_fault fault, named row, named target) {
+    auto detail = failure(fault, inside(row.kind), inside(row.name));
+    detail.target = {inside(target.kind), inside(target.name)};
+    throw conversion_refused(detail);
+}
+
 void unreadable(const refusal& cause, std::string_view kind, std::string_view name) {
     if (cause.reason == refusal_reason::out_of_memory)
         throw std::bad_alloc{};
@@ -134,7 +140,7 @@ rows::rows(const fp::FpScope& active, folder_budget& account, const map_root& so
     }
     if (const auto* transforms = root.resource_transforms())
         for (const auto& row : transforms->rows())
-            if (!poses_.emplace(name_key{row.kind, row.owner_id}, row.pose).second)
+            if (!transforms_.emplace(name_key{row.kind, row.owner_id}, &row).second)
                 refuse(convert_fault::duplicate_name, "transform", row.owner_id);
 }
 
@@ -177,6 +183,23 @@ std::string_view rows::omit(std::string_view row, std::span<const std::string_vi
     }));
 }
 
+std::string_view rows::replaced(std::string_view row, std::span<const canonical_member> values) {
+    std::size_t added = 0;
+    for (const auto& value : values)
+        added += value.value.size();
+    const budget_room work(budget, 3 * (row.size() + added) + 64);
+    const canonical_object members(row);
+    return keep(text_of(scope, [&](form_writer& out) {
+        std::vector<form_writer::member> fields;
+        for (const auto& [name, value] : members.members()) {
+            const auto other = std::ranges::find(values, name, &canonical_member::name);
+            const auto text = other == values.end() ? value : other->value;
+            fields.push_back({name, [&out, text] { out.encoded(text); }});
+        }
+        out.object(std::move(fields));
+    }));
+}
+
 std::string_view rows::prefix(std::string_view row, integer_member member) {
     const budget_room work(budget, 3 * row.size() + 128);
     auto text =
@@ -195,21 +218,27 @@ void rows::add_home(std::string_view kind, std::string_view id, square_place squ
         refuse(convert_fault::duplicate_name, inside(kind), inside(id), square);
 }
 
-square_place rows::home(name_key owner, std::string_view subject) const {
-    if (const auto found = homes_.find(owner); found != homes_.end())
+square_place rows::home(named owner, named row) const {
+    const name_key key{owner.kind, owner.name};
+    if (const auto found = homes_.find(key); found != homes_.end())
         return found->second;
-    if (const auto found = bound_homes_.find(owner); found != bound_homes_.end())
+    if (const auto found = bound_homes_.find(key); found != bound_homes_.end())
         return found->second;
-    refuse(convert_fault::missing_target, inside(owner.first), inside(subject));
+    refuse_target(convert_fault::missing_target, row, owner);
 }
 
-square_place rows::home_of(const canonical_object& reference, std::string_view subject) const {
-    return home({reference.at("kind"), reference.at("id")}, subject);
+square_place rows::home_of(const canonical_object& reference, named row) const {
+    return home({reference.at("kind"), reference.at("id")}, row);
+}
+
+const standalone_transform* rows::transform_of(std::string_view kind, std::string_view id) const {
+    const auto found = transforms_.find({kind, id});
+    return found == transforms_.end() ? nullptr : found->second;
 }
 
 std::optional<effective_transform> rows::pose(std::string_view kind, std::string_view id) const {
-    const auto found = poses_.find({kind, id});
-    return found == poses_.end() ? std::nullopt : std::optional(found->second);
+    const auto* transform = transform_of(kind, id);
+    return transform == nullptr ? std::nullopt : std::optional(transform->pose);
 }
 
 void rows::route_tiles(const map_tile_lists& lists) {

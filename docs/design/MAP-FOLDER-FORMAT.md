@@ -142,6 +142,7 @@ A line is `{"patch":<patch>}`. The patch is exactly the bytes of `MapSurfacePatc
 
 - A patch of a floor in `map.json` belongs to the square that holds the lower corner of its **slot**, not of its window. So a patch never moves when its window grows. For cells of 1 m and `PositiveZ`, slot z is square z. For `NegativeZ`, slot z is square `-z - 1`.
 - **A footprint stands in the patch of its own lattice slot.** So no patch grows with the world, because an outline almost always lies over ground. The patch is always there: an outline whose slot has no patch is refused (`MapTopologyReferenceValidator.Slots`). Every other record stays where it is anchored, the outdoors too.
+- **The conversion moves an outline of format 9 that stands elsewhere.** An attachment that captured it then names the new anchor. The `sourceDigest` in the attachment and in the transform of the record covers the anchor, so both are made again. An attachment whose digest did not fit before the move is refused with its name.
 - **Heights at a corner that belongs to a neighbour:** both patches store the height. `cornerDependencies` names the owner, and the owner decides. The other one must be equal, or `MapSeamValidator` refuses it. An edit there writes both files and changes both ground digests.
 
 ### Plant file, limit 32 MiB

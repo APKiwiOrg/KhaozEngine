@@ -94,11 +94,12 @@ void rows::add_prefabs() {
     }
     for (const auto row : items(set.at("transfers"))) {
         const auto id = field(row, "instanceId");
-        put(thing_list::transfer, row, home({R"("Instance")", id}, id));
+        put(thing_list::transfer, row,
+            home({R"("Instance")", id}, {"transfer", field(field(row, "binding"), "worldId")}));
     }
     for (const auto row : items(set.find("attachments").value_or(""))) {
         const auto id = field(row, "placementId");
-        put(thing_list::attachment, row, home({R"("Placement")", id}, id));
+        put(thing_list::attachment, attachment_row(row), home({R"("Placement")", id}, {"attachment", id}));
     }
 }
 
@@ -119,7 +120,7 @@ void rows::add_intent() {
         const auto instance = storey.at("instanceId");
         const auto prism = storeys_.find(id);
         const auto square = prism != storeys_.end() ? prism->second
-                            : instance != "null"    ? home({R"("Instance")", instance}, id)
+                            : instance != "null"    ? home({R"("Instance")", instance}, {"storey", id})
                                                     : square_place{};
         add_home(R"("Storey")", id, square);
         put(thing_list::storey, row, square);
@@ -128,14 +129,15 @@ void rows::add_intent() {
         const canonical_object group(row);
         const auto id = group.at("id");
         const auto rooms = items(group.at("rooms"));
-        const auto square = rooms.empty() ? square_place{} : home_of(canonical_object(rooms.front()), id);
+        const auto square =
+            rooms.empty() ? square_place{} : home_of(canonical_object(rooms.front()), {"roofGroup", id});
         add_home(R"("RoofGroup")", id, square);
         put(thing_list::roof_group, row, square);
     }
     for (const auto row : items(intent.at("roofLinks"))) {
         const canonical_object link(row);
         const auto id = link.at("id");
-        const auto square = home_of(canonical_object(link.at("roof")), id);
+        const auto square = home_of(canonical_object(link.at("roof")), {"roofLink", id});
         add_home(R"("RoofLink")", id, square);
         put(thing_list::roof_link, row, square);
     }
@@ -143,12 +145,12 @@ void rows::add_intent() {
         const canonical_object light(row);
         const auto id = light.at("id"), owner = light.at("owner");
         const auto square = owner == "null" ? moved_position(canonical_object(light.at("position")), "Light", id)
-                                            : home_of(canonical_object(owner), id);
+                                            : home_of(canonical_object(owner), {"light", id});
         add_home(R"("Light")", id, square);
         put(thing_list::light, row, square);
     }
     for (const auto row : items(intent.find("roofs").value_or("")))
-        put(thing_list::roof, row, home_of(canonical_object(row), field(row, "id")));
+        put(thing_list::roof, row, home_of(canonical_object(row), {"roof", field(row, "id")}));
 }
 
 void rows::add_water() {
@@ -244,7 +246,7 @@ void rows::add_foliage() {
             const auto ref = field(owner, "owner");
             if (!settings_surface_owner(canonical_object(ref)))
                 put(thing_list::plant_owner, prefix(owner, {"layer", number}),
-                    home_of(canonical_object(ref), field(ref, "id")));
+                    home_of(canonical_object(ref), {"plantOwner", field(ref, "id")}));
         }
         std::pmr::set<std::string_view> masks(&memory);
         for (const auto mask : items(layer.at("exceptionMasks"))) {
@@ -259,7 +261,7 @@ void rows::add_foliage() {
                 home = square_at(single(scope, footprint.at("minX")), single(scope, footprint.at("minZ")), "plant mask",
                                  canonical_decoded(id));
             } else {
-                home = home_of(owner, id);
+                home = home_of(owner, {"plantMask", id});
             }
             put(thing_list::plant_mask, prefix(mask, {"layer", number}), home);
         }
@@ -278,8 +280,8 @@ void rows::route_things() {
         const canonical_object transform(row);
         const auto kind = transform.at("kind"), owner = transform.at("ownerId");
         const auto floor = kind == R"("Surface")" ? floors_.find(canonical_decoded(owner)) : floors_.end();
-        const auto square = floor == floors_.end() ? home({kind, owner}, owner) : floor->second;
-        put(thing_list::transform, row, square);
+        const auto square = floor == floors_.end() ? home({kind, owner}, {"transform", owner}) : floor->second;
+        put(thing_list::transform, transform_row(row), square);
     }
     add_areas();
     add_foliage();

@@ -424,8 +424,8 @@ convert_answer convert_folder(const open_map& source, std::shared_ptr<const veri
         converted_files files(gathered, text);
         read_density(gathered, std::move(lease), files.settings());
         auto made = files.finish(std::move(models));
-        converted_folder result{std::move(made.files), std::move(gathered.moved_footprints), made.largest_fanout,
-                                made.largest_rule_work};
+        converted_folder result{std::move(made.files), std::move(gathered.moved_footprints), gathered.stale_pins(),
+                                made.largest_fanout, made.largest_rule_work};
         auto kept = result.files.capacity() * sizeof(written_file) +
                     result.moved_footprints.capacity() * sizeof(footprint_move);
         for (const auto& file : result.files)

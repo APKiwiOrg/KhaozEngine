@@ -24,6 +24,8 @@ enum class convert_fault : std::uint8_t {
     duplicate_number,
     missing_target,
     missing_outline_patch,
+    /// An attachment does not hold the outline that its map has, so no new pin can be made for it.
+    broken_attachment,
     square_out_of_range,
     over_limit,
     unreadable_source,
@@ -33,12 +35,19 @@ enum class convert_fault : std::uint8_t {
     plant_rule_work
 };
 
+/// The thing that a refused row names.
+struct convert_target {
+    refusal_text kind;
+    refusal_text name;
+};
+
 struct convert_failure {
     convert_fault fault;
     refusal_text kind;
     refusal_text subject;
     std::optional<square_place> square{};
     std::optional<folder_failure> writer{};
+    std::optional<convert_target> target{};
 
     [[nodiscard]] std::string_view name() const noexcept { return subject.view(); }
 };
@@ -52,6 +61,8 @@ struct footprint_move {
 struct converted_folder {
     std::vector<written_file> files;
     std::vector<footprint_move> moved_footprints;
+    /// The moved outlines whose transform held a pin that did not fit before. They keep it.
+    std::uint64_t stale_pins = 0;
     std::optional<plant_fanout> largest_fanout{};
     std::optional<plant_rule_work> largest_rule_work{};
 };

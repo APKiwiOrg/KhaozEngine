@@ -3,6 +3,7 @@
 #include "canonical_text.hpp"
 #include "folder_convert.hpp"
 #include "folder_convert_memory.hpp"
+#include "folder_convert_outlines.hpp"
 #include "map_root.hpp"
 #include "map_text.hpp"
 #include "normal_form.hpp"
@@ -43,6 +44,14 @@ struct integer_member {
 [[noreturn]] void refuse(convert_fault fault, std::string_view kind, std::string_view name,
                          std::optional<square_place> square = {});
 [[noreturn]] void unreadable(const refusal& cause, std::string_view kind, std::string_view name);
+
+/// The kind and the name of a row or of a thing, with or without their quotes.
+struct named {
+    std::string_view kind;
+    std::string_view name;
+};
+/// Refuses a row because of the thing that it names.
+[[noreturn]] void refuse_target(convert_fault fault, named row, named target);
 
 void charge(folder_budget& budget, std::uint64_t bytes);
 
@@ -96,12 +105,15 @@ class rows {
     [[nodiscard]] std::string_view root_member(std::string_view name);
     [[nodiscard]] std::string_view block(std::string_view name, const root_block* value);
     [[nodiscard]] std::string_view omit(std::string_view row, std::span<const std::string_view> names);
+    /// The row with other values for members that it has.
+    [[nodiscard]] std::string_view replaced(std::string_view row, std::span<const canonical_member> values);
     [[nodiscard]] std::string_view prefix(std::string_view row, integer_member member);
 
     void put(thing_list list, std::string_view row, square_place square);
     void add_home(std::string_view kind, std::string_view id, square_place square);
-    [[nodiscard]] square_place home(name_key owner, std::string_view subject) const;
-    [[nodiscard]] square_place home_of(const canonical_object& reference, std::string_view subject) const;
+    [[nodiscard]] square_place home(named owner, named row) const;
+    [[nodiscard]] square_place home_of(const canonical_object& reference, named row) const;
+    [[nodiscard]] const standalone_transform* transform_of(std::string_view kind, std::string_view id) const;
     [[nodiscard]] std::optional<effective_transform> pose(std::string_view kind, std::string_view id) const;
 
     void check_settings();
@@ -115,6 +127,7 @@ class rows {
     const fp::FpScope& scope;
     folder_budget& budget;
     const map_root& root;
+    [[nodiscard]] std::uint64_t stale_pins() const noexcept { return outlines_.stale_pins(); }
     std::vector<footprint_move> moved_footprints;
     conversion_memory memory;
     std::pmr::vector<thing_row> things{&memory};
@@ -130,6 +143,11 @@ class rows {
     void add_water();
     void add_areas();
     void add_foliage();
+    /// The row of an attachment or of a transform, with new pins when it holds an outline that moves.
+    [[nodiscard]] std::string_view attachment_row(std::string_view row);
+    [[nodiscard]] std::string_view attached_outline(std::string_view child, const moved_outline& outline,
+                                                    std::string_view placement);
+    [[nodiscard]] std::string_view transform_row(std::string_view row);
     [[nodiscard]] bool settings_surface_owner(const canonical_object& owner) const;
     [[nodiscard]] std::pmr::vector<std::string_view> settings_owners(const canonical_object& layer);
 
@@ -143,7 +161,8 @@ class rows {
     std::pmr::deque<std::string> texts_{&memory};
     std::pmr::map<name_key, square_place> homes_{&memory};
     std::pmr::map<name_key, square_place> bound_homes_{&memory};
-    std::pmr::map<name_key, effective_transform> poses_{&memory};
+    std::pmr::map<name_key, const standalone_transform*> transforms_{&memory};
+    moved_outlines outlines_{budget, memory};
     std::pmr::map<std::string_view, const root_frame*, std::less<>> frames_{&memory};
     std::pmr::map<std::string_view, square_place, std::less<>> floors_{&memory};
     std::pmr::map<std::string_view, square_place, std::less<>> storeys_{&memory};

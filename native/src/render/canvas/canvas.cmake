@@ -11,7 +11,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_canvas_plan.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_inputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp")
-    khaoz_add_doctest(render.Cpu.CanvasPlan 14 --test-suite=CanvasPlan)
+    khaoz_add_doctest(render.Cpu.CanvasPlan 15 --test-suite=CanvasPlan)
 
     add_executable(khaoz_canvas_memory_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"

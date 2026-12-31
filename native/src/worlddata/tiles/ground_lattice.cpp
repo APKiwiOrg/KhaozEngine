@@ -79,8 +79,9 @@ struct corner_band_run {
     std::int32_t lift;
 };
 
-bool copy_owned_band(const product_view& view, tile_coord start, std::size_t width, std::size_t rows,
-                     std::span<std::int16_t> heights) {
+/// Fills whole rows of the given width.
+bool copy_owned_band(const product_view& view, tile_coord start, std::size_t width, std::span<std::int16_t> heights) {
+    const auto rows = heights.size() / width;
     std::array<corner_band_run, 16> runs;
     std::size_t count = 0, offset = 0;
     const auto lift = plane_lift(view.geometry, start.plane);
@@ -252,7 +253,7 @@ void read_corner_rectangle(const fp::FpScope& scope, const product_view& view, t
         const auto local_z = floor_mod(origin.z, region_edge);
         const auto rows = std::min(heights.size() / width, static_cast<std::size_t>(region_edge - local_z));
         auto band = heights.first(rows * width);
-        if (rows == 1 || !copy_owned_band(view, origin, width, rows, band)) {
+        if (rows == 1 || !copy_owned_band(view, origin, width, band)) {
             auto row_origin = origin;
             while (!band.empty()) {
                 read_corner_row(scope, view, row_origin, band.first(width), outcome);
@@ -289,26 +290,25 @@ height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot,
     return bilinear_height(scope, product_view_of(snapshot, product_need::world), request, outcome);
 }
 
-const std::int16_t* authored_lattice(const region_block* body, std::int32_t plane, std::int32_t last_index) noexcept {
+std::span<const std::int16_t> authored_lattice(const region_block* body, std::int32_t plane) noexcept {
     if (!body || static_cast<std::size_t>(plane) >= body->planes.size())
-        return nullptr;
+        return {};
     const auto& heights = body->planes[static_cast<std::size_t>(plane)].heights;
-    return heights && heights->size() > static_cast<std::size_t>(last_index) ? heights->data() : nullptr;
+    return heights ? std::span(heights->data(), heights->size()) : std::span<const std::int16_t>{};
 }
 
 std::optional<float> authored_bilinear(const region_block* body, const bilinear_cell& cell,
                                        std::int32_t plane) noexcept {
-    constexpr auto last = region_edge - 1;
-    const auto x = cell.west & last, z = cell.south & last;
+    constexpr std::size_t edge = region_edge, last = edge - 1;
+    const auto x = static_cast<std::uint32_t>(cell.west) & last, z = static_cast<std::uint32_t>(cell.south) & last;
     if (x == last || z == last)
         return std::nullopt;
-    const auto index = z * region_edge + x;
-    if (const auto* heights = authored_lattice(body, plane, index + region_edge + 1)) {
-        const auto metres = [heights](std::int32_t at) { return static_cast<float>(heights[at]) * 0.01F; };
-        return interpolate(
-            cell, {metres(index), metres(index + 1), metres(index + region_edge), metres(index + region_edge + 1)});
-    }
-    return std::nullopt;
+    const auto index = z * edge + x;
+    const auto heights = authored_lattice(body, plane);
+    if (heights.size() <= index + edge + 1)
+        return std::nullopt;
+    const auto metres = [heights](std::size_t at) { return static_cast<float>(heights[at]) * 0.01F; };
+    return interpolate(cell, {metres(index), metres(index + 1), metres(index + edge), metres(index + edge + 1)});
 }
 
 height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,

@@ -67,11 +67,12 @@ khaoz_status KHAOZ_CALL khaoz_tiles_query_corner_cm(const void* view, khaoz_tile
     return khaoz::abi::guard([&] {
         return answer_held_query(view, height, outcome, [&](const held_tile_queries& source, product_outcome& failure) {
             const tile_coord corner{tile.x, tile.z, tile.plane};
-            const auto index = local_index(corner);
-            if (static_cast<std::uint32_t>(corner.plane) < static_cast<std::uint32_t>(source.geometry().plane_count))
-                if (const auto* values =
-                        authored_lattice(source.resident(region_of(corner.x, corner.z)), corner.plane, index))
+            const auto index = static_cast<std::size_t>(local_index(corner));
+            if (static_cast<std::uint32_t>(corner.plane) < static_cast<std::uint32_t>(source.geometry().plane_count)) {
+                const auto values = authored_lattice(source.resident(region_of(corner.x, corner.z)), corner.plane);
+                if (index < values.size())
                     return values[index];
+            }
             const khaoz::fp::FpScope scope;
             return legacy_corner(scope, source.read(), corner, failure).height_cm;
         });

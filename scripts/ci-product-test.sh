@@ -20,6 +20,12 @@ case "$mode" in
     mapfile -t assemblies < "$RUNNER_TEMP/product-ci-test-assemblies"
     python3 -B scripts/ci-product-trx.py "$results" "${assemblies[@]}"
     ;;
+  arm64)
+    dotnet test obj/ci-product/arm64-tests.slnx -c Release --no-build --no-restore \
+      --filter 'Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required' --logger trx --results-directory "$results"
+    mapfile -t assemblies < <(jq -r '.arm64_test_roots[] | split("/")[-1] | sub("\\.csproj$"; "")' "$selection")
+    python3 -B scripts/ci-product-trx.py "$results" "${assemblies[@]}"
+    ;;
   determinism)
     assembly=${2:?determinism assembly is required}
     case "$assembly" in

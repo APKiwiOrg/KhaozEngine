@@ -3331,6 +3331,11 @@ The writer refuses what would pass these limits. It also refuses maps of differe
 small, an open cell that is not accepted, two stands of one height in a column, and an origin from which a cell
 centre rounds to another place than in the path world.
 
+Path world creation, writing and reading refuse a body whose height is less than its step, even with headroom
+checks disabled. `KHAOZ_NAV_PIECE_REASON_LOW_BODY` names the body by its zero-based index. The sections are
+`HEAD` for creation, `MAP` for writing and `BODY` for reading. The reader visits bodies in file order and checks
+each body's identity before its height, so an earlier refusal or an identity mismatch takes precedence.
+
 ### Path worlds
 
 A [`path_world`](src/worlddata/nav/path_world.hpp) is an immutable list of blocks. A world publishes a replacement
@@ -8405,7 +8410,8 @@ for long physics suites that need neither test-only fixtures nor the Render3D sh
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
-The staged Jolt canary must pass. The Linux Vulkan candidate
+The staged Jolt canary must pass, and the physics step also requires the test that reads the floating point
+controls of the platform. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. The build job requires the WorldData test project
@@ -8733,8 +8739,8 @@ The include guard and clang-tidy share source selection. A CMake-generated Clang
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
 `Test: native Metal renderer programs` runs the real-bundle warm-up on the Metal candidate inside
-`Test: native-gpu-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
-It runs only when the native build ran, so the Metal job adds no macOS build of its own.
+`Test: native-managed-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
+It runs only when the native build ran, and it adds no macOS build of its own.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

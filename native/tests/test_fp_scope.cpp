@@ -11,7 +11,7 @@ void raise_division_flag() {
     const volatile float numerator = 1.0F;
     const volatile float denominator = 0.0F;
     CHECK(std::isinf(numerator / denominator));
-    CHECK((std::fetestexcept(FE_ALL_EXCEPT) & FE_DIVBYZERO) != 0);
+    CHECK(std::fetestexcept(FE_DIVBYZERO) != 0);
 }
 
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__GLIBC__))

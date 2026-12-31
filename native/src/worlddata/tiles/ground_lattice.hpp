@@ -58,8 +58,8 @@ void read_corner_row(const fp::FpScope& scope, const product_view& view, tile_co
 [[nodiscard]] height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
                                             product_outcome& outcome);
 
-[[nodiscard]] const std::int16_t* authored_lattice(const region_block* body, std::int32_t plane,
-                                                   std::int32_t last_index) noexcept;
+/// The stored heights of one plane, empty when it has none of its own.
+[[nodiscard]] std::span<const std::int16_t> authored_lattice(const region_block* body, std::int32_t plane) noexcept;
 [[nodiscard]] std::optional<float> authored_bilinear(const region_block* body, const bilinear_cell& cell,
                                                      std::int32_t plane) noexcept;
 

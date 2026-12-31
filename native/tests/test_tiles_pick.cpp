@@ -45,6 +45,10 @@ region_object placed(std::int64_t id, const std::string& key, tile_coord tile) {
     return object;
 }
 
+khaoz_tiles_pick_box box_of(const vec3& low, const vec3& high, bool cut = false) {
+    return {{low.x, low.y, low.z}, {high.x, high.y, high.z}, 1, static_cast<std::uint8_t>(cut ? 1 : 0), {}};
+}
+
 /// Bodies of the one tile archetype "body" on level ground.
 test::product_input bodies(std::vector<region_object> objects) {
     return test::catalog_world({level(home, 0, std::move(objects))}, {walkable(std::string("body"), {1, 1}, {})});
@@ -77,23 +81,27 @@ class pick_world {
         return hit;
     }
 
-    [[nodiscard]] std::vector<pick_object_slot> candidates(const ray_request& ray, product_outcome& failure) const {
-        return pick_object_candidates(scope_, view_, ray, failure);
+    [[nodiscard]] std::vector<khaoz_tiles_pick_object_slot> candidates(const ray_request& ray,
+                                                                       product_outcome& failure) const {
+        std::vector<khaoz_tiles_pick_object_slot> found(16);
+        found.resize(pick_object_candidates(scope_, view_, ray, found, failure));
+        return found;
     }
 
-    /// Gives every candidate the same local box.
+    /// Hands over one box for each archetype, in the order in which the search meets them.
     [[nodiscard]] std::vector<object_pick_hit> objects(const ray_request& ray, const khaoz_tiles_pick_cut* cut,
-                                                       const pick_object_box& shape, product_outcome& failure) const {
-        std::vector<pick_object_box> boxes;
-        for (const auto& slot : candidates(ray, failure))
-            boxes.push_back({slot, shape.low, shape.high, shape.cut});
+                                                       const std::vector<khaoz_tiles_pick_box>& boxes,
+                                                       product_outcome& failure) const {
+        const auto found = candidates(ray, failure);
         REQUIRE_FALSE(failure.failed());
-        return pick_objects(scope_, view_, ray, cut, boxes, failure);
+        for (const auto& candidate : found)
+            REQUIRE(candidate.archetype < boxes.size());
+        return pick_objects(scope_, view_, ray, cut, {found, boxes}, failure);
     }
 
     [[nodiscard]] std::vector<object_pick_hit> bodies_on(const ray_request& ray) const {
         product_outcome failure;
-        auto hits = objects(ray, nullptr, {{}, body_low, body_high, false}, failure);
+        auto hits = objects(ray, nullptr, {box_of(body_low, body_high)}, failure);
         CHECK_FALSE(failure.failed());
         return hits;
     }
@@ -219,22 +227,62 @@ TEST_SUITE("tiles_pick") {
     TEST_CASE("CandidatesKeepRegionOrderInsideThePaddedShadow") {
         auto input =
             test::catalog_world({level({0, 1}, 0, {placed(3, "body", {60, 69, 0}), placed(12, "body", {60, 70, 0})}, 2),
-                                 level({1, 0}, 0, {placed(11, "body", {70, 60, 0}), placed(2, "body", {69, 60, 0})}, 2),
+                                 level({1, 0}, 0, {placed(11, "post", {70, 60, 0}), placed(2, "post", {69, 60, 0})}, 2),
                                  level(home, 0,
                                        {placed(10, "body", {51, 60, 0}), placed(13, "body", {60, 60, 1}),
                                         placed(14, "ghost", {60, 60, 0}), placed(1, "body", {52, 60, 0})},
                                        2)},
-                                {walkable(std::string("body"), {1, 1}, {})});
+                                {walkable(std::string("post"), {1, 1}, {}), walkable(std::string("body"), {1, 1}, {})});
         const pick_world world(input);
         product_outcome failure;
         const auto found = world.candidates({0, {60.5F, 5.F, -60.5F}, down, 10.F}, failure);
         REQUIRE_FALSE(failure.failed());
         std::vector<std::int64_t> ids;
-        std::ranges::transform(found, std::back_inserter(ids), &pick_object_slot::id);
+        std::vector<std::uint32_t> archetypes;
+        std::ranges::transform(found, std::back_inserter(ids), &khaoz_tiles_pick_object_slot::object_id);
+        std::ranges::transform(found, std::back_inserter(archetypes), &khaoz_tiles_pick_object_slot::archetype);
         CHECK((ids == std::vector<std::int64_t>{1, 2, 3}));
+        // Both keys stand at the same place of the texts of their region.
+        CHECK((archetypes == std::vector<std::uint32_t>{0, 1, 0}));
 
         CHECK(world.candidates({0, {0x1p31F, 5.F, 0.F}, down, 10.F}, failure).empty());
         CHECK(failure.kind == KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
+    }
+
+    TEST_CASE("EachObjectIsHitInTheBoxOfItsArchetypeAndInItsOwnTurn") {
+        const auto turned = [](std::int64_t id, const std::string& key, tile_coord tile, std::int32_t rotation) {
+            auto object = placed(id, key, tile);
+            object.rotation = rotation;
+            return object;
+        };
+        auto skewed = walkable(std::string("skew"), {1, 1}, {});
+        skewed.yaw_offset_degrees = 45.F;
+        const pick_world world(test::catalog_world(
+            {level(home, 0,
+                   {turned(1, "arm", {10, 10, 0}, 0), turned(2, "arm", {10, 10, 0}, 1),
+                    turned(3, "skew", {15, 10, 0}, 0), turned(4, "skew", {15, 10, 0}, 1),
+                    turned(5, "arm", {10, 15, 0}, 5), placed(6, "bare", {11, 10, 0})})},
+            {walkable(std::string("arm"), {1, 1}, {}), std::move(skewed), walkable(std::string("bare"), {1, 1}, {})}));
+        const vec3 low{-.25F, 0.F, -.25F};
+        auto unknown = box_of({-9.F, 0.F, -9.F}, {9.F, 9.F, 9.F});
+        unknown.found = 0;
+        const std::vector boxes{box_of(low, {2.25F, 2.F, .25F}), box_of(low, {2.25F, 3.F, .25F}), unknown};
+
+        struct sight {
+            float x, z;
+            std::int64_t id;
+            float distance;
+        };
+        const std::array sights{sight{12.F, -10.5F, 1, 8.F}, sight{10.5F, -9.F, 2, 8.F}, sight{16.5F, -9.5F, 3, 7.F},
+                                sight{14.5F, -9.5F, 4, 7.F}, sight{10.5F, -14.F, 5, 8.F}};
+        for (const auto& at : sights) {
+            CAPTURE(at.id);
+            product_outcome failure;
+            const auto hits = world.objects({0, {at.x, 10.F, at.z}, down, 20.F}, nullptr, boxes, failure);
+            CHECK_FALSE(failure.failed());
+            REQUIRE(hits.size() == 1);
+            CHECK((hits.front().id == at.id && hits.front().distance == at.distance));
+        }
     }
 
     TEST_CASE("AMarkedBoxIsHitWhereItsCutEndsAndAListedDeckLetsTheRayThrough") {
@@ -248,7 +296,7 @@ TEST_SUITE("tiles_pick") {
         ray_request ray{0, {10.5F, 10.F, -10.5F}, down, 20.F};
         const auto distance = [&](const khaoz_tiles_pick_cut* cut, bool marked) {
             product_outcome failure;
-            const auto hits = world.objects(ray, cut, {{}, body_low, {.5F, 3.F, .5F}, marked}, failure);
+            const auto hits = world.objects(ray, cut, {box_of(body_low, {.5F, 3.F, .5F}, marked)}, failure);
             CHECK_FALSE(failure.failed());
             return hits.empty() ? unbounded : hits.front().distance;
         };
@@ -274,7 +322,7 @@ TEST_SUITE("tiles_pick") {
         const ray_request unordered{0, endless.origin, down, not_a_number};
         const vec3 bottomless{-.5F, -unbounded, -.5F};
         const auto pick = [&](const ray_request& ray, const vec3& low, bool cut, product_outcome& failure) {
-            return world.objects(ray, &field, {{}, low, body_high, cut}, failure);
+            return world.objects(ray, &field, {box_of(low, body_high, cut)}, failure);
         };
         for (const auto& [ray, low] : {std::pair{endless, bottomless}, std::pair{unordered, body_low}}) {
             CAPTURE(low.y);
@@ -313,13 +361,11 @@ TEST_SUITE("tiles_pick") {
         std::uint32_t count = 0;
         CHECK(khaoz_tiles_pick_object_candidates(view.get(), &ray, slots.data(), 1, &count, &outcome) ==
               KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
-        CHECK((count == 2 && all_zero(slots)));
+        CHECK((count == 2 && slots.at(0).object_id == 1 && slots.at(1).object_id == 0));
         REQUIRE(khaoz_tiles_pick_object_candidates(view.get(), &ray, slots.data(), 2, &count, &outcome) == KHAOZ_OK);
         REQUIRE((count == 2 && all_zero(outcome)));
 
-        std::array<khaoz_tiles_pick_box, 2> boxes{};
-        for (std::size_t i = 0; i < boxes.size(); ++i)
-            boxes.at(i) = {slots.at(i), {-.5F, 0.F, -.5F}, {.5F, 2.F, .5F}, 0, {}};
+        const auto box = box_of(body_low, body_high);
         std::array<khaoz_tiles_pick_object_hit, 2> hits{};
         khaoz_tiles_pick_result result{};
         const wide_cut open;
@@ -336,7 +382,7 @@ TEST_SUITE("tiles_pick") {
         scene.cut_unit_count = 1;
         std::uint32_t kind = KHAOZ_TILES_PICK_OBJECTS;
         const auto pick = [&](const void* held, std::uint32_t capacity) {
-            return khaoz_tiles_pick(held, &ray, kind, &scene, boxes.data(), 2, hits.data(), capacity, &result,
+            return khaoz_tiles_pick(held, &ray, kind, &scene, slots.data(), 2, &box, 1, hits.data(), capacity, &result,
                                     &outcome);
         };
         CHECK(pick(view.get(), 1) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
@@ -359,6 +405,7 @@ TEST_SUITE("tiles_pick") {
         refused("cells of no finite size", field.inverse_cell_size, unbounded);
         refused("steps without a height", field.inverse_step_y, not_a_number);
         refused("text past its units", range.unit_count, 2U);
+        refused("an archetype without a box", slots.back().archetype, 1U);
         REQUIRE(pick(view.get(), 2) == KHAOZ_OK);
 
         ray.plane = 1;

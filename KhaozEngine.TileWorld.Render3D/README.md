@@ -508,8 +508,10 @@ the box in the object's local frame using the drawn model's portable yaw. It dec
 carry the archetype id so the caller applies its own gates (a hidden roof, a non-interactive archetype). `TileObjectBoundsCache` is the
 `BoundsSource` to hand it: the per-archetype vertex AABB measured once from the SAME `ITileMeshResolver` the
 view draws through, greybox fallback included.
-Reuse the hit list and bounds cache between picks. The picker asks the bounds source on each pick. A pick answers for
-the document as it was when the pick began, so what a bounds source edits counts from the next pick on.
+Reuse the hit list and bounds cache between picks. Each pick asks the bounds source once for each archetype near the
+ray, in the order in which its search meets them, and uses that box for all objects of the archetype. A pick answers for
+the document as it was when the pick began, so what a bounds source edits counts from the next pick on. A bounds source
+may itself pick.
 `view.PickObjects` checks the Gameplay residency of each hit after that, so a region that the bounds source loads or
 unloads counts at once.
 

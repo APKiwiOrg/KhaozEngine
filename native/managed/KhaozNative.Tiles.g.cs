@@ -3325,7 +3325,7 @@ internal partial struct khaoz_tiles_pick_object_slot
     public uint slot;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint archetype;
 
     [NativeTypeName("int64_t")]
     public long object_id;
@@ -3333,19 +3333,20 @@ internal partial struct khaoz_tiles_pick_object_slot
 
 internal partial struct khaoz_tiles_pick_box
 {
-    public khaoz_tiles_pick_object_slot source;
-
     public khaoz_tiles_vec3 low;
 
     public khaoz_tiles_vec3 high;
 
     [NativeTypeName("uint8_t")]
+    public byte found;
+
+    [NativeTypeName("uint8_t")]
     public byte cut;
 
-    [NativeTypeName("uint8_t[7]")]
+    [NativeTypeName("uint8_t[2]")]
     public _reserved_e__FixedBuffer reserved;
 
-    [InlineArray(7)]
+    [InlineArray(2)]
     public partial struct _reserved_e__FixedBuffer
     {
         public byte e0;
@@ -3770,7 +3771,7 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_tiles_pick([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, [NativeTypeName("uint32_t")] uint kind, [NativeTypeName("const khaoz_tiles_pick_inputs *")] khaoz_tiles_pick_inputs* scene, [NativeTypeName("const khaoz_tiles_pick_box *")] khaoz_tiles_pick_box* boxes, [NativeTypeName("uint32_t")] uint box_count, khaoz_tiles_pick_object_hit* hits, [NativeTypeName("uint32_t")] uint hit_capacity, khaoz_tiles_pick_result* result, khaoz_tiles_product_outcome* outcome);
+    public static extern int khaoz_tiles_pick([NativeTypeName("const void *")] void* view, [NativeTypeName("const khaoz_tiles_ray_request *")] khaoz_tiles_ray_request* request, [NativeTypeName("uint32_t")] uint kind, [NativeTypeName("const khaoz_tiles_pick_inputs *")] khaoz_tiles_pick_inputs* scene, [NativeTypeName("const khaoz_tiles_pick_object_slot *")] khaoz_tiles_pick_object_slot* candidates, [NativeTypeName("uint32_t")] uint candidate_count, [NativeTypeName("const khaoz_tiles_pick_box *")] khaoz_tiles_pick_box* boxes, [NativeTypeName("uint32_t")] uint box_count, khaoz_tiles_pick_object_hit* hits, [NativeTypeName("uint32_t")] uint hit_capacity, khaoz_tiles_pick_result* result, khaoz_tiles_product_outcome* outcome);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

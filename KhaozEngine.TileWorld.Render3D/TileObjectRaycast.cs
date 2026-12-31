@@ -38,8 +38,9 @@ public readonly record struct TileObjectCut(InteriorHeightField? Field, IReadOnl
 public static class TileObjectRaycast
 {
     /// <summary>The local-space model box of an archetype, relative to its anchor. False when the source has
-    /// none, which drops that object from picking rather than inventing a box. A pick answers for the document as it
-    /// was when the pick began, so what this function edits counts from the next pick on.</summary>
+    /// none, which drops its objects from picking rather than inventing a box. A pick asks once for each archetype
+    /// near the ray and uses that box for all of its objects. It answers for the document as it was when the pick
+    /// began, so what this function edits counts from the next pick on.</summary>
     /// <param name="archetype">The archetype being asked about.</param>
     /// <param name="min">The box minimum, relative to the anchor position.</param>
     /// <param name="max">The box maximum.</param>

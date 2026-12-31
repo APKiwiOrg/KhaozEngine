@@ -9,28 +9,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <utility>
-#include <vector>
 
 namespace {
 using namespace khaoz::worlddata::tiles;
 
-khaoz_tiles_pick_object_slot slot_record(const pick_object_slot& slot) noexcept {
-    return {{slot.region.rx, slot.region.rz}, slot.slot, 0, slot.id};
-}
-
 khaoz_tiles_pick_object_hit hit_record(const object_pick_hit& hit) noexcept {
     return {hit.id, hit.distance, static_cast<std::uint8_t>(hit.starts_inside), {}};
-}
-
-pick_object_box box_value(const khaoz_tiles_pick_box& box) noexcept {
-    const auto& [region, slot, reserved, id] = box.source;
-    return {{{region.rx, region.rz}, slot, id},
-            {box.low.x, box.low.y, box.low.z},
-            {box.high.x, box.high.y, box.high.z},
-            box.cut != 0};
 }
 
 std::array<output_range, 6> borrowed_scene(const khaoz_tiles_pick_inputs* scene) noexcept {
@@ -71,6 +57,12 @@ bool valid_cut(const scene_pick_inputs& scene) noexcept {
     });
 }
 
+bool has_boxes(const pick_object_scene& objects) noexcept {
+    return std::ranges::all_of(objects.candidates, [&](const khaoz_tiles_pick_object_slot& candidate) {
+        return candidate.archetype < objects.boxes.size();
+    });
+}
+
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_tiles_pick_object_candidates(const void* view, const khaoz_tiles_ray_request* request,
@@ -87,27 +79,25 @@ khaoz_status KHAOZ_CALL khaoz_tiles_pick_object_candidates(const void* view, con
         if (const auto status = check_descriptor(request); status != KHAOZ_OK)
             return status;
         product_outcome failure;
-        const auto rows = pick_object_candidates(scope, held->read(), kernel_request(*request), failure);
+        const auto found = pick_object_candidates(scope, held->read(), kernel_request(*request),
+                                                  std::span(candidates, capacity), failure);
         if (failure.failed()) {
             *outcome = outcome_record(failure);
             return KHAOZ_OK;
         }
-        if (!std::in_range<std::uint32_t>(rows.size()))
+        if (!std::in_range<std::uint32_t>(found))
             return KHAOZ_ERROR_UNSUPPORTED;
-        *count = static_cast<std::uint32_t>(rows.size());
-        if (*count > capacity)
-            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-        if (*count != 0)
-            std::ranges::transform(rows, std::span(candidates, capacity).begin(), slot_record);
-        return KHAOZ_OK;
+        *count = static_cast<std::uint32_t>(found);
+        return *count > capacity ? KHAOZ_ERROR_INSUFFICIENT_CAPACITY : KHAOZ_OK;
     });
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray_request* request, std::uint32_t kind,
-                                         const khaoz_tiles_pick_inputs* scene, const khaoz_tiles_pick_box* boxes,
-                                         std::uint32_t box_count, khaoz_tiles_pick_object_hit* hits,
-                                         std::uint32_t hit_capacity, khaoz_tiles_pick_result* result,
-                                         khaoz_tiles_product_outcome* outcome) {
+                                         const khaoz_tiles_pick_inputs* scene,
+                                         const khaoz_tiles_pick_object_slot* candidates, std::uint32_t candidate_count,
+                                         const khaoz_tiles_pick_box* boxes, std::uint32_t box_count,
+                                         khaoz_tiles_pick_object_hit* hits, std::uint32_t hit_capacity,
+                                         khaoz_tiles_pick_result* result, khaoz_tiles_product_outcome* outcome) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
         const auto* held = static_cast<const held_tile_queries*>(view);
@@ -117,6 +107,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray
         const std::array inputs{output_range(held),
                                 output_range(request),
                                 scene ? output_range(scene) : output_range{},
+                                output_range(candidates, candidate_count),
                                 output_range(boxes, box_count),
                                 nested[0],
                                 nested[1],
@@ -134,7 +125,8 @@ khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray
             if (const auto status = check_descriptor(scene); status != KHAOZ_OK)
                 return status;
         const auto prepared = scene ? scene_view(*scene) : scene_pick_inputs{};
-        if (!valid_cut(prepared))
+        const pick_object_scene objects{std::span(candidates, candidate_count), std::span(boxes, box_count)};
+        if (!valid_cut(prepared) || !has_boxes(objects))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         const auto ray = kernel_request(*request);
         const auto source = held->read();
@@ -148,11 +140,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray
         }
 
         if ((kind & KHAOZ_TILES_PICK_OBJECTS) != 0) {
-            const auto supplied = std::span(boxes, box_count);
-            std::vector<pick_object_box> owned;
-            owned.reserve(supplied.size());
-            std::ranges::transform(supplied, std::back_inserter(owned), box_value);
-            const auto rows = pick_objects(scope, source, ray, prepared.cut, owned, failure);
+            const auto rows = pick_objects(scope, source, ray, prepared.cut, objects, failure);
             if (failure.failed()) {
                 *outcome = outcome_record(failure);
                 return KHAOZ_OK;

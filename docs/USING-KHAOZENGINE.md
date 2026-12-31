@@ -15495,7 +15495,8 @@ bounds source (the per-archetype vertex box, measured once), and apply your own 
 (the archetype id rides on each one): a roof the view is currently hiding (`TileWorldView.IsRoofHidden`), a
 non-interactive archetype, or a cut at the ground hit's distance are all the caller's rules, deliberately.
 Reuse the hit list and bounds cache between picks, including the per-frame picks made by
-`TileWorldCameraProbe`. Native picking asks the bounds source on each pick. A pick, and one call of the camera probe,
+`TileWorldCameraProbe`. Each pick asks the bounds source once for each archetype near the ray and uses that box for all
+of its objects, so the answer has to depend on the archetype alone. A pick, and one call of the camera probe,
 answers for the document as it was when the call began. What your bounds source or `blocks` function edits counts from
 the next call on.
 

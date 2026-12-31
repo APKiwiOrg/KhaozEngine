@@ -6046,8 +6046,12 @@ The [surface](src/worlddata/tiles/pick_surface.hpp) is the nearest of three, at 
 
 [Objects](src/worlddata/tiles/pick_objects.hpp) take two calls, because only the caller knows the box of a model.
 `khaoz_tiles_pick_object_candidates` names the objects of the plane under the ray and up to 8 tiles beside it, in region
-and slot order. The caller supplies a box in the local frame of each one that it wants tested and hands them to
-`khaoz_tiles_pick` with the same view. A box whose slot holds another object is skipped.
+and slot order, and numbers their archetypes as it meets them. The caller supplies one local box for each archetype, at
+its number, and hands the boxes and the candidates to `khaoz_tiles_pick` with the same view and ray. A candidate whose
+slot holds another object is skipped, and one whose number has no box refuses the call.
+
+- Equal keys of one region share one text, so a search looks an archetype up once for each region.
+- The ray turns once for each archetype and quarter turn, not once for each object.
 
 - Distances are in units of the length of the direction. A box entered at the limit or past it is a miss.
 - Hits come nearest first, and at one distance the lower object id comes first.

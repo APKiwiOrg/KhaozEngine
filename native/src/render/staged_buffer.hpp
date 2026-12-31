@@ -21,6 +21,7 @@ class staged_buffer {
 
     // Drops every target set that names a buffer it replaces, whatever pass or output variant made the set.
     void reserve(pass_context& context, std::size_t items);
+    [[nodiscard]] bool reserve(gfx::device device, std::size_t items);
     // Gives the recorded buffer up once the record publishes.
     void withdraw() noexcept { withdrawn_ = true; }
     void publish() noexcept;

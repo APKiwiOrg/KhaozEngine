@@ -24,6 +24,7 @@
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Render2D" />
     <!-- Render3D closes its unpublished retirement queues after constructor rollback. -->
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />

@@ -1,0 +1,7 @@
+target_sources(khaoz_render_objects PRIVATE canvas/canvas_abi.cpp canvas/canvas_plan.cpp canvas/canvas_state.cpp)
+set_source_files_properties(canvas/canvas_plan.cpp PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_canvas_plan.cpp")
+    khaoz_add_doctest(render.Cpu.CanvasPlan 2 --test-suite=CanvasPlan)
+endif()

@@ -1,0 +1,175 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace KhaozEngine.Native.Interop;
+
+internal enum khaoz_canvas_kind
+{
+    KHAOZ_CANVAS_BOX = 1,
+}
+
+internal enum khaoz_canvas_reason
+{
+    KHAOZ_CANVAS_REASON_NONE = 0,
+    KHAOZ_CANVAS_REASON_DESCRIPTOR,
+    KHAOZ_CANVAS_REASON_TOKEN,
+    KHAOZ_CANVAS_REASON_THREAD,
+    KHAOZ_CANVAS_REASON_COUNT,
+    KHAOZ_CANVAS_REASON_KIND,
+    KHAOZ_CANVAS_REASON_NONFINITE,
+    KHAOZ_CANVAS_REASON_NEGATIVE_SIZE,
+    KHAOZ_CANVAS_REASON_TARGET,
+    KHAOZ_CANVAS_REASON_PROGRAM,
+    KHAOZ_CANVAS_REASON_GPU,
+    KHAOZ_CANVAS_REASON_ALLOCATION,
+}
+
+internal partial struct khaoz_canvas_row
+{
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint fill;
+
+    [NativeTypeName("uint32_t")]
+    public uint data;
+
+    [NativeTypeName("float[4]")]
+    public _bounds_e__FixedBuffer bounds;
+
+    [NativeTypeName("float[4]")]
+    public _radii_e__FixedBuffer radii;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("float[4]")]
+    public _parameters_e__FixedBuffer parameters;
+
+    [NativeTypeName("float[12]")]
+    public _extra_e__FixedBuffer extra;
+
+    [InlineArray(4)]
+    public partial struct _bounds_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _radii_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _parameters_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(12)]
+    public partial struct _extra_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_canvas_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong device;
+
+    [NativeTypeName("uint32_t")]
+    public uint backend;
+}
+
+internal unsafe partial struct khaoz_canvas_record_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong commands;
+
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong framebuffer;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("const khaoz_canvas_row *")]
+    public khaoz_canvas_row* rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_count;
+}
+
+internal partial struct khaoz_canvas_result
+{
+    [NativeTypeName("uint32_t")]
+    public uint draws;
+}
+
+internal partial struct khaoz_canvas_refusal
+{
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint row;
+
+    [NativeTypeName("khaoz_canvas_token")]
+    public ulong canvas;
+
+    public khaoz_gpu_refusal gpu;
+}
+
+internal static unsafe partial class KhaozNative
+{
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_create([NativeTypeName("const khaoz_canvas_desc *")] khaoz_canvas_desc* desc, [NativeTypeName("khaoz_canvas_token *")] ulong* canvas, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_register_programs([NativeTypeName("khaoz_canvas_token")] ulong canvas, [NativeTypeName("const khaoz_render_program_table *")] khaoz_render_program_table* table, khaoz_render_program_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_record([NativeTypeName("khaoz_canvas_token")] ulong canvas, [NativeTypeName("const khaoz_canvas_record_desc *")] khaoz_canvas_record_desc* desc, khaoz_canvas_result* result, khaoz_canvas_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_canvas_destroy([NativeTypeName("khaoz_canvas_token")] ulong canvas, khaoz_canvas_refusal* refusal);
+
+    [NativeTypeName("#define KHAOZ_CANVAS_DESCRIPTOR_VERSION 1u")]
+    public const uint KHAOZ_CANVAS_DESCRIPTOR_VERSION = 1U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_NO_ROW UINT32_MAX")]
+    public const uint KHAOZ_CANVAS_NO_ROW = 4294967295U;
+
+    [NativeTypeName("#define KHAOZ_CANVAS_MAX_ROWS 65536u")]
+    public const uint KHAOZ_CANVAS_MAX_ROWS = 65536U;
+}

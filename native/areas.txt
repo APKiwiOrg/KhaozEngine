@@ -2,6 +2,7 @@ core core
 animation render
 assets render
 audio audio
+canvas render
 checkpoint physics
 dynamics physics
 gltf render

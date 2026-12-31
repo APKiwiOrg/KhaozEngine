@@ -2037,6 +2037,10 @@ REQUIRED = {
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder(scale: {scale})"
+            for scale in (1, 1.25, 1.5, 2)
+        ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
@@ -2044,6 +2048,10 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
     },
     "managed-metal-render-packet": {
+        *(
+            f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPreservesBoxCoverageAndOrder(scale: {scale})"
+            for scale in (1, 1.25, 1.5, 2)
+        ),
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",

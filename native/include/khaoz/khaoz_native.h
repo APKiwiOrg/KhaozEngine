@@ -5,6 +5,7 @@
 #include "khaoz_animation.h"
 #include "khaoz_assets.h"
 #include "khaoz_audio.h"
+#include "khaoz_canvas.h"
 #include "khaoz_checkpoint.h"
 #include "khaoz_core.h"
 #include "khaoz_dynamics.h"

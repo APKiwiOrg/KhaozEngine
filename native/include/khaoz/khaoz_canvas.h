@@ -1,0 +1,91 @@
+#ifndef KHAOZ_CANVAS_H
+#define KHAOZ_CANVAS_H
+
+#include "khaoz_render.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define KHAOZ_CANVAS_DESCRIPTOR_VERSION 1u
+#define KHAOZ_CANVAS_NO_ROW UINT32_MAX
+#define KHAOZ_CANVAS_MAX_ROWS 65536u
+
+typedef uint64_t khaoz_canvas_token;
+
+enum khaoz_canvas_kind { KHAOZ_CANVAS_BOX = 1 };
+
+enum khaoz_canvas_reason {
+    KHAOZ_CANVAS_REASON_NONE = 0,
+    KHAOZ_CANVAS_REASON_DESCRIPTOR,
+    KHAOZ_CANVAS_REASON_TOKEN,
+    KHAOZ_CANVAS_REASON_THREAD,
+    KHAOZ_CANVAS_REASON_COUNT,
+    KHAOZ_CANVAS_REASON_KIND,
+    KHAOZ_CANVAS_REASON_NONFINITE,
+    KHAOZ_CANVAS_REASON_NEGATIVE_SIZE,
+    KHAOZ_CANVAS_REASON_TARGET,
+    KHAOZ_CANVAS_REASON_PROGRAM,
+    KHAOZ_CANVAS_REASON_GPU,
+    KHAOZ_CANVAS_REASON_ALLOCATION
+};
+
+typedef struct khaoz_canvas_row {
+    uint32_t kind;
+    uint32_t flags;
+    uint32_t fill;
+    uint32_t data;
+    float bounds[4];
+    float radii[4];
+    float color[4];
+    float parameters[4];
+    float extra[12];
+} khaoz_canvas_row;
+
+typedef struct khaoz_canvas_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle device;
+    uint32_t backend;
+} khaoz_canvas_desc;
+
+typedef struct khaoz_canvas_record_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle commands;
+    khaoz_gpu_handle framebuffer;
+    uint32_t width;
+    uint32_t height;
+    const khaoz_canvas_row* rows;
+    uint32_t row_count;
+} khaoz_canvas_record_desc;
+
+typedef struct khaoz_canvas_result {
+    uint32_t draws;
+} khaoz_canvas_result;
+
+typedef struct khaoz_canvas_refusal {
+    uint32_t reason;
+    uint32_t row;
+    khaoz_canvas_token canvas;
+    khaoz_gpu_refusal gpu;
+} khaoz_canvas_refusal;
+
+/* The device and command lists remain caller-owned. Canvas calls use the thread that created the canvas. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_canvas_create(const khaoz_canvas_desc* desc, khaoz_canvas_token* canvas,
+                                                      khaoz_canvas_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_canvas_register_programs(khaoz_canvas_token canvas,
+                                                                 const khaoz_render_program_table* table,
+                                                                 khaoz_render_program_refusal* refusal);
+/* Coordinates use device pixels with a top-left origin. Colors are straight alpha in the target's color space. */
+/* Recording leaves the caller's framebuffer bound with a full viewport and scissor. Graphics binds are lost. */
+/* The caller submits or discards recorded lists before destroying the canvas. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_canvas_record(khaoz_canvas_token canvas, const khaoz_canvas_record_desc* desc,
+                                                      khaoz_canvas_result* result, khaoz_canvas_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_canvas_destroy(khaoz_canvas_token canvas, khaoz_canvas_refusal* refusal);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

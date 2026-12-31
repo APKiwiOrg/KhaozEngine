@@ -1,10 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using System.Text;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Render2D.Internal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_backend;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_payload_kind;
@@ -19,8 +16,6 @@ internal readonly record struct NativeBundleProgramResult(string Id, string Vari
 
 internal static unsafe class NativeBundlePrograms
 {
-    static readonly byte[] SpirvEntry = "main"u8.ToArray();
-
     internal static khaoz_gpu_backend DeclaredBackend(GpuBackendKind backend) => backend switch
     {
         GpuBackendKind.VulkanNative => KHAOZ_GPU_BACKEND_VULKAN,
@@ -37,7 +32,7 @@ internal static unsafe class NativeBundlePrograms
         var records = new khaoz_render_program_record[bundle.Programs.Count + bundle.ComputePrograms.Count];
         var stages = new khaoz_gpu_shader_payload[2 * bundle.Programs.Count + bundle.ComputePrograms.Count];
         var results = new khaoz_render_program_result[eager ? records.Length : 0];
-        using var pins = new ProgramPins(payload);
+        using var pins = new NativeBundleProgramPins(payload);
         fixed (khaoz_gpu_shader_payload* stageData = stages)
         fixed (khaoz_render_program_record* recordData = records)
         fixed (khaoz_render_program_result* resultData = results)
@@ -114,72 +109,5 @@ internal static unsafe class NativeBundlePrograms
         }
         var compute = bundle.ComputePrograms[index - bundle.Programs.Count];
         return (compute.Id, compute.Variant);
-    }
-
-    sealed class ProgramPins(khaoz_gpu_shader_payload_kind format) : IDisposable
-    {
-        readonly List<GCHandle> _pins = [];
-
-        internal khaoz_gpu_shader_payload Stage(khaoz_gpu_shader_stage stage, GpuShaderStageCode code, bool precise)
-        {
-            byte[] bytes;
-            byte[] entry;
-            if (format == KHAOZ_GPU_SHADER_PAYLOAD_SPIRV)
-            {
-                SpirvValidation.RequireLength(code.Spirv.Length);
-                bytes = code.Spirv.ToArray();
-                if (precise) bytes = SpirvPreciseMath.Declare(bytes);
-                entry = SpirvEntry;
-            }
-            else
-            {
-                bytes = Encoding.UTF8.GetBytes(code.Msl);
-                entry = Encoding.UTF8.GetBytes(code.EntryPoint);
-            }
-
-            return NativeGpuShader.Payload(stage, format, Pin(bytes), (uint)bytes.Length,
-                Pin(entry), (uint)entry.Length, precise);
-        }
-
-        internal khaoz_render_program_record Record(string id, string variant, IReadOnlyList<GpuShaderBinding> bindings,
-            GpuShaderStages stages)
-        {
-            byte[] name = Encoding.UTF8.GetBytes(id);
-            byte[] variation = Encoding.UTF8.GetBytes(variant);
-            var reflected = new khaoz_gpu_shader_binding_v2[bindings.Count];
-            for (int index = 0; index < reflected.Length; index++)
-            {
-                var row = bindings[index];
-                reflected[index] = NativeGpuShader.Binding((uint)row.Set, (uint)row.Binding, (khaoz_gpu_resource_kind)row.Kind,
-                    (uint)stages, (uint)row.MetalIndex);
-            }
-            return new()
-            {
-                key = new khaoz_render_program_key
-                {
-                    id = (sbyte*)Pin(name),
-                    variant = (sbyte*)Pin(variation),
-                    id_bytes = (uint)name.Length,
-                    variant_bytes = (uint)variation.Length,
-                },
-                bindings = Pin(reflected),
-                binding_count = (uint)reflected.Length,
-            };
-        }
-
-        T* Pin<T>(T[] values) where T : unmanaged
-        {
-            if (values.Length == 0) return null;
-            _pins.EnsureCapacity(_pins.Count + 1);
-            var pin = GCHandle.Alloc(values, GCHandleType.Pinned);
-            _pins.Add(pin);
-            return (T*)pin.AddrOfPinnedObject();
-        }
-
-        public void Dispose()
-        {
-            foreach (var pin in _pins)
-                pin.Free();
-        }
     }
 }

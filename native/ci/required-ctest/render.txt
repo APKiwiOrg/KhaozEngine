@@ -1,4 +1,5 @@
 render.Abi.Descriptors
+render.Cpu.CanvasPlan
 render.Cpu.Packers
 render.Cpu.SkinnedPacker
 render.Cpu.SkinDeform

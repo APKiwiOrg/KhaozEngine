@@ -1,0 +1,4 @@
+khaoz_canvas_create
+khaoz_canvas_destroy
+khaoz_canvas_record
+khaoz_canvas_register_programs

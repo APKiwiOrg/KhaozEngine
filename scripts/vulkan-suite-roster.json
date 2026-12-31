@@ -1288,6 +1288,7 @@
         "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.OverflowingSingleKeyPlayheadsMatchNative",
         "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.SingleKeyClocksMatchWhenWrappingAndHolding",
         "KhaozEngine.Tests.Render3D.Animation.SingleKeyPoseParityTests.SingleKeySamplingAndPaletteMatchTheManagedPlayer",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasPreservesBoxCoverageAndOrder",
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",

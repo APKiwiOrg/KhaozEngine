@@ -1058,7 +1058,8 @@ def check_native_gpu_verdict():
             'needs.native-build-osx-arm64.result': build,
             **{f'needs.scope.outputs.{name}': str(name in scope).lower() for name in ('reuse', 'candidate', 'native')},
         })
-        run.values[f'needs.{output}.result'] = 'success' if run.holds(run.condition(jobs[output]['if'])) else 'skipped'
+        for name in (output, MAC_MANAGED_OUTPUT):
+            run.values[f'needs.{name}.result'] = 'success' if run.holds(run.condition(jobs[name]['if'])) else 'skipped'
         ran = {job for job in every if run.holds(run.condition(jobs[job]['if']))}
         assert ran == (set() if build == 'failure' else required), (case, ran)
         # A format string one slot short drops the last entry, tooling.

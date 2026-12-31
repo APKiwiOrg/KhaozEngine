@@ -66,23 +66,10 @@ def archive(archive_path, projects):
             raise ValueError(f"Could not archive {archive_path}")
 
 
-def managed_driver():
-    driver = Path(__file__).resolve().parents[1] / "native/scripts/run-managed-tests.py"
-    return runpy.run_path(str(driver))
-
-
 def managed_projects():
     root = Path.cwd()
-    return [root / project for project in managed_driver()["managed_projects"](root)]
-
-
-def list_managed_cases(projects):
-    selected = managed_driver()["NATIVE_FILTER"]
-    for project in projects:
-        print(f"::group::Discovered native cases in {project.stem}", flush=True)
-        subprocess.run(["dotnet", "vstest", str(test_assembly(project)), "/ListTests", f"/TestCaseFilter:{selected}"],
-                       check=True, env={**os.environ, "KE_NATIVE_TESTS": "1"})
-        print("::endgroup::", flush=True)
+    driver = Path(__file__).resolve().parents[1] / "native/scripts/run-managed-tests.py"
+    return [root / project for project in runpy.run_path(str(driver))["managed_projects"](root)]
 
 
 def checkout_tree():
@@ -139,8 +126,6 @@ def build(plan, destination):
         ET.SubElement(solution, "Project", Path=os.path.relpath(project, target.parent))
     ET.ElementTree(solution).write(target, encoding="unicode")
     subprocess.run(["sh", "scripts/build-release-tests.sh", target, "-p:UseAppHost=false"], check=True)
-    if plan == NATIVE_MANAGED and os.environ.get("KE_LIST_PREBUILT_NATIVE_TESTS") == "true":
-        list_managed_cases(parts[NATIVE_MANAGED])
     for name, projects in parts.items():
         archive(destination / f"{name}.tar.zst", projects)
     (destination / "tree.txt").write_bytes(tree)

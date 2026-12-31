@@ -579,9 +579,10 @@ filled, since an empty one can double the time of a step. One that a stopped run
 
 The native tests are three steps, so each has a shader cache of its own. `native tests on Vulkan` takes the cases with
 the label `gpu-driver`, which open no window. `native tests of worlddata` takes the domain that needs most of the time,
-as Product CI does, and `native tests` takes all others. The steps can run side by side, and one that fails does not stop
-the others. In each CTest runs four cases side by side. Those that open a window or a Metal device,
-also through MoltenVK, hold one lock, so one of them runs at a time (see [`native/README.md`](../native/README.md)).
+and `native tests` takes all others. Every roster asks for two ABI cases, so both of these steps run them. The steps can
+run side by side, and one that fails does not stop the others. In each CTest runs four cases side by side. Those that
+open a window or a Metal device, also through MoltenVK, hold one lock, so one of them runs at a time in a step (see
+[`native/README.md`](../native/README.md)).
 
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
@@ -796,9 +797,10 @@ forces a FULL selective CI run.
 `Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
-change. It shares its build with the selected tests. The Linux x64 and macOS ARM64 water jobs run on
+change. It shares its build with the selected tests. The Linux x64 and Linux ARM64 water jobs run on
 full runs and changes that reach the water inputs. A change to ignored prose omits both. The
-ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
+ARM64 job uses the linux-arm64 native stage. It also runs the selected ones of the floating point projects
+MapDoc.Physics, Movement, TileWorld.Physics and WorldData. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures have a job of their own, `Test: tooling`, on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or

@@ -532,8 +532,8 @@ TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocat
     product_outcome outcome;
     const auto objects = collect_cover_objects(scope, view, layers, {0, 0}, view.order, outcome);
     const auto before = test::scalar_allocations();
-    const auto smooth = sample_cover(scope, view, {layer, objects.on(0), true}, {3.5F, -2.5F}, outcome);
-    const auto flat = sample_cover(scope, view, {layer, objects.on(0), false}, {3.5F, -2.5F}, outcome);
+    const auto smooth = cover_sampler(scope, view).sample({layer, objects.on(0), true}, {3.5F, -2.5F}, outcome);
+    const auto flat = cover_sampler(scope, view).sample({layer, objects.on(0), false}, {3.5F, -2.5F}, outcome);
     CHECK(test::scalar_allocations() == before);
     CHECK_FALSE(outcome.failed());
     CHECK((smooth.density > 0.0F && flat.density > 0.0F));

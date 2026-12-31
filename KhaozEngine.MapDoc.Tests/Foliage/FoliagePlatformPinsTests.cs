@@ -15,6 +15,7 @@ namespace KhaozEngine.Tests.MapDoc.Foliage;
 /// same literals. Keys, decisions, models, materials, faces and the scale and rank bits compare exactly, positions within
 /// 0.00001 m per component and orientations within 0.000001 radians. The literals were captured once from the generator
 /// and are checked independently against the channel arithmetic, never regenerated to bless a mismatch.</summary>
+[Trait("MacLanding", "KhaozEngine.MapDoc")]
 public sealed class FoliagePlatformPinsTests
 {
     const float PositionTolerance = 0.00001f;

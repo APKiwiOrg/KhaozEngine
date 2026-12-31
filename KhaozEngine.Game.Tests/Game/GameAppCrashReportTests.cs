@@ -16,6 +16,7 @@ namespace KhaozEngine.Tests.Game
     /// </para>
     /// </summary>
     [Collection("CrashReportSerial")]
+    [Trait("MacLanding", "KhaozEngine.Game")]
     public sealed class GameAppCrashReportTests : IDisposable
     {
         public void Dispose() => CrashReport.Uninstall();

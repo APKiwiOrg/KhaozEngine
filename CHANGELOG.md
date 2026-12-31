@@ -717,6 +717,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   library, off the frame thread. One `Draw` applies at most about 8 MiB of ground and cover, ground first, so dense
   cover can appear some frames after its ground. The longest frame of a border crossing with 25,600 plants a region
   takes 1.3 ms instead of 10.8 ms on an Apple M2 Max (#2449).
+- The native ground cover of a region reuses tile data and corner normals across its plants, which are the same in every
+  bit as before. With 25,600 plants it takes less time than the managed build on every x64 machine measured.
 - The interior cut of a tile world is made in the native library from the published world. After an edit or a load the
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.
@@ -1174,7 +1176,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
   with the matching ABI version fails the probe for required leaf evidence or live origin records.
 - `JoltWorldOptions.Default` reserves 65,536 bodies instead of 4,096, so a tile world that installs one body per
-  collider (5,880 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
+  collider (9,328 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
   a body past the configured limit still refuses with `PhysicsWorldFailureReason.InsufficientCapacity`.
   [#2102](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first

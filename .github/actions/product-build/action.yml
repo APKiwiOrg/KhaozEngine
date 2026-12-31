@@ -40,6 +40,11 @@ runs:
     - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
       with:
         dotnet-version: '10.0.x'
+    # A part that takes long says as much about its machine as about its tests.
+    - name: Print the processor
+      if: inputs.output != 'pack'
+      shell: bash
+      run: sh scripts/print-processor-facts.sh
     - name: Prepare the selected solutions
       id: plan
       shell: bash

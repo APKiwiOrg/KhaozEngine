@@ -1,7 +1,7 @@
 # Map edit seeds
 
-The four `worlddata.MapRandomPart[0-3]Seeds` cases build small format 9 worlds
-from the public yard assets. Each seed fixes the authored rows, model variants,
+The four `worlddata.MapRandomPart[0-3]Seeds` cases each build 20 small format 9
+worlds from the public yard assets. Each seed fixes the authored rows, model variants,
 edit sequence and input permutations. Each regular edit is followed by a
 conversion, a check of links and boxes, a comparison of the old and new window
 dependencies, and a byte comparison after shuffling the lists that C# sorts on

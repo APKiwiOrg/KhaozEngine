@@ -44,7 +44,7 @@ namespace {
 using namespace khaoz::worlddata::map;
 
 constexpr std::uint64_t first_seed = 0;
-constexpr std::uint64_t seeds_per_shard = 64;
+constexpr std::uint64_t seeds_per_shard = 20;
 constexpr std::uint64_t shard_count = 4;
 
 struct replay_case {

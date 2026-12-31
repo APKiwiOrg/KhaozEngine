@@ -495,6 +495,7 @@ typedef struct khaoz_nav_old_blocks {
 
 /* Worlds that use the same budget share its byte limit. Zero bytes allows no old blocks. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_create(uint64_t bytes, khaoz_worldstore_token* budget);
+/* Call it beside the loader and not in the tick, because it waits for a change that is being counted. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token budget,
                                                                 khaoz_nav_old_blocks* counts);
 /* Frees pending storage on the loader, outside publication locks. Zero uses the default budget. */

@@ -35,6 +35,8 @@ class world_hold {
 
   private:
     friend class world_budget;
+    friend class old_block_tally;
+    friend class world_change;
     friend class path_world_store;
 
     hold_kind kind_{};
@@ -57,23 +59,32 @@ class world_budget {
 
   private:
     friend class path_world_store;
+    friend class world_change;
+    /// Under the server's lock.
     void record(const std::shared_ptr<world_hold>& held);
-    class tally;
-    [[nodiscard]] bool admit(path_world_store& stream, const path_world& next, std::span<const block_lifetime> removed);
+    /// Under the counting lock.
+    void take_arrivals();
 
-    std::mutex mutex_;
-    std::shared_ptr<std::pmr::synchronized_pool_resource> pins_ =
-        std::make_shared<std::pmr::synchronized_pool_resource>();
-    std::vector<std::weak_ptr<world_hold>> holds_;
     const uint64_t limit_;
     std::shared_ptr<nav_retirement> retirement_ = std::make_shared<nav_retirement>();
-    uint64_t waiting_changes_{}, next_order_{1};
+    std::shared_ptr<std::pmr::synchronized_pool_resource> pins_ =
+        std::make_shared<std::pmr::synchronized_pool_resource>();
+
+    /// The server's lock. The tick takes it, so nothing is counted or freed under it.
+    std::mutex mutex_;
+    std::vector<std::weak_ptr<world_hold>> arrived_;
+    uint64_t next_order_{1};
+
+    /// The loaders' lock around one count, taken before the server's.
+    std::mutex counting_;
+    std::vector<std::weak_ptr<world_hold>> holds_, taken_;
+    uint64_t waiting_changes_{};
 };
 
 struct world_view;
 struct raw_waypoint;
 
-/// A publisher of immutable path world lists. The server's lock covers pin acquisition and publication.
+/// A publisher of immutable path world lists. The server's lock covers a new hold and a publication.
 class path_world_store : public std::enable_shared_from_this<path_world_store> {
   public:
     path_world_store(std::shared_ptr<world_budget> budget, std::shared_ptr<const path_world> initial)
@@ -91,7 +102,8 @@ class path_world_store : public std::enable_shared_from_this<path_world_store> {
                                                         std::span<const block_place> places) const;
 
   private:
-    friend class world_budget;
+    friend class old_block_tally;
+    friend class world_change;
     friend class world_hold;
 
     std::mutex writer_;

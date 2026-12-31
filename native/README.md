@@ -3366,6 +3366,12 @@ A drop keeps its blocks. When retained bytes would still exceed the limit, the u
 and returns the `OLD_BLOCKS` refusal. Retry after the holders release their blocks. Each publication records the
 lifetimes of departing blocks so an older list can be charged without scanning its resident blocks.
 
+A budget has two locks. The server's lock is short, because the tick takes it for each new search, route and drop. Under
+it a hold is noted and a counted list is published. The count itself, the marks and the release of old lists happen
+under a lock that only the loaders share. A publication looks at the holds that came since its count. When they no longer
+fit in, it counts again and publishes nothing before that, so the limit is never passed. `khaoz_nav_world_budget_counts`
+takes the loaders' lock and waits for a change that is being counted, so it does not belong in the tick.
+
 Updates to one world are serialized. Different queries, readers, movers and the loader can run concurrently. A query
 holds no publication lock while computing. A search handle takes one caller at a time and a release lets any call that
 already acquired that handle finish.

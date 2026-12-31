@@ -7980,7 +7980,8 @@ for long physics suites that need neither test-only fixtures nor the Render3D sh
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
-The staged Jolt canary must pass. The Linux Vulkan candidate
+The staged Jolt canary must pass, and the physics step also requires the test that reads the floating point
+controls of the platform. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. The build job requires the WorldData test project

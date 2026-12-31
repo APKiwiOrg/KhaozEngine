@@ -1601,12 +1601,14 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                         self.assertEqual([adapter] if windows else [], log.getvalue().splitlines()[1:])
 
     @patch("sys.stdout", new_callable=StringIO)
-    def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
+    def test_physics_job_requires_its_named_cases_behind_other_passing_cases(self, _output):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         suites = runner["REQUIRED_SUITES"]
         project = "KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj"
         suite = "managed-tileworld-physics"
-        case = "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes"
+        prefix = "KhaozEngine.Tests.TileWorld.Physics."
+        cases = [prefix + "TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes",
+                 prefix + "WaterKernelFloatingPointTests.ConfiguredHostedArchitecturesHaveANativeControlToken"]
         registered = runner["managed_projects"](SCRIPTS.parents[1], "physics")
         self.assertEqual(registered.count(project), 1)
         self.assertEqual(suites[project], suite)
@@ -1622,7 +1624,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             def run(projects):
                 runner["run_managed_tests"](projects, Path(temp), job="physics")
 
-            report = results("managed", [case, "unrelated passing case"])
+            report = results("managed", [*cases, "unrelated passing case"])
             run(registered)
             for projects in ([], others, [*registered, project]):
                 with self.subTest(projects=projects), self.assertRaises(ValueError):
@@ -1633,10 +1635,32 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     if mapped:
                         suites[project] = mapped
                     run(registered)
-            for report in (results("managed", ["unrelated passing case"]),
-                           results("managed", [case, "unrelated passing case"], skipped=case)):
-                with self.subTest(report=ET.tostring(report)), self.assertRaises(ValueError):
-                    run(registered)
+            for case in cases:
+                left = [name for name in cases if name != case]
+                for report in (results("managed", [*left, "unrelated passing case"]),
+                               results("managed", [*cases, "unrelated passing case"], skipped=case)):
+                    with self.subTest(report=ET.tostring(report)), self.assertRaises(ValueError):
+                        run(registered)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_the_jolt_project_requires_the_staging_canary(self, _output):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        project = "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj"
+        self.assertIn(project, runner["managed_projects"](SCRIPTS.parents[1], "build"))
+        canary = "KhaozEngine.Tests.Physics.Jolt.RigidMotionTuningTests.InitialVelocitySurvivesTheFirstStepWithoutForces"
+        for names, passes in (([canary, "unrelated passing case"], True), (["unrelated passing case"], False)):
+            def write_report(args, **kwargs):
+                directory = Path(args[args.index("--results-directory") + 1])
+                directory.mkdir()
+                ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+            with self.subTest(passes=passes), tempfile.TemporaryDirectory() as temp, \
+                    patch("subprocess.run", side_effect=write_report):
+                if passes:
+                    runner["run_managed_tests"]([project], Path(temp))
+                else:
+                    with self.assertRaises(ValueError):
+                        runner["run_managed_tests"]([project], Path(temp))
 
     def test_every_registered_managed_project_runs_in_one_product_job(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]

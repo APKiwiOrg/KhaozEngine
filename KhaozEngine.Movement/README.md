@@ -522,8 +522,10 @@ sliced plan can be ready on another call, because its work units differ.
   discarded mover holds no change up.
 - An answer about a route only counts on a map that still has the blocks of the route. The path world counts its changes
   before and after each one, so a mover reads the count around its question. If a change ran or came in between, it asks
-  once more and then takes the answer as unknown: it steers on, keeps its waypoint and decides on the next tick. It never
-  waits for the loader. The changes themselves run one after the other.
+  once more and then takes the answer as unknown: it steers on, keeps its waypoint and decides on the next tick. A body
+  that already stands on that waypoint has no direction until the change ends, and such a tick does not count for a
+  stall. A mover that something else holds counts as always. Nobody waits for the loader. The changes themselves run one
+  after the other.
 - A mover that needs a block which is not loaded waits for it with `WaitingForPath`, which is no stall, and the loader
   gets a list of the blocks that movers wait for, each once. While it waits it still follows its target and its own
   body. Changes to a waiting goal can start a new request after the normal replan cooldown. Ground beside a goal is not

@@ -34,6 +34,9 @@ public sealed partial class PathFollower
     /// <remarks>Read on the same serialized sequence as the owner's ticks and resets.</remarks>
     public bool PlanningPending => _request is { State: not PathPlanState.Cancelled };
 
+    /// <summary>Whether the last tick could not tell how far the body came, because the map changed around it.</summary>
+    internal bool HeldByAChange { get; private set; }
+
     /// <summary>Releases a leased or waiting request and drops any ready result without resetting the route.</summary>
     internal void CancelPlanning()
     {

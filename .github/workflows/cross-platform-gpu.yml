@@ -185,7 +185,7 @@ name: cross-platform-gpu
 
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
-  # The nightly run calls this file, and under its own name it cancels neither the weekly run nor a dispatch.
+  # Each night calls this file under its own name, separate from the weekly run and a direct dispatch.
   group: >-
     ${{ (github.event_name == 'workflow_dispatch' &&
         contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15","desktop-packed"]'), inputs.legs) &&
@@ -206,11 +206,15 @@ on:
         description: 'One backend leg, "non-metal" for every leg except metal-native, or "all".'
         type: string
         default: all
+      renderer:
+        description: 'Renderer suite for a manual call. Scheduled runs always take both.'
+        type: string
+        default: ordinary
       metal-test-output:
         description: Use the managed Metal shard archives built by Product CI.
         type: boolean
         default: false
-  # Weekly full suites, paired and required native renderer rows, and both Vulkan validation tiers.
+  # Weekly Linux full suites, required native renderer rows, and both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
   workflow_dispatch:
@@ -453,8 +457,7 @@ jobs:
       - id: pick
         shell: bash
         env:
-          # A dispatch or a Product CI call can choose. The schedule gets the whole matrix.
-          WANT: ${{ inputs.legs || 'all' }}
+          WANT: ${{ inputs.legs || (github.event_name == 'schedule' && 'linux') || 'all' }}
           RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'ordinary' }}
           METAL_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.metalImplementation || 'stock' }}
           VULKAN_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.vulkanImplementation || 'stock' }}
@@ -522,6 +525,8 @@ jobs:
 
           if [ "$WANT" = all ]; then
             picked=$(jq -c '.' <<<"$all")
+          elif [ "$WANT" = linux ]; then
+            picked=$(jq -c '[.[] | select(.rid == "linux-x64")]' <<<"$all")
           elif [ "$WANT" = non-metal ]; then
             picked=$(jq -c '[.[] | select(.leg != "metal-native")]' <<<"$all")
           else

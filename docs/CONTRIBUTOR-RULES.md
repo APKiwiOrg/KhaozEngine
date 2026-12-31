@@ -168,6 +168,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   A changed theory row value requires a test run to detect. A listed test must not stand behind `#if`. The same script refuses a test of a native category
   whose attribute skips by operating system alone, because the native suites refuse a skipped case on that system.
   Use `[WindowsNativeFact]` or a discoverer that collects the test only where it runs.
+- The rows of a theory are known before the run. Leave `DisableDiscoveryEnumeration` out and use data that xUnit can
+  serialize. Otherwise the test list has one entry and the run many results, and the full GPU suites refuse that,
+  because a missing row would go unnoticed. `scripts/ci-product-trx.py` finds such a test in the pull request.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an
@@ -378,10 +381,9 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
-`Nightly Mac` runs the complete Metal suite and the headless renderer tooling suite on a Mac at 21:10 UTC, when `main` has
-changed since its last green run. A red run opens an issue with the label `nightly-mac-red` that names the red jobs and
-the commits since that green run, and the next green run closes it. See
-[Nightly Mac run](CROSS-PLATFORM.md#nightly-mac-run).
+`Nightly Mac` runs the complete Metal and headless renderer tooling suites at 21:10 UTC. `Nightly Windows` runs the
+complete Windows Vulkan suite at 21:25 UTC. Each runs its tests when main has changed since its last green result.
+Red, cancelled or missing nights are recorded in that platform's issue. See [Nightly results](CROSS-PLATFORM.md#nightly-results).
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job

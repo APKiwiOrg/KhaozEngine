@@ -159,7 +159,7 @@ text = open(workflow).read()
 call = text.split("  workflow_call:\n", 1)[1].split("\n  schedule:", 1)[0]
 assert "      legs:\n" in call and "        default: all\n" in call, "the call input defaults to every leg"
 step = text.split("      - id: pick\n", 1)[1].split("\n  metal-test-output:", 1)[0]
-assert "          WANT: ${{ inputs.legs || " in step, "the picker reads the call input first"
+assert "          WANT: ${{ inputs.legs || (github.event_name == 'schedule' && 'linux') || 'all' }}\n" in step, "the picker reads the call input, and the Sunday run takes only Linux"
 script = textwrap.dedent(step.split("        run: |\n", 1)[1])
 open(picked, "w").close()
 subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

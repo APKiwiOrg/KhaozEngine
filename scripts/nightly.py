@@ -154,10 +154,13 @@ def windows_vulkan_failures(run_id, attempt):
         try:
             suites.gh("run", "download", str(run_id), "--repo", suites.repository(),
                       "--name", f"windows-vulkan-contracts-{attempt}", "--dir", folder)
-            receipt = json.loads(Path(folder, "receipt.json").read_text(encoding="utf-8"))
-            failed = sorted({row["test"] for row in receipt["failure_attribution"]})
-            missing = sorted({row[2] for row in receipt["census"]["missing"]})
-            problems = sorted(set(receipt["problems"]))
+            paths = [Path(folder, name) for name in ("receipt.json", "fixture-receipt.json")]
+            receipts = [json.loads(path.read_text(encoding="utf-8")) for path in paths if path.is_file()]
+            if not receipts:
+                raise FileNotFoundError("Windows Vulkan receipts")
+            failed = sorted({row["test"] for receipt in receipts for row in receipt["failure_attribution"]})
+            missing = sorted({row[2] for receipt in receipts for row in receipt["census"]["missing"]})
+            problems = sorted({problem for receipt in receipts for problem in receipt["problems"]})
         except READ_ERRORS:
             return ["  - The Windows Vulkan provider receipt could not be read."]
     results = [(name, "failed") for name in failed] + [(name, "gave no result") for name in missing]

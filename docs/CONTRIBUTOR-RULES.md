@@ -399,6 +399,9 @@ by skipping. Retained-stage consumers require a successful producer run.
 
 `Build: native-win-x64` uploads the Vulkan wait and window test DLLs separately from the shipping stage.
 The Windows native branch check builds both and checks the wait DLL's entry points in the PE export table.
+Only the Windows Vulkan `rest` shard downloads these fixtures. It uses the Product CI build that made its
+verified stage and keeps discovery and execution evidence for the managed cases. See the
+[Windows Vulkan leg](CROSS-PLATFORM.md#windows-vulkan-leg).
 
 Linux native builds of pull requests and merge groups reuse compiled objects that only the library run on
 `main` saves. That run compares its library from nothing with the one the landing tested. A platform reuses

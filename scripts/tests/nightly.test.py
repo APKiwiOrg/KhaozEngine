@@ -156,12 +156,16 @@ class ReportTests(unittest.TestCase):
             "receipt.json": json.dumps({"failure_attribution": [{"test": "CandidateTests.OpenDevice"}],
                                         "census": {"missing": [["Candidate", "Test", "CandidateTests.CloseDevice", "id"]]},
                                         "problems": ["TEST_CENSUS_MISMATCH"]}),
+            "fixture-receipt.json": json.dumps({"failure_attribution": [{"test": "CandidateTests.WaitForSubmission"}],
+                                                "census": {"missing": []},
+                                                "problems": ["FIXTURE_CASE_NOT_PASSED"]}),
         }
         self.report(platform="windows", GITHUB_RUN_ATTEMPT="2")
         body = self.body("create")
         self.assertIn("`CandidateTests.OpenDevice` failed.", body)
         self.assertIn("`CandidateTests.CloseDevice` gave no result.", body)
         self.assertIn("`TEST_CENSUS_MISMATCH`", body)
+        self.assertIn("`CandidateTests.WaitForSubmission` failed.", body)
 
     def test_a_green_run_closes_the_issue_with_a_comment(self):
         self.tonight(suite="success")
@@ -388,6 +392,15 @@ class WorkflowTests(unittest.TestCase):
                          {row["shard"] for row in rows if not row.get("nativeRenderer") and row["full"]})
         self.assertEqual([("rest", "stock", False)], [(row["shard"], row["provider"], row.get("nativeRenderer", False))
                                                        for row in rows if row.get("windowsVulkanContracts")])
+        contracts, = (step for step in document["jobs"]["gpu-golden"]["steps"]
+                      if "scripts/test-windows-vulkan-fixtures.sh" in step.get("run", ""))
+        checked = []
+        for row in rows:
+            context = ScopedRun({f"matrix.{name}": value for name, value in row.items()}
+                                | {"steps.suite.outcome": "success"})
+            if context.holds(context.condition(contracts["if"])):
+                checked.append((row["leg"], row["shard"]))
+        self.assertEqual([("windows-vulkan-native", "rest")], checked)
         self.assertEqual({"windows-vulkan-native"}, {row["leg"] for row in json.loads(plan["native-sharded"])})
         self.assertEqual(["win-x64"], json.loads(plan["physics-rids"]))
         self.assertEqual(("false", "false", "[]"), (plan["metal_candidate"], plan["metal_test_output"], plan["sync"]))

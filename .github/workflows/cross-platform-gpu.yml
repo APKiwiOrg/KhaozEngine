@@ -677,6 +677,7 @@ jobs:
       available: ${{ steps.stage.outputs.available }}
       source: ${{ steps.stage.outputs.source }}
       inputs: ${{ steps.stage.outputs.inputs }}
+      qualification: ${{ steps.stage.outputs.qualification }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -691,11 +692,16 @@ jobs:
           EARLY_LIBRARY: ${{ needs.legs.outputs.early_library }}
         shell: bash
         run: |
-          early=()
-          if [[ "$EARLY_LIBRARY" == true ]]; then early=(--gpu-test-run "$GITHUB_OUTPUT"); fi
+          qualification="$RUNNER_TEMP/windows-stage-qualification.json"
+          options=(--physics-qualification "$qualification")
+          if [[ "$EARLY_LIBRARY" == true ]]; then
+            options=(--gpu-test-run "$GITHUB_OUTPUT" --gpu-test-qualification "$qualification")
+          fi
           if libdir=$(python3 -B scripts/resolve-native-stage.py --host --allow-reused-objects --rid win-x64 --world-data \
-              ${early[@]+"${early[@]}"}); then
+              "${options[@]}"); then
+            proof=$(jq -ce . "$qualification")
             echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "qualification=$proof" >> "$GITHUB_OUTPUT"
           else
             status=$?
             if [[ "$GPU_LIBRARY" == true ]]; then exit "$status"; fi
@@ -1807,6 +1813,8 @@ jobs:
         id: windows_vulkan_contracts
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_STAGE_QUALIFICATION: ${{ needs.windows-physics-stage.outputs.qualification }}
           KE_NATIVE_TESTS: '1'
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: vulkan-native
@@ -1820,6 +1828,9 @@ jobs:
           project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
           filter='Category!=Diagnostic&VulkanFixture!=Required&VulkanFixture!=Window&FullyQualifiedName!~CandidateNativeAssetRefusals&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals'
           results=TestResults/windows-vulkan-contracts
+          fixtures="$RUNNER_TEMP/windows-vulkan-fixtures"
+          python -B scripts/windows-vulkan-fixtures.py fetch "$KhaozNativeLibPath" "$fixtures"
+          unset GH_TOKEN
           mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
           sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"
           outcome=0
@@ -1828,7 +1839,8 @@ jobs:
             -- RunConfiguration.MaxCpuCount=1 xUnit.ParallelizeTestCollections=false || outcome=$?
           python3 -B scripts/vulkan-suite-evidence.py check candidate "$KE_VULKAN_SUITE_EVIDENCE" "$results" \
             "$results/receipt.json" --scope contracts --leg windows-vulkan-native --validation strict \
-            --library "$VULKAN_SUITE_NATIVE" --profile "$VULKAN_SUITE_PROFILE" --discovery "$results/discovery.jsonl"
+            --library "$VULKAN_SUITE_NATIVE" --profile "$VULKAN_SUITE_PROFILE" --discovery "$results/discovery.jsonl" || outcome=$?
+          sh scripts/test-windows-vulkan-fixtures.sh "$project" "$results" "$fixtures" || outcome=$?
           exit "$outcome"
 
       - name: Validate the Metal suite receipt
@@ -1904,6 +1916,9 @@ jobs:
             TestResults/windows-vulkan-contracts/receipt.json
             TestResults/windows-vulkan-contracts/discovery.jsonl
             TestResults/windows-vulkan-contracts/observations
+            TestResults/windows-vulkan-contracts/fixture-receipt.json
+            TestResults/windows-vulkan-contracts/fixture-discovery.jsonl
+            TestResults/windows-vulkan-contracts/all-contracts-discovery.jsonl
           retention-days: 7
           if-no-files-found: ignore
 

@@ -236,6 +236,18 @@ class FindTests(Fixture):
             record["producer"]["job"]))
         self.assertEqual(record["sha256"], sha256(stage / library_path("osx-arm64")))
 
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2548
+    def test_the_windows_host_stage_keeps_proof_when_the_producer_is_open(self):
+        rid = "win-x64"
+        jobs = self.publish_unfinished()
+        qualification = self.temp / "qualification.json"
+        library, told = self.take("--gpu-test-qualification", str(qualification), rid=rid,
+                                  FIXTURE_UNFINISHED='{"in_progress": [42]}')
+        proof = json.loads(qualification.read_text())
+        self.assertEqual((told["run"], told["attempt"], jobs[f"Build: native-{rid}"]),
+                         (proof["producer"]["run"], proof["producer"]["attempt"], proof["producer"]["job"]))
+        self.assertEqual(sha256(library / LIBRARIES[rid]), proof["sha256"])
+
     def test_an_unfinished_run_that_cannot_turn_green_gives_no_library(self):
         def broken_log(change):
             log = self.hosted / f"actions_jobs_{self.jobs[f'Build: native-{RID}']}_logs"

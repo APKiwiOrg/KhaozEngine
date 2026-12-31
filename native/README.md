@@ -8524,6 +8524,7 @@ header bytes, including system headers, to the data that [ccache compares](https
 The compiler audits remove only the configured ccache launcher.
 
 The receipt and RID inventory report `reused_objects` from that build's ccache statistics.
+The receipt also reports `cache_misses`, the compiled objects that went into the cache, forced compiles included.
 A build without an object cache reports zero. Unavailable statistics prevent qualification.
 Host tests and GPU test suites can pass `--allow-reused-objects` to accept a stage with reused objects or
 an older stage without a count. GPU qualification records carry the count from the selected stage.
@@ -8613,8 +8614,8 @@ queueing before Nightly Mac at 21:10 UTC.
 landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
 Another Xcode or SDK is `no-partner`. Mac reuse requires an equal comparison at most seven days old with no
 later red comparison. Both `different` and `unreadable` are red. A red comparison still counts when its run or a
-rerun of it was cancelled. While a clean run is being rerun its verdict is open, so the Mac reuses nothing. Only
-dispatches titled `Product CI native library clean` can give a Mac verdict.
+rerun of it was cancelled, an equal one does not. While a clean run is being rerun its verdict is open, so the
+Mac reuses nothing. Only dispatches titled `Product CI native library clean` can give a Mac verdict.
 Nightly Mac reports the last passing comparison and its age, reuse status and the reason it is off. It also warns
 when the newest native landing has no Mac cache entry.
 

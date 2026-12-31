@@ -449,9 +449,7 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             fresh, fresh_objects = compile_fixture(filled_objects, compile_all=True)
             self.assertEqual(fresh["reused_objects"], 0)
             self.assertEqual(fresh_objects, cold_objects)
-            if rid == "osx-arm64":
-                self.assertEqual(warm["cache_misses"], 0)
-                self.assertGreater(fresh["cache_misses"], 0)
+            self.assertEqual([receipt["cache_misses"] for receipt in (cold, warm, fresh)], [expected, 0, expected])
             if rid != "osx-arm64":
                 self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
                 self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])

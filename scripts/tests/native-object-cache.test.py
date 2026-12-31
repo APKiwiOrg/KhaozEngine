@@ -146,6 +146,9 @@ class SwitchTests(Fixture):
             ("the rerun of the red one was cancelled", [equal, ("cancelled", checks("cancelled"), rerun)], False),
             ("the run was cancelled after its red comparison", [equal, ("cancelled", red)], False),
             ("the rerun of the red one was equal", [equal, ("success", checks("success"), rerun)], True),
+            ("only an equal one of a cancelled run", [("cancelled", checks("success"))], False),
+            ("only an equal one whose rerun was cancelled",
+             [("cancelled", checks("cancelled"), {"run_attempt": 2, "first": checks("success")})], False),
             ("a later run was cancelled before its comparison", [equal, ("cancelled", checks("cancelled"))], True),
             ("a later run is in its first attempt", [equal, (None, checks(None))], True),
         ):

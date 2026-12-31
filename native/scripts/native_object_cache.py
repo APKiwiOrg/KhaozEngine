@@ -71,7 +71,8 @@ class QualifiedObjectCache:
         preprocessed = int(counts["preprocessed_cache_hit"])
         if direct != 0 or preprocessed < 0 or (self.compile_all and preprocessed != 0):
             raise ValueError("ccache statistics violate the qualified object reuse policy")
-        return preprocessed, int(counts["cache_miss"])
+        # ccache counts a compile under CCACHE_RECACHE as a recache, not as a miss.
+        return preprocessed, int(counts["cache_miss"]) + int(counts["recache"])
 
 
 if __name__ == "__main__":

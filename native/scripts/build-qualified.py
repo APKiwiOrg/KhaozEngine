@@ -97,14 +97,13 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
     receipt = {
         "rid": rid, "preset": preset, "source": source, "domains": domains, "target_flags": flags,
-        "reused_objects": reused_objects,
+        "reused_objects": reused_objects, "cache_misses": cache_misses,
         "compile_database_sha256": sha256(database),
         "build_library_sha256": sha256(build / LIBRARIES[rid]),
         "notice_inputs": shipping_notice_inputs(build, snapshot, commands),
     }
     if mac_toolchain:
         receipt["mac_toolchain"] = mac_toolchain.record
-        receipt["cache_misses"] = cache_misses
     if pinned_llvm:
         receipt["worldmath_llvm"] = worldmath_llvm_identity(rid, domains, target)
     if pose_object is not None:

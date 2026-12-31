@@ -83,7 +83,7 @@ TEST_CASE("A long repeat samples its center without one quad per tile") {
 
 TEST_CASE("The short fill stays inside the inner edge of a rounded translucent border") {
     auto box = rectangle(KHAOZ_CANVAS_BOX, {1, 2, 26, 16});
-    std::ranges::fill(box.radii, 5);
+    std::ranges::fill(box.radii, 5.0F);
     box.parameters[0] = 2;
     box.color[0] = 1;
     box.extra[2] = 1;
@@ -105,7 +105,7 @@ TEST_CASE("The short fill stays inside the inner edge of a rounded translucent b
 TEST_CASE("The knockout shadow omits its guaranteed empty center and keeps its edges") {
     auto shadow = rectangle(KHAOZ_CANVAS_SHADOW, {8, 10, 40, 25});
     shadow.flags = KHAOZ_CANVAS_SHADOW_KNOCKOUT;
-    std::ranges::fill(shadow.radii, 3);
+    std::ranges::fill(shadow.radii, 3.0F);
     shadow.parameters[3] = 2;
     const std::array rows{shadow};
     plan display;

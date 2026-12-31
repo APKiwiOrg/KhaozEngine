@@ -455,6 +455,11 @@ Use `python3 -B scripts/linux-check.py --windows managed` for a managed Windows 
 builds and runs the Windows product parts selected by the branch diff. Both use hosted Windows
 runners, with an Ubuntu scope job for the managed check.
 
+The hosted full managed checks took about 12 to 14 minutes with a retained native stage. The
+native check took about 28 minutes with its two CTest jobs running in parallel.
+[Managed check timing](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/52880785964)
+and [native check timing](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/52876294049).
+
 ### Hosted timing
 
 Time code with the `Hosted timing` workflow, because a number from a shared desktop is noise. Start it by hand:

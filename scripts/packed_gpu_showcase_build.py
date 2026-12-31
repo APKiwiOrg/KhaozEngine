@@ -56,7 +56,7 @@ def prepare(work, feed, sdk, version):
     ET.SubElement(properties, "DefineConstants").text = "$(DefineConstants);PACKED_GPU_SMOKE"
     for group in helper_xml.findall("ItemGroup[@Condition]"):
         helper_xml.getroot().remove(group)
-    helper_deps = {*DIRECT_PACKAGES, "KhaozEngine.Render2D"}
+    helper_deps = {*DIRECT_PACKAGES, "KhaozEngine.Render2D", "KhaozEngine.Render3D"}
     group = ET.SubElement(helper_xml.getroot(), "ItemGroup")
     for name in sorted(helper_deps):
         ET.SubElement(group, "PackageReference", Include=name)

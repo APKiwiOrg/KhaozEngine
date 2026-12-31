@@ -170,7 +170,8 @@ class NativeCheck(Step):
 
     kind = "lint"
     area = "native"
-    NAMES = ("build flags", "floating point scope", "native interface", "library interface", "generated bindings")
+    NAMES = ("build flags", "floating point scope", "checkpoint inputs", "native interface", "library interface",
+             "generated bindings")
 
     def tools(self):
         return [self.gate.tools.python(), *self.gate.tools.compiler(), self.gate.tools.dotnet()]
@@ -187,6 +188,7 @@ class NativeCheck(Step):
             "build flags": [python(scripts + "check-native-build-flags.py", gate.rid, database, domains,
                                    "--test-compile-commands", database)],
             "floating point scope": [python(scripts + "check-native-fp-scope.py", plain, domains, "--tests")],
+            "checkpoint inputs": [python(scripts + "check-checkpoint-reads.py", folder)],
             "native interface": [python(scripts + "check-native-abi.py", "--source")],
             "library interface": [python(scripts + "check-native-abi.py", "--binary", gate.rid,
                                          gate.build.product("khaoz_native"), domains)],

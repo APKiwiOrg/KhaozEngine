@@ -5,6 +5,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 

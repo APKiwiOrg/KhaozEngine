@@ -3,6 +3,7 @@ using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Probes.WindowSystem;
+using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.VulkanWindow;

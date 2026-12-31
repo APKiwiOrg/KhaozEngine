@@ -1,13 +1,9 @@
-# Saved checkpoints hold this value, so the order and the form of what it hashes stay as they are.
-set(inputs "")
-foreach(piece RANGE ${LAST_PIECE})
-    file(READ "identity/${piece}.hashes" hashes)
-    string(APPEND inputs "${hashes}")
-endforeach()
-# Read here and not during the configure, so that an updated compiler counts without one.
-file(SHA256 "${COMPILER}" compiler)
-string(SHA256 compiler "${compiler}")
-file(READ "${FOLDER}/checkpoint_settings.txt" settings)
-string(SHA256 identity "${inputs}${compiler}${settings}")
-file(CONFIGURE OUTPUT "${FOLDER}/checkpoint_build.hpp"
-     CONTENT "#define KHAOZ_CHECKPOINT_BUILD \"${identity}\"\n" @ONLY)
+cmake_minimum_required(VERSION 3.28)
+
+if(MULTI_CONFIG)
+    set(multi_config --multi-config)
+endif()
+execute_process(
+    COMMAND "${PYTHON}" -B "${CMAKE_CURRENT_LIST_DIR}/../../../scripts/write_checkpoint_identity.py"
+        "${ROOT}" "${BUILD}" "${FOLDER}" "${COMPILER}" "${CONFIGURATION}" ${multi_config}
+    COMMAND_ERROR_IS_FATAL ANY)

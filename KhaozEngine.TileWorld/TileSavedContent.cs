@@ -28,9 +28,17 @@ internal sealed class TileSavedContent
         _planeCount = doc.PlaneCount; _catalogs = [.. doc.CatalogPaths]; _foliage = [.. doc.FoliageLayers];
         _clearance = doc.Clearance;
         _regions = new(doc.Regions.Count + doc.UnloadedRegionHashes.Count);
-        foreach (var region in doc.LoadedRegions)
-            _regions.Add(region.Coord, new(region, writer ??= new()));
-        foreach (var key in doc.UnloadedRegionHashes.Keys) _regions.Add(key, null);
+        try
+        {
+            foreach (var region in doc.LoadedRegions)
+                _regions.Add(region.Coord, new(region, writer ??= new()));
+            foreach (var key in doc.UnloadedRegionHashes.Keys) _regions.Add(key, null);
+        }
+        catch
+        {
+            foreach (var entry in _regions) entry.Value?.ReturnRows();
+            throw;
+        }
         At = doc.Now;
         _checkedAt = At;
     }

@@ -1,6 +1,6 @@
 using System;
-using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.TestKit;
+using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;

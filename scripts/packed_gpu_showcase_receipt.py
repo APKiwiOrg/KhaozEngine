@@ -240,7 +240,7 @@ def check_environment(report, requested, hosted, renderer=None):
 
 
 def check_renderer(report, renderer):
-    """The receipt names what Scene3D.LastFrameRenderer reported for the room frames."""
+    """The receipt names the renderer that recorded each room frame, as the scene itself reports it."""
     drew = report.get("renderers")
     expected = ["Managed"] if renderer == "managed" else ["Native"]
     require(drew == expected, "RENDERER", requested=renderer, actual=drew)

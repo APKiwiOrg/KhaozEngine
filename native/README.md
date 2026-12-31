@@ -7103,6 +7103,12 @@ changes no place. A name of nothing that lives is `missing_target`, and a name o
 `number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
 for them, for what stays of every row and for the text of each page before it grows.
 
+The converter charges its row lists, indexes, source reads and returned file texts to one
+`folder_budget`. A tile is sized before the read and the reader enforces that ceiling on the
+opened file. Structured tile rows have their own debit before parsing. The converter measures
+the indented settings before allocating their output text. Refusals return no output files and
+restore the caller's used-byte count.
+
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.
 

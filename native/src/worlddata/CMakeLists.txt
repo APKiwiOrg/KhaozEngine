@@ -1959,7 +1959,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderPages 8 --test-suite=map_folder_pages)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
-        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_allocations.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_folder_convert_allocations.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapFolderConvertAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_folder_convert_allocations)
+    set_tests_properties(worlddata.MapFolderConvertAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFolderMemory 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_folder_memory)
     set_tests_properties(worlddata.MapFolderDigests worlddata.MapFolderRead worlddata.MapFolderDamage

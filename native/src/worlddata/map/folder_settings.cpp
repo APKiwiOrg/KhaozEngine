@@ -149,6 +149,21 @@ std::string indented_form(std::string_view line) {
     return text;
 }
 
+std::string indented_form(std::string_view line, folder_budget& budget) {
+    constexpr folder_file name{folder_kind::settings};
+    std::size_t size = 0;
+    indent(line, [&](std::string_view part) { size += part.size(); });
+    if (size > folder_limit(name.kind))
+        throw folder_refused({folder_fault::over_limit, name, std::nullopt, size});
+    budget_scope kept(budget);
+    charge(budget, size + 1);
+    std::string text;
+    text.reserve(size);
+    indent(line, [&](std::string_view part) { text.append(part); });
+    kept.keep(size + 1);
+    return text;
+}
+
 folder_settings::folder_settings(const folder_bytes& file, std::string_view map_id, folder_budget& budget) {
     // The members of one object, with the room that a growing list leaves behind, and two digests in hex.
     constexpr std::uint64_t fixed_room = 2 * canonical_member_limit * sizeof(canonical_member) + 256;

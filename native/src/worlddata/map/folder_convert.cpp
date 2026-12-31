@@ -6,6 +6,7 @@
 #include "folder_refusal.hpp"
 #include "folder_writing.hpp"
 #include "foliage_pack_source.hpp"
+#include "map_tile_ceiling.hpp"
 #include "open_map.hpp"
 #include "patch_limits.hpp"
 #include "root_table.hpp"
@@ -16,11 +17,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <new>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -52,25 +55,33 @@ std::string_view source_bytes(const surface_file_read& read, std::string_view ki
 
 void read_patch(rows& result, const surface_folder_source& files, const surface_index_entry& row) {
     const auto key = row.key.view();
+    const budget_room snapshot(result.budget, max_patch_encoded_bytes);
     const auto file = files.read(surface_file_kind::patch, row.payload_sha256);
-    auto parsed = decode_surface_patch(source_bytes(file, "patch", key.surface_id), key);
+    const auto bytes = source_bytes(file, "patch", key.surface_id);
+    const budget_room typed(result.budget, row_form::typed_bytes(bytes.size()));
+    auto parsed = decode_surface_patch(bytes, key);
     if (const auto* refused = std::get_if<patch_error>(&parsed))
         unreadable(refused->first, "patch", key.surface_id);
     result.add_patch(std::get<surface_patch>(parsed), &row);
 }
 
 void read_surface_pages(rows& result, std::string_view folder) {
+    const budget_room paths(result.budget, 8 * folder.size() + 1024);
     const surface_folder_source files(folder);
     for (const auto& reference : result.root.directory()) {
+        const budget_room snapshot(result.budget, max_surface_page_bytes);
         const auto file = files.read(surface_file_kind::directory, reference.sha256);
-        const auto directory =
-            decode_surface_directory(source_bytes(file, "directory", reference.surface_id), reference);
+        const auto bytes = source_bytes(file, "directory", reference.surface_id);
+        const budget_room typed(result.budget, row_form::typed_bytes(bytes.size()));
+        const auto directory = decode_surface_directory(bytes, reference);
         if (const auto* refused = std::get_if<refusal>(&directory))
             unreadable(*refused, "directory", reference.surface_id);
         for (const auto& page : std::get<decoded_directory_page>(directory)) {
+            const budget_room index_snapshot(result.budget, max_surface_page_bytes);
             const auto index_file = files.read(surface_file_kind::index, page.sha256);
-            const auto index = decode_surface_index(source_bytes(index_file, "index", reference.surface_id), page,
-                                                    reference.surface_id);
+            const auto index_bytes = source_bytes(index_file, "index", reference.surface_id);
+            const budget_room index_typed(result.budget, row_form::typed_bytes(index_bytes.size()));
+            const auto index = decode_surface_index(index_bytes, page, reference.surface_id);
             if (const auto* refused = std::get_if<refusal>(&index))
                 unreadable(*refused, "index", reference.surface_id);
             for (const auto& row : std::get<decoded_index_page>(index))
@@ -81,6 +92,11 @@ void read_surface_pages(rows& result, std::string_view folder) {
 
 void read_tiles(rows& result, const map_picture& picture) {
     if (picture.form == root_form::document) {
+        std::size_t bytes = 0;
+        for (const std::string_view name : {"placements", "spawns", "playerSpawns", "terrainOverrides"})
+            if (const auto member = result.root.member(name))
+                bytes += static_cast<std::size_t>(member->compact_size());
+        const budget_room typed(result.budget, row_form::typed_bytes(bytes));
         const auto lists = read_map_document_lists(result.root);
         if (const auto* refused = std::get_if<refusal>(&lists))
             unreadable(*refused, "map", {});
@@ -88,7 +104,19 @@ void read_tiles(rows& result, const map_picture& picture) {
         return;
     }
     for (const auto& entry : result.root.tiles()) {
-        const auto content = read_pinned_tile(result.root, picture.folder, entry);
+        const budget_room path_room(result.budget, 8 * picture.folder.size() + 1024);
+        const auto path = map_tile_path(picture.folder, {entry.x, entry.z}, entry.hash);
+        if (const auto* error = std::get_if<refusal>(&path))
+            unreadable(*error, "tile", entry.hash);
+        std::error_code io;
+        const auto bytes = std::filesystem::file_size(std::get<std::filesystem::path>(path), io);
+        if (ran_out_of_memory(io))
+            throw std::bad_alloc{};
+        if (io || bytes > max_map_tile_bytes)
+            refuse(convert_fault::unreadable_source, "tile", entry.hash);
+        const auto ceiling = static_cast<std::size_t>(bytes);
+        const budget_room typed(result.budget, row_form::typed_bytes(ceiling));
+        const auto content = read_pinned_tile(result.root, picture.folder, entry, ceiling);
         if (const auto* refused = std::get_if<map_tile_failure>(&content))
             unreadable(refused->first, "tile", entry.hash);
         result.route_tiles(std::get<map_tile_content>(content).lists);
@@ -111,6 +139,12 @@ void read_density(rows& result, std::shared_ptr<const map_lease> lease, const fo
     const auto* plants = result.root.foliage();
     if (plants == nullptr)
         return;
+    std::uint64_t declared_chunks = 0;
+    for (const auto& layer : plants->layers)
+        declared_chunks += layer.chunks.size();
+    const budget_room index_room(result.budget, 512 * (plants->packs.size() + plants->layers.size()) +
+                                                    3 * sizeof(const foliage::chunk*) * declared_chunks);
+    const budget_room paths(result.budget, 8 * lease->picture().folder.size() + 1024);
     auto opened = foliage::foliage_pack_source::open(std::move(lease));
     if (const auto* refused = std::get_if<refusal>(&opened))
         unreadable(*refused, "foliage", {});
@@ -120,7 +154,7 @@ void read_density(rows& result, std::shared_ptr<const map_lease> lease, const fo
     for (std::size_t at = 0; at < plants->layers.size(); ++at) {
         const auto& raster = plants->layers[at];
         const auto& layer = settings.layers().at(at);
-        std::vector<const foliage::chunk*> chunks;
+        std::pmr::vector<const foliage::chunk*> chunks(&result.memory);
         chunks.reserve(raster.chunks.size());
         for (const auto& chunk : raster.chunks)
             chunks.push_back(&chunk);
@@ -130,22 +164,40 @@ void read_density(rows& result, std::shared_ptr<const map_lease> lease, const fo
                 return std::tuple(stored.owner_region.z, stored.owner_region.x, chunk->key.z, chunk->key.x);
             });
         std::shared_ptr<const void> previous;
+        std::uint64_t pack_bytes = 0;
+        const foliage::pack* previous_pack = nullptr;
         for (const auto* chunk : chunks) {
+            const auto location = source.lookup(raster.id, chunk->key);
+            if (!location)
+                refuse(convert_fault::unreadable_source, "plant chunk", raster.id);
+            const auto* pack = location->stored;
+            if (pack != previous_pack) {
+                const auto next_bytes = pack != nullptr ? static_cast<std::uint64_t>(pack->byte_length) : 0;
+                charge(result.budget, next_bytes);
+                previous.reset();
+                result.budget.release(pack_bytes);
+                pack_bytes = next_bytes;
+                previous_pack = pack;
+            }
             auto density = source.read(raster.id, chunk->key, reads);
             if (density.status == foliage::density_read_status::out_of_memory)
                 throw std::bad_alloc{};
             if (!density.chunk)
                 refuse(convert_fault::unreadable_source, "plant chunk", raster.id);
+            constexpr std::size_t encoded_density = std::size_t{4} * ((foliage::density_bytes + 2) / 3);
+            const budget_room row_text(result.budget, encoded_density + 32);
             std::string base64;
+            base64.reserve(encoded_density);
             append_base64(base64, density.chunk->values);
             const plant_row row{chunk->key.x, chunk->key.z, result.keep(std::move(base64)), chunk->sha256};
             const auto square = square_of_chunk(layer, row);
             if (!square_in_range(square))
                 refuse(convert_fault::square_out_of_range, "plant chunk", raster.id, square);
-            charge(result.budget, 3 * sizeof(conversion::plant_chunk));
             result.plants.push_back({region_of(square), layer.number, row});
             previous = std::move(density.backing);
         }
+        previous.reset();
+        result.budget.release(pack_bytes);
     }
     std::ranges::sort(result.plants, {}, [](const conversion::plant_chunk& chunk) {
         return std::tuple(chunk.region.z, chunk.region.x, chunk.layer, chunk.row.z, chunk.row.x);
@@ -214,6 +266,7 @@ class converted_files {
     }
 
     void write_squares() {
+        const budget_room form_room(budget_, row_form::typed_bytes(static_cast<std::size_t>(settings_ref_.bytes)));
         const row_form form(settings_.members());
         auto things = std::span<const conversion::thing_row>(rows_.things);
         auto ground = std::span<const conversion::patch_piece_row>(rows_.ground);
@@ -233,7 +286,6 @@ class converted_files {
                 content.patches.push_back(ground.front().text);
                 ground = ground.subspan(1);
             }
-            charge(budget_, 3 * sizeof(square_pieces));
             auto& piece = squares_.emplace_back(square, std::nullopt, std::nullopt);
             if (std::ranges::any_of(content.things, [](const auto& list) { return !list.empty(); })) {
                 const folder_file name{folder_kind::things, square};
@@ -254,15 +306,13 @@ class converted_files {
         auto all = std::span<const conversion::plant_chunk>(rows_.plants);
         while (!all.empty()) {
             const auto first = all.front();
-            std::vector<plant_row> chunks;
+            std::pmr::vector<plant_row> chunks(&rows_.memory);
             while (!all.empty() && all.front().region == first.region && all.front().layer == first.layer) {
-                charge(budget_, 3 * sizeof(plant_row));
                 chunks.push_back(all.front().row);
                 all = all.subspan(1);
             }
             const auto& layer = settings_.layers().at(static_cast<std::size_t>(first.layer - 1));
             auto file = write_plants(first.region, map_id_, layer, chunks, budget_);
-            charge(budget_, 3 * sizeof(region_plants));
             plants_.push_back({first.region, first.layer,
                                read_plants_piece(copy_file(file, budget_), first.region, map_id_, layer, budget_)});
             add({folder_kind::plants, first.region, first.layer}, std::move(file));
@@ -274,8 +324,8 @@ class converted_files {
     std::string_view map_id_;
     folder_settings settings_;
     file_ref settings_ref_{};
-    std::vector<square_pieces> squares_;
-    std::vector<region_plants> plants_;
+    std::pmr::vector<square_pieces> squares_{&rows_.memory};
+    std::pmr::vector<region_plants> plants_{&rows_.memory};
     std::vector<written_file> files_;
 };
 
@@ -286,6 +336,7 @@ convert_answer convert_folder(const open_map& source, std::shared_ptr<const veri
     budget_scope charge_scope(budget);
     try {
         const fp::FpScope scope;
+        const budget_room fixed_work(budget, std::uint64_t{64} * 1024);
         auto lease = std::make_shared<const map_lease>(source.lease());
         const auto& picture = lease->picture();
         rows gathered(scope, budget, *picture.root);
@@ -298,9 +349,6 @@ convert_answer convert_folder(const open_map& source, std::shared_ptr<const veri
         gathered.route_patches();
         gathered.route_things();
         auto text = gathered.settings();
-        if (text.size() > folder_limit(folder_kind::settings))
-            refuse(convert_fault::over_limit, "settings", "map.json");
-        charge(budget, text.capacity() + 1);
         converted_files files(gathered, text);
         read_density(gathered, std::move(lease), files.settings());
         auto result = files.finish(std::move(models));

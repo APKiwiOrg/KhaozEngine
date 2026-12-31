@@ -3,6 +3,7 @@
 #include "exact_value.hpp"
 #include "map_json.hpp"
 #include "patch_limits.hpp"
+#include "patch_write.hpp"
 #include "resident_pages.hpp"
 
 #include "../common/sha256.hpp"
@@ -75,7 +76,20 @@ square_place rows::patch_square(patch_key_view key) const {
 }
 
 void rows::add_patch(const surface_patch& patch, const surface_index_entry* index) {
-    const auto key = patch.data().key;
+    const auto& data = patch.data();
+    const auto key = data.key;
+    const auto pointer_count = data.records.size() + data.corner_dependencies.size() + data.edge_subdivisions.size();
+    const budget_room order_room(budget, 3 * pointer_count * sizeof(const void*));
+    const auto size = [&] {
+        try {
+            return patch_wire::measure_patch(scope, patch);
+        } catch (const refusal_error& error) {
+            if (error.detail.reason == refusal_reason::work_capacity_exceeded)
+                refuse(convert_fault::over_limit, "patch", key.surface_id);
+            unreadable(error.detail, "patch", key.surface_id);
+        }
+    }();
+    const budget_room wire_room(budget, 3 * size + 64);
     auto encoded = encode_surface_patch(patch);
     if (const auto* reason = std::get_if<refusal>(&encoded)) {
         if (reason->reason == refusal_reason::work_capacity_exceeded)
@@ -93,7 +107,7 @@ void rows::add_patch(const surface_patch& patch, const surface_index_entry* inde
             actual.dependencies != index->dependencies || actual.record_ids != index->record_ids)
             refuse(convert_fault::unreadable_source, "patch", key.surface_id);
     }
-    charge(budget, 3 * sizeof(patch_row) + key.surface_id.size() + 1);
+    charge(budget, key.surface_id.size() + 1);
     patches_.push_back(
         {{std::string(key.surface_id), key.slot_x, key.slot_z}, keep(std::get<std::string>(std::move(encoded)))});
 }
@@ -124,8 +138,8 @@ void rows::classify_surfaces() {
 }
 
 void rows::add_patch_rows() {
-    std::vector<patch_record> records;
-    std::vector<std::size_t> counts(patches_.size());
+    std::pmr::vector<patch_record> records(&memory);
+    std::pmr::vector<std::size_t> counts(patches_.size(), &memory);
     for (std::size_t at = 0; at < patches_.size(); ++at) {
         const auto& patch = patches_[at];
         const auto square = patch_square(patch.key.view());
@@ -145,7 +159,6 @@ void rows::add_patch_rows() {
             if (type == R"("prism")")
                 storeys_.try_emplace(record.at("storeyId"), square);
             add_home(R"("Record")", id, patch_square(patches_[destination].key.view()));
-            charge(budget, 3 * sizeof(patch_record));
             records.push_back({destination, at, text, id});
             ++counts[at];
         }
@@ -174,6 +187,7 @@ void rows::add_patch_rows() {
                 --next_size;
             if (next_size > max_patch_encoded_bytes)
                 refuse(convert_fault::over_limit, "patch", patch.key.surface_id, patch_square(patch.key.view()));
+            const budget_room rewrite(budget, next_size + 32);
             std::string updated;
             updated.reserve(next_size);
             updated.append(text.substr(0, start)).append("[");
@@ -185,7 +199,6 @@ void rows::add_patch_rows() {
             updated.append("]").append(text.substr(start + old.size()));
             text = keep(std::move(updated));
         }
-        charge(budget, 3 * sizeof(patch_piece_row));
         ground.push_back({patch_square(patch.key.view()), text, at});
     }
     std::ranges::sort(ground, {}, [](const patch_piece_row& patch) {

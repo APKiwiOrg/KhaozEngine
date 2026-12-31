@@ -2,6 +2,7 @@
 
 #include "canonical_text.hpp"
 #include "folder_convert.hpp"
+#include "folder_convert_memory.hpp"
 #include "map_root.hpp"
 #include "map_text.hpp"
 #include "normal_form.hpp"
@@ -45,8 +46,10 @@ struct integer_member {
 
 void charge(folder_budget& budget, std::uint64_t bytes);
 
-template <typename Write> std::string text_of(const fp::FpScope& scope, const Write& write) {
+template <typename Write> std::string text_of(const fp::FpScope& scope, const Write& write, std::size_t reserve = 0) {
     std::string text;
+    if (reserve != 0)
+        text.reserve(reserve);
     form_writer out(scope, text, member_order::written);
     write(out);
     if (!out.finite())
@@ -91,7 +94,7 @@ class rows {
 
     [[nodiscard]] std::string_view keep(std::string text);
     [[nodiscard]] std::string_view root_member(std::string_view name);
-    [[nodiscard]] std::string_view block(const root_block* value);
+    [[nodiscard]] std::string_view block(std::string_view name, const root_block* value);
     [[nodiscard]] std::string_view omit(std::string_view row, std::span<const std::string_view> names);
     [[nodiscard]] std::string_view prefix(std::string_view row, integer_member member);
 
@@ -111,11 +114,13 @@ class rows {
     const fp::FpScope& scope;
     folder_budget& budget;
     const map_root& root;
-    std::vector<thing_row> things;
-    std::vector<patch_piece_row> ground;
-    std::vector<plant_chunk> plants;
+    conversion_memory memory;
+    std::pmr::vector<thing_row> things{&memory};
+    std::pmr::vector<patch_piece_row> ground{&memory};
+    std::pmr::vector<plant_chunk> plants{&memory};
 
   private:
+    [[nodiscard]] std::pmr::vector<std::string_view> items(std::string_view text);
     void classify_surfaces();
     void add_patch_rows();
     void add_prefabs();
@@ -132,14 +137,14 @@ class rows {
     [[nodiscard]] square_place moved_position(const canonical_object& position, std::string_view kind,
                                               std::string_view subject) const;
 
-    std::deque<std::string> texts_;
-    std::map<name_key, square_place> homes_;
-    std::map<name_key, square_place> bound_homes_;
-    std::map<name_key, effective_transform> poses_;
-    std::map<std::string_view, const root_frame*, std::less<>> frames_;
-    std::map<std::string_view, square_place, std::less<>> floors_;
-    std::map<std::string_view, square_place, std::less<>> storeys_;
-    std::vector<patch_row> patches_;
+    std::pmr::deque<std::string> texts_{&memory};
+    std::pmr::map<name_key, square_place> homes_{&memory};
+    std::pmr::map<name_key, square_place> bound_homes_{&memory};
+    std::pmr::map<name_key, effective_transform> poses_{&memory};
+    std::pmr::map<std::string_view, const root_frame*, std::less<>> frames_{&memory};
+    std::pmr::map<std::string_view, square_place, std::less<>> floors_{&memory};
+    std::pmr::map<std::string_view, square_place, std::less<>> storeys_{&memory};
+    std::pmr::vector<patch_row> patches_{&memory};
     std::string_view prefabs_;
     std::string_view intent_;
     std::string_view foliage_;
@@ -148,6 +153,5 @@ class rows {
 [[nodiscard]] square_place square_at(double x, double z, std::string_view kind, std::string_view name);
 [[nodiscard]] std::string_view field(std::string_view object, std::string_view name);
 [[nodiscard]] std::string_view inside(std::string_view text);
-[[nodiscard]] std::vector<std::string_view> items(std::string_view text);
 
 } // namespace khaoz::worlddata::map::conversion

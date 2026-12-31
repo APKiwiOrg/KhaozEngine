@@ -261,6 +261,7 @@ worlddata.MapFolderDamage
 worlddata.MapFolderSquares
 worlddata.MapFolderWriting
 worlddata.MapFolderConvert
+worlddata.MapFolderConvertAllocations
 worlddata.MapFolderPages
 worlddata.MapFolderDense
 worlddata.MapFolderMemory

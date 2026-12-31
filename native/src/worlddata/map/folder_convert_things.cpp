@@ -155,9 +155,21 @@ void rows::add_water() {
     if (water == nullptr)
         return;
     for (const auto& body : water->bodies()) {
-        const auto row = keep(text_of(scope, [&](form_writer& out) { write_water_body(out, body); }));
-        if (row.size() > max_water_row_bytes)
+        std::size_t size = 0;
+        std::string scratch;
+        form_writer counter(scope, scratch, size);
+        write_water_body(counter, body);
+        counter.flush();
+        if (size > max_water_row_bytes)
             refuse(convert_fault::over_limit, "water", body.id);
+        if (!counter.finite())
+            refuse(convert_fault::unreadable_source, "water", body.id);
+        const budget_room wire(budget, size + 32);
+        const auto row = keep(text_of(scope, [&](form_writer& out) { write_water_body(out, body); }, size));
+        auto point_count = 4 * body.domain.rects.size();
+        for (const auto& ring : body.domain.rings)
+            point_count += ring.size();
+        const budget_room points_room(budget, 3 * point_count * sizeof(lattice_address));
         const auto square = water_square(scope, body, pose("WaterBody", body.id));
         add_home(R"("WaterBody")", field(row, "id"), square);
         put(thing_list::water, row, square);
@@ -213,13 +225,13 @@ void rows::add_foliage() {
 }
 
 void rows::route_things() {
-    prefabs_ = block(root.prefabs());
-    intent_ = block(root.building_intent());
-    foliage_ = block(root.foliage());
+    prefabs_ = block("prefabs", root.prefabs());
+    intent_ = block("buildingIntent", root.building_intent());
+    foliage_ = block("foliage", root.foliage());
     add_prefabs();
     add_water();
     add_intent();
-    const auto transformations = block(root.resource_transforms());
+    const auto transformations = block("nativeResourceTransforms", root.resource_transforms());
     for (const auto row : items(transformations)) {
         const canonical_object transform(row);
         const auto kind = transform.at("kind"), owner = transform.at("ownerId");

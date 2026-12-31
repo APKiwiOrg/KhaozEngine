@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <ranges>
+#include <set>
 #include <utility>
 
 namespace khaoz::worlddata::map::conversion {
@@ -96,8 +97,13 @@ std::string_view field(std::string_view object, std::string_view name) { return 
 
 std::string_view inside(std::string_view text) { return text.starts_with('"') ? canonical_inside(text) : text; }
 
-std::vector<std::string_view> items(std::string_view text) {
-    return text.empty() ? std::vector<std::string_view>{} : canonical_items(text, canonical_cells(text, {}));
+std::pmr::vector<std::string_view> rows::items(std::string_view text) {
+    std::pmr::vector<std::string_view> result(&memory);
+    if (!text.empty()) {
+        result.resize(canonical_cells(text, {}));
+        static_cast<void>(canonical_cells(text, result));
+    }
+    return result;
 }
 
 square_place square_at(double x, double z, std::string_view kind, std::string_view name) {
@@ -112,9 +118,9 @@ square_place square_at(double x, double z, std::string_view kind, std::string_vi
     return square;
 }
 
-rows::rows(const fp::FpScope& active, folder_budget& memory, const map_root& source)
-    : scope(active), budget(memory), root(source) {
-    for (const auto& floor : source.surfaces()) {
+rows::rows(const fp::FpScope& active, folder_budget& account, const map_root& source)
+    : scope(active), budget(account), root(source), memory(account) {
+    for (const auto& floor : root.surfaces()) {
         if (!floor.id || !floor.frame)
             refuse(convert_fault::unreadable_source, "surface", floor.id ? *floor.id : "");
         if (!frames_.emplace(*floor.id, &*floor.frame).second)
@@ -127,7 +133,7 @@ rows::rows(const fp::FpScope& active, folder_budget& memory, const map_root& sou
 }
 
 std::string_view rows::keep(std::string text) {
-    charge(budget, sizeof(std::string) + text.capacity() + 1);
+    charge(budget, text.capacity() + 1);
     return texts_.emplace_back(std::move(text));
 }
 
@@ -139,17 +145,22 @@ std::string_view rows::root_member(std::string_view name) {
     const auto found = root.member(name);
     if (!found || found->kind() == json_kind::null)
         return info->fallback;
+    const budget_room work(budget, row_form::typed_bytes(static_cast<std::size_t>(found->compact_size())));
     value_reading reading{scope, {}};
     return keep(text_of(scope, [&](form_writer& out) { write_value(info->value, *found, out, reading); }));
 }
 
-std::string_view rows::block(const root_block* value) {
+std::string_view rows::block(std::string_view name, const root_block* value) {
     if (value == nullptr)
         return {};
+    const auto member = root.member(name);
+    const budget_room work(budget,
+                           row_form::typed_bytes(member ? static_cast<std::size_t>(member->compact_size()) : 0));
     return keep(text_of(scope, [&](form_writer& out) { value->write(out); }));
 }
 
 std::string_view rows::omit(std::string_view row, std::span<const std::string_view> names) {
+    const budget_room work(budget, 3 * row.size() + 64);
     const canonical_object members(row);
     return keep(text_of(scope, [&](form_writer& out) {
         std::vector<form_writer::member> fields;
@@ -161,6 +172,7 @@ std::string_view rows::omit(std::string_view row, std::span<const std::string_vi
 }
 
 std::string_view rows::prefix(std::string_view row, integer_member member) {
+    const budget_room work(budget, 3 * row.size() + 128);
     auto text =
         text_of(scope, [&](form_writer& out) { out.object({{member.name, [&] { out.integer(member.value); }}}); });
     text.pop_back();
@@ -168,7 +180,6 @@ std::string_view rows::prefix(std::string_view row, integer_member member) {
 }
 
 void rows::put(thing_list list, std::string_view row, square_place square) {
-    charge(budget, 3 * sizeof(thing_row));
     const canonical_object object(row);
     things.push_back({square, list, row, order_of(list, object)});
 }
@@ -245,13 +256,22 @@ std::string rows::settings() {
         if (!safe_asset_path(field(asset, "path")))
             refuse(convert_fault::unsafe_asset_path, "asset", inside(field(asset, "id")));
 
-    std::vector<std::string_view> floors;
+    std::pmr::vector<std::string_view> floors(&memory);
     for (const auto surface : items(root_member("surfaces"))) {
         const auto id = canonical_decoded(field(surface, "id"));
         if (!floors_.contains(id))
             floors.push_back(omit(surface, std::array<std::string_view, 1>{"semanticSha256"}));
     }
 
+    std::uint64_t compact_bound = display.size() + bounds.size() + playable.size() + recipe.size() + resolver.size() +
+                                  assets.size() + mark.size() + foliage_.size() + prefabs_.size() + intent_.size() +
+                                  512;
+    for (const auto floor : floors)
+        compact_bound += floor.size() + 1;
+    if (const auto* water = root.water())
+        for (const auto& medium : water->media())
+            compact_bound += 6 * medium.key.size() + 128;
+    const budget_room compact_room(budget, 3 * compact_bound);
     const auto compact = text_of(scope, [&](form_writer& out) {
         std::vector<form_writer::member> members;
         const auto raw = [&](std::string_view key, std::string_view value) {
@@ -274,8 +294,8 @@ std::string rows::settings() {
                                });
                            }});
         if (const auto* water = root.water()) {
-            members.push_back({"water", [&out, water] {
-                                   std::vector<const water_medium*> media;
+            members.push_back({"water", [&out, water, this] {
+                                   std::pmr::vector<const water_medium*> media(&memory);
                                    for (const auto& medium : water->media())
                                        media.push_back(&medium);
                                    std::ranges::sort(media, [](const auto* a, const auto* b) {
@@ -330,7 +350,7 @@ std::string rows::settings() {
         }
         out.object(std::move(members));
     });
-    return indented_form(compact);
+    return indented_form(compact, budget);
 }
 
 } // namespace khaoz::worlddata::map::conversion

@@ -76,5 +76,7 @@ class folder_settings {
 
 /// The form in which map.json stands in the folder: two spaces for each level, one member on each line.
 [[nodiscard]] std::string indented_form(std::string_view line);
+/// Refuses an oversized settings file and charges its complete text before it allocates.
+[[nodiscard]] std::string indented_form(std::string_view line, folder_budget& budget);
 
 } // namespace khaoz::worlddata::map

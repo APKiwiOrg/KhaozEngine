@@ -1086,7 +1086,7 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:khaoz_native_worlddata_tests> $<TARGET_OBJECTS:khaoz_native_save_readback_test>)
     target_include_directories(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_map_seed_tests PRIVATE
-        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads ${CMAKE_DL_LIBS})
     target_compile_options(khaoz_native_map_seed_tests PRIVATE ${worlddata_fp_options})
     if(MSVC)
         target_compile_options(khaoz_native_map_seed_tests PRIVATE /EHsc)

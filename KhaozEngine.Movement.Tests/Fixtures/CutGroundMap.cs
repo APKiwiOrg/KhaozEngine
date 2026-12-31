@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 /// KHAOZ_GROUND_PIECES names a file for the counts and does this to every profile of the test run.</summary>
 internal sealed class CutGroundMap : GroundMap
 {
-    private static int s_cut, s_otherFrame, s_refused;
+    private static int s_cut, s_otherFrame, s_refused, s_low;
 
     private readonly Lazy<GroundMap> _map;
 
@@ -27,6 +27,8 @@ internal sealed class CutGroundMap : GroundMap
     private static GroundMap Cut(GroundNavigation whole)
     {
         if (!PathWorldPlace.CanBeCut(whole)) return StaysWhole(ref s_otherFrame);
+        var body = GroundNativeMapBuilder.Body(whole);
+        if (body.height < body.step) return StaysWhole(ref s_low);
         // The path world of the loader lives on, because the profile has no end of its own.
         var loader = new PathWorldLoader(whole);
         if (loader.CanLoad())
@@ -54,7 +56,7 @@ internal sealed class CutGroundMap : GroundMap
         GroundNavigation.MapForTests = Of;
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             File.AppendAllText(counts, $"{s_cut} profiles cut, {s_otherFrame} without heights in one frame, " +
-                $"{s_refused} beyond the limits of a square{Environment.NewLine}");
+                $"{s_refused} beyond the limits of a square, {s_low} with a body lower than its step{Environment.NewLine}");
     }
 
     internal override NavRouteMap Routes => _map.Value.Routes;

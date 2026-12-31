@@ -8,6 +8,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -91,7 +92,8 @@ class letter_pages {
 
     // Ends a call into the given recording: old pages go back, and the pages above the limit that no longer matter.
     void retire(uint64_t recording);
-    void upload(const gfx::device& device);
+    using texture_factory = std::function<gfx::owned_handle<gfx::object_kind::texture>(const gfx::texture_desc&)>;
+    void upload(const gfx::device& device, const texture_factory& create = {});
     [[nodiscard]] gfx::texture_handle picture(uint32_t page) const { return pages_[page].picture.borrow(); }
     [[nodiscard]] page_use use() const noexcept;
     void abandon() noexcept;
@@ -128,7 +130,7 @@ class letter_pages {
     void close(page& entry);
     // The page above all others that a new letter may push out.
     [[nodiscard]] page* oldest_idle();
-    void upload_shelf(const gfx::device& device, std::span<const fresh_letter> letters);
+    void upload_shelf(const gfx::device& device, std::span<const fresh_letter> letters, const texture_factory& create);
 
     std::vector<page> pages_;
     std::map<letter_size, letters> sizes_;

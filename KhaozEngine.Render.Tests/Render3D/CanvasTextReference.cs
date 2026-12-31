@@ -161,7 +161,11 @@ internal sealed class CanvasTextReference(FontOutlines font, int width, int heig
         {
             if (!fitted || (browser && line <= 0)) return line * unit;
             if (browser) return line == small ? SmallRows() : CapitalRows() + (line - Top('H')) * unit;
-            float row = MathF.Floor(line * unit + (line > 0 ? 0.625f : 0.5f));
+            float emPixels = unit * font.Em;
+            float growthFraction = Math.Clamp((emPixels - 18) / 2, 0, 1);
+            float pixels = line * unit;
+            if (line > 0) pixels += growthFraction * 0.0106f * emPixels;
+            float row = MathF.Floor(pixels + (line > 0 ? 0.625f : 0.5f));
             return AboveDots(line, row, line > small ? Row(small) : 0);
         }
 

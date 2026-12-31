@@ -33,6 +33,38 @@ std::int16_t lifted_cm(const tile_geometry& geometry, std::int32_t base_cm, std:
         std::clamp(wrap_add(base_cm, wrap_multiply(plane, plane_height_cm)), lowest, highest));
 }
 
+void read_owned_run(const product_view& view, const region_block& body, tile_coord start,
+                    std::span<std::int16_t> heights, product_outcome& outcome) {
+    const auto* data = plane_at(body, start.plane, outcome);
+    if (!data)
+        return;
+    const bool authored = data->heights.has_value();
+    if (!authored) {
+        data = plane_at(body, 0, outcome);
+        if (!data)
+            return;
+    }
+    if (!data->heights) {
+        std::ranges::fill(heights, lifted_cm(view.geometry, 0, start.plane));
+        return;
+    }
+    const auto index = local_index(start);
+    const auto last = index + static_cast<std::int32_t>(heights.size()) - 1;
+    const auto& source = *data->heights;
+    if (static_cast<std::size_t>(last) >= source.size()) {
+        const auto missing = std::max(index, static_cast<std::int32_t>(source.size()));
+        static_cast<void>(check_element(body, authored ? start.plane : 0, KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS, missing,
+                                        source.size(), outcome));
+        return;
+    }
+    const std::span values(source.data() + index, heights.size());
+    if (authored)
+        std::ranges::copy(values, heights.begin());
+    else
+        std::ranges::transform(values, heights.begin(),
+                               [&](auto cm) { return lifted_cm(view.geometry, cm, start.plane); });
+}
+
 corner_sample sample_of(std::int16_t height_cm) noexcept {
     corner_sample sample{};
     sample.height_cm = height_cm;
@@ -114,6 +146,32 @@ corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, 
             return owned_corner(view, *body, next, outcome);
     }
     return unsupplied_corner(scope, view, tile.plane, outcome);
+}
+
+void read_corner_row(const fp::FpScope& scope, const product_view& view, tile_coord start,
+                     std::span<std::int16_t> heights, product_outcome& outcome) {
+    if (!check_plane(view, start.plane, outcome))
+        return;
+    while (!heights.empty()) {
+        const auto local_x = floor_mod(start.x, region_edge);
+        const auto count = std::min(heights.size(), static_cast<std::size_t>(region_edge - local_x));
+        const auto run = heights.first(count);
+        if (const auto* body = view.resident(region_of(start.x, start.z))) {
+            read_owned_run(view, *body, start, run, outcome);
+        } else {
+            auto tile = start;
+            for (auto& height : run) {
+                height = legacy_corner(scope, view, tile, outcome).height_cm;
+                if (outcome.failed())
+                    return;
+                tile.x = wrap_add(tile.x, 1);
+            }
+        }
+        if (outcome.failed())
+            return;
+        heights = heights.subspan(count);
+        start.x = wrap_add(start.x, static_cast<std::int32_t>(count));
+    }
 }
 
 corner_sample unsupplied_corner(const fp::FpScope&, const product_view& view, std::int32_t plane,

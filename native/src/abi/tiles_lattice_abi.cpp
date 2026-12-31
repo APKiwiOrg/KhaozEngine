@@ -4,6 +4,11 @@
 #include "worlddata/tiles/ground_lattice.hpp"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
 
 namespace {
 using namespace khaoz::worlddata;
@@ -52,5 +57,39 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_corner(khaoz_worldstore_token lease, co
             return KHAOZ_OK;
         };
         return read_product({lease, context, product_need::world}, *outcome, *refusal, evaluate, deliver);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_read_corners(khaoz_worldstore_token lease, const khaoz_tiles_read_context* context,
+                                                 std::int32_t plane, const khaoz_tiles_tile_rect* rectangle,
+                                                 std::int16_t* heights, std::uint32_t capacity,
+                                                 khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal) {
+    const khaoz::fp::FpScope scope;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const std::array inputs{output_range(context), output_range(rectangle)};
+        const std::array destinations{output_range(heights, capacity)};
+        if (!clear_product_records(inputs, destinations, outcome, refusal) || rectangle->width < 0 ||
+            rectangle->height < 0)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto width = static_cast<std::size_t>(rectangle->width);
+        const auto rows = static_cast<std::size_t>(rectangle->height);
+        if (std::uint64_t{width} * rows > capacity)
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        const auto evaluate = [&](const std::shared_ptr<const version>& owner, product_outcome& failure) {
+            const auto view = product_view_of(*owner, product_need::world);
+            if (!check_plane(view, plane, failure) || width == 0)
+                return KHAOZ_OK;
+            auto destination = std::span(heights, width * rows);
+            auto z = rectangle->z;
+            while (!destination.empty()) {
+                read_corner_row(scope, view, {rectangle->x, z, plane}, destination.first(width), failure);
+                if (failure.failed())
+                    break;
+                destination = destination.subspan(width);
+                z = wrap_add(z, 1);
+            }
+            return KHAOZ_OK;
+        };
+        return read_product({lease, context, product_need::world}, *outcome, *refusal, evaluate, std::identity{});
     });
 }

@@ -5901,6 +5901,12 @@ reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners
 northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
 between them. An admitted read always finds a height unless a corner fails.
 
+`khaoz_tiles_read_heights` reads one plane and one height kind across a caller-owned array of world positions.
+The lattice, drawn terrain and walk surface kinds use the same kernels as their single-point calls. Only walk
+surfaces require a catalog binding. `khaoz_tiles_read_corners` fills a caller-owned rectangle of legacy centimetre
+values in row order. It copies an authored run from its source row and applies the legacy seam and lift rules where
+needed. The first product outcome ends a batch, and the caller discards its result buffer on that outcome.
+
 `khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
 range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in
 document order and never through the space between them, so a range over the whole signed domain costs no more than the

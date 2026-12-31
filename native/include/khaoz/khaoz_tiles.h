@@ -2198,6 +2198,86 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_resolve_content_path(const khaoz_t
                                                                    uint16_t* path, uint32_t capacity,
                                                                    uint32_t* required, khaoz_tiles_refusal* refusal);
 
+enum khaoz_tiles_height_kind {
+    KHAOZ_TILES_HEIGHT_LATTICE = 0,
+    KHAOZ_TILES_HEIGHT_DRAWN = 1,
+    KHAOZ_TILES_HEIGHT_WALK = 2
+};
+
+typedef struct khaoz_tiles_height_point {
+    float world_x;
+    float world_z;
+} khaoz_tiles_height_point;
+
+/* Reads one kind of height on one plane. Output order matches the points. */
+/* A product outcome leaves the result buffer unspecified. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_heights(khaoz_worldstore_token lease,
+                                                           const khaoz_tiles_read_context* context, uint32_t kind,
+                                                           int32_t plane, const khaoz_tiles_height_point* points,
+                                                           uint32_t count, khaoz_tiles_height_result* heights,
+                                                           khaoz_tiles_product_outcome* outcome,
+                                                           khaoz_tiles_refusal* refusal);
+
+/* Reads legacy corner centimetres in row order, starting at the southwest corner. */
+/* A product outcome leaves the result buffer unspecified. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corners(khaoz_worldstore_token lease,
+                                                           const khaoz_tiles_read_context* context, int32_t plane,
+                                                           const khaoz_tiles_tile_rect* rectangle, int16_t* heights,
+                                                           uint32_t capacity, khaoz_tiles_product_outcome* outcome,
+                                                           khaoz_tiles_refusal* refusal);
+
+/* Gameplay regions for one plane. Sort entries by signed rx, then signed rz. */
+typedef struct khaoz_tiles_pick_region {
+    khaoz_tiles_region_coord key;
+    uint32_t first_water;
+    uint32_t water_count;
+    uint32_t has_ground_mesh;
+} khaoz_tiles_pick_region;
+
+typedef struct khaoz_tiles_pick_water {
+    float center_x;
+    float center_z;
+    float surface_y;
+    float half_extent_x;
+    float half_extent_z;
+} khaoz_tiles_pick_water;
+
+/* The scene's current RGBA8 field and the float uniforms for its render origin. */
+typedef struct khaoz_tiles_pick_cut {
+    const uint8_t* texels;
+    uint32_t texel_bytes;
+    uint32_t cells;
+    double origin_x;
+    double origin_y;
+    double origin_z;
+    float window_x;
+    float window_z;
+    float inverse_cell_size;
+    float base_y;
+    float inverse_step_y;
+} khaoz_tiles_pick_cut;
+
+/* One archetype ID in the pick's UTF-16 buffer. */
+typedef struct khaoz_tiles_pick_text_range {
+    uint32_t first_unit;
+    uint32_t unit_count;
+} khaoz_tiles_pick_text_range;
+
+/* The arrays are borrowed for one pick and can be filled before the ray is known. */
+typedef struct khaoz_tiles_pick_inputs {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_pick_region* regions;
+    const khaoz_tiles_pick_water* water;
+    const khaoz_tiles_pick_cut* cut;
+    const khaoz_tiles_pick_text_range* cut_archetypes;
+    const uint16_t* cut_units;
+    uint32_t region_count;
+    uint32_t water_count;
+    uint32_t cut_archetype_count;
+    uint32_t cut_unit_count;
+} khaoz_tiles_pick_inputs;
+
 #ifdef __cplusplus
 }
 #endif

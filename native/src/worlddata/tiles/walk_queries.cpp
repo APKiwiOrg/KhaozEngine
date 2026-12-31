@@ -236,7 +236,11 @@ std::optional<ray_request> descending(const fp::FpScope& scope, const ray_reques
 
 height_result sample_walk_surface(const fp::FpScope& scope, const version& snapshot, height_request request,
                                   product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::catalog);
+    return walk_height(scope, product_view_of(snapshot, product_need::catalog), request, outcome);
+}
+
+height_result walk_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                          product_outcome& outcome) {
     const auto window = window_around(scope, view, request);
     if (!window)
         return {};

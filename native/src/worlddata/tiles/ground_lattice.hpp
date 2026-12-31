@@ -3,6 +3,7 @@
 #include "product_read.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace khaoz::worlddata::tiles {
@@ -44,6 +45,10 @@ struct bilinear_cell {
 /// The legacy sample of every corner on a plane that no resident region supplies.
 [[nodiscard]] corner_sample unsupplied_corner(const fp::FpScope& scope, const product_view& view, std::int32_t plane,
                                               product_outcome& outcome) noexcept;
+
+/// Copies one row of legacy corners, borrowing authored heights for each owned run.
+void read_corner_row(const fp::FpScope& scope, const product_view& view, tile_coord start,
+                     std::span<std::int16_t> heights, product_outcome& outcome);
 
 /// Interpolates four legacy corners. It finds a height unless a corner records a failure.
 [[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,

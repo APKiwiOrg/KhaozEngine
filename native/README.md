@@ -3387,26 +3387,36 @@ Both tell how deep the water in the column of the point stands over the feet. Th
 **The level of a leg.** Ranks of two columns say nothing about each other, so a mover cannot compare the rank of a
 waypoint with the rank under a body: a footbridge has rank 1 and its ramps rank 0. `khaoz_nav_world_check_levels`
 [follows the level](src/worlddata/nav/leg_level.cpp) of the waypoint where the leg ends, by the notes, along the leg to
-its point nearest to the feet and from there to the side to them. When the leg stays on one level, it begins at the nearer
-end. Where the straight way to the side loses the level, it tries the two ways around the corner.
+its point nearest to the feet and from there to the side to them. When the leg stays on one level, it begins at the
+nearer end. There are three ways to the side, the straight one and one around either corner. One of them that says yes
+is enough, so the answer does not depend on how the map lies.
 
 | In the column of the feet | On the level of the leg |
 | --- | --- |
-| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two |
+| The level has a stand | When it is the stand with the height nearest to the feet, the lower one of two, and no more than a step above them |
 | It has none, beside a wall or over an edge | When the feet are within a step of the last height on the way, and nearer to it than to every other stand there |
-| It has none, and beside the last stand another level went on at the same height | No |
+| It has none, and in a column before it another stand lay within a step of that height | No |
 | The column lies beyond the edge | As without any stand |
 
-Behind a hole the level goes on at the stand within a step of the last height. The stand under a body is the one that
-`khaoz_nav_find_rests` names. The two answers differ on purpose where a body stands over the edge of a deck: only the
-ground is under it, and it is still on the level of the deck.
+A wrong yes takes a waypoint on another floor, and a wrong no costs some ticks, so in doubt the answer is no. A level
+never goes on behind a hole: what stands there may be another deck behind a rail. A deck more than a step above the
+feet does not count, also where the ground under them is no stand. A step is at least a millimetre here, or a body
+without one would lose its own level to rounding.
+
+Ask for a body that something carries, or that has come down in the column where it lands. In the air within a step of
+a deck the answer can be yes. Feet on a surface where nothing may stand, more than a step above the level, can get yes
+for the level below them too.
+
+The stand under a body is the one that `khaoz_nav_find_rests` names. The two answers differ on purpose where a body
+stands over the edge of a deck: only the ground is under it, and it is still on the level of the deck.
 
 A view answers from the newest list. A route's ranks count in that list as long as `khaoz_nav_route_step` calls the
-route current. Every column on the way lies within the body's radius of the leg when the feet do, and a current route
-holds the blocks of all those columns, so such feet never get `BLOCK`. A follower that takes a waypoint early stands
-farther from its next leg for some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on
-until it comes closer. During a drop the route may be old. Pass the drop then: the blocks that it holds answer, also
-when the newest list has others in their place, and every other block counts as missing.
+route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
+column on the three ways lies within the body's radius of the leg when the feet do, and a current route holds the
+blocks of all those columns, so such feet never get it. A follower that takes a waypoint early stands farther from its
+next leg for some ticks. It can get `BLOCK` there, or `NO` on a slope behind a corner, and steers on until it comes
+closer. During a drop the route may be old. Pass the drop then: the blocks that it holds answer, also when the newest
+list has others in their place, and every other block that exists counts as missing.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

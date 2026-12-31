@@ -215,16 +215,33 @@ TEST_SUITE("nav_world_levels") {
         }
     }
 
-    TEST_CASE("behind a hole the level goes on at its height, and beside another level it does not") {
-        auto map = storeys();
-        map.at({1, 10, 5}) = gap;
+    TEST_CASE("a level ends at a hole, whatever stands behind it, and beside another level") {
         const map_leg deck{node{1, 2, 4}, {1, 18, 4}};
-        for (const auto first : places) {
-            CAPTURE(first.x);
-            const level_world world(map, first);
-            CHECK(world.on(deck, world.at(2.63F, 3.0F, 1.6F)) == yes);
-            CHECK(world.on(deck, world.at(2.63F, 0.0F, 1.6F)) == no);
+        for (const float other : {2.65F, 3.0F, 3.3F, 3.39F}) {
+            CAPTURE(other);
+            auto map = storeys();
+            map.levels.emplace_back(map.cells(), gap);
+            for (int x = 0; x < map.width; ++x)
+                for (int z = 5; z < map.height; ++z) {
+                    map.at({1, x, z}) = gap;
+                    map.at({2, x, z}) = z > 5 ? other : gap;
+                }
+            for (const auto first : places) {
+                CAPTURE(first.x);
+                const level_world world(map, first);
+                // A rail of one column lies between two decks.
+                CHECK(world.only_new(deck, world.at(2.6F, 3.0F, 1.3F)) == yes);
+                CHECK(world.on(deck, world.at(2.6F, other, 1.6F)) == no);
+                CHECK(world.on(deck, world.at(2.6F, other, 1.85F)) == no);
+                CHECK(world.on(deck, world.at(2.6F, 0.0F, 1.6F)) == no);
+            }
         }
+        auto holed = storeys();
+        holed.at({1, 10, 5}) = gap;
+        const level_world behind(holed);
+        // The map does not say that it is the same deck, so the body has to come nearer or around.
+        CHECK(behind.only_new(deck, behind.at(2.63F, 3.0F, 1.6F)) == no);
+        CHECK(behind.on(deck, behind.at(2.9F, 3.0F, 1.6F)) == yes);
         // A strip of its own level lies beside the ground, a step higher.
         level_map strip(24, 9, 2);
         strip.fill(0, 0.0F);
@@ -241,6 +258,9 @@ TEST_SUITE("nav_world_levels") {
             CHECK(world.on(along, world.at(2.6F, 0.0F, 1.3F)) == no);
             CHECK(world.on(along, world.at(2.6F, 0.0F, 1.6F)) == no);
             CHECK(world.on(along, world.at(2.6F, 0.0F, 1.8F)) == no);
+            // The feet are nearer to the height of the strip, but the ground beside it had taken over before.
+            CHECK(world.only_new(along, world.at(2.6F, 0.2F, 1.3F)) == yes);
+            CHECK(world.on(along, world.at(2.6F, 0.2F, 1.8F)) == no);
         }
     }
 
@@ -285,12 +305,16 @@ TEST_SUITE("nav_world_levels") {
         const level_world world(storeys(), {53, 60});
         const map_leg below{node{0, 2, 4}, {0, 18, 4}};
         const map_leg above{node{1, 2, 4}, {1, 18, 4}};
-        for (const auto& [height, up] :
-             {std::pair{0.9F, false}, std::pair{1.5F, false}, std::pair{1.6F, true}, std::pair{9.0F, true}}) {
+        for (const float height : {0.9F, 1.5F}) {
             CAPTURE(height);
-            CHECK(world.on(below, world.at(2.6F, height, 1.3F)) == (up ? no : yes));
-            CHECK(world.on(above, world.at(2.6F, height, 1.3F)) == (up ? yes : no));
+            CHECK(world.on(below, world.at(2.6F, height, 1.3F)) == yes);
+            CHECK(world.on(above, world.at(2.6F, height, 1.3F)) == no);
         }
+        // Nearer to the upper one, but it is more than a step over the feet.
+        CHECK(world.on(below, world.at(2.6F, 1.6F, 1.3F)) == no);
+        CHECK(world.only_new(above, world.at(2.6F, 1.6F, 1.3F)) == no);
+        CHECK(world.on(below, world.at(2.6F, 9.0F, 1.3F)) == no);
+        CHECK(world.on(above, world.at(2.6F, 9.0F, 1.3F)) == yes);
         CHECK(world.ask(above, world.at(2.6F, 3.1F, -0.4F)).verdict == yes);
         CHECK(world.ask(above, world.at(2.6F, 0.0F, -0.4F)).verdict == no);
         CHECK(world.ask(below, world.at(1.0e30F, 0.1F, -1.0e30F)).verdict == yes);

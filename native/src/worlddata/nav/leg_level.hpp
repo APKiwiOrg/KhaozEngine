@@ -26,6 +26,8 @@ class level_columns {
         const auto* body = at(column);
         return body ? nearest_stand(*body, {in_block_of(column.x), in_block_of(column.z)}, height) : near_stand{};
     }
+    /// Whether the last column that was asked lies in a block that exists and is not there.
+    [[nodiscard]] bool missing() const noexcept { return missing_; }
     /// The first block that an answer needed and did not find.
     [[nodiscard]] std::optional<block_place> lacking() const noexcept { return lacking_; }
     void ask_again() noexcept {
@@ -41,6 +43,7 @@ class level_columns {
     uint32_t body_;
     bool holds_{};
     bool known_{};
+    bool missing_{};
     block_place place_{};
     const block_body* found_{};
     std::optional<block_place> lacking_;
@@ -57,7 +60,7 @@ struct route_leg {
 /// The stand whose height at rest is nearest to the feet, in their column. Nothing also when its block is lacking.
 [[nodiscard]] std::optional<node> stand_under(level_columns& columns, khaoz_nav_vector feet) noexcept;
 
-/// Whether a body is on the level of its leg. False also when a block is lacking.
+/// Whether a body is on the level of its leg by one of the ways to its feet. False also when a block is lacking.
 [[nodiscard]] bool on_leg_level(level_columns& columns, const route_leg& leg, khaoz_nav_vector feet) noexcept;
 
 } // namespace khaoz::worlddata::nav

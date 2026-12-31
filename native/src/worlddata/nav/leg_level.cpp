@@ -2,6 +2,7 @@
 #include "line_crossings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace khaoz::worlddata::nav {
@@ -18,11 +19,6 @@ class level_way {
             height_ = resting(*body, start);
     }
 
-    /// Whether the way goes on. It ends at a block that is lacking and never begins without its first stand.
-    [[nodiscard]] bool open() const noexcept { return there_ && !columns_->lacking(); }
-    /// How many columns lie behind the last stand on the level.
-    [[nodiscard]] int lost() const noexcept { return lost_; }
-
     void walk(ground_point from, ground_point to) noexcept {
         const auto& world = columns_->world();
         const auto begin = world.column_of(from.x, from.z);
@@ -36,7 +32,7 @@ class level_way {
         axis_crossings x, z;
         x.start(begin->x - first.x, end->x - first.x, from.x, to.x, {extent.min_x, extent.cell_size});
         z.start(begin->z - first.z, end->z - first.z, from.z, to.z, {extent.min_z, extent.cell_size});
-        for (auto at = *begin; open() && (at.x != end->x || at.z != end->z);) {
+        for (auto at = *begin; there_ && (at.x != end->x || at.z != end->z);) {
             const direction step{x.step(z), z.step(x)};
             at = {at.x + step.x, at.z + step.z};
             enter(at);
@@ -48,12 +44,12 @@ class level_way {
     }
 
     /// Whether feet at the end of the way are on its level. No column stands for one beyond the edge.
-    [[nodiscard]] bool holds(std::optional<direction> column, float feet) noexcept {
-        if (!open())
+    [[nodiscard]] bool holds(std::optional<direction> column, float feet) const noexcept {
+        if (!there_)
             return false;
         const auto nearest = column ? columns_->nearest(*column, feet) : near_stand{};
         if (column && last_.x == column->x && last_.z == column->z)
-            return nearest.rank == last_.layer;
+            return nearest.rank == last_.layer && feet >= height_ - step_;
         if (replaced_ && !(column && replaced_->x == column->x && replaced_->z == column->z))
             return false;
         const float distance = std::abs(feet - height_);
@@ -80,43 +76,33 @@ class level_way {
         return body->same_layer(body->surface_of(place), place, direction_to(step));
     }
 
+    /// Goes on to the next column. A way that needs a missing block ends there.
     void enter(direction column) noexcept {
         const direction step{column.x - last_.x, column.z - last_.z};
         const bool beside = std::abs(step.x) <= 1 && std::abs(step.z) <= 1;
         if (beside && step.x == 0 && step.z == 0)
             return;
-        ++lost_;
         const auto rank = beside ? noted(step) : no_rank;
         const auto* body = columns_->at(column);
-        if (!body)
-            return;
-        if (rank < stand_count(*body, column)) {
-            take({rank, column.x, column.z}, *body);
+        if (!body) {
+            there_ = !columns_->missing();
             return;
         }
-        const auto nearest = columns_->nearest(column, height_);
-        if (!(nearest.distance <= step_))
-            return;
-        // Beside the last stand the notes know every stand, so this one is on another level that goes on from here.
-        if (beside)
+        if (rank < stand_count(*body, column)) {
+            last_ = {rank, column.x, column.z};
+            height_ = resting(*body, last_);
+            replaced_.reset();
+        } else if (!replaced_ && columns_->nearest(column, height_).distance <= step_) {
+            // The notes name no stand here, also behind a hole, so this one belongs to another level.
             replaced_ = column;
-        else if (!replaced_)
-            take({nearest.rank, column.x, column.z}, *body);
-    }
-
-    void take(node stand, const block_body& body) noexcept {
-        last_ = stand;
-        height_ = resting(body, stand);
-        replaced_.reset();
-        lost_ = 0;
+        }
     }
 
     level_columns* columns_;
     float step_;
     node last_; ///< The last stand on the level.
     float height_{};
-    bool there_{};
-    int lost_{};
+    bool there_{};                      ///< The way has its first stand and every block so far.
     std::optional<direction> replaced_; ///< Where another level took over at the height of the last stand.
 };
 
@@ -141,23 +127,6 @@ leg_point nearest_on(const route_leg& leg, column_centers centers, ground_point 
             {static_cast<float>(to.x + part * dx), static_cast<float>(to.z + part * dz)}};
 }
 
-/// The way from a point of the leg to the feet: the straight one, or one around a corner that keeps the level longer.
-level_way to_the_side(const level_way& along, ground_point leg, ground_point feet) noexcept {
-    auto best = along;
-    best.walk(leg, feet);
-    // A corner is no farther from the leg than the feet, so a current route holds the blocks of these ways too.
-    for (const auto corner : {ground_point{feet.x, leg.z}, ground_point{leg.x, feet.z}}) {
-        if (best.lost() == 0 || !best.open())
-            break;
-        auto around = along;
-        around.walk(leg, corner);
-        around.walk(corner, feet);
-        if (around.lost() < best.lost() || !around.open())
-            best = around;
-    }
-    return best;
-}
-
 /// Feet beyond the edge count for the nearest column within it.
 ground_point within_edge(const path_world& world, ground_point feet) noexcept {
     const auto first = world.first_column();
@@ -180,7 +149,8 @@ void level_columns::enter(block_place place) noexcept {
     } else if (const auto* loaded = world_->find(place)) {
         found_ = &loaded->bodies[body_];
     }
-    if (!found_ && !lacking_ && world_->exists(place))
+    missing_ = !found_ && world_->exists(place);
+    if (missing_ && !lacking_)
         lacking_ = place;
 }
 
@@ -199,10 +169,17 @@ bool on_leg_level(level_columns& columns, const route_leg& leg, khaoz_nav_vector
     const auto& world = columns.world();
     const auto column = world.column_of(feet.x, feet.z);
     const ground_point place = column ? ground_point{feet.x, feet.z} : within_edge(world, {feet.x, feet.z});
-    const auto [start, nearest] = nearest_on(leg, world.centers(), place);
-    level_way way(columns, start);
-    way.walk(world.centers().at(start.x, start.z), nearest);
-    return to_the_side(way, nearest, place).holds(column, feet.y);
+    const auto on = nearest_on(leg, world.centers(), place);
+    level_way along(columns, on.start);
+    along.walk(world.centers().at(on.start.x, on.start.z), on.nearest);
+    // Straight, or around a corner. No corner is farther from the leg than the feet, so a current route holds it too.
+    const std::array corners{on.nearest, ground_point{place.x, on.nearest.z}, ground_point{on.nearest.x, place.z}};
+    return std::ranges::any_of(corners, [&](ground_point corner) {
+        auto way = along;
+        way.walk(on.nearest, corner);
+        way.walk(corner, place);
+        return way.holds(column, feet.y);
+    });
 }
 
 } // namespace khaoz::worlddata::nav

@@ -8,8 +8,9 @@
 namespace {
 using namespace khaoz::worlddata::nav;
 
+/// A missing block only matters while nothing else has said yes.
 khaoz_nav_world_verdict verdict_of(const level_columns& columns, bool yes) noexcept {
-    if (const auto place = columns.lacking())
+    if (const auto place = columns.lacking(); place && !yes)
         return {{{place->x, place->z}, 1}, KHAOZ_NAV_VERDICT_BLOCK, {}};
     return {{}, static_cast<uint8_t>(yes), {}};
 }

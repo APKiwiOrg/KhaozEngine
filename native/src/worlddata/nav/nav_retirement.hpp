@@ -10,7 +10,6 @@ namespace khaoz::worlddata::nav {
 struct retired_nav {
     retired_nav* next{};
     void (*destroy)(retired_nav*) noexcept {};
-    bool (*ready)(const retired_nav*) noexcept {};
     uint64_t bytes{};
 };
 
@@ -24,8 +23,6 @@ class nav_retirement {
     [[nodiscard]] uint64_t bytes() const noexcept { return bytes_.load(std::memory_order_relaxed); }
 
   private:
-    void push(retired_nav* object) noexcept;
-
     std::atomic<retired_nav*> pending_{};
     std::atomic<uint64_t> bytes_{};
 };

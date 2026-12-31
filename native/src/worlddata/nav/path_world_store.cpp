@@ -46,7 +46,7 @@ bool path_world_store::change(std::span<const std::shared_ptr<const block>> put,
         return true;
     const std::scoped_lock writer(writer_);
     const auto before = current();
-    const auto next = before->with(put, remove, budget_->retirement());
+    auto next = before->with(put, remove, budget_->retirement());
     std::vector<block_lifetime> removed;
     removed.reserve(put.size() + remove.size());
     const auto note = [&](block_place place) {
@@ -60,11 +60,10 @@ bool path_world_store::change(std::span<const std::shared_ptr<const block>> put,
     for (const auto& added : put)
         note(added->place());
 
-    auto prepared = current_.prepare(next);
     const std::scoped_lock server(budget_->mutex_);
     if (!budget_->admit(*this, *next, removed))
         return false;
-    current_.publish(std::move(prepared), *budget_->retirement());
+    current_.exchange(next);
     return true;
 }
 

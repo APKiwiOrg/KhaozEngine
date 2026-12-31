@@ -740,13 +740,14 @@ TEST_SUITE("nav_world") {
         CHECK(budget->counts().bytes == 0);
     }
 
-    TEST_CASE("a short world read keeps its list without blocking a zero-byte budget") {
+    TEST_CASE("a short world read alone keeps a replaced list and does not block a zero-byte budget") {
         level_map flat(90, 5);
         flat.fill(0, 0.0F);
         const loaded_world loaded(flat);
         const auto budget = std::make_shared<nav::world_budget>(0);
-        const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
-        const auto before = store->select(0, 0);
+        const auto store = std::make_shared<nav::path_world_store>(budget, nav_test::load(loaded.pieces));
+        auto before = store->select(0, 0);
+        const std::weak_ptr replaced = before.owner;
         const std::array remove{block_place{1, 0}};
         bool published = false;
         std::jthread writer([&] { published = store->change({}, remove); });
@@ -754,15 +755,17 @@ TEST_SUITE("nav_world") {
 
         REQUIRE(published);
         const khaoz_nav_segment line{loaded.feet({0, 61, 2}), loaded.feet({0, 70, 2})};
-        const nav::world_ground old_ground(before);
-        nav::segment_request old_line(old_ground, line, true);
-        old_line.advance();
-        CHECK(old_line.accepted());
-        const nav::world_ground new_ground(store->select(0, 0));
-        nav::segment_request new_line(new_ground, line, true);
-        new_line.advance();
-        CHECK(new_ground.lacking() == remove[0]);
+        const auto accepted = [&](const nav::world_view& view) {
+            const nav::world_ground ground(view);
+            nav::segment_request request(ground, line, true);
+            request.advance();
+            return std::pair(request.accepted(), ground.lacking());
+        };
+        CHECK(accepted(before) == std::pair(true, std::optional<block_place>()));
+        CHECK(accepted(store->select(0, 0)) == std::pair(false, std::optional(remove[0])));
         CHECK(budget->counts().bytes == 0);
+        before = {};
+        CHECK(replaced.expired());
     }
 
     TEST_CASE("a route rebinds each slice without resetting admission or straightening") {

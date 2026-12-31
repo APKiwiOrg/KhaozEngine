@@ -10,7 +10,7 @@
 # Run it from anywhere:  sh scripts/tests/gpu-test-shards.test.sh
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 PLAN=$here/../gpu-test-shards.py
 [ -f "$PLAN" ] || { echo "gpu-test-shards.test: missing $PLAN" >&2; exit 2; }
 
@@ -713,6 +713,10 @@ canary.parent.mkdir()
 canary.write_text('<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>')
 ET.SubElement(solution.getroot(), "Project", Path=str(canary))
 solution.write("KhaozEngine.slnx")
+subprocess.run(["git", "add", "KhaozEngine.slnx", canary], check=True)
+subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c",
+                "core.hooksPath=/dev/null", "commit", "-qm", "Metal workspace"], check=True)
+tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"])
 output = runpy.run_path(str(script))
 manifest = output["shard_projects"]
 plan = runpy.run_path(str(script.with_name("gpu-test-shards.py")))
@@ -746,7 +750,9 @@ with (patch.dict(output["build"].__globals__, MAC_WORKSPACE=base),
         built[name] = set(assembled)
 names_of = {"metal-native": {"render", "rest", "projects-1"}, "metal-landing": {"render", "projects-1"}}
 for name, expected in names_of.items():
-    assert {path.name for path in (base / "archives" / name).iterdir()} == {f"{part}.tar.zst" for part in expected}, name
+    directory = base / "archives" / name
+    assert {path.name for path in directory.iterdir()} == {"tree.txt", *(f"{part}.tar.zst" for part in expected)}, name
+    assert (directory / "tree.txt").read_bytes() == tree, name
 union = {name: set() for name in built}
 for name, shard in ((name, shard) for name in built for shard in plan["shards"](name)):
     artifact = "render" if shard.startswith("render-") else shard

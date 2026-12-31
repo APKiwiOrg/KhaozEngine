@@ -441,9 +441,10 @@ because Vulkan is the backend a Windows game opens. The FXC check of the shaders
 device. It has its own job beside the first Windows leg of a run, so neither waits for the other, and the full
 Windows suites leave its tests out. `CI passed` needs both GPU calls, so every selected job is
 required. The calls partition the leg table by Metal membership. Each merge-group shard is required by the Metal `full suite`
-summary. In a full merge group, `Build: Metal test output` runs on Linux alongside native staging and
-supplies the managed Release archives for the three Metal shards. `CI passed` requires that build whenever
-the group selects it. The macOS jobs restore their shard solutions and stage the verified host library.
+summary. A GPU-selected pull request runs `Build: Metal test output` on Linux for the three landing shards.
+Only `CI passed` waits for it. A full merge group runs `Build: Metal landing test output` on Linux alongside
+native staging to supply its own archives. The macOS jobs restore their shard solutions and stage the
+verified host library.
 The Linux checkout matches the macOS checkout path so test fixture lookup through `CallerFilePath` works.
 See the [GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
 
@@ -595,6 +596,8 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   have passed or been skipped, because the PR run and the group can differ in whether they build the library.
   A selected Windows part also needs its successful `Test: product Windows (N)` job and
   `Build: Windows product test output` in that attempt.
+  A failed `Build: Metal test output` also rules out reuse. Older workflows can vouch even if that job was
+  skipped or absent.
   A label-removal run reruns only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
@@ -603,8 +606,10 @@ tooling, both water jobs, native build, managed native tests and physics, lint, 
 output, native GPU jobs and terrain calls are reused.
 A selected GPU route runs only `GPU Metal`, which calls `cross-platform-gpu.yml` with
 `legs: metal-native` and runs the three Metal shards of a landing on the retained `osx-arm64` stage that
-Scope resolves for the tree. Each shard compiles on its Mac so the reused group can start Metal as soon as
-Scope finishes. Every tooling suite is reused, the device tests of the renderer suite on a Mac included. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
+Scope resolves for the tree. Each shard downloads its managed archive from `group-reuse-run` and uses it
+only when its tree record matches the landing checkout. An unavailable archive or tree record sends that
+shard through its local build. Every tooling suite is reused, the device tests of the renderer suite on a Mac
+included. A native stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
 jobs Scope names in `group-reuse-required`, and accepts a skip of every other job it needs, because
 the vouching PR run already validated those jobs on the same tree. It reads that list from its own
 `needs`, so a job added to Product CI later is covered. A hand-kept list would fail a reused group in

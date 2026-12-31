@@ -1006,7 +1006,8 @@ def check_linux_check_jobs():
                 if name in NATIVE_BUILDS:
                     run.values[f'needs.{name}.result'] = 'skipped'
         skipped = {name for name, job in jobs.items() if not run.runs(job)}
-        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | {'metal-test-output'} | LIBRARY_ONLY, (
+        metal_builds = {'metal-test-output', 'metal-pr-test-output'}
+        assert skipped == (platform_jobs if linux_only else {'terrain-pr-macos', 'base-checks'}) | metal_builds | LIBRARY_ONLY, (
             linux_only, skipped)
 
         if linux_only:
@@ -1022,7 +1023,7 @@ def check_linux_check_jobs():
         allowed = set(run.value(finish['allow-skipped']).split())
         calls = {name for name, job in jobs.items() if 'uses' in job}
         assert allowed == (platform_jobs - calls if linux_only else set()), allowed
-        skippable = calls | LIBRARY_ONLY | {'metal-test-output', 'base-checks'}
+        skippable = calls | LIBRARY_ONLY | metal_builds | {'base-checks'}
         assert set(json.loads(run.value(finish['allow-skipped-always']))) == (
             skippable | {jobs[name]['name'] for name in skippable}
         )
@@ -1217,8 +1218,10 @@ def check_split_calls(matcher, jobs):
         passed, problems = finish.verdict(needs, direct, allowed, scope.value(gate['full']) == 'true')
         assert passed, (event, problems)
         skipped_ids = {name for name, result in outcomes.items() if result == 'skipped'}
-        assert skipped_ids == LIBRARY_ONLY | {'terrain-pr-macos'} | {'pull_request': {'metal-test-output'}, 'merge_group': set(),
-                                                                     'push': {'metal-test-output', 'base-checks'}}[event], (
+        assert skipped_ids == LIBRARY_ONLY | {'terrain-pr-macos'} | {
+            'pull_request': {'metal-test-output'}, 'merge_group': {'metal-pr-test-output'},
+            'push': {'metal-test-output', 'metal-pr-test-output', 'base-checks'},
+        }[event], (
             event, skipped_ids)
         skips = [jobs[name]['name'] for name in skipped_ids]
         for filename in ('cross-platform-gpu.yml', 'tooling-validation.yml', 'terrain-format.yml'):
@@ -1714,6 +1717,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
 
 def check_metal_test_output(matcher, scratch):
     producer = "metal-test-output"
+    pr_producer = "metal-pr-test-output"
     product = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml").read_text()).read()["jobs"]
     workflow = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text()
     gpu = Document("cross-platform-gpu.yml", workflow).read()["jobs"]
@@ -1724,9 +1728,20 @@ def check_metal_test_output(matcher, scratch):
     assert product[producer]["needs"] == "scope" and producer in product["ci-passed"]["needs"]
     assert producer in product["gpu-pr-metal"]["needs"] and producer in gpu["gpu-golden"]["needs"]
     assert not {producer} & {*product["gpu-pr"]["needs"], *product["gpu-pr"]["with"]}, "only Metal waits for its test output"
+    def require_pr_verdict(jobs):
+        waits = {name for name, job in jobs.items() if pr_producer in job.get("needs", [])}
+        assert waits == {"ci-passed"}, ("CI passed alone waits for the PR Metal build", waits)
+
+    require_pr_verdict(product)
+    broken = {**product, "ci-passed": {**product["ci-passed"], "needs": [
+        job for job in product["ci-passed"]["needs"] if job != pr_producer]}}
+    catches_metal_fault("CI passed alone waits for the PR Metal build", require_pr_verdict, broken)
     assert product[producer]["steps"][-1]["uses"] == gpu[producer]["steps"][-1]["uses"]
+    assert product[pr_producer]["steps"][-1]["uses"] == product[producer]["steps"][-1]["uses"]
+    assert product[pr_producer]["needs"] == "scope" and product[pr_producer]["runs-on"].startswith("ubuntu-")
     landing = runpy.run_path(str(ROOT / "scripts/gpu-test-shards.py"))["METAL_LANDING"]
     assert product[producer]["steps"][-1]["with"] == {"plan": landing}
+    assert product[pr_producer]["steps"][-1]["with"]["plan"] == landing
     uploads = [step for step in Document("action.yml", (ROOT / ".github/actions/metal-test-output/action.yml").read_text())
                .read()["runs"]["steps"] if "upload-artifact" in step.get("uses", "")]
     archives = runpy.run_path(str(ROOT / "scripts/metal-test-output.py"))["archives"]
@@ -1734,6 +1749,9 @@ def check_metal_test_output(matcher, scratch):
         run = ScopedRun({"inputs.plan": plan})
         kept = {step["with"]["name"] for step in uploads if "if" not in step or run.holds(run.condition(step["if"]))}
         assert kept == {f"metal-tests-{name}" for name in archives(plan)}, (plan, kept)
+    for upload in uploads:
+        archive = upload["with"]["name"].removeprefix("metal-tests-")
+        assert {Path(path).name for path in upload["with"]["path"].splitlines()} == {f"{archive}.tar.zst", "tree.txt"}
     pick = next(step["run"] for step in gpu["legs"]["steps"] if step.get("id") == "pick")
     landed = {"render-1": "render", "render-2": "render", "projects-1": "projects-1"}
     selected = {**landed, "rest": "rest"}
@@ -1749,6 +1767,7 @@ def check_metal_test_output(matcher, scratch):
         values = dict(line.split("=", 1) for line in output.read_text().splitlines())
         context = ScopedRun({
             "inputs.pr-stage-source": source, "inputs.metal-test-output": use_output, "needs.legs.result": "success",
+            "inputs.metal-test-output-run": "310" if carried else "",
             "needs.legs.outputs.metal_test_output": values["metal_test_output"],
         })
         standalone = context.holds(context.condition(gpu[producer]["if"]))
@@ -1773,7 +1792,7 @@ def check_metal_test_output(matcher, scratch):
         ("pull_request", "current", False, False, "", "stock", "ordinary", {}),
         ("push", "retained", False, False, "", "stock", "ordinary", {}),
         ("merge_group", "current", False, True, "", "stock", "ordinary", landed),
-        ("merge_group", "retained", True, False, "", "stock", "ordinary", {}),
+        ("merge_group", "retained", True, False, "", "stock", "ordinary", landed),
         ("workflow_dispatch", "", False, False, "merge_group", "stock", "ordinary", landed),
         ("workflow_dispatch", "", False, False, "", "both", "ordinary", {}),
         ("workflow_dispatch", "", False, False, "", "stock", "native", {}),
@@ -1784,29 +1803,111 @@ def check_metal_test_output(matcher, scratch):
     for event, carried, gpu_selected, full in (
         ("merge_group", False, True, True), ("merge_group", True, True, False),
         ("merge_group", False, False, False), ("pull_request", False, True, True),
+        ("pull_request", False, False, False),
         ("pull_request", False, True, False), ("push", False, True, True),
         ("workflow_dispatch", False, False, True), ("schedule", False, False, True),
     ):
-        required = event == "merge_group" and gpu_selected and not carried
-        for result in ("success", "failure", "cancelled", "skipped") if required else ("skipped",):
+        required = {producer: event == "merge_group" and gpu_selected and not carried,
+                    pr_producer: event == "pull_request" and gpu_selected}
+        active = next((job for job, selected in required.items() if selected), None)
+        for result in ("success", "failure", "cancelled", "skipped") if active else ("skipped",):
+            outcomes = {job: result if job == active else "skipped" for job in required}
             run = ScopedRun({
                 "github.event_name": event,
                 "needs.scope.result": "success", "needs.scope.outputs.reuse": "false",
                 "needs.scope.outputs.group-reuse": str(carried).lower(), "needs.scope.outputs.native": "false",
+                "needs.scope.outputs.group-reuse-run": "310" if carried else "",
                 "needs.scope.outputs.pr-gpu": str(gpu_selected).lower(),
                 "needs.scope.outputs.pr-full": str(full).lower(),
                 "needs.scope.outputs.pr-full-skips": json.dumps(routes["full_non_test_skips"](event)),
                 "needs.scope.outputs.segments": "[]", "needs.scope.outputs.pr-tooling-suites": "[]",
-                "steps.carried-skips.outputs.jobs": producer,
-                f"needs.{producer}.result": result,
+                "steps.carried-skips.outputs.jobs": f"{producer} {pr_producer}",
+                **{f"needs.{job}.result": outcome for job, outcome in outcomes.items()},
             })
-            assert run.holds(run.condition(product[producer]["if"])) == required
-            assert run.holds(run.condition(product["gpu-pr-metal"]["if"])) == (gpu_selected and (not required or result == "success"))
-            assert run.value(product["gpu-pr-metal"]["with"][producer]) == (result == "success")
+            for job, selected in required.items():
+                assert run.runs(product[job]) == selected, (event, job)
+            assert run.runs(product["gpu-pr-metal"]) == (gpu_selected and (not required[producer] or result == "success"))
+            assert run.value(product["gpu-pr-metal"]["with"][producer]) == (outcomes[producer] == "success")
+            assert run.text(product["gpu-pr-metal"]["with"]["metal-test-output-run"]) == ("310" if carried else "")
             allowed = run.text(finish_inputs["allow-skipped"]).split()
             always = json.loads(run.text(finish_inputs["allow-skipped-always"]) or "[]")
-            passed, problems = verdict({producer: {"result": result}}, allowed, always, full)
-            assert passed == (not required or result == "success"), (event, result, problems)
+            passed, problems = verdict({job: {"result": outcome} for job, outcome in outcomes.items()}, allowed, always, full)
+            assert passed == (not active or result == "success"), ("CI passed requires the selected Metal build", event, result, problems)
+
+
+def catches_metal_fault(guard, check, *arguments):
+    try:
+        check(*arguments)
+    except AssertionError as failure:
+        assert failure.args[0][0] == guard, failure
+    else:
+        raise AssertionError(f"{guard} let the planted fault pass")
+
+
+def check_metal_reused_archive(scratch):
+    path = ROOT / ".github/workflows/cross-platform-gpu.yml"
+    steps = Document(path.name, path.read_text()).read()["jobs"]["gpu-golden"]["steps"]
+    fetch, verify, local, stage, build = (next(step for step in steps if step.get("name") == name) for name in (
+        "Download the managed Metal shard from the PR run", "Check the PR archive tree before using the managed Metal shard",
+        "Download the managed Metal shard", "Stage the managed output and verified Mac library", "Build the shard in Release"))
+    assert steps.index(fetch) < steps.index(verify) < steps.index(stage)
+    prebuilt_steps = [step for step in steps if step.get("name") in (
+        "Select the shard build inputs", "Test: native physics canary")]
+    assert len(prebuilt_steps) == 2
+    archive_dir = scratch / "metal-test-output"
+    archive_dir.mkdir()
+    archive = archive_dir / "render.tar.zst"
+    marker = archive_dir / "tree.txt"
+    checkout_tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, text=True).strip()
+    def decide(case, outcome, have_archive, tree, use, download=fetch, select=verify):
+        run_id = "310"
+        context = ScopedRun({"inputs.metal-test-output-run": run_id, "github.run_id": "320",
+                             "steps.pr-metal-output.outcome": outcome, "env.METAL_TEST_OUTPUT": "render"})
+        assert context.runs(download) and download["continue-on-error"] is True, case
+        assert context.text(download["with"]["run-id"]) == run_id, ("the fetch uses the vouching PR run ID", case)
+        assert context.runs(select) and not context.runs(local), case
+        archive.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+        if have_archive:
+            archive.write_bytes(b"managed output")
+        if tree is not None:
+            marker.write_text(tree + "\n")
+        updates, summary = scratch / "outputs", scratch / "summary"
+        updates.write_text("")
+        summary.write_text("")
+        env = {key: context.text(value) for key, value in select["env"].items()}
+        decision = subprocess.run(["bash", "-c", select["run"]], check=True, capture_output=True, text=True, cwd=ROOT,
+                                  env={**os.environ, **env, "METAL_TEST_OUTPUT": "render", "RUNNER_TEMP": str(scratch),
+                                       "GITHUB_OUTPUT": str(updates), "GITHUB_STEP_SUMMARY": str(summary)})
+        for line in updates.read_text().splitlines():
+            key, value = line.split("=", 1)
+            context.values[f"steps.{verify['id']}.outputs.{key}"] = value
+        assert (context.runs(stage), context.runs(build)) == (use, not use), ("tree check and local fallback", case)
+        for candidate in prebuilt_steps:
+            assert context.value(candidate["env"]["PREBUILT"]) == use, (case, candidate["name"])
+        lines = decision.stdout.splitlines()
+        assert len(lines) == 1 and summary.read_text() == decision.stdout and lines[0].startswith("Metal tests: ") and (
+            run_id in lines[0] and ("fetched" if use else "compiled") in lines[0]), (
+            "one Metal test source line in the log and job summary", case, lines)
+        assert not use or checkout_tree in lines[0], (case, lines)
+
+    matching = ("same tree", "success", True, checkout_tree, True)
+    different = ("wrong tree", "success", True, "0" * len(checkout_tree), False)
+    missing = ("missing archive", "success", False, checkout_tree, False)
+    for case in (matching, different, missing, ("missing tree record", "success", True, None, False),
+                 ("failed download", "failure", True, checkout_tree, False)):
+        decide(*case)
+
+    wrong_run = {**fetch, "with": {**fetch["with"], "run-id": "${{ github.run_id }}"}}
+    catches_metal_fault("the fetch uses the vouching PR run ID", decide, *matching, wrong_run)
+    script = verify["run"]
+    for case, removed, guard in (
+        (different, ' || [[ "$archive_tree" != "$tree" ]]', "tree check and local fallback"),
+        (missing, 'echo \'fallback=true\' >> "$GITHUB_OUTPUT"', "tree check and local fallback"),
+        (matching, '''printf 'Metal tests: %s\\n' "$message" | tee -a "$GITHUB_STEP_SUMMARY"''',
+         "one Metal test source line in the log and job summary"),
+    ):
+        catches_metal_fault(guard, decide, *case, fetch, {**verify, "run": script.replace(removed, "", 1)})
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):
@@ -2153,6 +2254,7 @@ def main():
         lambda scratch: check_solution_destination_alias(scratch),
         lambda scratch: check_gpu_scope(matcher, rules, manifest, set(canonical), scratch),
         lambda scratch: check_metal_test_output(matcher, scratch),
+        check_metal_reused_archive,
         lambda scratch: check_native_call_sites(matcher, rules, manifest, scratch),
         lambda scratch: check_registered_native_roots(scratch),
         lambda scratch: check_test_stage_routing(matcher, rules, scratch),

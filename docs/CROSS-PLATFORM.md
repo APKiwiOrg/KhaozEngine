@@ -2567,7 +2567,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   `shard-trx-<backend>-<shard>`, which carry the per-test durations to re-balance from.
 
 Each shard restores a solution containing only its assigned test projects and their project references. Stock
-Metal shards in a full merge group or standalone full GPU run share one Linux Release build. It compiles the
+Metal shards in a merge group or standalone full GPU run share one Linux Release build. It compiles the
 union of the shard build solutions under the hosted macOS checkout path, so tests that locate source fixtures
 with `CallerFilePath` find them on the Mac. The build archives the managed output of one plan. Both Render
 shards share one archive, while `projects-1` and, outside a merge group, `rest` each take their own, the former with
@@ -2575,7 +2575,14 @@ shards share one archive, while `projects-1` and, outside a merge group, `rest` 
 metadata, then stages the verified `osx-arm64` library and runs the canary and suite from that output. The
 Linux build leaves host-native libraries for the Mac to select.
 
-PR jobs, reused merge groups, provider comparisons and the native renderer job compile on their own runners.
+On a GPU-selected pull request, `Build: Metal test output` prepares the landing plan while the focused Metal
+job runs independently. Its archives live for three days to cover delayed landings. Each shard of a reused
+merge group fetches its archive from the vouching run and compares the recorded tree with its checkout before
+unpacking it. A missing download or a missing or mismatched tree record sends that shard through its normal
+local build. The shard logs the selected source in its job summary and log. Full merge groups run their own
+`Build: Metal landing test output` alongside native staging.
+
+The focused PR jobs, provider comparisons and the native renderer job compile on their own runners.
 For jobs that compile locally, the shard solution keeps the build scoped
 ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
@@ -2946,7 +2953,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | -------------------------------- | ----------------------------------------------------------------------------- |
 | Selected pull request | Metal, Linux Vulkan and Windows Vulkan run the golden subset as one job each |
 | Selected merge group | Metal runs the tests that need a Mac in three shards and publishes its suite verdict. Both Vulkan legs run the golden subset |
-| Selected merge group reusing a PR run | Metal alone runs its three shards on the retained `osx-arm64` stage. The PR run's golden subsets stand |
+| Selected merge group reusing a PR run | Metal runs its three shards on the retained `osx-arm64` stage with the PR run's managed archives when the tree matches. The PR run's golden subsets stand |
 | Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset |
 | `schedule` (weekly, Sun 18:00 UTC) | Full strict-validation Linux Vulkan suites for the stock and managed renderers, thirteen shards each, plus eight focused native renderer parts and the `sync` job |
 | [Nightly Mac](#nightly-mac-run) (21:10 UTC, when main changed) | Four full-suite shards plus the focused native Metal renderer job on schedule. The Metal debug layer is armed and shader validation is off. Renderer tooling runs alongside them |

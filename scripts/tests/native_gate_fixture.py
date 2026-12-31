@@ -528,6 +528,9 @@ class GateCase(unittest.TestCase):
         self.assertTrue(self.fixture.build(final, **environment))
 
 
+SHADOW = "native/src/render/shadowed.h"
+
+
 class StageCase(GateCase):
     """Builds the host library of the branch as the resolver does, each test from an empty build folder."""
 
@@ -555,3 +558,21 @@ class StageCase(GateCase):
         cache = self.stages / source["native_inputs"]
         domains = ["audio", "gpu", "physics", "render"]
         return IncrementalStage(cache, "osx-arm64", source, domains, native, "macos-arm64-dev")
+
+    def by_hand(self, *command):
+        subprocess.run(["cmake", *command, "--preset", "macos-arm64-dev"], cwd=self.fixture.root / "native", check=True,
+                       env=self.fixture.environment(), capture_output=True)
+
+    def configure_other_flags(self):
+        cache = self.fixture.root / DEV_BUILD / "CMakeCache.txt"
+        cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
+        self.by_hand("-DKHAOZ_NATIVE_DOMAINS=audio;gpu;physics;render")
+
+    def undisturbed(self):
+        """The library of a branch with two headers, one of which hides another."""
+        for name in ("shadowed", "found"):
+            self.fixture.write(f"native/include/{name}.h", f"int {name}_further_away = 1;\n")
+            self.fixture.append(RENDER_CPP, f'#include "{name}.h"\n')
+        self.fixture.write(SHADOW, "int shadowed_beside = 1;\n")
+        self.fixture.commit("Two headers, one of which hides another")
+        return (self.stage().build() / "libkhaoz_native.dylib").read_text()

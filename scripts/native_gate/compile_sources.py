@@ -12,7 +12,10 @@ CONFIGURE = ("build.ninja", "CMakeCache.txt")
 
 
 class CompileSources:
-    """The last compile in a build folder: its run, its start, Ninja's log before it, and the state at its end."""
+    """The last compile in a build folder: its run, its start, Ninja's log before it, and the state at its end.
+
+    Objects count as unproven from the start of the first compile after the last one that ended well.
+    """
 
     def __init__(self, gate, paths=()):
         self.gate = gate
@@ -34,7 +37,10 @@ class CompileSources:
         return set(self._changed()) if self.last and not self._as_left(LOG, *CONFIGURE) else set()
 
     def begin(self):
-        self.last = {"run": self.gate.run.name, "started": time_ns(), "before": self._state()[LOG], "end": None}
+        now = time_ns()
+        proven = not self.last or self._as_left(LOG)
+        self.last = {"run": self.gate.run.name, "started": now, "before": self._state()[LOG], "end": None,
+                     "unproven": now if proven else self.last.get("unproven", self.last["started"])}
         write_json(self.record, self.last)
 
     def resume(self):
@@ -63,7 +69,9 @@ class CompileSources:
 
     def _finish(self):
         self.check()
-        if self._state()[LOG] != self.last["before"] and (strange := self.gate.build_folder.strangers(self.last["started"])):
+        started, unproven = self.last["started"], self.last["unproven"]
+        compiled = self._state()[LOG] != self.last["before"] or unproven < started
+        if compiled and (strange := self.gate.build_folder.strangers(unproven, started)):
             raise StepFailed(f"The native compile read {min(strange)}, which Git does not know. Run it again without that file.")
         self._note("end")
 

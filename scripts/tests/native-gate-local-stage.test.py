@@ -33,6 +33,10 @@ class LocalStageBuilds(StageCase):
             library = self.stage().build() / "libkhaoz_native.dylib"
         self.assertIn("int stage_input = 2;", library.read_text())
 
+        for left in (folder, self.stages):
+            shutil.rmtree(left)
+        self.assertIn("int stage_input = 2;", (self.stage().build() / library.name).read_text())
+
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_a_new_header_can_shadow_an_existing_include(self):
         modes = {"resolver": "include", "working": "import", "final": "define PICK"}

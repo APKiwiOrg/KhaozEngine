@@ -136,8 +136,8 @@ class IncrementalStage:
                 if not _build_native(gate, runner, summary, target="khaoz_native"):
                     checked_source(self.native, expected)
                     self._check_working_tree()
-                    detail = summary.rows[0].get("reason")
-                    raise ValueError(f"The native gate build failed. {detail or f'See {gate.run}'}")
+                    raise ValueError(f"The native gate build failed. {summary.rows[0].get('reason') or ''}\nIts log is in {gate.run}")
+                gate.trust_build()
                 return self._publish(Path(gate.build_folder.product("khaoz_native")), CompileSources(gate).started)
         except GateError as error:
             raise ValueError(str(error)) from error

@@ -8,10 +8,11 @@ from .receipts import read_json, write_json
 def include_readers(tree, paths):
     """The native files that name one of these files, since an include in them may find another file from now on.
 
-    A macro can hold or quote the name, so it counts anywhere. Many comments point to a document, which is only included by a full name.
+    A macro can hold or quote the name, so it counts anywhere. A document or a plain word also stands in many comments, so
+    it counts only with the mark that closes an include.
     """
     names = sorted({path.rsplit("/", 1)[-1] for path in paths})
-    words = [name + mark for name in names for mark in ('">' if name.casefold().endswith(".md") else ("",))]
+    words = [name + mark for name in names for mark in ('">' if "." not in name or name.casefold().endswith(".md") else ("",))]
     return tree.names("grep", "--cached", "-l", "-z", "-i", "-F", *(part for word in words for part in ("-e", word)),
                       "--", "native", passes=(0, 1))
 

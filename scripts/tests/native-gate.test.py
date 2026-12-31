@@ -156,7 +156,7 @@ class BuildFolder(unittest.TestCase):
     def test_a_name_counts_as_an_include_wherever_a_macro_can_hold_it(self):
         texts = {"plain.c": '#include "sub/Feature.h"', "import.mm": "#import <feature.h>", "held.h": '#define PICK "feature.h"',
                  "quoted.c": "#include HEADER(feature.h)", "split.c": '#include \\\n "feature.h"', "other.c": '#include "other.h"',
-                 "comment.h": "// README.md says why", "document.c": '#include "readme.md"'}
+                 "comment.h": "// README.md says why the mesh is there", "document.c": '#include "readme.md"', "word.c": "#include <mesh>"}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             subprocess.run(["git", "init", "-q", root], check=True)
@@ -166,7 +166,7 @@ class BuildFolder(unittest.TestCase):
             subprocess.run(["git", "-C", root, "add", "-A"], check=True)
             tree = Tree(root, root / "state")
             for path, readers in (("native/x/feature.h", ["held.h", "import.mm", "plain.c", "quoted.c", "split.c"]),
-                                  ("native/README.md", ["document.c"]), ("native/nobody.h", [])):
+                                  ("native/README.md", ["document.c"]), ("native/map/mesh", ["word.c"]), ("native/nobody.h", [])):
                 with self.subTest(path):
                     self.assertEqual(sorted(include_readers(tree, [path])), [f"native/{name}" for name in readers])
 
@@ -181,10 +181,10 @@ class BuildFolder(unittest.TestCase):
                      "through a link": f"{link}/native/src/gone.h", "in another case": f"{root}/Native/src/gone.h"}
             fine = [f"{root}/native/src/Known.h", f"{link}/native/src/known.h", f"{root}/native/out/build/dev/made.h", "/usr/include/stdio.h"]
             for how, name in names.items():
-                for compiled, strangers in ((20, 1), (5, 0)):
+                for compiled, strangers in ((20, 1), (12, 0), (5, 0)):
                     log = f"a.o: #deps 9, deps mtime {compiled} (VALID)\n" + "".join(f"    {file}\n" for file in [*fine, name])
                     with self.subTest(how, compiled=compiled), mock.patch.object(build, "ninja", return_value=log):
-                        self.assertEqual(len(build.strangers(since=10)), strangers)
+                        self.assertEqual(len(build.strangers(since=10, started=15)), strangers)
 
 
 class Receipt(unittest.TestCase):

@@ -93,22 +93,30 @@ class NativeBuild:
                 current = records.setdefault(record[1], []) if record[3] == "VALID" else None
         return {output: frozenset(files) for output, files in records.items()}
 
-    def strangers(self, since):
-        """Files below native/ that Git does not know and that an object compiled since then has read."""
-        lines, current = set(), False
+    def strangers(self, since, started):
+        """Files below native/ that Git does not know and that an object compiled since then has read.
+
+        Ninja itself compiles an object from before the start again if its file is gone.
+        """
+        lines, compiled = {}, 0
         for line in self.ninja("deps").splitlines():
             if line.startswith("    "):
-                if current:
-                    lines.add(line)
+                if compiled > since:
+                    lines[line] = max(compiled, lines.get(line, 0))
             elif record := DEPENDENCY_RECORD.fullmatch(line):
-                current = int(record[2]) > since
+                compiled = int(record[2])
         # A compiler names a file by the way it took, which can lead through a link or spell a folder in another case.
         known = {path.casefold() for path in self.tree.files}
         native, strange = f"{os.path.realpath(self.tree.root)}/native/".casefold(), set()
-        for path in {self._relative(line[4:]) for line in lines} - self.tree.files.keys():
-            real = os.path.realpath(os.path.join(self.tree.root, path)).casefold()
+        for line, compiled in lines.items():
+            path = self._relative(line[4:])
+            if path in self.tree.files:
+                continue
+            full = os.path.join(self.tree.root, path)
+            real = os.path.realpath(full).casefold()
             below = f"native/{real.removeprefix(native)}"
-            if real.startswith(native) and not below.startswith("native/out/") and below not in known:
+            if (real.startswith(native) and not below.startswith("native/out/") and below not in known
+                    and (compiled > started or os.path.exists(full))):
                 strange.add(path)
         return strange
 

@@ -98,6 +98,9 @@ public sealed partial class NativeSceneRendererTests
             count.TryFormat(number, out int digits);
             rows.Text(font, number[..digits], Vector2.Zero, new khaoz_text_style { size = 14 }, Vector4.One,
                 new CanvasTextOutline(1, Vector4.UnitW), new CanvasTextShadow(Vector2.One, 3, Vector4.UnitW));
+            rows.BeginLayer(new Vector4(0, 0, 40, 40), 1, Matrix3x2.CreateTranslation(0.5f, 0), atRest: true);
+            rows.Box(new Vector4(1, 1, 5, 5), Vector4.One);
+            rows.EndLayer();
             rows.EndClip();
         }
     }

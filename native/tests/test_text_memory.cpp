@@ -61,7 +61,7 @@ TEST_SUITE("TextMemory") {
                                    KHAOZ_TEXT_ALIGN_CENTER,
                                    KHAOZ_TEXT_BREAK_ELLIPSIS,
                                    0,
-                                   text.size(),
+                                   static_cast<uint32_t>(text.size()),
                                    0,
                                    text.data()};
         std::array<khaoz_text_line, 4> lines{};
@@ -69,8 +69,10 @@ TEST_SUITE("TextMemory") {
         khaoz_text_metrics metrics{};
         float width = 0;
         const auto before = scalar_allocations();
-        CHECK(khaoz_text_measure(font.token(), &style, text.data(), text.size(), &width, nullptr) == KHAOZ_OK);
-        CHECK(khaoz_text_break(font.token(), &desc, lines.data(), lines.size(), &result, nullptr) == KHAOZ_OK);
+        CHECK(khaoz_text_measure(font.token(), &style, text.data(), static_cast<uint32_t>(text.size()), &width,
+                                 nullptr) == KHAOZ_OK);
+        CHECK(khaoz_text_break(font.token(), &desc, lines.data(), static_cast<uint32_t>(lines.size()), &result,
+                               nullptr) == KHAOZ_OK);
         CHECK(khaoz_text_font_metrics(font.token(), 14, &metrics, nullptr) == KHAOZ_OK);
         CHECK(scalar_allocations() == before);
         CHECK(result.line_count == 3);

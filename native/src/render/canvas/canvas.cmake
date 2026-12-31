@@ -9,12 +9,15 @@ set_source_files_properties(canvas/canvas_primitive.cpp canvas/canvas_scope.cpp 
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_canvas_plan.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp" "${PROJECT_SOURCE_DIR}/tests/test_canvas_at_rest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_inputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp")
+    khaoz_add_doctest(render.Cpu.CanvasAtRest 5 --test-suite=CanvasAtRest)
     khaoz_add_doctest(render.Cpu.CanvasPlan 17 --test-suite=CanvasPlan)
     khaoz_add_doctest(render.Cpu.CanvasText 12 --test-suite=CanvasText)
-    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp" TARGET_DIRECTORY khaoz_native_tests
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_canvas_text.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_canvas_at_rest.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_canvas_device_lifetime.cpp" TARGET_DIRECTORY khaoz_native_tests
         APPEND PROPERTY COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 
     add_executable(khaoz_canvas_memory_tests
@@ -23,5 +26,7 @@ if(BUILD_TESTING)
     set_target_properties(khaoz_canvas_memory_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_include_directories(khaoz_canvas_memory_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_canvas_memory_tests PRIVATE khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
-    khaoz_add_doctest(render.Cpu.CanvasWarmMemory 1 TARGET khaoz_canvas_memory_tests --test-suite=CanvasMemory)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_canvas_memory.cpp" TARGET_DIRECTORY khaoz_canvas_memory_tests
+        APPEND PROPERTY COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
+    khaoz_add_doctest(render.Cpu.CanvasWarmMemory 2 TARGET khaoz_canvas_memory_tests --test-suite=CanvasMemory)
 endif()

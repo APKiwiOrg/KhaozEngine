@@ -67,6 +67,29 @@ namespace KhaozEngine.Tests.Render2D
             }
         }
 
+        [NativeFact]
+        public void Breaking_pieces_allocates_nothing()
+        {
+            using var font = new NativeFont(DefaultFont.Bytes);
+            var style = new khaoz_text_style { size = 15 };
+            var lines = new khaoz_text_paragraph_line[8];
+            var runs = new khaoz_text_run[20];
+            khaoz_text_paragraph_result Lay()
+            {
+                ReadOnlySpan<khaoz_text_piece> pieces =
+                [
+                    NativeParagraph.Text(font, style, 20, 5), NativeParagraph.Gap(16, 16),
+                    NativeParagraph.Text(font, style with { size = 20 }, 26, 8),
+                ];
+                return NativeParagraph.Break("Cost \uFFFC 12 gold", pieces, 200, 0, 0, lines, runs);
+            }
+            Lay();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            khaoz_text_paragraph_result result = Lay();
+            Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+            Assert.Equal((1u, 3u), (result.line_count, result.run_count));
+        }
+
         static void AssertOnePieceHasTheseLines(NativeFont font, string text, khaoz_text_style style, float width,
             khaoz_text_break_options options, ReadOnlySpan<khaoz_text_line> expected)
         {

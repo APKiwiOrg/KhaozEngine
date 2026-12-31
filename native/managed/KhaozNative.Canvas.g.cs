@@ -32,6 +32,7 @@ internal enum khaoz_canvas_flags
     KHAOZ_CANVAS_PICTURE_PREMULTIPLIED = ((int)(256U)),
     KHAOZ_CANVAS_BOX_MIX = ((int)(2048U)),
     KHAOZ_CANVAS_BASELINE = ((int)(4096U)),
+    KHAOZ_CANVAS_AT_REST = ((int)(8192U)),
 }
 
 internal enum khaoz_canvas_sampler

@@ -8,71 +8,123 @@
 namespace khaoz::render::text {
 namespace {
 
+// Browsers fit the heights of letters up to this size in pixels.
+constexpr float browser_size = 18;
 // A letter with more rows than this keeps its exact shape. One soft row is then too little of it to look soft.
 constexpr float most_rows = 32;
 
-float whole_rows(float height) {
-    // Rather a row too many than one too few, because small letters read better when they are tall. Browsers do the
-    // same.
-    constexpr float round_up_from = 0.375F;
-    return height > 0 ? std::floor(height + 1 - round_up_from) : std::floor(height + 0.5F);
+float pixels_of(int height, float scale) { return static_cast<float>(height) * scale; }
+
+// The dots of an umlaut need a row, and another one that parts them from the letter.
+float over_small(float row, float small_row, float distance) {
+    return distance >= 1.5F ? std::max(row, small_row + 2) : row;
+}
+
+template <class Row> height_map held_lines(const letter_lines& font, int small, const Row& row, float scale) {
+    height_map result{scale};
+    if (font.descender < -font.reach)
+        result.hold(font.descender, row(font.descender));
+    result.hold(0, 0);
+    // Leaves out a line that round letters could not tell from the one before it.
+    const auto add = [&](int height) {
+        const auto below = result.lines().back();
+        if (height - below.height > font.reach)
+            result.hold(height, std::max(row(height), below.row));
+    };
+    // In many fonts the figures end between small letters and capitals.
+    std::array higher{font.figure, font.capital, font.ascender};
+    std::ranges::sort(higher);
+    add(small);
+    std::ranges::for_each(higher, add);
+    return result;
+}
+
+height_map exact_lines(const letter_lines& font, float scale) {
+    return held_lines(font, font.flat_small, [&](int height) { return pixels_of(height, scale); }, scale);
+}
+
+float nearest_row(float row) { return std::floor(row + 0.5F); }
+
+// The round small letters and the capitals stand on whole rows, and what ends elsewhere above moves with the capitals.
+height_map browser_lines(const letter_lines& font, float scale) {
+    // Browsers thicken a letter by this part of the size before they fit it.
+    const float thicker = 0.0106F * static_cast<float>(font.em) * scale;
+    const float exact_small = pixels_of(font.round_small, scale) + thicker;
+    const float exact_capital = pixels_of(font.capital, scale) + thicker;
+    const float small = std::floor(exact_small + 0.625F);
+    // The capitals are stretched like the small letters only when that ends near a whole row.
+    const float stretched = exact_capital * small / exact_small;
+    const bool follows = std::abs(stretched - nearest_row(stretched)) <= 0.2F;
+    const float capital = over_small(nearest_row(follows ? stretched : exact_capital), small,
+                                     pixels_of(font.capital - font.flat_small, scale));
+    const auto row = [&](int height) {
+        if (height < 0)
+            return pixels_of(height, scale);
+        return height == font.round_small ? small : capital + pixels_of(height - font.capital, scale);
+    };
+    return held_lines(font, font.round_small, row, scale);
+}
+
+// Every line stands on a whole row.
+height_map whole_lines(const letter_lines& font, float scale) {
+    // No size has fewer rows than a smaller one.
+    const height_map least = browser_lines(font, browser_size / static_cast<float>(font.em));
+    const auto nearest = [&](int height) {
+        return std::max(std::floor(pixels_of(height, scale) + 0.625F), nearest_row(least.pixels(height)));
+    };
+    const auto row = [&](int height) {
+        if (height < 0)
+            return nearest_row(pixels_of(height, scale));
+        return over_small(nearest(height), nearest(font.flat_small), pixels_of(height - font.flat_small, scale));
+    };
+    return held_lines(font, font.flat_small, row, scale);
+}
+
+height_map fitted_lines(const letter_lines& font, float scale, bool grows) {
+    const float rows = pixels_of(std::max({font.flat_small, font.figure, font.capital, font.ascender}), scale);
+    if (font.flat_small == 0)
+        return height_map{scale};
+    if (rows < 1 || rows > most_rows)
+        return grows ? exact_lines(font, scale) : height_map{scale};
+    // The size times the scale of the display is seldom exact.
+    const bool browser = static_cast<float>(font.em) * scale <= browser_size * 1.0001F;
+    return browser ? browser_lines(font, scale) : whole_lines(font, scale);
 }
 
 } // namespace
 
-void letter_lines::add(int line) noexcept {
-    if (count == 0 || line - height[count - 1] > reach)
-        height[count++] = line;
-}
-
 void height_map::hold(int height, float row) noexcept { lines_[count_++] = {height, row}; }
 
 float height_map::pixels(int height) const noexcept {
-    const auto exact = [&](int units) { return static_cast<float>(units) * scale_; };
     if (count_ == 0)
-        return exact(height);
-    const auto lines = std::span{lines_}.first(count_);
-    const auto next = std::ranges::lower_bound(lines, height, {}, &held_line::height);
-    if (next == lines.begin())
-        return next->row - exact(next->height - height);
+        return pixels_of(height, scale_);
+    const auto next = std::ranges::lower_bound(lines(), height, {}, &held_line::height);
+    if (next == lines().begin())
+        return next->row - pixels_of(next->height - height, scale_);
     const held_line& below = *std::prev(next);
-    if (next == lines.end())
-        return below.row + exact(height - below.height);
+    if (next == lines().end())
+        return below.row + pixels_of(height - below.height, scale_);
     const float part = static_cast<float>(height - below.height) / static_cast<float>(next->height - below.height);
     return below.row + part * (next->row - below.row);
 }
 
-height_fit::height_fit(const letter_lines& lines, float scale, float growth) noexcept
-    : scale_(scale), growth_(growth * scale) {
-    if (lines.count == 0)
-        return;
-    const float rows = static_cast<float>(lines.height[lines.count - 1]) * scale;
-    const bool small_text = rows >= 1 && rows <= most_rows;
-    if (!small_text && growth == 0)
-        return;
-    lines_ = lines;
-    size_t small = lines.count;
-    for (size_t line = 0; line < lines.count; ++line) {
-        rows_[line] = static_cast<float>(lines.height[line]) * scale;
-        if (!small_text)
-            continue;
-        rows_[line] = whole_rows(rows_[line]);
-        if (lines.height[line] > 0)
-            small = std::min(small, line);
-        // The dots of an umlaut need a row, and another one that parts them from the letter.
-        if (line > small && static_cast<float>(lines.height[line] - lines.height[small]) * scale >= 1.5F)
-            rows_[line] = std::max(rows_[line], rows_[small] + 2);
-    }
+height_fit::height_fit(const letter_lines& font, float scale, float growth) noexcept
+    : lines_(fitted_lines(font, scale, growth != 0)), reach_(font.reach), growth_(growth * scale) {}
+
+float height_fit::farthest() const noexcept {
+    float result = 0;
+    for (const auto& line : lines_.lines())
+        result = std::max(result, std::abs(line.row - pixels_of(line.height, scale())));
+    return result;
 }
 
 height_map height_fit::map(std::span<const int> ends) const noexcept {
-    height_map result{scale_};
-    for (size_t line = 0; line < lines_.count; ++line) {
-        const int height = lines_.height[line];
-        const auto on_line = [&](int end) { return std::abs(end - height) <= lines_.reach; };
+    height_map result{scale()};
+    for (const auto& [height, row] : lines_.lines()) {
+        const auto on_line = [&](int end) { return std::abs(end - height) <= reach_; };
         const bool ends_here = std::ranges::any_of(ends, on_line);
         if (height == 0 || ends_here)
-            result.hold(height, rows_[line] + (ends_here ? (height > 0 ? -growth_ : growth_) : 0));
+            result.hold(height, row + (ends_here ? (height > 0 ? -growth_ : growth_) : 0));
     }
     return result;
 }

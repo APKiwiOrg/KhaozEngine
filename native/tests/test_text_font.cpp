@@ -336,13 +336,13 @@ TEST_SUITE("TextFont") {
         good.style = kerned;
         good.max_width = 100;
         good.text = text.data();
-        good.unit_count = text.size();
+        good.unit_count = static_cast<uint32_t>(text.size());
         std::array<khaoz_text_line, 2> lines{};
         khaoz_text_break_result result{};
         const auto split = [&](auto change) {
             khaoz_text_break_desc desc = good;
             change(desc);
-            khaoz_text_break(font.token(), &desc, lines.data(), lines.size(), &result, &refusal);
+            khaoz_text_break(font.token(), &desc, lines.data(), static_cast<uint32_t>(lines.size()), &result, &refusal);
             CHECK(refusal.font == font.token());
             return refusal.reason;
         };
@@ -371,9 +371,9 @@ TEST_SUITE("TextFont") {
         float width = 0;
         khaoz_text_style unknown = kerned;
         unknown.flags = 16;
-        khaoz_text_measure(font.token(), &unknown, text.data(), text.size(), &width, &refusal);
+        khaoz_text_measure(font.token(), &unknown, text.data(), static_cast<uint32_t>(text.size()), &width, &refusal);
         CHECK(refusal.reason == KHAOZ_TEXT_REASON_FLAGS);
-        khaoz_text_measure(font.token(), &kerned, text.data(), text.size(), nullptr, &refusal);
+        khaoz_text_measure(font.token(), &kerned, text.data(), static_cast<uint32_t>(text.size()), nullptr, &refusal);
         CHECK(refusal.reason == KHAOZ_TEXT_REASON_DESCRIPTOR);
         khaoz_text_metrics metrics{};
         khaoz_text_font_metrics(font.token(), -infinite, &metrics, &refusal);
@@ -401,7 +401,8 @@ TEST_SUITE("TextFont") {
                 float width = 0;
                 khaoz_text_refusal closed{};
                 for (int round = 0;; ++round) {
-                    const auto status = khaoz_text_measure(token, &kerned, text.data(), text.size(), &width, &closed);
+                    const auto status = khaoz_text_measure(token, &kerned, text.data(),
+                                                           static_cast<uint32_t>(text.size()), &width, &closed);
                     if (round == 0)
                         started.count_down();
                     if (status != KHAOZ_OK)

@@ -256,7 +256,7 @@ letter_box truetype::rough_box(const letter_shape& letter) const {
     const extent units{static_cast<float>(left), static_cast<float>(bottom), static_cast<float>(right),
                        static_cast<float>(top)};
     letter_box result = pixels_around(units, letter.scale_x, letter.heights.scale(), letter.shift);
-    // A corner moves by up to twice the growth and four times the outline, and a height by up to two rows.
+    // A corner moves by up to twice the growth and four times the outline.
     const float corner = 2 * letter.growth + 4 * letter.outline;
     const auto more = [&](float scale) {
         return static_cast<int>(std::ceil(corner * scale)) + blur_reach(letter.blur * scale);
@@ -265,8 +265,9 @@ letter_box truetype::rough_box(const letter_shape& letter) const {
     const int down = more(letter.heights.scale());
     result.left -= across;
     result.right += across;
-    result.top -= down + (letter.heights.active() ? 2 : 0);
-    result.bottom += down + (letter.heights.active() ? 1 : 0);
+    const int fitted = static_cast<int>(std::ceil(letter.heights.farthest()));
+    result.top -= down + fitted;
+    result.bottom += down + fitted;
     return result;
 }
 
@@ -289,12 +290,19 @@ letter_box truetype::draw(const letter_shape& letter, std::vector<uint8_t>& pixe
     const size_t first = pixels.size();
     pixels.resize(first + static_cast<size_t>(box.width()) * static_cast<size_t>(box.height()));
     const auto drawn = std::span{pixels}.subspan(first);
+    // stb refuses an edge outside of the box, and one so flat that its slope is not exact.
+    const auto place = [](float value, int low, int high) {
+        constexpr float parts = 4096;
+        return std::clamp(std::round(value * parts) / parts, static_cast<float>(low), static_cast<float>(high));
+    };
     std::vector<stbtt__point> points(flat.points.size());
-    std::ranges::transform(flat.points, points.begin(),
-                           [](const contour_point& point) { return stbtt__point{point.x, point.y}; });
+    std::ranges::transform(flat.points, points.begin(), [&](const contour_point& point) {
+        return stbtt__point{place(point.x * scale_x + letter.shift, box.left, box.right),
+                            place(point.y * scale_y, -box.bottom, -box.top)};
+    });
     stbtt__bitmap output{box.width(), box.height(), box.width(), drawn.data()};
-    stbtt__rasterize(&output, points.data(), flat.counts.data(), static_cast<int>(flat.counts.size()), scale_x, scale_y,
-                     letter.shift, 0, box.left, box.top, 1, &memory);
+    stbtt__rasterize(&output, points.data(), flat.counts.data(), static_cast<int>(flat.counts.size()), 1, 1, 0, 0,
+                     box.left, box.top, 1, &memory);
     if (letter.blur != 0)
         blur(drawn, box.width(), soft);
     return box;

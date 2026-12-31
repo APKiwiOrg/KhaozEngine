@@ -1,4 +1,4 @@
-#include "render/canvas/canvas_plan.hpp"
+#include "canvas_test_page.hpp"
 #include "render/text/font_registry.hpp"
 #include "render/text/pen.hpp"
 #include "text_test_font.hpp"
@@ -20,62 +20,17 @@ namespace {
 
 using namespace khaoz::render::canvas;
 namespace text = khaoz::render::text;
+using khaoz::test::canvas::page;
+using khaoz::test::canvas::refused;
 using khaoz::test::text::draw;
 using khaoz::test::text::font_file;
+using khaoz::test::text::icon_file;
 using khaoz::test::text::open_font;
 using khaoz::test::text::put16;
 using khaoz::test::text::shipped_file;
 
 // So little below halfway still goes on to the next place.
 constexpr double tie = 1.0 / 256;
-
-struct page {
-    std::vector<khaoz_canvas_row> rows;
-    std::vector<khaoz_canvas_text> texts;
-    std::vector<uint16_t> units;
-    std::vector<khaoz_canvas_picture> pictures;
-
-    khaoz_canvas_row& add(uint32_t kind) {
-        khaoz_canvas_row row{};
-        row.kind = kind;
-        return rows.emplace_back(row);
-    }
-
-    khaoz_canvas_row& write(khaoz_text_font_token font, std::u16string_view line, point place,
-                            const khaoz_text_style& style) {
-        const auto start = static_cast<uint32_t>(units.size());
-        units.insert(units.end(), line.begin(), line.end());
-        texts.push_back({font, style, start, static_cast<uint32_t>(line.size())});
-        auto& row = add(KHAOZ_CANVAS_TEXT);
-        row.data = static_cast<uint32_t>(texts.size());
-        row.bounds[0] = place[0];
-        row.bounds[1] = place[1];
-        row.color[3] = 1;
-        return row;
-    }
-
-    khaoz_canvas_row& open_scale(float scale, point move = {}) {
-        auto& row = add(KHAOZ_CANVAS_TRANSFORM_BEGIN);
-        row.extra[0] = row.extra[5] = scale;
-        row.extra[2] = move[0];
-        row.extra[6] = move[1];
-        return row;
-    }
-
-    [[nodiscard]] display_list list() const {
-        return {.rows = rows, .pictures = pictures, .output = {2000, 400}, .text = {texts, units}};
-    }
-};
-
-khaoz_canvas_reason refused(plan& display, const page& input, uint32_t row) {
-    try {
-        display.read(input.list());
-    } catch (const input_failure& failure) {
-        CHECK(failure.row == row);
-        return failure.reason;
-    }
-    return KHAOZ_CANVAS_REASON_NONE;
-}
 
 } // namespace
 
@@ -319,6 +274,55 @@ TEST_SUITE("CanvasText") {
         plan empty;
         empty.read(input.list());
         CHECK(empty.letters().use().pages == 0);
+    }
+
+    TEST_CASE("Text with less than a sixteenth of a pixel draws nothing and is still checked") {
+        const open_font letters{shipped_file()};
+        const open_font icons{icon_file()};
+        for (const auto* font : {&letters, &icons}) {
+            for (const auto& [outline, soft] : {point{0, 0}, point{1, 0}, point{0, 2}}) {
+                CAPTURE(outline);
+                CAPTURE(soft);
+                const auto written = [&](float size, float scale) {
+                    page input;
+                    input.open_scale(scale, {50, 50});
+                    auto& row = input.write(font->token(), u"ww", {5, 5}, {size, 0, 0, 0});
+                    row.parameters[0] = outline;
+                    row.parameters[1] = soft;
+                    input.add(KHAOZ_CANVAS_TRANSFORM_END);
+                    return input;
+                };
+                plan display;
+                const auto drawn = [&](float size, float scale) {
+                    CHECK(refused(display, written(size, scale), 1) == KHAOZ_CANVAS_REASON_NONE);
+                    return display.instances().size();
+                };
+                CHECK(drawn(0.001F, 1) == 0);
+                CHECK(drawn(0.0624F, 1) == 0);
+                CHECK(drawn(0.0626F, 1) == 2);
+                CHECK(drawn(20, 0.0031F) == 0);
+                CHECK(drawn(20, 0.0032F) == 2);
+                CHECK(drawn(20, 1e-6F) == 0);
+                CHECK(drawn(20, 0) == 0);
+
+                for (const size_t side : {size_t{0}, size_t{5}}) {
+                    auto flat = written(20, 1);
+                    flat.rows[0].extra[side] = 0.001F;
+                    CHECK(refused(display, flat, 1) == KHAOZ_CANVAS_REASON_NONE);
+                    CHECK(display.instances().empty());
+                }
+
+                auto turned = written(0.001F, 1);
+                turned.rows[0].extra[1] = 0.5F;
+                CHECK(refused(display, turned, 1) == KHAOZ_CANVAS_REASON_TRANSFORM);
+                auto wide = written(0.001F, 1);
+                wide.rows[1].parameters[0] = 33;
+                CHECK(refused(display, wide, 1) == KHAOZ_CANVAS_REASON_RANGE);
+                auto empty = written(0.001F, 1);
+                empty.texts[0].font = 0;
+                CHECK(refused(display, empty, 1) == KHAOZ_CANVAS_REASON_FONT);
+            }
+        }
     }
 
     TEST_CASE("Letters under a rounded clip keep it") {

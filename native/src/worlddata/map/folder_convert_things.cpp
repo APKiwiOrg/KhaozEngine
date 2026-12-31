@@ -211,6 +211,24 @@ void rows::add_areas() {
     }
 }
 
+bool rows::settings_surface_owner(const canonical_object& owner) const {
+    if (owner.at("scope") != R"("World")" || owner.at("kind") != R"("Surface")")
+        return false;
+    const auto id = canonical_decoded(owner.at("id"));
+    return frames_.contains(id) && !floors_.contains(id);
+}
+
+std::pmr::vector<std::string_view> rows::settings_owners(const canonical_object& layer) {
+    auto owners = items(layer.at("ownerSupports"));
+    const auto owner = [](std::string_view row) { return field(field(row, "owner"), "id"); };
+    const auto leave = std::ranges::remove_if(
+        owners, [&](std::string_view row) { return !settings_surface_owner(canonical_object(field(row, "owner"))); });
+    owners.erase(leave.begin(), leave.end());
+    std::ranges::sort(
+        owners, [](std::string_view first, std::string_view last) { return canonical_order(first, last) < 0; }, owner);
+    return owners;
+}
+
 void rows::add_foliage() {
     if (foliage_.empty())
         return;
@@ -224,8 +242,9 @@ void rows::add_foliage() {
         ++number;
         for (const auto owner : items(layer.at("ownerSupports"))) {
             const auto ref = field(owner, "owner");
-            put(thing_list::plant_owner, prefix(owner, {"layer", number}),
-                home_of(canonical_object(ref), field(ref, "id")));
+            if (!settings_surface_owner(canonical_object(ref)))
+                put(thing_list::plant_owner, prefix(owner, {"layer", number}),
+                    home_of(canonical_object(ref), field(ref, "id")));
         }
         std::pmr::set<std::string_view> masks(&memory);
         for (const auto mask : items(layer.at("exceptionMasks"))) {
@@ -233,8 +252,16 @@ void rows::add_foliage() {
             const auto id = fields.at("id");
             if (!masks.insert(id).second)
                 refuse(convert_fault::duplicate_name, "plant mask", canonical_decoded(id));
-            put(thing_list::plant_mask, prefix(mask, {"layer", number}),
-                home_of(canonical_object(fields.at("owner")), id));
+            const canonical_object owner(fields.at("owner"));
+            square_place home{};
+            if (settings_surface_owner(owner)) {
+                const canonical_object footprint(fields.at("footprint"));
+                home = square_at(single(scope, footprint.at("minX")), single(scope, footprint.at("minZ")), "plant mask",
+                                 canonical_decoded(id));
+            } else {
+                home = home_of(owner, id);
+            }
+            put(thing_list::plant_mask, prefix(mask, {"layer", number}), home);
         }
     }
 }

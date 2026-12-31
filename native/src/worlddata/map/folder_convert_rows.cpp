@@ -300,6 +300,8 @@ std::string rows::settings() {
             raw("displayName", display);
         raw("squareMetres", "64");
         raw("regionSquares", "8");
+        if (root.tile_size() != folder_default_tile_size)
+            members.push_back({"tileSize", [&] { out.number(root.tile_size()); }});
         raw("bounds", bounds);
         raw("playableBounds", playable);
         raw("supportRecipe", recipe);
@@ -344,6 +346,7 @@ std::string rows::settings() {
                                   std::int32_t number = 0;
                                   for (const auto layer : items(field(foliage_, "layers"))) {
                                       const canonical_object fields(layer);
+                                      const auto owners = settings_owners(fields);
                                       std::vector<form_writer::member> values{{"number", [&] { out.integer(number); }}};
                                       if (++number > 65535)
                                           refuse(convert_fault::over_limit, "layer", inside(fields.at("id")));
@@ -356,6 +359,13 @@ std::string rows::settings() {
                                           }
                                           if (!names_contain(moved, name))
                                               values.push_back({name, [&out, value] { out.encoded(value); }});
+                                          if (name == "clearanceRules" && !owners.empty())
+                                              values.push_back({"ownerSupports", [&] {
+                                                                    out.array([&] {
+                                                                        for (const auto owner : owners)
+                                                                            out.encoded(owner);
+                                                                    });
+                                                                }});
                                       }
                                       out.object(std::move(values));
                                   }

@@ -28,7 +28,9 @@ enum class convert_fault : std::uint8_t {
     over_limit,
     unreadable_source,
     over_budget,
-    out_of_memory
+    out_of_memory,
+    plant_fanout,
+    plant_rule_work
 };
 
 struct convert_failure {
@@ -50,6 +52,8 @@ struct footprint_move {
 struct converted_folder {
     std::vector<written_file> files;
     std::vector<footprint_move> moved_footprints;
+    std::optional<plant_fanout> largest_fanout{};
+    std::optional<plant_rule_work> largest_rule_work{};
 };
 
 using convert_answer = std::variant<converted_folder, convert_failure>;

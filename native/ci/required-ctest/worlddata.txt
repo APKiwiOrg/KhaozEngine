@@ -271,6 +271,7 @@ worlddata.MapFolderWriting
 worlddata.MapFolderForms
 worlddata.MapFolderPlantPages
 worlddata.MapFolderConvert
+worlddata.MapFolderConvertPlants
 worlddata.MapFolderConvertSeeds
 worlddata.MapFolderConvertAllocations
 worlddata.MapFolderPages

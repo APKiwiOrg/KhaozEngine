@@ -220,6 +220,10 @@ convert_fault convert_reason(const folder_failure& error) noexcept {
         return convert_fault::over_budget;
     case folder_fault::out_of_memory:
         return convert_fault::out_of_memory;
+    case folder_fault::plant_fanout:
+        return convert_fault::plant_fanout;
+    case folder_fault::plant_rule_work:
+        return convert_fault::plant_rule_work;
     default:
         return convert_fault::unreadable_source;
     }
@@ -235,6 +239,12 @@ convert_failure writer_failure(const folder_failure& error) noexcept {
     default:
         break;
     }
+    if (error.fanout) {
+        result.kind = thing_kind_names[static_cast<std::size_t>(error.fanout->kind)];
+        result.subject = error.fanout->owner;
+    }
+    if (error.rule_work)
+        result.square = error.rule_work->square;
     result.writer = error;
     return result;
 }
@@ -277,7 +287,8 @@ void name_writer_patch(convert_failure& result, const conversion::patch_piece_ro
 
 convert_failure writer_row(const folder_failure& error, const rows& gathered, std::int64_t old_mark) {
     auto result = writer_failure(error);
-    if (result.fault == convert_fault::out_of_memory || result.fault == convert_fault::over_budget)
+    if (result.fault == convert_fault::out_of_memory || result.fault == convert_fault::over_budget || error.fanout ||
+        error.rule_work)
         return result;
     const auto numeric = error.number;
     if (numeric && (*numeric <= 0 || *numeric > old_mark))
@@ -307,15 +318,16 @@ class converted_files {
 
     [[nodiscard]] const folder_settings& settings() const noexcept { return settings_; }
 
-    std::vector<written_file> finish(std::shared_ptr<const verified_assets> models) {
+    written_pages finish(std::shared_ptr<const verified_assets> models) {
         write_squares();
         write_density();
-        auto pages = write_pages({settings_, settings_ref_, squares_, plants_}, std::move(models), budget_);
+        auto pages = write_pages_with_report({settings_, settings_ref_, squares_, plants_}, std::move(models), budget_);
         if (const auto* error = std::get_if<folder_failure>(&pages))
             throw conversion::conversion_refused(writer_row(*error, rows_, settings_.old_mark()));
-        for (auto& file : std::get<std::vector<written_file>>(pages))
+        auto made = std::get<written_pages>(std::move(pages));
+        for (auto& file : made.files)
             add(file.name, std::move(file.text));
-        return std::move(files_);
+        return {std::move(files_), made.largest_fanout, made.largest_rule_work};
     }
 
   private:
@@ -411,7 +423,9 @@ convert_answer convert_folder(const open_map& source, std::shared_ptr<const veri
         auto text = gathered.settings();
         converted_files files(gathered, text);
         read_density(gathered, std::move(lease), files.settings());
-        converted_folder result{files.finish(std::move(models)), std::move(gathered.moved_footprints)};
+        auto made = files.finish(std::move(models));
+        converted_folder result{std::move(made.files), std::move(gathered.moved_footprints), made.largest_fanout,
+                                made.largest_rule_work};
         auto kept = result.files.capacity() * sizeof(written_file) +
                     result.moved_footprints.capacity() * sizeof(footprint_move);
         for (const auto& file : result.files)

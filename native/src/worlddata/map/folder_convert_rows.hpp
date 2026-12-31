@@ -130,6 +130,8 @@ class rows {
     void add_water();
     void add_areas();
     void add_foliage();
+    [[nodiscard]] bool settings_surface_owner(const canonical_object& owner) const;
+    [[nodiscard]] std::pmr::vector<std::string_view> settings_owners(const canonical_object& layer);
 
     [[nodiscard]] square_place slot_square(patch_key_view key) const;
     [[nodiscard]] square_place patch_square(patch_key_view key) const;

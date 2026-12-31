@@ -4,6 +4,7 @@
 #include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_acquisition.hpp"
+#include "worlddata/map/scene_capture_checks.hpp"
 #include "worlddata/map/scene_foliage_window.hpp"
 
 #include "common/fp_scope.hpp"
@@ -260,14 +261,14 @@ scene_scope shore_scope() {
     return {{{}, {-2, -2}, {4, 4}, {}, {}, scene_roles, {}, {}}, {-2, -4, -2, 4, 4, 4}, scene_channels::all};
 }
 
-scene_foliage_window planned(const watched_map& watched) {
-    auto plan = plan_scene_foliage(*watched.map, watched.generation, shore_scope());
+scene_foliage_window planned(const watched_map& watched, scene_manifest manifest) {
+    auto plan = plan_scene_foliage(manifest, watched.generation, shore_scope());
     REQUIRE(std::holds_alternative<scene_foliage_window>(plan));
     return std::get<scene_foliage_window>(std::move(plan));
 }
 
-scene_acquisition_result acquired(const watched_map& watched, const scene_foliage_window& window) {
-    return acquire_scene(*watched.map, window.generation, window.dependency_scope, {.demand = window.limits},
+scene_acquisition_result acquired(const scene_foliage_window& window, scene_manifest manifest) {
+    return acquire_scene(manifest, window.generation, window.dependency_scope, {.demand = window.limits},
                          scene_acquisition_foliage{window.demand(), window.chunks});
 }
 
@@ -670,14 +671,18 @@ TEST_CASE("a selected placement carries the anchor of an attached record outside
     FAIL("The managed captured-record fixture is required");
 }
 
-TEST_CASE("a window reads map.json once at its start and once at its end at any map size" *
+TEST_CASE("a window reads map.json once at its start and once at its end at any map size and acquisition count" *
           doctest::test_suite("map_scene_acquisition")) {
     watched_map small;
     watched_map large(500);
     REQUIRE(large.original.size() > 2 * small.original.size());
     for (auto* watched : {&small, &large}) {
-        const auto result = acquired(*watched, planned(*watched));
-        REQUIRE(result.scene);
+        window_manifest manifest(*watched->map);
+        const auto window = planned(*watched, manifest);
+        REQUIRE(acquired(window, manifest).scene);
+        REQUIRE(acquired(window, manifest).scene);
+        CHECK(watched->reads == 1);
+        manifest.after_last_read(watched->generation->lease());
         CHECK(watched->reads == 2);
     }
     watched_map alone;
@@ -697,13 +702,18 @@ TEST_CASE("a map.json that changes at any time of a window or an acquisition is 
     CHECK(failure->status == scene_status::stale);
     watched.restore();
 
-    const auto window = planned(watched);
+    window_manifest manifest(*watched.map);
+    const auto window = planned(watched, manifest);
     watched.change();
-    check_stale(acquired(watched, window));
-    watched.restore();
-
-    watched.change_at = 2;
-    check_stale(acquired(watched, planned(watched)));
+    CHECK(acquired(window, manifest).scene);
+    auto end = scene_status::ready;
+    try {
+        manifest.after_last_read(watched.generation->lease());
+    } catch (const scene_refused& stale) {
+        end = stale.status;
+    }
+    CHECK(end == scene_status::stale);
+    check_stale(acquired(window, *watched.map));
     watched.restore();
 
     watched.change();
@@ -714,7 +724,7 @@ TEST_CASE("a map.json that changes at any time of a window or an acquisition is 
     check_stale(acquire_scene(*watched.map, watched.generation, shore_scope()));
     watched.restore();
 
-    const auto after = acquired(watched, planned(watched));
+    const auto after = acquired(planned(watched, *watched.map), *watched.map);
     REQUIRE(after.scene);
     CHECK(after.witness.generation == watched.generation->digest());
     CHECK(watched.map->lease().generation() == held);

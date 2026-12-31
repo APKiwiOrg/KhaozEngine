@@ -4,6 +4,7 @@
 #include "worlddata/map/scene_acquisition.hpp"
 #include "worlddata/map/scene_dependency_store.hpp"
 #include "worlddata/map/scene_native.hpp"
+#include "worlddata/map/scene_surface_admission.hpp"
 
 #include <doctest/doctest.h>
 
@@ -212,4 +213,27 @@ TEST_CASE("discovery charges the resource before acquiring an owner" *
     CHECK(detail.budget().view() == "MaxPreparedBytes");
     CHECK(detail.actual_count() > detail.limit());
     CHECK(detail.limit() == 511);
+}
+
+TEST_CASE("one ledger counts a paint target once over all its acquisitions" *
+          doctest::test_suite("map_scene_shared_admission")) {
+    scene_acquisition_limits limits;
+    limits.paint_targets = 2;
+    scene_acquisition_admission shared(limits);
+    std::int32_t scopes = 0;
+    scene_surface_admission first(scopes, limits.patch_scopes, limits.paint_targets, &shared);
+    scene_surface_admission second(scopes, limits.patch_scopes, limits.paint_targets, &shared);
+    first.before_paint_target("floor");
+    second.before_paint_target("floor");
+    second.before_paint_target("deck");
+    CHECK(shared.counts().foliage.paint_targets == 2);
+    std::optional<refusal> refused;
+    try {
+        first.before_paint_target("roof");
+    } catch (const refusal_error& error) {
+        refused = error.detail;
+    }
+    CHECK(filled(refused).budget().view() == "MaxPaintTargets");
+    CHECK(filled(refused).actual_count() == 3);
+    CHECK(filled(refused).limit() == 2);
 }

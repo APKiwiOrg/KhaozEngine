@@ -1,0 +1,67 @@
+{
+  "formatVersion": 10,
+  "id": "rooms",
+  "squareMetres": 64,
+  "regionSquares": 8,
+  "bounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "playableBounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native"
+    }
+  ],
+  "nativeAssets": [
+    {
+      "id": "root-a",
+      "path": "assets/root-a",
+      "sha256": "0f68a3035a464cb8b1d0026201efb141205ab31f58099adca92d70e2c1e6d35b",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-b",
+      "path": "assets/root-b",
+      "sha256": "560aa5f234e4c7c6dc07f42c63f1c04c6c5b9add811a1d9411c1bcd334586e34",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-scene",
+      "path": "assets/root-scene",
+      "sha256": "c30e27d660fda7c10d38272cb11b97ab801a5eec43e57a3e429a3bd2d057e283",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "2",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  },
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1
+  }
+}

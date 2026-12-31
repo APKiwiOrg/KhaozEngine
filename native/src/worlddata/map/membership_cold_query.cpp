@@ -629,7 +629,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             if (plan.pending)
                 throw *plan.pending;
             into.prepared.emplace(cold_value(membership_bound_context::prepare(
-                view, plan.demands, {point_context_patches(budgets), remaining, nullptr, false, preparation},
+                view, plan.demands, {point_context_patches(budgets), remaining, false, preparation},
                 std::move(plan.validated))));
         } else if (point_budget) {
             if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, scratch.tally))

@@ -31,7 +31,7 @@ namespace KhaozEngine.Automation
 
             int _state;
             int _deadlineElapsed;
-            Timer? _timer;
+            ITimer? _timer;
 
             public required AutomationRequest Request { get; init; }
             public TaskCompletionSource<AutomationReply> Completion { get; } =
@@ -57,10 +57,10 @@ namespace KhaozEngine.Automation
 
             public void MarkDeadlineElapsed() => Interlocked.Exchange(ref _deadlineElapsed, 1);
 
-            public void StartTimeout(TimeSpan timeout, Action expire)
+            public void StartTimeout(TimeProvider clock, TimeSpan timeout, Action expire)
             {
-                var timer = new Timer(_ => expire(), null, timeout, Timeout.InfiniteTimeSpan);
-                Timer? replaced = Interlocked.CompareExchange(ref _timer, timer, null);
+                ITimer timer = clock.CreateTimer(_ => expire(), null, timeout, Timeout.InfiniteTimeSpan);
+                ITimer? replaced = Interlocked.CompareExchange(ref _timer, timer, null);
                 if (replaced is not null || Volatile.Read(ref _state) == Finished)
                 {
                     if (replaced is not null) timer.Dispose();

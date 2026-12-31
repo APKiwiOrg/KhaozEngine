@@ -1,0 +1,236 @@
+#include "folder_reach.hpp"
+
+#include "building_intent.hpp"
+#include "folder_digests.hpp"
+#include "folder_refusal.hpp"
+#include "prefab_set.hpp"
+#include "scene_capture_checks.hpp"
+#include "thing_digests.hpp"
+#include "water_block.hpp"
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <optional>
+#include <utility>
+#include <variant>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+constexpr effective_transform standing_still{0, 0, 0, 0, 1};
+constexpr std::array<std::string_view, 4> chain_members{"lowerChain", "upperChain", "bandBottom", "bandTop"};
+
+/// The attachments of a square by the object that they left.
+using own_attachments = std::multimap<std::string_view, prefab_attachment_transfer>;
+
+class reach_finder {
+  public:
+    reach_finder(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
+                 folder_buildings& buildings, folder_budget& budget)
+        : scope_(scope), pieces_(pieces), sources_(sources), buildings_(buildings), budget_(budget) {}
+
+    reach_rows find() {
+        for (std::size_t at = 0; at < pieces_.squares.size(); ++at) {
+            square_ = &pieces_.squares[at];
+            const budget_room room(budget_, rows_room(*square_));
+            const auto rows = rows_of(*square_);
+            const thing_digests digests(scope_, rows);
+            digests_ = &digests;
+            add_objects();
+            add_buildings(sources_.buildings(at));
+            add_lights();
+            add_water();
+            add_ground();
+        }
+        std::ranges::sort(found_.rows, [](const reach_entry& a, const reach_entry& b) { return page_before(a, b); });
+        return std::move(found_);
+    }
+
+  private:
+    struct named_row {
+        thing_kind kind;
+        std::string_view id;
+        std::string_view anchor = "null";
+        bool patch = false;
+    };
+
+    template <typename Digest> void add(const named_row& row, const reach_area& area, const Digest& digest) {
+        const auto home = square_->place;
+        if (!area.leaves(home))
+            return;
+        const auto squares = area.squares();
+        // Room for the row and for the older half of the list while it grows.
+        if (squares > budget_.left() / (3 * sizeof(reach_entry)) || !budget_.charge(squares * 3 * sizeof(reach_entry)))
+            throw budget_exceeded{};
+        reach_entry entry{};
+        entry.owner = home;
+        entry.box = area.box;
+        entry.id = row.id;
+        entry.anchor = row.anchor;
+        entry.kind = row.kind;
+        entry.patch = row.patch;
+        entry.digest = digest_bytes<short_digest>(digest());
+        for (auto z = area.first.z; z <= area.last.z; ++z)
+            for (auto x = area.first.x; x <= area.last.x; ++x)
+                if (entry.square = {x, z}; entry.square != home)
+                    found_.rows.push_back(entry);
+    }
+
+    /// Runs the work on every row of a list, and lets an answer name the row.
+    template <typename Work> void each(thing_list list, const Work& work) {
+        const auto rows = square_->of(list);
+        for (std::size_t at = 0; at < rows.size(); ++at)
+            at_row(square_->row_of(list, at), [&] { work(at, rows[at]); });
+    }
+
+    void add_objects() {
+        const typed_rows<prefab_set_block> typed(sources_.form(), *square_, thing_list::attachment, budget_);
+        own_attachments attachments;
+        if (typed)
+            for (const auto& attachment : typed->data().attachments)
+                attachments.emplace(attachment.placement_id, attachment);
+        each(thing_list::placement, [&](std::size_t, std::string_view row) {
+            const object_row object(scope_, row);
+            std::vector<prefab_attachment_transfer> own;
+            for (auto [at, end] = attachments.equal_range(object.id); at != end; ++at)
+                own.push_back(at->second);
+            const auto pose = sources_.pose("Placement", object.id).value_or(object.seat());
+            add({thing_kind::placement, canonical_object(row).at("id")},
+                widened_area(buildings_.object(object.value, pose, own, budget_)),
+                [&] { return digests_->placement(row); });
+        });
+    }
+
+    void add_buildings(std::span<const standing_parts> buildings) {
+        each(thing_list::instance, [&](std::size_t at, std::string_view row) {
+            auto box = buildings[at].box;
+            for (const auto& light : buildings[at].lights) {
+                const auto pose = scene_value(compose_pose(scope_, sources_.seat(light.owner), light.local));
+                const auto lit = light_box(light.position, light.radius, pose);
+                box = box ? scene_union(*box, lit) : lit;
+            }
+            if (!box)
+                return;
+            add({thing_kind::instance, canonical_object(row).at("id")}, widened_area(*box),
+                [&] { return digests_->instance(row); });
+        });
+    }
+
+    void add_lights() {
+        const typed_rows<building_intent_block> typed(sources_.form(), *square_, thing_list::light, budget_);
+        each(thing_list::light, [&](std::size_t at, std::string_view row) {
+            const auto& light = typed->data().lights[at];
+            auto pose = sources_.pose("Light", light.id);
+            if (!pose)
+                pose = light.owner ? sources_.seat(light.owner->id) : standing_still;
+            add({thing_kind::light, canonical_object(row).at("id")},
+                widened_area(light_box(light.position, light.radius, *pose)), [&] { return digests_->light(row); });
+        });
+    }
+
+    void add_water() {
+        const typed_rows<water_block> typed(sources_.form(), *square_, thing_list::water, budget_);
+        each(thing_list::water, [&](std::size_t at, std::string_view row) {
+            const auto& body = typed->bodies()[at];
+            const auto points = points_of(body.domain, sources_.pose("WaterBody", body.id));
+            add({thing_kind::water, canonical_object(row).at("id")}, area_of(std::span(&points, 1)),
+                [&] { return digests_->water(row); });
+        });
+    }
+
+    void add_ground() {
+        const auto patches = square_->patches();
+        for (std::size_t at = 0; at < patches.size(); ++at)
+            at_row(square_->patch_row(at), [&] { add_patch(patches[at]); });
+    }
+
+    void add_patch(std::string_view row) {
+        const budget_room room(budget_, row_form::typed_bytes(row.size()));
+        const auto typed = row_form::read_patch(row);
+        const auto& patch = typed.data();
+        const canonical_object text(row);
+        const canonical_object key(text.at("key"));
+        const auto& anchor = found_.texts.emplace_back(std::string("[")
+                                                           .append(key.at("surfaceId"))
+                                                           .append(",")
+                                                           .append(key.at("slotX"))
+                                                           .append(",")
+                                                           .append(key.at("slotZ"))
+                                                           .append("]"));
+        const auto points =
+            points_of(patch, sources_.frame(patch.key.surface_id), sources_.pose("Surface", patch.key.surface_id));
+        const auto count = found_.rows.size();
+        add({thing_kind::surface, key.at("surfaceId"), anchor, true}, area_of(std::span(&points, 1)),
+            [&] { return digests_->patch(row); });
+        const auto records = canonical_items(text.at("records"));
+        for (std::size_t record = 0; record < records.size(); ++record)
+            add_record(anchor, patch.records[record], records[record]);
+        if (count == found_.rows.size())
+            found_.texts.pop_back();
+        else if (!budget_.charge(anchor.capacity() + sizeof(std::string)))
+            throw budget_exceeded{};
+    }
+
+    void add_record(std::string_view anchor, const topology_record& record, std::string_view row) {
+        std::vector<lattice_points> parts;
+        const canonical_object text(row);
+        if (const auto* prism = std::get_if<prism_domain>(&record.value)) {
+            parts.push_back(points_of(prism->footprint, sources_.pose("Record", record.id)));
+        } else {
+            floor_points floors;
+            add_points(floors, record);
+            for (const auto member : chain_members)
+                if (const auto reference = text.find(member); reference && *reference != "null")
+                    for (const auto& [floor, points] : sources_.chain(*reference).points) {
+                        auto& all = floors[floor];
+                        all.insert(all.end(), points.begin(), points.end());
+                    }
+            for (auto& [floor, points] : floors)
+                parts.push_back({sources_.frame(floor), std::move(points), sources_.pose("Surface", floor)});
+        }
+        if (parts.empty())
+            return;
+        add({thing_kind::record, text.at("id"), anchor}, area_of(parts),
+            [&] { return digests_->record(row, digest_sources()); });
+    }
+
+    [[nodiscard]] thing_sources digest_sources() {
+        return {[this](std::string_view floor) { return sources_.moved_floor(floor); },
+                [this](std::string_view reference) { return chain_digest(reference); }};
+    }
+
+    std::string chain_digest(std::string_view reference) {
+        const auto& chain = sources_.chain(reference);
+        if (const auto known = chains_.find(chain.row.data()); known != chains_.end())
+            return known->second;
+        // A digest with its node of the map.
+        if (!budget_.charge(128))
+            throw budget_exceeded{};
+        const auto& square = pieces_.squares[chain.square];
+        const budget_room room(budget_, rows_room(square));
+        const auto rows = rows_of(square);
+        return chains_.emplace(chain.row.data(), thing_digests(scope_, rows).record(chain.row, digest_sources()))
+            .first->second;
+    }
+
+    const fp::FpScope& scope_;
+    const map_pieces& pieces_;
+    const page_sources& sources_;
+    folder_buildings& buildings_;
+    folder_budget& budget_;
+    const square_pieces* square_ = nullptr;
+    const thing_digests* digests_ = nullptr;
+    /// The digests of chains by the place of their rows, because many strips name one chain.
+    std::map<const char*, std::string> chains_;
+    reach_rows found_;
+};
+
+} // namespace
+
+reach_rows find_reach(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
+                      folder_buildings& buildings, folder_budget& budget) {
+    return reach_finder(scope, pieces, sources, buildings, budget).find();
+}
+
+} // namespace khaoz::worlddata::map

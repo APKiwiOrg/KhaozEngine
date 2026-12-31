@@ -2,6 +2,7 @@
 
 #include "plant_compact_budget.hpp"
 #include "plant_dependencies.hpp"
+#include "plant_ledger.hpp"
 #include "refusal_error.hpp"
 #include "scene_plant_input.hpp"
 
@@ -51,13 +52,15 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
                                          plant_retention& retention, plant_work& work,
                                          plant_clearance_work& clearance_work) {
     const auto initial_clearance = clearance_work.used();
+    plant_ledger ledger(request.admission, work, request.limits);
     const auto failed = [&](plant_failure failure) {
+        const auto& full = ledger.refused();
         return scene_plant_batch{failure.status,
-                                 failure.refusal,
+                                 full ? std::optional(full->reason) : failure.refusal,
                                  {},
                                  work,
                                  {},
-                                 clearance_work.capacity(),
+                                 full ? full : clearance_work.capacity(),
                                  clearance_work.used() - initial_clearance};
     };
     plant_chunk_view chunk({0, 0});
@@ -67,6 +70,7 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
     chunk.captured = kernel.require_chunk(layer.id, request.key) == plant_status::complete;
     chunk.limits = request.limits;
     chunk.admission = request.admission;
+    chunk.ledger = &ledger;
     plant_dependency_parts parts;
     chunk.dependencies = &parts;
     scene_plant_input inputs(kernel);
@@ -83,7 +87,8 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
         return failed(plant_status::not_representable);
     const bool off_raster = plant_known_off_raster(scope, layer, *rectangle);
     try {
-        auto digest = plant_dependency_digest(scope, chunk, inputs.assets(), parts, off_raster);
+        auto digest = off_raster ? plant_off_raster_digest(scope, layer, chunk.chunk)
+                                 : plant_dependency_digest(scope, chunk, inputs.assets(), parts);
         if (!retention.finish(rows.instances.size()))
             return failed(plant_status::capacity_exceeded);
         return {plant_status::complete,

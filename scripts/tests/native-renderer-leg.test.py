@@ -117,9 +117,21 @@ class ProviderRecordTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is not installed")
 class WindowsSetupTests(unittest.TestCase):
-    def test_the_windows_step_asks_for_the_layer_only_when_the_entry_is_armed(self):
+    def test_the_windows_step_installs_the_layer_for_native_renderer_parts_and_provider_contracts(self):
         prepare = step("Prepare the Windows Vulkan provider")
-        self.assertIn("VALIDATION: ${{ env.VULKAN_VALIDATION_ARMED }}", prepare)
+        setup_expression = re.search(r"^          VALIDATION: \$\{\{ (.+?) \}\}", prepare, re.M)[1]
+        suite_expression = re.search(r"VULKAN_VALIDATION_ARMED: \$\{\{ (.+?) \}\}", WORKFLOW)[1]
+        entries = [entry for event in ("workflow_dispatch", "pull_request")
+                   for entry in planned("both", event)["matrix"]["include"] if entry["leg"] == "windows-vulkan-native"]
+        self.assertTrue(entries)
+        for entry in entries:
+            with self.subTest(shard=entry["shard"], full=entry["full"], renderer=entry.get("nativeRenderer", False)):
+                context = matrix_context(entry)
+                armed = evaluate(suite_expression, context)
+                required = bool(entry.get("nativeRenderer"))
+                self.assertEqual(required, bool(armed))
+                validation = evaluate(setup_expression, {**context, "env.VULKAN_VALIDATION_ARMED": armed})
+                self.assertEqual(required or entry["shard"] == "rest", bool(validation))
         for tier, asked in (("strict", "True"), ("", "False")):
             with self.subTest(tier=tier), tempfile.TemporaryDirectory() as directory:
                 tests = Path(directory) / "scripts/tests"

@@ -36,7 +36,8 @@ typedef struct khaoz_nav_layer {
 
 enum khaoz_nav_link_kind { KHAOZ_NAV_LINK_STAIR = 0, KHAOZ_NAV_LINK_HOP = 1, KHAOZ_NAV_LINK_DROP = 2 };
 
-/* The price is the caller's too. Links of one cell are tried in the order of the list. */
+/* The price is the caller's too. A map with columns tries the links of a cell by kind and then by the Z, X and */
+/* height of the target, whatever their order here. The others try them in the order of the list. */
 typedef struct khaoz_nav_link {
     int32_t from_layer, from_x, from_z;
     int32_t to_layer, to_x, to_z;
@@ -162,8 +163,9 @@ enum khaoz_nav_reason {
     KHAOZ_NAV_REASON_QUESTION = 6,          /* a flag above one or a reserved byte that is not zero */
     KHAOZ_NAV_REASON_RADIUS = 7,            /* the radius is not the baked body's, a plain map takes any */
     KHAOZ_NAV_REASON_GOAL = 8,              /* not a goal, or a reach goal over a layer without heights */
-    KHAOZ_NAV_REASON_CELLS = 9              /* a range outside the list, a cell that is not open or is named twice, */
+    KHAOZ_NAV_REASON_CELLS = 9,             /* a range outside the list, a cell that is not open or is named twice, */
                                             /* or one outside the goal's square on a map without columns */
+    KHAOZ_NAV_REASON_BLOCK = 10             /* it takes a block of a path world that exists and is not loaded */
 };
 
 typedef struct khaoz_nav_question {
@@ -222,17 +224,24 @@ typedef struct khaoz_nav_batch {
 /* Runs the questions in order. A question starts its search or goes on with what the search holds. A search holds */
 /* one question, and a new start gives up the one before it, also within a batch. So only the last question that a */
 /* search was given can be resumed, and questions that may stop or lack room need a search each. A refused question */
-/* leaves its search as it was, except a GOAL or CELLS that only the search finds, which gives it up. A start or a */
-/* point goal where the body may not stand, or that finds no open cell, is no refusal. It answers READY with */
-/* UNREACHABLE. */
+/* leaves its search as it was, except a BLOCK and a GOAL or CELLS that only the search finds, which give it up. A */
+/* start or a point goal where the body may not stand, or that finds no open cell, is no refusal. It answers READY */
+/* with UNREACHABLE. */
 /* A point question on a plain map also pays 2 units for each cell that a line of sight tests, before the search and */
 /* in the pull, 3 for each line that the pull tries and 1 for each cell of its runs. */
 /* A call that returns an error for its batch has written nothing, except when memory runs out. Then no answer */
 /* counts, and the search that was running has given up its question. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths(khaoz_nav_batch* batch);
 
+/* The byte that a question about a place or a line is answered with. On a map it is never BLOCK. */
+enum khaoz_nav_verdict {
+    KHAOZ_NAV_VERDICT_NO = 0,
+    KHAOZ_NAV_VERDICT_YES = 1,
+    KHAOZ_NAV_VERDICT_BLOCK = 2 /* it takes a block of a path world that exists and is not loaded */
+};
+
 /* For each point the cell in which a search from there would start and whether the body may stand there. Without a */
-/* start cell the row is layer, x and z of -1. A route starts only where admitted is one. Only a plain map reads the */
+/* start cell the row is layer, x and z of -1. A route starts only where admitted is YES. Only a plain map reads the */
 /* two radii, which are those of the question. Without columns admitted says that there is a start cell. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_starts(khaoz_worldstore_token view, const khaoz_nav_vector* feet,
                                                         uint32_t count, float radius, float snap_radius,
@@ -263,6 +272,250 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_read_columns(khaoz_worldstore_token 
                                                          int32_t width, int32_t height, uint32_t* starts,
                                                          khaoz_nav_surface* surfaces, uint32_t capacity,
                                                          uint32_t* needed);
+
+/* A square of 256 by 256 columns of a path world as one file, and its 16 blocks of 64 by 64 columns in memory. The */
+/* version of the file is still open, so a file of today may not be read tomorrow. */
+
+/* A sampled water surface. The column counts along X first, and the rows ascend by it. */
+typedef struct khaoz_nav_water {
+    uint32_t column;
+    float height;
+    uint32_t areas;
+} khaoz_nav_water;
+
+/* Who a body is: the numbers that a search reads, and the caller's digest of everything that shaped its facts. */
+typedef struct khaoz_nav_square_body {
+    khaoz_nav_body numbers;
+    uint8_t source[32];
+} khaoz_nav_square_body;
+
+/* The exact edge of the path world, which no footprint may pass. */
+typedef struct khaoz_nav_world_edge {
+    float min_x, min_z, max_x, max_z;
+} khaoz_nav_world_edge;
+
+/* A square to write from baked maps of one frame. First is the column of the path world under column zero of the */
+/* maps. The ground is the capture that all bodies share, and starts of null take the columns of the first map. A */
+/* body whose map has other columns, as one that swims has, gets own ones. A body repeats the numbers of its map. */
+/* The maps may be a window of the path world. It has to hold each column that a body touches from the square or a */
+/* block that the square relies on, up to the edge, and each link that starts there. */
+typedef struct khaoz_nav_square_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_worldstore_token* maps;
+    const khaoz_nav_square_body* bodies; /* one for each map */
+    khaoz_nav_columns ground;
+    const khaoz_nav_water* water;
+    uint32_t body_count;
+    uint32_t water_count;
+    int32_t square_x, square_z;
+    int32_t first_x, first_z;
+    khaoz_nav_world_edge edge; /* for whole maps the bounds of their capture */
+    uint32_t rules;            /* the caller's version of the rules that made the maps */
+    uint32_t reserved;
+} khaoz_nav_square_desc;
+
+/* What the reader of a file expects. The origin is the corner of column zero of the path world. */
+typedef struct khaoz_nav_square_expected {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_nav_square_body* bodies;
+    uint32_t body_count;
+    int32_t square_x, square_z;
+    uint32_t rules;
+    float cell_size, origin_x, origin_z;
+    khaoz_nav_world_edge edge;
+    uint32_t reserved;
+} khaoz_nav_square_expected;
+
+enum khaoz_nav_piece_reason {
+    KHAOZ_NAV_PIECE_REASON_NONE = 0,
+    KHAOZ_NAV_PIECE_REASON_SIZE = 1,    /* too short, too long or not the length that it names */
+    KHAOZ_NAV_PIECE_REASON_MAGIC = 2,   /* no file of a square */
+    KHAOZ_NAV_PIECE_REASON_VERSION = 3, /* another version of the file */
+    KHAOZ_NAV_PIECE_REASON_DAMAGED = 4, /* the bytes do not have their hash */
+    KHAOZ_NAV_PIECE_REASON_SQUARE = 5,  /* another square */
+    KHAOZ_NAV_PIECE_REASON_FRAME = 6,   /* other cells, origin or edge, or maps that do not fit or are too small */
+    KHAOZ_NAV_PIECE_REASON_RULES = 7,   /* made by other rules */
+    KHAOZ_NAV_PIECE_REASON_BODY = 8,    /* other bodies */
+    KHAOZ_NAV_PIECE_REASON_LENGTH = 9,  /* a section that is not as long as its counts say */
+    KHAOZ_NAV_PIECE_REASON_COUNT = 10,  /* more than the format holds */
+    KHAOZ_NAV_PIECE_REASON_ORDER = 11,  /* not sorted, named twice, or written in another form than the one it has */
+    KHAOZ_NAV_PIECE_REASON_VALUE = 12,  /* a number outside its range */
+    KHAOZ_NAV_PIECE_REASON_REACH = 13,  /* a step, note or link that leads too far or where nobody stands */
+    KHAOZ_NAV_PIECE_REASON_LAYER = 14,  /* two stands that do not agree on the layer */
+    KHAOZ_NAV_PIECE_REASON_PRICE = 15,  /* a link below its distance, or a drop that does not descend */
+    KHAOZ_NAV_PIECE_REASON_CELL = 16,   /* a map with a cell that no surface stands for */
+    KHAOZ_NAV_PIECE_REASON_DIGEST = 17, /* a block that does not have the digest that the file names */
+    KHAOZ_NAV_PIECE_REASON_RELIED = 18  /* a block relied on that the file leaves out, or one that it need not name */
+};
+
+enum khaoz_nav_piece_section {
+    KHAOZ_NAV_PIECE_HEAD = 0,
+    KHAOZ_NAV_PIECE_BLOCKS = 1,
+    KHAOZ_NAV_PIECE_INPUTS = 2,
+    KHAOZ_NAV_PIECE_GROUND = 3,
+    KHAOZ_NAV_PIECE_BODY = 4,
+    KHAOZ_NAV_PIECE_OWN_COLUMNS = 5,
+    KHAOZ_NAV_PIECE_DESCENTS = 6,
+    KHAOZ_NAV_PIECE_MAP = 7 /* the maps to write, not a file */
+};
+
+/* A call that refuses its file or map returns KHAOZ_OK with present set, as the calls of khaoz_map.h do. */
+typedef struct khaoz_nav_refusal {
+    uint32_t reason;
+    uint32_t present;
+    uint32_t section;
+    uint32_t body;
+    int32_t x, z; /* the column of the path world, or the first one of what was refused as a whole */
+} khaoz_nav_refusal;
+
+/* The same maps give the same bytes, whatever the order of their layers and links. With insufficient capacity, only */
+/* needed is written. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_square_write(const khaoz_nav_square_desc* desc, uint8_t* bytes,
+                                                         uint64_t capacity, uint64_t* needed,
+                                                         khaoz_nav_refusal* refusal);
+
+/* Checks a whole file and makes the chosen blocks from it, one bit for each of the 16 along X first. A refused file */
+/* gives no token. The bytes may go after the call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_square_read(const uint8_t* bytes, uint64_t count,
+                                                        const khaoz_nav_square_expected* expected, uint32_t chosen,
+                                                        khaoz_worldstore_token* blocks, khaoz_nav_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_blocks_release(khaoz_worldstore_token blocks);
+
+enum khaoz_nav_rank { KHAOZ_NAV_NO_RANK = 255 };
+
+/* A surface in the columns of a body. Its rank counts from below among those that the body may stand on. */
+typedef struct khaoz_nav_block_surface {
+    int32_t x, z; /* the column of the path world */
+    float height;
+    float headroom;
+    uint32_t areas;
+    float resting; /* not a number where the body may not stand, and what follows is then zero */
+    uint8_t may_stand;
+    uint8_t rank;
+    uint8_t steps;         /* the raw exits, a diagonal still needs both cells beside it in the same layer */
+    uint8_t refused;       /* by the excluded areas */
+    uint8_t refused_steps; /* by the excluded areas */
+    uint8_t component;     /* of the surfaces that steps and links join within the block */
+    uint8_t reserved[2];
+    uint8_t same_layer[8]; /* the rank in each neighbour column that lies in the same layer, or KHAOZ_NAV_NO_RANK */
+} khaoz_nav_block_surface;
+
+typedef struct khaoz_nav_block_link {
+    int32_t from_x, from_z;
+    int32_t to_x, to_z;
+    float landing; /* the height at rest where it ends */
+    float price;
+    uint32_t areas;
+    uint8_t from_rank;
+    uint8_t to_rank;
+    uint8_t kind;
+    uint8_t terrain;
+    uint8_t refused; /* by the excluded areas */
+    uint8_t reserved[3];
+} khaoz_nav_block_link;
+
+typedef struct khaoz_nav_block_rows {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_nav_block_surface* surfaces;
+    khaoz_nav_block_link* links;
+    khaoz_nav_water* water; /* the column counts within the block */
+    uint32_t surface_capacity, link_capacity, water_capacity;
+    uint32_t surfaces_needed, links_needed, water_needed;
+} khaoz_nav_block_rows;
+
+/* The facts of one body in one of the blocks, by its number in the square. What a view with these exclusions */
+/* refuses is marked. With insufficient capacity, only the needed counts are written. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_blocks_facts(khaoz_worldstore_token blocks, uint32_t block, uint32_t body,
+                                                         uint32_t exclusions, khaoz_nav_block_rows* rows);
+
+/* A path world is a list of loaded blocks that never changes, as one of its bodies sees it. Its token is a view for */
+/* questions, segments, starts, cells and columns, in one batch with maps too. */
+/* Its cells are stands: x and z count the columns of the path world and can be negative, and layer is the rank and */
+/* no layer of a map. The ranks of two columns say nothing about each other. Cells are listed by Z, X and rank. */
+/* A column beyond the edge or in a square that does not exist is empty. Where a block exists and is not loaded, the */
+/* verdict on a start, a segment or a place is BLOCK, and the lists of cells and columns are KHAOZ_ERROR_UNSUPPORTED. */
+
+typedef struct khaoz_nav_world_square {
+    int32_t x, z;
+} khaoz_nav_world_square;
+
+typedef struct khaoz_nav_world_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_nav_square_body* bodies;
+    const khaoz_nav_world_square* squares; /* those that exist, ascending by Z and X */
+    const khaoz_worldstore_token* blocks;  /* from khaoz_nav_square_read, can be none */
+    uint32_t body_count;
+    uint32_t square_count;
+    uint32_t block_count;
+    uint32_t rules;
+    float cell_size, origin_x, origin_z; /* as in khaoz_nav_square_expected */
+    khaoz_nav_world_edge edge;
+    uint32_t reserved;
+} khaoz_nav_world_desc;
+
+/* The view of the first body without exclusions. A refusal gives no token. Its section is that of the blocks and its */
+/* column the first one of a block, or where a block leads to a stand that another one does not have. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
+                                                         khaoz_worldstore_token* world, khaoz_nav_refusal* refusal);
+/* The view of a new list that holds these blocks too, each in place of the one that was there. The old list stays as */
+/* it is, and a search goes on with the one that it began on. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_put(khaoz_worldstore_token world,
+                                                      const khaoz_worldstore_token* blocks, uint32_t count,
+                                                      khaoz_worldstore_token* next, khaoz_nav_refusal* refusal);
+/* A view of the same list for one of its bodies, without these areas beside those that the view leaves out already. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_view(khaoz_worldstore_token world, uint32_t body, uint32_t areas,
+                                                       khaoz_worldstore_token* view);
+/* Every list and every view is released by itself. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_release(khaoz_worldstore_token world);
+
+/* A surface in a column of a path world that the body may stand on. */
+typedef struct khaoz_nav_stand {
+    int32_t x, z;
+    uint32_t rank; /* or KHAOZ_NAV_NO_RANK for none */
+} khaoz_nav_stand;
+
+/* What a waypoint of a path world says beside its khaoz_nav_waypoint. A waypoint of a map has no rank here. */
+typedef struct khaoz_nav_waypoint_stand {
+    khaoz_nav_stand stand;
+    uint32_t new_level; /* the way here leaves the level of the waypoint before, as each hop and drop does */
+} khaoz_nav_waypoint_stand;
+
+/* khaoz_nav_find_paths with a second row for each waypoint, so stands has room for waypoint_capacity of them. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_paths_on_stands(khaoz_nav_batch* batch,
+                                                                 khaoz_nav_waypoint_stand* stands);
+
+/* Where a body rests on its way between the centres of a path world, for a mover without shapes. */
+typedef struct khaoz_nav_rest_point {
+    float x, z;
+    khaoz_nav_stand stand; /* where the body stands or stood last, in the column of the point or one beside it */
+} khaoz_nav_rest_point;
+
+enum khaoz_nav_rest_state {
+    KHAOZ_NAV_REST_NONE = 0, /* no stand there, or none that a step or a stair joins with the one of the point */
+    KHAOZ_NAV_REST_FOUND = 1,
+    KHAOZ_NAV_REST_BLOCK = 2 /* it takes a block that exists and is not loaded */
+};
+
+typedef struct khaoz_nav_rest {
+    khaoz_nav_stand stand; /* under the point. Its rank is KHAOZ_NAV_NO_RANK unless it is found */
+    float height;          /* the stored one on the centre of a cell */
+    float water_depth;     /* from the height up to the water in the column, zero where that is dry */
+    uint32_t state;
+} khaoz_nav_rest;
+
+/* With headroom checks, the height changes evenly between cells joined by a step or stair. Without them, stands */
+/* closer together vertically than the body is high can give different heights at a border. Areas do not affect it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_rest_heights(khaoz_worldstore_token world,
+                                                         const khaoz_nav_rest_point* points, uint32_t count,
+                                                         khaoz_nav_rest* rests);
+/* For each point in the world the rest on the level nearest to its Y, the lower one of two, and whether the body of */
+/* the view may stand there with its whole footprint. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_find_rests(khaoz_worldstore_token world, const khaoz_nav_vector* points,
+                                                       uint32_t count, khaoz_nav_rest* rests, uint8_t* admitted);
 
 #ifdef __cplusplus
 }

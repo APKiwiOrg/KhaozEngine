@@ -1,0 +1,3 @@
+{"formatVersion":10,"map":"river","page":"region","x":-1,"z":-1}
+{"square":{"x":-1,"z":-1,"things":["431b458fb9c6dadeeca2221e6070083d7688460443213228653bd3f06f8f057e",490],"ground":["ac0caed3283048961260a451cce8a99e68659371c6f68c68f6ba710c0367aeab",972],"digests":{"ground":"8e39c02daf4f6aad518483c7c9788919","water":"4e964acfbf2684f865e23dee0d043582","rooms":"cd999a91f3bca42f2c2746eba6e499fc","looks":"11ddd60cb251251ddb379d658ef0f027","paint":"69db27b875b53d1fee68c6a8d970b00a"}}}
+{"end":true}

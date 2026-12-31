@@ -125,4 +125,19 @@ TEST_SUITE("nav_search_prices") {
         goal.target.x = -0.5F;
         CHECK(reaches(goal, feet));
     }
+
+    TEST_CASE("zero cell limit preserves the guarded map certificate and its work") {
+        nav_test::search_map grid(3, 1);
+        grid.baked = false;
+        grid.clearance[0][1] = 0;
+        const auto held = grid.make();
+        search_workspace workspace;
+        ground_search search(workspace);
+        search.begin(held, nav_test::question(held, {0, 0, 0}, {0, 2, 0}, 0));
+        CHECK(search.run() == 6);
+        const auto answer = search.result();
+        CHECK(answer.state == search_state::ready);
+        CHECK(answer.status == search_status::unreachable);
+        CHECK(answer.certified);
+    }
 }

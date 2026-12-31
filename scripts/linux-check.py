@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Push this branch and start its Linux check on hosted runners when they have room."""
+"""Push this branch and start its hosted Linux or Windows check when runners have room."""
 
 import argparse
 import re
@@ -35,7 +35,7 @@ def running_jobs(repo):
     )
 
 
-def dispatch(pause, now, tooling):
+def dispatch(pause, now, tooling, windows):
     symbolic = subprocess.run(["git", "symbolic-ref", "--quiet", "HEAD"],
                               capture_output=True, text=True, check=False)
     ref = symbolic.stdout.strip()
@@ -58,7 +58,8 @@ def dispatch(pause, now, tooling):
     while (jobs := running_jobs(repo)) >= JOB_LIMIT:
         remaining = deadline - now()
         if remaining <= 0:
-            print(f"{jobs} hosted jobs are running. No Linux check started.", file=sys.stderr)
+            check = 'Windows' if windows else 'Linux'
+            print(f"{jobs} hosted jobs are running. No {check} check started.", file=sys.stderr)
             return 75
         print(f"{jobs} hosted jobs are running. Waiting for fewer than {JOB_LIMIT}.", flush=True)
         pause(min(POLL_SECONDS, remaining))
@@ -69,24 +70,30 @@ def dispatch(pause, now, tooling):
                "--ref", ref.removeprefix("refs/heads/")]
     if tooling:
         command.extend(["-f", "tooling-only=true"])
+    if windows:
+        command.extend(["-f", f"windows={windows}"])
     subprocess.run(command, check=True)
     print(f"Asked for {head}, so check that the run shows it.")
     print("Put this run on the live tile with status_watch and end the turn.")
     return 0
 
 
-def main(pause=time.sleep, now=time.monotonic, *, tooling=False):
+def main(pause=time.sleep, now=time.monotonic, *, tooling=False, windows=None):
+    check = 'Windows' if windows else 'Linux'
     try:
-        return dispatch(pause, now, tooling)
+        return dispatch(pause, now, tooling, windows)
     except subprocess.CalledProcessError as error:
-        print(f"{' '.join(error.cmd[:2])} failed (exit {error.returncode}). No Linux check started.",
+        print(f"{' '.join(error.cmd[:2])} failed (exit {error.returncode}). No {check} check started.",
               file=sys.stderr)
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
-        print(f"{error}. No Linux check started.", file=sys.stderr)
+        print(f"{error}. No {check} check started.", file=sys.stderr)
     return 1
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tooling", action="store_true", help="run only the tooling fixtures")
-    sys.exit(main(tooling=parser.parse_args().tooling))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--tooling", action="store_true", help="run only the tooling fixtures")
+    mode.add_argument("--windows", choices=("native", "managed"), help="run only the selected Windows check")
+    args = parser.parse_args()
+    sys.exit(main(tooling=args.tooling, windows=args.windows))

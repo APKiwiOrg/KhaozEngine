@@ -215,5 +215,5 @@ TEST_CASE("the window publishes the managed cell membership, row order and first
         ++count;
     }
     CHECK(overlapping_windows > 1);
-    CHECK(count == 52);
+    CHECK(count == 68);
 }

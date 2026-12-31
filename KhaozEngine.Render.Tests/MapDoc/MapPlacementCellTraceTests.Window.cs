@@ -46,6 +46,22 @@ public sealed partial class MapPlacementCellTraceTests
                 Painted(MapDocumentSource.FromDocument(ShoreUnderPaint(folder)), assets);
             }
         }
+        foreach (string name in new[] { "river", "stacked", "yard" })
+        {
+            string folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "maps", name);
+            var assets = MapAssetClosure.Load(MapDocumentFile.Load(Path.Combine(folder, "whole.json")).NativeAssets, new MapDirectoryAssetSource(folder));
+            using var documents = MapDocumentSource.OpenTiled(Path.Combine(folder, "tiled"), new() { VerifyTileHashes = true });
+            foreach (bool border in new[] { false, true })
+            {
+                var ends = Add(name, border, "ordinary", Open(documents, assets), new([], 256), plants: true).Ends;
+                // A cell of the old tile recipe reserves 768 faces that the limit of its chunk does not know.
+                if (name == "yard" && !border)
+                    foreach (long faces in new[] { ends["placement_cells"].Faces + 768, ends["plant_rows"].Faces - 1 })
+                        Assert.Null(Add(name, border, "ordinary", Open(documents, assets, new(Faces: (int)faces)), new([], 256), plants: true).Whole);
+                foreach (string kind in name == "yard" ? new[] { "item", "roof" } : ["tree"])
+                    Add(name, border, "cluster-" + kind, Open(documents, assets), Policy(kind, 30, []), plants: true);
+            }
+        }
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
         var unionDoc = MapDocumentFile.Load(Path.Combine(root, "placement-cell-roof-union.json"));
         var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new PlacementUnionAssets(root));
@@ -117,7 +133,7 @@ public sealed partial class MapPlacementCellTraceTests
         {
             var source = opened.Source;
             var admission = new MapSceneAdmission(source.Data.Limits);
-            var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Full;
+            var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Whole(name);
             var ends = new Dictionary<string, WindowEnd>(StringComparer.Ordinal);
             string step = "scene", ids = "-";
             long samples = 0;

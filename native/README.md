@@ -5531,7 +5531,7 @@ placements: the routes, one cell for each piece, the rows, and last the roofs of
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares 52 windows with the managed preparation, 33 of
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares 68 windows with the managed preparation, 49 of
 them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
@@ -5539,7 +5539,8 @@ between them, and checks two roof products held concurrently and the peak of an 
 
 The scene of the window, the inputs and the chunks of the plants and the cells count on one ledger. Patch scopes,
 prepared faces, selected resources and paint targets accumulate across them. A chunk asks the ledger before
-each compilation, because its paint takes faces that its own limit does not know. Prepared bytes follow the window,
+each compilation, because its paint takes faces that its own limit does not know. So does each cell of the old tile
+recipe in a support grid: like the managed compile it reserves 768 faces, however few it has. Prepared bytes follow the window,
 cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
 storage before allocation. Roof planning and validation use temporary workspace, and finished roof
 buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed

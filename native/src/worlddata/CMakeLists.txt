@@ -29,6 +29,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     nav/path_world_store.cpp
     nav/relied_blocks.cpp
     nav/rest_height.cpp
+    nav/rest_spread.cpp
     nav/route_blocks.cpp
     nav/route_pull.cpp
     nav/route_query.cpp
@@ -954,7 +955,7 @@ if(BUILD_TESTING)
     endif()
     khaoz_add_doctest(worlddata.NavWorldLevels 27 --test-suite=nav_world_levels)
     khaoz_add_doctest(worlddata.NavWorldLevelsCorpus 1 --test-suite=nav_world_levels_corpus)
-    khaoz_add_doctest(worlddata.NavWorldRest 7 --test-suite=nav_world_rest)
+    khaoz_add_doctest(worlddata.NavWorldRest 8 --test-suite=nav_world_rest)
     khaoz_add_doctest(worlddata.NavWorldRoute 12 --test-suite=nav_world_route)
     set_tests_properties(worlddata.NavCorpus worlddata.NavPiecesCorpus worlddata.NavSearchCorpus worlddata.NavRouteCorpus
         worlddata.NavWorldLevelsCorpus PROPERTIES

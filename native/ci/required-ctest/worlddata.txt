@@ -157,6 +157,7 @@ worlddata.TilesCoverChannel
 worlddata.TilesInteriors
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
+worlddata.TilesPick
 worlddata.TilesMap
 worlddata.TilesMapAbi
 worlddata.TilesLiveMap

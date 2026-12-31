@@ -165,6 +165,35 @@ public class TileObjectRaycastTests
         Assert.Equal(upstairs.Id, hits[0].ObjectId);
         Assert.Equal(0, TileObjectRaycast.Pick(doc, Catalogs, 2, origin, Vector3.UnitX, 160f, AcrossPlanes, hits));
         Assert.Equal(3, doc.Regions.Count);
+
+        doc.RemoveRegion(new RegionCoord(-1, -1));
+        Vector3 edge = origin with { Z = 0f };
+        Assert.Equal(1, TileObjectRaycast.Pick(doc, Catalogs, 0, edge, Vector3.UnitX, 160f, AcrossPlanes, hits));
+        Assert.Equal(new TileObjectHit(far.Id, "wall", 138f), hits[0]);
+    }
+
+    [Fact]
+    public void AnExistingBoundsSourceCanChangeItsAnswerBetweenPicks()
+    {
+        var doc = new TileWorldDocument();
+        doc.GetOrCreateRegion(default);
+        TileObject target = doc.AddObject("wall", 10, 10, 0, 0);
+        var hits = new List<TileObjectHit>();
+        var origin = new Vector3(10.5f, 5f, -10.5f);
+        float height = 1f;
+        bool Bounds(TileObjectArchetype archetype, out Vector3 min, out Vector3 max)
+        {
+            min = new Vector3(-0.5f, 0f, -0.5f);
+            max = new Vector3(0.5f, height, 0.5f);
+            return true;
+        }
+
+        Assert.Equal(1, TileObjectRaycast.Pick(doc, Catalogs, 0, origin, -Vector3.UnitY, 5f, Bounds, hits));
+        Assert.Equal(new TileObjectHit(target.Id, "wall", 4f), hits[0]);
+
+        height = 2f;
+        Assert.Equal(1, TileObjectRaycast.Pick(doc, Catalogs, 0, origin, -Vector3.UnitY, 5f, Bounds, hits));
+        Assert.Equal(new TileObjectHit(target.Id, "wall", 3f), hits[0]);
     }
 
     [Fact]

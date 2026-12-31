@@ -34,6 +34,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_pick_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_handover_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
@@ -334,6 +335,10 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/interior_volumes.cpp
     tiles/interior_fill.cpp
     tiles/ground_ray.cpp
+    tiles/pick_cut.cpp
+    tiles/pick_inputs.cpp
+    tiles/pick_surface.cpp
+    tiles/pick_objects.cpp
     tiles/ground_triangles.cpp
     tiles/handover_prepare.cpp
     tiles/handover_read.cpp
@@ -447,6 +452,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_S
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_pick_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_handover_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
@@ -489,6 +495,10 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_S
     tiles/cover_transform.cpp
     tiles/interior_volumes.cpp
     tiles/ground_ray.cpp
+    tiles/pick_cut.cpp
+    tiles/pick_inputs.cpp
+    tiles/pick_surface.cpp
+    tiles/pick_objects.cpp
     tiles/ground_triangles.cpp
     tiles/placement.cpp
     tiles/walk_rows.cpp
@@ -536,6 +546,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/nav_map_abi.cpp" "${PROJECT_S
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_interiors.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_pick.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
@@ -779,6 +790,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_interiors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_pick.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
@@ -1142,7 +1154,7 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.TilesRows worlddata.TilesTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesInventory 4 --test-suite=tiles_inventory)
     khaoz_add_doctest(worlddata.TilesCoordinates 2 --test-suite=tiles_coordinates)
-    khaoz_add_doctest(worlddata.TilesLattice 3 --test-suite=tiles_lattice)
+    khaoz_add_doctest(worlddata.TilesLattice 4 --test-suite=tiles_lattice)
     khaoz_add_doctest(worlddata.TilesLowest 6 --test-suite=tiles_lowest)
     khaoz_add_doctest(worlddata.TilesBoxes 9 --test-suite=tiles_boxes)
     khaoz_add_doctest(worlddata.TilesPhysicsRows 4 --test-suite=tiles_physics_rows)
@@ -1157,6 +1169,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesInteriors 11 --test-suite=tiles_interiors)
     khaoz_add_doctest(worlddata.TilesDrawn 4 --test-suite=tiles_drawn)
     khaoz_add_doctest(worlddata.TilesGroundRay 4 --test-suite=tiles_ground_ray)
+    khaoz_add_doctest(worlddata.TilesPick 2 --test-suite=tiles_pick)
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
     khaoz_add_doctest(worlddata.TilesWorldFile 9 --test-suite=tiles_world_file)

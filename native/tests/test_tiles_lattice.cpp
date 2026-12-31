@@ -186,6 +186,53 @@ struct lattice_call {
 } // namespace
 
 TEST_SUITE("tiles_lattice") {
+    TEST_CASE("BatchedHeightsPreservePointOrderAndCornerRowsCrossASeam") {
+        test::product_document document;
+        auto draft = test::empty_world(2);
+        draft.header.plane_height = 3.0F;
+        draft.residents = {flat_region({0, 0}, 100), flat_region({1, 0}, 200)};
+        for (auto& region : draft.residents)
+            region.planes.resize(2);
+        std::array<std::int16_t, 4096> west_heights{};
+        west_heights.fill(100);
+        west_heights.back() = 115;
+        draft.residents.front().planes.front().heights.emplace(west_heights);
+        const auto world = document.publish_drafted(draft);
+        const auto lease = world.lease.token;
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        const std::array points{khaoz_tiles_height_point{64.5F, -10.0F}, khaoz_tiles_height_point{1.5F, -10.0F}};
+        std::array<khaoz_tiles_height_result, points.size()> answers{};
+        REQUIRE(khaoz_tiles_read_heights(lease, &world.context, KHAOZ_TILES_HEIGHT_LATTICE, 1, points.data(), 2,
+                                         answers.data(), &outcome, &refusal) == KHAOZ_OK);
+        REQUIRE(all_zero(outcome));
+        REQUIRE(all_zero(refusal));
+        CHECK(answers[0].found == 1);
+        CHECK(answers[0].height_metres == 5.0F);
+        CHECK(answers[1].found == 1);
+        CHECK(answers[1].height_metres == 4.0F);
+
+        const khaoz_tiles_tile_rect rect{63, 62, 3, 3};
+        std::array<std::int16_t, 9> corners{};
+        REQUIRE(khaoz_tiles_read_corners(lease, &world.context, 1, &rect, corners.data(), 9, &outcome, &refusal) ==
+                KHAOZ_OK);
+        REQUIRE(all_zero(outcome));
+        REQUIRE(all_zero(refusal));
+        CHECK((corners == std::array<std::int16_t, 9>{400, 500, 500, 415, 500, 500, 415, 500, 500}));
+        const auto saved = corners;
+        CHECK(khaoz_tiles_read_corners(lease, &world.context, 1, &rect, corners.data(), 8, &outcome, &refusal) ==
+              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(corners == saved);
+
+        draft.residents.pop_back();
+        const auto reduced = document.publish_drafted(draft);
+        REQUIRE(khaoz_tiles_read_corners(reduced.lease.token, &reduced.context, 1, &rect, corners.data(), 9, &outcome,
+                                         &refusal) == KHAOZ_OK);
+        REQUIRE(all_zero(outcome));
+        REQUIRE(all_zero(refusal));
+        CHECK((corners == std::array<std::int16_t, 9>{400, 400, 300, 415, 415, 300, 415, 415, 300}));
+    }
+
     TEST_CASE("StrictOwnerStopsAtKnownUnloaded") {
         constexpr region_coord owner{2, 1}, west{1, 1};
         test::product_document document;

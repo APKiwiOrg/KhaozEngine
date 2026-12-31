@@ -27,7 +27,7 @@ public readonly record struct TileObjectCut(InteriorHeightField? Field, IReadOnl
 /// <remarks>
 /// The placement is derived exactly the way a prop draw derives it (<see cref="TileObjectProps.AnchorPosition"/>
 /// and <see cref="TileObjectProps.YawRadians"/>, scale 1), so there is no second copy of the placement rule. The
-/// ray turns with .NET's sine and cosine, whose last bits can differ from those of the drawn turn. The box is the model's own, from the
+/// ray turns with the same portable sine and cosine as the drawn model. The box comes from the
 /// <see cref="BoundsSource"/>, carried into the object's local frame (untranslate, unrotate) and slab-tested
 /// with <see cref="RayMath.IntersectAabb"/>, the same shape the actor clickbox uses downstream.
 /// <para>What this deliberately does NOT decide: whether a hit is clickable. A hidden roof, an out-of-radius
@@ -65,6 +65,20 @@ public static class TileObjectRaycast
     /// <summary>Names intersected objects by their first uncut point inside each half-open box segment.
     /// Archetypes outside <paramref name="cut"/> retain the original box entry.</summary>
     public static int Pick(TileWorldDocument document, TileWorldCatalogs catalogs, int plane,
+        Vector3 origin, Vector3 direction, float maxDistance, BoundsSource bounds, List<TileObjectHit> hits,
+        TileObjectCut cut)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        ArgumentNullException.ThrowIfNull(bounds);
+        ArgumentNullException.ThrowIfNull(hits);
+        var scene = new TileNativePicker.Scene(default, default, TileNativePicker.Cut.Of(cut.Field, cut.Frame),
+            default, default, gameplay: false);
+        return TileNativePicker.Objects(document, catalogs, plane, origin, direction, maxDistance, bounds, hits,
+            scene, cut.ArchetypeIds, null);
+    }
+
+    internal static int LegacyPick(TileWorldDocument document, TileWorldCatalogs catalogs, int plane,
         Vector3 origin, Vector3 direction, float maxDistance, BoundsSource bounds, List<TileObjectHit> hits,
         TileObjectCut cut)
     {

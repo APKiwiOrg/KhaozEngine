@@ -260,6 +260,23 @@ public class TileWalkSurfacesTests
         Assert.NotNull(TileWalkSurfaces.Raycast(doc, catalogs, 0, origin, -Vector3.UnitY, 2000f, o => o.Id == 1));
     }
 
+    [Fact]
+    public void An_include_edit_moves_the_hit_before_the_point_filter_sees_it()
+    {
+        TileWorldDocument doc = CarvedWorld();
+        doc.AddObject("platform", 5, 5, 0, 0);
+
+        TileHit hit = Assert.IsType<TileHit>(TileWalkSurfaces.Raycast(doc, Catalogs(), 0,
+            new Vector3(5.5f, 10f, -5.5f), -Vector3.UnitY, 10f, include: _ =>
+            {
+                for (int corner = 0; corner < 4; corner++)
+                    doc.SetCornerHeightCm(5 + corner % 2, 5 + corner / 2, 0, 100);
+                return true;
+            }, acceptPoint: (_, point) => point.Y == 2.5f));
+
+        Assert.Equal(2.5f, hit.Point.Y);
+    }
+
     /// <summary>Three decks over one point, a filter that raises the ground under them by a metre at each one, and the heights it was shown.</summary>
     static List<float> RaiseAtEachDeck(TileWorldDocument doc, Action<int> then)
     {

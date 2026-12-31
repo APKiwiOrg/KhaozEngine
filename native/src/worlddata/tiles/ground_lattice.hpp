@@ -3,6 +3,7 @@
 #include "product_read.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace khaoz::worlddata::tiles {
@@ -45,6 +46,10 @@ struct bilinear_cell {
 [[nodiscard]] corner_sample unsupplied_corner(const fp::FpScope& scope, const product_view& view, std::int32_t plane,
                                               product_outcome& outcome) noexcept;
 
+/// Copies one row of legacy corners, borrowing authored heights for each owned run.
+void read_corner_row(const fp::FpScope& scope, const product_view& view, tile_coord start,
+                     std::span<std::int16_t> heights, product_outcome& outcome);
+
 /// Interpolates four legacy corners. It finds a height unless a corner records a failure.
 [[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                                             product_outcome& outcome);
@@ -52,6 +57,11 @@ struct bilinear_cell {
 /// The same through a view the caller already holds.
 [[nodiscard]] height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
                                             product_outcome& outcome);
+
+[[nodiscard]] const std::int16_t* authored_lattice(const region_block* body, std::int32_t plane,
+                                                   std::int32_t last_index) noexcept;
+[[nodiscard]] std::optional<float> authored_bilinear(const region_block* body, const bilinear_cell& cell,
+                                                     std::int32_t plane) noexcept;
 
 /// The southwest tile of a region, wrapped as the managed arithmetic does, with the tile size of the document.
 [[nodiscard]] tile_origin region_origin(const product_view& view, region_coord region) noexcept;

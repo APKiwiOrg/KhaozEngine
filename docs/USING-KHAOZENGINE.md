@@ -15494,11 +15494,11 @@ roof counts as the well. Hand it a `TileObjectBoundsCache` over the view's own `
 bounds source (the per-archetype vertex box, measured once), and apply your own clickability gates on the hits
 (the archetype id rides on each one): a roof the view is currently hiding (`TileWorldView.IsRoofHidden`), a
 non-interactive archetype, or a cut at the ground hit's distance are all the caller's rules, deliberately.
-The candidate walk allocates nothing. Reuse a hit list with enough capacity and a warmed bounds cache for
-allocation-free repeated picks, including the per-frame picks made by `TileWorldCameraProbe`.
+Reuse the hit list and bounds cache between picks, including the per-frame picks made by
+`TileWorldCameraProbe`. Native picking asks the bounds source on each pick.
 
 The overload with trailing `TileObjectCut(field, archetypeIds, frame)` intersects an opted-in object's OBB
-entry/exit interval with `field.FirstUncut`. The optional frame defaults to origin zero. CPU queries and GPU
+entry/exit interval with the field's represented cell and height boundaries. The optional frame defaults to origin zero. CPU queries and GPU
 uniforms use the same `InteriorCutFrame`, including reciprocal cell addressing and rounded render-relative
 heights. A wholly cut interval disappears, while a partial interval reports the first
 visible point. The original overload remains inactive. `view.PickObjects` supplies `AppliedInteriorCut` and
@@ -16257,9 +16257,8 @@ edit keeps picking the plane still on screen until that region-plane mesh is reb
 invalidates the cache too, exactly as it does for the draw path.
 
 `TileWalkSurfaces.Raycast` also accepts optional `include` and
-`Func<TileObject, Vector3, bool>? acceptPoint` filters. The latter tests each intersection before nearest-hit
-selection, so a rejected point still allows a farther surface to win. `PickSurface` supplies that point filter
-for opted-in archetypes using `AppliedInteriorCut`. `TryHeightAt` and physics surface queries are unchanged.
+`Func<TileObject, Vector3, bool>? acceptPoint` filters. It tests native hits from nearest to farthest until one is
+accepted. `PickSurface` passes `AppliedInteriorCut` and the opted-in archetypes to the native picker.
 
 **Two conventions carry over from the document.** World z is MINUS tile z (`TileWorldSpace`), so a region-local
 ground mesh runs from 0 to minus 64 tiles on z and `TileGroundMesher.WorldMatrix` translates it into place, and
@@ -16728,8 +16727,8 @@ actor, a clickbox. `center` is the world anchor and `min`/`max` are the extents 
 (relative to the anchor, not world coordinates). It untranslates by the anchor, unrotates by `yaw` and defers
 to `IntersectAabb`, so `tNear` still comes back in units of the direction's length and every edge case the
 slab test pins holds unchanged. A `yaw` of 0 is the same answer as `IntersectAabb` with the anchor subtracted
-out. `TileObjectRaycast` (`KhaozEngine.TileWorld.Render3D`) picks tile objects through it, so a game picking
-its own placed bodies gets the same math rather than a copy of it.
+out. `TileObjectRaycast` (`KhaozEngine.TileWorld.Render3D`) uses the native slab test and the drawn model's
+portable yaw for tile objects.
 
 A sibling overload takes a bare `Func<float, float, float> heightAt(x, z)` instead of a `TerrainField`, for a
 consumer that needs to raycast a height source that is not backed by a concrete `TerrainField` (a closed-form

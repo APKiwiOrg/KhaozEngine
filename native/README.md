@@ -271,6 +271,9 @@ force-include the [shared pragma header](src/common/fp_environment.hpp). Such a 
 platform. It follows quoted includes through first-party headers and identifies the file that includes
 `<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
 also audits the Linux sanitizer build.
+The guard preserves pending exception flags on entry and restores the caller's flags on return. It
+uses the floating-point control and status registers used by native scalar arithmetic.
+The register boundaries were checked in Clang 23 and GCC 15.2 disassembly on ARM64 and x64.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -5941,6 +5944,17 @@ centimetre with ties to even. The lift wraps in signed 32-bit arithmetic before 
 reads. `khaoz_tiles_sample_bilinear` repeats `HeightAt` with four legacy corners in the order southwest, southeast,
 northwest, northeast. It converts each corner to metres once, then interpolates the south edge, the north edge and
 between them. An admitted read always finds a height unless a corner fails.
+
+`khaoz_tiles_read_heights` reads one plane and one height kind across a caller-owned array of world positions.
+The lattice, drawn terrain and walk surface kinds use the same kernels as their single-point calls. Only walk
+surfaces require a catalog binding. `khaoz_tiles_read_corners` fills a caller-owned rectangle of legacy centimetre
+values in row order. It copies an authored run from its source row and applies the legacy seam and lift rules where
+needed. The first product outcome ends a batch, and the caller discards its result buffer on that outcome.
+
+`khaoz_tiles_hold_query_view` admits and retains one version for the raw `khaoz_tiles_query_*` calls. A catalog-bound
+read context lets the same view answer walk-surface questions. The caller keeps the view until all readers have
+returned. The corner and lattice scalar calls have bounded traversal and borrow their inputs for the duration
+of the call, so the managed imports suppress the GC transition for those two calls.
 
 `khaoz_tiles_lowest_corner` repeats `TileCollisionBoxes.LowestCornerCm`, the ground search under a collision box, for a
 range with both ends included. The [kernel](src/worlddata/tiles/lowest_corner.hpp) goes through the resident regions in

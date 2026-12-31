@@ -34,7 +34,12 @@ public class TileLayerAllocationTests
             TileObject bridge = doc.GetRegion(default)!.Objects[0];
             return TileObjectPlacement.LocalToWorld(doc, catalogs.Archetype(bridge.ArchetypeId)!, bridge).M42;
         }, BedCm * 0.01f),
-        ["corner height"] = ((doc, _) => { doc.SetCornerHeightCm(X, Z, 0, 25); return doc.CornerHeight(X, Z, 0); }, 0.25f),
+        ["corner height"] = ((doc, _) =>
+        {
+            doc.SetCornerHeightCm(X, Z, 0, 25);
+            return doc.GetRegion(default)!.Plane(0).Heights![TilePlaneData.Index(X, Z)] * 0.01f;
+        }, 0.25f),
+        ["live corner height"] = ((doc, _) => doc.CornerHeight(X, Z, 0), BedCm * 0.01f),
         ["underlay"] = ((doc, _) => { doc.SetUnderlay(X, Z, 0, 2); return doc.GetUnderlay(X, Z, 0); }, 2f),
         ["overlay"] = ((doc, _) => { doc.SetOverlay(X, Z, 0, 3); return doc.GetOverlay(X, Z, 0); }, 3f),
         ["overlay shape"] = ((doc, _) =>

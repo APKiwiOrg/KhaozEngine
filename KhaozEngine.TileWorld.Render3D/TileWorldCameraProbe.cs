@@ -36,6 +36,9 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     readonly TileObjectRaycast.BoundsSource _inflated;
     readonly Func<TileObjectArchetype, bool> _blocks;
     readonly List<TileObjectHit> _hits = new();
+    readonly List<TileObjectHit> _upperHits = new();
+    readonly HashSet<long> _inside = new();
+    readonly HashSet<long> _upperInside = new();
     float _radius;
 
     // A surface hit this near the pivot is a start contact, the ground the pivot stands on, not an obstruction.
@@ -60,16 +63,64 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     /// <inheritdoc />
     public float Reach(Vector3 origin, Vector3 direction, float length, float radius)
     {
-        float reach = length;
         int plane = _view.Observer.Plane;
-
+        float reach = length;
         if (SurfaceDistance(plane, origin, direction, length) is { } surface)
             reach = MathF.Min(reach, MathF.Max(0f, surface - radius));
 
         _radius = radius;
-        reach = MathF.Min(reach, NearestObject(plane, origin, direction, length));
+        _view.PickObjectsWithContainment(plane, origin, direction, length, _inflated, _hits, _inside);
         if (plane + 1 < _view.Document.PlaneCount)
-            reach = MathF.Min(reach, NearestObject(plane + 1, origin, direction, length));
+            _view.PickObjectsWithContainment(plane + 1, origin, direction, length, _inflated, _upperHits, _upperInside);
+        else
+            _upperHits.Clear();
+        return MathF.Min(reach, BlockingDistance(length));
+    }
+
+    private float BlockingDistance(float length)
+    {
+        var doc = _view.Document;
+        var catalogs = _view.Catalogs;
+        int lower = 0, upper = 0;
+        while (lower < _hits.Count || upper < _upperHits.Count)
+        {
+            bool takeLower = upper == _upperHits.Count ||
+                (lower < _hits.Count && Before(_hits[lower], _upperHits[upper]));
+            TileObjectHit hit = takeLower ? _hits[lower++] : _upperHits[upper++];
+            HashSet<long> containing = takeLower ? _inside : _upperInside;
+            if (hit.Distance <= 0f || containing.Contains(hit.ObjectId) ||
+                doc.FindObject(hit.ObjectId) is not { } item ||
+                catalogs.Archetype(item.ArchetypeId) is not { } archetype || !_blocks(archetype))
+                continue;
+            if (archetype.IsRoof && _view.IsRoofHidden(TileFootprint.Of(archetype, item.X, item.Z, item.Rotation), item.Plane))
+                continue;
+            return hit.Distance;
+        }
+        return length;
+    }
+
+    private static bool Before(in TileObjectHit left, in TileObjectHit right) =>
+        left.Distance < right.Distance || (left.Distance == right.Distance && left.ObjectId < right.ObjectId);
+
+    private float? SurfaceDistance(int plane, Vector3 origin, Vector3 direction, float length)
+    {
+        if (_view.PickSurface(plane, origin, direction, length) is not { } hit) return null;
+        return hit.Distance > StartContact ? hit.Distance
+            : _view.PickSurface(plane, origin + new Vector3(0f, StartLift, 0f), direction, length)?.Distance;
+    }
+
+    internal float LegacyReach(Vector3 origin, Vector3 direction, float length, float radius)
+    {
+        float reach = length;
+        int plane = _view.Observer.Plane;
+
+        if (LegacySurfaceDistance(plane, origin, direction, length) is { } surface)
+            reach = MathF.Min(reach, MathF.Max(0f, surface - radius));
+
+        _radius = radius;
+        reach = MathF.Min(reach, LegacyNearestObject(plane, origin, direction, length));
+        if (plane + 1 < _view.Document.PlaneCount)
+            reach = MathF.Min(reach, LegacyNearestObject(plane + 1, origin, direction, length));
         return reach;
     }
 
@@ -78,17 +129,17 @@ public sealed class TileWorldCameraProbe : ICameraBoomProbe
     // under it, where a pick moving away from the ground meets nothing. From above, a boom rising away meets
     // nothing near, and a boom into the ground meets it StartLift / sin(angle) away, inside any usual radius for a
     // boom more than a few degrees into the ground.
-    float? SurfaceDistance(int plane, Vector3 origin, Vector3 direction, float length)
+    float? LegacySurfaceDistance(int plane, Vector3 origin, Vector3 direction, float length)
     {
-        if (_view.PickSurface(plane, origin, direction, length) is not { } hit) return null;
+        if (_view.LegacyPickSurface(plane, origin, direction, length) is not { } hit) return null;
         if (hit.Distance > StartContact) return hit.Distance;
-        return _view.PickSurface(plane, origin + new Vector3(0f, StartLift, 0f), direction, length)?.Distance;
+        return _view.LegacyPickSurface(plane, origin + new Vector3(0f, StartLift, 0f), direction, length)?.Distance;
     }
 
     // The entry distance of the nearest grown box on one plane that stops the boom, or length when none does.
-    float NearestObject(int plane, Vector3 origin, Vector3 direction, float length)
+    float LegacyNearestObject(int plane, Vector3 origin, Vector3 direction, float length)
     {
-        int count = _view.PickObjects(plane, origin, direction, length, _inflated, _hits);
+        int count = _view.LegacyPickObjects(plane, origin, direction, length, _inflated, _hits);
         TileWorldDocument doc = _view.Document;
         TileWorldCatalogs catalogs = _view.Catalogs;
         for (int i = 0; i < count; i++)

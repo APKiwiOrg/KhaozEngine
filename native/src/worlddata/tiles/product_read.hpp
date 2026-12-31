@@ -8,6 +8,7 @@
 #include "tile_math.hpp"
 
 #include <array>
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -66,6 +67,27 @@ class region_memo {
     std::array<entry, std::size_t{side} * side> slots_{};
 };
 
+/// Caches resident bodies while the owning version is held across concurrent reads.
+class resident_read_cache {
+  public:
+    [[nodiscard]] const region_block* find(const version& snapshot, region_coord coord) const {
+        constexpr auto mask = side - 1;
+        const auto col = static_cast<unsigned>(coord.rx) & mask, row = static_cast<unsigned>(coord.rz) & mask;
+        auto& entry = regions_[row * side + col];
+        const auto* body = entry.load(std::memory_order_relaxed);
+        if (body && body->coord == coord)
+            return body;
+        body = find_region(snapshot, coord);
+        if (body)
+            entry.store(body, std::memory_order_relaxed);
+        return body;
+    }
+
+  private:
+    static constexpr auto side = 4U;
+    mutable std::array<std::atomic<const region_block*>, std::size_t{side} * side> regions_{};
+};
+
 /// Borrows one admitted version, which must outlive the view. A view belongs to one call on one thread.
 struct product_view {
     const version* snapshot;
@@ -76,6 +98,7 @@ struct product_view {
     /// Null when the settings are cleared or the need leaves them out.
     const manifest_clearance* clearance;
     mutable region_memo seen;
+    const resident_read_cache* resident_cache = nullptr;
 
     [[nodiscard]] const region_block* resident(region_coord coord) const;
     /// KHAOZ_TILES_RESIDENT, KHAOZ_TILES_UNLOADED or KHAOZ_TILES_ABSENT.

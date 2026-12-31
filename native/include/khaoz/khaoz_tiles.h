@@ -519,7 +519,8 @@ enum khaoz_tiles_outcome_kind {
     KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE = 1,
     KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE = 2,
     KHAOZ_TILES_OUTCOME_NULL_REFERENCE = 3,
-    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4
+    KHAOZ_TILES_OUTCOME_INVALID_OPERATION = 4,
+    KHAOZ_TILES_OUTCOME_ARGUMENT = 5
 };
 /* The managed parameter name of an argument failure. */
 enum khaoz_tiles_outcome_parameter {
@@ -1938,9 +1939,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_clearance(khaoz_worldstore_t
                                                               const khaoz_tiles_clearance_mesh_desc* meshes,
                                                               uint32_t mesh_count, khaoz_worldstore_token* result,
                                                               khaoz_tiles_refusal* refusal);
-/* Copies the issues in the order of the managed check: the missing sides by rule with the subject first, the meshes */
-/* by archetype id, then the overlaps by rule, subject id and obstacle id. A short array reports every required count */
-/* and leaves all three arrays as they are. */
+/* Copies the issues in this order: the missing sides by rule with the subject first, the meshes by archetype id, and */
+/* the overlaps by rule, subject id and obstacle id. A short array reports every required count and leaves all three */
+/* arrays as they are. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_clearance_issues(khaoz_worldstore_token result,
                                                                     const khaoz_tiles_clearance_issue_buffers* buffers,
                                                                     khaoz_tiles_clearance_issue_counts* counts,
@@ -2229,6 +2230,191 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_manifest_regions(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, float tile_size, int32_t plane_count,
     float plane_height, const khaoz_tiles_hash_case* regions, uint32_t count, khaoz_tiles_digest256* digest,
     khaoz_tiles_refusal* refusal);
+
+enum khaoz_tiles_height_kind {
+    KHAOZ_TILES_HEIGHT_LATTICE = 0,
+    KHAOZ_TILES_HEIGHT_DRAWN = 1,
+    KHAOZ_TILES_HEIGHT_WALK = 2
+};
+
+typedef struct khaoz_tiles_height_point {
+    float world_x;
+    float world_z;
+} khaoz_tiles_height_point;
+
+/* Reads one kind of height on one plane. Output order matches the points. */
+/* A product outcome leaves the result buffer unspecified. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_heights(khaoz_worldstore_token lease,
+                                                           const khaoz_tiles_read_context* context, uint32_t kind,
+                                                           int32_t plane, const khaoz_tiles_height_point* points,
+                                                           uint32_t count, khaoz_tiles_height_result* heights,
+                                                           khaoz_tiles_product_outcome* outcome,
+                                                           khaoz_tiles_refusal* refusal);
+
+/* Reads legacy corner centimetres in row order, starting at the southwest corner. */
+/* A product outcome leaves the result buffer unspecified. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_corners(khaoz_worldstore_token lease,
+                                                           const khaoz_tiles_read_context* context, int32_t plane,
+                                                           const khaoz_tiles_tile_rect* rectangle, int16_t* heights,
+                                                           uint32_t capacity, khaoz_tiles_product_outcome* outcome,
+                                                           khaoz_tiles_refusal* refusal);
+
+/* Gameplay regions for one plane. Sort entries by signed rx, then signed rz. */
+typedef struct khaoz_tiles_pick_region {
+    khaoz_tiles_region_coord key;
+    uint32_t first_water;
+    uint32_t water_count;
+    uint32_t has_ground_mesh;
+} khaoz_tiles_pick_region;
+
+typedef struct khaoz_tiles_pick_water {
+    float center_x;
+    float center_z;
+    float surface_y;
+    float half_extent_x;
+    float half_extent_z;
+} khaoz_tiles_pick_water;
+
+/* The scene's current RGBA8 field and the float uniforms for its render origin. */
+typedef struct khaoz_tiles_pick_cut {
+    const uint8_t* texels;
+    uint32_t texel_bytes;
+    uint32_t cells;
+    double origin_x;
+    double origin_y;
+    double origin_z;
+    float window_x;
+    float window_z;
+    float inverse_cell_size;
+    float base_y;
+    float inverse_step_y;
+} khaoz_tiles_pick_cut;
+
+/* One archetype ID in the pick's UTF-16 buffer. */
+typedef struct khaoz_tiles_pick_text_range {
+    uint32_t first_unit;
+    uint32_t unit_count;
+} khaoz_tiles_pick_text_range;
+
+/* The arrays are borrowed for one pick and can be filled before the ray is known. */
+typedef struct khaoz_tiles_pick_inputs {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    const khaoz_tiles_pick_region* regions;
+    const khaoz_tiles_pick_water* water;
+    const khaoz_tiles_pick_cut* cut;
+    const khaoz_tiles_pick_text_range* cut_archetypes;
+    const uint16_t* cut_units;
+    uint32_t region_count;
+    uint32_t water_count;
+    uint32_t cut_archetype_count;
+    uint32_t cut_unit_count;
+} khaoz_tiles_pick_inputs;
+
+/* An admitted query view retains its version. A call with a released view is not detected. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hold_query_view(khaoz_worldstore_token lease,
+                                                              const khaoz_tiles_read_context* context, void** view,
+                                                              khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_query_view(void* view);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_corner_cm(const void* view, khaoz_tiles_tile_coord tile,
+                                                              int16_t* height, khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_corner(const void* view, khaoz_tiles_tile_coord tile, uint8_t mode,
+                                                           khaoz_tiles_corner_result* result,
+                                                           khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_lattice_height(const void* view, int32_t plane,
+                                                                   khaoz_tiles_height_point point, float* height,
+                                                                   khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_heights(const void* view, int32_t plane,
+                                                            const khaoz_tiles_height_point* points, uint32_t count,
+                                                            khaoz_tiles_height_result* heights, uint32_t kind,
+                                                            khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_corners(const void* view, int32_t plane,
+                                                            const khaoz_tiles_tile_rect* rectangle, int16_t* heights,
+                                                            uint32_t capacity, khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_ground_ray(const void* view, const khaoz_tiles_ray_request* request,
+                                                               khaoz_tiles_ray_hit* hit,
+                                                               khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_lowest_corner(const void* view,
+                                                                  const khaoz_tiles_corner_range* range,
+                                                                  int16_t* height, int64_t* corners_read,
+                                                                  khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_supplied_box(const void* view,
+                                                                 const khaoz_tiles_box_request* request,
+                                                                 const khaoz_tiles_corner_range* loaded,
+                                                                 khaoz_tiles_placed_box* box,
+                                                                 khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_height(const void* view, int32_t plane,
+                                                                khaoz_tiles_height_point point,
+                                                                khaoz_tiles_height_result* height,
+                                                                khaoz_tiles_product_outcome* outcome);
+
+typedef struct khaoz_tiles_walk_candidate {
+    khaoz_tiles_ray_hit hit;
+    int64_t object_id;
+    uint32_t surface_slot;
+    uint32_t reserved;
+} khaoz_tiles_walk_candidate;
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_ray(const void* view, const khaoz_tiles_ray_request* request,
+                                                             khaoz_tiles_ray_hit* hit,
+                                                             khaoz_tiles_product_outcome* outcome);
+/* The candidates are nearest first. A short buffer receives only the required count. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_hits(const void* view, const khaoz_tiles_ray_request* request,
+                                                              khaoz_tiles_walk_candidate* candidates, uint32_t capacity,
+                                                              uint32_t* required, khaoz_tiles_product_outcome* outcome);
+
+enum khaoz_tiles_pick_kind {
+    KHAOZ_TILES_PICK_SURFACE = 1,
+    KHAOZ_TILES_PICK_OBJECTS = 2,
+    KHAOZ_TILES_PICK_GAMEPLAY = 4
+};
+
+typedef struct khaoz_tiles_pick_object_slot {
+    khaoz_tiles_region_coord region;
+    uint32_t slot;
+    uint32_t reserved;
+    int64_t object_id;
+} khaoz_tiles_pick_object_slot;
+
+typedef struct khaoz_tiles_pick_box {
+    khaoz_tiles_pick_object_slot source;
+    khaoz_tiles_vec3 low;
+    khaoz_tiles_vec3 high;
+    uint8_t cut;
+    uint8_t reserved[7];
+} khaoz_tiles_pick_box;
+
+typedef struct khaoz_tiles_pick_object_hit {
+    int64_t object_id;
+    float distance;
+    uint8_t starts_inside;
+    uint8_t reserved[3];
+} khaoz_tiles_pick_object_hit;
+
+typedef struct khaoz_tiles_pick_result {
+    khaoz_tiles_ray_hit surface;
+    uint32_t object_count;
+} khaoz_tiles_pick_result;
+
+/* Returns candidates in bounds callback order for the held version. A short buffer receives only the required count. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick_object_candidates(const void* view,
+                                                                     const khaoz_tiles_ray_request* request,
+                                                                     khaoz_tiles_pick_object_slot* candidates,
+                                                                     uint32_t capacity, uint32_t* count,
+                                                                     khaoz_tiles_product_outcome* outcome);
+
+/* Reads the requested surface and object hits. Objects use the caller's supplied local boxes from the same view. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_pick(const void* view, const khaoz_tiles_ray_request* request,
+                                                   uint32_t kind, const khaoz_tiles_pick_inputs* scene,
+                                                   const khaoz_tiles_pick_box* boxes, uint32_t box_count,
+                                                   khaoz_tiles_pick_object_hit* hits, uint32_t hit_capacity,
+                                                   khaoz_tiles_pick_result* result,
+                                                   khaoz_tiles_product_outcome* outcome);
+
+/* Samples the higher of the terrain and the walk surface under a body. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_body_height(const void* view, int32_t plane,
+                                                                khaoz_tiles_height_point point, uint8_t with_walk,
+                                                                float* height, khaoz_tiles_product_outcome* outcome);
 
 #ifdef __cplusplus
 }

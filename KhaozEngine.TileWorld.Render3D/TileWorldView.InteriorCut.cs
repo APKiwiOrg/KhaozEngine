@@ -62,6 +62,7 @@ public sealed partial class TileWorldView
             if (layer.Definition.CutInsideInteriors) cut.UnionWith(layer.ArchetypeIds);
         }
         _cutArchetypeIds = cut.ToFrozenSet(StringComparer.Ordinal);
+        _pickInputs.MarkArchetypesStale();
     }
 
     void RefreshInteriorLayers()
@@ -191,6 +192,7 @@ public sealed partial class TileWorldView
     void PublishInteriorCut(InteriorHeightField? field)
     {
         AppliedInteriorCut = field;
+        _pickInputs.MarkCutStale();
         _scene.SetInteriorCut(field);
     }
 

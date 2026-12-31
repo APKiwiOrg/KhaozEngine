@@ -14,6 +14,12 @@ public static class TileRaycast
     /// <summary>The first ground hit along the ray on this plane, or null when it crosses no solid tile.
     /// <paramref name="direction"/> need not be normalised, and the reported distance is in world units.</summary>
     public static TileHit? Pick(TileWorldDocument doc, int plane, Vector3 origin, Vector3 direction, float maxDistance = 2000f)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return TileLiveHeightQueries.GroundRay(doc, plane, origin, direction, maxDistance);
+    }
+
+    internal static TileHit? LegacyPick(TileWorldDocument doc, int plane, Vector3 origin, Vector3 direction, float maxDistance)
         => PickCore(doc, plane, origin, direction, maxDistance, includeTile: null);
 
     // Render-facing seam for a view that has to skip terrain it did not draw. Kept internal so the public
@@ -74,8 +80,8 @@ public static class TileRaycast
 
         (short sw, short se, short nw, short ne) = x < TileRegion.Size - 1 && z < TileRegion.Size - 1
             ? doc.ReadOwnedTileCorners(region, rows, plane, index)
-            : (doc.CornerHeightCm(tx, tz, plane), doc.CornerHeightCm(tx + 1, tz, plane),
-               doc.CornerHeightCm(tx, tz + 1, plane), doc.CornerHeightCm(tx + 1, tz + 1, plane));
+            : (doc.LegacyCornerHeightCm(tx, tz, plane), doc.LegacyCornerHeightCm(tx + 1, tz, plane),
+               doc.LegacyCornerHeightCm(tx, tz + 1, plane), doc.LegacyCornerHeightCm(tx + 1, tz + 1, plane));
 
         Span<TileLatticeTriangle> triangles = stackalloc TileLatticeTriangle[TileTriangulation.MaxTriangles];
         var shape = (TileOverlayShape)(rows.OverlayShape?[index] ?? 0);

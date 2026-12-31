@@ -38,12 +38,14 @@ public sealed partial class TileWorldView
             for (int plane = 0; plane < _planes; plane++)
                 if (_dirty.Remove((region, plane))) _dirtyOrder.Remove((region, plane));
             _loaded[region] = handles;
+            _pickInputs.MarkRegionsStale();
             GeneratedCoverCount += handles.Cover.Count;
             if (_planes > 0) Finish(changes);
         }
         catch
         {
             if (_loaded.Remove(region)) GeneratedCoverCount -= handles.Cover.Count;
+            _pickInputs.MarkRegionsStale();
             for (int plane = 0; plane < _planes; plane++) ReleaseWater(region, plane);
             throw;
         }

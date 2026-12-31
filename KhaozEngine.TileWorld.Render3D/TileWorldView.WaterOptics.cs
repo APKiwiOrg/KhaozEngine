@@ -235,6 +235,7 @@ public sealed partial class TileWorldView
             {
                 CancelChange(region, plane);
                 _publication.Withdraw((region, plane));
+                _pickInputs.MarkRegionsStale();
                 Queue(region, plane);
             }
     }
@@ -259,6 +260,7 @@ public sealed partial class TileWorldView
         foreach (var (key, refusal) in _publication.Refused)
             if (refusal.Preparation.Refusal is null || refusal.Failure.Kind != kind) _waterReview.Add(key);
         foreach (var key in _waterReview) _publication.Refuse(key, AtPresentLook(key, _publication.PreparationOf(key)!));
+        if (_waterReview.Count > 0) _pickInputs.MarkRegionsStale();
     }
 
     // Every field and refusal that was not proven for the asked wave width gets a change of its own over the drawn

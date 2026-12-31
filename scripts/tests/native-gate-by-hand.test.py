@@ -4,14 +4,14 @@ import os
 import shutil
 import unittest
 
-from native_gate_fixture import DEV_BUILD, RENDER_CPP, SHADOW, StageCase
+from native_gate_fixture import RENDER_CPP, SHADOW, StageCase
 from native_gate.gate import STATE
 
 
 class BuildsByHand(StageCase):
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_a_folder_that_somebody_else_built_in_is_brought_back(self):
-        right, folder = self.undisturbed(), self.fixture.root / DEV_BUILD
+        right = self.undisturbed()
         header = self.fixture.root / SHADOW
         record = self.fixture.root / STATE / "compiling-macos-arm64-dev.json"
         for name in ("other flags", "a header that was away", "a header that was away under a gate without this record"):
@@ -27,7 +27,7 @@ class BuildsByHand(StageCase):
                     os.utime(header, (1, 1))
                     if name.endswith("record"):
                         record.unlink()
-                self.assertNotEqual((folder / "libkhaoz_native.dylib").read_text(), right)
+                self.assertNotEqual(self.in_build_folder().read_text(), right)
                 shutil.rmtree(self.stages)
                 self.fixture.calls.write_text("")
                 self.assertEqual((self.stage().build() / "libkhaoz_native.dylib").read_text(), right)

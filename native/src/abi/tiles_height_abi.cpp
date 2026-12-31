@@ -103,7 +103,8 @@ khaoz_status KHAOZ_CALL khaoz_tiles_hold_query_view(khaoz_worldstore_token lease
         std::shared_ptr<const version> owner;
         if (const auto status = acquire_product(lease, context, need, owner, *refusal); status != KHAOZ_OK || !owner)
             return status;
-        *view = new held_tile_queries(std::move(owner), need);
+        const khaoz::fp::FpScope scope;
+        *view = new held_tile_queries(scope, std::move(owner), need);
         return KHAOZ_OK;
     });
 }
@@ -144,6 +145,39 @@ khaoz_status KHAOZ_CALL khaoz_tiles_query_lattice_height(const void* view, std::
             }
             return bilinear_height(scope, source.read(), question, failure).metres;
         });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_height(const void* view, std::int32_t plane,
+                                                      khaoz_tiles_height_point point, khaoz_tiles_height_result* height,
+                                                      khaoz_tiles_product_outcome* outcome) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto* source = static_cast<const held_tile_queries*>(view);
+        const std::array inputs{output_range(source)};
+        if (!clear_product_records(inputs, {}, height, outcome) || !source->has_catalog())
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (source->surface_reach() < 0)
+            return KHAOZ_OK;
+
+        const khaoz::fp::FpScope scope;
+        const height_request question{point.world_x, point.world_z, plane};
+        const auto window = walk_window(scope, source->geometry(), question, source->surface_reach());
+        if (!window)
+            return KHAOZ_OK;
+        const auto first = region_of(window->west, window->south), last = region_of(window->east, window->north);
+        product_outcome failure;
+        height_result result{};
+        if (first == last) {
+            if (const auto* region = source->resident(first); region && object_count(*region) != 0)
+                result = walk_height_in_region(scope, source->read(), *region, *window, question, failure);
+        } else {
+            result = walk_height_in_window(scope, source->read(), *window, question, failure);
+        }
+        if (failure.failed())
+            *outcome = outcome_record(failure);
+        else
+            *height = result_record(result);
+        return KHAOZ_OK;
     });
 }
 

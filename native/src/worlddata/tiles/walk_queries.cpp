@@ -99,39 +99,20 @@ class standing_surfaces {
     mesh_frame frame_;
 };
 
-/// The tiles that can anchor a surface over a point. Both ends are inside.
-struct anchor_window {
-    std::int32_t west, east, south, north;
-
-    [[nodiscard]] bool holds(const object_ref& object) const noexcept {
-        return object.x >= west && object.x <= east && object.z >= south && object.z <= north;
-    }
-};
-
-/// Nothing where no surface can be found.
-std::optional<anchor_window> window_around(const fp::FpScope& scope, const product_view& view,
-                                           const height_request& request) {
-    product_outcome outside;
-    if (!check_plane(view, request.plane, outside))
-        return std::nullopt;
-    const auto reach = walk_reach(scope, *view.snapshot);
-    const float x = world_to_tile_x(scope, request.world_x, view.geometry.tile_size);
-    const float z = world_to_tile_z(scope, request.world_z, view.geometry.tile_size);
-    if (reach < 0 || !(std::abs(x) < farthest_tile) || !(std::abs(z) < farthest_tile))
-        return std::nullopt;
-    const auto tile_x = truncate_i32(std::floor(x)), tile_z = truncate_i32(std::floor(z));
-    return anchor_window{tile_x - reach, tile_x + reach, tile_z - reach, tile_z + reach};
+bool holds(const walk_anchor_window& window, const object_ref& object) noexcept {
+    return object.x >= window.west && object.x <= window.east && object.z >= window.south && object.z <= window.north;
 }
 
 /// Raises the height to the highest surface that one region lists over the point.
-void raise(const fp::FpScope& scope, const product_view& view, const region_block& body, const anchor_window& window,
-           const height_request& request, height_result& highest, product_outcome& outcome) {
+void raise(const fp::FpScope& scope, const product_view& view, const region_block& body,
+           const walk_anchor_window& window, const height_request& request, height_result& highest,
+           product_outcome& outcome) {
     for (std::size_t slot = 0; slot < object_count(body); ++slot) {
         const auto held = object_at(body, slot, outcome);
         if (!held)
             return;
         const auto object = borrowed(held);
-        if (object.plane != request.plane || !window.holds(object))
+        if (object.plane != request.plane || !holds(window, object))
             continue;
         const auto* archetype = walkable_archetype(view, object);
         if (!archetype)
@@ -241,19 +222,48 @@ height_result sample_walk_surface(const fp::FpScope& scope, const version& snaps
 
 height_result walk_height(const fp::FpScope& scope, const product_view& view, height_request request,
                           product_outcome& outcome) {
-    const auto window = window_around(scope, view, request);
+    product_outcome outside;
+    if (!check_plane(view, request.plane, outside))
+        return {};
+    const auto window = walk_window(scope, view.geometry, request, walk_reach(scope, *view.snapshot));
     if (!window)
         return {};
-    const auto first = region_of(window->west, window->south), last = region_of(window->east, window->north);
+    return walk_height_in_window(scope, view, *window, request, outcome);
+}
+
+std::optional<walk_anchor_window> walk_window(const fp::FpScope& scope, const tile_geometry& geometry,
+                                              height_request request, std::int32_t reach) {
+    if (reach < 0 || static_cast<std::uint32_t>(request.plane) >= static_cast<std::uint32_t>(geometry.plane_count))
+        return std::nullopt;
+    const float x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
+    const float z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
+    if (!(std::abs(x) < farthest_tile) || !(std::abs(z) < farthest_tile))
+        return std::nullopt;
+    const auto tile_x = truncate_i32(std::floor(x)), tile_z = truncate_i32(std::floor(z));
+    return walk_anchor_window{tile_x - reach, tile_x + reach, tile_z - reach, tile_z + reach};
+}
+
+height_result walk_height_in_window(const fp::FpScope& scope, const product_view& view,
+                                    const walk_anchor_window& window, height_request request,
+                                    product_outcome& outcome) {
+    const auto first = region_of(window.west, window.south), last = region_of(window.east, window.north);
     height_result highest{};
     for (auto rz = first.rz; rz <= last.rz; ++rz)
         for (auto rx = first.rx; rx <= last.rx; ++rx) {
             if (const auto* body = view.resident({rx, rz}))
-                raise(scope, view, *body, *window, request, highest, outcome);
+                raise(scope, view, *body, window, request, highest, outcome);
             if (outcome.failed())
                 return {};
         }
     return highest;
+}
+
+height_result walk_height_in_region(const fp::FpScope& scope, const product_view& view, const region_block& region,
+                                    const walk_anchor_window& window, height_request request,
+                                    product_outcome& outcome) {
+    height_result highest{};
+    raise(scope, view, region, window, request, highest, outcome);
+    return outcome.failed() ? height_result{} : highest;
 }
 
 ray_hit raycast_walk_surface(const fp::FpScope& scope, const version& snapshot, const ray_request& request,

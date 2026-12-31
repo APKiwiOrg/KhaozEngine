@@ -2302,6 +2302,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_lowest_corner(const void* vi
                                                                   const khaoz_tiles_corner_range* range,
                                                                   int16_t* height,
                                                                   khaoz_tiles_product_outcome* outcome);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_query_walk_height(const void* view, int32_t plane,
+                                                                khaoz_tiles_height_point point,
+                                                                khaoz_tiles_height_result* height,
+                                                                khaoz_tiles_product_outcome* outcome);
 
 #ifdef __cplusplus
 }

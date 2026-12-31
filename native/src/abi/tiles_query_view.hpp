@@ -1,9 +1,9 @@
 #pragma once
 
 #include "tiles_product_io.hpp"
+#include "worlddata/tiles/walk_rows.hpp"
 
 #include <array>
-#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -11,29 +11,25 @@ namespace khaoz::worlddata::tiles {
 
 class held_tile_queries {
   public:
-    held_tile_queries(std::shared_ptr<const version> owner, product_need need)
-        : owner_(std::move(owner)), view_(product_view_of(*owner_, need)) {}
+    held_tile_queries(const fp::FpScope& scope, std::shared_ptr<const version> owner, product_need need)
+        : owner_(std::move(owner)), view_(product_view_of(*owner_, need)),
+          walk_reach_(view_.catalog ? walk_reach(scope, *view_.catalog, view_.geometry.tile_size) : -1) {}
 
-    [[nodiscard]] product_view read() const { return view_; }
-    [[nodiscard]] const tile_geometry& geometry() const noexcept { return view_.geometry; }
-    [[nodiscard]] const region_block* resident(region_coord coord) const {
-        constexpr auto mask = side - 1;
-        const auto col = static_cast<unsigned>(coord.rx) & mask, row = static_cast<unsigned>(coord.rz) & mask;
-        auto& entry = regions_[row * side + col];
-        const auto* body = entry.load(std::memory_order_relaxed);
-        if (body && body->coord == coord)
-            return body;
-        body = find_region(*owner_, coord);
-        if (body)
-            entry.store(body, std::memory_order_relaxed);
-        return body;
+    [[nodiscard]] product_view read() const {
+        auto read_view = view_;
+        read_view.resident_cache = &regions_;
+        return read_view;
     }
+    [[nodiscard]] const tile_geometry& geometry() const noexcept { return view_.geometry; }
+    [[nodiscard]] const region_block* resident(region_coord coord) const { return regions_.find(*owner_, coord); }
+    [[nodiscard]] std::int32_t surface_reach() const noexcept { return walk_reach_; }
+    [[nodiscard]] bool has_catalog() const noexcept { return view_.catalog != nullptr; }
 
   private:
-    static constexpr auto side = 4U;
     std::shared_ptr<const version> owner_;
     const product_view view_;
-    mutable std::array<std::atomic<const region_block*>, side * side> regions_{};
+    std::int32_t walk_reach_;
+    resident_read_cache regions_;
 };
 
 template <class Result, class Read>

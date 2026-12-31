@@ -76,14 +76,18 @@ struct region_axis {
     std::int32_t predecessor;
     std::int32_t last;
 
+    [[nodiscard]] bool has_predecessor() const noexcept { return predecessor < primary || predecessor > last; }
+
     [[nodiscard]] std::size_t size() const noexcept {
-        return static_cast<std::size_t>(last - primary + 1) + (predecessor != primary ? 1U : 0U);
+        return static_cast<std::size_t>(last - primary + 1) + (has_predecessor() ? 1U : 0U);
     }
 
     [[nodiscard]] std::int32_t at(std::size_t offset) const noexcept {
+        if (!has_predecessor())
+            return primary + static_cast<std::int32_t>(offset);
         if (offset == 0)
             return predecessor;
-        return primary + static_cast<std::int32_t>(offset) - (predecessor != primary ? 1 : 0);
+        return primary + static_cast<std::int32_t>(offset) - 1;
     }
 };
 

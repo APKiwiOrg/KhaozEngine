@@ -25,12 +25,19 @@ tile_coord step_from(tile_coord tile, corner_step step) noexcept {
     return {wrap_add(tile.x, step.west ? -1 : 0), wrap_add(tile.z, step.south ? -1 : 0), tile.plane};
 }
 
-std::int16_t lifted_cm(const tile_geometry& geometry, std::int32_t base_cm, std::int32_t plane) noexcept {
+std::int32_t plane_lift(const tile_geometry& geometry, std::int32_t plane) noexcept {
+    const auto plane_height_cm = truncate_i32(std::nearbyint(geometry.plane_height * 100.0F));
+    return wrap_multiply(plane, plane_height_cm);
+}
+
+std::int16_t lift_cm(std::int32_t base_cm, std::int32_t lift) noexcept {
     constexpr std::int32_t lowest = std::numeric_limits<std::int16_t>::min();
     constexpr std::int32_t highest = std::numeric_limits<std::int16_t>::max();
-    const auto plane_height_cm = truncate_i32(std::nearbyint(geometry.plane_height * 100.0F));
-    return static_cast<std::int16_t>(
-        std::clamp(wrap_add(base_cm, wrap_multiply(plane, plane_height_cm)), lowest, highest));
+    return static_cast<std::int16_t>(std::clamp(wrap_add(base_cm, lift), lowest, highest));
+}
+
+std::int16_t lifted_cm(const tile_geometry& geometry, std::int32_t base_cm, std::int32_t plane) noexcept {
+    return lift_cm(base_cm, plane_lift(geometry, plane));
 }
 
 void read_owned_run(const product_view& view, const region_block& body, tile_coord start,
@@ -58,11 +65,12 @@ void read_owned_run(const product_view& view, const region_block& body, tile_coo
         return;
     }
     const std::span values(source.data() + index, heights.size());
-    if (authored)
+    if (authored) {
         std::ranges::copy(values, heights.begin());
-    else
-        std::ranges::transform(values, heights.begin(),
-                               [&](auto cm) { return lifted_cm(view.geometry, cm, start.plane); });
+    } else {
+        const auto lift = plane_lift(view.geometry, start.plane);
+        std::ranges::transform(values, heights.begin(), [lift](auto cm) { return lift_cm(cm, lift); });
+    }
 }
 
 corner_sample sample_of(std::int16_t height_cm) noexcept {

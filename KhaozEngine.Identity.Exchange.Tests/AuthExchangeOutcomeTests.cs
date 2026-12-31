@@ -215,11 +215,11 @@ public class AuthExchangeOutcomeTests
         // A validator doing synchronous I/O before its first await never hands back a task to wait on, so a deadline
         // applied to that task alone starts only once the block is over.
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var entered = new ManualResetEventSlim();
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blocking = new ScriptedValidator("discord", (_, _) =>
         {
-            entered.TrySetResult();
+            entered.Set();
             release.Task.GetAwaiter().GetResult();
             exited.TrySetResult();
             return Task.FromResult(IdentityValidation.Verified(
@@ -240,7 +240,7 @@ public class AuthExchangeOutcomeTests
         {
             // Start the deadline only after the queued validator enters, so scheduling delay is not mistaken for a
             // failure to answer while synchronous provider work is blocked.
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(await DedicatedThread.Run(() => entered.Wait(TimeSpan.FromSeconds(15))), "The validator never started.");
             clock.ExpireDeadline();
             AuthExchangeResult result = await pending.WaitAsync(TimeSpan.FromSeconds(15));
 
@@ -252,7 +252,7 @@ public class AuthExchangeOutcomeTests
         finally
         {
             release.TrySetResult();
-            if (entered.Task.IsCompleted)
+            if (entered.IsSet)
                 await exited.Task.WaitAsync(TimeSpan.FromSeconds(15));
         }
     }

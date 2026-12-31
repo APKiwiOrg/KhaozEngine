@@ -1069,20 +1069,24 @@ jobs:
           PLAN: ${{ matrix.plan }}
           SHARD: ${{ matrix.shard }}
           NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
+          WINDOWS_VULKAN_CONTRACTS: ${{ matrix.windowsVulkanContracts }}
           PREBUILT: ${{ env.METAL_TEST_OUTPUT != '' && steps.pr-metal-tree.outputs.fallback != 'true' }}
         run: |
           target=KhaozEngine.slnx
           if [ "$NATIVE_RENDERER" = true ]; then
             target=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
-          elif [ -n "$SHARD" ]; then
+          elif [ -n "$SHARD" ] || [ "$WINDOWS_VULKAN_CONTRACTS" = true ]; then
             mkdir -p TestResults
             target=TestResults/gpu-build.slnx
             if [ "$PREBUILT" = true ]; then
               python3 -B scripts/metal-test-output.py check-workspace
               python3 -B scripts/metal-test-output.py solution "$PLAN" "$SHARD" "$target"
             else
-              python3 scripts/gpu-test-shards.py build-solution "$PLAN" "$SHARD" KhaozEngine.slnx "$target"
+              python3 scripts/gpu-test-shards.py build-solution "$PLAN" "${SHARD:-render-1}" KhaozEngine.slnx "$target"
             fi
+          fi
+          if [ "$WINDOWS_VULKAN_CONTRACTS" = true ]; then
+            dotnet sln "$target" add KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj --in-root
           fi
           echo "target=$target" >> "$GITHUB_OUTPUT"
 
@@ -1223,7 +1227,7 @@ jobs:
         shell: pwsh
         env:
           EVIDENCE: ${{ matrix.vulkanEvidence }}
-          VALIDATION: ${{ env.VULKAN_VALIDATION_ARMED }}
+          VALIDATION: ${{ matrix.windowsVulkanContracts && 'strict' || env.VULKAN_VALIDATION_ARMED }}
         run: |
           scripts/tests/windows-vulkan-drivers.test.ps1
           scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -Evidence:($env:EVIDENCE -eq 'true') `
@@ -1762,6 +1766,51 @@ jobs:
             --discovery "$results/discovery.jsonl"
           exit "$outcome"
 
+      - name: Run the Windows Vulkan provider contracts
+        if: ${{ !cancelled() && matrix.windowsVulkanContracts && steps.suite.outcome != 'skipped' }}
+        id: windows_vulkan_contracts
+        shell: bash
+        env:
+          KE_NATIVE_TESTS: '1'
+          KE_GPU_TESTS: '1'
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_DEVICE: llvmpipe
+          KE_VULKAN_REQUIRED: '1'
+          KE_VULKAN_VALIDATION: strict
+          KE_VULKAN_TEST_PROVIDER: candidate
+          KE_VULKAN_SUITE_EVIDENCE: ${{ github.workspace }}/TestResults/windows-vulkan-contracts/observations
+        run: |
+          set -euo pipefail
+          project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
+          filter='Category!=Diagnostic&VulkanFixture!=Required&VulkanFixture!=Window&FullyQualifiedName!~CandidateNativeAssetRefusals&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals'
+          results=TestResults/windows-vulkan-contracts
+          mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
+          sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"
+          outcome=0
+          dotnet test "$project" -c Release --no-build -m:1 --filter "$filter" --blame \
+            --logger 'trx;LogFileName=windows-vulkan-contracts.trx' --results-directory "$results" \
+            -- RunConfiguration.MaxCpuCount=1 xUnit.ParallelizeTestCollections=false || outcome=$?
+          python3 -B scripts/vulkan-suite-evidence.py check candidate "$KE_VULKAN_SUITE_EVIDENCE" "$results" \
+            "$results/receipt.json" --scope contracts --leg windows-vulkan-native --validation strict \
+            --library "$VULKAN_SUITE_NATIVE" --profile "$VULKAN_SUITE_PROFILE" --discovery "$results/discovery.jsonl"
+          exit "$outcome"
+
+      - name: List the Windows Vulkan provider fixtures on a focused run
+        if: ${{ !cancelled() && matrix.windowsVulkanContracts && matrix.shard == '' && steps.suite.outcome != 'skipped' }}
+        shell: bash
+        env:
+          KE_NATIVE_TESTS: '1'
+        run: |
+          project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
+          results=TestResults/windows-vulkan-contracts
+          for fixture in Required Window; do
+            sh scripts/vulkan-suite-discover.sh "$results/$fixture.jsonl" "VulkanFixture=$fixture" "$project"
+            wc -l "$results/$fixture.jsonl"
+          done
+          sh scripts/vulkan-suite-discover.sh "$results/startup-excluded.jsonl" \
+            'FullyQualifiedName~CandidateNativeAssetRefusals|FullyQualifiedName~PinnedStartupReportsLibraryAndDriverRefusals' "$project"
+          wc -l "$results/startup-excluded.jsonl"
+
       - name: Validate the Metal suite receipt
         id: metal_receipt
         if: always() && matrix.metalEvidence && !matrix.nativeRenderer && steps.suite.conclusion != 'skipped'
@@ -1821,6 +1870,7 @@ jobs:
             TestResults/vulkan-discovery.jsonl
             TestResults/vulkan-observations
             TestResults/vulkan-native-contracts
+            TestResults/windows-vulkan-contracts
             TestResults/vulkan-probe
             TestResults/*.trx
           if-no-files-found: error

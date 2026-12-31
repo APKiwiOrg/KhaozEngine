@@ -25,6 +25,7 @@ from native_stage import (domain_set, inventory_files, object_reuse_count, read_
 
 REPO = RESOLVER["REPO"]
 StageUnavailable = RESOLVER["StageUnavailable"]
+MAC_RECEIPT_MAX_BYTES = 256 * 1024
 MAC_OBJECT_ROW = re.compile(r"([0-9a-f]{64})  ((?:[A-Za-z0-9_.+-]+/)*[A-Za-z0-9_.+-]+\.(?:o|pch))")
 
 
@@ -171,7 +172,7 @@ def differing_files(fresh, partner, rid):
 
 def mac_objects(folder, source, reused):
     receipt, manifest = (folder / name for name in ("qualified-build.json", "shipping-objects.txt"))
-    if receipt.stat().st_size > 65536 or manifest.stat().st_size > 2 * 1024 * 1024:
+    if receipt.stat().st_size > MAC_RECEIPT_MAX_BYTES or manifest.stat().st_size > 2 * 1024 * 1024:
         raise ValueError("Mac object evidence is too large")
     record = json.loads(receipt.read_text())
     if record["rid"] != MAC_RID or record["source"] != source or object_reuse_count(MAC_RID, record) != reused:
@@ -336,7 +337,7 @@ def promote_mac(args):
         folder = work / "objects"
         size = mac_upload(folder, record, f"native-objects-build-{MAC_RID}")
         receipt = folder / "qualified-build.json"
-        if receipt.stat().st_size > 65536:
+        if receipt.stat().st_size > MAC_RECEIPT_MAX_BYTES:
             raise ValueError("Mac object receipt is too large")
         built = json.loads(receipt.read_text())
         if (built["rid"], built["source"], object_reuse_count(MAC_RID, built)) != (

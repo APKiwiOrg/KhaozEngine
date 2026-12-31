@@ -20,6 +20,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 RID = "linux-x64"
 TODAY = datetime.now(timezone.utc).isoformat()
 RERUNS = {"is being rerun": None, "failed when rerun": "failure", "passed again after the first list": "success"}
+MAC_NOTICE_INPUTS = [f"third_party/fixture/src/translation_unit_{index:04d}.cpp" for index in range(1500)]
 
 GH = """#!{python}
 import json, os, sys

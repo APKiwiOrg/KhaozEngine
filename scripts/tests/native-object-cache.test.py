@@ -12,7 +12,7 @@ import unittest
 from urllib.parse import quote
 
 from side_by_side import SideBySide
-from native_object_fixture import RID, SCRIPTS, Fixture
+from native_object_fixture import MAC_NOTICE_INPUTS, RID, SCRIPTS, Fixture
 import native_object_policy as policy
 from native_stage import LIBRARIES, library_path, read_inventory, write_inventory
 
@@ -253,7 +253,8 @@ class TakeOverTests(Fixture):
                 entry = read_inventory(stage)[policy.MAC_RID]
                 source = entry["source"] if fault != "wrong receipt" else {**entry["source"], "commit": self.commit}
                 digest = "a" * 64
-                receipt = {"rid": policy.MAC_RID, "source": source, "reused_objects": 0, "mac_toolchain": {"digest": digest}}
+                receipt = {"rid": policy.MAC_RID, "source": source, "reused_objects": 0,
+                           "mac_toolchain": {"digest": digest}, "notice_inputs": MAC_NOTICE_INPUTS}
                 archive = self.publish_upload(42, jobs[f"Build: native-{policy.MAC_RID}"], archive_name,
                                               {object_path: "compiled", "qualified-build.json": json.dumps(receipt)},
                                               conclusion="failure" if fault == "upload failed" else "success")

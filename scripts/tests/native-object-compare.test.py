@@ -5,7 +5,7 @@ import json
 import unittest
 
 from side_by_side import SideBySide
-from native_object_fixture import RID, TODAY, Fixture
+from native_object_fixture import MAC_NOTICE_INPUTS, RID, TODAY, Fixture
 from native_object_policy import MAC_RID
 from native_stage import library_path, read_inventory, symbol_path, write_inventory
 
@@ -15,7 +15,7 @@ MAC_OBJECT = "src/physics/CMakeFiles/Jolt.dir/body.cpp.o"
 def mac_evidence(stage, digest, sdk, object_name=MAC_OBJECT):
     entry = read_inventory(stage)[MAC_RID]
     return {"qualified-build.json": json.dumps(dict(rid=MAC_RID, source=entry["source"],
-            reused_objects=entry["reused_objects"], mac_toolchain=dict(digest=sdk * 64,
+            reused_objects=entry["reused_objects"], notice_inputs=MAC_NOTICE_INPUTS, mac_toolchain=dict(digest=sdk * 64,
             compiler="Apple clang fixture", sdk=f"MacOSX ({sdk})"))),
             "shipping-objects.txt": f"{digest * 64}  {object_name}\n"}
 

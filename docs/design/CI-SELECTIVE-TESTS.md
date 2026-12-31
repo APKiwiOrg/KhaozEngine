@@ -301,10 +301,20 @@ Live catalog, account and journal/world-store/commerce tests use the same build 
 SQL Server. Each suite has its own database environment, with separate journal and commerce
 databases for the server suite. Each selected filter must execute every fact. The water segment
 checks the same frozen differential corpus in both tiering modes in the jobs `Linux x64 water` and
-`macOS ARM64 water`, each with a Release build of the water roots and the Jolt canary alone. Linux
+`Linux ARM64 water`, each with a Release build of the water roots and the Jolt canary. The x64 job
 also checks census output isolation against its already built ordinary physics DLL, a separate census
 build and a private test package. The package verifies that the normal DLL stays unchanged and free of
 census code.
+
+`Linux ARM64 water` proves that the numbers do not depend on the processor. The kernel is C# with square
+root and fused multiply-add, so Linux on ARM64 shows what a Mac would, without taking one of the few hosted Macs. The
+job also runs the ordinary tests of the projects in `ARM64_SEGMENTS` of the planner, whose results rest on
+floating point: MapDoc.Physics, Movement, TileWorld.Physics and WorldData. It takes those of them that the scope
+selects, so it also runs without the water segment. The native jobs run only the native cases of these projects on ARM64.
+What only a Mac can show stays in `Test: native-managed-osx-arm64`. That job requires
+`ConfiguredHostedArchitecturesHaveANativeControlToken`, because macOS reads the floating point controls through its own
+library and layout, and the Jolt canary. It runs whenever `Linux ARM64 water` does, since all of these projects are
+registered native test projects and so select the native build.
 
 The job `Test: tooling` runs the script and hook fixtures on full runs and changes that
 reach their inputs. It reads no build output and starts right after Scope. The native build recipe is
@@ -346,8 +356,8 @@ failed full run to `ci-scope`, so a red library run makes the next push to `main
 
 Linux product builds stage a verified host part when they include a physics test or a test project
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
-candidate build roots as well as selected test roots. The ARM64 water build receives its own
-host part. `Build: product test output` stages none, and the jobs that take its output do it. Native build jobs upload current parts.
+candidate build roots as well as selected test roots. `Linux ARM64 water` receives the linux-arm64
+part, with world data. `Build: product test output` stages none, and the jobs that take its output do it. Native build jobs upload current parts.
 Scope reuses verified retained parts where
 possible and schedules a native build on a lookup miss. `Linux x64 product` runs the Jolt canary to
 verify its staged library. Each test part stages the domains its own roots require. Physics, ABI and

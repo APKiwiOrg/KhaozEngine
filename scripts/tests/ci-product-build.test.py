@@ -147,10 +147,10 @@ def check_test_stage_routing(matcher, rules, scratch):
     assert not retained['native'] and adapter in retained['test_roots'], retained
     water = plan(False, ['water-kernel'], plan_work)
     assert linux['physics_rids'] == ['linux-x64']
-    assert water['physics_rids'] == ['linux-x64', 'osx-arm64']
+    assert water['physics_rids'] == ['linux-x64']
     foundation = plan(False, ['foundation'], plan_work)
     assert foundation['physics_rids'] == foundation['native_test_rids'] == []
-    assert water['native_test_rids'] == water['physics_rids']
+    assert water['native_test_rids'] == ['linux-arm64', 'linux-x64']
     for segment in ('map-doc', 'compile-items-benchmark'):
         world_data = plan(False, [segment], plan_work)
         assert world_data['world_data_tests'] == world_data['build_roots']
@@ -173,6 +173,7 @@ def check_test_stage_routing(matcher, rules, scratch):
         '    "--host --allow-reused-objects --rid linux-x64"|'
         '"--host --allow-reused-objects --rid osx-arm64"|'
         '"--host --allow-reused-objects --rid win-x64"|'
+        '"--host --allow-reused-objects --rid linux-arm64 --world-data"|'
         '"--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
         '    "--host --allow-reused-objects --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    *) exit 2 ;;\n'
@@ -183,13 +184,15 @@ def check_test_stage_routing(matcher, rules, scratch):
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
     (stage / 'lib/linux-x64').mkdir(parents=True)
-    (stage / 'lib/osx-arm64').mkdir()
-    (stage / 'lib/win-x64').mkdir()
+    for rid in ('linux-arm64', 'osx-arm64', 'win-x64'):
+        (stage / 'lib' / rid).mkdir()
     (stage / 'inventory.json').touch()
     for route, rid, stage_plan, available in (
         ('retained-physics', 'linux-x64', retained, 'yes'),
         ('missing-world-data', 'linux-x64', world_data, 'no'),
         ('retained-world-data', 'linux-x64', world_data, 'yes'),
+        ('retained-arm64', 'linux-arm64', {**foundation, 'native_test_rids': ['linux-arm64']}, 'yes'),
+        ('missing-arm64', 'linux-arm64', {**foundation, 'native_test_rids': ['linux-arm64']}, 'no'),
         ('retained-pr', 'win-x64', {**foundation, 'pr_physics_rids': ['win-x64']}, 'yes'),
     ):
         destination = scratch / route
@@ -977,9 +980,9 @@ def check_linux_check_jobs():
     } | {
         name for name, job in jobs.items() if job.get('uses') or job.get('runs-on', '').startswith(('macos', 'windows'))
     }
-    assert {'water-arm64', 'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'} <= platform_jobs
+    assert {'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'} <= platform_jobs
 
-    outputs = dict.fromkeys(('full', 'build', 'water', 'physics', 'native', 'candidate',
+    outputs = dict.fromkeys(('full', 'build', 'water', 'arm64-tests', 'physics', 'native', 'candidate',
                              'pr-gpu', 'pr-terrain', 'pr-nav', 'pr-tooling'), 'true')
     outputs.update(reuse='false', segments='[]', **{'group-reuse': 'false', 'test-parts': '[1,2,3]', 'ready-build': 'true',
                    'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
@@ -1100,13 +1103,15 @@ def check_split_job_verdict():
         ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, 'skipped', {'linux', 'tooling'}),
         ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true', 'test-parts': '[1]'},
          'skipped', split - {'tooling', 'product-test-output'}),
+        ('the movement tests alone', 'synchronize', {'segments': '["movement"]', 'arm64-tests': 'true', 'test-parts': '[1]'},
+         'skipped', {'linux', 'product-tests', 'water-arm64'}),
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
         ('label removal with a stage miss', 'unlabeled', {'native': 'true', 'ready-build': 'true'}, 'success', NATIVE_MANAGED | {'native-worlddata'}),
         ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
-                   'native': 'false', 'candidate': 'false', 'test-parts': '[]', 'ready-build': 'false',
+                   'arm64-tests': 'false', 'native': 'false', 'candidate': 'false', 'test-parts': '[]', 'ready-build': 'false',
                    'pr-tooling-suites': '[]', **outputs}
         run = ScopedRun({
             'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/gpu-by-dispatch',
@@ -1138,7 +1143,7 @@ def load_finish(matcher, jobs):
 
 def full_scope_run(event, outputs=None):
     scope = {'full': 'true', 'reuse': 'false', 'group-reuse': 'false', 'native': 'true', 'candidate': 'true',
-             'build': 'true', 'water': 'true', 'physics': 'true', 'segments': '[]', 'test-parts': '[1,2,3]',
+             'build': 'true', 'water': 'true', 'arm64-tests': 'true', 'physics': 'true', 'segments': '[]', 'test-parts': '[1,2,3]',
              'windows-test-parts': json.dumps(planner()[0].full_windows_test_parts()), 'windows-test-stage': 'current',
              'ready-build': 'true', 'pr-gpu': 'true', 'pr-terrain': 'true', 'pr-nav': 'true', 'pr-tooling': 'true',
              'pr-tooling-suites': '["renderer","nav","items","coverage","physics-trace"]',
@@ -1154,9 +1159,8 @@ def check_unbuilt_native_consumers(matcher, jobs):
         'linux-x64': {'linux', 'product-tests', 'gpu-test-output', 'water-x64', 'native-managed-linux-x64',
                       'native-physics', 'native-gpu-linux-x64', 'native-gpu-faults-linux-x64',
                       'native-gpu-sanitized-linux-x64', 'native-gpu-osx-arm64', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
-        'linux-arm64': {'native-managed-linux-arm64', 'native-physics'},
-        'osx-arm64': {'water-arm64', 'native-managed-osx-arm64', 'native-gpu-osx-arm64',
-                      'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
+        'linux-arm64': {'water-arm64', 'native-managed-linux-arm64', 'native-physics'},
+        'osx-arm64': {'native-managed-osx-arm64', 'native-gpu-osx-arm64', 'gpu-pr-metal', 'terrain-pr-macos', 'tooling-pr-macos'},
         'win-x64': {'windows-tests', 'native-managed-win-x64', 'native-physics', 'gpu-pr', 'terrain-pr', 'tooling-pr'},
     }
     downstream = {'native-pack', 'native-smoke', 'native-smoke-unsupported'}
@@ -1294,6 +1298,7 @@ def merge_group_scope(scratch):
         'case "$*" in\n'
         '    "--host --allow-reused-objects --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$6" ;;\n'
         '    "--host --allow-reused-objects --rid linux-x64 --world-data") ;;\n'
+        '    "--host --allow-reused-objects --rid linux-arm64 --world-data") ;;\n'
         '    "--host --allow-reused-objects --rid win-x64"*) ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
@@ -1301,7 +1306,7 @@ def merge_group_scope(scratch):
     )
     resolver.chmod(0o755)
     stage = scratch / 'reuse-stage'
-    for rid in ('linux-x64', 'osx-arm64', 'win-x64'):
+    for rid in RIDS:
         (stage / 'lib' / rid).mkdir(parents=True)
     (stage / 'inventory.json').touch()
     url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
@@ -1996,6 +2001,10 @@ def check_solutions(matcher, rules, manifest, canonical, scratch):
     assert set(tests) == set(full['test_roots'])
     assert not set(tests) & set(outside)
     assert len(projects(scratch / 'water.slnx')) == 3
+    heavy = {f'KhaozEngine.{name}.Tests/KhaozEngine.{name}.Tests.csproj'
+             for name in ('MapDoc.Physics', 'Movement', 'TileWorld.Physics', 'WorldData')}
+    assert set(full['arm64_test_roots']) == set(projects(scratch / 'arm64-tests.slnx')) == heavy
+    assert set(projects(scratch / 'arm64-build.slnx')) == heavy | set(projects(scratch / 'water.slnx'))
     assert set(full['overlays']) == {'sql-accounts', 'sql-catalog', 'sql-server', 'water-kernel'}
 
     _, tokens, _ = matcher.select(rules, ['tools/Renderer.Perf.Tooling.Tests/Source.cs'])
@@ -2006,6 +2015,13 @@ def check_solutions(matcher, rules, manifest, canonical, scratch):
     assert all(token.startswith('compile-') for token in tokens)
     empty = plan(False, [], scratch)
     assert empty['build_roots'] == [] and not empty['native']
+    # A change of the terrain format alone reaches these tests and no water.
+    alone = plan(False, ['world-data'], scratch)
+    assert alone['arm64_test_roots'] == ['KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj']
+    assert not alone['overlays'] and alone['native_test_rids'] == ['linux-arm64', 'linux-x64'], alone
+    # The managed native job runs the few of these tests that need a Mac, so it has to run whenever the ARM64 job does.
+    for segment in (*planner()[0].ARM64_SEGMENTS, 'water-kernel'):
+        assert plan(False, [segment], scratch)['native'], segment
 
 
 def check_product_test_parts(scratch):

@@ -53,7 +53,7 @@ PARTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIE
 PRODUCT_PLANNER = runpy.run_path(str(ROOT / "scripts/ci-product-build.py"))
 PRODUCT_TEST_PARTS = PRODUCT_PLANNER["full_test_parts"]()
 WINDOWS_TEST_PARTS = PRODUCT_PLANNER["full_windows_test_parts"]()
-TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
+TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "Linux ARM64 water",
              "Test: native-lint", "Test: native-sanitized-linux-x64", "Build: GPU test output",
              "Build: product test output", *(f"Test: product ({part})" for part in PRODUCT_TEST_PARTS),
              "Build: Windows product test output", *(f"Test: product Windows ({part})" for part in WINDOWS_TEST_PARTS),

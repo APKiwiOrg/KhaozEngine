@@ -58,9 +58,8 @@ public sealed partial class PathFollower
     {
         if (_path is null || _path.Status == NavPathStatus.Unreachable) return false;
         IReadOnlyList<NavWaypoint> waypoints = _path.Waypoints;
-        int? agentLayer = _space?.LayerAt(position);
         int index = _index;
-        while (index < waypoints.Count && waypoints[index].Kind != NavWaypointKind.Drop && Reached(index, posXz, agentLayer))
+        while (index < waypoints.Count && waypoints[index].Kind != NavWaypointKind.Drop && Reached(index, position, posXz))
             index++;
         return index < waypoints.Count && waypoints[index].Kind == NavWaypointKind.Drop;
     }
@@ -70,17 +69,9 @@ public sealed partial class PathFollower
         output = default;
         if (_path is null || _index >= _path.Waypoints.Count ||
             _path.Waypoints[_index].Kind != NavWaypointKind.Drop) return false;
-        if (_space is null || _index == 0)
+        if (_map is null || _index == 0)
             throw new InvalidOperationException("A Drop requires a physical NavSpace and a mandatory source waypoint.");
-        NavWaypoint source = _path.Waypoints[_index - 1], landing = _path.Waypoints[_index];
-        NavGrid from = _space.Layers[source.Layer], to = _space.Layers[landing.Layer];
-        var (sx, sz) = from.CellOf(source.Position.X, source.Position.Y);
-        var (tx, tz) = to.CellOf(landing.Position.X, landing.Position.Y);
-        float sy = from.RestingHeightAt(sx, sz) ?? throw new InvalidOperationException("Drop source has no physical height.");
-        float ty = to.RestingHeightAt(tx, tz) ?? throw new InvalidOperationException("Drop landing has no physical height.");
-        Vector2 start = from.CellCenter(sx, sz), end = to.CellCenter(tx, tz);
-        var link = new NavLink(source.Layer, sx, sz, landing.Layer, tx, tz) { Kind = NavLinkKind.Drop };
-        _drop = new(link, new(start.X, sy, start.Y), new(end.X, ty, end.Y));
+        _drop = _map.Drop(_path, _index);
         output = DropOutput();
         return true;
     }

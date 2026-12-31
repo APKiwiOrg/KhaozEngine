@@ -72,16 +72,16 @@ public sealed partial class PathFollower
         return TickCore<TPlanning>(feet, goal.Anchor, radius, 0f, goal, preparingDrop: true);
     }
 
-    NavSpace? ResolvePlanningSpace(NavSpace? space)
+    NavRouteMap? ResolvePlanningMap(NavRouteMap? map)
     {
-        if (_config.Planning is not { } planning) return space;
+        if (_config.Planning is not { } planning) return map;
         if (_planner is not IIncrementalRegionPathPlanner { SupportsRequests: true } incremental)
             throw new ArgumentException("Planning needs a region planner that supports requests.", "config");
-        NavSpace plannerSpace = incremental.Space;
-        if (space is not null && !ReferenceEquals(space, plannerSpace))
-            throw new ArgumentException("The space must be the request planner's navigation space.", nameof(space));
+        NavRouteMap plannerMap = incremental.RouteMap;
+        if (map is not null && !map.IsSameAs(plannerMap))
+            throw new ArgumentException("The space must be the request planner's navigation space.", "space");
         incremental.ValidateWorkspaces(planning.Workspaces, _config.Budget);
-        return plannerSpace;
+        return plannerMap;
     }
 
     bool BeginPlanning(Vector3 position, NavGoalRegion region, float radius)

@@ -15,8 +15,8 @@ internal interface IIncrementalRegionPathPlanner : IRegionPathPlanner
     /// <summary>Whether this planner can run every engine-owned query operation under a request quota.</summary>
     bool SupportsRequests { get; }
 
-    /// <summary>The exact navigation space used by this planner's requests when <see cref="SupportsRequests"/> is true.</summary>
-    NavSpace Space { get; }
+    /// <summary>The map that this planner's requests are answered on when <see cref="SupportsRequests"/> is true.</summary>
+    NavRouteMap RouteMap { get; }
 
     /// <summary>Creates a pool of search workspaces that refuses a query above <paramref name="largestBudget"/>.</summary>
     /// <exception cref="NotSupportedException">The planner requires synchronous queries. Region goals require surface

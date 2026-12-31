@@ -98,7 +98,7 @@ public sealed class GridPathPlanner : IIncrementalRegionPathPlanner
 
     bool IIncrementalRegionPathPlanner.SupportsRequests => _hasRegionSurfaces;
 
-    NavSpace IIncrementalRegionPathPlanner.Space => _space;
+    NavRouteMap IIncrementalRegionPathPlanner.RouteMap => new NavSpaceRouteMap(_space);
 
     PathPlanWorkspaces IIncrementalRegionPathPlanner.CreateWorkspaces(int count, PathQueryBudget largestBudget)
     {

@@ -36,7 +36,7 @@ public sealed partial class MoveToRange
     /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options)
         : this(CreatePlanner(navigation, options),
-            navigation.Space, navigation.AllowsSegment, follow, options, navigation)
+            navigation.Map.Routes, navigation.AllowsSegment, follow, options, navigation)
     {
         if (options.SteerWhileSwimming && !navigation.Aquatic)
             throw new ArgumentException("Steering swimmers needs an aquatic profile.", nameof(options));
@@ -51,7 +51,8 @@ public sealed partial class MoveToRange
 
     internal MoveToRange(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options)
-        : this(planner, space, allowsSegment, follow, options, navigation: null)
+        : this(planner, new NavSpaceRouteMap(space ?? throw new ArgumentNullException(nameof(space))), allowsSegment,
+            follow, options, navigation: null)
     {
     }
 
@@ -62,19 +63,18 @@ public sealed partial class MoveToRange
         return options is { StraightenRoutes: true } ? new GroundPlanner(navigation, straighten: true) : navigation.Planner;
     }
 
-    private MoveToRange(IRegionPathPlanner planner, NavSpace space,
+    private MoveToRange(IRegionPathPlanner planner, NavRouteMap map,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options,
         GroundNavigation? navigation)
     {
         ArgumentNullException.ThrowIfNull(planner);
-        ArgumentNullException.ThrowIfNull(space);
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _navigation = navigation;
         _straightener = options.StraightenRoutes ? planner as IStraighteningPlanner : null;
         // The follower validates the planning pairing. Nothing sized by the options is allocated before it accepts.
         _follower = new PathFollower(planner,
-            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), space);
+            StrictConfig(follow ?? PathFollowConfig.Default, options.CarryThroughStraightRuns), map);
         if (options.Stall is { } stall) _stallRing = new RangeProgressRing(stall.WindowTicks);
         _admits = AllowsStep;
     }

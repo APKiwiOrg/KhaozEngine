@@ -9,15 +9,15 @@ internal sealed class GroundPursuitRoute
 {
     private readonly Vector3[] _feet;
     private readonly NavPath _path;
-    private readonly NavSpace _space;
+    private readonly NavRouteMap _map;
     private readonly Vector3 _origin;
     private Vector3 _legOrigin;
     private int _index;
 
-    private GroundPursuitRoute(NavPath path, NavSpace space, Vector3 origin, Vector3[] feet)
+    private GroundPursuitRoute(NavPath path, NavRouteMap map, Vector3 origin, Vector3[] feet)
     {
         _path = path;
-        _space = space;
+        _map = map;
         _origin = origin;
         _legOrigin = origin;
         _feet = feet;
@@ -26,7 +26,7 @@ internal sealed class GroundPursuitRoute
     internal Vector3 Endpoint => _feet[^1];
     internal Vector3 Active => _feet[_index];
 
-    internal static GroundPursuitDetail Validate(NavPath path, NavSpace space, NavGoalRegion goal,
+    internal static GroundPursuitDetail Validate(NavPath path, NavRouteMap map, NavGoalRegion goal,
         Vector3 start, Func<Vector3, Vector3, bool> allowsSegment, out GroundPursuitRoute? route)
     {
         route = null;
@@ -34,19 +34,10 @@ internal sealed class GroundPursuitRoute
         if (path.Status != NavPathStatus.Complete) return GroundPursuitDetail.UnreachableRoute;
         if (path.Waypoints.Count == 0) return GroundPursuitDetail.EmptyRoute;
         var feet = new Vector3[path.Waypoints.Count];
-        for (int i = 0; i < feet.Length; i++)
-        {
-            NavWaypoint waypoint = path.Waypoints[i];
-            if (waypoint.Kind != NavWaypointKind.Walk) return GroundPursuitDetail.NonWalkRoute;
-            if ((uint)waypoint.Layer >= (uint)space.Layers.Count ||
-                !float.IsFinite(waypoint.Position.X) || !float.IsFinite(waypoint.Position.Y))
-                return GroundPursuitDetail.InvalidEndpoint;
-            NavGrid grid = space.Layers[waypoint.Layer];
-            (int x, int z) = grid.CellOf(waypoint.Position.X, waypoint.Position.Y);
-            if (grid.RestingHeightAt(x, z) is not float height || !float.IsFinite(height))
-                return GroundPursuitDetail.InvalidEndpoint;
-            feet[i] = new(waypoint.Position.X, height, waypoint.Position.Y);
-        }
+        int walked = 0;
+        while (walked < feet.Length && path.Waypoints[walked].Kind == NavWaypointKind.Walk) walked++;
+        if (!map.TryRest(path, feet.AsSpan(0, walked))) return GroundPursuitDetail.InvalidEndpoint;
+        if (walked < feet.Length) return GroundPursuitDetail.NonWalkRoute;
         if (!goal.Contains(feet[^1])) return GroundPursuitDetail.InvalidEndpoint;
         // Validate the physical start and each kept segment, including shortcuts made by the straightener.
         Vector3 from = start;
@@ -55,24 +46,27 @@ internal sealed class GroundPursuitRoute
             if (!allowsSegment(from, to)) return GroundPursuitDetail.InvalidEntry;
             from = to;
         }
-        route = new(path, space, start, feet);
+        route = new(path, map, start, feet);
         return GroundPursuitDetail.None;
     }
 
     // A crossed waypoint may enter the next layer through segment admission. A third layer is off-route.
     // Without crossing, proximity only advances on the active layer and a refused shortcut still permits approach.
+    // Farther away the layer decides nothing, so it is asked only near the waypoint or past it.
     internal bool Advance(Vector3 position, float radius, Func<Vector3, Vector3, bool> allowsSegment)
     {
-        int layer = _space.LayerAt(position);
         while (_index < _feet.Length - 1)
         {
             bool passed = PassedActive(position, radius);
-            if (layer != _path.Waypoints[_index].Layer)
+            if (!passed && Distance(position, Active) > radius) break;
+            NavLevelAnswer active = OnLevel(_index, position);
+            if (active != NavLevelAnswer.Yes)
             {
                 if (!passed) break;
-                if (layer != _path.Waypoints[_index + 1].Layer) return false;
+                NavLevelAnswer next = OnLevel(_index + 1, position);
+                if (next == NavLevelAnswer.No && active == NavLevelAnswer.No) return false;
+                if (next != NavLevelAnswer.Yes) break;
             }
-            if (!passed && Distance(position, Active) > radius) break;
             if (!allowsSegment(position, _feet[_index + 1])) return !passed;
             _index++;
             _legOrigin = position;
@@ -99,8 +93,11 @@ internal sealed class GroundPursuitRoute
     private static float MaxAbsXz(Vector3 position) => MathF.Max(MathF.Abs(position.X), MathF.Abs(position.Z));
 
     internal bool AtTerminal(Vector3 position, float radius)
-        => _index == _feet.Length - 1 && _path.Waypoints[^1].Layer == _space.LayerAt(position)
-            && Distance(position, Endpoint) <= radius;
+        => _index == _feet.Length - 1 && Distance(position, Endpoint) <= radius
+            && OnLevel(_index, position) == NavLevelAnswer.Yes;
+
+    private NavLevelAnswer OnLevel(int index, Vector3 position)
+        => _map.OnLevel(_path, index, new(_origin.X, _origin.Z), position);
 
     internal double CorridorDistance(Vector3 position)
     {

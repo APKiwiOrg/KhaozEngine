@@ -215,9 +215,8 @@ public sealed partial class PathFollower
             return false;
 
         IReadOnlyList<NavWaypoint> waypoints = _path.Waypoints;
-        int? agentLayer = _space?.LayerAt(position);
         while (_index < waypoints.Count && waypoints[_index].Kind != NavWaypointKind.Drop
-            && Reached(_index, posXz, agentLayer))
+            && Reached(_index, position, posXz))
         {
             if (retainCompleteTerminal && _path.Status == NavPathStatus.Complete && _index == waypoints.Count - 1)
                 return true;
@@ -229,12 +228,9 @@ public sealed partial class PathFollower
             && waypoints[_index - 1].Kind == NavWaypointKind.Drop;
     }
 
-    // Whether the waypoint at index is reached under the configured radius, layer and passed-collinear checks.
-    bool Reached(int index, Vector2 posXz, int? agentLayer)
-    {
-        NavWaypoint waypoint = _path!.Waypoints[index];
-        return (Vector2.Distance(posXz, waypoint.Position) <= _config.AcceptRadius
-                && (agentLayer is null || waypoint.Layer == agentLayer.Value))
-            || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz, agentLayer));
-    }
+    // The level is asked last, because over the blocks of a path world it is a question of its own.
+    bool Reached(int index, Vector3 feet, Vector2 posXz)
+        => (Vector2.Distance(posXz, _path!.Waypoints[index].Position) <= _config.AcceptRadius
+                || (_config.ConsumePassedCollinearWaypoints && PassedWaypoint(index, posXz)))
+            && (_map is null || _map.OnLevel(_path, index, _planOriginXz, feet) == NavLevelAnswer.Yes);
 }

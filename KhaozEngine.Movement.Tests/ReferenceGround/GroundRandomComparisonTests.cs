@@ -87,18 +87,19 @@ public sealed class GroundRandomComparisonTests(ITestOutputHelper output)
             {
                 Vector3 to = Feet(random);
                 ReferenceRoute point = _reference.Ask(start, to, budget);
-                reached.Add(kind, point.Path, Check(point, view.Ask(view.ToPoint(start, to, budget, false)),
-                    view.Ask(view.ToPoint(start, to, budget, straighten))));
+                reached.Add(kind, point.Path, Check(point, Found(null, to, false), Found(null, to, straighten)));
                 return;
             }
 
             NavGoalRegion goal = Goal(random, kind);
             ReferenceRoute raw = _reference.Ask(start, goal, budget);
-            NavPath expected = Check(raw, view.Ask(view.ToRegion(start, goal, budget, false)),
-                view.Ask(view.ToRegion(start, goal, budget, straighten)));
+            NavPath expected = Check(raw, Found(goal, goal.Anchor, false), Found(goal, goal.Anchor, straighten));
 
             reached.Add(kind, raw.Path, expected);
             foreach (int quota in new[] { 1, 64 }) Sliced(random, start, goal, budget, straighten, quota, expected, label);
+
+            NavNativeRoute Found(NavGoalRegion? region, Vector3 to, bool straight)
+                => view.Map.FindPath(new(start, to, region, budget, straight), MissingBlocks.Close);
 
             NavPath Check(ReferenceRoute judged, NavNativeRoute found, NavNativeRoute final)
             {

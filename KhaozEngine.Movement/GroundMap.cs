@@ -1,0 +1,53 @@
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Navigation;
+
+namespace KhaozEngine.Movement;
+
+/// <summary>What a question does with a block of a path world that exists and is not loaded.</summary>
+internal enum MissingBlocks : byte
+{
+    /// <summary>The question ends there.</summary>
+    Stop,
+
+    /// <summary>The question asks for the block and waits until it is there.</summary>
+    Wait,
+
+    /// <summary>The block counts as ground where nobody stands.</summary>
+    Close,
+}
+
+/// <summary>A path question of a profile. Without a region the goal is a point.</summary>
+internal readonly record struct GroundQuestion(Vector3 Start, Vector3 Point, NavGoalRegion? Region,
+    PathQueryBudget Budget, bool Straighten);
+
+/// <summary>The map that a ground profile asks: a whole bake, or a path world whose blocks come and go.</summary>
+internal abstract class GroundMap
+{
+    /// <summary>What the body that follows a route asks.</summary>
+    internal abstract NavRouteMap Routes { get; }
+
+    /// <summary>Whether routes can be planned over several calls.</summary>
+    internal abstract bool SupportsRequests { get; }
+
+    /// <summary>Makes what the first question needs.</summary>
+    internal abstract void Prepare();
+
+    internal abstract bool AllowsSegment(Vector3 from, Vector3 to);
+
+    /// <summary>Whether a search from either point starts in one cell and the body may stand at both.</summary>
+    internal abstract bool SharesStart(Vector3 first, Vector3 second);
+
+    /// <summary>Runs one question to its end.</summary>
+    internal abstract NavNativeRoute FindPath(in GroundQuestion question, MissingBlocks missing);
+
+    /// <summary>The same question, spread over the calls of its owner.</summary>
+    internal abstract LeasedPathRequest Request(GroundPlanningWorkspaces pool, GroundPlanner planner,
+        in GroundQuestion question);
+
+    /// <summary>The same map for a view of the profile that leaves out more areas.</summary>
+    internal abstract GroundMap For(GroundNavigation view);
+
+    /// <summary>Adds the places of the square and of the point's own cell by row, column and height.</summary>
+    internal abstract GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet);
+}

@@ -180,9 +180,8 @@ public sealed partial class PathFollower
 {
     readonly IPathPlanner _planner;
     readonly PathFollowConfig _config;
-    // Resolves the agent's layer for waypoint advance and gives Drops their physical endpoints.
     // Synchronous callers can omit it for XZ-only advancement.
-    readonly NavSpace? _space;
+    readonly NavRouteMap? _map;
 
     // Keep the route reference adjacent to the index and cooldown so the synchronous reset
     // can clear them with a paired store.
@@ -219,10 +218,16 @@ public sealed partial class PathFollower
     /// <exception cref="ObjectDisposedException">The region planning pool is disposed.</exception>
     /// <exception cref="InvalidOperationException">Workspace validation overlaps another call into the pool.</exception>
     public PathFollower(IPathPlanner planner, PathFollowConfig? config = null, NavSpace? space = null)
+        : this(planner, config, space is null ? null : new NavSpaceRouteMap(space))
+    {
+    }
+
+    /// <summary>Follows routes over the map that the planner plans on.</summary>
+    internal PathFollower(IPathPlanner planner, PathFollowConfig? config, NavRouteMap? map)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _config = config ?? PathFollowConfig.Default;
-        _space = ResolvePlanningSpace(space);
+        _map = ResolvePlanningMap(map);
     }
 
     /// <summary>

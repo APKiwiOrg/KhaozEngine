@@ -19,7 +19,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
     public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
     {
         ValidateRadius(agentRadius);
-        return Publish(navigation.Ask(navigation.ToPoint(start, goal, budget, Straightens)));
+        return Publish(navigation.Map.FindPath(new(start, goal, null, budget, Straightens), MissingBlocks.Close));
     }
 
     public NavPath FindPath(Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget)
@@ -27,7 +27,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
         ArgumentNullException.ThrowIfNull(goal);
         ValidateRadius(agentRadius);
         RequireSurfaces();
-        return Publish(navigation.Ask(navigation.ToRegion(start, goal, budget, Straightens)));
+        return Publish(navigation.Map.FindPath(new(start, goal.Anchor, goal, budget, Straightens), MissingBlocks.Close));
     }
 
     /// <summary>Clears the visible straightened route and captures the one-shot fallback for this plan.</summary>
@@ -66,7 +66,7 @@ internal sealed class GroundPlanner(GroundNavigation navigation, bool straighten
 
     bool IIncrementalRegionPathPlanner.SupportsRequests => navigation.SupportsPlanningRequests;
 
-    NavSpace IIncrementalRegionPathPlanner.Space => navigation.Space;
+    NavRouteMap IIncrementalRegionPathPlanner.RouteMap => navigation.Map.Routes;
 
     PathPlanWorkspaces IIncrementalRegionPathPlanner.CreateWorkspaces(int count, PathQueryBudget largestBudget)
         => navigation.CreatePlanningWorkspaces(count, largestBudget);

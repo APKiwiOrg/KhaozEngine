@@ -16,6 +16,12 @@ public sealed class GroundPathWorldTests
 {
     private static readonly PathQueryBudget Budget = PathQueryBudget.Default;
 
+    private static NavNativeQuery Straight(GroundNavigation navigation, Vector3 from, Vector3 to)
+        => NavNativeQuery.ToPoint(from, to, navigation.AgentRadius, Budget, straighten: true);
+
+    private static NavNativeRoute Whole(GroundNavigation navigation, Vector3 from, Vector3 to)
+        => navigation.Map.FindPath(new(from, to, null, Budget, Straighten: true), MissingBlocks.Close);
+
     [Theory]
     [InlineData("two-layers", true)]
     [InlineData("drop", false)]
@@ -30,8 +36,8 @@ public sealed class GroundPathWorldTests
         for (int from = 0; from < feet.Length; from += 7)
             for (int to = from % 5; to < feet.Length; to += 11)
             {
-                NavNativeQuery query = navigation.ToPoint(feet[from], feet[to], Budget, straighten: true);
-                NavNativeRoute expected = navigation.Ask(query);
+                NavNativeQuery query = Straight(navigation, feet[from], feet[to]);
+                NavNativeRoute expected = Whole(navigation, feet[from], feet[to]);
                 khaoz_nav_answer answer = search.Start(world, query);
                 NavPath route = search.Path(answer);
                 Assert.Equal(expected.Path.Status, route.Status);
@@ -61,8 +67,8 @@ public sealed class GroundPathWorldTests
     {
         GroundNavigation navigation = CorpusFixtures.Create("flat").Map;
         Vector3[] feet = CorpusFixtures.AcceptedFeet(navigation);
-        NavNativeQuery query = navigation.ToPoint(feet[0], feet[^1], Budget, straighten: true);
-        NavPath expected = navigation.Ask(query).Path;
+        NavNativeQuery query = Straight(navigation, feet[0], feet[^1]);
+        NavPath expected = Whole(navigation, feet[0], feet[^1]).Path;
         NavNativeHandle world = PathWorldFixture.Load(navigation);
         using var search = new NavNativeSearch();
         khaoz_nav_answer answer = search.Start(world, query, workLimit: 1);
@@ -100,7 +106,7 @@ public sealed class GroundPathWorldTests
         Vector3[] feet = CorpusFixtures.AcceptedFeet(navigation);
         var requested = new khaoz_nav_world_question
         {
-            question = navigation.ToPoint(feet[0], feet[^1], Budget, straighten: true).Question,
+            question = Straight(navigation, feet[0], feet[^1]).Question,
             keep_route = 1,
         };
         var waypoints = new khaoz_nav_waypoint[256];

@@ -73,7 +73,7 @@ public sealed partial class GroundNavigation
         }
         if (!AllowTerrainDescents || Terrain is not null) throw new InvalidOperationException("Terrain ownership must be installed once on an enabled profile.");
         _terrain = new(this, evidence, terrainLinks, slopeCos);
-        _view = null;
+        Whole.Renew();
     }
     internal void RebindTerrainEvidence(PhysicsNavDescentEvidence evidence)
     {

@@ -13,7 +13,7 @@ public sealed class GroundPursuit
 {
     private readonly GroundNavigation? _navigation;
     private readonly IRegionPathPlanner _planner;
-    private readonly NavSpace _space;
+    private readonly NavRouteMap _map;
     private readonly Func<Vector3, Vector3, bool> _allowsSegment;
     private readonly PathFollowConfig _follow;
     private readonly PathQueryBudget _budget;
@@ -29,7 +29,7 @@ public sealed class GroundPursuit
     /// <exception cref="ArgumentException"><paramref name="follow"/> enables fixed-quota planning.</exception>
     public GroundPursuit(GroundNavigation navigation, PathFollowConfig? follow = null)
         : this(new GroundPlanner(navigation ?? throw new ArgumentNullException(nameof(navigation)), straighten: true),
-            navigation.Space, navigation.AllowsSegment, follow)
+            navigation.Map.Routes, navigation.AllowsSegment, follow)
     {
         _navigation = navigation;
     }
@@ -37,9 +37,15 @@ public sealed class GroundPursuit
     // Friend tests give their own planner. Hop, Drop and unknown waypoint kinds are still refused.
     internal GroundPursuit(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null)
+        : this(planner, new NavSpaceRouteMap(space ?? throw new ArgumentNullException(nameof(space))), allowsSegment, follow)
+    {
+    }
+
+    private GroundPursuit(IRegionPathPlanner planner, NavRouteMap map,
+        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
-        _space = space ?? throw new ArgumentNullException(nameof(space));
+        _map = map;
         _allowsSegment = allowsSegment ?? throw new ArgumentNullException(nameof(allowsSegment));
         _follow = follow ?? PathFollowConfig.Default;
         if (_follow.Planning is not null)
@@ -129,7 +135,7 @@ public sealed class GroundPursuit
     private GroundPursuitResult Plan(Vector3 feet, NavGoalRegion goal, float radius, GroundPursuitStatus status)
     {
         NavPath path = _planner.FindPath(feet, goal, radius, _budget);
-        GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _space, goal, feet, _allowsSegment, out var route);
+        GroundPursuitDetail detail = GroundPursuitRoute.Validate(path, _map, goal, feet, _allowsSegment, out var route);
         if (detail != GroundPursuitDetail.None)
             return Finish(GroundPursuitStatus.NoPath,
                 GroundPursuitAreaDiagnostic.Classify(_navigation, feet, goal, radius, _budget, detail));

@@ -10,7 +10,8 @@ public sealed partial class GroundNavigation
 {
     private readonly ProfileTuning _tuning;
     private readonly SwimFractions _swim;
-    private readonly NavAreaFootprint _footprint;
+    private readonly NavTraversalGraph? _graph;
+    private readonly NavAreaFootprint? _footprint;
 
     internal GroundNavigation(NavTraversalGraph graph, in MoveTuning tuning, NavAreaFootprint footprint)
         : this(graph, tuning, footprint, aquatic: false)
@@ -20,13 +21,11 @@ public sealed partial class GroundNavigation
     internal GroundNavigation(NavTraversalGraph graph, in MoveTuning tuning, NavAreaFootprint footprint, bool aquatic, float maxDropMetres = 0,
         bool allowTerrainDescents = false)
     {
-        Graph = graph;
+        _graph = graph;
         _tuning = new ProfileTuning(tuning.CapsuleRadius, tuning.CapsuleHalfHeight, tuning.MaxSlopeRadians, tuning.StepHeight);
         _swim = new SwimFractions(tuning.SwimEnterDepthFraction, tuning.SwimExitDepthFraction,
             tuning.SwimSurfaceSubmersionFraction);
         _footprint = footprint;
-        _nativeGate = new();
-        _searches = new();
         Aquatic = aquatic;
         MaxDropMetres = maxDropMetres == 0 ? 0 : maxDropMetres;
         AllowTerrainDescents = allowTerrainDescents;
@@ -36,6 +35,8 @@ public sealed partial class GroundNavigation
             MaxDropMetres = MaxDropMetres,
             AllowTerrainDescents = allowTerrainDescents
         }.ResolveKind(), tuning, MaxDropMetres, allowTerrainDescents);
+        _whole = new WholeGroundMap(this);
+        Map = MapForTests?.Invoke(this) ?? _whole;
         Planner = new GroundPlanner(this, straighten: false);
     }
 
@@ -58,25 +59,27 @@ public sealed partial class GroundNavigation
     public IRegionPathPlanner Planner { get; }
 
     /// <summary>The baked capsule radius in metres.</summary>
-    public float AgentRadius => Graph.AgentRadius;
+    public float AgentRadius => _graph?.AgentRadius ?? _tuning.Radius;
 
     /// <summary>The baked full capsule height in metres.</summary>
-    public float AgentHeight => Graph.AgentHeight;
+    public float AgentHeight => _graph?.AgentHeight ?? 2f * _tuning.HalfHeight;
 
-    internal NavTraversalGraph Graph { get; }
+    internal NavTraversalGraph Graph => _graph ?? throw NoWholeMap();
 
     internal double StepHeight => _tuning.Step;
 
     internal NavProfileIdentity Identity { get; }
 
     /// <summary>The area footprint over the captured columns, which a bake writes and shares across profiles.</summary>
-    internal NavAreaFootprint Footprint => _footprint;
+    internal NavAreaFootprint Footprint => _footprint ?? throw NoWholeMap();
+
+    private static InvalidOperationException NoWholeMap() => new("A profile over a path world holds no bake.");
 
     /// <summary>Checks captured footprint areas and every directed crossed graph edge.
     /// Unknown, padded, off-grid and incompatible-height endpoints fail. Cross-layer segments must
     /// be one accepted Stair link. This pure guard does not replace live collision resolution. Direct callers first
     /// call <see cref="Validate(EffectiveMovementBinding)"/> with their runtime binding.</summary>
-    public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet) => CheckWalkSegment(fromFeet, toFeet);
+    public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet) => Map.AllowsSegment(fromFeet, toFeet);
 
     private readonly record struct ProfileTuning(float Radius, float HalfHeight, float Slope, float Step);
     private readonly record struct SwimFractions(float Enter, float Exit, float Submersion);

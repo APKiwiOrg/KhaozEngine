@@ -1,7 +1,9 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_product_fixture.hpp"
+#include "tiles_trace_rows.hpp"
 #include "tiles_walk_fixture.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
+#include "worldstore_checks.hpp"
 
 #include <algorithm>
 #include <array>
@@ -39,11 +41,14 @@ catalog_archetype solid(const char* key, float height) {
     return entry;
 }
 
-test::product_input collider_world() {
+test::product_input collider_world(region_coord region = {0, 0}) {
     constexpr std::size_t side = region_edge;
-    auto body = level({0, 0}, 100,
-                      {placed(1, "wall", {4, 4, 0}), placed(2, "low", {8, 8, 0}), placed(2, "high", {8, 8, 0}),
-                       placed(3, "deck", {12, 12, 0})});
+    const auto tile = [&](std::int32_t at) {
+        return tile_coord{region.rx * region_edge + at, region.rz * region_edge + at, 0};
+    };
+    auto body = level(region, 100,
+                      {placed(1, "wall", tile(4)), placed(2, "low", tile(8)), placed(2, "high", tile(8)),
+                       placed(3, "deck", tile(12)), placed(4, "dropped", tile(16))});
     auto underlay = std::vector<std::uint16_t>(side * side, 1);
     auto settings = std::vector<std::uint8_t>(side * side, tile_setting::NoDraw);
     auto heights = std::vector<std::int16_t>(side * side, 100);
@@ -60,9 +65,18 @@ test::product_input collider_world() {
     auto rejected_deck = deck(0.5F);
     rejected_deck.min_x = 1.0F;
     rejected_deck.max_x = 0.0F;
+    auto dropped = solid("dropped", 1.0F);
+    dropped.collision_boxes.emplace().push_back(catalog_box{});
     return test::catalog_world({std::move(body)},
                                {std::move(wall), solid("low", 1.0F), solid("high", 2.0F),
-                                walkable(std::string("deck"), {1, 1}, test::walk::slots{deck(0.5F), rejected_deck})});
+                                walkable(std::string("deck"), {1, 1}, test::walk::slots{deck(0.5F), rejected_deck}),
+                                std::move(dropped)});
+}
+
+std::string hex(const std::uint8_t (&bytes)[32]) {
+    digest256 digest{};
+    std::ranges::transform(bytes, digest.begin(), [](std::uint8_t value) { return static_cast<std::byte>(value); });
+    return digest_hex(digest);
 }
 
 } // namespace
@@ -71,7 +85,7 @@ TEST_SUITE("tiles_colliders") {
     TEST_CASE("static collider rows and their digest keep the managed answer") {
         test::product_document document;
         const auto held = document.publish(collider_world());
-        std::array<khaoz_tiles_collider_row, 7> rows{};
+        std::array<khaoz_tiles_collider_row, 8> rows{};
         std::array<khaoz_tiles_vec3, 6> vertices{};
         std::array<std::int32_t, 6> indices{};
         const khaoz_tiles_collider_options options{0.25F, 3.0F, 0.25F};
@@ -104,7 +118,7 @@ TEST_SUITE("tiles_colliders") {
         CHECK(indices.front() == -9);
         buffers.point_capacity = counts.points_required;
         REQUIRE(read() == KHAOZ_OK);
-        REQUIRE(counts.rows_written == rows.size() - 1);
+        REQUIRE(counts.rows_written == rows.size() - 2);
         REQUIRE(counts.points_written == vertices.size());
         const std::array<std::uint8_t, 6> kinds{KHAOZ_TILES_COLLIDER_GROUND,  KHAOZ_TILES_COLLIDER_WALL,
                                                 KHAOZ_TILES_COLLIDER_BLOCKED, KHAOZ_TILES_COLLIDER_OBJECT,
@@ -122,22 +136,19 @@ TEST_SUITE("tiles_colliders") {
         CHECK(rows[3].half_extents.y == 0.5F);
         CHECK(rows[4].half_extents.y == 1.0F);
         CHECK(rows[5].half_extents.y == 0.125F);
-        digest256 hash{};
-        std::ranges::transform(counts.hash, hash.begin(),
-                               [](std::uint8_t value) { return static_cast<std::byte>(value); });
-        CHECK(digest_hex(hash) == "03b063e3b7ca1213a72395ad17479b0c45489cba10293f8a423fdfb35796a546");
+        CHECK(hex(counts.hash) == "03b063e3b7ca1213a72395ad17479b0c45489cba10293f8a423fdfb35796a546");
     }
 
-    TEST_CASE("ground sizing fits exactly and short buffers stay untouched") {
+    TEST_CASE("ground and collider exports keep the translated negative region answer") {
         test::product_document document;
-        const auto held = document.publish(collider_world());
+        const auto held = document.publish(collider_world({-1, -1}));
         khaoz_tiles_ground_snapshot_buffers buffers{};
         khaoz_tiles_ground_snapshot_counts counts{};
         khaoz_tiles_product_outcome outcome{};
         khaoz_tiles_refusal refusal{};
-        const auto read = [&] {
-            return khaoz_tiles_read_ground_snapshot(held.lease.token, &held.context, 1, &buffers, &counts, &outcome,
-                                                    &refusal);
+        const auto read = [&](std::uint8_t content_id = 1) {
+            return khaoz_tiles_read_ground_snapshot(held.lease.token, &held.context, content_id, &buffers, &counts,
+                                                    &outcome, &refusal);
         };
         REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         REQUIRE(counts.cells_required == 1);
@@ -152,10 +163,105 @@ TEST_SUITE("tiles_colliders") {
         CHECK(cell.x == 99);
         CHECK(triangles.front().first.x == 99.0F);
         buffers.triangle_capacity = counts.triangles_required;
+        --buffers.cell_capacity;
+        REQUIRE(read() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK((counts.cells_written == 0 && counts.triangles_written == 0));
+        CHECK(cell.x == 99);
+        CHECK(triangles.front().first.x == 99.0F);
+        buffers.cell_capacity = counts.cells_required;
         REQUIRE(read() == KHAOZ_OK);
         CHECK(counts.cells_written == 1);
         CHECK(counts.triangles_written == 2);
-        CHECK(cell.x == 63);
-        CHECK(cell.z == 0);
+        CHECK((cell.x == -1 && cell.z == -64 && cell.first == 0 && cell.count == 2));
+        const float infinity = std::numeric_limits<float>::infinity();
+        CHECK(counts.minimum_y == std::nextafter(0.0F, -infinity));
+        CHECK(counts.maximum_y == std::nextafter(2.5F, infinity));
+        CHECK(triangles[0].first.y == 2.0F);
+        CHECK(triangles[0].third.y == 2.5F);
+        CHECK(hex(counts.fingerprint) == "dfda46a8dc19523fb1f595eeaca9a2c443ea32516699ff35dab4203140f7840f");
+
+        REQUIRE(read(2) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK((test::all_zero(counts) && test::all_zero(outcome) && test::all_zero(refusal)));
+        CHECK(cell.x == -1);
+
+        std::array<khaoz_tiles_collider_row, 8> rows{};
+        std::array<khaoz_tiles_vec3, 6> vertices{};
+        std::array<std::int32_t, 6> indices{};
+        const khaoz_tiles_collider_options options{0.25F, 3.0F, 0.25F};
+        const khaoz_tiles_collider_buffers collider_buffers{rows.data(), vertices.data(), indices.data(), 8, 6};
+        khaoz_tiles_collider_counts collider_counts{};
+        REQUIRE(khaoz_tiles_read_colliders(held.lease.token, &held.context, &options, &collider_buffers,
+                                           &collider_counts, &outcome, &refusal) == KHAOZ_OK);
+        REQUIRE((collider_counts.rows_written == 6 && collider_counts.points_written == 6));
+        CHECK((test::all_zero(outcome) && test::all_zero(refusal)));
+        CHECK((rows[0].region.rx == -1 && rows[0].region.rz == -1));
+        CHECK((rows[0].position.x == -64.0F && rows[0].position.z == 64.0F));
+        CHECK((vertices[1].x == 64.0F && vertices[1].y == 2.0F));
+        CHECK((rows[1].position.x == -60.0F && rows[1].position.z == 59.5F));
+        CHECK((rows[2].tile.x == -62 && rows[2].tile.z == -62));
+    }
+
+    TEST_CASE("collider export reports missing height identifiers and rejects invalid options") {
+        auto input = collider_world({-1, -1});
+        input.catalog.value().archetypes.at(1).collision_height.reset();
+        test::product_document document;
+        const auto held = document.publish(input);
+        std::array<khaoz_tiles_collider_row, 8> rows{};
+        std::array<khaoz_tiles_vec3, 6> positions{};
+        std::array<std::int32_t, 6> indices{};
+        const khaoz_tiles_collider_buffers buffers{rows.data(), positions.data(), indices.data(), 8, 6};
+        khaoz_tiles_collider_counts counts{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        const auto read = [&](const khaoz_tiles_collider_options& options) {
+            return khaoz_tiles_read_colliders(held.lease.token, &held.context, &options, &buffers, &counts, &outcome,
+                                              &refusal);
+        };
+        rows.front().kind = 255;
+        REQUIRE(read({0.25F, 3.0F, 0.25F}) == KHAOZ_OK);
+        CHECK((counts.rows_written == 0 && counts.points_written == 0 && rows.front().kind == 255));
+        CHECK(test::all_zero(outcome));
+        CHECK((refusal.present == 1 && refusal.has_reason == 1 && refusal.family == KHAOZ_TILES_FAMILY_WORLD));
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_COLLIDER_COLLISION_HEIGHT_MISSING);
+        CHECK((refusal.scalar_presence & KHAOZ_TILES_HAS_OBJECT_ID) != 0);
+        CHECK(refusal.object_id == 2);
+
+        std::uint32_t size{};
+        REQUIRE(khaoz_tiles_read_refusal(refusal.detail, nullptr, 0, &size) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        std::vector<std::uint8_t> bytes(size);
+        REQUIRE(khaoz_tiles_read_refusal(refusal.detail, bytes.data(), size, &size) == KHAOZ_OK);
+        REQUIRE(khaoz_tiles_release_refusal(refusal.detail) == KHAOZ_OK);
+        trace::row_reader fields(std::as_bytes(std::span(bytes)));
+        const auto count = fields.word();
+        REQUIRE(count == 3);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto header = fields.word();
+            const auto value = fields.block();
+            trace::row_reader field(value);
+            switch (header & 0xffffU) {
+            case KHAOZ_TILES_FIELD_ARCHETYPE_ID:
+                CHECK((header >> 16U) == (0x100U | KHAOZ_TILES_WIRE_UTF8));
+                CHECK(std::ranges::equal(value, std::as_bytes(std::span("low", std::size_t{3}))));
+                break;
+            case KHAOZ_TILES_FIELD_COLLISION_KIND:
+                CHECK((header >> 16U) == (0x100U | KHAOZ_TILES_WIRE_I32));
+                CHECK(trace::integer(field) == static_cast<std::int32_t>(collision_kind::solid));
+                break;
+            case KHAOZ_TILES_FIELD_TILE:
+                CHECK((header >> 16U) == (0x100U | KHAOZ_TILES_WIRE_TILE_COORD));
+                CHECK(trace::integer(field) == -56);
+                CHECK(trace::integer(field) == -56);
+                CHECK(trace::integer(field) == 0);
+                break;
+            default:
+                FAIL_CHECK("Unexpected missing height identifier " << (header & 0xffffU));
+                break;
+            }
+        }
+        fields.end();
+
+        REQUIRE(read({0.25F, 3.0F, 0.0F}) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK((test::all_zero(counts) && test::all_zero(outcome) && test::all_zero(refusal)));
+        CHECK(rows.front().kind == 255);
     }
 }

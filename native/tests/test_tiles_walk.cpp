@@ -172,6 +172,22 @@ TEST_SUITE("tiles_walk") {
                           ray_from({129.5F, 5.0F, -0.5F}, down)});
     }
 
+    TEST_CASE("WalkRayKeepsTheDeckInANegativeRegion") {
+        test::product_document document;
+        const auto world =
+            document.publish(catalog_world({level({-1, -1}, 100, {stored_object("deck", {-54, -54, 0})})},
+                                           {walkable("deck", {1, 1}, slots{deck(0.5F)})}));
+        const auto request = ray_from({-53.5F, 5.0F, 53.5F}, down);
+        khaoz_tiles_ray_hit hit{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        REQUIRE(khaoz_tiles_raycast_walk_surface(world.lease.token, &world.context, &request, &hit, &outcome,
+                                                 &refusal) == KHAOZ_OK);
+        constexpr khaoz_tiles_ray_hit expected{{-54, -54, 0}, {-53.5F, 1.5F, 53.5F}, 3.5F, 1, {}};
+        CHECK(test::same_bytes(hit, expected));
+        CHECK((all_zero(outcome) && all_zero(refusal)));
+    }
+
     TEST_CASE("WalkExportsLeaveSharedStorageAloneAndClearTheRest") {
         test::product_document document;
         const auto world = document.publish_drafted(export_world());

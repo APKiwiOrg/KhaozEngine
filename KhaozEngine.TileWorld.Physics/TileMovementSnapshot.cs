@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using KhaozEngine.Physics;
 
 namespace KhaozEngine.TileWorld.Physics;
 
@@ -45,7 +46,7 @@ internal sealed class TileMovementSnapshot
         }
         finally
         {
-            // The ground keeps the one view it samples, so nothing asks the captured document again.
+            // The ground's retained view supplies height reads after the private writer closes.
             _captured.Native?.End();
         }
     }
@@ -72,6 +73,13 @@ internal sealed class TileMovementSnapshot
 
     internal float Height(float x, float z) => Resident(x, z) ? _ground.HeightAt(x, z) : float.NaN;
     internal Vector3 Normal(float x, float z) => Resident(x, z) ? _ground.NormalAt(x, z) : new(float.NaN);
+
+    internal TriangleMeshShape WeakGroundMesh(RegionCoord region, Vector3[] vertices, int[] indices)
+    {
+        var document = _captured;
+        var heights = _ground.HeightView;
+        return new(vertices, indices, () => TileColliderBuilder.BuildGroundMesh(document, region, heights));
+    }
 
     bool Resident(float x, float z)
     {

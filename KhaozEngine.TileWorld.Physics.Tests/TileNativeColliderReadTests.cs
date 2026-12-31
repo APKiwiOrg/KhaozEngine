@@ -1,6 +1,10 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Physics;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
@@ -9,6 +13,7 @@ using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsTestData;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
+[Collection("AllocSensitive")]
 public sealed class TileNativeColliderReadTests
 {
     [Theory]
@@ -22,8 +27,12 @@ public sealed class TileNativeColliderReadTests
         var candidate = TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: null);
 
         Assert.Equal(original.Colliders.Count, candidate.Colliders.Count);
-        Assert.Equal(TileColliderAnswerOracle.Capture(document, original),
-            TileColliderAnswerOracle.Capture(document, candidate));
+        var expected = TileColliderAnswerOracle.Capture(document, original);
+        Assert.Equal(expected, TileColliderAnswerOracle.Capture(document, candidate));
+
+        var collected = TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: null);
+        CollectMeshes();
+        Assert.Equal(expected, TileColliderAnswerOracle.Capture(document, collected));
 
         var regions = document.Regions.Keys.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToArray();
         var options = new TileColliderOptions();
@@ -72,15 +81,45 @@ public sealed class TileNativeColliderReadTests
     }
 
     [Fact]
-    public void ARebuiltGroundMeshUsesTheVerticesCapturedBeforeAnEdit()
+    public async Task ARebuiltGroundMeshUsesTheVerticesCapturedBeforeAnEdit()
+    {
+        var capture = CaptureAndReleaseSource();
+        CollectMeshes();
+        Assert.False(capture.Document.IsAlive);
+        Assert.False(capture.Vertices.IsAlive);
+        Assert.False(capture.Indices.IsAlive);
+
+        using var start = new Barrier(2);
+        var positionsFirst = DedicatedThread.Run(() =>
+        {
+            start.SignalAndWait();
+            var positions = capture.Mesh.Vertices;
+            return (Positions: MemoryMarshal.AsBytes(positions.AsSpan()).ToArray(), Indices: capture.Mesh.Indices);
+        });
+        var indicesFirst = DedicatedThread.Run(() =>
+        {
+            start.SignalAndWait();
+            var indices = capture.Mesh.Indices;
+            return (Positions: MemoryMarshal.AsBytes(capture.Mesh.Vertices.AsSpan()).ToArray(), Indices: indices);
+        });
+        foreach (var result in await Task.WhenAll(positionsFirst, indicesFirst))
+        {
+            Assert.Equal(capture.ExpectedPositions, result.Positions);
+            Assert.Equal(capture.ExpectedIndices, result.Indices);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static (TriangleMeshShape Mesh, WeakReference Document, WeakReference Vertices, WeakReference Indices,
+        byte[] ExpectedPositions, int[] ExpectedIndices) CaptureAndReleaseSource()
     {
         var document = FlatWorld();
         var catalogs = Catalogs();
         var candidate = TileWorldColliders.Build(document, catalogs, options: null, capturedWorldId: "test");
         var ground = Assert.Single(candidate.Colliders);
         var mesh = Assert.IsType<TriangleMeshShape>(ground.Shape);
-        var positions = mesh.Vertices.ToArray();
-        var indices = mesh.Indices.ToArray();
+        var positions = mesh.Vertices;
+        var indices = mesh.Indices;
 
         document.SetCornerHeightCm(0, 0, 0, 137);
         var updated = Assert.IsType<TriangleMeshShape>(Assert.Single(
@@ -89,5 +128,10 @@ public sealed class TileNativeColliderReadTests
         Assert.NotEqual(positions[0].Y, updated.Vertices[0].Y);
         Assert.Equal(positions, mesh.Vertices);
         Assert.Equal(indices, mesh.Indices);
+        document.Native?.End();
+        return (mesh, new(document), new(positions), new(indices), MemoryMarshal.AsBytes(positions.AsSpan()).ToArray(),
+            indices.ToArray());
     }
+
+    static void CollectMeshes() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
 }

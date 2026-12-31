@@ -40,13 +40,12 @@ public sealed class ConvexHullShape(Vector3[] points) : PhysicsShape
     public Vector3[] Points { get; } = points;
 }
 
-/// <summary>A triangle mesh in local space.</summary>
+/// <summary>A triangle mesh in local space. Tile world mesh arrays are copies for reading.</summary>
 public sealed class TriangleMeshShape : PhysicsShape
 {
     readonly Vector3[]? _vertices;
     readonly int[]? _indices;
-    readonly WeakMeshArray<Vector3>? _lazyVertices;
-    readonly WeakMeshArray<int>? _lazyIndices;
+    readonly WeakMeshArrays? _lazy;
 
     public TriangleMeshShape(Vector3[] vertices, int[] indices)
     {
@@ -54,14 +53,13 @@ public sealed class TriangleMeshShape : PhysicsShape
         _indices = indices;
     }
 
-    internal TriangleMeshShape(Func<Vector3[]> buildVertices, Func<int[]> buildIndices)
+    internal TriangleMeshShape(Vector3[] vertices, int[] indices, Func<(Vector3[] Vertices, int[] Indices)> rebuild)
     {
-        _lazyVertices = new(buildVertices);
-        _lazyIndices = new(buildIndices);
+        _lazy = new(vertices, indices, rebuild);
     }
 
-    public Vector3[] Vertices => _lazyVertices is null ? _vertices! : _lazyVertices.Value;
-    public int[] Indices => _lazyIndices is null ? _indices! : _lazyIndices.Value;
+    public Vector3[] Vertices => _lazy is null ? _vertices! : _lazy.Vertices;
+    public int[] Indices => _lazy is null ? _indices! : _lazy.Indices;
 }
 
 /// <summary>One child of a <see cref="CompoundShape"/>, placed at a local pose.</summary>

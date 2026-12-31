@@ -16,6 +16,7 @@ internal sealed class CapturedTileGround
 
     readonly Dictionary<(int X, int Z), DrawnGroundTriangle[]> _cells;
     readonly TileGroundSampler _sampler;
+    internal TileQueryView HeightView { get; }
     internal float TileSize { get; }
     internal string Fingerprint { get; }
 
@@ -23,7 +24,8 @@ internal sealed class CapturedTileGround
     {
         TileSize = document.TileSize;
         _cells = snapshot.Cells;
-        _sampler = new(document, regions, this, TileNativeWorld.Of(document).AcquireQueries());
+        HeightView = TileNativeWorld.Of(document).AcquireQueries();
+        _sampler = new(document, regions, this, HeightView);
         Fingerprint = snapshot.Fingerprint;
     }
 
@@ -52,7 +54,8 @@ internal sealed class CapturedTileGround
         if (sources is not null)
             foreach (var (x, z, plane) in sources)
                 CaptureRegion(document, x, z, plane);
-        _sampler = new(document, regions, this, TileNativeWorld.Of(document).AcquireQueries());
+        HeightView = TileNativeWorld.Of(document).AcquireQueries();
+        _sampler = new(document, regions, this, HeightView);
         Fingerprint = ComputeFingerprint(regions);
     }
 

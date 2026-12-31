@@ -20,26 +20,31 @@ static partial class TileColliderBuilder
     {
         foreach (RegionCoord region in regions)
         {
-            TileGroundMesh mesh = TileGroundTriangles.Build(document, region, Plane);
+            var mesh = BuildGroundMesh(document, region);
             if (mesh.Indices.Length == 0) continue;
-
-            // A backend mesh is one-sided and its front is cross(C-A, B-A), the side a clockwise triangle faces.
-            // The tile ground is counter-clockwise seen from above, so swapping B and C turns that front up, the
-            // same swap the terrain's collision mesh makes.
-            int[] source = mesh.Indices;
-            var indices = new int[source.Length];
-            for (int t = 0; t + 2 < source.Length; t += 3)
-            {
-                indices[t] = source[t];
-                indices[t + 1] = source[t + 2];
-                indices[t + 2] = source[t + 1];
-            }
             Vector3 origin = TileWorldSpace.ToWorld(region.OriginX, 0f, region.OriginZ, document.TileSize);
-            into.Add(new TileCollider(TileColliderKind.Ground, new TriangleMeshShape(mesh.Positions, indices),
+            into.Add(new TileCollider(TileColliderKind.Ground, new TriangleMeshShape(mesh.Vertices, mesh.Indices),
                                       Pose.At(origin)));
             provenance?.Add(TileColliderProvenance.Capture(FormattableString.Invariant($"ground/{region.Rx}/{region.Rz}/0"), into[^1])
                 with { GroundRegion = region });
         }
+    }
+
+    internal static (Vector3[] Vertices, int[] Indices) BuildGroundMesh(TileWorldDocument document,
+        RegionCoord region, TileQueryView? heightView = null)
+    {
+        var mesh = TileGroundTriangles.BuildCore(document, region, Plane, heightView);
+        // Swap the drawn winding so the front of the one-sided physics mesh faces up.
+        var source = mesh.Indices;
+        if (source.Length == 0) return (mesh.Positions, []);
+        var indices = new int[source.Length];
+        for (int t = 0; t < source.Length; t += 3)
+        {
+            indices[t] = source[t];
+            indices[t + 1] = source[t + 2];
+            indices[t + 2] = source[t + 1];
+        }
+        return (mesh.Positions, indices);
     }
 
     internal static void AddBlocked(TileWorldDocument document, RegionCoord[] regions, float height,

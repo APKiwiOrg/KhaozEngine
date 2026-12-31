@@ -25,6 +25,7 @@ public sealed partial class TileWorldColliders
         var rows = TileNativeColliderRows.Read(hold, regions.Length, options.WallThickness,
             options.BlockedHeight ?? document.PlaneHeight, options.WalkSurfaceThickness);
         var snapshot = TileNativeColliderRows.Capture(hold, regions.Length, capturedWorldId is null);
+        var captured = new TileMovementSnapshot(document, regions, snapshot);
         var colliders = new TileCollider[rows.Rows.Length];
         var owners = new TileColliderProvenance[rows.Rows.Length];
         for (int i = 0; i < rows.Rows.Length; i++)
@@ -32,7 +33,7 @@ public sealed partial class TileWorldColliders
             var row = rows.Rows[i];
             var kind = (TileColliderKind)row.Kind;
             PhysicsShape shape = row.Vertices is { } vertices
-                ? PackedTileGroundMesh.Create(vertices, row.Indices!)
+                ? captured.WeakGroundMesh(row.Region, vertices, row.Indices!)
                 : new BoxShape(row.HalfExtents);
             colliders[i] = new(kind, shape, new Pose(row.Position, row.Orientation));
             string owner = kind switch
@@ -46,10 +47,11 @@ public sealed partial class TileWorldColliders
                 GroundRegion = kind == TileColliderKind.Ground ? row.Region : null,
             };
         }
-        var captured = new TileMovementSnapshot(document, regions, snapshot);
         string worldId = capturedWorldId ?? snapshot.ContentId!;
         var medium = new TileMediumSampler(document, catalogs, regions, worldId, captured);
-        return new TileWorldColliders(colliders, rows.Hash, new TileGroundSampler(document, regions), medium,
+        var built = new TileWorldColliders(colliders, rows.Hash, new TileGroundSampler(document, regions), medium,
             owners, worldId, captured, DescribeExtent(document, regions, owners, captured, medium));
+        GC.KeepAlive(rows.Rows);
+        return built;
     }
 }

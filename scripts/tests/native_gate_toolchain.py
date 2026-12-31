@@ -102,8 +102,13 @@ def ninja(native, folder):
     log = folder / ".ninja_log"
     known = json.loads(log.read_text()) if log.exists() else {}
     before = dict(known)
+    selected = {path: product for path, product in products().items()
+                if "--target" not in ARGUMENTS or product[1] == after("--target")}
+    outputs = {object_of(source) for _, _, sources in selected.values() for source in sources}
     for entry in json.loads((folder / "compile_commands.json").read_text()):
         output, target = entry["output"], folder / entry["output"]
+        if output not in outputs:
+            continue
         command, read = known.get(output, (None, []))
         if command == entry["arguments"] and target.exists() and not is_newer(map(Path, read), target):
             continue
@@ -114,12 +119,12 @@ def ninja(native, folder):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(f"{' '.join(entry['arguments'][1:-4])}\n{text}")
         known[output] = [entry["arguments"], [str(file) for file in files]]
-    for path, (_, _, members) in products().items():
+    for path, (_, _, members) in selected.items():
         objects = [folder / object_of(source) for source in members]
         if not (folder / path).exists() or is_newer(objects, folder / path):
             (folder / path).write_text("".join(file.read_text() for file in objects))
             known[path] = [members, []]
-    if known != before or not log.exists() or is_newer([folder / path for path in products()], log):
+    if known != before or not log.exists() or is_newer([folder / path for path in selected], log):
         log.write_text(json.dumps(known))
     (folder / "deps.txt").write_text("".join(
         f"{output}: #deps {len(files)}, deps mtime 1 (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"

@@ -18,6 +18,23 @@ DATABASE = "lint/compile_commands.json"
 Unit = namedtuple("Unit", "source output arguments directory")
 
 
+def has_native_objects(folder):
+    """Tell whether a completed configure has left native objects in this folder."""
+    if not all((folder / name).is_file() for name in ("CMakeCache.txt", "build.ninja")):
+        return False
+    try:
+        with (folder / ".ninja_log").open(encoding="utf-8", errors="replace") as log:
+            for row in log:
+                fields = row.split("\t")
+                if len(fields) == 5 and fields[3].endswith(".o"):
+                    path = Path(fields[3])
+                    if not path.is_absolute() and ".." not in path.parts and (folder / path).is_file():
+                        return True
+    except OSError:
+        return False
+    return False
+
+
 class NativeBuild:
     def __init__(self, tree, preset):
         self.tree = tree

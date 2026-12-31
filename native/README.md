@@ -8002,11 +8002,18 @@ producer run, attempt, job and upload digest to the RID, ABI, digest and path of
 loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
-`KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
-cache entry, or a matching hosted RID part. On a hosted miss, `--allow-local-build` and
-`--allow-reused-objects` allow a local stage from the native gate's dev preset for the host RID.
-The wrapper passes both flags. The resolver takes the gate's working build receipt if it still
-stands, or runs its `native-build` part with all domains. Both use the same worktree build folder and lock.
+`KhaozNativeLibPath` first, then an explicit `KHAOZ_NATIVE_STAGE` or a matching cache entry.
+The wrapper passes `--allow-local-build` and `--allow-reused-objects` to enable a local stage from the
+native gate's dev preset for the host RID. When this worktree already has a configured build with native
+objects and its committed `native/` tree differs from the locally known `origin/main` tree, it builds
+locally before looking for a hosted part. This avoids searching hosted runs for a changed tree when most
+of the build can be reused. A cold worktree, a matching main tree, or an unknown main tree tries hosted
+parts first and builds locally on a miss.
+
+The local stage takes the gate's working build receipt if it still stands. Otherwise it runs the same
+configure and build step with all domains and the `khaoz_native` target. Both use the same worktree build
+folder and lock. The targeted build leaves the test programs and the full build receipt for the gate,
+which reuses the library's objects when it builds the remaining targets.
 
 Incremental staging requires the committed `native/` tree and checks it again before publishing.
 It reuses byte checks in the worktree for files with the same committed blob and filesystem identity.

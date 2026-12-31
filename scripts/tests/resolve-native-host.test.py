@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 from zipfile import ZipFile
 
 from side_by_side import SideBySide
@@ -968,6 +970,8 @@ sys.exit(main())
         presets.write_text(json.dumps(entries))
         self.git("add", "native")
         self.git("commit", "-qm", "Provide a development preset")
+        self.env["FIXTURE_HOST_RID"] = RID
+
         tree = self.git("rev-parse", "HEAD:native")
         original = self.temp / "cache/khaozengine/native-host" / tree / f"{RID}-incremental"
         library = original / library_path(RID)
@@ -977,7 +981,6 @@ sys.exit(main())
             native_inputs=tree, rid=RID, preset=f"{RID}-dev", domains=fixtures["shipping_domains"](self.repo),
             abi=abi_version(native), library_sha256=sha256(library), incremental=True,
         )))
-        self.env["FIXTURE_HOST_RID"] = RID
         return original
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
@@ -1113,8 +1116,53 @@ sys.exit(main())
         self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1", code=25)
 
 
+class LocalStageOrder(unittest.TestCase):
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
+    def test_local_stage_skips_hosted_lookup_only_for_a_warm_divergent_build(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import native_host_stage as host
+        import native_incremental_stage as staging
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        tree, older = "a" * 40, "b" * 40
+        source = {"native_inputs": tree}
+        args = SimpleNamespace(rid=RID, checkout=None, allow_ci_build=False, allow_local_build=True,
+                               allow_reused_objects=True, world_data=False, render=False, same_run_stage=None,
+                               physics_qualification=None)
+        preset = f"{RID}-dev"
+        folder = root / f"native/out/build/{preset}"
+        local, hosted_stage = root / "local", root / "hosted"
+        hosted = (hosted_stage / library_path(RID)).parent
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(root), "GITHUB_ACTIONS": "false"}))
+        self.enterContext(mock.patch.multiple(host, NATIVE=root / "native", host_rid=lambda: RID,
+                                              require_tools=lambda rid: None,
+                                              subprocess=SimpleNamespace(check_output=lambda *args, **kwargs: "physics")))
+        self.enterContext(mock.patch.multiple(staging, development_preset=lambda *args: preset,
+                                              checked_source=lambda path: source,
+                                              abi_version=lambda path: abi_version(ROOT / "native")))
+        self.enterContext(mock.patch.object(staging.IncrementalStage, "build", return_value=local))
+
+        for build, main, expected in (("cold", older, hosted), ("configured", older, hosted),
+                                      ("warm", older, local), ("warm", tree, hosted), ("warm", None, hosted)):
+            with self.subTest(build=build, main=main):
+                if build != "cold":
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "CMakeCache.txt").touch()
+                    (folder / "build.ninja").touch()
+                    (folder / ".ninja_log").write_text("# ninja log v7\n0\t20\t0\tworld.cpp.o\t1663719874c474b6\n")
+                if build == "warm":
+                    (folder / "world.cpp.o").touch()
+                ref = SimpleNamespace(returncode=int(main is None), stdout=main or "")
+                with mock.patch.object(staging, "subprocess", SimpleNamespace(run=lambda *args, **kwargs: ref)):
+                    result = host.resolve_host(args, None, lambda *args, **kwargs: hosted_stage,
+                                               FileNotFoundError, ConnectionError)
+                self.assertEqual(result, expected)
+
+
 def load_tests(loader, _tests, _pattern):
-    return SideBySide(loader.loadTestsFromTestCase(ResolveHostTests))
+    return unittest.TestSuite([SideBySide(loader.loadTestsFromTestCase(ResolveHostTests)),
+                               loader.loadTestsFromTestCase(LocalStageOrder)])
 
 
 if __name__ == "__main__":

@@ -193,17 +193,22 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
     incremental = IncrementalStage(local.parent, rid, source, domains, native, preset) if preset else None
     if incremental and incremental.path.exists():
         return incremental.read()
-    try:
-        stage = hosted_stage(part, domains, source, rid=rid, native=native,
-                             allow_reused_objects=args.allow_reused_objects)
-    except (stage_unavailable, github_unavailable) as error:
-        if not (ci_build or (allow_local and isinstance(error, stage_unavailable))):
-            raise
-        if incremental:
-            print(f"native-stage: {error} Building the {rid} host library with the native gate.", file=sys.stderr)
-            require_tools(rid)
-            return incremental.build()
-        print(f"native-stage: {error} Qualifying the {rid} host library.", file=sys.stderr)
-        archives = cache / "native-build-tool-archives" if ci_build else None
-        return build_local_library(local, rid, source, local_domains, native=native, archive_cache=archives)
-    return (stage / library_path(rid)).parent
+    if incremental and incremental.prefers_build():
+        reason = "This worktree has native objects and its native tree differs from origin/main."
+    else:
+        try:
+            stage = hosted_stage(part, domains, source, rid=rid, native=native,
+                                 allow_reused_objects=args.allow_reused_objects)
+        except (stage_unavailable, github_unavailable) as error:
+            if not (ci_build or (allow_local and isinstance(error, stage_unavailable))):
+                raise
+            reason = str(error)
+        else:
+            return (stage / library_path(rid)).parent
+    if incremental:
+        print(f"native-stage: {reason} Building the {rid} host library with the native gate.", file=sys.stderr)
+        require_tools(rid)
+        return incremental.build()
+    print(f"native-stage: {reason} Qualifying the {rid} host library.", file=sys.stderr)
+    archives = cache / "native-build-tool-archives" if ci_build else None
+    return build_local_library(local, rid, source, local_domains, native=native, archive_cache=archives)

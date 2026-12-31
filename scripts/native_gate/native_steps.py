@@ -59,7 +59,12 @@ class NativeCompile(Step):
         if budget and left < budget / 3:
             raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
         jobs = min(gate.options.jobs, os.cpu_count() or 1)
-        self.call(log, "cmake", "--build", "--preset", gate.preset, "-j", jobs, folder=gate.root / "native", budget=left)
+        target = self.details.get("target")
+        targets = ("--target", target) if target else ()
+        self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
+                  folder=gate.root / "native", budget=left)
+        if target:
+            return {}
         self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
         gate.trust_build()
         return {"outputs": gate.built}

@@ -97,8 +97,9 @@ def make_step(gate, description):
     return STEPS[description["type"]](gate, description["name"], **description["details"])
 
 
-def native_part(gate):
-    return Part("native-build", "build", [native_steps.NativeCompile(gate, "native build")])
+def native_part(gate, target=None):
+    details = {"target": target} if target else {}
+    return Part("native-build", "build", [native_steps.NativeCompile(gate, "native build", **details)])
 
 
 class Planner:

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import shutil
 import stat
@@ -11,6 +12,7 @@ import tempfile
 
 from native_binary_identity import check_binary_identity
 from native_gate.gate import DEV, STATE, Gate, Options, native_preset
+from native_gate.native_build import has_native_objects
 from native_gate.receipts import read_json, write_json
 from native_gate.tools import in_ci
 from native_source import git_command, pack_source_identity, verify_contents
@@ -82,6 +84,16 @@ class IncrementalStage:
         check_binary_identity(self.identity["rid"], library)
         return library.parent
 
+    def prefers_build(self):
+        folder = self.native / "out/build" / self.identity["preset"]
+        if not has_native_objects(folder):
+            return False
+        main = subprocess.run(
+            [*git_command(self.native), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main:native"],
+            capture_output=True, text=True, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        )
+        return main.returncode == 0 and main.stdout.strip() != self.identity["native_inputs"]
+
     def _check_working_tree(self):
         git = git_command(self.native)
         changed = subprocess.check_output([*git, "-c", "core.fileMode=true", "-c", "core.fsmonitor=false",
@@ -108,12 +120,12 @@ class IncrementalStage:
                     raise ValueError(f"The gate's preset or domains changed. {RETRY}")
                 _drop_old_runs(gate)
                 summary = Summary(gate)
-                if not _build_native(gate, choose_runner(root, gate.ci, stdout=sys.stderr), summary):
+                runner = choose_runner(root, gate.ci, stdout=sys.stderr)
+                if not _build_native(gate, runner, summary, target="khaoz_native"):
                     checked_source(self.native, expected)
                     self._check_working_tree()
                     raise ValueError(f"The native gate build failed. See {gate.run}")
-                gate.trust_build()
-                return self._publish(Path(gate.build.product("khaoz_native")))
+                return self._publish(Path(gate.build_folder.product("khaoz_native")))
         except GateError as error:
             raise ValueError(str(error)) from error
 

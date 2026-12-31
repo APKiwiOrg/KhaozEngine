@@ -7,8 +7,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from native_gate_fixture import DEV_BUILD, RENDER_CPP, ROOT, GateCase, Inside, without
+from native_gate_fixture import DEV_BUILD, RENDER_CPP, ROOT, GateCase, Inside
 from native_gate.configure_probes import CAPTURE, ProbeAnswers
+from native_gate.gate import STATE
 from native_gate.native_steps import NativeCompile
 from native_gate.steps import StepFailed
 
@@ -102,13 +103,19 @@ class LocalStageBuilds(GateCase):
         stage = self.stage()
         library = stage.build() / "libkhaoz_native.dylib"
         self.assertIn("int stage_input = 1;", library.read_text())
-        gate = self.fixture.gate(*without("native"))
-        self.assertIn("native build", gate.states("unchanged"), gate.output)
+        folder = self.fixture.root / DEV_BUILD
+        program = folder / "khaoz_native_tests"
+        self.assertFalse(program.exists())
+        self.assertFalse(any((self.fixture.root / STATE / "receipts").glob("native-build-*/*.json")))
+        obj = next(folder.rglob("render.cpp.o"))
+        compiled = obj.stat().st_mtime_ns
+        self.build()
+        self.assertTrue(program.is_file())
+        self.assertEqual(obj.stat().st_mtime_ns, compiled)
 
         self.fixture.replace(RENDER_CPP, "stage_input = 1", "stage_input = 2")
         self.fixture.commit("Change a native source")
-        gate = self.fixture.gate(*without("native"))
-        self.assertIn("native build", gate.states("passed"), gate.output)
+        self.build()
         with mock.patch.object(NativeCompile, "perform", side_effect=StepFailed("Build cannot run again")):
             library = self.stage().build() / "libkhaoz_native.dylib"
         self.assertIn("int stage_input = 2;", library.read_text())

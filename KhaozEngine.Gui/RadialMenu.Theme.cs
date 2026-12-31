@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Gui.Styles;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
+using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Gui;
 
@@ -17,7 +18,7 @@ public sealed partial class RadialMenu
     private readonly WidgetPart[] _themeSegments = new WidgetPart[MaximumEntryCount];
     private readonly WidgetPart[] _themeChoices = new WidgetPart[MaximumChoiceCount];
     private WidgetPart _themeCentre;
-    private int _pressedThemeEntry = -1;
+    private Pointer? _themePointer;
 
     private void DrawThemed(SpriteBatch batch, Texture2D white, SpriteFont legacyFont, IconAtlas? icons, WidgetPaint paint)
     {
@@ -25,9 +26,11 @@ public sealed partial class RadialMenu
         SpriteFont font = paint.Font(legacyFont, segment);
         EnsureDrawCache(white, font, icons);
         paint.BeginWindow(Bounds);
+        int pressed = _themePointer is { IsDown: true } pointer
+            ? EntryAt(pointer.PressOrigin, _center, _entries.Length, Metrics) : -1;
         for (int i = 0; i < _entries.Length; i++)
         {
-            var state = WidgetPaint.State(_entries[i].Enabled, i == _pressedThemeEntry,
+            var state = WidgetPaint.State(_entries[i].Enabled, i == pressed,
                 selected: i == LockedEntryIndex, hovered: i == HighlightedEntryIndex);
             Vector4 ink = paint.Arc(_center, Metrics.InnerRadius, Metrics.OuterRadius, _drawStarts[i], _drawSweeps[i],
                 segment, state, ref _themeSegments[i]);

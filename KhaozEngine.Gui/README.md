@@ -1460,15 +1460,14 @@ existing contracts. When no native theme is active, controls use the regular spr
 When drawing a long list, iterate from `ScrollablePanel.VisibleItems.Start` up to its exclusive `End`.
 The range uses the same row metrics as `ItemBounds` and hit-testing. Put row draws between `BeginClip` and
 `EndClip` to crop sprite content and theme effects. `WindowStack` closes each window's light layer before
-it starts the next window. A radial menu uses its own segment and ring geometry with the theme's fills and ink. Picture-only radial styles
-use the artwork's alpha-weighted color on the arc.
-
+it starts the next window. A radial menu uses its own segment and ring geometry with the theme's fills and ink.
+Picture-only radial styles use the artwork's alpha-weighted color on the arc.
 
 A widget can select another style for each exposed part. Default colours come from the theme. Custom text colours
 and progress fill tints are applied to the theme's ink and fill respectively. Text fields use the same font for
 layout and drawing, including the measured caret and selection. Single-line fields scroll the text to keep the
-editing caret visible. Multiline layout resolves the theme through the font's surface or the last themed batch,
-including when layout happens before drawing.
+editing caret visible. Multiline layout follows the last drawing destination. Before its first draw, the widget
+uses the font's surface to find the theme.
 
 The dropdown requests the icons `open` and `up`. The window close button requests `close`.
 They draw a geometric fallback when a theme omits the icon.
@@ -1476,8 +1475,8 @@ They draw a geometric fallback when a theme omits the icon.
 A theme font is a borrowed `SpriteFont` for a text style. Its metrics follow reloads, player size and compact
 layout. Measure it before drawing or in Update. The theme factor gives pixels per theme unit. The frame's pass
 scale gives pixels per caller unit and defaults to 1. The font reports the native pixel metrics divided by its
-pass scale. Bind the font for the pixel, point or design pass where its measurements are used. A drawing scale
-multiplies the entire layout. The batch applies its viewport, transform and scissor to the resulting text.
+pass scale. `GameApp` uses its effective point scale for `Font` measurements. Custom loops supply the
+pixels per unit used for layout when they prepare the frame. A drawing scale multiplies the entire layout. The batch applies its viewport, transform and scissor to the resulting text.
 `DrawString` and `DrawStringOutlined` accept these fonts in a native canvas pass. `DrawStringRuns` refuses
 them because splitting the text at colour boundaries would lose pair kerning. The `text.number` style and its
 descendants use equal figures.

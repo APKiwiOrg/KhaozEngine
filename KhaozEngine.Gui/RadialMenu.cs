@@ -212,8 +212,7 @@ namespace KhaozEngine.Gui
         /// </summary>
         public bool Update(Pointer pointer, float dt, bool quickSelect)
         {
-            _pressedThemeEntry = IsOpen && pointer is not null && pointer.IsDown
-                ? EntryAt(pointer.PressOrigin, _center, _entries.Length, Metrics) : -1;
+            _themePointer = pointer;
             ArgumentNullException.ThrowIfNull(pointer);
             ClearFrameFlags();
             ClearQuickSelectPreview();

@@ -616,8 +616,10 @@ typedef struct khaoz_nav_leg_body {
 /* YES takes a stand of the level in the column of the feet, and the feet have to rest on it: it is the nearest to */
 /* them by the height of khaoz_nav_rest_heights at their very point, the lower one of two, it lies less than the */
 /* body's height over them, and no captured surface on which the body could be instead can be nearer. */
+/* The column under the middle of the feet decides, as for the start of a search. So a body that hangs on the rim of a */
+/* deck is on the level below it. Between the middles of two columns that a step joins the ground counts as even. */
 /* NO says that the level has a stand in that column and the feet do not rest on it, or that it has none and another */
-/* stand lies within a step of them. A leg whose stand the list does not have gets NO too. */
+/* stand lies within a step of them. A leg gets NO too when the list does not have the stand at its nearer end. */
 /* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world, or */
 /* where a surface can slope up or down to the feet and carries no stand that says so. Go on towards the waypoint and */
 /* ask again. A waypoint always lies on a stand, and a body that rests in its column, on that stand, always gets YES. */

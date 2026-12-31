@@ -3497,7 +3497,12 @@ Only the height in the middle of its column is known of a surface. Towards the f
 each cell, and on a slope a capsule rests above the floor straight under it, by up to
 `radius * (sqrt(1 + 2 * (step / cell)^2) - 1)`. Where the feet could be on such a slope the answer is `UNSURE`. In the
 middle of a column nothing is open, so a creature that goes on gets its answer there. A stand with steps to all sides
-rests as its floor slopes, and its height at the feet says it exactly.
+rests as its floor slopes, and its height at the feet says it. Between the middles of the columns that a step joins the
+ground counts as even: the bake has no hollow or hump between them, and neither does a route.
+
+*Rims.* The column under the middle of the feet decides, as it does for the start of a search and on a whole map. So a
+body that hangs on the rim of a deck, with its middle beyond the edge, is on the level below. It goes on, comes down and
+follows its route. `UNSURE` would hold it there when the waypoint lies right under it.
 
 *Holes.* A level never goes on behind a hole: what stands there may be another deck behind a rail.
 
@@ -3509,7 +3514,8 @@ matter. It takes four bytes for each surface and body, and nothing in a level bl
 
 Ask for a body that something carries, or that has come down in the column where it lands. In the air over a deck the
 answer can be yes. On the way to the first waypoint `from.rank` is `KHAOZ_NAV_NO_RANK`, and a greater one is refused as a
-wrong argument. A leg whose stand the list does not have gets `NO`.
+wrong argument. A leg gets `NO` when the list does not have the stand from which its level is followed: the one at its
+nearer end, or where it ends when the level changes on the way.
 
 The stand under a body has the rank that `khaoz_nav_find_rests` names when both can answer. It reads the column of the
 feet alone, so it also answers where a block that the rest question needs around them is not loaded.

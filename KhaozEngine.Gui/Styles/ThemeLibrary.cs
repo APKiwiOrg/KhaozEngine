@@ -1,0 +1,27 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace KhaozEngine.Gui.Styles;
+
+/// <summary>The themes that the program offers, each with a name and a folder.</summary>
+internal sealed class ThemeLibrary
+{
+    /// <summary>The name of the theme file in the folder of each theme.</summary>
+    internal const string FileName = "theme.json";
+
+    private readonly Dictionary<string, string> _folders = new(StringComparer.Ordinal);
+
+    /// <summary>Offers a theme. The folder itself belongs to the program and may be reached through a link.</summary>
+    internal void Register(string name, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        if (!ThemeNames.IsThemeName(name))
+            throw new ArgumentException("The name of a theme has small letters, figures and hyphens.", nameof(name));
+        if (!_folders.TryAdd(name, Path.GetFullPath(folder)))
+            throw new ArgumentException("A theme with this name is registered.", nameof(name));
+    }
+
+    internal bool TryFolder(string name, out string folder) => _folders.TryGetValue(name, out folder!);
+}

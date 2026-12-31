@@ -24,6 +24,9 @@
     <EmbeddedResource Include="Gui/Fixtures/PLAY_CHANGELOG.md">
       <LogicalName>PLAY_CHANGELOG.md</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Gui/Fixtures/NeutralTheme.json">
+      <LogicalName>NeutralTheme.json</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.App/KhaozEngine.App.csproj" />

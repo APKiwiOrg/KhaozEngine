@@ -1402,3 +1402,146 @@ Rect marker = Layout.ResolveFractional(safe, 0.25f, 0.75f, 0, 0);
 
 `ResolveFractional` aligns the same fraction of the child with its parent. Fractions are finite values
 in [0, 1]. A zero-size child resolves a point. Its optional offsets move the result after anchoring.
+
+## Theme files
+
+A theme file describes colours, sizes, fonts, pictures and styles as JSON. The engine reads it into flat tables that
+the drawing uses by index. The reader is internal for now, no widget draws from it yet, and `GuiTheme` stays the way to
+colour widgets.
+
+A theme is a folder with a `theme.json`. The program registers each theme with a name and its folder. A name of a theme
+has small letters, figures and hyphens. The file has nine parts, and only `format` is always needed:
+
+| Part | Holds |
+|---|---|
+| `format` | The number `1` |
+| `extends` | The name of another registered theme. The entries of this file are laid over the entries of that one, name by name. An entry with the same name replaces the other as a whole, styles included |
+| `colors` | Names for colours |
+| `sizes` | Names for numbers, and a block `compact` with other values for a small window |
+| `fonts` | Names for font files |
+| `icons` | One font and a letter for each icon |
+| `pictures` | Names for PNG files and how they are cut |
+| `texts` | Text styles. `text` must exist after all themes are laid over each other |
+| `styles` | Styles. `box` must exist after all themes are laid over each other |
+
+A key that the form does not have is refused, and so is a key that stands twice. Names of entries are words of small
+letters, figures and hyphens, joined by points, such as `button.primary`.
+
+### Values
+
+- A colour is `#rrggbb` or `#rrggbbaa`, or `$name` for an entry of `colors`.
+- A length is a number in units of a screen of 1920 x 1080, or `$name` for an entry of `sizes`. `line` and `change` also
+  take the name of a size. Offsets of a gradient, `opacity`, `grey` and `bright` are plain numbers, and so is everything
+  in `pictures`.
+- An entry of `colors` or `sizes` may itself be the `$name` of another one.
+- `compact` changes only sizes that exist in the ordinary block too.
+- Four lengths stand in the order left, top, right, bottom. The four corners of `radius` run from the top left clockwise.
+
+### Files
+
+`"plain": { "file": "fonts/Name-500.ttf" }` names a font, one fixed outline for each file. Every file lies in the folder
+of the theme that names it or below it. A path has parts of letters, figures, `-`, `_` and `.`, joined by `/`. No part
+starts or ends with a point or has the name of a Windows device such as `con`. Capital letters must match the file on
+every system. No file and no folder on the way may be a link, even one that stays inside. The folder of the theme itself
+belongs to the program and may be reached through a link.
+
+`icons` is `{ "font": "signs", "names": { "close": "e001" } }`. A letter is a Unicode scalar in 4 to 6 hex figures. When
+themes extend each other, the names are laid over each other and the font of the nearest theme that names one counts.
+
+### Pictures
+
+| Field | Meaning | Default |
+|---|---|---|
+| `file` | A PNG | needed |
+| `density` | Pixels of the file for one unit | 2 |
+| `parts` | 1, 3 or 9 | 1 |
+| `cut` | The parts that keep their size, counted from the outside of the file | 0 |
+| `middle` | `stretch` or `repeat` | `stretch` |
+| `over` | The margin of the file that lies outside the box, for a shadow in the picture | 0 |
+| `frames` | `count`, `columns` and `per.second` of a picture that moves. The columns and rows divide the picture evenly | none |
+
+Three parts lie side by side when left and right are cut more than top and bottom, and one above the other when it is
+the other way round. Equal cuts are refused, because they do not tell the direction. The size of a picture is one frame
+without its margin. On a side with a cut the margin is not larger than the cut.
+
+### Styles
+
+A style has a `parent`, settings, and a block for each state that it changes: `rest`, `hover`, `pressed`, `selected`,
+`selected.hover`, `disabled` and `focus`. A style without a `parent` has `box` as its parent. Settings beside the states
+belong to `rest`, so the same setting must not stand in both places.
+
+Layers stand inside a state:
+
+| Layer | Value |
+|---|---|
+| `shadow`, `inner` | `offset`, `soft`, `spread` and `color`, or a list of two. `color` is needed |
+| `fill` | A colour, or `{ "from": "top", "stops": [[0, "#202020"], [1, "#101010"]] }` with rising offsets. `from` is `top`, `left` or `centre` |
+| `picture`, `cover`, `light` | The name of a picture, a block, or a list of up to four |
+| `border` | `width`, `color`, `sides` as a list of `left`, `top`, `right` and `bottom`, and `outside`. `width` and `color` are needed |
+
+`"none"` takes a layer away. An empty list is refused. A list replaces the list of the parent as a whole.
+
+The block of a picture has `name`, `at`, `over`, `move` and `opacity`:
+
+- Without `at` the picture fills the box, and `over` makes it reach over the edges.
+- With `at` it stands in its own size at `top.left`, `top`, `top.right`, `left`, `centre`, `right`, `bottom.left`,
+  `bottom` or `bottom.right`. Use `move` to shift it, because `over` is not possible then.
+- A picture in three parts with `at` as `top`, `bottom`, `left` or `right` runs along that edge. Its parts must lie in the
+  direction of the edge, and `over` makes it longer at its two ends only.
+
+The settings are `radius` and `pad` (one length or four), `gap`, `min` (width and height), `text` (a text style), `ink`,
+`content` (`tint`, `grey`, `bright` and `opacity` of the icon or picture that the widget draws), `move` (whole units) and
+`change` (milliseconds into the state). Without an `ink` anywhere the colour of the text style counts.
+
+Every layer and every setting falls back on its own: this state, `rest` of the same style, this state of the parent, `rest`
+of the parent, and so on up to `box`. `selected.hover` also takes `selected` of each style before its `rest`. `content` and
+`border` count as one value each. `focus` is drawn on top of the other state, so its layers never fall back to a `rest`.
+
+A style that sets `fill`, `picture`, `cover` or `light` for `rest` hides the change that a parent makes to the same layer
+in another state. In a development build the reader names each such style, layer and state. Name the layer for that state
+too, or take it away with `"none"`.
+
+### Text styles
+
+An entry of `texts` has `parent`, `font`, `size`, `line` (times the size), `spacing`, `color`, `outline` (`width` and
+`color`), `shadow` (`offset`, `soft` up to 8 and `color`), `wrap` (true or false) and `end` (`cut` or `dots`). The entry
+`text` must give `font`, `size`, `line` and `color`. `"none"` takes an outline or a shadow of the parent away. Text styles
+have no states. The `ink` of a style gives the colour of a text in each state.
+
+### Names that a theme does not have
+
+An unknown style looks like its longest known part, so `button.primary.large` looks like `button.primary`, and otherwise
+like `box`. An unknown text style ends at `text`. An unknown icon draws nothing. A development build reports each name
+once.
+
+### Size of the screen
+
+One unit is the smaller of height / 1080 and width / 1920 in pixels, but never less than 1, times the size that the player
+chooses. The sizes in `compact` count when the window has less than 1500 units of width or 900 units of height.
+
+### Refusals and limits
+
+A mistake refuses the whole theme, and the theme that runs stays. The refusal names the theme, the file, the part, the
+entry, the state and the field, and for a number what was found and what is allowed.
+
+| Limit | At most |
+|---|---:|
+| One theme file | 1 MB |
+| Depth of the JSON | 16 |
+| One name | 64 letters |
+| One path | 200 letters |
+| `extends` in a row | 4 |
+| Styles and text styles together | 1,000 |
+| Parents in a row | 16 |
+| Names of colours or sizes in a row | 8 |
+| Fonts | 8 |
+| One font file | 4 MB |
+| Pictures | 500 |
+| One picture file | 64 MB |
+| One side of a picture | 4,096 pixels |
+| All pictures together | 64 million pixels |
+| Colours in a gradient | 8 |
+| Shadows in a layer | 2 |
+| Pictures in a layer | 4 |
+
+The limits count the entries of all themes that are laid over each other. A replaced entry does not count.

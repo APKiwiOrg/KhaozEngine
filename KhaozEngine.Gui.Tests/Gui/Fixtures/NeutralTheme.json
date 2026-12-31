@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "colors": { "ground": "#22262b", "ground.up": "#2c3239", "ground.over": "#363d45", "ground.down": "#1b1e22", "line": "#3d444c", "ink": "#eef1f4", "ink.quiet": "#aab2ba", "accent": "#2f76b2", "accent.up": "#3a86c6", "accent.down": "#25618f", "danger": "#b0392f" },
+  "sizes": { "pad": 12, "gap": 8, "control": 40, "text": 16, "title": 26, "compact": { "pad": 8, "gap": 6, "control": 34, "text": 14, "title": 21 } },
+  "fonts": { "plain": { "file": "fonts/plain-500.ttf" }, "strong": { "file": "fonts/plain-700.ttf" }, "icons": { "file": "fonts/icons.ttf" } },
+  "icons": { "font": "icons", "names": { "close": "e001", "search": "e002", "open": "e003" } },
+  "pictures": {
+    "fill.stripe": { "file": "pictures/stripe.png", "parts": 3, "cut": [8, 0, 8, 0], "middle": "repeat" },
+    "corner.mark": { "file": "pictures/corner.png", "density": 2 },
+    "glow": { "file": "pictures/glow.png", "frames": { "count": 12, "columns": 4, "per.second": 12 } }
+  },
+  "texts": {
+    "text": { "font": "plain", "size": "$text", "line": 1.35, "color": "$ink" },
+    "text.title": { "parent": "text", "font": "strong", "size": "$title" },
+    "text.label": { "parent": "text", "font": "strong" },
+    "text.number": { "parent": "text", "font": "strong", "shadow": { "offset": [0, 1], "soft": 2, "color": "#000000cc" } }
+  },
+  "styles": {
+    "box": { "pad": "$pad", "gap": "$gap", "change": 90, "text": "text", "ink": "$ink" },
+    "window": { "parent": "box", "radius": 10, "rest": { "fill": { "from": "top", "stops": [[0, "$ground.up"], [1, "$ground"]] }, "border": { "width": 1, "color": "$line" }, "cover": { "name": "corner.mark", "at": "top.left", "move": [-4, -4] } } },
+    "button": {
+      "parent": "box", "min": [96, "$control"], "radius": 6, "text": "text.label",
+      "rest": { "fill": "$ground.up", "border": { "width": 1, "color": "$line" }, "shadow": { "offset": [0, 1], "soft": 3, "color": "#00000066" } },
+      "hover": { "fill": "$ground.over", "change": 60 },
+      "pressed": { "fill": "$ground.down", "shadow": "none", "move": [0, 1], "change": 0 },
+      "selected": { "fill": "$accent.down", "border": { "width": 1, "color": "$accent" } },
+      "selected.hover": { "fill": "$accent" },
+      "disabled": { "fill": "$ground", "ink": "$ink.quiet", "content": { "grey": 1, "opacity": 0.6 }, "shadow": "none" },
+      "focus": { "border": { "width": 2, "color": "$ink", "outside": 3 } }
+    },
+    "button.primary": {
+      "parent": "button",
+      "rest": { "fill": "$accent", "light": { "name": "glow", "over": [20, 20, 20, 20], "opacity": 0.5 } },
+      "hover": { "fill": "$accent.up" }, "pressed": { "fill": "$accent.down" }, "selected": { "fill": "$accent.down" }, "selected.hover": { "fill": "$accent" }, "disabled": { "fill": "$ground.up", "light": "none" }
+    },
+    "bar": { "parent": "box", "pad": 0, "radius": 4, "rest": { "fill": "$ground.down", "inner": { "offset": [0, 1], "soft": 3, "color": "#00000080" } } },
+    "bar.fill": { "parent": "box", "pad": 0, "rest": { "picture": "fill.stripe" } },
+    "bar.front": { "parent": "box", "pad": 0, "min": [3, 0], "rest": { "fill": "$ink" } }
+  }
+}

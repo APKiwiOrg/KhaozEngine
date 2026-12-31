@@ -238,8 +238,10 @@ bool ground_route<Ground>::admit(endpoint_request<Ground>& endpoint, uint64_t li
             return false;
         else
             return !endpoint.result() && stage_ == stage::admit_goal &&
-                   ground_.closed_goal(question_.search.goal.anchor, 0.0F).has_value();
+                   ground_.closed_goal(question_.search.goal).has_value();
     }();
+    if (waits())
+        return false;
     if (!endpoint.result() && !closed)
         finish(route_state::finished);
     else if (stage_ == stage::admit_start && question_.search.goal.kind == goal_kind::point) {

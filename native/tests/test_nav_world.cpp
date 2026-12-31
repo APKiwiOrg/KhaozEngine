@@ -264,14 +264,16 @@ TEST_SUITE("nav_world") {
                         auto request = loaded.question(start, goal);
                         request.close_missing = true;
                         const bool differs = judge.compare(request).route;
-                        // A goal on or beside a closed block still draws the search near.
-                        const bool beside = std::ranges::any_of(missing, [&](block_place place) {
-                            const auto apart = [](int column, int block) {
-                                return std::max({block * 64 - column, column - block * 64 - 63, 0});
+                        const auto touches = [&](block_place place, double radius) {
+                            const auto apart = [&](int column, int block) {
+                                return std::max({block * 64 - column - 0.5, column - block * 64 - 63.5, 0.0}) * map.cell;
                             };
-                            return std::max(apart(goal.x + first.x, place.x), apart(goal.z + first.z, place.z)) <= 2;
-                        });
-                        CHECK((!differs || (beside && judge.whole().status == search_status::unreachable &&
+                            return std::hypot(apart(goal.x + first.x, place.x), apart(goal.z + first.z, place.z)) <= radius;
+                        };
+                        const bool on_missing = std::ranges::any_of(missing, [&](block_place p) { return touches(p, 0.0); });
+                        const bool blocked_stand = std::ranges::any_of(missing, [&](block_place p) { return touches(p, radius); }) &&
+                                                   ask(loaded.world, request).found.status == search_status::complete;
+                        CHECK((!differs || ((on_missing || blocked_stand) && judge.whole().status == search_status::unreachable &&
                                             judge.blocks().status == search_status::partial)));
                         complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
                         relied += static_cast<std::size_t>(judge.blocks().used_closed);
@@ -333,6 +335,32 @@ TEST_SUITE("nav_world") {
         request.close_missing = true;
         CHECK_FALSE(whole.compare(request).route);
         CHECK(whole.blocks().status == search_status::unreachable);
+    }
+
+    TEST_CASE("a closed neighbour matters only when it covers the goal or prevents standing there") {
+        level_map map(24, 24);
+        map.fill(0, 0.0F);
+        map.radius = 0.3;
+        map.at({0, 9, 8}) = nav_test::gap;
+        const loaded_world loaded(map, {54, 0});
+        const std::array missing{block_place{1, 0}};
+        const auto incomplete = loaded.world->with({}, missing);
+        auto point = loaded.question({0, 3, 10}, {0, 9, 8});
+        point.close_missing = true;
+
+        CHECK(ask(incomplete, point).found.status == search_status::unreachable);
+
+        point.goal.anchor = loaded.feet({0, 10, 12});
+        CHECK(ask(incomplete, point).found.status == search_status::partial);
+
+        auto region = point;
+        region.goal.kind = nav::goal_kind::cells;
+        region.goal.anchor = loaded.feet({0, 9, 12});
+        region.goal.extent = map.cell * 0.75F;
+        CHECK(ask(incomplete, region).found.status == search_status::unreachable);
+
+        region.goal.extent = map.cell;
+        CHECK(ask(incomplete, region).found.status == search_status::partial);
     }
 
     TEST_CASE("a changed list knows as much about its rim as a new one") {

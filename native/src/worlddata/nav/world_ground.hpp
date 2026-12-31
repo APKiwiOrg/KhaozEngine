@@ -97,7 +97,7 @@ class world_ground {
     /// The columns of a box whose centres lie in a square.
     [[nodiscard]] goal_box inside(goal_box box, khaoz_nav_vector anchor, float extent) const noexcept;
     /// A stand that no column has, in the middle of a goal that touches a block which is closed for not being loaded.
-    [[nodiscard]] std::optional<node> closed_goal(khaoz_nav_vector anchor, float extent) const noexcept;
+    [[nodiscard]] std::optional<node> closed_goal(const search_goal& goal) const noexcept;
     template <class Visit> void for_open(node column, Visit visit) const {
         const auto stands = static_cast<unsigned>(stand_count(column.x, column.z));
         for (unsigned rank = 0; rank < stands; ++rank)
@@ -220,6 +220,7 @@ class world_ground {
     }
 
   private:
+    [[nodiscard]] std::optional<node> closed_point_goal(khaoz_nav_vector point) const noexcept;
     [[nodiscard]] uint8_t loaded_corner(stand_place at, node cell, unsigned exits) const noexcept;
     /// Of some exits, those on which the body and what a diagonal passes stay clear.
     [[nodiscard]] uint8_t supported(node cell, unsigned exits) const noexcept;

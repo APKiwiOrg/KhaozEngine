@@ -51,6 +51,11 @@ void world_columns::row::enter(int x) noexcept {
     begin_z_ = z_ - in_block_of(z_ + first_z);
 }
 
+bool world_columns::row::closed() const noexcept {
+    const auto [first_x, first_z] = columns_->world_->first_column();
+    return !loaded_ && columns_->world_->exists(block_of(begin_x_ + first_x, begin_z_ + first_z));
+}
+
 void world_columns::row::require(int x) noexcept {
     if (!observed_) {
         const auto [first_x, first_z] = columns_->world_->first_column();

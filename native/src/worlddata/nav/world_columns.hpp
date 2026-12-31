@@ -58,6 +58,7 @@ class world_columns {
         }
         [[nodiscard]] bool needs_read() const noexcept { return !observed_; }
         void require(int x) noexcept;
+        [[nodiscard]] bool closed() const noexcept;
 
       private:
         void enter(int x) noexcept;

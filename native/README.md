@@ -3352,8 +3352,9 @@ beside those.
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
 without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
-A goal that touches a closed block and has no cell left draws the search towards its place, so the answer is the partial
-route that ends nearest to it.
+If no goal cell is usable, a region draws the search nearer only when a column centre in its square is in a closed
+block. A point draws the search nearer when its own column is closed, or when its column has a stand at that height
+and a closed block is the only obstacle to the body's footprint. The result then ends on the nearest reachable ground.
 Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
 when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
 

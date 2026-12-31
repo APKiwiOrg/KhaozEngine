@@ -91,6 +91,7 @@ class map_columns {
         [[nodiscard]] column at(int x) const noexcept { return {captured_->column(x, z_)}; }
         [[nodiscard]] static constexpr bool needs_read() noexcept { return false; }
         static constexpr void require(int /*x*/) noexcept {}
+        [[nodiscard]] static constexpr bool closed() noexcept { return false; }
 
       private:
         const capture* captured_{};
@@ -103,7 +104,7 @@ class map_columns {
     const map* owner_{};
 };
 
-enum class footprint_rule : uint8_t { full, exclusions };
+enum class footprint_rule : uint8_t { full, exclusions, ignore_closed_blocks };
 
 /// Whether every column that a body touches on its way holds a surface for it, one operation at a time.
 template <class Columns> class footprint_request {

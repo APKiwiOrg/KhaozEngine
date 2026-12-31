@@ -65,7 +65,7 @@ template <class Ground> bool basic_search<Ground>::draws_near() {
         return false;
     } else {
         const auto& goal = request_.goal;
-        const auto place = ground_.closed_goal(goal.anchor, goal.kind == goal_kind::point ? 0.0F : goal.extent);
+        const auto place = ground_.closed_goal(goal);
         if (place)
             add_member(*place, goal.anchor);
         return place.has_value();

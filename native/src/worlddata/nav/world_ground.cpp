@@ -61,18 +61,55 @@ goal_box world_ground::inside(goal_box box, khaoz_nav_vector anchor, float exten
     return box;
 }
 
-std::optional<node> world_ground::closed_goal(khaoz_nav_vector anchor, float extent) const noexcept {
-    const auto box = region(0, anchor, extent);
-    if (!view_.reads || !view_.reads->closes_missing() || box.x0 > box.x1 || box.z0 > box.z1)
+std::optional<node> world_ground::closed_goal(const search_goal& goal) const noexcept {
+    if (!view_.reads || !view_.reads->closes_missing())
+        return std::nullopt;
+    if (goal.kind == goal_kind::point)
+        return closed_point_goal(goal.anchor);
+    const auto box = inside(region(0, goal.anchor, goal.extent), goal.anchor, goal.extent);
+    if (box.x0 > box.x1 || box.z0 > box.z1)
         return std::nullopt;
     const auto first = block_of(box.x0, box.z0);
     const auto last = block_of(box.x1, box.z1);
     for (int z = first.z; z <= last.z; ++z)
         for (int x = first.x; x <= last.x; ++x)
-            // The answer then relies on that block being closed.
             if (!world().find({x, z}) && world().exists({x, z}) && !columns_.loaded_at(x * block_side, z * block_side))
                 return node{-1, box.x0 + (box.x1 - box.x0) / 2, box.z0 + (box.z1 - box.z0) / 2};
     return std::nullopt;
+}
+
+std::optional<node> world_ground::closed_point_goal(khaoz_nav_vector point) const noexcept {
+    const auto at = world().column_of(point.x, point.z);
+    if (!at)
+        return std::nullopt;
+    const node goal{-1, at->x, at->z};
+    const auto place = block_of(at->x, at->z);
+    if (!world().find(place)) {
+        if (world().exists(place)) {
+            static_cast<void>(columns_.loaded_at(at->x, at->z));
+            return goal;
+        }
+        return std::nullopt;
+    }
+
+    const node stand{nearest_rank(point), at->x, at->z};
+    if (!has(stand) || (view_.areas != 0 && refused(stand)))
+        return std::nullopt;
+    const auto resting = feet(stand);
+    if (std::abs(static_cast<double>(point.y) - resting.y) > std::max(body().step, static_cast<double>(0.001F)))
+        return std::nullopt;
+    const bool point_missing = missing_under(world(), view_.body, {point, point}).has_value();
+    const bool stand_missing = missing_under(world(), view_.body, {resting, resting}).has_value();
+    if (!point_missing && !stand_missing)
+        return std::nullopt;
+
+    const auto fits_loaded = [&](khaoz_nav_vector feet) {
+        footprint_request footprint(columns_, {feet, feet}, view_.areas, footprint_rule::ignore_closed_blocks);
+        while (footprint.next() != operation::done && !waits())
+            footprint.step();
+        return footprint.accepted();
+    };
+    return fits_loaded(point) && (!stand_missing || fits_loaded(resting)) ? std::optional(goal) : std::nullopt;
 }
 
 uint8_t world_ground::loaded_corner(stand_place at, node cell, unsigned exits) const noexcept {

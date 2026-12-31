@@ -94,6 +94,7 @@ DEEP = "src/common/deep.hpp"
 LINKED = """cmake_minimum_required(VERSION 3.28)
 project(linked_identity LANGUAGES CXX)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 add_library(khaoz_native_core_objects OBJECT src/abi/last_error.cpp)
 add_subdirectory(src/physics)
 add_subdirectory(src/map)

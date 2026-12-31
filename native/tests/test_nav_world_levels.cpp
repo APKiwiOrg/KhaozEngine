@@ -1,5 +1,6 @@
 #include "nav_answer_judge.hpp"
 #include "nav_level_judge.hpp"
+#include "nav_world_calls.hpp"
 #include "nav_world_fixture.hpp"
 
 #include <array>
@@ -711,10 +712,11 @@ TEST_SUITE("nav_world_levels") {
 
         // Somebody digs a cellar under the landing while the body is in the air, so its floor has another rank.
         khaoz_nav_refusal refusal{};
+        const nav_test::world_input dug_input(after.pieces);
         std::vector<khaoz_worldstore_token> blocks;
         blocks.reserve(after.pieces.files.size());
         for (const auto& [square, file] : after.pieces.files)
-            blocks.push_back(nav_test::read_blocks(after.pieces, square));
+            blocks.push_back(dug_input.blocks(after.pieces, square, 0xffffU));
         REQUIRE(khaoz_nav_world_change(world.token(), blocks.data(), static_cast<uint32_t>(blocks.size()), nullptr, 0,
                                        &refusal) == KHAOZ_OK);
         REQUIRE(refusal.present == 0);

@@ -2822,7 +2822,9 @@ edge is drawn inside the layer. Turned layers sample the captured image through 
 the host color format when it has alpha. Other formats use RGBA8 or RGBA16F according to the host's numeric type.
 The pool groups image extents in steps and returns idle images to the device. For aging, all canvas calls into one
 command-list recording count once, including when the backend submits part of that recording early. In-flight
-recordings retain their images.
+recordings retain their images. On Metal an image also stays with its recording until the GPU has finished it,
+because the first part of a list can run before the rest is submitted. A layer drawn in every frame therefore costs
+one image for each frame in flight there.
 `layer_pool_bytes` reports the bytes of image storage held by the pool. Full-opacity unmasked translation groups draw
 directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
 their graphics state again before continuing.

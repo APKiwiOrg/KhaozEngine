@@ -7,6 +7,14 @@
 
 namespace khaoz::render::canvas {
 
+namespace {
+
+bool same_recording(const std::weak_ptr<const void>& left, const std::weak_ptr<const void>& right) noexcept {
+    return !left.owner_before(right) && !right.owner_before(left);
+}
+
+} // namespace
+
 layer_size layer_capacity(layer_size content, uint32_t pixel_limit) noexcept {
     constexpr uint64_t step = 64;
     const auto bucket = [pixel_limit](uint32_t extent) {
@@ -35,14 +43,15 @@ uint64_t layer_targets::image::bytes() const noexcept {
     return uint64_t{size.width} * size.height * pixel_bytes;
 }
 
-void layer_targets::begin(images& bindings, const std::weak_ptr<const void>& recording) {
+void layer_targets::begin(images& bindings, const gpu::recording_lifetime_info& lifetime) {
     constexpr uint64_t idle_recordings = 8;
     ++call_;
+    const auto& recording = lifetime.token;
+    // Metal can run the first part of a list before the rest is submitted, so its layers cannot serve another list.
+    split_recording_ = lifetime.direct_uploads ? recording : std::weak_ptr<const void>{};
     std::erase_if(recordings_, [](const auto& entry) { return entry.expired(); });
     if (!recording.expired()) {
-        if (std::ranges::any_of(recordings_, [&](const auto& entry) {
-                return !recording.owner_before(entry) && !entry.owner_before(recording);
-            }))
+        if (std::ranges::any_of(recordings_, [&](const auto& entry) { return same_recording(recording, entry); }))
             return;
         recordings_.push_back(recording);
     }
@@ -60,11 +69,14 @@ layer_target layer_targets::acquire(layer_size size, gfx::pixel_format format) {
     if (auto found = std::ranges::find_if(images_,
                                           [&](const image& entry) {
                                               return entry.last_call != call_ && entry.size == size &&
-                                                     entry.format == format;
+                                                     entry.format == format &&
+                                                     (entry.recording.expired() ||
+                                                      same_recording(entry.recording, split_recording_));
                                           });
         found != images_.end()) {
         found->last_use = epoch_;
         found->last_call = call_;
+        found->recording = split_recording_;
         return found->target();
     }
 
@@ -74,7 +86,8 @@ layer_target layer_targets::acquire(layer_size size, gfx::pixel_format format) {
                                  .usage = gfx::texture_usage::render_target | gfx::texture_usage::sampled};
     auto picture = device_.create_texture(desc);
     auto framebuffer = device_.create_framebuffer(std::array{picture.borrow()});
-    const auto& pooled = images_.emplace_back(size, format, std::move(picture), std::move(framebuffer), epoch_, call_);
+    const auto& pooled =
+        images_.emplace_back(size, format, std::move(picture), std::move(framebuffer), epoch_, call_, split_recording_);
     bytes_ += pooled.bytes();
     return pooled.target();
 }

@@ -47,6 +47,26 @@ TEST_SUITE("CanvasLifetime") {
         CHECK(texture_bytes() == baseline);
     }
 
+    TEST_CASE("Two unfinished lists that can split do not share a layer") {
+        const canvas_device device;
+        const gfx::device gpu{gfx::device_handle{owner_of(device)}};
+        images bindings(gpu);
+        layer_targets pool(gpu);
+        const auto layer = [&](const std::shared_ptr<int>& recording) {
+            pool.begin(bindings, {.token = recording, .direct_uploads = true});
+            return pool.acquire({64, 64}, gfx::pixel_format::rgba8_unorm).picture.id();
+        };
+        auto first = std::make_shared<int>();
+        const auto second = std::make_shared<int>();
+        const auto held = layer(first);
+
+        CHECK(layer(first) == held);
+        CHECK(layer(second) != held);
+
+        first.reset();
+        CHECK(layer(std::make_shared<int>()) == held);
+    }
+
     TEST_CASE("Evicting an idle layer preserves work already recorded against it") {
         const canvas_device device;
         const gfx::device gpu{gfx::device_handle{owner_of(device)}};

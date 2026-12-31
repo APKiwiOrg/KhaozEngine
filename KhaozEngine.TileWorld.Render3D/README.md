@@ -281,8 +281,7 @@ decoration on ordinary ground and gets no surface, because an overlay cuts a fra
 a tile has no rim to take a height from. A `NoDraw` tile is not water either, since water over a hole has no bed
 to darken against. That body rule, which tiles are water, the body search, the rectangle cut and
 the rim, is `TileWaterBodies` in `KhaozEngine.TileWorld`, GPU-free, and this package turns its bodies into planes.
-Collision, pathing, the raycast and the top-down painter are all unchanged:
-`TileRaycast.Pick` still lands on the bed, which is what an editor click wants.
+`TileRaycast.Pick` lands on the bed, which lets the editor pick the authored ground.
 
 `TileWorldView.PickSurface(plane, origin, direction, maxDistance?)` is the picture-side tile pick for a game.
 The native picker compares drawable authored terrain in Gameplay regions with the exact prepared `WaterPlane`
@@ -298,10 +297,9 @@ tie with either, because the prop carrying it draws on top. The call does not fl
 surface moves only after its region-plane mesh is rebuilt or its water look changes, the same invalidation rules
 used by the draw path.
 
-**What a pick costs.** `PickSurface` looks at every water rectangle of the regions in play, so its price grows slowly with
-them: 3.6 us with 9 regions and 4.7 us with 225 on an Apple M2 Max. The size of the world behind them does not count.
-`PickObjects` looks at every object of the regions under its ray, however many regions are in play: 8 us for a ray of 64 m
-over about 1,200 objects. A few picks in a frame are cheap. Do not ask one for each row of a list.
+`PickSurface` tests water rectangles from the Gameplay regions in the prepared view. `PickObjects` searches
+for candidates along its ray and takes one bounds result per archetype. Reuse the bounds cache and the result
+list for repeated object picks.
 
 `TileWaterPlanes.Collect(doc, catalogs, region, plane, look?)` returns every `WaterPlane` one region-plane
 contributes, one per rectangle of each body `TileWaterBodies.Collect` returns, in the same deterministic order.

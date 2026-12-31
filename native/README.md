@@ -5843,10 +5843,9 @@ markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/
 names the public inputs, migration callbacks, expected rows and save checks. Standalone prefab
 files stay in the managed tests.
 
-The streaming comparison also asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
+The streaming comparison asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
 after each edit, save, unload, failed load, deletion, restore and catalog repair. It publishes the control through a second
-document, so the control itself never gets a native counterpart. The two worlds have to give the same native rows, and each has to match
-its own managed answers. Only the deck rows have their managed comparison elsewhere, in the tile physics tests.
+document and checks that the native rows agree. The fixtures also check relevant public answers and frozen reference rows.
 [TileProductCheckpointTests](../KhaozEngine.WorldData.Tests/Tiles/TileProductCheckpointTests.cs) does the same on a world with
 a ramp, water, decks, boxes and a clearance overlap. It holds one borrow while the world is edited, published again and saved,
 and it reads a finished bake and a prepared clearance check after the document's counterpart has closed.
@@ -5858,8 +5857,8 @@ tree. The diagnostic writes the compared trees and a `receipt.json` with relativ
 bytes, hashes, decoded rows, validation findings and identities. Keep that output with the input's
 private evidence. The normal test runs exclude diagnostics.
 
-The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times each managed
-tile read beside its native counterpart, on a generated world or on the world folder in `M5_WORLD`. Run it in Release
+The diagnostic [TileReadWorkloadTests](../KhaozEngine.WorldData.Tests/Tiles/TileReadWorkloadTests.cs) times public C#
+entry points and direct native reads on a generated world or on the world folder in `M5_WORLD`. Run it in Release
 with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
 must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
 so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
@@ -5871,6 +5870,8 @@ which on the native side also opens the read. With thousands of questions such a
 them. It finds a current copy of the world, with two exceptions. The rebake opens the first read after an edit, so it
 publishes the edited region. The clearance check starts without a copy, makes one and ends it. Any other operation that
 finds no copy also pays the `open` row for the first of a document. A case that managed code cannot call says `not there`.
+The diagnostic label `managed` identifies the C# entry point, which can itself call C++. The snapshot path timing uses
+a copied flag map. Production path searches read the live map.
 
 The rows after the clearance check come from [TileEditWorkload](../KhaozEngine.WorldData.Tests/Tiles/TileEditWorkload.cs) and
 have no counterpart to compare with. They are what a change costs: a value of a layer by index and through `foreach`, the
@@ -6536,8 +6537,8 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 - `khaoz_tiles_read_path` checks the chain before it looks at the capacity of the output, so a required count always
   belongs to a walk that can be read. A short output stays as it is.
 
-Only comparison tests call the two exports, directly and through the internal
-[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
+Comparison tests exercise these snapshot exports directly and through the internal
+[path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison). Public searches use the live map below.
 
 `khaoz_tiles_map_create` owns a live collision map. Each region retains one block of 16-bit flags, with every
 4096-cell plane stored consecutively. `khaoz_tiles_map_set_regions` changes the region table as a batch. A block
@@ -7627,9 +7628,9 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp), and the Objects and Archetypes channels in
 [objects_channel.cpp](src/worlddata/tiles/objects_channel.cpp) and
 [archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
-[world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
-is no renderer C export or change to the managed TileWorld routes.
-[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) has the reasons behind this shape and the costs.
+[world_description.cpp](src/worlddata/tiles/world_description.cpp). The native
+[render producers](#producers-area) call this reader for ground and cover and read world interiors for the cut.
+[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) explains the callers, read costs and table rules.
 
 The two channels of [ground cover](#ground-cover) are built in
 [cover_channel.cpp](src/worlddata/tiles/cover_channel.cpp) and the rows of [world interiors](#world-interiors) in
@@ -7667,8 +7668,8 @@ record empty. Each step runs only when the ones before it pass:
 The first row that applies gives the reason and the key, so a foliage layer that stops the batch comes before an
 unreadable region.
 
-An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
-A resident region is readable for a channel when all of these hold:
+The region reader uses `ManagedOnlyInputs` for inputs outside its contract. A resident region is readable for a
+channel when all of these hold:
 
 - It holds plane zero and the requested plane.
 - Each layer that the channel reads on the requested plane is absent or has at least 4,096 values. So are the heights
@@ -7679,10 +7680,8 @@ planes count.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
-So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
-strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a higher `PlaneCount` after the regions exist. A layer that is too short
-comes from native code alone.
+So one bad region never hides behind a partial result, and nothing of that read is cached. Public document queries
+also refuse a region plane-count mismatch during hand-over. Set `PlaneCount` before adding regions.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
 is filled and the refusal reason is `None`. A semantic refusal returns

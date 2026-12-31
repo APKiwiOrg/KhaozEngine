@@ -249,7 +249,8 @@ the region-plane remesh.
 
 ### 6.1 Derived, never authored
 
-`TileCollisionMap` per region-plane: `ushort[4096]` of `TileCollisionFlags`:
+A `TileCollisionMap` stores its flags in native region blocks, with consecutive planes. Each plane holds
+one `TileCollisionFlags` value per tile.
 
 | Bit | Flag | Set by |
 |---|---|---|
@@ -273,13 +274,10 @@ edge on a neighbour tile (including across a region boundary) is recomputed. Rul
 5. `Diagonal` -> `Blocked` (OSRS's diagonal wall type blocks the whole tile for movement).
 6. `Interactive` and `IsRoof` never touch collision. `CollisionKind.None` never touches collision.
 
-**A spill into a region the DOCUMENT does not have is DROPPED, and that region stays `Blocked`.** Storage is
-allocated by `TileCollisionMap.EnsureRegion` alone, and both entry points call it on the document's own regions
-before any object is applied (`Bake` on every region the document has, `Rebake` on the ones the cleared rect
-touches), so `Or` outside storage is a no-op, and `EnsureRegion` is the only allocator. Letting a footprint or a
-mirrored wall edge allocate its own region instead would turn the whole 64x64 of a region nobody authored
-walkable, since every tile the spill did not touch would then read as clear rather than as the edge of the
-world. Reads outside storage answer `Blocked` for the same reason: an unloaded region is a wall, not a void.
+**Spill into a missing or unloaded region is dropped.** Bake and rebake derive flags in C++ for regions
+the document has loaded. A spill from a footprint or a mirrored wall edge cannot add a region to the map.
+Reads outside the map answer blocked so a spill cannot open land the author never placed. See
+[collision bakes](../../KhaozEngine.TileWorld/README.md#collision-bakes) for publication and rollback.
 
 ### 6.2 Movement primitive
 
@@ -291,12 +289,10 @@ is the one primitive the tick movement of the next sub-project and the pathfinde
 
 ### 6.3 Pathfinder
 
-`TilePathfinder.FindPath(map, plane, start, goal, agentSize = 1, maxRadius = 64)`: integer BFS over the
-collision map (8-connected through `CanStep`), a fixed neighbour order (W, E, S, N, SW, SE, NW, NE, the OSRS
-order, so both heads replay identical paths for identical inputs), search bounded to a `(2 * maxRadius)`
-square around the start, with `maxRadius` itself bounded to 1..`MaxSearchRadius` (4096) because the window's
-two scratch arrays are `(2r + 1)^2` entries each and a radius past that is a caller passing the wrong unit
-rather than a search anyone wants to run. OSRS's partial-path rule: an unreachable goal yields the path to the
+`TilePathfinder.FindPath` calls the native breadth-first search on the live collision map. The fixed neighbour
+order (W, E, S, N, SW, SE, NW, NE) lets both heads replay the same path for the same inputs. The radius bounds
+a square of `(2r + 1)^2` cells around the start. Callers that search often can reuse a `TilePathfinderScratch`.
+OSRS's partial-path rule: an unreachable goal yields the path to the
 nearest reachable tile, nearest by SQUARED EUCLIDEAN distance to the goal (OSRS's own tie-break, and Chebyshev
 would tie a whole column at distance N), then by path length, then by scan order. Result
 `TilePath { Tiles, Reached, End }`, and callers branch on `Reached`, never on `Tiles.Count`, because a partial
@@ -313,8 +309,8 @@ It is not built now, because nothing in this program calls it.
 ### 6.4 Raycast and prefabs (also GPU-free)
 
 - `TileRaycast.Pick(document, plane, origin, direction, maxDistance = 2000f) -> TileHit? { X, Z, Plane, Point,
-  Distance }`: ray against the lattice triangles of the loaded regions, in the document package because
-  the next sub-project's click-to-walk needs it server-free.
+  Distance }`: native ray against the lattice triangles of the loaded regions. The document package exposes it without a
+  renderer dependency.
 - `TilePrefab`: `Extract(document, catalogs, rect, planeFrom, planeCount, includeObjects, includeMarkers,
   name) -> TilePrefab` (dense layers per plane, objects and markers with rect-relative coordinates, catalog
   ids by value plus each object's UNROTATED footprint size so a later rotation needs no catalog) and

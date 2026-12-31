@@ -151,6 +151,9 @@ outcome create_lock_directory(const std::filesystem::path& path) {
     return {};
 }
 
+// The handle cannot be inherited, so closing it is what frees the file.
+void release_lock(const opened_file&) noexcept {}
+
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
     const auto writable = require_writable_directory(directory);
     if (const auto* failure = std::get_if<error>(&writable))

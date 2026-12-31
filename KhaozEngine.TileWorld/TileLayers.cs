@@ -88,6 +88,7 @@ public sealed partial class TilePlaneData
     private void DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
     {
         if (slot is not { } layer || !IsAllZero(layer)) return;
+        Region?.BeforeWrite();
         Region?.World?.NoteLeaving(layer);
         layer.Plane = null;
         slot = null;
@@ -115,6 +116,7 @@ public sealed partial class TilePlaneData
                     Plane = owner.Region?.Planes.IndexOf(owner),
                 };
         }
+        Region?.BeforeWrite();
         if (slot is not null) Region?.World?.NoteLeaving(slot);
         if (value is not null) value.Plane = this;
         if (slot is not null) slot.Plane = null;

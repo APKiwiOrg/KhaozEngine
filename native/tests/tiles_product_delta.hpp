@@ -5,6 +5,7 @@
 #include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/catalog.hpp"
 #include "worlddata/tiles/region_source.hpp"
+#include "worlddata/tiles/resident_order.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -67,8 +68,8 @@ inline void add_changed_regions(handover_rows& rows, const product_input& input,
             rows.add_known(known);
     }
 
-    const auto* previous = tiles::tile_part<std::vector<tiles::region_coord>>(base, tiles::order_kind);
-    auto retained = previous ? std::span(*previous) : std::span<const tiles::region_coord>{};
+    const auto previous = tiles::order_of(base).value_or(tiles::resident_order_view{});
+    auto retained = std::span<const tiles::region_coord>(previous);
     for (const auto& authored : input.residents) {
         if (!requested.insert(tiles::tile_key(tiles::region_kind, authored.coord)).second)
             throw std::invalid_argument("A loaded region appears twice or is also known");

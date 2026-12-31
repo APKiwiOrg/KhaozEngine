@@ -32,7 +32,7 @@ public sealed class TilePathBridgeTests
 
     private static TilePath Native(TileCollisionMap map, Query query, TilePathfinderScratch? scratch, out int goalIndex)
     {
-        using var read = TileMapMirror.Read(map);
+        using var read = TileMapReads.Read(map);
         return Native(read, query, scratch, out goalIndex);
     }
 
@@ -50,8 +50,7 @@ public sealed class TilePathBridgeTests
     public void ScratchKeepsPriorPathsAndCumulativeCounters()
     {
         var map = Ground((22, 19), (22, 20));
-        using var mirror = map.StartNativeMirror();
-        using var before = TileMapMirror.Read(map);
+        using var before = TileMapReads.Read(map);
         var original = before.Copy();
         var scratch = new TilePathfinderScratch(3);
         List<(IReadOnlyList<TileCoord> Tiles, TileCoord[] Expected)> returned = [];
@@ -70,7 +69,7 @@ public sealed class TilePathBridgeTests
         foreach (var query in queries) Check(before, original, query);
 
         map.Or(22, 21, 0, TileCollisionFlags.Blocked);
-        using var after = TileMapMirror.Read(map);
+        using var after = TileMapReads.Read(map);
         foreach (var query in queries)
         {
             Check(after, map, query);
@@ -117,7 +116,6 @@ public sealed class TilePathBridgeTests
         {
             using var payload = new BinaryReader(new MemoryStream(command.Payload));
             Query[] queries = Open(payload, out var map, out bool sized);
-            using var mirror = map.StartNativeMirror();
             var scratch = new TilePathfinderScratch();
             List<TileRow> fresh = [], reused = [];
             while (payload.BaseStream.Position < payload.BaseStream.Length)
@@ -162,7 +160,6 @@ public sealed class TilePathBridgeTests
     public void SearchesWithoutAWindowTakeANewIdAndRefusedOnesChangeNothing()
     {
         var map = Ground();
-        using var mirror = map.StartNativeMirror();
         var scratch = new TilePathfinderScratch();
         Query home = Walk with { BodySize = 0, Radius = LargestRadius, Goals = [Start] }, nowhere = home with { Ordered = true, Goals = [] };
         Native(map, home, scratch, out _);
@@ -197,10 +194,10 @@ public sealed class TilePathBridgeTests
         }
         foreach (TileCoord[] goals in (TileCoord[][])[[], [Goal, Goal]])
             Assert.Equal("goals", Assert.Throws<ArgumentException>(() => Native(map, Walk with { Goals = goals }, scratch, out _)).ParamName);
-        var ended = TileMapMirror.Read(map);
+        var ended = TileMapReads.Read(map);
         ended.Dispose();
-        TileMapBridgeTests.Refused<ObjectDisposedException>(ended, read => Native(read, home, scratch, out _));
-        TileMapBridgeTests.Refused<InvalidOperationException>(default, read => Native(read, home, scratch, out _));
+        TileMapReads.Refused<ObjectDisposedException>(ended, read => Native(read, home, scratch, out _));
+        TileMapReads.Refused<ObjectDisposedException>(default, read => Native(read, home, scratch, out _));
         AssertHeld();
 
         foreach (var query in (Query[])[home, nowhere])
@@ -232,7 +229,6 @@ public sealed class TilePathBridgeTests
     public void FailedReadsReleaseTheArraysAndTheNextSearchStartsClean()
     {
         var map = Ground();
-        using var mirror = map.StartNativeMirror();
         var scratch = new TilePathfinderScratch();
         var first = Native(map, Walk, scratch, out _);
         TileCoord[] steps = [.. first.Tiles];
@@ -298,7 +294,6 @@ public sealed class TilePathBridgeTests
     {
         const int calls = 16;
         var map = Ground((22, 19), (22, 20), (22, 21));
-        using var mirror = map.StartNativeMirror();
         var far = new Query(false, new(5, 5, 0), 0, 1, 64, [new(40, 40, 0)]);
         Query[] queries = [far, far with { Ordered = true, Goals = [new(900, 900, 0), .. far.Goals] }];
         var scratch = new TilePathfinderScratch(64);
@@ -314,7 +309,8 @@ public sealed class TilePathBridgeTests
 
         void Run(TilePathfinderScratch? held)
         {
-            for (int i = 0; i < calls; i++) Native(map, queries[i % 2], held, out _);
+            using var read = TileMapReads.Read(map);
+            for (int i = 0; i < calls; i++) Native(read, queries[i % 2], held, out _);
         }
     }
 }

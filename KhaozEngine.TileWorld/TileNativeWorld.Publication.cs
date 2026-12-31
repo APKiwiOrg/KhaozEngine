@@ -36,18 +36,28 @@ internal sealed unsafe partial class TileNativeWorld
         return Show(AskCurrent(catalogs));
     }
 
-    /// <summary>Shows the current world on the document thread and gives the renderer its own lease, or returns false for a null catalog entry.</summary>
+    /// <summary>Shows what a completed step asked for. A failure keeps the step and leaves more for the next hand-over.</summary>
+    internal void ShowCompletedStep(TileWorldCatalogs catalogs)
+    {
+        try { Publish(catalogs); }
+        catch (Exception error) when (error is OutOfMemoryException or InvalidOperationException or TileWorldException) { }
+    }
+
+    /// <summary>Shows the current world and gives the renderer its own lease, or returns false for a null catalog entry. Bakes may run beside it, no write.</summary>
     internal bool TryPublishForRenderer(TileWorldCatalogs catalogs, [NotNullWhen(true)] out TileRendererLease? lease)
     {
-        _document.ThrowIfStepRuns();
-        PrepareCatalogSelection(catalogs);
-        if (!TryAskCurrent(catalogs, out var version))
+        lock (_asking)
         {
-            lease = null;
-            return false;
+            _document.ThrowIfStepRuns();
+            PrepareCatalogSelection(catalogs);
+            if (!TryAskCurrent(catalogs, out var version))
+            {
+                lease = null;
+                return false;
+            }
+            lease = Show(version).LeaseForRenderer();
+            return true;
         }
-        lease = Show(version).LeaseForRenderer();
-        return true;
     }
 
     private void PrepareCatalogSelection(TileWorldCatalogs catalogs)

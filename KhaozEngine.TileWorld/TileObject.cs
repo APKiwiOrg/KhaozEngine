@@ -8,17 +8,17 @@ public sealed class TileObject : ITileListKeeper<string>
     private TileObjectValues? _values;
 
     /// <summary>Document-unique id, allocated once and never reused.</summary>
-    public long Id { get; set { if (field != value) Place?.Region.World?.ObjectIndexMayBeStale(); field = value; Changed(); } }
+    public long Id { get; set { BeforeWrite(); if (field != value) Place?.Region.World?.ObjectIndexMayBeStale(); field = value; Changed(); } }
     /// <summary>Catalog archetype this instance is placed from.</summary>
-    public string ArchetypeId { get; set { field = value; Changed(); } } = "";
+    public string ArchetypeId { get; set { BeforeWrite(); field = value; Changed(); } } = "";
     /// <summary>World x of the footprint's SW tile.</summary>
-    public int X { get; set { field = value; Changed(); } }
+    public int X { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>World z of the footprint's SW tile.</summary>
-    public int Z { get; set { field = value; Changed(); } }
+    public int Z { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>Plane the object stands on.</summary>
-    public int Plane { get; set { field = value; Changed(); } }
+    public int Plane { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>Quarter turns clockwise from above, starting at west.</summary>
-    public int Rotation { get; set { field = value; Changed(); } }
+    public int Rotation { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>Free-form authoring tags, null when absent. Assigned arrays, ordinary lists and placed lists are copied.</summary>
     public TileList<string>? Tags
     {
@@ -26,6 +26,7 @@ public sealed class TileObject : ITileListKeeper<string>
         set
         {
             if (ReferenceEquals(field, value)) return;
+            BeforeWrite();
             if (field is not null) Place?.Region.World?.NoteLeaving(field);
             if (TileList<string>.Exchange(ref field, value, this)) Changed();
         }
@@ -52,6 +53,10 @@ public sealed class TileObject : ITileListKeeper<string>
         if (ReferenceEquals(tags, values.Tags?.List)) _values = values;
     }
 
+    private void BeforeWrite() => Place?.Region.BeforeWrite();
+
+    void ITileListKeeper<string>.BeforeWrite() => BeforeWrite();
+
     private void Changed()
     {
         _values = null;
@@ -69,13 +74,13 @@ public sealed class TileMarker : ITileListKeeper<string>
     private TileMarkerValues? _values;
 
     /// <summary>Document-unique name.</summary>
-    public string Name { get; set { field = value; Changed(); } } = "";
+    public string Name { get; set { BeforeWrite(); field = value; Changed(); } } = "";
     /// <summary>World x of the marked tile.</summary>
-    public int X { get; set { field = value; Changed(); } }
+    public int X { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>World z of the marked tile.</summary>
-    public int Z { get; set { field = value; Changed(); } }
+    public int Z { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>Plane the marker sits on.</summary>
-    public int Plane { get; set { field = value; Changed(); } }
+    public int Plane { get; set { BeforeWrite(); field = value; Changed(); } }
     /// <summary>Free-form authoring tags, null when absent. Assigned arrays, ordinary lists and placed lists are copied.</summary>
     public TileList<string>? Tags
     {
@@ -83,6 +88,7 @@ public sealed class TileMarker : ITileListKeeper<string>
         set
         {
             if (ReferenceEquals(field, value)) return;
+            BeforeWrite();
             if (field is not null) Place?.Region.World?.NoteLeaving(field);
             if (TileList<string>.Exchange(ref field, value, this)) Changed();
         }
@@ -106,6 +112,10 @@ public sealed class TileMarker : ITileListKeeper<string>
         Tags = tags;
         if (ReferenceEquals(tags, values.Tags?.List)) _values = values;
     }
+
+    private void BeforeWrite() => Place?.BeforeWrite();
+
+    void ITileListKeeper<string>.BeforeWrite() => BeforeWrite();
 
     private void Changed()
     {

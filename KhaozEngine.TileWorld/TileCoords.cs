@@ -136,10 +136,12 @@ public readonly record struct TileRect(int X, int Z, int Width, int Height)
         if (x < int.MinValue || x > int.MaxValue || z < int.MinValue || z > int.MaxValue
             || width < int.MinValue || width > int.MaxValue || height < int.MinValue || height > int.MaxValue
             || x1 < int.MinValue || x1 > int.MaxValue || z1 < int.MinValue || z1 > int.MaxValue)
-            throw new ArgumentOutOfRangeException(parameterName, actualValue,
-                "TileRect origins, sizes and exclusive far edges must fit signed 32-bit coordinates");
+            throw DoesNotFit(parameterName, actualValue);
         return new TileRect((int)x, (int)z, (int)width, (int)height);
     }
+
+    internal static ArgumentOutOfRangeException DoesNotFit(string parameterName, object? actualValue) => new(parameterName,
+        actualValue, "TileRect origins, sizes and exclusive far edges must fit signed 32-bit coordinates");
 }
 
 /// <summary>The eight step directions in the OSRS neighbour-expansion order the pathfinder relies on.</summary>

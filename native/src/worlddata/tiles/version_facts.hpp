@@ -26,7 +26,14 @@ inline constexpr std::uint32_t cover_compact = 32;
 inline constexpr std::uint32_t cover_wide = 64;
 inline constexpr std::uint32_t foliage_sound = 128;
 inline constexpr std::uint32_t interiors_sound = 256;
+/// Every row came from a writer that checked it. Only such a writer passes it on.
+inline constexpr std::uint32_t checked_rows = 512;
 } // namespace version_fact
+
+inline constexpr std::uint32_t stray_candidate = 1;
+inline constexpr std::uint32_t interior_candidate = 2;
+
+[[nodiscard]] std::uint32_t handover_candidates(const region_block& body) noexcept;
 
 /// Whether a tile size is from 0.001 to 1,000 metres, which every bound below assumes.
 [[nodiscard]] bool is_bounded_tile(float metres) noexcept;

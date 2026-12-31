@@ -12,27 +12,45 @@ sealed class TileRebuildAreas
     readonly List<TileDirtyRect> _ordered = [];
     HashSet<TileDirtyRect>? _exact;
     Dictionary<Extent, List<TileRect>>? _byExtent;
+    Dictionary<(string Layer, int Plane), int>? _layers;
     int _widest, _tallest;
 
     internal IReadOnlyList<TileDirtyRect> Ordered => _ordered;
 
     internal void AddNamed(TileDirtyRect area)
     {
-        if (!Contains(area)) Add(area);
+        if (area.FoliageLayerId is { } layer) AddLayer(area, layer);
+        else if (!Contains(area)) Add(area);
     }
 
     internal void AddDerived(TileDirtyRect area)
     {
-        if (!Contains(area) && !IsCovered(area)) Add(area);
+        if (area.FoliageLayerId is { } layer) AddLayer(area, layer);
+        else if (!Contains(area) && !IsCovered(area)) Add(area);
     }
 
-    bool Contains(TileDirtyRect area) => _exact?.Contains(area) ?? _ordered.Contains(area);
+    /// <summary>A layer is grown again as one area on each plane. Ground never stands in for it, nor it for ground.</summary>
+    void AddLayer(TileDirtyRect area, string layer)
+    {
+        if ((_layers ??= []).TryGetValue((layer, area.Plane), out int at))
+        {
+            _ordered[at] = area with { Rect = _ordered[at].Rect.Union(area.Rect) };
+            return;
+        }
+        _layers.Add((layer, area.Plane), _ordered.Count);
+        _ordered.Add(area);
+    }
+
+    bool Contains(TileDirtyRect area)
+    {
+        if (_exact is null && _ordered.Count >= IndexAfter) _exact = [.. _ordered];
+        return _exact?.Contains(area) ?? _ordered.Contains(area);
+    }
 
     void Add(TileDirtyRect area)
     {
         _ordered.Add(area);
-        if (_exact is not null) _exact.Add(area);
-        else if (_ordered.Count == IndexAfter) _exact = new(_ordered);
+        _exact?.Add(area);
         _widest = Math.Max(_widest, area.Rect.Width);
         _tallest = Math.Max(_tallest, area.Rect.Height);
         if (_byExtent is not null) Index(area);
@@ -65,6 +83,7 @@ sealed class TileRebuildAreas
 
     void Index(TileDirtyRect area)
     {
+        if (area.FoliageLayerId is not null) return;
         var extent = new Extent(area.Plane, area.Rect.Width, area.Rect.Height);
         if (!_byExtent!.TryGetValue(extent, out var candidates))
         {

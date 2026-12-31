@@ -23,7 +23,7 @@ namespace khaoz::worlddata::tiles {
 /// Stores each key of a channel once, for all the rows that name it.
 class key_texts {
   public:
-    explicit key_texts(std::vector<std::uint8_t>& bytes) noexcept : text_(bytes) {}
+    explicit key_texts(std::vector<std::uint8_t>& bytes) : text_(bytes) {}
 
     /// An absent key is two zeros.
     [[nodiscard]] text_range range_of(const text_ref& key);

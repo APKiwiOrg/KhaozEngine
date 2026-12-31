@@ -53,6 +53,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_batch_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_reach_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_live_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_admission_abi.cpp"
@@ -360,8 +363,10 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/collision_bake.cpp
     tiles/collision_rebake.cpp
     tiles/collision_map.cpp
+    tiles/live_map.cpp
     tiles/movement.cpp
     tiles/pathfinder.cpp
+    tiles/reach.cpp
     tiles/placement.cpp
     tiles/walk_rows.cpp
     tiles/walk_queries.cpp
@@ -420,7 +425,7 @@ endif()
 target_include_directories(khaoz_native_worlddata_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnings Threads::Threads)
-target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
+target_sources(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
 target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 if(MSVC)
     set(worlddata_fp_options /fp:precise)
@@ -813,6 +818,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map_abi.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_live_map.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_reach.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_bake.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rebake.cpp"
@@ -876,7 +883,7 @@ if(BUILD_TESTING)
     else()
         khaoz_add_doctest(worlddata.FileRead 5 --test-suite=file_read)
         khaoz_add_doctest(worlddata.FolderRead 11 --test-suite=folder_read)
-        khaoz_add_doctest(worlddata.FolderWrite 13 --test-suite=folder_write)
+        khaoz_add_doctest(worlddata.FolderWrite 14 --test-suite=folder_write)
     endif()
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
@@ -1219,9 +1226,9 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/saved-worlds/small/${fixture}" COPYONLY)
     endforeach()
     khaoz_add_doctest(worlddata.TilesProductRead 13 --test-suite=tiles_product_read)
-    khaoz_add_doctest(worlddata.TilesFacts 10 --test-suite=tiles_facts)
+    khaoz_add_doctest(worlddata.TilesFacts 14 --test-suite=tiles_facts)
     khaoz_add_doctest(worlddata.TilesHandoverReaders 5 --test-suite=tiles_handover_readers)
-    khaoz_add_doctest(worlddata.TilesHandover 7 --test-suite=tiles_handover)
+    khaoz_add_doctest(worlddata.TilesHandover 10 --test-suite=tiles_handover)
     khaoz_add_doctest(worlddata.TilesHandoverAbi 9 --test-suite=tiles_handover_abi)
     khaoz_add_doctest(worlddata.TilesPublication 9 --test-suite=tiles_publication)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
@@ -1229,6 +1236,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesRead 1 --test-suite=tiles_read)
     khaoz_add_doctest(worlddata.TilesMap 7 --test-suite=tiles_map)
     khaoz_add_doctest(worlddata.TilesMapAbi 7 --test-suite=tiles_map_abi)
+    khaoz_add_doctest(worlddata.TilesLiveMap 9 --test-suite=tiles_live_map)
+    khaoz_add_doctest(worlddata.TilesReach 3 --test-suite=tiles_reach)
     khaoz_add_doctest(worlddata.TilesMovement 3 --test-suite=tiles_movement)
     khaoz_add_doctest(worlddata.TilesBake 7 --test-suite=tiles_bake)
     khaoz_add_doctest(worlddata.TilesRebake 5 --test-suite=tiles_rebake)
@@ -1359,7 +1368,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 12 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 13 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)

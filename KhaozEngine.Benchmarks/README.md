@@ -261,6 +261,12 @@ database path, operation GUID, and either `before-commit` or `after-commit-befor
 provider hook it writes and flushes exactly one `JOURNAL_CHECKPOINT <phase>` line, then waits on standard input so the
 parent can kill the process tree and prove recovery.
 
+The `--resident-memory-check` mode checks the reading behind every memory budget against memory of a known size: a live
+set, blocks that land in gaps of the large object heap, a region the collector takes back, and nothing at all. It
+prints one JSON line per step with the expected and the measured bytes. `ResidentMemoryTests` in Server.Tests runs it in
+default CI. It needs a process of its own, because the reading covers the whole process and a test host gives back
+memory of earlier tests at any moment.
+
 The `--catalog-crash-probe` mode is the out-of-process half of the content catalog's publish crash safety, spec 15.6.
 It runs BOTH roles of the same executable. Run alone it is the harness: for each of the nine `ContentPublishStep`
 points it seeds a fresh SQLite catalog and `FileSystemPackStore` in a temp directory, stages one reprice in the open

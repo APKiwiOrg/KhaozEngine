@@ -251,6 +251,11 @@ TEST_SUITE("tiles_rebake") {
             fail_argument(outcome, parameter, plane);
             return outcome;
         };
+        const auto growth = [&](std::int32_t tiles) {
+            auto outcome = argument(KHAOZ_TILES_PARAMETER_N);
+            outcome.index = static_cast<std::uint32_t>(tiles);
+            return outcome;
+        };
         const auto edge = [](khaoz_tiles_outcome_field axis, region_coord region) {
             return test::outcome_at(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, axis, region);
         };
@@ -275,12 +280,7 @@ TEST_SUITE("tiles_rebake") {
             product_outcome expected;
         };
         const std::vector<failing_rebake> rebakes{
-            {"first expansion before the plane",
-             world_of({soil(home, 2)}, 2),
-             {home},
-             {least, 5, 1, 1},
-             2,
-             argument(KHAOZ_TILES_PARAMETER_N)},
+            {"first expansion before the plane", world_of({soil(home, 2)}, 2), {home}, {least, 5, 1, 1}, 2, growth(1)},
             {"new region in the last column before the plane",
              world_of({soil(far_column, 2)}, 2),
              {home},
@@ -316,7 +316,7 @@ TEST_SUITE("tiles_rebake") {
              {home},
              {5, 5, 1, 1},
              0,
-             argument(KHAOZ_TILES_PARAMETER_N)},
+             growth(limit)},
             {"footprint on the requested plane",
              world_of({with_objects(soil(home, 2), {oak({limit, 5, 1}), oak({least, 5, 0})})}, 2),
              {home},

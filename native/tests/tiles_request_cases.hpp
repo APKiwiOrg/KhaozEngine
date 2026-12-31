@@ -173,10 +173,7 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
                        {Materials, refused::IncompleteCoverage, tiles::tile_key(tiles::order_kind), far_east}},
                       {{refused::IncompleteCoverage, tiles::tile_key(tiles::order_kind)}},
                       [](worlddata::document& owner) {
-                          auto& order = owner
-                                            .draft<tiles::tile_block<std::vector<tiles::region_coord>>>(
-                                                tiles::tile_key(tiles::order_kind), worlddata::change_cause::edit)
-                                            .value;
+                          auto& order = draft_broken_order(owner);
                           order.back() = order.front();
                       }});
     worlds.push_back({"a body that names another region",

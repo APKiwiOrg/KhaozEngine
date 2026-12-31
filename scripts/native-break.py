@@ -155,7 +155,7 @@ def main():
     parser.add_argument("--list", action="store_true", help="only name the faults and their build types")
     parser.add_argument("--build", type=Path, default=cpp.DEV_BUILD, help="finished dev build, which is only read")
     parser.add_argument("--work", type=Path, help="folder for the faulted sources and builds, not in the tree")
-    parser.add_argument("--jobs", type=int, default=4, help="compilers at a time")
+    parser.add_argument("--jobs", type=int, default=8, help="compilers at a time")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, stop)
     try:

@@ -4,44 +4,54 @@
 
 namespace khaoz::worlddata {
 
-version::version(std::shared_ptr<const lineage> owner, uint64_t generation, std::vector<block_state> states)
-    : owner_(std::move(owner)), generation_(generation), states_(std::move(states)) {
-    entries_.reserve(static_cast<size_t>(
-        std::ranges::count_if(states_, [](const auto& state) { return state.entry.value != nullptr; })));
-    for (const auto& state : states_) {
-        if (state.entry.value)
-            entries_.push_back(state.entry);
-    }
-    for (const auto& entry : entries_)
+version::block_state::block_state(version_entry row, change_cause why, uint32_t flags) noexcept
+    : entry(row), cause(why), candidates(flags) {
+    if (entry.value)
         entry.value->retain();
 }
 
-version::~version() {
-    for (const auto& entry : entries_)
+version::block_state::block_state(const block_state& other) noexcept
+    : block_state(other.entry, other.cause, other.candidates) {}
+
+version::block_state::block_state(block_state&& other) noexcept
+    : entry(other.entry), cause(other.cause), candidates(other.candidates) {
+    other.entry.value = nullptr;
+}
+
+version::block_state& version::block_state::operator=(block_state other) noexcept {
+    std::swap(entry, other.entry);
+    std::swap(cause, other.cause);
+    std::swap(candidates, other.candidates);
+    return *this;
+}
+
+version::block_state::~block_state() {
+    if (entry.value)
         entry.value->release();
 }
 
+version::version(std::shared_ptr<const lineage> owner, uint64_t generation, state_table states) noexcept
+    : owner_(std::move(owner)), generation_(generation), states_(std::move(states)) {}
+
 const block* version::find(block_key key) const {
-    const auto entry = std::ranges::lower_bound(entries_, key, {}, &version_entry::key);
-    return entry != entries_.end() && entry->key == key ? entry->value : nullptr;
+    const auto* state = states_.find(key);
+    return state ? state->entry.value : nullptr;
+}
+
+uint32_t version::candidates(block_key key) const {
+    const auto* state = states_.find(key);
+    return state ? state->candidates : 0;
 }
 
 uint64_t version::newest_change(block_key any) const {
-    const auto kind_of = [](const block_state& state) { return std::pair(state.entry.key.area, state.entry.key.kind); };
-    uint64_t generation = 0;
-    for (const auto& state : std::ranges::equal_range(states_, std::pair(any.area, any.kind), {}, kind_of))
-        generation = std::max(generation, state.entry.generation);
-    return generation;
+    return states_.summary(kind_boundary(any, first_block_key), kind_boundary(any, last_block_key)).generation;
 }
 
 uint64_t product_generation(std::span<const block_key> inputs, const version& snapshot) {
     uint64_t generation = 0;
-    for (const auto key : inputs) {
-        const auto state =
-            std::ranges::lower_bound(snapshot.states_, key, {}, [](const auto& row) { return row.entry.key; });
-        if (state != snapshot.states_.end() && state->entry.key == key)
+    for (const auto key : inputs)
+        if (const auto* state = snapshot.states_.find(key))
             generation = std::max(generation, state->entry.generation);
-    }
     return generation;
 }
 

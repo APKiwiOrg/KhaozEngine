@@ -37,7 +37,7 @@ public sealed partial class MapPlacementCellTraceTests
                 if (name == "shore" && !border)
                 {
                     Add(name, border, "cluster-budget", Open(documents, assets), Policy("tree", 30, []), saturate: true);
-                    Add(name, border, "cluster-animated-budget", Open(documents, assets), Policy("tree", 30, []), saturate: true, animated: true);
+                    Add(name, border, "cluster-animated-budget", Open(documents, assets), Policy("tree", 30, []), saturate: true, animated: "tree");
                 }
             }
             if (name == "shore")
@@ -64,7 +64,7 @@ public sealed partial class MapPlacementCellTraceTests
         }
         string root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "map");
         var unionDoc = MapDocumentFile.Load(Path.Combine(root, "placement-cell-roof-union.json"));
-        var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new PlacementUnionAssets(root));
+        var unionAssets = MapAssetClosure.Load(unionDoc.NativeAssets, new MapScenesUnionAssets(root));
         using var unionSource = MapDocumentSource.FromDocument(unionDoc);
         var unionScene = Open(unionSource, unionAssets);
         Add("shore-union", true, "cluster", unionScene, Policy("tree", 30, []));
@@ -88,6 +88,19 @@ public sealed partial class MapPlacementCellTraceTests
                 using var documents = MapDocumentSource.FromDocument(doc);
                 Add(variant, false, "cluster-two", Open(documents, unionAssets), twoLayers);
             }
+        }
+        foreach (var (name, doc, windows) in RoofMaps(root))
+        {
+            Pin(name, doc);
+            using var documents = MapDocumentSource.FromDocument(doc);
+            foreach (Slice window in windows)
+            {
+                Add(name, false, "ordinary", Open(documents, unionAssets), new([], 256), slice: window);
+                Add(name, false, "cluster-two", Open(documents, unionAssets), twoLayers, slice: window);
+            }
+            // The window sees only the building. Its cell finds the animated roof.
+            if (name == "roof-lost")
+                Add(name, false, "cluster-placed", Open(documents, unionAssets), Policy("tree", 30, []), animated: "ordinary-tree", slice: new(895, 905));
         }
         Compare("placement-cell-windows.tsv", rows);
 
@@ -114,7 +127,7 @@ public sealed partial class MapPlacementCellTraceTests
 
             void Refuse(WindowCeilings ceilings, bool animated = false) =>
                 Assert.Null(Add("shore", false, animated ? "cluster-animated" : "cluster", Open(documents, assets, ceilings),
-                    Policy("tree", 30, []), animated: animated, plants: true).Whole);
+                    Policy("tree", 30, []), animated: animated ? "tree" : null, plants: true).Whole);
         }
 
         // Paint takes faces that the limit of a chunk does not know, so the chunk or the ledger can be full first.
@@ -129,11 +142,11 @@ public sealed partial class MapPlacementCellTraceTests
         }
 
         WindowRun Add(string name, bool border, string label, (MapSceneSource Source, WindowCeilings Ceilings) opened, MapPlacementPolicy policy,
-            bool saturate = false, bool animated = false, bool plants = false)
+            bool saturate = false, string? animated = null, bool plants = false, Slice? slice = null)
         {
             var source = opened.Source;
             var admission = new MapSceneAdmission(source.Data.Limits);
-            var scope = border ? MapScenesWindow.Border(name) : MapScenesWindow.Whole(name);
+            var scope = slice?.Scope ?? (border ? MapScenesWindow.Border(name) : MapScenesWindow.Whole(name));
             var ends = new Dictionary<string, WindowEnd>(StringComparer.Ordinal);
             string step = "scene", ids = "-";
             long samples = 0;
@@ -145,7 +158,7 @@ public sealed partial class MapPlacementCellTraceTests
             WindowRun Row(string status, string capacity, string answer, string rowsOfPlants)
             {
                 rows.Add(FormattableString.Invariant(
-                    $"{name}\t{(border ? "border" : "full")}\t{label}{(plants ? "+plants" : "")}\t{opened.Ceilings.Text}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t{step}\t{status}\t{capacity}\t{answer}\t{ids}\t{rowsOfPlants}"));
+                    $"{name}\t{slice?.Text ?? (border ? "border" : "full")}\t{label}{(plants ? "+plants" : "")}\t{opened.Ceilings.Text}\t{admission.PeakBytes}\t{admission.PatchScopes}\t{admission.PreparedFaces}\t{admission.AdmittedResources.Count}\t{step}\t{status}\t{capacity}\t{answer}\t{ids}\t{rowsOfPlants}"));
                 return new(admission.PreparedFaces, ends, status == "CompleteForScope" ? answer : null);
             }
             WindowRun Refused(object status, MapSceneCapacity? capacity) =>
@@ -162,17 +175,19 @@ public sealed partial class MapPlacementCellTraceTests
                 var context = plants ? MapRenderPlan.CaptureFoliage(source, scope) : null;
                 using var releaseContext = context?.PreparationOwnership;
                 End("placement_cells");
-                if (MapPlacementRouting.Create(window, policy, animated ? new HashSet<string> { "tree" } : []).Routing is not { } routing)
+                var routed = MapPlacementRouting.Create(window, policy, animated is null ? [] : new HashSet<string> { animated });
+                if (routed.Routing is not { } routing)
                 {
                     ids = "props,tree";
-                    throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "The animated asset has a cluster layer.");
+                    throw new MapRenderAssetRefusal(MapRenderAssetStatus.Invalid, "The routing refused.")
+                    { RoofPlacementId = routed.RoofPlacementId, RoofAssetId = routed.RoofAssetId };
                 }
                 using var cells = MapPlacementCellInventory.Capture(window, routing);
                 End("placements");
                 var ordinary = window.Placements.Where(p => routing.Entries[p.PlacementId] == MapPlacementRoute.Ordinary);
                 if (name == "shore-union" && label == "cluster")
                 {
-                    Assert.DoesNotContain(window.CapturedBuildingIntent.Roofs, r => r.Id == "door");
+                    Assert.Contains(window.CapturedBuildingIntent.Roofs, r => r.Id == "door");
                     Assert.Equal(MapPlacementRoute.Ordinary, routing.Entries["door"]);
                     Assert.Contains(cells.Cells, c => c.RoofIds.Contains("door"));
                 }
@@ -187,7 +202,10 @@ public sealed partial class MapPlacementCellTraceTests
                 End("-");
                 var selected = ordinary.Select(p => (Placement: p, Roofs: primaryRoofs))
                     .Concat(cells.Cells.SelectMany(c => c.Members.Select(p => (Placement: p, Roofs: c.RoofEvaluation))));
-                if (label == "cluster-two")
+                var drawn = selected.Select(p => p.Placement.PlacementId).ToHashSet(StringComparer.Ordinal);
+                Assert.Equal(selected.Count(), drawn.Count);
+                Assert.All(window.Placements.Where(p => routing.Entries[p.PlacementId] != MapPlacementRoute.Animated), p => Assert.Contains(p.PlacementId, drawn));
+                if (label == "cluster-two" && slice is null)
                     Assert.Equal(new[] { "landscape", "props" }, cells.Cells.Select(c => c.Key.LayerId));
                 var roofs = window.CapturedBuildingIntent.Roofs.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
                 roofs.UnionWith(cells.Cells.SelectMany(c => c.RoofIds));
@@ -207,7 +225,11 @@ public sealed partial class MapPlacementCellTraceTests
             }
             catch (MapSceneSourceException error) { return Refused(error.Status, error.Capacity); }
             catch (MapSceneCapacityException error) { return Refused(MapSceneStatus.CapacityExceeded, error.Capacity); }
-            catch (MapRenderAssetRefusal error) { return Refused(error.Status, null); }
+            catch (MapRenderAssetRefusal error)
+            {
+                if (error.RoofPlacementId is { } roof) ids = $"{roof},{error.RoofAssetId}";
+                return Refused(error.Status, null);
+            }
         }
     }
 
@@ -307,13 +329,4 @@ public sealed partial class MapPlacementCellTraceTests
     static string WindowCapacity(MapSceneCapacity? capacity) => capacity is null
         ? "-"
         : FormattableString.Invariant($"{capacity.LimitName},{capacity.Requested},{capacity.Allowance}");
-
-    sealed class PlacementUnionAssets(string root) : IMapAssetSource
-    {
-        readonly MapDirectoryAssetSource _shore = new(Path.Combine(root, "maps", "shore"));
-        readonly MapDirectoryAssetSource _union = new(Path.Combine(root, "placement-cell-union"));
-
-        public ReadOnlyMemory<byte> Read(MapAssetRef reference) =>
-            (reference.Id.StartsWith("placement-union-", StringComparison.Ordinal) ? _union : _shore).Read(reference);
-    }
 }

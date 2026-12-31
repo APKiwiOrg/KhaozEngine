@@ -5773,10 +5773,17 @@ matrix and bounds bits, the unwelded managed cluster digest, and roof row identi
 `window_placements` is the product of a window that prepares its rows and the canonical cells selected by clustered
 placements: the routes, one cell for each piece, the rows, and last the roofs of the window itself. It publishes
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
-cell retains its source scene and any roof evaluator. Roof classification combines the window and
-canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares 68 windows with the managed preparation, 49 of
-them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
+cell retains its source scene and any roof evaluator. The optional roof index addresses the row's evaluator when it
+contains that placement.
+An object is a roof when the map or any standing building of the map names it, whichever buildings the window sees.
+`scene_roofs` holds these names once for a source and answers where a scene fills its roof list. So an object has the
+same cohort, cell and stamp in every window. `roof_name_bytes` counts 64 bytes and the length of each name, and no limit
+refuses them, so the rows of a map keep the whole of their own limit. The names of a removed building count for nothing. A name without an object
+is refused where its building is loaded. A window in which such a roof has an animated asset is refused with the ID of
+the object, also when the building that names it is far away.
+`worlddata.MapPlacementWindowSeeds` compares 99 windows with the managed preparation, 49 of them with cells and plants
+on one ledger: the rows, the counts, the byte peak and the first of two refusals. 31 of the windows are on eleven small
+maps with a door that a building beside the window, far away in its cell or in the next cell calls a roof.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
 between them, and checks two roof products held concurrently and the peak of an interrupted roof preparation.

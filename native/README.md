@@ -5322,14 +5322,32 @@ prepared rows. Both readers charge one unit before evaluating a hit in the origi
 and 32 units before a target lookup, including a reused lookup. The first blocking answer stops the
 pass. The fixture records each call's count and both boundaries for a mask-only and a targeted-door case.
 
-`scene_plant_window` makes the plants of one window, one chunk per call, all under one byte allowance. The
-inputs go with the last chunk and the finished rows stay. A refused chunk ends the window: its rows and inputs
-go, and every later call returns the same refusal. The capture compares `map.json` with the opened map at its
-start and again after its last read, so a change in between refuses the window.
+`window_preparation` makes the products of one window, or none. `window_inputs` holds what they share: the generation,
+the scope, one ledger and `window_manifest`, which compares `map.json` with the opened map before the first read and
+again after the last read of the whole window. An acquisition on its own still compares at both ends itself. The steps
+come in the order of `MapRenderResidency.Build`. Each `advance` does one piece, so a window can be given up in between.
+A refusal ends the window: every product gives its rows and inputs back, and nothing can be read. After the last piece
+the products are whole and no longer change.
+`window_plants` is the first product: one capture of the inputs, then one chunk for each piece. The inputs go with the
+last chunk. Then the models of all chunks get their numbers in one table, in ordinal order, and each chunk its view.
+Every chunk of a whole window carries its own charge, so it can go before the window or stay after it.
+
+`window_owner` holds the rows of a whole window behind a token of the kind `prepared_window`. The renderer and the
+producers read them through `khaoz/worlddata/prepared_window.hpp`: `share_plant_chunk` shares one chunk without a copy.
+The rows never change, so any thread may read a share. It keeps its chunk after the window has dropped it and after
+the token has ended, and the ledger gets the bytes back with the last share. Each share also keeps the ledger, so a
+whole window lets go of the names in it and keeps the counts. `worlddata.MapPreparedWindow` checks the rows, the
+bytes, the refusals and many threads. `tests/prepared_window_fixture.hpp` makes such a window from the public map
+`shore` with two kinds of trees, for the tests of others.
 
 `summarize_plant_chunk` derives from the rows of one chunk what the renderer needs of them: the anchor, the
 bounds over all posed models, the ground rectangle of each run of up to 128 rows and the digest. The answers
 equal `NativeMapFoliage.Group` and `MapFoliageRenderHandoff` bit for bit. A chunk without plants has no summary.
+`plant_row_bounds` works out the bounds in the vector lanes of `render/animation/lanes.hpp`, all rows of a chunk in
+one form. A processor without the fused instruction takes the slow form, which gives the same bits. The lanes put
+minus zero below zero, as `Math.Min` does, so a bound of zero keeps its sign.
+`flat_array_digest` writes the numbers of the digest straight into one block of 4096 bytes and hashes it when full.
+The bytes are those of the indented form of `Utf8JsonWriter`.
 
 **Ground shapes and answers**
 
@@ -5508,22 +5526,25 @@ the row kind, geometry and verified render resources. A roof index addresses a s
 so a change in roof visibility can reuse the placement rows. `worlddata.MapPlacementRows` compares
 matrix and bounds bits, the unwelded managed cluster digest, and roof row identity.
 
-A placement window prepares the canonical cells selected by clustered placements. It publishes
+`window_placements` is the product of a window that prepares its rows and the canonical cells selected by clustered
+placements: the routes, one cell for each piece, the rows, and last the roofs of the window itself. It publishes
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares
-19 window and routing combinations, including stable cell stamps across overlapping windows
-and the first capacity refusal. `worlddata.MapPlacementWindowAllocations` compares the storage
-each finished window holds with its debit. It also checks recovery after an allocation failure,
-two roof products held concurrently and the peak of an interrupted roof preparation.
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares 52 windows with the managed preparation, 33 of
+them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
+`worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
+charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
+between them, and checks two roof products held concurrently and the peak of an interrupted roof preparation.
 
-The window and its cell acquisitions can share a scene admission. Patch scopes, prepared faces
-and selected resources accumulate across acquisitions. Prepared bytes follow the window,
+The scene of the window, the inputs and the chunks of the plants and the cells count on one ledger. Patch scopes,
+prepared faces, selected resources and paint targets accumulate across them. A chunk asks the ledger before
+each compilation, because its paint takes faces that its own limit does not know. Prepared bytes follow the window,
 cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
 storage before allocation. Roof planning and validation use temporary workspace, and finished roof
 buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed
-object sizes and row counts across the supported standard libraries.
+object sizes and row counts across the supported standard libraries. What a whole window keeps
+is charged with the size of its own objects, lists and texts.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

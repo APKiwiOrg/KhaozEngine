@@ -243,6 +243,8 @@ worlddata.MapScenePlantWindowSeeds
 worlddata.MapScenePlantWindow
 worlddata.MapPlantChunkSummary
 worlddata.MapScenePlantWindowAllocations
+worlddata.MapPreparedWindow
+worlddata.MapPreparedWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission

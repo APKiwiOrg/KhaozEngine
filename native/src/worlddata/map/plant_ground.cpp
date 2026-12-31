@@ -5,6 +5,7 @@
 #include "ground_query.hpp"
 #include "map_text.hpp"
 #include "plant_grid_discovery.hpp"
+#include "plant_ledger.hpp"
 #include "plant_raster.hpp"
 #include "plant_world_paint.hpp"
 #include "refusal_error.hpp"
@@ -132,6 +133,8 @@ struct plant_ground::builder {
             return plant_status::capacity_exceeded;
         faces += count;
         fallback_faces += count - count_faces(ground, mask, false);
+        if (chunk.ledger != nullptr && !chunk.ledger->settle())
+            return plant_status::capacity_exceeded;
         auto compiled = compile_ground(ground, {mask, static_cast<std::uint32_t>(count), true});
         if (const auto* error = std::get_if<refusal>(&compiled))
             return plant_status_of(*error);
@@ -364,8 +367,8 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         }
         struct face_progress {
             const std::vector<grid>& grids;
-            std::int64_t& faces;
-        } progress_work{grids, meter.faces};
+            plant_face_count compiled;
+        } progress_work{grids, {meter.faces, chunk.ledger}};
         const membership_context_progress progress{
             &progress_work,
             [](void* state, const validated_ground& ground, const cell_mask& requested) {
@@ -390,14 +393,16 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
                         }
                     }
                 }
-                counted.faces += count_faces(ground, extra);
+                counted.compiled.add(count_faces(ground, extra));
             },
             [](void* state, std::size_t faces) {
-                static_cast<face_progress*>(state)->faces += static_cast<std::int64_t>(faces);
+                static_cast<const face_progress*>(state)->compiled.add(static_cast<std::int64_t>(faces));
             }};
         // Only fallback faces can pass the allowance here, and the grids never pass it themselves.
         auto space = plant_space::prepare(scope, chunk, wanted.minimum, wanted.maximum,
                                           static_cast<std::size_t>(chunk.limits.faces - fallback_faces), progress);
+        if (chunk.ledger != nullptr && !chunk.ledger->settle())
+            return plant_status::capacity_exceeded;
         if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));
@@ -420,6 +425,8 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
     } catch (const std::length_error&) {
         return plant_status::capacity_exceeded;
     } catch (const refusal_error& error) {
+        if (chunk.ledger != nullptr)
+            chunk.ledger->refuse(error.detail);
         return plant_failure{plant_status::capacity_exceeded, error.detail.reason};
     }
 }

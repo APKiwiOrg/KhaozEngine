@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_acquisition_admission.hpp"
+#include "scene_manifest.hpp"
 #include "scene_merge.hpp"
 #include "space_effective_view.hpp"
 
@@ -32,8 +33,6 @@ struct scene_foliage_demand {
     std::span<const scene_dependency_key> owners;
     std::span<const space_scope> seats;
     std::uint64_t prepared_bytes = 0;
-    /// The window's plan compared map.json before its first read, so the acquisition's start does not.
-    bool manifest_checked = false;
 };
 
 [[nodiscard]] std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) noexcept;
@@ -80,11 +79,10 @@ struct scene_demand_result {
                                                std::string_view surfaces);
 
 /// Discovers rows and their producers, then merges the owners before native payload acquisition.
-[[nodiscard]] scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
-                                                 const scene_scope& scope, scene_demand_limits limits = {},
-                                                 std::optional<scene_foliage_demand> foliage = {},
-                                                 scene_merge_mode mode = scene_merge_mode::merge_owners,
-                                                 scene_acquisition_admission* shared = nullptr,
-                                                 scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
+[[nodiscard]] scene_demand_result
+discover_scene(scene_manifest manifest, std::shared_ptr<const scene_generation> source, const scene_scope& scope,
+               scene_demand_limits limits = {}, std::optional<scene_foliage_demand> foliage = {},
+               scene_merge_mode mode = scene_merge_mode::merge_owners, scene_acquisition_admission* shared = nullptr,
+               scene_acquisition_admission::workspace* workspace = nullptr) noexcept;
 
 } // namespace khaoz::worlddata::map

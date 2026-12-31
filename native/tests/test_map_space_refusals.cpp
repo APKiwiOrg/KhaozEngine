@@ -236,7 +236,7 @@ TEST_SUITE("map_spaces") {
         try {
             demand("scene-faces", view,
                    std::array{plain, request{{floor, slot - 1}, {}}, request{{ceiling, slot - 1}, {}}},
-                   {64, 4096, nullptr, false, map::scene_bound_preparation(&workspace)});
+                   {64, 4096, false, map::scene_bound_preparation(&workspace)});
         } catch (const map::refusal_error& failure) {
             const auto& refused = failure.detail;
             rows.emplace("scene-faces", std::string(refused.budget().view()) + "|" +

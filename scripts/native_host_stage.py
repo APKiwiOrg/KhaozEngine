@@ -128,7 +128,7 @@ def build_local_library(destination, rid, source, domains, *, native=NATIVE, arc
         raise HostStageRefusal(25, f"local native build refused: {error}") from error
 
 
-def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavailable):
+def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavailable, gpu_test=None):
     rid = args.rid or host_rid()
     if rid not in LIBRARIES:
         raise HostStageRefusal(23, f"unsupported host RID {rid}")
@@ -159,8 +159,11 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
         return shipping_library(args.same_run_stage, rid, domains, source, native, same_run=True,
                                 allow_reused_objects=args.allow_reused_objects)
     if explicit:
+        source = gpu_test.producer_source(source, native) if gpu_test else source
         return shipping_library(Path(explicit), rid, domains, source, native,
                                 allow_reused_objects=args.allow_reused_objects)
+    if gpu_test:
+        return (gpu_test.find(domains, source, rid, native) / library_path(rid)).parent
 
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "khaozengine"
     native_inputs = source["native_inputs"]

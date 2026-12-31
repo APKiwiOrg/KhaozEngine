@@ -9,6 +9,9 @@ on:
       native-digest:
         type: string
         default: ''
+      gpu-test-inputs:
+        type: string
+        default: ''
       gpu-disk-cache:
         type: string
         default: ''
@@ -61,6 +64,7 @@ jobs:
       - uses: ./.github/actions/physics-test-stage
         with:
           stage: ${{ runner.temp }}/suite-physics-stage
+          gpu-test-inputs: ${{ inputs.gpu-test-inputs }}
           world-data: 'true'
       - run: |
           sh scripts/print-processor-facts.sh

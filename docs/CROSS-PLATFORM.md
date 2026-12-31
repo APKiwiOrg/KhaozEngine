@@ -703,9 +703,41 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
 independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
 builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
-its Jolt canary, including the producer attempt and upload digest. Standalone GPU matrix jobs, Vulkan sync and
-the hosted renderer benchmarks require a verified Product CI stage for the same `native/` tree, kept for seven
-days. Provider comparisons record their own receipts.
+its Jolt canary, including the producer attempt and upload digest. The weekly and nightly GPU jobs and
+the hosted renderer benchmarks require a verified stage for the same `native/` tree from a green Product CI run, kept
+for seven days. Provider comparisons record their own receipts.
+
+### Library of a GPU run started by hand
+
+A `cross-platform-gpu` run that somebody starts by hand takes its library by two looser rules. Its four stage jobs ask for
+them with `--gpu-test-run`, and `scripts/resolve-native-stage.py` refuses that option in every other workflow and event,
+beside a package and beside a pinned run. The routes of that workflow that pack, qualify or probe never use it. They
+still need the same tree from a Product CI run that is green as a whole.
+
+- **The match.** The same `native/` tree goes first. Without one, a tree matches when it differs only in `*.md` and
+  `native/scripts/test_*`, because no compiler and no build of the library reads those. Native tests, `ci/`, `notices/`,
+  `exports/` and all other scripts count. Both trees are listed whole, here or by GitHub, and a list that is cut short
+  is no match. The two licence texts in `native/third_party/` that end in `.md` reach only the notices of a package.
+- **The run.** A finished green run goes first. Without one, the library comes from a run that still works once its
+  `Build: native-<rid>` is green. A run that ended red, was cancelled or has a red native test for that platform gives none.
+  The log of that build job proves the checkout and the upload, because there is no package yet.
+
+The log of the stage job names the run, the attempt, the build job, the match and the state of the run at that moment.
+A test job gets the tree of the library and proves both trees again before it uses the stage.
+
+`Confirm the library source` runs after the GPU jobs. When a library came from an unfinished run it waits until these
+jobs of that run have ended, and only green ones count:
+
+| Platform | Jobs |
+| --- | --- |
+| Linux and Windows | `Build: native-<rid>`, `Test: native-worlddata-<rid>`, `Test: native-physics-<rid>`, `Test: native-managed-<rid>` |
+| macOS | `Build: native-osx-arm64`, `Test: native-managed-osx-arm64` |
+
+It is red when one of them is red, cancelled, skipped or missing, when the run was cancelled, when a newer attempt
+replaced it, or when a job is still open after 90 minutes. A red managed product test or a red package of that run does
+not matter. The `full suite` and `receipt` jobs need this job, so a script that reads one of them by its name never
+takes a result with an unconfirmed library. After a red one that only ran out of time, rerun the failed jobs of the
+GPU run.
 
 Product CI also supplies the native stages for renderer, coverage and Items tooling. Renderer tooling uses
 Linux x64, Windows x64 and macOS ARM64. Coverage and Items use Linux x64. A reused merge group runs no
@@ -2362,7 +2394,8 @@ Comparisons pin the same lavapipe packages and adapter in both implementations.
 Control and candidate run in separate processes against the `vulkan-native` goldens. Both use
 `KE_RENDERER=managed` in the strict shards and sync subset so they compare GPU providers. The suite receipt
 checks the value recorded by each test process. Every job on the C++ provider requires a verified Product CI native stage
-for the committed native inputs, because a library built on the runner has no GPU domain. A bake takes only
+([which one a run by hand takes](#library-of-a-gpu-run-started-by-hand)), because a library built on the runner has no
+GPU domain. A bake takes only
 the stock provider, so the references are the ones a game's backend writes.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
@@ -2417,8 +2450,8 @@ other two are described next.
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
 `windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
-[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
-the committed native inputs. Without one the stage job fails, because a library built on the test runner
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run
+([which one a run by hand takes](#library-of-a-gpu-run-started-by-hand)). Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 
 It is the Windows leg of the landing path. Pull requests, merge groups and selected pushes run its golden

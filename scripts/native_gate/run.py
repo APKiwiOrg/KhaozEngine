@@ -91,8 +91,8 @@ class Summary:
         if self.code == INCLUDES_OPEN and gate.receipts.enabled:
             print("Run --final again once that job is green. It takes the steps that passed here from their receipts")
         if gate.options.final and self.plan.notes.by_hand:
-            print("A hosted GPU run started by hand needs the entire Product CI run for the same commit to pass because the managed "
-                  "jobs have no build of their own and the native jobs otherwise build with the runner's GCC 13.")
+            print("Start a hosted GPU run once Build: native-<rid> of its platform is green in the Product CI run of this commit, "
+                  "because its jobs have no native build of their own. Its last job waits for the native tests of that run.")
         if not gate.options.final:
             print("A working run chooses its steps by folders and names, so it can miss a test. --final decides")
 

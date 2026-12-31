@@ -105,6 +105,11 @@ class world_ground {
             if (const node cell{static_cast<int32_t>(rank), column.x, column.z}; allowed(cell))
                 visit(cell, feet(cell));
     }
+    template <class Visit> void for_open(int32_t sheet, const goal_box& box, Visit visit) const {
+        for (int z = box.z0; z <= box.z1; ++z)
+            for (int x = box.x0; x <= box.x1; ++x)
+                for_open({sheet, x, z}, visit);
+    }
     [[nodiscard]] static bool before(node a, node b) noexcept {
         return std::tie(a.z, a.x, a.layer) < std::tie(b.z, b.x, b.layer);
     }

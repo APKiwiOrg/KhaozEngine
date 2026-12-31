@@ -113,6 +113,24 @@ class map_ground {
         if (allowed(column))
             visit(column, feet(column));
     }
+    /// Visits the open cells of a box row by row, a page at a time.
+    template <class Visit> void for_open(int32_t sheet, const goal_box& box, Visit visit) const {
+        const auto& layer = grid({sheet, 0, 0});
+        for (int z = box.z0; z <= box.z1; ++z)
+            for (int x = box.x0; x <= box.x1;) {
+                const auto* page = layer.page_at(x, z);
+                const int end = x + std::min(page_side - x % page_side, box.x1 - x + 1);
+                const auto refusals = page ? view_.refusals_at(*page) : page_exclusions{};
+                for (; page && x < end; ++x) {
+                    const auto offset = page::offset(x, z);
+                    const auto& state = page->cells[offset];
+                    if (state.accepted && (!plain_ || state.passable(layer.grid.cell_size, radius_)) &&
+                        !refusals.at(offset).cell)
+                        visit(node{sheet, x, z}, layer.feet(x, z, state));
+                }
+                x = end;
+            }
+    }
     /// The order in which the columns of the sheets are visited.
     [[nodiscard]] static bool before(node a, node b) noexcept {
         return std::tie(a.layer, a.z, a.x) < std::tie(b.layer, b.z, b.x);

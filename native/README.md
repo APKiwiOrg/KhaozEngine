@@ -3102,13 +3102,12 @@ the patches reached by the request. The open queue orders by estimated price and
 Each search returns an answer backed by workspace storage, valid until the next request on that
 workspace.
 
-The search is a template over its ground, and [`search.cpp`](src/worlddata/nav/search.cpp) instantiates it.
-The ground class answers what lies at a place: the open cells of a column, the exits, links and areas of a
-cell, and the bound of a price. Everything that decides a route exists once in the search: the goals, the
-push order, the prices, the limits, the slices, partial ends and the way back. `map_ground` answers for
-whole maps of all three kinds, `world_ground` for the loaded blocks of a
-[path world](#path-worlds). The footprint, the check of a line, the straightening and the sight line of a plain
-map ask the same classes. An operation that needs a block which is not loaded ends the search.
+The search is a template over its ground, and [`search.cpp`](src/worlddata/nav/search.cpp) instantiates it. The ground
+class answers what lies at a place: the open cells of a column, the exits, links and areas of a cell, and the bound of a
+price. Everything that decides a route exists once in the search: the goals, the push order, the prices, the limits, the
+slices, partial ends and the way back. `map_ground` answers for whole maps of all three kinds, `world_ground` for the
+loaded blocks of a [path world](#path-worlds). The footprint, the check of a line and the straightening ask the same
+classes. An operation that needs a block which is not loaded ends the search.
 
 `khaoz_nav_find_paths` runs a batch of route questions in order, each on a search that the caller made
 with `khaoz_nav_search_create`. A question admits the start, and the goal of a point question, by the

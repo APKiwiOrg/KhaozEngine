@@ -1,5 +1,4 @@
 #include "sight_line.hpp"
-#include "map_ground.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -28,9 +27,8 @@ void sight_line::axis::advance() noexcept {
     cell = static_cast<int32_t>(int64_t{cell} + direction);
 }
 
-sight_line::sight_line(const map_ground& ground, int32_t level, const sight_ends& ends) noexcept
-    : ground_(&ground), level_(level) {
-    const auto& grid = *ground.owner().layer_at(level);
+sight_line::sight_line(const layer& grid, float radius, const sight_ends& ends) noexcept
+    : grid_(&grid), radius_(radius) {
     const auto start = grid.to_local(ends.from);
     const auto end = grid.to_local(ends.to);
     const auto crossed = x_.start(start.x, end.x, grid.grid.cell_size) + z_.start(start.z, end.z, grid.grid.cell_size);
@@ -38,6 +36,7 @@ sight_line::sight_line(const map_ground& ground, int32_t level, const sight_ends
 }
 
 uint64_t sight_line::step(uint64_t cells) noexcept {
+    const float cell_size = grid_->grid.cell_size;
     uint64_t taken = 0;
     while (left_ != 0 && taken < cells) {
         ++taken;
@@ -46,7 +45,8 @@ uint64_t sight_line::step(uint64_t cells) noexcept {
             x_.advance();
         else
             z_.advance();
-        if (!ground_->allowed({level_, x_.cell, z_.cell})) {
+        const auto* page = grid_->page_at(x_.cell, z_.cell);
+        if (!page || !page->cells[page::offset(x_.cell, z_.cell)].passable(cell_size, radius_)) {
             clear_ = false;
             left_ = 0;
         }

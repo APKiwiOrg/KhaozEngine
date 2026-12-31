@@ -21,14 +21,10 @@ struct goal_box {
 /// Visits the open cells of a ground whose feet lie in the square around an anchor.
 template <class Ground, class Visit>
 void visit_goal_cells(const Ground& ground, khaoz_nav_vector anchor, float extent, Visit visit) {
-    for (int32_t sheet = 0; sheet < ground.sheet_count(); ++sheet) {
-        const auto bounds = ground.region(sheet, anchor, extent);
-        for (int z = bounds.z0; z <= bounds.z1; ++z)
-            for (int x = bounds.x0; x <= bounds.x1; ++x)
-                ground.for_open({sheet, x, z}, [&](node cell, khaoz_nav_vector feet) {
-                    if (in_square(feet, anchor, extent))
-                        visit(khaoz_nav_cell{cell.layer, cell.x, cell.z, feet});
-                });
-    }
+    for (int32_t sheet = 0; sheet < ground.sheet_count(); ++sheet)
+        ground.for_open(sheet, ground.region(sheet, anchor, extent), [&](node cell, khaoz_nav_vector feet) {
+            if (in_square(feet, anchor, extent))
+                visit(khaoz_nav_cell{cell.layer, cell.x, cell.z, feet});
+        });
 }
 } // namespace khaoz::worlddata::nav

@@ -12,7 +12,7 @@ enum class pull_operation : uint8_t { run, line, cell, done };
 class route_pull {
   public:
     /// The chain holds every cell from the start on. The goal takes the last waypoint when the search reached it.
-    void begin(const map_ground& ground, std::span<const raw_waypoint> chain, std::optional<ground_point> goal,
+    void begin(const map& owner, float radius, std::span<const raw_waypoint> chain, std::optional<ground_point> goal,
                std::vector<raw_waypoint>& out);
     [[nodiscard]] pull_operation next() const noexcept { return next_; }
     /// Whether a cell of the chain has lost its waypoint.
@@ -30,7 +30,8 @@ class route_pull {
     void keep(std::size_t index);
     void end_at_goal();
 
-    const map_ground* ground_{};
+    const map* map_{};
+    float radius_{};
     std::span<const raw_waypoint> chain_;
     std::optional<ground_point> goal_;
     std::vector<raw_waypoint>* out_{};

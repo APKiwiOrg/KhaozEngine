@@ -47,7 +47,7 @@ void basic_search<Ground>::look_at_goal()
         begin_certificate();
         return;
     }
-    plain_.line.emplace(ground_, levels_[0], sight_ends{plain_.start, plain_.goal});
+    plain_.line.emplace(*ground_.owner().layer_at(levels_[0]), request_.radius, sight_ends{plain_.start, plain_.goal});
     if (plain_.line->done())
         go_straight();
     else
@@ -86,8 +86,8 @@ template <class Ground>
 void basic_search<Ground>::begin_pull()
     requires Ground::whole_map
 {
-    plain_.pull.begin(ground_, workspace_.decoded_, reached_ ? std::optional(plain_.goal) : std::nullopt,
-                      workspace_.route_);
+    plain_.pull.begin(ground_.owner(), request_.radius, workspace_.decoded_,
+                      reached_ ? std::optional(plain_.goal) : std::nullopt, workspace_.route_);
     phase_ = search_phase::pull_run;
 }
 

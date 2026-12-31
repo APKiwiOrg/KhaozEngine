@@ -1955,7 +1955,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFolderDamage 9 --test-suite=map_folder_damage)
     khaoz_add_doctest(worlddata.MapFolderSquares 12 --test-suite=map_folder_squares)
     khaoz_add_doctest(worlddata.MapFolderWriting 4 --test-suite=map_folder_writing)
-    khaoz_add_doctest(worlddata.MapFolderConvert 1 --test-suite=map_folder_convert)
+    khaoz_add_doctest(worlddata.MapFolderConvert 3 --test-suite=map_folder_convert)
     khaoz_add_doctest(worlddata.MapFolderPages 8 --test-suite=map_folder_pages)
     khaoz_add_doctest(worlddata.MapFolderDense 2 --test-suite=map_folder_dense)
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE

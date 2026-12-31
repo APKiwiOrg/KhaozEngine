@@ -155,6 +155,11 @@ void rows::add_patch_rows() {
                 if (found == patches_.end() || surface_detail::key_less{}(lattice, found->key.view()))
                     refuse(convert_fault::missing_outline_patch, "footprint", inside(id), square);
                 destination = static_cast<std::size_t>(found - patches_.begin());
+                if (destination != at) {
+                    charge(budget, 3 * sizeof(footprint_move) + id.size() + patch.key.surface_id.size() +
+                                       found->key.surface_id.size() + 3);
+                    moved_footprints.push_back({canonical_decoded(id), patch.key, found->key});
+                }
             }
             if (type == R"("prism")")
                 storeys_.try_emplace(record.at("storeyId"), square);

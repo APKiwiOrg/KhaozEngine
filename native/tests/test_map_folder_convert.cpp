@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -100,31 +101,56 @@ void compare_untouched_patches(const map_root& old, const std::vector<written_fi
 
 } // namespace
 
+namespace {
+
+converted_folder check_public_map(std::string_view name) {
+    CAPTURE(name);
+    const auto source = std::filesystem::path("fixtures/map/maps") / name;
+    const auto opened = open_map::from_folder((source / "tiled").string());
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    folder_budget budget;
+    auto converted = convert_folder(map, models_of(name), budget);
+    if (const auto* failed = std::get_if<convert_failure>(&converted)) {
+        CAPTURE(static_cast<int>(failed->fault));
+        CAPTURE(failed->kind.view());
+        CAPTURE(failed->name());
+        const auto detail = failed->writer ? describe(*failed->writer) : "conversion refused";
+        FAIL(detail);
+    }
+    auto result = std::get<converted_folder>(std::move(converted));
+    compare_files(std::filesystem::path("fixtures/map/format-10") / name, result.files);
+    const auto whole = open_map::from_file((source / "whole.json").string());
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(whole));
+    const auto snapshot = std::get<std::unique_ptr<open_map>>(whole)->lease();
+    compare_untouched_patches(*snapshot.picture().root, result.files);
+    return result;
+}
+
+} // namespace
+
 TEST_SUITE_BEGIN("map_folder_convert");
 
-TEST_CASE("format 9 public maps give all format 10 files") {
-    for (const std::string_view name : {"cave", "river", "rooms", "shore", "stacked", "yard"}) {
-        CAPTURE(name);
-        const auto source = std::filesystem::path("fixtures/map/maps") / name;
-        const auto opened = open_map::from_folder((source / "tiled").string());
-        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
-        const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
-        folder_budget budget;
-        const auto converted = convert_folder(map, models_of(name), budget);
-        if (const auto* failed = std::get_if<convert_failure>(&converted)) {
-            CAPTURE(static_cast<int>(failed->fault));
-            CAPTURE(failed->kind.view());
-            CAPTURE(failed->name());
-            const auto detail = failed->writer ? describe(*failed->writer) : "conversion refused";
-            FAIL_CHECK(detail);
-            continue;
-        }
-        const auto& files = std::get<std::vector<written_file>>(converted);
-        compare_files(std::filesystem::path("fixtures/map/format-10") / name, files);
-        const auto whole = open_map::from_file((source / "whole.json").string());
-        REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(whole));
-        const auto snapshot = std::get<std::unique_ptr<open_map>>(whole)->lease();
-        compare_untouched_patches(*snapshot.picture().root, files);
+TEST_CASE("yard gives every format 10 file and reports its relocated outline") {
+    const auto result = check_public_map("yard");
+    REQUIRE(result.moved_footprints.size() == 1);
+    const auto& moved = result.moved_footprints.front();
+    CHECK(moved.id == "beside-outline");
+    const surface_page_key previous{"ledge", 0, 0};
+    const surface_page_key current{"ledge", -1, 0};
+    CHECK(moved.from == previous);
+    CHECK(moved.to == current);
+}
+
+TEST_CASE("stacked gives every file and reports no relocated outlines") {
+    const auto result = check_public_map("stacked");
+    CHECK(result.moved_footprints.empty());
+}
+
+TEST_CASE("the other format 9 public maps give every format 10 file") {
+    for (const std::string_view name : {"cave", "river", "rooms", "shore"}) {
+        const auto result = check_public_map(name);
+        CHECK(result.moved_footprints.empty());
     }
 }
 

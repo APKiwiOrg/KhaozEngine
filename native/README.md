@@ -7108,6 +7108,8 @@ The converter charges its row lists, indexes, source reads and returned file tex
 opened file. Structured tile rows have their own debit before parsing. The converter measures
 the indented settings before allocating their output text. Refusals return no output files and
 restore the caller's used-byte count.
+A successful conversion reports every footprint that changed patches, with its id and both patch
+keys. The length of the list is the number of relocated footprints.
 
 The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
 format and gets `kemap/foliage-batch/3`.

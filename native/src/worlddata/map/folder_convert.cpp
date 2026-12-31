@@ -351,10 +351,13 @@ convert_answer convert_folder(const open_map& source, std::shared_ptr<const veri
         auto text = gathered.settings();
         converted_files files(gathered, text);
         read_density(gathered, std::move(lease), files.settings());
-        auto result = files.finish(std::move(models));
-        auto kept = result.capacity() * sizeof(written_file);
-        for (const auto& file : result)
+        converted_folder result{files.finish(std::move(models)), std::move(gathered.moved_footprints)};
+        auto kept = result.files.capacity() * sizeof(written_file) +
+                    result.moved_footprints.capacity() * sizeof(footprint_move);
+        for (const auto& file : result.files)
             kept += file.text.capacity() + 1;
+        for (const auto& moved : result.moved_footprints)
+            kept += moved.id.capacity() + moved.from.surface_id.capacity() + moved.to.surface_id.capacity() + 3;
         charge_scope.keep(kept);
         return result;
     } catch (const conversion::conversion_refused& error) {

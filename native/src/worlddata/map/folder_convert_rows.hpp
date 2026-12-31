@@ -114,6 +114,7 @@ class rows {
     const fp::FpScope& scope;
     folder_budget& budget;
     const map_root& root;
+    std::vector<footprint_move> moved_footprints;
     conversion_memory memory;
     std::pmr::vector<thing_row> things{&memory};
     std::pmr::vector<patch_piece_row> ground{&memory};

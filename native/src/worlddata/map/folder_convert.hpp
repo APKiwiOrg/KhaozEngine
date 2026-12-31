@@ -2,10 +2,12 @@
 
 #include "folder_page_set.hpp"
 #include "refusal.hpp"
+#include "surface_pages.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -39,7 +41,18 @@ struct convert_failure {
     [[nodiscard]] std::string_view name() const noexcept { return subject.view(); }
 };
 
-using convert_answer = std::variant<std::vector<written_file>, convert_failure>;
+struct footprint_move {
+    std::string id;
+    surface_page_key from;
+    surface_page_key to;
+};
+
+struct converted_folder {
+    std::vector<written_file> files;
+    std::vector<footprint_move> moved_footprints;
+};
+
+using convert_answer = std::variant<converted_folder, convert_failure>;
 
 /// Converts one pinned format 9 map, with its checked assets, into all files of format 10 in memory.
 [[nodiscard]] convert_answer convert_folder(const open_map& source, std::shared_ptr<const verified_assets> models,

@@ -244,29 +244,6 @@ std::optional<node> world_ground::walked(node from, direction step) const noexce
                : std::nullopt;
 }
 
-std::optional<node> world_ground::joined(node cell, direction step) const noexcept {
-    const auto from = open(footing_at(cell), cell);
-    if (!from.body)
-        return std::nullopt;
-    const int x = cell.x + step.x;
-    const int z = cell.z + step.z;
-    const auto to = direction_to(step);
-    const auto back = direction_to({-step.x, -step.z});
-    const auto stands = stand_count(x, z);
-    if (const auto rank = from.body->same_layer(from.surface, from.at, to); rank != no_rank && rank < stands) {
-        const auto next = beside(cell, to, rank);
-        const auto there = open(footing_at(next), next);
-        const unsigned out = from.body->steps(from.surface);
-        const unsigned in = there.body->steps(there.surface);
-        if (((out >> to | in >> back) & 1u) != 0)
-            return next;
-    }
-    for (int32_t rank = 0; rank < stands; ++rank)
-        if (const node next{rank, x, z}; stair(cell, next) || stair(next, cell))
-            return next;
-    return std::nullopt;
-}
-
 float world_ground::water_height(direction column) const noexcept {
     const auto* block = columns_.loaded_at(column.x, column.z);
     if (!block)

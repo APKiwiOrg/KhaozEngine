@@ -91,11 +91,11 @@ std::shared_ptr<const path_world> path_world::create(world_identity identity) {
 
 std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_ptr<const block>> put,
                                                    std::span<const block_place> remove) const {
-    const auto next = retire_nav(new path_world);
-    next->identity_ = identity_;
-    next->grid_ = grid_;
-    next->extent_ = extent_;
-    next->first_ = first_;
+    const auto edited_world = retire_nav(new path_world);
+    edited_world->identity_ = identity_;
+    edited_world->grid_ = grid_;
+    edited_world->extent_ = extent_;
+    edited_world->first_ = first_;
 
     std::vector<block_place> edited(remove.begin(), remove.end());
     edited.reserve(edited.size() + put.size());
@@ -108,38 +108,38 @@ std::shared_ptr<const path_world> path_world::with(std::span<const std::shared_p
         if (!stored(place))
             refuse_block(KHAOZ_NAV_PIECE_REASON_REACH, place);
 
-    next->blocks_.reserve(blocks_.size() - remove.size() + put.size());
+    edited_world->blocks_.reserve(blocks_.size() - remove.size() + put.size());
     for (const auto& row : blocks_)
         if (!std::ranges::binary_search(edited, row.place))
-            next->blocks_.push_back({row.place, row.facts->bodies().data(), row.facts, row.joined});
+            edited_world->blocks_.push_back({row.place, row.facts->bodies().data(), row.facts, row.joined});
     for (const auto& added : put) {
         const auto place = added->place();
         const auto* old = stored(place);
         if (old && old->facts->source().hash == added->source().hash) {
-            next->blocks_.push_back({place, old->facts->bodies().data(), old->facts, old->joined});
+            edited_world->blocks_.push_back({place, old->facts->bodies().data(), old->facts, old->joined});
         } else {
             check_block(*added);
-            next->blocks_.push_back({place, added->bodies().data(), added, nullptr});
+            edited_world->blocks_.push_back({place, added->bodies().data(), added, nullptr});
         }
     }
-    std::ranges::sort(next->blocks_, {}, [](const loaded_block& row) { return square_order(row.place); });
-    next->index_blocks();
-    next->check_revisions();
+    std::ranges::sort(edited_world->blocks_, {}, [](const loaded_block& row) { return square_order(row.place); });
+    edited_world->index_blocks();
+    edited_world->check_revisions();
 
     std::vector<block_place> changed(remove.begin(), remove.end());
-    for (const auto& row : next->blocks_) {
+    for (const auto& row : edited_world->blocks_) {
         const auto* old = find(row.place);
         if (row.bodies ? !old || old->facts != row.facts : old != nullptr)
             changed.push_back(row.place);
     }
     std::ranges::sort(changed);
-    for (auto& row : next->blocks_) {
+    for (auto& row : edited_world->blocks_) {
         if (!row.bodies)
             row.joined.reset();
         else if (!row.joined || leads_into(*row.joined, changed))
-            row.joined = std::make_shared<const joined_block>(join_block(*next, *row.facts));
+            row.joined = std::make_shared<const joined_block>(join_block(*edited_world, *row.facts));
     }
-    return next;
+    return edited_world;
 }
 
 void path_world::check_block(const block& added) const {

@@ -4,6 +4,7 @@
 #include "catalog.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "region_things.hpp"
+#include "resident_order.hpp"
 #include "tile_math.hpp"
 
 #include <array>
@@ -69,7 +70,7 @@ class region_memo {
 struct product_view {
     const version* snapshot;
     tile_geometry geometry;
-    std::span<const region_coord> order;
+    resident_order_view order;
     /// Null unless the need includes it.
     const catalog_data* catalog;
     /// Null when the settings are cleared or the need leaves them out.
@@ -95,7 +96,7 @@ struct product_outcome {
     khaoz_tiles_outcome_field field = KHAOZ_TILES_OUTCOME_FIELD_NONE;
     std::optional<region_coord> region;
     std::optional<std::int32_t> plane;
-    /// A layer element or a slot.
+    /// A layer element, a slot, or the refused growth of a rectangle in tiles.
     std::optional<std::uint32_t> index;
 
     [[nodiscard]] bool failed() const noexcept { return kind != KHAOZ_TILES_OUTCOME_NONE; }

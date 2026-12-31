@@ -7,12 +7,29 @@
 #include "worlddata/tiles/product_read.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <utility>
 
 namespace khaoz::test {
+
+inline std::vector<tiles::region_coord>& draft_broken_order(worlddata::document& owner) {
+    constexpr auto key = tiles::tile_key(tiles::order_kind);
+    constexpr auto cause = worlddata::change_cause::edit;
+    using legacy_order = tiles::tile_block<std::vector<tiles::region_coord>>;
+    const auto base = owner.lease_newest();
+    if (const auto* stored_order = tiles::tile_part<tiles::resident_order>(*base, tiles::order_kind)) {
+        const tiles::resident_order_view order(*stored_order);
+        std::vector<tiles::region_coord> rows(order.begin(), order.end());
+        owner.remove(key, cause);
+        auto& drafted = owner.draft<legacy_order>(key, cause).value;
+        drafted = std::move(rows);
+        return drafted;
+    }
+    return owner.draft<legacy_order>(key, cause).value;
+}
 
 class handover_document {
   public:
@@ -49,6 +66,12 @@ class handover_document {
         REQUIRE(worlddata::acquire_leased_version(held.token, snapshot) == KHAOZ_OK);
         CHECK_FALSE(tiles::check_complete(*snapshot).reason);
         CHECK_FALSE(tiles::first_mismatch(*snapshot));
+        CHECK(std::ranges::all_of(tiles::tile_entries(*snapshot, tiles::region_kind), [&](const auto& entry) {
+            const auto* body = dynamic_cast<const tiles::region_block*>(entry.value);
+            const auto kept = snapshot->candidates(entry.key);
+            // A body that a test drafted by hand has every bit, because nobody looked at its objects.
+            return body && (kept == tiles::handover_candidates(*body) || kept == ~std::uint32_t{0});
+        }));
         return {{std::exchange(held.token, 0), prepared.generation}, info_};
     }
 

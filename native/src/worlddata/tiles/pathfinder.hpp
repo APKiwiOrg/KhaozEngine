@@ -1,6 +1,7 @@
 #pragma once
 
 #include "collision_map.hpp"
+#include "live_map.hpp"
 #include "product_read.hpp"
 
 #include <atomic>
@@ -92,6 +93,21 @@ class search_ids {
 [[nodiscard]] khaoz_status find_path(const fp::FpScope& scope, const collision_map_view& map,
                                      const path_request& request, path_workspace& workspace,
                                      path_requirements& required, path_result& result, product_outcome& outcome);
+
+struct live_path_plan {
+    path_request request;
+    std::span<const khaoz_tiles_tile_coord> goals;
+    path_requirements sizes;
+    product_outcome outcome;
+    bool immediate = false;
+};
+
+[[nodiscard]] live_path_plan plan_live_path(const khaoz_tiles_path_question& question,
+                                            std::span<const khaoz_tiles_tile_coord> batch_goals) noexcept;
+
+/// Uses prepared scratch, writes the path when it fits, and restores the unvisited distances.
+[[nodiscard]] path_result find_live_path(const live_map::reading& map, const live_path_plan& plan,
+                                         khaoz_tiles_path_scratch& scratch, std::span<khaoz_tiles_tile_coord> steps);
 
 /// Checks the whole chain of the active search, then writes its steps in walk order without the start.
 [[nodiscard]] khaoz_status read_path(const path_workspace& workspace, const path_result& result,

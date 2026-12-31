@@ -34,9 +34,7 @@ namespace KhaozEngine.TileWorld.Netcode;
 /// </summary>
 public static class TileReach
 {
-    // The cardinals in the order the whole package tie-breaks on, which is TileDirections.All's order with the
-    // diagonals dropped. Held as its own array rather than filtered out of All at each call, so the order a
-    // reach tile is chosen by is stated in one readable place.
+    // FacingToward asks in the order in which C++ lists the reach tiles of a footprint tile.
     static readonly TileDirection[] Cardinals =
         { TileDirection.W, TileDirection.E, TileDirection.S, TileDirection.N };
 
@@ -57,28 +55,7 @@ public static class TileReach
     public static IReadOnlyList<TileCoord> Set(TileCollisionMap map, TileRect footprint, int plane)
     {
         ArgumentNullException.ThrowIfNull(map);
-        var found = new List<TileCoord>();
-        if (footprint.IsEmpty) return found;
-
-        // No dedupe, and none is needed. A rect is contiguous, so a tile outside it is cardinally adjacent to at
-        // most one of its tiles, and each footprint tile offers each cardinal once: the same candidate cannot be
-        // produced twice, which is what makes this list satisfy Set's contract of a set.
-        for (int z = footprint.Z; z < footprint.Z1; z++)
-            for (int x = footprint.X; x < footprint.X1; x++)
-            {
-                foreach (TileDirection outward in Cardinals)
-                {
-                    (int dx, int dz) = TileDirections.Delta(outward);
-                    long nextX = (long)x + dx, nextZ = (long)z + dz;
-                    if (nextX < int.MinValue || nextX > int.MaxValue
-                        || nextZ < int.MinValue || nextZ > int.MaxValue) continue;
-                    int nx = (int)nextX, nz = (int)nextZ;
-                    if (footprint.Contains(nx, nz)) continue;             // inside the object is not a reach tile
-                    if (!TileCollision.CanStep(map, x, z, plane, outward)) continue;
-                    found.Add(new TileCoord(nx, nz, plane));
-                }
-            }
-        return found;
+        return TileLiveReach.Anchors(map, footprint, plane, 1, 0);
     }
 
     /// <summary>Every ANCHOR tile an NxN agent can act on the footprint from: anchors whose own footprint does not
@@ -103,26 +80,7 @@ public static class TileReach
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentOutOfRangeException.ThrowIfLessThan(agentSize, 1);
-        IReadOnlyList<TileCoord> reach = Set(map, footprint, plane);
-        if (agentSize == 1) return reach;
-        var anchors = new List<TileCoord>();
-        // The LIST carries the order and the set answers only "seen this one", never enumerated, so no hash layout
-        // can reach the output: the anchors come out in exactly the order the loops emit them, first occurrence
-        // kept, which is the order the tie rule reads and both heads have to agree on. A set rather than
-        // List.Contains because the candidate count is quadratic in the sizes and the scan was quadratic in that.
-        var seen = new HashSet<TileCoord>();
-        foreach (TileCoord p in reach)
-            for (int dz = 0; dz < agentSize; dz++)
-                for (int dx = 0; dx < agentSize; dx++)
-                {
-                    long anchorX = (long)p.X - dx, anchorZ = (long)p.Z - dz;
-                    if (anchorX < int.MinValue || anchorX > int.MaxValue
-                        || anchorZ < int.MinValue || anchorZ > int.MaxValue) continue;
-                    var a = new TileCoord((int)anchorX, (int)anchorZ, plane);
-                    if (Overlaps(a, agentSize, footprint) || !seen.Add(a)) continue;
-                    anchors.Add(a);
-                }
-        return anchors;
+        return TileLiveReach.Anchors(map, footprint, plane, agentSize, 0);
     }
 
     /// <summary>True when <paramref name="from"/> is one of the footprint's reach tiles, which is the test for
@@ -140,9 +98,7 @@ public static class TileReach
     public static bool Contains(TileCollisionMap map, TileRect footprint, int plane, TileCoord from)
     {
         ArgumentNullException.ThrowIfNull(map);
-        if (from.Plane != plane) return false;
-        foreach (TileCoord c in Set(map, footprint, plane)) if (c.Equals(from)) return true;
-        return false;
+        return TileLiveReach.Contains(map, footprint, plane, from, 1, 0);
     }
 
     /// <summary>True when an NxN agent anchored on <paramref name="from"/> is close enough to act on the footprint:
@@ -163,12 +119,7 @@ public static class TileReach
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentOutOfRangeException.ThrowIfLessThan(agentSize, 1);
-        if (agentSize == 1) return Contains(map, footprint, plane, from);
-        if (from.Plane != plane || Overlaps(from, agentSize, footprint)) return false;
-        foreach (TileCoord c in Set(map, footprint, plane))
-            if ((long)c.X >= from.X && (long)c.X < (long)from.X + agentSize
-                && (long)c.Z >= from.Z && (long)c.Z < (long)from.Z + agentSize) return true;
-        return false;
+        return TileLiveReach.Contains(map, footprint, plane, from, agentSize, 0);
     }
 
     /// <summary>
@@ -196,15 +147,8 @@ public static class TileReach
     /// "cannot get there", not as "walk as close as you can": <c>FindPath</c>'s nearest-reachable fallback is
     /// deliberately discarded here, because stopping short of a target you cannot act on is worse than not
     /// moving.</para>
-    /// <para>ONE search, whatever the candidate count: <see cref="TilePathfinder.FindPathToAny"/> takes the whole
-    /// candidate list and floods the window once, where this used to run a <c>FindPath</c> per candidate and keep
-    /// the shortest. It is the SAME answer, because the pathfinder is a plain breadth-first search whose discovery
-    /// order does not depend on which goal ends it, so each candidate's walk is the one its own search would have
-    /// built, and finishing the level the first candidate is found on keeps the scan-order tie rule total. What
-    /// changes is the cost: a 4x4 target against a one tile actor is 16 candidates, and a target nobody can reach
-    /// used to flood the whole window once for each of them (at the player simulator's radius of 64, 16641 cells a
-    /// time). That multi-goal search lives on <c>TilePathfinder</c> beside the single-goal one and shares its
-    /// expansion, so both heads keep pathing through one implementation rather than a second BFS grown here.</para>
+    /// <para>ONE search over the whole candidate list, whatever its count, by the rules of
+    /// <see cref="TilePathfinder.FindPathToAny"/>.</para>
     /// </summary>
     /// <param name="map">The baked collision map to path over.</param>
     /// <param name="footprint">The tiles the target covers.</param>
@@ -250,41 +194,8 @@ public static class TileReach
         ArgumentOutOfRangeException.ThrowIfLessThan(agentSize, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRadius, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxRadius, TilePathfinder.MaxSearchRadius);
-        reachTile = default;
-        path = TilePath.Empty(from);
-        if (from.Plane != plane) return false;               // reach never crosses planes, same as Contains
-        if (footprint.IsEmpty) return false;                 // no candidates, and no distance to measure either
-
-        // ADMISSION, and the counterpart to the server's own MaxGoalRadius refusal for a walk goal.
-        // TilePathfinder.FindPath searches a (2r+1)^2 window centred on `from`, so a candidate outside that box is
-        // never visited and the search always fails. Every candidate is an anchor whose NxN body touches a side of
-        // the footprint, and the west and south anchors sit agentSize tiles out from it, so the nearest candidate
-        // is at most agentSize tiles closer than the footprint itself: a footprint whose nearest tile is further
-        // than maxRadius + agentSize has no candidate inside the window AT ALL, and the whole call is decided here.
-        // Exactly the answer the search below would have reached, for none of the (2r+1)^2 scratch entries it
-        // allocates.
-        //
-        // That cost is what a client naming a target it has never seen was buying. Net ids are handed out from a
-        // counter, so a hostile Attack or Interact guesses a small integer rather than needing to have seen
-        // anything, and at the player simulator's radius of 64 each guess was a flood of about 83 KB.
-        // Refusing here rather than at the door is what gives both seams one rule and both heads one definition of
-        // it, since the client predicts through this same member.
-        if (FootprintDistance(footprint, from) > (long)maxRadius + agentSize) return false;
-
-        IReadOnlyList<TileCoord> candidates = Set(map, footprint, plane, agentSize);
-        if (candidates.Count == 0) return false;                 // walled in on every side: nothing to path to
-
-        // ONE search over every candidate at once. FindPathToAny takes the list in THIS order and answers with the
-        // shortest walk, ties falling to the lowest index, which is the scan-order tie rule stated as an argument
-        // rather than reimplemented here. A candidate outside the window is never discovered, which is the
-        // per-candidate window prune the loop used to do by hand, and an anchor no agent of this size could stand
-        // on is never discovered either, because CanStep refuses to enter a cell the whole body does not fit.
-        TilePath p = TilePathfinder.FindPathToAny(map, plane, from, candidates, agentSize, maxRadius, scratch,
-            out int index);
-        if (!p.Reached) return false;                            // the nearest-reachable fallback is not offered
-        reachTile = candidates[index];
-        path = p;
-        return true;
+        return TileLiveReach.TryNearest(map, footprint, plane, from, agentSize, maxRadius, 0, scratch,
+            out reachTile, out path);
     }
 
     /// <summary>The direction from a reach tile into the footprint tile beside it, so an actor that arrives
@@ -352,25 +263,4 @@ public static class TileReach
         if (xOverlap && z1 == fz0) return TileDirection.N;
         return TileDirection.W;
     }
-
-    // The Chebyshev gap between `from` and the footprint, 0 when `from` stands on it, and the whole of the
-    // admission rule above. Its own member because the arithmetic is the only observable part of that rule at the
-    // coordinates it is written to survive. TileRect now refuses an unrepresentable far edge before Set enumerates
-    // it, while this helper also has to compare accepted rectangles with a `from` at the opposite int extreme.
-    //
-    // In LONG throughout, for two independent reasons. The two coordinates can be far apart, so a footprint near
-    // int.MinValue against a `from` at a positive tile overflows the SUBTRACTION in int, and the wrong sign would
-    // ADMIT the call rather than refuse it. The inclusive far tile is widened before the addition for the same
-    // reason, even though the rect's public exclusive edge is already range checked.
-    internal static long FootprintDistance(TileRect footprint, TileCoord from)
-    {
-        long dx = Math.Max(Math.Max((long)footprint.X - from.X, (long)from.X - ((long)footprint.X + footprint.Width - 1)), 0L);
-        long dz = Math.Max(Math.Max((long)footprint.Z - from.Z, (long)from.Z - ((long)footprint.Z + footprint.Height - 1)), 0L);
-        return Math.Max(dx, dz);
-    }
-
-    // In long because the agent's far edges can pass int.MaxValue before a candidate is rejected.
-    static bool Overlaps(TileCoord anchor, int size, TileRect r) =>
-        (long)anchor.X < (long)r.X + r.Width && (long)anchor.X + size > r.X
-        && (long)anchor.Z < (long)r.Z + r.Height && (long)anchor.Z + size > r.Z;
 }

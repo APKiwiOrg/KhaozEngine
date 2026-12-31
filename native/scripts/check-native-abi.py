@@ -99,6 +99,29 @@ def check_enum_members(path, declarations):
             require_engine_name(path, match[1], ENGINE_CONSTANT)
 
 
+def check_token_kinds(root):
+    """A token opens the one table whose number it carries, so no two kinds may share a number."""
+    def kinds(name, path):
+        body = re.search(rf"enum class {name} : \w+ \{{(.*?)\}};", uncomment((root / path).read_text(encoding="utf-8")), re.S)
+        if body is None:
+            raise ValueError(f"token-kind: {path} has no enum {name}")
+        for member in filter(str.strip, split_enum_members(body[1])):
+            match = re.fullmatch(r"\s*(\w+)\s*=\s*(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\s*", member)
+            if match is None:
+                raise ValueError(f"token-kind: {path}: {member.strip()} needs a number of its own")
+            yield match[1], int(match[2], 0)
+
+    physics = {number: name for name, number in kinds("HandleKind", "native/src/physics/world/handle_table.hpp")}
+    owners = {}
+    for name, tag in kinds("token_kind", "native/src/abi/worldstore_tokens.hpp"):
+        if tag & ((1 << 36) - 1):
+            raise ValueError(f"token-kind: {name} uses bits 0 to 35, which count the tokens")
+        if owner := physics.get(tag >> 36 & 0xF):
+            raise ValueError(f"token-kind: {name} has the number of the physics kind {owner} in bits 36 to 39")
+        if (owner := owners.setdefault(tag, name)) != name:
+            raise ValueError(f"token-kind: {name} and {owner} share {tag:#x}")
+
+
 def parse_clang_ast(output):
     last_file = None
 
@@ -726,6 +749,9 @@ def source_check(root, exports):
     for area, expected in exports.items():
         managed = interop / f"KhaozNative.{area.capitalize()}.g.cs"
         compare(f"{area} generated imports", expected, generated_exports(managed))
+
+    if "worldstore" in exports:
+        check_token_kinds(root)
 
     if "gpu" in exports:
         preflight = interop / "NativeGpuApi.cs"

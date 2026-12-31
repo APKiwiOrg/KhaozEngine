@@ -15188,9 +15188,11 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
-You can create a world in memory without the native library. Opening or saving a world folder requires its
-worlddata domain, including for worlds without tile layers. Each open captures the
-manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
+You can create a layer-free world in memory without the native library. Opening or saving a world folder
+requires its worlddata domain, including for worlds without tile layers. Allocating a collision region
+also requires that domain, including when baking collision or opening a world with loaded regions in
+`TileEditingDocument`. Each open captures the manifest once and runs any registered migrations on
+that capture. `TileWorldFiles.Open(dir)` exposes the
 original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
 `ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
 A null hash stays null as written in the manifest, and reading a file with that hash refuses with
@@ -15320,6 +15322,10 @@ edit, and a wall is one edge shared by two tiles (the baker sets the bit on both
 objects. Pass `Rebake` a rect covering the FULL footprint of anything you removed, measured with
 `TileFootprint.Of` before the removal, because a rebake can only re-derive the tiles it clears. Branch on
 `TilePath.Reached`, never on `Tiles.Count`: a partial walk to the nearest reachable tile carries steps too.
+The bake runs in C++. Every region has to have the document's plane count, and a map that you rebake has to have it too.
+Otherwise the call throws `TileWorldException` with `RegionPlaneCountMismatch` or `CollisionPlaneCountMismatch`. A rebake
+that throws leaves the map as it was. Several threads may bake one document while nobody writes or saves it, and a native
+renderer may take its version of the world beside them.
 
 The `Bake` overload taking `Func<int, int, int, bool> groundBlocked` replaces only the ground rule. Its arguments
 are absolute world tile X and Z plus a zero-based plane, and it runs once for every tile and plane in every loaded
@@ -15346,14 +15352,13 @@ on it, so an interaction click against a walled-in target costs one window rathe
 Both pathfinder entry points require the window's near and exclusive far edges to fit signed 32-bit tile
 coordinates. A start and radius that cross the boundary throw instead of wrapping to the opposite extreme.
 
-**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The default call allocates the two
-`(2r + 1)^2` window arrays every search, about 83 KB at radius 64, which is nothing for an editor click and is
-the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays plus the BFS queue and
-is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
+**A caller that paths on a tick hands `FindPath` a `TilePathfinderScratch`.** The search runs in C++. The default
+call allocates its `(2r + 1)^2` distances and parents every time, about 83 KB at radius 64, which is nothing for an
+editor click and is the steady-state Gen0 rate of a server walking every actor. A scratch owns those arrays, the queue
+and a step buffer and is reused across calls, so the search allocates only its result. `new TilePathfinderScratch(64)` pre-sizes it, a
 bigger radius later grows it once, and `Capacity` reports the window it currently holds. It is one mutable
-buffer set and NOT thread safe, so give each worker its own. The walk does not change: `FindPath` resets the
-window to exactly what fresh arrays hold before every search, so a scratch-fed path is byte identical to the
-allocating one.
+buffer set and NOT thread safe, so give each worker its own. The walk does not change: a scratch-fed path is byte
+identical to the allocating one.
 
 **Picking and prefabs.** `TileRaycast.Pick(doc, plane, origin, direction)` is the GPU-free ray against the
 lattice. It consumes `TileGroundTriangles` for the canonical cut, authored diagonal split and `TileLatticePoint`
@@ -15565,7 +15570,7 @@ library requirements below.
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
 | Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
-| The native library | Opening a world file and creating a layer in memory both require the worlddata library. When the library is unavailable, both operations throw the native load refusal, an `InvalidOperationException` |
+| The native library | Opening a world file, creating a layer, and allocating collision storage for a region require the worlddata library. A collision bake or an editor opening a world with regions needs that storage. When the library is unavailable, these operations throw `NativeLibraryUnavailableException` |
 
 ```csharp
 // Before: plane.Heights = heights;                 The world and the caller shared one array.
@@ -16367,6 +16372,9 @@ if (editing.IsDirty) { TileWorldFile.Save(doc, dir); editing.MarkSaved(); }
 history position from `MarkSaved` and the authored content. A command supplies dirty areas for its effects.
 Engine records also supply areas for actual writes beyond those it named. Read `PendingRebuilds` and give
 each rect to `TileWorldView.MarkDirty`, which adds its own seam margin. Call `AcknowledgeRebuilds` once done.
+An entry with a `FoliageLayerId` reports that layer alone, over the tiles that its raster covers. Collision skips it.
+Give the editor and the view of one world the same `TileWorldCatalogs` object, because two objects, even with equal
+entries, are compared again at every step.
 
 Successive moves of one object share a gesture. `SealGesture()` starts a new gesture on release, focus loss
 or save. Undo and redo also seal it. The MCP tool seals after every command.

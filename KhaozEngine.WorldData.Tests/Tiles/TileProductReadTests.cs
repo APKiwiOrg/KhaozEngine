@@ -104,7 +104,10 @@ public sealed partial class TileProductReadTests
         var map = new TileCollisionMap(1);
         AssertSameFailure(() => TileCollision.CanStand(map, 0, 0, 0, 0), Argument(KHAOZ_TILES_PARAMETER_AGENT_SIZE));
         AssertSameFailure(() => TileCollision.CanStep(map, 0, 0, 0, (TileDirection)9), Argument(KHAOZ_TILES_PARAMETER_D));
-        AssertSameFailure(() => new TileRect(0, 0, 1, 1).Expand(int.MaxValue), Argument(KHAOZ_TILES_PARAMETER_N));
+        AssertSameFailure(() => new TileRect(0, 0, 1, 1).Expand(int.MaxValue), Argument(KHAOZ_TILES_PARAMETER_N) with
+        {
+            presence = (uint)KHAOZ_TILES_OUTCOME_HAS_INDEX, index = int.MaxValue,
+        });
         AssertSameFailure(() => new TileCollisionMap(0), Argument(KHAOZ_TILES_PARAMETER_PLANE_COUNT));
         AssertSameFailure(() => TilePathfinder.FindPath(map, 0, new(0, 0, 0), new(1, 0, 0), maxRadius: 0),
             Argument(KHAOZ_TILES_PARAMETER_MAX_RADIUS));

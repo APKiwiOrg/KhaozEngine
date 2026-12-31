@@ -111,6 +111,10 @@ result<lease_file> make_flock_lease(opened_file file, int code) noexcept {
     return lease_file{std::move(file), *std::get_if<bool>(&exclusivity)};
 }
 
+void release_lock(const opened_file& file) noexcept {
+    static_cast<void>(retry_interrupted([&] { return flock(descriptor_of(file), LOCK_UN); }));
+}
+
 outcome create_lock_directory(const std::filesystem::path& path) {
     std::error_code failure;
     std::filesystem::create_directories(path, failure);

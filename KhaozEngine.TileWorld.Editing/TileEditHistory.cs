@@ -76,7 +76,7 @@ public sealed class TileEditHistory
             using var step = TileWorldStep.Begin(doc);
             var frame = new TileEditFrame();
             TileEditRecord record = TileEditRecord.Capture(doc, command, frame);
-            TileDirtyRect[] named = command.DirtyRects.ToArray();
+            TileDirtyRect[] named = TileFoliageAreas.Declared(command).ToArray();
             long catalogWrites = TileCatalogWrites.Count;
             follower?.Prepare(named, record);
 
@@ -92,14 +92,15 @@ public sealed class TileEditHistory
             if (joinsMove) entry = JoinMove(top!, entry);
             else if (game is not null) entry = new(game, Join(top!.Areas, entry.Areas), top.Before, entry.After);
 
+            follower?.Accept();
             step.Keep();
+            follower?.Complete();
             if (joinsMove || game is not null) _undo[^1] = entry;
             else _undo.Add(entry);
             _redo.Clear();
             Position = entry.After;
             _document = doc;
             _mergeBarrier = false;
-            follower?.Accept();
         }
         finally
         {
@@ -180,20 +181,21 @@ public sealed class TileEditHistory
             if (undo) record.Undo(doc);
             else record = record.Redo(doc);
             IReadOnlyList<TileDirtyRect> named = HasGamePart(record)
-                ? [.. entry.Areas.Concat(record.Command.DirtyRects).Distinct()]
+                ? [.. entry.Areas.Concat(TileFoliageAreas.Declared(record.Command)).Distinct()]
                 : entry.Areas;
             follower?.Prepare(named, record, undo ? null : entry.Record);
             IReadOnlyList<TileDirtyRect> areas = follower?.PreparedAreas ?? named;
             to.EnsureCapacity(checked(to.Count + 1));
 
+            follower?.Accept();
             step.Keep();
+            follower?.Complete();
             if (!undo) entry.Record = record;
             if (!undo || follower is not null) entry.Areas = areas;
             from.RemoveAt(from.Count - 1);
             to.Add(entry);
             Position = undo ? entry.Before : entry.After;
             _document = doc;
-            follower?.Accept();
             return record.Command;
         }
         finally

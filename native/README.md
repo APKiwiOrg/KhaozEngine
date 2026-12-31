@@ -483,6 +483,9 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+The source check also reads the token kinds in `src/abi/worldstore_tokens.hpp`. A token opens the table whose number
+it carries, so each kind needs a number that no other kind has, and bits 36 to 39 must differ from the physics kinds.
+
 ## GPU domain
 
 Product CI builds the `gpu` domain into all four desktop RIDs. This package ships the C++ Vulkan
@@ -3324,7 +3327,8 @@ directory inside a caller-selected content root. It follows safe links and retur
 code units without a terminator. A short buffer gets the required count and no path prefix.
 
 `khaoz_tiles_lock_world` takes the save lock of a world folder without waiting and can create the folder. `exclusive`
-is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`. `khaoz_tiles_finish_save`
+is zero on a drive without locks. The token holds the lock until `khaoz_tiles_release_file`, which frees it even while
+a child process started in between still has the lock file open. `khaoz_tiles_finish_save`
 completes a stopped save under that lock. `REPAIR` promotes staged regions whose exact names and bytes match the
 manifest, and removes obsolete staging files. `VERIFY` also needs a readable manifest and
 checks every region under its normal name. Both flush the manifest and its folder before they rename or remove anything. Region
@@ -3637,7 +3641,7 @@ values. Operation 5 `bake-collision` emits these fields, or fields 900 and 901 w
 | 7 | Operation count |
 | 8, 9, 10 | Action, region x and region z of each operation, in order |
 
-The native side asks the kernel. The managed side asks the exports and compares each world with the shipping
+The native side asks the kernel. The managed side asks the exports and compares each world with the bake in place behind
 `TileCollisionBaker` while it is live. An archetype that keeps its id is edited on the live catalogs.
 
 Steps 16300 to 16308 replay the [rebake](src/worlddata/tiles/collision_rebake.hpp) as operation 6 `rebake-collision`.
@@ -3648,15 +3652,15 @@ plane. Every world answers all rebakes in order with the fields of operation 5.
 
 These maps never had a region removed, so the native order is also the order of the managed dictionary. The native side
 asks the kernel and reads every prior map again at the end. The managed side borrows live maps that stay as they are and
-asks the export. It runs the shipping `TileCollisionBaker.Rebake` on copies of them while the world is live. What such a
-copy holds after an exception is not a row.
+asks the export. It runs `TileCollisionBaker.Rebake`, the rebake in place, on copies of them while the world is live. The
+frozen rebake changes a map before some exceptions. What it holds then is not a row, and the rebake in place changes nothing.
 [TileRebakeParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileRebakeParityTests.cs) compares it with the oracle.
 
 Steps 17001 to 17012 and 17100 to 17106 replay the [path search](src/worlddata/tiles/pathfinder.hpp) and its two
 [C exports](src/abi/tiles_path_abi.cpp). Their payload has the shape of steps 16100 to 16114, and every published
 version answers all queries in order. A query is the start x, z and plane, the plane to search, the body size and the
 radius, then the goal of operations 1 and 3 or the counted goals of operations 2 and 4 as x, z and plane. The native
-side asks the kernel and the exports. The managed side asks the shipping `TilePathfinder` after each patch and the
+side asks the kernel and the exports. The managed side asks the public `TilePathfinder` after each patch and the
 exports after the last one. Each search keeps one scratch for a whole step, so a small window also runs in storage that
 a larger one has used.
 
@@ -3670,9 +3674,9 @@ Fields 6 and 7 are what the query adds to the `CellsExpanded` and `SearchesRun` 
 query with a bad radius, window or size emits fields 900 and 901 instead. In the case names a tile is absent when no
 stored region holds it, and a goal is outside when the window does not reach it.
 
-The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It has no such
-array for the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
-largest radius take 335 MB, so that side searches with the default radius there and only counts the cells of the largest
+The managed side reads the distances and the parents off the arrays of a new `TilePathfinderScratch`. It does not
+read the queue and the goal cells, so there it repeats the cell count and the length of the list. The arrays of the
+largest radius take about 600 MB, so that side searches with the default radius there and only counts the cells of the largest
 one.
 
 Steps 18001 to 18011 replay the [object placement](src/worlddata/tiles/placement.hpp). The native side calls the kernel,
@@ -6076,11 +6080,11 @@ then works out both counts from the region and plane counts alone, so a short ke
 counts without collecting a flag and writes neither array. A map with a count past 32 bits returns
 `KHAOZ_ERROR_UNSUPPORTED` with every count clear. The counts carry the plane count, because an empty map has no flags
 to derive it from. No managed read can fail here, so the call has no outcome record. Only comparison tests use the two
-exports. They call them directly in
-[TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the internal
-[mirror of a live collision map](../KhaozEngine.TileWorld/README.md#collision-map-comparison-reads).
+exports, in [TileMapParityTests](../KhaozEngine.WorldData.Tests/Tiles/TileMapParityTests.cs) and through the copies of
+[TileMapReads](../KhaozEngine.WorldData.Tests/Tiles/TileMapReads.cs). A live collision map has
+[storage of its own](../KhaozEngine.TileWorld/README.md#collision-map-storage).
 
-`khaoz_tiles_can_stand` and `khaoz_tiles_can_step` repeat `TileCollision.CanStand` and `CanStep` on one flag map
+`khaoz_tiles_can_stand` and `khaoz_tiles_can_step` answer as `TileCollision.CanStand` and `CanStep` on one flag map
 lease. A body covers size by size tiles, with its lowest x and z on the given tile. Tile offsets wrap in signed
 32-bit arithmetic, and a tile without storage is blocked, so a step out of the map is an answer of 0.
 
@@ -6099,7 +6103,22 @@ read. The rules in [movement.hpp](src/worlddata/tiles/movement.hpp) take a `coll
 bool, allocate nothing and expect the caller to settle those two checks, so a native search can ask them for every
 step. Only comparison tests call the two exports.
 
-`khaoz_tiles_bake_collision` repeats `TileCollisionBaker.Bake` without a custom ground rule, which stays managed. It
+`khaoz_tiles_map_bake` puts the same flags directly into blocks for a live map. It returns independent shares in world
+order that the caller releases with `khaoz_tiles_block_release`. An optional mask replaces the ground rule with one
+bit per tile, in world, plane and row order. The object pass follows ground with or without a mask. The flags of one
+block have to fit 32 bits, not those of all blocks together. A world without regions bakes with any positive plane count.
+
+`khaoz_tiles_map_rebake` builds a delta from dirty rectangles, by region and plane. It resets ground under the joined
+masks and applies nearby objects. World and map membership changes, coordinate refusals and malformed region data
+use the original order of the rectangles. The delta owns the changed flags, unpublished region blocks and table
+nodes for the exchange. The caller adopts the returned shares before publication.
+
+The first `khaoz_tiles_map_exchange_bake` publishes the edit under the map's writer lock. The second restores it
+using the same delta, with no allocation on either exchange. Restoring nested edits in reverse order returns each
+map revision to its predecessor. The caller allows one writer and makes no direct flag writes between staging and
+publication. A release drops the token in any state and leaves the map as it stands.
+
+`khaoz_tiles_bake_collision` repeats the frozen managed `TileCollisionBaker.Bake` with its default ground rule. It
 needs the exact catalog of the context. The [kernel](src/worlddata/tiles/collision_bake.hpp) adds and bakes every
 resident region in captured order and only then applies the objects by region and slot. That order decides which failure
 is reported when a world holds more than one.
@@ -6131,8 +6150,8 @@ found the result finishes, and every later one gets `KHAOZ_ERROR_STALE_HANDLE`. 
 32 bits to count returns `KHAOZ_ERROR_UNSUPPORTED` before the bake allocates anything.
 
 A full request leaves the prior map, its context, the dirty rectangle, the plane and the reserved bytes zero. One with
-`KHAOZ_TILES_COLLISION_INCREMENTAL` repeats `TileCollisionBaker.Rebake` on a copy of a flag map, which the request names
-by its lease and its own context. The request record is checked first. The world is admitted next and the map last, and
+`KHAOZ_TILES_COLLISION_INCREMENTAL` repeats the frozen managed `TileCollisionBaker.Rebake` on a copy of a flag map, which
+the request names by its lease and its own context. The request record is checked first. The world is admitted next and the map last, and
 both publications are held until the call ends. The [kernel](src/worlddata/tiles/collision_rebake.hpp) keeps the managed
 order:
 
@@ -6151,7 +6170,7 @@ objects that a rebake reads. It adds these:
 
 | Reached value | Outcome |
 | --- | --- |
-| The dirty or the grown rectangle, when growing it leaves the signed range | Argument out of range, `n` |
+| The dirty or the grown rectangle, when growing it leaves the signed range | Argument out of range, `n`, with the growth as the index |
 | A plane outside the map | Argument out of range, `plane`, with the plane |
 | A footprint, when growing it leaves the signed range | Argument out of range, `n`, with the region and the slot |
 
@@ -6160,13 +6179,12 @@ region that is only cleared has none. An added region takes the slot that the sa
 in the managed dictionary. A live map can also have a slot that an earlier removal freed. Its published order does not
 show that slot, so only the operations, replayed on the live map, give the order there.
 
-The prior map never changes, while the managed rebake keeps what it changed before an exception. A map with another
-plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the rectangle is empty, and stays with the managed
-rebake. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is copied.
-Only comparison tests call the three exports, directly and through the internal
-[bake adapter](../KhaozEngine.TileWorld/README.md#collision-bake-comparison).
+The prior map never changes. A map with another plane count than the world returns `KHAOZ_ERROR_UNSUPPORTED` unless the
+rectangle is empty. So does a result whose flags would need more than 32 bits to count. Both are refused before a flag is
+copied. Only comparison tests call these three exports. The product
+[bakes in place](../KhaozEngine.TileWorld/README.md#collision-bakes) with `khaoz_tiles_map_bake` and `khaoz_tiles_map_rebake`.
 
-`find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) repeats `TilePathfinder.FindPath` for a single
+`find_path` in [pathfinder.hpp](src/worlddata/tiles/pathfinder.hpp) answers as `TilePathfinder.FindPath` for a single
 goal and `FindPathToAny` for an ordered list. It floods a square window around the start breadth first, tries the
 neighbours in `khaoz_tiles_direction` order and asks `can_step` for every move. The planes on the start and the goals
 are ignored.
@@ -6221,6 +6239,34 @@ the walk needs them and the arrays as that search left them. It needs no lease.
 
 Only comparison tests call the two exports, directly and through the internal
 [path adapter](../KhaozEngine.TileWorld/README.md#path-search-comparison).
+
+`khaoz_tiles_map_create` owns a live collision map. Each region retains one block of 16-bit flags, with every
+4096-cell plane stored consecutively. `khaoz_tiles_map_set_regions` changes the region table as a batch. A block
+holder can read its flags after a region is removed or the map is released. A search holds the table and its block
+owners once, while the writer can still update individual flags atomically. Release the map only after every
+call with its view has returned, because a call checks its rows before it takes its hold.
+
+`khaoz_tiles_map_can_move` answers a span of stand and step questions under one hold. The whole span must be valid
+before it writes an answer. `khaoz_tiles_find_paths` runs a span of searches, with per-search argument outcomes
+and one step array in walk order. The caller keeps the scratch arrays separate and can reuse them across batches.
+The first `clean_cells` distances are -1, and a search restores them after reading out its walk. When scratch
+is too short, the batch reports its largest cell and goal requirements. When scratch fits, it also reports the
+total step count. A capacity failure clears the answers and the caller can retry with the same scratch.
+
+`TileCollision.CanStand` and `CanStep`, `TilePathfinder` and the reach classes are calls into these exports on the live
+map. `khaoz_tiles_find_reach` answers the three reach questions of `TileReach` and `TileInteractionReach`
+([reach.hpp](src/worlddata/tiles/reach.hpp)). `ANCHORS` lists the tiles to act on a footprint from, in the order that
+breaks ties. `CONTAINS` asks about one tile, reads only the tiles that decide it and builds no list. `NEAREST` walks to
+the first of the shortest walks among the anchors, in the same call.
+
+- The arguments are refused before the target is looked at. A tile on another plane, an empty footprint and, for
+  `NEAREST`, a footprint farther than radius plus agent size answer no without reading the map. A client can name a
+  target that it has never seen, so that refusal has to stay cheap.
+- A footprint whose far edge does not fit 32 bits sets `far_edge`, and only when the question gets as far as its tiles.
+- With policy zero an anchor past the range of an int is left out, and a larger body is not asked whether it can stand.
+  With a policy bit the offsets wrap and a larger body has to stand.
+- `ANCHORS` and `NEAREST` write the anchors into the caller's buffer, and `NEAREST` searches it as its goal list. A
+  short buffer reports all needs, which count anchors as goals, and the caller asks again.
 
 `khaoz_tiles_place_object` gives the pose of one object, as `TileObjectPlacement` does. `khaoz_tiles_yaw_radians` gives
 only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.hpp) has two sources of values:
@@ -6639,7 +6685,9 @@ starts with a default block. A draft reference is valid until the key is removed
 drafts, or the next version is prepared. When edits and residency changes touch the same key
 before the next version is shown, the edit cause wins, also over versions that were only prepared.
 
-A new version gets a new generation and shares unchanged blocks with older versions.
+A new version gets a new generation and shares unchanged pages of its ordered block table with older versions.
+Preparing a version copies the paths to its draft keys. Each page owns its blocks, and a change comparison skips
+shared pages. A subtree records its live count and newest generation, including removal stamps.
 Readers acquire immutable versions using leases, including across document destruction.
 Acquiring a lease and swapping the current version share a mutex. Building a version
 and releasing retired blocks take place outside that mutex. The internal
@@ -6653,6 +6701,14 @@ frees a block on whichever thread it runs. An absent layer uses token zero.
 
 A hand-over names the blocks of each changed region by token. Two layers in one block are equal without a look at their
 values. A region whose blocks all match keeps its generation. A refused prepare leaves no new holder behind.
+A region with an object outside of it or of its planes is marked for the checks that look for one. An unchanged object
+block with an unchanged plane count keeps its marks, so an edit of the ground reads no objects.
+Resident order keeps a coordinate index and an arrival-ordered index. A hand-over updates just the places that
+leave or are appended. A view that requires a contiguous copy builds it only when requested.
+A version drafted without a hand-over or a file load walks its regions to check membership, order and sources, and
+passes none of that on to the next version. The first interiors check of a world walks the regions with objects outside
+the plane range to identify roofs, and so does the first one after a change of the catalog, the tile size, the plane
+count or the plane height.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.
@@ -7836,7 +7892,8 @@ Open a lease on load, unload and `MarkDirty`, when the renderer has dirty work t
 The managed side passes on the raw token of a `TileRendererLease`, with its lineage, generation and catalog binding.
 Before native code queues any work, it turns the token into a version of its own:
 
-1. Take the owning version with `acquire_leased_version` while the lease is alive, and move it into a `version_lease`.
+1. Take the owning version with `acquire_leased_version` from `khaoz/worlddata/read.hpp` while the lease is alive, and
+   move it into a `version_lease`.
 2. Compare its `generation()` with the generation of the lease.
 3. Put the lineage and the binding of the lease into every request. Each region read compares both before it looks up a
    region. A call of `read_region_generations` builds nothing, so it can check them before the work is queued.

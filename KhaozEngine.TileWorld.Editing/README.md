@@ -46,7 +46,8 @@ editing.Undo();                       // the hill is gone, collision rebaked ove
 editing.Redo();                       // and back
 
 foreach (TileDirtyRect d in editing.PendingRebuilds)
-    view.MarkDirty(d.Rect, d.Plane);  // a TileWorldView, if this frontend has a renderer
+    view.MarkDirty(d.Rect, d.Plane);  // a TileWorldView, if this frontend has a renderer.
+                                      // d.FoliageLayerId names the layer when only foliage changed there
 editing.AcknowledgeRebuilds();
 
 TileWorldFile.Save(doc, "assets/worlds/hollowmere");
@@ -55,9 +56,11 @@ editing.MarkSaved();                  // records the current history position an
 
 ## The command contract
 
-Each apply takes a mark of the world. If the command, its preparation or its merge throws, the world returns
-to the mark and the history keeps both stacks. The object id allocator only advances. Catalog edits, files,
-other worlds and a game's command fields are outside the mark.
+Each apply marks the world's metadata and captures a region before the first write to it, including
+writes through a layer, object or list. Nested edits capture their own first-write state. If the command,
+its preparation or its merge throws, the world returns to the mark and the history keeps both stacks.
+The object id allocator only advances. Catalog edits, files, other worlds and a game's command fields
+are outside the mark.
 
 Engine commands record what they changed. Undo checks the values the step left before restoring the previous
 ones. Redo checks the previous values before restoring the recorded effect, including object ids. A write
@@ -103,6 +106,12 @@ ground there. `PendingRebuilds` is a read-only view. Consume it and call
 `AcknowledgeRebuilds()` outside a command. The collision map keeps the plane count it had at construction.
 Create a fresh editing document after changing the world to a different plane count.
 
+A changed foliage layer is one entry of `PendingRebuilds` with its id in `FoliageLayerId`, or two when it changed its
+plane. The rect covers the old and the new raster, and every raster between them when one edit changes the layer more than
+once, so a listener can grow only that layer again. Collision does not
+depend on foliage and skips these entries. An edit that also changes tiles has its tile areas beside them, with a null
+`FoliageLayerId`. The `DirtyRects` of a command do not carry the id.
+
 `MarkSaved()` records the current position and seals the gesture. `IsDirty` also considers authored
 content and an uncertain home save. `CommandApplied`, `CommandUndone` and `CommandRedone` run after
 the world, history and collision are in step. A listener exception leaves the successful edit in place.
@@ -124,8 +133,8 @@ map refuse with `StepRunning`. Read queries and work on another world remain ava
 | `SetObjectTagsCommand` | `(id, tags?)` | None |
 | `SetMarkerCommand` | `(name, x, z, plane, tags?)` | None |
 | `RemoveMarkerCommand` | `(name)` | None |
-| `SetFoliageLayerCommand` | `(doc, layer)` | The old and new raster extents |
-| `RemoveFoliageLayerCommand` | `(doc, id)` | The removed raster extent |
+| `SetFoliageLayerCommand` | `(doc, layer)` | The old and new raster extents, for the renderer only |
+| `RemoveFoliageLayerCommand` | `(doc, id)` | The removed raster extent, for the renderer only |
 | `SetClearanceCommand` | `(doc, settings?)` | None |
 | `CreateRegionCommand` | `(coord)` | The region rect on every plane |
 | `DeleteRegionCommand` | `(coord)` | The region rect on every plane |

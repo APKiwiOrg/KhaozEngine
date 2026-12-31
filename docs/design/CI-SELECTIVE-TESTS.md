@@ -206,6 +206,8 @@ The same launcher accepts `--windows managed` for the selected managed Windows t
 the branch's sources. Its job summary lists compiler errors with file and line. The managed check
 uses the same branch scope matcher and Windows build and test steps as Product CI. It uses a retained
 Windows library from the same native tree when available and builds one on a miss.
+Both native test jobs use Product CI's Windows native action, including its pinned tools,
+compile flag checks and CTest selection.
 
 ## Decision 5: product and release validation
 

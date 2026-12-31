@@ -917,17 +917,19 @@ def check_linux_check_jobs():
     stage, = [step['with'] for step in conformance['steps'] if step.get('uses') == './.github/actions/physics-test-stage']
     assert stage['world-data'] == stage['render'] == stage['allow-host-build'] == 'true'
     check_host_compiler_scope(host)
-    for mode, only, expected in (
-        ('off', False, {'check', 'host-compiler'}),
-        ('off', True, {'check'}),
-        ('native', False, {'windows-native', 'windows-native-worlddata'}),
-        ('managed', False, {'windows-scope', 'windows-output', 'windows-tests'}),
+    for mode, only, stage, expected in (
+        ('off', False, '', {'check', 'host-compiler'}),
+        ('off', True, '', {'check'}),
+        ('native', False, '', {'windows-native', 'windows-native-worlddata'}),
+        ('managed', False, 'retained', {'windows-scope', 'windows-output', 'windows-tests'}),
+        ('managed', False, 'current', {'windows-scope', 'windows-native', 'windows-output', 'windows-tests'}),
     ):
         run = ScopedRun({
             'inputs.windows': mode, 'inputs.tooling-only': only,
             'needs.windows-scope.result': 'success' if mode == 'managed' else 'skipped',
             'needs.windows-scope.outputs.parts': '[1]' if mode == 'managed' else '[]',
-            'needs.windows-scope.outputs.stage': 'retained' if mode == 'managed' else '',
+            'needs.windows-scope.outputs.stage': stage,
+            'needs.windows-native.result': 'success' if stage == 'current' else 'skipped',
             'needs.windows-output.result': 'success' if mode == 'managed' else 'skipped',
         })
         starts = {name for name, job in wrapper['jobs'].items() if run.runs(job)}
@@ -944,6 +946,11 @@ def check_linux_check_jobs():
     assert inputs['tooling-only']['type'] == 'boolean' and inputs['tooling-only']['default'] is False
     assert 'tooling-only' not in workflow['on']['workflow_dispatch']['inputs']
     jobs = workflow['jobs']
+    for branch, product in (('windows-native', 'native-build-win-x64'),
+                             ('windows-native-worlddata', 'native-worlddata')):
+        shared = './.github/actions/native-windows-test'
+        assert any(step.get('uses') == shared for step in wrapper['jobs'][branch]['steps'])
+        assert any(step.get('uses') == shared for step in jobs[product]['steps'])
     finish, = [item['with'] for item in jobs['ci-passed']['steps'] if 'allow-skipped' in item.get('with', {})]
 
     def dispatch(tooling):

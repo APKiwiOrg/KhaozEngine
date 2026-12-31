@@ -124,7 +124,8 @@ jobs:
           overwrite: ${{ github.run_attempt > 1 }}
 
   windows-native:
-    name: ${{ inputs.windows == 'native' && 'Test: Windows native' || 'Build: Windows native stage' }}
+    name: >-
+      ${{ inputs.windows == 'native' && 'Test: Windows native' || 'Build: Windows native stage' }}
     needs: windows-scope
     if: >-
       !cancelled() && (inputs.windows == 'native' ||
@@ -135,21 +136,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/native-build-tool-archives
-          key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
       - name: Compile with MSVC
-        env:
-          MODE: ${{ inputs.windows == 'native' && 'native' || 'stage' }}
-        shell: bash
-        run: python -B scripts/windows-check-native.py "$MODE"
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: ${{ inputs.windows == 'native' && 'native' || 'library' }}
       - name: 'Keep test results: windows-check-native'
         if: ${{ !cancelled() && inputs.windows == 'native' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: windows-check-native
-          path: ${{ runner.temp }}/ctest.xml
+          path: native/out/build/windows-x64/ctest.xml
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
@@ -171,18 +167,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/native-build-tool-archives
-          key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
       - name: Compile with MSVC and run world data tests
-        run: python -B scripts/windows-check-native.py worlddata
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: worlddata
       - name: 'Keep test results: windows-check-worlddata'
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: windows-check-worlddata
-          path: ${{ runner.temp }}/ctest.xml
+          path: native/out/build/windows-x64/ctest.xml
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}

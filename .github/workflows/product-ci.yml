@@ -1033,54 +1033,12 @@ jobs:
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
-        shell: pwsh
-        env:
-          CC: ${{ matrix.cc }}
-          CXX: ${{ matrix.cxx }}
-          MSVC_ARCH: ${{ matrix.msvc_arch }}
-          MSVC_COMPONENT: ${{ matrix.msvc_component }}
-          MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
-          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
-          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
-            -requires $env:MSVC_COMPONENT -property installationPath
-          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
-            -DevCmdArguments "-arch=$env:MSVC_ARCH -host_arch=$env:MSVC_ARCH -vcvars_ver=$env:MSVC_TOOLSET"
-          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
-            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE --without-tests worlddata
-          $build = Join-Path $PWD $env:BUILD_DIR
-          $ctestResults = Join-Path $build "ctest.xml"
-          Push-Location (Join-Path $build "source/native")
-          python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests --without-tests worlddata
-          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
-            --test-compile-commands (Join-Path $build "compile_commands.json") --without-tests worlddata
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Image khaoz_native_tests.exe -Heap standard `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
-          Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --without-tests worlddata
-
-          if (($env:DOMAINS -split ';') -contains 'platform') {
-            $env:KE_NATIVE_DESKTOP_TEST_DRIVER = 'windows'
-            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
-            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
-            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32ClipboardContention
-            dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
-            & $env:NINJA_EXE -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
-          }
-
-          $env:KhaozNativePython = 'python'
-          $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
-          & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: shipping
+          cmake: ${{ steps.tools.outputs.cmake }}
+          ctest: ${{ steps.tools.outputs.ctest }}
+          ninja: ${{ steps.tools.outputs.ninja }}
       - name: Report where Windows native tests crashed
         if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
         # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
@@ -1344,41 +1302,12 @@ jobs:
           overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native world data on Windows'
         if: ${{ !matrix.takeover && runner.os == 'Windows' }}
-        shell: pwsh
-        env:
-          CC: ${{ matrix.cc }}
-          CXX: ${{ matrix.cxx }}
-          MSVC_ARCH: ${{ matrix.msvc_arch }}
-          MSVC_COMPONENT: ${{ matrix.msvc_component }}
-          MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
-          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
-          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
-            -requires $env:MSVC_COMPONENT -property installationPath
-          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
-            -DevCmdArguments "-arch=$env:MSVC_ARCH -host_arch=$env:MSVC_ARCH -vcvars_ver=$env:MSVC_TOOLSET"
-          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
-            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
-          $build = Join-Path $PWD $env:BUILD_DIR
-          $ctestResults = Join-Path $build "ctest.xml"
-          Push-Location (Join-Path $build "source/native")
-          python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests
-          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
-            --test-compile-commands (Join-Path $build "compile_commands.json")
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Image khaoz_native_tests.exe -Heap standard `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
-            -Dumps "$env:RUNNER_TEMP/native-dumps"
-          & $env:CTEST_EXE -LE gpu-driver -j 4 --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
-          Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS" --require-save-kills
+        uses: ./.github/actions/native-windows-test
+        with:
+          mode: worlddata
+          cmake: ${{ steps.tools.outputs.cmake }}
+          ctest: ${{ steps.tools.outputs.ctest }}
+          ninja: ${{ steps.tools.outputs.ninja }}
       - name: Report where Windows native tests crashed
         if: ${{ !matrix.takeover && failure() && runner.os == 'Windows' }}
         # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.

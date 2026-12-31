@@ -22,6 +22,11 @@ search_state world_ground::refusal(const search_request& request) noexcept {
     return valid_goal(request.goal) ? search_state::ready : search_state::invalid_goal;
 }
 
+bool world_ground::one_level(khaoz_nav_vector point) const noexcept {
+    const auto column = world().column_of(point.x, point.z);
+    return !column || (world().find(block_of(column->x, column->z)) && stand_count(column->x, column->z) <= 1);
+}
+
 uint8_t world_ground::nearest_rank(khaoz_nav_vector point) const noexcept {
     const auto column = world().column_of(point.x, point.z);
     if (!column)
@@ -40,6 +45,34 @@ std::optional<node> world_ground::snapped(khaoz_nav_vector point, int32_t rank, 
     const node cell{rank, column->x, column->z};
     // A route can begin on the centre of the start's cell.
     return allowed(cell) && (!inside || supported({point, center(cell)})) ? std::optional(cell) : std::nullopt;
+}
+
+goal_box world_ground::inside(goal_box box, khaoz_nav_vector anchor, float extent) const noexcept {
+    const auto holds_x = [&](int x) { return in_square({center({0, x, 0}).x, 0.0F, anchor.z}, anchor, extent); };
+    const auto holds_z = [&](int z) { return in_square({anchor.x, 0.0F, center({0, 0, z}).z}, anchor, extent); };
+    while (box.x0 <= box.x1 && !holds_x(box.x0))
+        ++box.x0;
+    while (box.x0 <= box.x1 && !holds_x(box.x1))
+        --box.x1;
+    while (box.z0 <= box.z1 && !holds_z(box.z0))
+        ++box.z0;
+    while (box.z0 <= box.z1 && !holds_z(box.z1))
+        --box.z1;
+    return box;
+}
+
+std::optional<node> world_ground::closed_goal(khaoz_nav_vector anchor, float extent) const noexcept {
+    const auto box = region(0, anchor, extent);
+    if (!view_.reads || !view_.reads->closes_missing() || box.x0 > box.x1 || box.z0 > box.z1)
+        return std::nullopt;
+    const auto first = block_of(box.x0, box.z0);
+    const auto last = block_of(box.x1, box.z1);
+    for (int z = first.z; z <= last.z; ++z)
+        for (int x = first.x; x <= last.x; ++x)
+            // The answer then relies on that block being closed.
+            if (!world().find({x, z}) && world().exists({x, z}) && !columns_.loaded_at(x * block_side, z * block_side))
+                return node{-1, box.x0 + (box.x1 - box.x0) / 2, box.z0 + (box.z1 - box.z0) / 2};
+    return std::nullopt;
 }
 
 uint8_t world_ground::loaded_corner(stand_place at, node cell, unsigned exits) const noexcept {

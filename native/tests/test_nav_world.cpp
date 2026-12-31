@@ -263,7 +263,16 @@ TEST_SUITE("nav_world") {
                             continue;
                         auto request = loaded.question(start, goal);
                         request.close_missing = true;
-                        CHECK_FALSE(judge.compare(request).route);
+                        const bool differs = judge.compare(request).route;
+                        // A goal on or beside a closed block still draws the search near.
+                        const bool beside = std::ranges::any_of(missing, [&](block_place place) {
+                            const auto apart = [](int column, int block) {
+                                return std::max({block * 64 - column, column - block * 64 - 63, 0});
+                            };
+                            return std::max(apart(goal.x + first.x, place.x), apart(goal.z + first.z, place.z)) <= 2;
+                        });
+                        CHECK((!differs || (beside && judge.whole().status == search_status::unreachable &&
+                                            judge.blocks().status == search_status::partial)));
                         complete += static_cast<std::size_t>(judge.blocks().status == search_status::complete);
                         relied += static_cast<std::size_t>(judge.blocks().used_closed);
                     }
@@ -271,6 +280,59 @@ TEST_SUITE("nav_world") {
             }
             CHECK(complete > 0);
         }
+    }
+
+    TEST_CASE("a goal on a closed block draws the search to the nearest ground that a body can reach") {
+        level_map map(24, 24);
+        map.fill(0, 0.0F);
+        // A strip beside the closed block that nothing leads to.
+        for (int z = 0; z < 24; ++z)
+            map.at({0, 6, z}) = nav_test::gap;
+        const direction first{54, 0};
+        const std::array missing{block_place{1, 0}};
+        const loaded_world loaded(map, first);
+        const nav_test::held_map reference(nav_test::without_ground(map, first, missing), first);
+        nav_test::world_judge judge(reference.whole, loaded.world->with({}, missing));
+        for (const node start : {node{0, 1, 2}, node{0, 7, 20}, node{0, 2, 23}})
+            // The last goal lies on the last loaded column, from where a body touches the closed block.
+            for (const node goal : {node{0, 20, 4}, node{0, 11, 21}, node{0, 23, 23}, node{0, 9, 12}}) {
+                CAPTURE(start.x);
+                CAPTURE(goal.x);
+                auto request = loaded.question(start, goal);
+                const auto away = [&](khaoz_nav_vector feet) {
+                    return std::hypot(feet.x - request.goal.anchor.x, feet.z - request.goal.anchor.z);
+                };
+                auto nearest = away(request.start);
+                for (int cell = 0; cell < 24 * 24; ++cell) {
+                    const node to{0, cell % 24, cell / 24};
+                    if (std::isnan(map.at({0, to.x, to.z})))
+                        continue;
+                    static_cast<void>(judge.compare(loaded.question(start, to)));
+                    if (judge.whole().status == search_status::complete)
+                        nearest = std::min(nearest, away(loaded.feet(to)));
+                }
+                request.close_missing = true;
+                for (const auto kind : {nav::goal_kind::point, nav::goal_kind::reach_point, nav::goal_kind::cells}) {
+                    CAPTURE(static_cast<int>(kind));
+                    if (goal.x == 9 && kind == nav::goal_kind::reach_point)
+                        continue;
+                    request.goal.kind = kind;
+                    request.goal.target = request.goal.anchor;
+                    request.goal.extent = request.goal.range = 0.5F;
+                    request.goal.body_radius = request.goal.body_half_height = 0.2F;
+                    static_cast<void>(judge.compare(request));
+                    const auto& found = judge.blocks();
+                    CHECK(found.used_closed);
+                    REQUIRE(found.status == search_status::partial);
+                    CHECK(away({found.route.back().x, 0.0F, found.route.back().z}) == nearest);
+                }
+            }
+        // Without a closed block a goal in a gap has no way.
+        nav_test::world_judge whole(loaded.held.whole, loaded.world);
+        auto request = loaded.question({0, 1, 2}, {0, 6, 2});
+        request.close_missing = true;
+        CHECK_FALSE(whole.compare(request).route);
+        CHECK(whole.blocks().status == search_status::unreachable);
     }
 
     TEST_CASE("a changed list knows as much about its rim as a new one") {

@@ -233,20 +233,29 @@ bool ground_route<Ground>::admit(endpoint_request<Ground>& endpoint, uint64_t li
         pay({weight, endpoint_work + static_cast<std::size_t>(next)}, endpoint.step(count), spent);
         return !waits();
     }
-    if (!endpoint.result())
+    const bool closed = [&] {
+        if constexpr (Ground::whole_map)
+            return false;
+        else
+            return !endpoint.result() && stage_ == stage::admit_goal &&
+                   ground_.closed_goal(question_.search.goal.anchor, 0.0F).has_value();
+    }();
+    if (!endpoint.result() && !closed)
         finish(route_state::finished);
     else if (stage_ == stage::admit_start && question_.search.goal.kind == goal_kind::point) {
         endpoint_.emplace(ground_, question_.search.goal.anchor);
         stage_ = stage::admit_goal;
     } else {
-        begin_search(ground_.selected());
+        begin_search(ground_.selected(), closed);
     }
     return true;
 }
 
-template <class Ground> void ground_route<Ground>::begin_search(const selection& selected) {
+template <class Ground> void ground_route<Ground>::begin_search(const selection& selected, bool goal_closed) {
     endpoint_.reset();
-    search_.emplace(workspace_).begin(selected, question_.search);
+    auto request = question_.search;
+    request.goal_closed = goal_closed;
+    search_.emplace(workspace_).begin(selected, request);
     stage_ = stage::search;
 }
 

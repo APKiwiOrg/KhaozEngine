@@ -3326,14 +3326,17 @@ A cross-block link is checked against the landing stand's rank and resting heigh
 
 A cell is a column of the path world with the rank of a stand in it. A step leads to the rank that the note of its
 direction names, and without a note to the same rank. Over the same bake a question gives the raw route of the whole
-map: the same cells, kinds, price bits, status and partial end. Three things can differ:
+map: the same cells, kinds, price bits, status and partial end. These things can differ:
 
 - Of two stands at the same distance from a point the lower one is taken. A whole map takes the layer with the
   smaller number.
 - The area check follows outgoing joins from the start and stops at an unavailable block, a shared label, 32,768
   stands or 64 block and label pairs. It proves that a goal cannot be reached only when walking the area and comparing
   its stands with the goal costs less than searching. Otherwise the search finds out, with the same status.
-- So `certified` and the number of opened cells can differ, and nothing else.
+- So `certified` and the number of opened cells can differ.
+- The work units can differ, and with them the call on which a sliced question is ready. A question looks at each
+  column once and not once for each layer of a map. It pays for the level of a point only where its column has several
+  stands, and it does not compare the area of the start with the goal when both are the same.
 
 A column beyond the edge or in a square that does not exist is empty. A streaming question that needs an unavailable
 block stops before committing that operation and returns its coordinates. Resume supplies the same question, body,
@@ -3349,6 +3352,8 @@ beside those.
 The caller can turn on `close_missing` when a block will not come. A closed block has no ground for a stand or for a
 footprint. The question then takes no stand, step, landing or straightened line on which the body touches one, as on a map
 without that ground. A route can keep a column or two away from the border of the loaded blocks, or find no way there.
+A goal that touches a closed block and has no cell left draws the search towards its place, so the answer is the partial
+route that ends nearest to it.
 Turning it on when resuming starts the question over, because its steps so far did not ask. The answer reports
 when a closed block decided something. If a block beside the route goes before it is delivered, the result is `CHANGED`.
 

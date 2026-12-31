@@ -93,7 +93,8 @@ class map_ground {
 
     // The ends of a question.
 
-    [[nodiscard]] bool one_level() const noexcept { return owner().layers.size() == 1; }
+    /// Whether a point has only one level to lie on.
+    [[nodiscard]] bool one_level(khaoz_nav_vector /*point*/) const noexcept { return owner().layers.size() == 1; }
     /// The open cell of a point on one level. A start must stay inside the grid.
     [[nodiscard]] std::optional<node> snapped(khaoz_nav_vector point, int32_t level, bool inside) const noexcept;
     /// The rings in which a plain map looks for the open cell nearest to a point.

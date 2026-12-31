@@ -209,6 +209,8 @@ template <class Ground> void basic_search<Ground>::begin_certificate() {
             return;
         walk_ = ground_.walk(area_);
     } else {
+        if (workspace_.members_.front().cell.layer < 0)
+            return;
         const auto start = ground_.area_of(start_);
         const auto goal = ground_.area_of(workspace_.members_.front().cell);
         if (start == goal)

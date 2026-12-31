@@ -84,7 +84,7 @@ template <class Ground> class ground_route {
     // Stops a question whose current operation could not read a block.
     [[nodiscard]] bool waits() noexcept;
     void start(const selection& selected);
-    void begin_search(const selection& selected);
+    void begin_search(const selection& selected, bool goal_closed = false);
     void finish(route_state state) noexcept;
     // Ends a question that has an answer. A route that touches a block which is not loaded waits for it.
     void answer() noexcept;

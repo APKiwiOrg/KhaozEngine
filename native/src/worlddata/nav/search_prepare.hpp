@@ -48,37 +48,53 @@ template <class Ground> void basic_search<Ground>::begin(const selection& select
         request_.goal.cells = workspace_.selected_;
         chosen_ = 0;
         if (lists_cells()) {
-            if (workspace_.selected_.empty())
-                finish();
-            else
+            if (!workspace_.selected_.empty())
                 phase_ = search_phase::member;
+            else if (draws_near())
+                begin_endpoints();
+            else
+                finish();
             return;
         }
     }
     begin_endpoints();
 }
 
+template <class Ground> bool basic_search<Ground>::draws_near() {
+    if constexpr (Ground::whole_map) {
+        return false;
+    } else {
+        const auto& goal = request_.goal;
+        const auto place = ground_.closed_goal(goal.anchor, goal.kind == goal_kind::point ? 0.0F : goal.extent);
+        if (place)
+            add_member(*place, goal.anchor);
+        return place.has_value();
+    }
+}
+
 template <class Ground> void basic_search<Ground>::begin_endpoints() {
-    endpoint_ = 0;
     levels_ = {};
-    probe_.begin();
-    if (ground_.one_level())
-        begin_snap();
-    else
-        phase_ = search_phase::layer;
+    probe_from(0);
+}
+
+// A point with one level to choose from needs no probe.
+template <class Ground> void basic_search<Ground>::probe_from(unsigned end) {
+    const unsigned ends = request_.goal.kind == goal_kind::point ? 2 : 1;
+    for (endpoint_ = end; endpoint_ < ends; ++endpoint_)
+        if (!ground_.one_level(endpoint())) {
+            probe_.begin();
+            phase_ = search_phase::layer;
+            return;
+        }
+    endpoint_ = 0;
+    begin_snap();
 }
 
 template <class Ground> void basic_search<Ground>::probe_level() {
     if (!probe_.step(ground_, endpoint()) || waits())
         return;
     levels_[endpoint_] = probe_.level();
-    if (endpoint_ == 0 && request_.goal.kind == goal_kind::point) {
-        endpoint_ = 1;
-        probe_.begin();
-        return;
-    }
-    endpoint_ = 0;
-    begin_snap();
+    probe_from(endpoint_ + 1);
 }
 
 template <class Ground> void basic_search<Ground>::begin_snap() {
@@ -97,6 +113,8 @@ template <class Ground> uint64_t basic_search<Ground>::snap(uint64_t most) {
         return 1;
     if (cell)
         arrive(*cell);
+    else if (endpoint_ != 0 && draws_near())
+        begin_certificate();
     else
         finish();
     return 1;
@@ -114,7 +132,10 @@ template <class Ground> void basic_search<Ground>::arrive(node cell) {
     start_ = cell;
     if (request_.goal.kind == goal_kind::point) {
         endpoint_ = 1;
-        begin_snap();
+        if (request_.goal_closed && draws_near())
+            begin_certificate();
+        else
+            begin_snap();
     } else if (lists_cells()) {
         begin_certificate();
     } else {
@@ -203,7 +224,7 @@ template <class Ground> bool basic_search<Ground>::next_chosen(node cell) noexce
 template <class Ground> void basic_search<Ground>::end_members() {
     if (request_.goal.kind == goal_kind::cells && chosen_ != request_.goal.cells.size())
         refuse(search_state::invalid_goal);
-    else if (workspace_.members_.empty())
+    else if (workspace_.members_.empty() && !draws_near())
         finish();
     else
         begin_certificate();
@@ -213,7 +234,7 @@ template <class Ground>
 std::optional<node> basic_search<Ground>::start_cell(const Ground& ground, khaoz_nav_vector feet,
                                                      float snap_radius) noexcept {
     typename Ground::level_probe probe;
-    if (!ground.one_level())
+    if (!ground.one_level(feet))
         while (!probe.step(ground, feet)) {
         }
     if constexpr (Ground::whole_map)

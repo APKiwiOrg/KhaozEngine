@@ -17,6 +17,7 @@ struct home_row {
     id_entry entry;
     /// The first part, which all children of a building share, or the whole name.
     std::string_view group;
+    bool from_building = false;
 };
 
 /// Everything that has a name of its own, and all numbers, each in the order of the pages.
@@ -26,6 +27,10 @@ struct name_table {
 
     /// The home of a name by its kind and the exact bytes of the quoted text, kept ones too.
     [[nodiscard]] const id_entry* find(thing_kind kind, std::string_view id) const;
+    [[nodiscard]] const id_entry* find_owned(thing_kind kind, std::string_view id) const;
+
+  private:
+    [[nodiscard]] const home_row* home_for(thing_kind kind, std::string_view id) const;
 };
 
 /// Throws folder_refused for a name or a number that is there twice, and for a number that its square has not given.

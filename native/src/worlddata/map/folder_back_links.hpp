@@ -4,7 +4,6 @@
 #include "folder_convert_memory.hpp"
 #include "scene_dependencies.hpp"
 
-#include <map>
 #include <memory_resource>
 #include <set>
 #include <span>
@@ -19,9 +18,10 @@ class FpScope;
 namespace khaoz::worlddata::map {
 
 struct square_pieces;
+struct name_table;
 class row_form;
 
-/// Collects the resources of each scene owner and the dependencies that have a reverse edge.
+/// Collects reverse dependencies and looks up only the home of each target.
 class folder_back_links {
   public:
     folder_back_links(const fp::FpScope& scope, folder_budget& budget)
@@ -30,7 +30,8 @@ class folder_back_links {
     void add_standalone(const square_pieces& square, const row_form& form);
     /// Called while enumerating a building or the resources attached to a placement.
     void add_grouped(const prefab_child& child, square_place home);
-    [[nodiscard]] std::span<const back_entry> finish();
+    void add_roofs(std::string_view id, square_place home, std::span<const prefab_reference> roofs);
+    [[nodiscard]] std::span<const back_entry> finish(const name_table& names);
 
   private:
     struct resource_key {
@@ -49,13 +50,11 @@ class folder_back_links {
     [[nodiscard]] std::string_view keep(std::string_view text);
     [[nodiscard]] std::string_view quoted(std::string_view text);
     void add_source(const prefab_child& child, resource_key key, square_place home);
-    void add_owned(resource_key key, square_place home);
 
     const fp::FpScope& scope_;
     folder_budget& budget_;
     conversion::conversion_memory memory_;
     std::pmr::set<std::pmr::string, std::less<>> texts_{&memory_};
-    std::pmr::map<resource_key, square_place> homes_{&memory_};
     std::pmr::vector<dependency> dependencies_{&memory_};
     std::pmr::vector<back_entry> links_{&memory_};
 };

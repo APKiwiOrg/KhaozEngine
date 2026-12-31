@@ -103,8 +103,8 @@ struct chain_row {
 /// the charge for what it holds. All names in it are plain UTF-8.
 class page_sources {
   public:
-    page_sources(const fp::FpScope& scope, const map_pieces& pieces, folder_buildings& buildings,
-                 folder_budget& budget);
+    page_sources(const fp::FpScope& scope, const map_pieces& pieces, folder_buildings& buildings, folder_budget& budget,
+                 folder_reach_sources* reach = nullptr);
 
     [[nodiscard]] const row_form& form() const noexcept { return form_; }
     /// One for each building of a square, empty for a removed one.

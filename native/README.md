@@ -7271,6 +7271,7 @@ logging to print a specific underlying render stream.
 | `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
 | `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
 | `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
+| `folder_reach_sources`, `folder_plant_links`, `folder_back_links` | plant rectangles, reverse dependencies and external roof references from effective scene owners |
 | `folder_homes` | the square of every name and number, and the names that a square uses from another one |
 | `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
 | `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
@@ -7332,6 +7333,8 @@ maps with the independent format writer, including a number above 2^43 on its le
 `worlddata.MapFolderWriting` writes every file of the same maps again and compares the bytes.
 `worlddata.MapFolderForms` checks the form and order of plant and back rows, the optional
 product grid, and the plant owner bindings stored in settings.
+`worlddata.MapFolderPlantPages` verifies reverse owner edges and the separate external-roof
+rows from standing buildings.
 `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
 its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects

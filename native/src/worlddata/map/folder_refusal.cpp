@@ -34,6 +34,14 @@ folder_failure caught_failure(const folder_file& file) noexcept {
         throw;
     } catch (const folder_refused& refused) {
         return refused.detail;
+    } catch (const plant_fanout_exceeded& exceeded) {
+        auto failure = because(folder_fault::plant_fanout);
+        failure.fanout = exceeded.fanout;
+        return failure;
+    } catch (const plant_rule_work_exceeded& exceeded) {
+        auto failure = because(folder_fault::plant_rule_work);
+        failure.rule_work = exceeded.work;
+        return failure;
     } catch (const json::read_error&) {
         return because(folder_fault::malformed);
     } catch (const budget_exceeded&) {

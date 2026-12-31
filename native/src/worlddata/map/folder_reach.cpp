@@ -2,6 +2,7 @@
 
 #include "building_intent.hpp"
 #include "folder_digests.hpp"
+#include "folder_reach_sources.hpp"
 #include "folder_refusal.hpp"
 #include "prefab_set.hpp"
 #include "scene_capture_checks.hpp"
@@ -27,8 +28,8 @@ using own_attachments = std::multimap<std::string_view, prefab_attachment_transf
 class reach_finder {
   public:
     reach_finder(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
-                 folder_buildings& buildings, folder_budget& budget)
-        : scope_(scope), pieces_(pieces), sources_(sources), buildings_(buildings), budget_(budget) {}
+                 folder_buildings& buildings, folder_budget& budget, folder_reach_sources* extra)
+        : scope_(scope), pieces_(pieces), sources_(sources), buildings_(buildings), budget_(budget), extra_(extra) {}
 
     reach_rows find() {
         for (std::size_t at = 0; at < pieces_.squares.size(); ++at) {
@@ -42,6 +43,8 @@ class reach_finder {
             add_lights();
             add_water();
             add_ground();
+            if (extra_)
+                extra_->standalone(*square_, sources_);
         }
         std::ranges::sort(found_.rows, [](const reach_entry& a, const reach_entry& b) { return page_before(a, b); });
         return std::move(found_);
@@ -96,8 +99,10 @@ class reach_finder {
             for (auto [at, end] = attachments.equal_range(object.id); at != end; ++at)
                 own.push_back(at->second);
             const auto pose = sources_.pose("Placement", object.id).value_or(object.seat());
+            if (extra_)
+                extra_->placement(object, row, pose, square_->place);
             add({thing_kind::placement, canonical_object(row).at("id")},
-                widened_area(buildings_.object(object.value, pose, own, budget_)),
+                widened_area(buildings_.object(object.value, pose, own, budget_, {extra_, square_->place, {}})),
                 [&] { return digests_->placement(row); });
         });
     }
@@ -219,6 +224,7 @@ class reach_finder {
     const page_sources& sources_;
     folder_buildings& buildings_;
     folder_budget& budget_;
+    folder_reach_sources* extra_;
     const square_pieces* square_ = nullptr;
     const thing_digests* digests_ = nullptr;
     /// The digests of chains by the place of their rows, because many strips name one chain.
@@ -229,8 +235,8 @@ class reach_finder {
 } // namespace
 
 reach_rows find_reach(const fp::FpScope& scope, const map_pieces& pieces, const page_sources& sources,
-                      folder_buildings& buildings, folder_budget& budget) {
-    return reach_finder(scope, pieces, sources, buildings, budget).find();
+                      folder_buildings& buildings, folder_budget& budget, folder_reach_sources* extra) {
+    return reach_finder(scope, pieces, sources, buildings, budget, extra).find();
 }
 
 } // namespace khaoz::worlddata::map

@@ -4,6 +4,7 @@
 #include "effective_children.hpp"
 #include "folder_areas.hpp"
 #include "folder_budget.hpp"
+#include "folder_names.hpp"
 #include "resource_transforms.hpp"
 #include "scene_bounds.hpp"
 #include "scene_metadata.hpp"
@@ -19,6 +20,14 @@
 #include <vector>
 
 namespace khaoz::worlddata::map {
+
+class folder_reach_sources;
+
+struct folder_reach_observation {
+    folder_reach_sources* sources = nullptr;
+    square_place home{};
+    std::string_view instance{};
+};
 
 /// What a building brings into the world after its own changes, or what a model brings beside itself.
 struct standing_parts {
@@ -58,16 +67,18 @@ class folder_buildings {
   public:
     explicit folder_buildings(std::shared_ptr<const verified_assets> assets);
 
-    [[nodiscard]] standing_parts building(const prefab_instance& instance, folder_budget& budget);
+    [[nodiscard]] standing_parts building(const prefab_instance& instance, folder_budget& budget,
+                                          folder_reach_observation reach = {});
     /// The pose is the one of the object, and the attachments are those that no longer come from its model.
     [[nodiscard]] scene_box object(const prefab_placement& object, const effective_transform& pose,
-                                   std::span<const prefab_attachment_transfer> attachments, folder_budget& budget);
+                                   std::span<const prefab_attachment_transfer> attachments, folder_budget& budget,
+                                   folder_reach_observation reach = {});
     [[nodiscard]] const verified_assets& assets() const noexcept { return *assets_; }
 
   private:
     class observer;
 
-    [[nodiscard]] standing_parts collect(effective_authored_rows rows);
+    [[nodiscard]] standing_parts collect(effective_authored_rows rows, folder_reach_observation reach);
     [[nodiscard]] std::size_t text_of(std::string_view resource) const noexcept;
 
     std::shared_ptr<const verified_assets> assets_;

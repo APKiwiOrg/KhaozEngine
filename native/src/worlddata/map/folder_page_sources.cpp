@@ -74,7 +74,7 @@ object_row::object_row(const fp::FpScope& scope, std::string_view row) {
 }
 
 page_sources::page_sources(const fp::FpScope& scope, const map_pieces& pieces, folder_buildings& buildings,
-                           folder_budget& budget)
+                           folder_budget& budget, folder_reach_sources* reach)
     : budget_(budget), form_(pieces.settings.members()) {
     for (const auto floor : pieces.settings.surfaces())
         read_floor(floor);
@@ -94,8 +94,9 @@ page_sources::page_sources(const fp::FpScope& scope, const map_pieces& pieces, f
         for (std::size_t row = 0; row < instances.size(); ++row) {
             auto& parts = buildings_[at].emplace_back();
             if (!instances[row].removed)
-                parts = at_row(square.row_of(thing_list::instance, row),
-                               [&] { return buildings.building(instances[row], budget); });
+                parts = at_row(square.row_of(thing_list::instance, row), [&] {
+                    return buildings.building(instances[row], budget, {reach, square.place, instances[row].id});
+                });
         }
     }
     read_seats(scope, pieces);

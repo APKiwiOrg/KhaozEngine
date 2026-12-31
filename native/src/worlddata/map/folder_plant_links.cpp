@@ -66,11 +66,19 @@ std::string_view folder_plant_links::quoted(std::string_view text) {
 }
 
 void folder_plant_links::add_rules(std::int32_t number, const foliage::layer& layer) {
-    for (const auto& rule : layer.rules) {
-        const auto asset = keep(rule.asset_id);
-        const auto tag = keep(rule.placement_tag.value_or(""));
-        rules_[asset][tag].push_back({number, rule.footprint, door_padding(rule.kind, layer.door_clearance)});
-    }
+    for (const auto& rule : layer.rules)
+        add_rule({number, layer.door_clearance}, rule);
+}
+
+void folder_plant_links::add_rule(plant_reach_layer layer, const foliage::rule& rule) {
+    const auto asset = keep(rule.asset_id);
+    const auto tag = keep(rule.placement_tag.value_or(""));
+    rules_[asset][tag].push_back({layer.number, rule.footprint, door_padding(rule.kind, layer.door_clearance)});
+}
+
+bool folder_plant_links::wants_owner(thing_kind kind, std::string_view id,
+                                     std::optional<std::string_view> asset_id) const {
+    return (asset_id && rules_.contains(*asset_id)) || masks_.contains({kind, id});
 }
 
 void folder_plant_links::add_mask(plant_reach_layer layer, const foliage::mask& mask) {
@@ -93,6 +101,8 @@ void folder_plant_links::project(layer_bounds& bounds, const shape& part, const 
 
 void folder_plant_links::add_owner(thing_kind kind, std::string_view id, square_place home,
                                    const effective_transform& pose, const prefab_placement* placement) {
+    if (!wants_owner(kind, id, placement ? placement->asset_id : std::nullopt))
+        return;
     layer_bounds bounds(&memory_);
     if (placement && placement->asset_id && rules_.contains(*placement->asset_id)) {
         constexpr std::size_t tag_node_room = 3 * sizeof(std::string_view) + 8 * sizeof(void*);

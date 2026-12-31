@@ -130,7 +130,8 @@ class name_finder {
     void add_name(std::string_view id, thing_kind kind, const row_place& at, std::string_view group = {},
                   bool kept = false) {
         charge(sizeof(found_name));
-        names_.push_back({{{id, square_, kind, kept}, group.empty() ? canonical_inside(id) : group}, at});
+        names_.push_back(
+            {{{id, square_, kind, kept}, group.empty() ? canonical_inside(id) : group, !group.empty()}, at});
     }
 
     void add_number(std::optional<std::int64_t> number, std::string_view id, thing_kind kind, const row_place& at,
@@ -262,6 +263,15 @@ class loose_names {
         walk(building.at("overrides"), false);
     }
 
+    void walk_mask(std::string_view row) {
+        const canonical_object mask(row);
+        const auto ref = mask.at("owner");
+        const canonical_object owner(ref);
+        if (owner.at("kind") != R"("Surface")" || !floors_.contains(owner.at("id")))
+            walk(ref);
+        walk(mask.at("support"));
+    }
+
     /// Inside the changes of a building only references to the world count.
     void walk(std::string_view text, bool whole = true) {
         if (text.starts_with('[')) {
@@ -305,11 +315,16 @@ class loose_names {
 
 } // namespace
 
-const id_entry* name_table::find(thing_kind kind, std::string_view id) const {
+const home_row* name_table::home_for(thing_kind kind, std::string_view id) const {
     const id_entry wanted{id, {}, kind, false};
     const auto found = std::ranges::lower_bound(
         ids, wanted, [](const id_entry& a, const id_entry& b) { return name_order(a, b) < 0; }, &home_row::entry);
-    return found != ids.end() && name_order(found->entry, wanted) == 0 ? &found->entry : nullptr;
+    return found != ids.end() && name_order(found->entry, wanted) == 0 ? &*found : nullptr;
+}
+
+const id_entry* name_table::find(thing_kind kind, std::string_view id) const {
+    const auto* row = home_for(kind, id);
+    return row == nullptr ? nullptr : &row->entry;
 }
 
 name_table find_names(const map_pieces& pieces, folder_budget& budget) { return name_finder(pieces, budget).find(); }
@@ -338,8 +353,11 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
         for (std::size_t list = 0; list < thing_list_names.size(); ++list) {
             const auto rows = square.of(static_cast<thing_list>(list));
             for (std::size_t at = 0; at < rows.size(); ++at) {
-                if (static_cast<thing_list>(list) == thing_list::instance)
+                const auto kind = static_cast<thing_list>(list);
+                if (kind == thing_list::instance)
                     loose.walk_building(rows[at]);
+                else if (kind == thing_list::plant_mask)
+                    loose.walk_mask(rows[at]);
                 else
                     loose.walk(rows[at]);
                 add(square.row_of(static_cast<thing_list>(list), at));

@@ -1,6 +1,7 @@
 #include "folder_back_links.hpp"
 
 #include "building_intent.hpp"
+#include "folder_homes.hpp"
 #include "folder_page_sources.hpp"
 #include "folder_pages.hpp"
 #include "normal_form.hpp"
@@ -95,15 +96,11 @@ std::string_view folder_back_links::keep(std::string_view text) {
 
 std::string_view folder_back_links::quoted(std::string_view text) {
     const auto size = 6 * text.size() + 2;
-    const budget_room room(budget_, size + 1);
+    const budget_room room(budget_, 2 * (size + 1));
     std::string encoded;
     encoded.reserve(size);
     form_writer(scope_, encoded, member_order::written).text(text);
     return keep(encoded);
-}
-
-void folder_back_links::add_owned(resource_key key, square_place home) {
-    homes_.try_emplace({key.kind, keep(key.id)}, home);
 }
 
 void folder_back_links::add_source(const prefab_child& child, resource_key key, square_place home) {
@@ -118,23 +115,11 @@ void folder_back_links::add_source(const prefab_child& child, resource_key key, 
 
 void folder_back_links::add_grouped(const prefab_child& child, square_place home) {
     const auto kind = back_kind(child.key.kind);
-    if (!kind)
-        return;
-    const resource_key key{*kind, child.key.key};
-    add_owned(key, home);
-    if (adds_reverse(*kind))
-        add_source(child, key, home);
+    if (kind && adds_reverse(*kind))
+        add_source(child, {*kind, child.key.key}, home);
 }
 
 void folder_back_links::add_standalone(const square_pieces& square, const row_form& form) {
-    const auto placements = square.of(thing_list::placement);
-    for (std::size_t index = 0; index < placements.size(); ++index) {
-        const auto id = canonical_walk(placements[index]).maybe("id");
-        if (!id)
-            refuse_row(square.row_of(thing_list::placement, index), folder_fault::malformed);
-        const budget_room room(budget_, id->size() + 1);
-        add_owned({thing_kind::placement, canonical_decoded(*id)}, square.place);
-    }
     const auto add = [&](thing_list list, thing_kind kind, std::string_view name, auto member) {
         const auto rows = square.of(list);
         const typed_rows<building_intent_block> typed(form, square, list, budget_);
@@ -143,8 +128,6 @@ void folder_back_links::add_standalone(const square_pieces& square, const row_fo
         const auto& annotations = typed->data().*member;
         for (std::size_t index = 0; index < rows.size(); ++index) {
             const auto& annotation = annotations[index];
-            if (kind == thing_kind::roof_group)
-                add_owned({kind, annotation.id}, square.place);
             const budget_room room(budget_, row_form::typed_bytes(rows[index].size()));
             const prefab_child child{{name, annotation.id}, annotation, {{0, 0, 0}, 0, 1}, {}, name};
             add_source(child, {kind, annotation.id}, square.place);
@@ -155,13 +138,27 @@ void folder_back_links::add_standalone(const square_pieces& square, const row_fo
     add(thing_list::roof_link, thing_kind::roof_link, "RoofLink", &building_intent_records::roof_links);
 }
 
-std::span<const back_entry> folder_back_links::finish() {
+void folder_back_links::add_roofs(std::string_view id, square_place home, std::span<const prefab_reference> roofs) {
+    for (const auto& roof : roofs)
+        if (roof.scope == "World" && roof.kind == "Placement")
+            dependencies_.push_back({{thing_kind::placement, keep(roof.id)}, {thing_kind::instance, keep(id)}, home});
+}
+
+const id_entry* name_table::find_owned(thing_kind kind, std::string_view id) const {
+    const auto* row = home_for(kind, id);
+    if (row == nullptr || row->entry.kept)
+        return nullptr;
+    return row->from_building || kind == thing_kind::placement || kind == thing_kind::roof_group ? &row->entry
+                                                                                                 : nullptr;
+}
+
+std::span<const back_entry> folder_back_links::finish(const name_table& names) {
     for (const auto& edge : dependencies_) {
-        const auto target = homes_.find(edge.target);
-        if (target == homes_.end() || target->second == edge.home)
+        const auto* target = names.find_owned(edge.target.kind, quoted(edge.target.id));
+        if (target == nullptr || target->square == edge.home)
             continue;
-        links_.push_back({target->second, edge.home, edge.target.kind, edge.source.kind, quoted(edge.target.id),
-                          quoted(edge.source.id)});
+        links_.push_back(
+            {target->square, edge.home, edge.target.kind, edge.source.kind, target->id, quoted(edge.source.id)});
     }
     std::ranges::sort(links_, [](const back_entry& a, const back_entry& b) { return page_before(a, b); });
     const auto same = [](const back_entry& a, const back_entry& b) { return !page_before(a, b) && !page_before(b, a); };

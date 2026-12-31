@@ -75,7 +75,7 @@ TEST_CASE("what a reader takes from a file is written with the same bytes") {
                 const auto answer = map.reach(region.place, budget);
                 const auto& page = given(answer);
                 files.check({folder_kind::reach, region.place},
-                            write_reach(region.place, id, page.things, page.names, budget));
+                            write_reach(region.place, id, page.things, page.names, page.plants, page.backs, budget));
             }
             if (region.places)
                 files.check({folder_kind::places, region.place},

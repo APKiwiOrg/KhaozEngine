@@ -2,6 +2,7 @@
 
 #include "folder_convert_memory.hpp"
 #include "folder_plant_geometry.hpp"
+#include "folder_plant_limits.hpp"
 #include "foliage.hpp"
 #include "foliage_rule_limit.hpp"
 #include "foliage_rule_matches.hpp"
@@ -38,6 +39,9 @@ class folder_plant_links {
         : scope_(scope), budget_(budget), rule_limit_(rule_limit), memory_(budget) {}
 
     void add_rules(std::int32_t number, const foliage::layer& layer);
+    void add_rule(plant_reach_layer layer, const foliage::rule& rule);
+    [[nodiscard]] bool wants_owner(thing_kind kind, std::string_view id,
+                                   std::optional<std::string_view> asset_id = {}) const;
     void add_mask(plant_reach_layer layer, const foliage::mask& mask);
     void add_settings_mask(plant_reach_layer layer, const foliage::mask& mask, square_place home);
 

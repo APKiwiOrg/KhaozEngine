@@ -1,6 +1,7 @@
 #include "folder_buildings.hpp"
 
 #include "answer_errors.hpp"
+#include "folder_reach_sources.hpp"
 #include "folder_row_form.hpp"
 #include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
@@ -33,12 +34,15 @@ lattice_frame frame_of(const prefab_frame& frame) noexcept {
 /// Copies what it needs of each child, because the values live only while it looks at them.
 class folder_buildings::observer {
   public:
-    observer(folder_buildings& owner, standing_parts& parts) noexcept : owner_(owner), parts_(parts) {}
+    observer(folder_buildings& owner, standing_parts& parts, folder_reach_observation reach) noexcept
+        : owner_(owner), parts_(parts), reach_(reach) {}
 
     static std::optional<refusal> visit(void* context, const effective_child& child, const prefab_child& world) {
         auto& self = *static_cast<observer*>(context);
         try {
             self.add(child, world);
+            if (self.reach_.sources)
+                self.reach_.sources->grouped(world, child, self.reach_.home);
             return std::nullopt;
         } catch (...) {
             self.thrown_ = std::current_exception();
@@ -52,6 +56,9 @@ class folder_buildings::observer {
 
     /// Adds what depends on more than one child.
     void finish(const effective_enumeration& all) {
+        // A local roof resolves to a child in the building's own square, so it cannot produce a back row.
+        if (reach_.sources && !reach_.instance.empty() && all.roofs)
+            reach_.sources->building_roofs(reach_.instance, reach_.home, materialize_effective_roofs(*all.roofs));
         for (const auto& [floor, points] : points_) {
             const auto found = floors_.find(floor);
             if (found == floors_.end())
@@ -108,6 +115,7 @@ class folder_buildings::observer {
 
     folder_buildings& owner_;
     standing_parts& parts_;
+    folder_reach_observation reach_;
     floor_points points_;
     std::map<std::string, std::pair<lattice_frame, effective_transform>, std::less<>> floors_;
     std::map<std::string, standing_light, std::less<>> lights_;
@@ -147,7 +155,7 @@ folder_buildings::folder_buildings(std::shared_ptr<const verified_assets> assets
     : assets_(std::move(assets)), layouts_(scene_value(make_effective_layout_cache(assets_))),
       shapes_(std::shared_ptr<const asset_graph>(assets_, &assets_->graph())), scan_(every_model) {}
 
-standing_parts folder_buildings::collect(effective_authored_rows rows) {
+standing_parts folder_buildings::collect(effective_authored_rows rows, folder_reach_observation reach) {
     if (!rows.placements)
         rows.placements.emplace();
     if (!rows.instances)
@@ -158,7 +166,7 @@ standing_parts folder_buildings::collect(effective_authored_rows rows) {
         rows.transforms.emplace();
     rows.roofs.emplace();
     standing_parts parts;
-    observer seen(*this, parts);
+    observer seen(*this, parts, reach);
     effective_enumeration_options options;
     options.metadata_only = true;
     options.authored = std::move(rows);
@@ -175,7 +183,8 @@ std::size_t folder_buildings::text_of(std::string_view resource) const noexcept 
     return found == nullptr ? 0 : found->byte_count();
 }
 
-standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget) {
+standing_parts folder_buildings::building(const prefab_instance& instance, folder_budget& budget,
+                                          folder_reach_observation reach) {
     if (assets_->find_prefab(instance.resource_id) == nullptr)
         reject(refusal(refusal_reason::reference_missing).resource_id(instance.resource_id));
     const auto bytes = row_form::typed_bytes(text_of(instance.resource_id));
@@ -187,14 +196,15 @@ standing_parts folder_buildings::building(const prefab_instance& instance, folde
     }
     effective_authored_rows rows;
     rows.instances = effective_authored_instances(std::span(&instance, 1));
-    auto parts = collect(std::move(rows));
+    auto parts = collect(std::move(rows), reach);
     if (!budget.charge(parts.retained_bytes()))
         throw budget_exceeded{};
     return parts;
 }
 
 scene_box folder_buildings::object(const prefab_placement& object, const effective_transform& pose,
-                                   std::span<const prefab_attachment_transfer> attachments, folder_budget& budget) {
+                                   std::span<const prefab_attachment_transfer> attachments, folder_budget& budget,
+                                   folder_reach_observation reach) {
     const auto point = scene_value(scene_point({0, 0, 0}, pose));
     const auto asset = object.asset_id.value_or("");
     if (asset.empty())
@@ -214,7 +224,7 @@ scene_box folder_buildings::object(const prefab_placement& object, const effecti
     rows.placements = std::span(&object, 1);
     rows.transforms = std::span(&moved, 1);
     rows.attachments = attachments;
-    return collect(std::move(rows)).box.value_or(point);
+    return collect(std::move(rows), reach).box.value_or(point);
 }
 
 } // namespace khaoz::worlddata::map

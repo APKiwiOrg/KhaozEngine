@@ -52,7 +52,7 @@ public sealed partial class NativeSceneRendererTests
             "pictures":{"light":{"file":"light.png","density":1}},
             "styles":{
               "window":{"radius":0,"rest":{"fill":"#002000","border":"none"},
-                "selected":{"fill":"#000020","border":"none","light":{"name":"light","over":4}}},
+                "selected":{"fill":"#000020","border":"none","light":{"name":"light","over":[4,4,4,4]}}},
               "probe":{"radius":0,"rest":{"fill":"none","border":"none","light":"light"}}
             }
             """);

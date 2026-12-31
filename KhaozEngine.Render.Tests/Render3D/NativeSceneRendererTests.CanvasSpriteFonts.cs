@@ -111,6 +111,7 @@ public sealed partial class NativeSceneRendererTests
         var keys = new HashSet<Key>();
         var left = new HashSet<MouseButton> { MouseButton.Left };
         var idle = new HashSet<MouseButton>();
+        input.Update(new(keys, keys, keys, idle, idle, click, Vector2.Zero, 0, 180, 105));
         input.Update(new(keys, keys, keys, left, left, click, Vector2.Zero, 0, 180, 105));
         field.Update(input, 0);
         input.Update(new(keys, keys, keys, idle, idle, click, Vector2.Zero, 0, 180, 105, mouseReleased: left));

@@ -24,13 +24,13 @@ public sealed class ThemeReloadTests
         Task? first = assets.Queue(fixture.Library, Main, 1.25f);
         Task? replaced = assets.Queue(fixture.Library, Main, 1.5f);
         Task? last = assets.Queue(fixture.Library, Main, 2);
-        Wait(first);
+        WaitForPreparation(first);
         Assert.False(original.IsDisposed);
         Assert.True(assets.ApplyReady());
         Assert.True(original.IsDisposed);
-        Wait(replaced);
+        WaitForPreparation(replaced);
         Assert.True(replaced!.IsCanceled);
-        Wait(last);
+        WaitForPreparation(last);
         Assert.True(assets.ApplyReady());
         Assert.Equal(2, assets.Factor);
         Assert.Equal(8, assets.Atlas.Image(0).Layout.X.Pixels);
@@ -53,14 +53,14 @@ public sealed class ThemeReloadTests
         else
             fixture.WriteFile("test.png", PngStart(4, 2));
 
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.Equal(missing ? ThemeRefusal.FileMissing : ThemeRefusal.PictureDecode,
             Assert.Throws<ThemeRefusedException>(() => assets.ApplyReady()).Reason);
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.False(assets.ApplyReady());
 
         fixture.WriteFile("test.png", good);
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.True(assets.ApplyReady());
     }
 
@@ -75,17 +75,17 @@ public sealed class ThemeReloadTests
         var face = assets.Font(0);
 
         fixture.WriteFile("plain.ttf", "invalid font bytes"u8);
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         var refusal = Assert.Throws<ThemeRefusedException>(() => assets.ApplyReady());
         Assert.Equal((ThemeRefusal.FontDecode, "plain.ttf", "fonts", "plain", "file"),
             (refusal.Reason, refusal.File, refusal.Part, refusal.Name, refusal.Field));
         Assert.Same(face, assets.Font(0));
         Assert.True(face.Metrics(16).ascent > 0);
 
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.False(assets.ApplyReady());
         fixture.WriteRenderableFont();
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.True(assets.ApplyReady());
     }
 
@@ -104,16 +104,16 @@ public sealed class ThemeReloadTests
         using var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
         var face = assets.Font(0);
 
-        Wait(assets.Queue(fixture.Library, Main, 2));
+        WaitForPreparation(assets.Queue(fixture.Library, Main, 2));
         Assert.True(assets.ApplyReady());
         Assert.Same(face, assets.Font(0));
-        Wait(assets.Queue(fixture.Library, Alternate, 2));
+        WaitForPreparation(assets.Queue(fixture.Library, Alternate, 2));
         Assert.True(assets.ApplyReady());
         Assert.Same(face, assets.Font(0));
         Assert.True(face.Metrics(16).ascent > 0);
 
         fixture.WriteFile("plain.ttf", [.. DefaultFont.Bytes, 0]);
-        Wait(assets.CheckForChanges(fixture.Library));
+        WaitForPreparation(assets.CheckForChanges(fixture.Library));
         Assert.Same(face, assets.Font(0));
         Assert.True(assets.ApplyReady());
         var replacement = assets.Font(0);
@@ -123,7 +123,7 @@ public sealed class ThemeReloadTests
         Assert.Throws<ObjectDisposedException>(() => _ = replacement.Token);
     }
 
-    private static void Wait(Task? task)
+    internal static void WaitForPreparation(Task? task)
     {
         Assert.NotNull(task);
         Task.WaitAny(task);

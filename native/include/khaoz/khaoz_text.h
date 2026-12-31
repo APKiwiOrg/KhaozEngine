@@ -27,7 +27,9 @@ enum khaoz_text_flags {
 enum khaoz_text_break_options {
     KHAOZ_TEXT_BREAK_LONG_WORDS = 1u,
     KHAOZ_TEXT_BREAK_KEEP_SPACES = 2u,
-    KHAOZ_TEXT_BREAK_ELLIPSIS = 4u
+    KHAOZ_TEXT_BREAK_ELLIPSIS = 4u,
+    /* Only explicit line breaks end a line. The width still limits the ellipsis. */
+    KHAOZ_TEXT_BREAK_NO_WRAP = 8u
 };
 
 enum khaoz_text_align { KHAOZ_TEXT_ALIGN_LEFT = 0, KHAOZ_TEXT_ALIGN_CENTER, KHAOZ_TEXT_ALIGN_RIGHT };

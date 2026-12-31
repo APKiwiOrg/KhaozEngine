@@ -2852,7 +2852,7 @@ their graphics state again before continuing.
 ### Text area
 
 The render domain's [text ABI](include/khaoz/khaoz_text.h) measures UTF-16 text and breaks it into lines. It needs no
-graphics card. Engine tests are the current callers. A font is a token made from the bytes of a TrueType file, which
+graphics card. The internal theme painter uses it to lay out text. A font is a token made from the bytes of a TrueType file, which
 C++ copies. It never changes afterwards, so any thread may use it, and a call that is still running when the token is
 closed ends normally.
 
@@ -2873,6 +2873,10 @@ without known bounds does not get into the engine.
 | Equal figures | Each figure takes the advance of the widest one and stands in its middle. A pair that holds a figure does not kern |
 | Thicken | How many pixels wider each stroke gets in all, from 0 to 16. It changes no width. The Canvas area says how it is drawn |
 | Numbers | A size, a spacing or a width above 10 million, a `thicken` outside its range and a negative size are refused as `RANGE`, a number that is not finite as `NONFINITE` |
+
+Use `KHAOZ_TEXT_BREAK_NO_WRAP` to keep only explicit line breaks. The width still bounds the ellipsis when
+`KHAOZ_TEXT_BREAK_ELLIPSIS` is set. The internal theme painter sets the em in device pixels, up to 256, and widens
+strokes in device pixels, up to 16. It advances by each CSS line box and supplies a whole device-pixel baseline.
 
 `khaoz_text_break` follows `TextLayout.Wrap`. A line breaks at a run of spaces, at `\n` and at `\r\n`. The spaces at a
 break belong to no line. A longer run of spaces inside a line counts as one space unless `BREAK_KEEP_SPACES` is set. A

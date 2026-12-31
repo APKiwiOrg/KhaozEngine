@@ -15,6 +15,7 @@ internal enum khaoz_text_break_options
     KHAOZ_TEXT_BREAK_LONG_WORDS = ((int)(1U)),
     KHAOZ_TEXT_BREAK_KEEP_SPACES = ((int)(2U)),
     KHAOZ_TEXT_BREAK_ELLIPSIS = ((int)(4U)),
+    KHAOZ_TEXT_BREAK_NO_WRAP = ((int)(8U)),
 }
 
 internal enum khaoz_text_align

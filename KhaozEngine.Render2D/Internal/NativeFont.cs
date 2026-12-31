@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -49,6 +50,12 @@ internal sealed unsafe class NativeFont : IDisposable
         khaoz_text_refusal refusal;
         Check(khaoz_text_font_metrics(Token, size, &metrics, &refusal), refusal);
         return metrics;
+    }
+
+    internal Vector2 VerticalMetrics(float size)
+    {
+        khaoz_text_metrics metrics = Metrics(size);
+        return new(metrics.ascent, metrics.descent);
     }
 
     internal float Measure(ReadOnlySpan<char> text, khaoz_text_style style)

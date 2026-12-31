@@ -38,6 +38,7 @@ class line_breaker {
     [[nodiscard]] bool blank_from(size_t at) const noexcept;
     [[nodiscard]] std::optional<text_line> find(size_t from) const;
     [[nodiscard]] text_line fill(size_t start) const;
+    [[nodiscard]] text_line unwrapped(size_t start) const;
     // Sets the letters of a word that fit, at least one, and returns the unit behind them.
     [[nodiscard]] size_t place_fitting(pen& line, size_t start) const;
     [[nodiscard]] text_line shorten(const text_line& line, size_t limit) const;

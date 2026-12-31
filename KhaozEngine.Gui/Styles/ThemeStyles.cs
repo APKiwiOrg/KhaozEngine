@@ -111,7 +111,9 @@ internal sealed class ThemeStyles
 
     internal ref readonly StyleLook Look(StyleNumber style, StyleState state) => ref _table.Look(_styles.Rows[style.Value], state);
 
-    internal ref readonly TextLook Look(TextNumber text) => ref _table.Text(_texts.Rows[text.Value]);
+    internal int Row(TextNumber text) => _texts.Rows[text.Value];
+
+    internal ref readonly TextLook Look(TextNumber text) => ref _table.Text(Row(text));
 
     /// <summary>The Unicode letter of an icon in the icon font, or Theme.NoLetter.</summary>
     internal int Letter(IconNumber icon) => _icons.Rows[icon.Value];

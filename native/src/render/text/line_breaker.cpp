@@ -28,7 +28,18 @@ std::optional<text_line> line_breaker::find(size_t from) const {
     }
     if (const size_t units = break_units(start); units != 0)
         return text_line{from, from, start + units, 0, style_.flags};
-    return fill(start);
+    return (options_ & KHAOZ_TEXT_BREAK_NO_WRAP) != 0 ? unwrapped(start) : fill(start);
+}
+
+text_line line_breaker::unwrapped(size_t start) const {
+    const size_t stop = paragraph_end(start);
+    size_t end = stop;
+    while (end > start && text_[end - 1] == u' ')
+        --end;
+    pen line{*face_, style_};
+    line.place(text_.subspan(start, end - start));
+    const size_t next = stop == text_.size() ? text_line::no_next : stop + break_units(stop);
+    return {start, end, next, line.width(), style_.flags};
 }
 
 text_line line_breaker::fill(size_t start) const {

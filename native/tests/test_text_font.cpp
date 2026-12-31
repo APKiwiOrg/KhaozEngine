@@ -342,7 +342,7 @@ TEST_SUITE("TextFont") {
         CHECK(split([](auto& desc) { desc.max_width = above; }) == KHAOZ_TEXT_REASON_RANGE);
         CHECK(split([](auto& desc) { desc.start = 4; }) == KHAOZ_TEXT_REASON_RANGE);
         CHECK(split([](auto& desc) { desc.style.flags = KHAOZ_TEXT_ELLIPSIS; }) == KHAOZ_TEXT_REASON_FLAGS);
-        CHECK(split([](auto& desc) { desc.options = 8; }) == KHAOZ_TEXT_REASON_FLAGS);
+        CHECK(split([](auto& desc) { desc.options = 16; }) == KHAOZ_TEXT_REASON_FLAGS);
         CHECK(split([](auto& desc) { desc.align = 3; }) == KHAOZ_TEXT_REASON_FLAGS);
         CHECK(split([](auto& desc) { desc.text = nullptr; }) == KHAOZ_TEXT_REASON_COUNT);
         CHECK(split([](auto& desc) { desc.unit_count = KHAOZ_TEXT_MAX_UNITS + 1; }) == KHAOZ_TEXT_REASON_COUNT);

@@ -64,8 +64,8 @@ void check_text(const uint16_t* text, uint32_t unit_count) {
 void check_break(const khaoz_text_break_desc& desc) {
     check_style(desc.style, uint32_t{KHAOZ_TEXT_NO_KERNING} | KHAOZ_TEXT_EQUAL_FIGURES);
     check_number(desc.max_width, 0);
-    constexpr uint32_t options =
-        uint32_t{KHAOZ_TEXT_BREAK_LONG_WORDS} | KHAOZ_TEXT_BREAK_KEEP_SPACES | KHAOZ_TEXT_BREAK_ELLIPSIS;
+    constexpr uint32_t options = uint32_t{KHAOZ_TEXT_BREAK_LONG_WORDS} | KHAOZ_TEXT_BREAK_KEEP_SPACES |
+                                 KHAOZ_TEXT_BREAK_ELLIPSIS | KHAOZ_TEXT_BREAK_NO_WRAP;
     if ((desc.options & ~options) != 0 || desc.align > KHAOZ_TEXT_ALIGN_RIGHT)
         throw refused{KHAOZ_TEXT_REASON_FLAGS};
     check_text(desc.text, desc.unit_count);

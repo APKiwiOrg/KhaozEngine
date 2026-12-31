@@ -251,6 +251,20 @@ TEST_SUITE("TextLines") {
         CHECK(plain.measure(u"word", ended) == plain.measure(u"word...", normal));
     }
 
+    TEST_CASE("No wrap preserves explicit line ends and shortens an overwide line only when asked") {
+        const open_font font{shipped_file()};
+        constexpr std::u16string_view text = u"one two    \r\nend\n";
+        constexpr uint32_t no_wrap = KHAOZ_TEXT_BREAK_NO_WRAP;
+        const float width = font.measure(u"one\u2026", normal);
+        const auto clipped = split(font, {text, width, no_wrap});
+        CHECK(readable(joined(text, clipped)) == readable(u"one two|end|"));
+        REQUIRE(clipped.lines.size() == 3);
+        CHECK(clipped.lines[0].width == font.measure(u"one two", normal));
+
+        const auto shortened = split(font, {text, width, no_wrap | dots});
+        CHECK(readable(joined(text, shortened)) == readable(u"one\u2026|end|"));
+    }
+
     TEST_CASE("The longest text is one word that is cut in a single pass") {
         const open_font font{shipped_file()};
         const std::u16string text(KHAOZ_TEXT_MAX_UNITS, u'o');

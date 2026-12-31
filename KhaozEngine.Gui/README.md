@@ -1551,6 +1551,21 @@ An entry of `texts` has `parent`, `font`, `size`, `line` (times the size), `spac
 have no states. Thicken widens each stroke by the given number of units in total and defaults to zero. It leaves
 letter advances and line widths unchanged. A text that reacts takes the `ink` of the style that carries it, so a link is a style.
 
+Use a text layout per widget with the internal canvas text drawing. A box label uses its current state's text style and
+its blended ink. Text named by a widget uses its own color, with disabled ink in a disabled box. A supplied color takes
+precedence. Text drawn in a box follows the box's content offset.
+
+The rectangle specifies left, centre or right and top, middle or bottom. Ascent and descent round to whole layout units.
+The CSS line box has 1/64-unit precision. The first baseline is the integer part of half the line height plus half the
+difference of ascent and descent. Subsequent lines advance by the line height. The baseline rounds down after the
+screen factor is applied. The canvas snaps letters horizontally to quarters of a pixel. Em size caps at 256 device
+pixels and stroke growth caps at 16.
+
+A layout measures in units and keeps its broken lines until the text, resolved style, width, line limit, theme table
+or factor changes. A hard line break is retained even with wrapping off. Text is clipped to its rectangle. Dots also
+mark omitted text at the line limit or the available height. Text shadow and outline values remain available to the
+future canvas drawing.
+
 ### Names that a theme does not have
 
 An unknown style looks like its longest known part, so `button.primary.large` looks like `button.primary`, and otherwise

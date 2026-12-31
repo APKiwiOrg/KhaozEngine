@@ -11,7 +11,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_text_strokes.cpp")
     khaoz_add_doctest(render.Cpu.TextFont 10 --test-suite=TextFont)
     khaoz_add_doctest(render.Cpu.TextHeights 6 --test-suite=TextHeights)
-    khaoz_add_doctest(render.Cpu.TextLines 8 --test-suite=TextLines)
+    khaoz_add_doctest(render.Cpu.TextLines 9 --test-suite=TextLines)
     khaoz_add_doctest(render.Cpu.TextStrokes 6 --test-suite=TextStrokes)
 
     # Its own program, because it replaces operator new to make allocations fail.

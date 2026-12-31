@@ -60,8 +60,9 @@ internal sealed class ThemeBoxPaint(CanvasRows rows)
         float left = box.X - reach, top = box.Y - reach, right = box.X + box.Z + reach, bottom = box.Y + box.W + reach;
         bool hasTop = (sides & BorderSides.Top) != 0, hasBottom = (sides & BorderSides.Bottom) != 0;
         if (hasTop) rows.Box(new(left, top, right - left, h), color, flags: Snap);
-        if (hasBottom && bottom - top > h)
-            rows.Box(new(left, Math.Max(top + h, bottom - h), right - left, Math.Min(h, bottom - top - h)), color, flags: Snap);
+        float topStrip = hasTop ? h : 0;
+        if (hasBottom && bottom - top > topStrip)
+            rows.Box(new(left, Math.Max(top + topStrip, bottom - h), right - left, Math.Min(h, bottom - top - topStrip)), color, flags: Snap);
         if (hasTop) top += h;
         if (hasBottom) bottom -= h;
         if (bottom <= top) return;

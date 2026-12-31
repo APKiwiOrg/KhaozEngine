@@ -24,6 +24,20 @@ template <class T> const T& entry(std::span<const T> entries, table_entry reques
     return entries[requested.index - 1];
 }
 
+uint32_t fill_picture(const display_list& display, uint32_t number, uint32_t index, table_rows first_uses) {
+    if (number == 0)
+        return 0;
+    const auto& fill = entry(display.fills, {.index = number, .row = index});
+    if (fill.kind == KHAOZ_CANVAS_FILL_PICTURE_MIX)
+        throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+    auto& first = first_uses.fills[number - 1];
+    if (first == KHAOZ_CANVAS_NO_ROW) {
+        require_fill(fill, index);
+        first = index;
+    }
+    return fill.picture;
+}
+
 image_key image_for(const display_list& display, const khaoz_canvas_row& row, uint32_t index, table_rows first_uses) {
     uint32_t picture = 0;
     bool repeat = false;
@@ -43,16 +57,15 @@ image_key image_for(const display_list& display, const khaoz_canvas_row& row, ui
         }
     } else if (row.kind == KHAOZ_CANVAS_TRIANGLES) {
         picture = row.data;
-    } else if (row.fill != 0) {
-        const auto& fill = entry(display.fills, {.index = row.fill, .row = index});
-        if (fill.kind == KHAOZ_CANVAS_FILL_PICTURE_MIX)
-            throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
-        auto& first = first_uses.fills[row.fill - 1];
-        if (first == KHAOZ_CANVAS_NO_ROW) {
-            require_fill(fill, index);
-            first = index;
+    } else {
+        picture = fill_picture(display, row.fill, index, first_uses);
+        if ((row.flags & KHAOZ_CANVAS_BOX_MIX) != 0) {
+            const uint32_t second = fill_picture(display, row.data, index, first_uses);
+            if (picture != 0 && second != 0 && picture != second)
+                throw input_failure{KHAOZ_CANVAS_REASON_FILL, index};
+            if (picture == 0)
+                picture = second;
         }
-        picture = fill.picture;
         repeat = picture != 0;
     }
     if (picture == 0)
@@ -75,7 +88,7 @@ uint32_t allowed_flags(const khaoz_canvas_row& row, uint32_t index) {
     constexpr uint32_t picture_paint = KHAOZ_CANVAS_PICTURE_PAINT | KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
     switch (row.kind) {
     case KHAOZ_CANVAS_BOX:
-        return additive | snap;
+        return additive | snap | KHAOZ_CANVAS_BOX_MIX;
     case KHAOZ_CANVAS_PICTURE:
         return additive | snap | picture_paint;
     case KHAOZ_CANVAS_FRAME:

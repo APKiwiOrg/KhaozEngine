@@ -59,15 +59,21 @@ internal sealed record ThemeAtlasData(ThemeAtlasImage[] Images, ThemeAtlasPixels
             var placed = new ThemeAtlasRect[sizes.Length];
             int page = pages.FindIndex(page => page.TryPlace(sizes, placed, grow: false));
             if (page < 0)
-                page = pages.FindIndex(page => page.TryPlace(sizes, placed, grow: true));
-            if (page < 0)
             {
-                ThemeFile first = theme.Pictures[group[0].Picture].File;
                 var fresh = new ThemeAtlasPage(maxSide);
-                if (!fresh.TryPlace(sizes, placed, grow: true)) throw CannotFit(first);
-                page = pages.Count;
-                pages.Add(fresh);
-                sources.Add(first);
+                var freshPlacements = new ThemeAtlasRect[sizes.Length];
+                bool fits = fresh.TryPlace(sizes, freshPlacements, grow: true);
+                int budget = fits ? fresh.Width * fresh.Height : int.MaxValue;
+                page = pages.FindIndex(page => page.TryPlace(sizes, placed, grow: true, growthBudget: budget));
+                if (page < 0)
+                {
+                    ThemeFile first = theme.Pictures[group[0].Picture].File;
+                    if (!fits) throw CannotFit(first);
+                    page = pages.Count;
+                    pages.Add(fresh);
+                    sources.Add(first);
+                    placed = freshPlacements;
+                }
             }
             for (int i = 0; i < group.Length; i++)
             {

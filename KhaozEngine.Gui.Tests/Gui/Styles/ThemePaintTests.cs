@@ -50,47 +50,48 @@ public sealed class ThemePaintTests
         Assert.Equal((3 * y + 1) / 2, row.bounds[1]);
     }
 
-    [Fact]
-    public void Same_direction_gradient_changes_sample_the_union_of_stop_offsets()
+    [Theory]
+    [InlineData("left")]
+    [InlineData("top")]
+    public void Changing_gradients_keep_their_independent_stops_in_one_box(string direction)
     {
         using var fixture = new ThemeFixture();
         fixture.WriteSmall(Main, json =>
         {
-            Set(json, "styles/box/rest/fill", """{"from":"left","stops":[[0,"#000000"],[0.5,"#ffffff"],[1,"#000000"]]}""");
-            Set(json, "styles/box/hover/fill", """{"from":"left","stops":[[0,"#000000"],[0.25,"#000000"],[1,"#000000"]]}""");
+            Set(json, "styles/box/rest/radius", "8");
+            Set(json, "styles/box/hover/radius", "2");
+            Set(json, "styles/box/rest/fill", """{"from":"left","stops":[[0,"#00000000"],[0.2,"#ffffff"],[0.4,"#ffffff"],[1,"#ffffff"]]}""");
+            Set(json, "styles/box/hover/fill", $$"""{"from":"{{direction}}","stops":[[0,"#000000"],[0.3,"#000000"],[0.6,"#000000"],[0.8,"#000000"],[1,"#000000"]]}""");
         });
         var rows = new CanvasRows();
-        Record(fixture, rows, 25);
-        khaoz_canvas_fill gradient = Assert.Single(rows.Tables.Fills.ToArray());
+        Record(fixture, rows, 50);
 
-        Assert.Equal((uint)KHAOZ_CANVAS_FILL_LINEAR, gradient.kind);
-        Assert.Equal(60, gradient.geometry[2]);
-        Assert.Equal(0, gradient.geometry[3]);
-        Assert.Equal(new float[] { 0, 0.25f, 0.5f, 1 }, gradient.offsets[..(int)gradient.stop_count].ToArray());
-        Assert.Equal(0.375f, gradient.colors[4]);
-        Assert.Equal(0.75f, gradient.colors[8]);
+        khaoz_canvas_row row = Assert.Single(rows.Written.ToArray());
+        Assert.Equal(5, row.radii[0]);
+        Assert.Equal(0.5f, row.parameters[1]);
+        Assert.NotEqual(row.fill, row.data);
+        var first = rows.Tables.Fills[(int)row.fill - 1];
+        var second = rows.Tables.Fills[(int)row.data - 1];
+        Assert.Equal(new float[] { 0, 0.2f, 0.4f, 1 }, first.offsets[..(int)first.stop_count].ToArray());
+        Assert.Equal(new float[] { 0, 0.3f, 0.6f, 0.8f, 1 }, second.offsets[..(int)second.stop_count].ToArray());
+        Assert.Equal(60, first.geometry[2]);
+        Assert.Equal(direction == "left" ? 60 : 0, second.geometry[2]);
     }
 
     [Theory]
-    [InlineData("#ffffff", 1)]
-    [InlineData("#ffffff80", 128f / 255 * 0.75f)]
-    public void A_gradient_that_changes_direction_draws_both_fills(string start, float oldAlpha)
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void A_bottom_only_border_uses_the_full_strip_in_a_short_box(int height)
     {
-        using var fixture = new ThemeFixture();
-        fixture.WriteSmall(Main, json =>
-        {
-            Set(json, "styles/box/rest/fill", $$"""{"from":"centre","stops":[[0,"{{start}}"],[1,"#000000"]]}""");
-            Set(json, "styles/box/hover/fill", """{"from":"top","stops":[[0,"#ffffff"],[1,"#000000"]]}""");
-        });
         var rows = new CanvasRows();
-        Record(fixture, rows, 25);
-        khaoz_canvas_fill[] fills = rows.Tables.Fills.ToArray();
-
-        Assert.Equal(2, fills.Length);
-        Assert.Equal((uint)KHAOZ_CANVAS_FILL_RADIAL, fills[0].kind);
-        Assert.Equal(oldAlpha, fills[0].colors[3], 5);
-        Assert.Equal((uint)KHAOZ_CANVAS_FILL_LINEAR, fills[1].kind);
-        Assert.Equal(0.25f, fills[1].colors[3]);
+        var paint = new ThemeBoxPaint(rows);
+        var border = new ThemeBorder(2, Hex("#ffffff"), BorderSides.Bottom, 0);
+        paint.Borders(new(2, 3, 8, height), default, border, border, 1, 1);
+        khaoz_canvas_row row = Assert.Single(rows.Written.ToArray());
+        Assert.Equal(System.Math.Min(2, height), row.bounds[3]);
+        Assert.Equal(3 + System.Math.Max(0, height - 2), row.bounds[1]);
     }
 
     [Theory]

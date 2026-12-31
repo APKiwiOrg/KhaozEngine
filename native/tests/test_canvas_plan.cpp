@@ -132,6 +132,17 @@ TEST_SUITE("CanvasPlan") {
         with_picture.picture = 1;
         auto with_share = mix;
         with_share.tile[0] = 1.25F;
+        auto negative_share = mix;
+        negative_share.tile[0] = -0.25F;
+        rows[1] = painted;
+        rows[1].extra[11] = -1.25F;
+        try {
+            display.read({rows, fills, pictures});
+            FAIL_CHECK("Picture paint accepted brightness below minus one");
+        } catch (const input_failure& failure) {
+            CHECK(failure.reason == KHAOZ_CANVAS_REASON_RANGE);
+            CHECK(failure.row == 1);
+        }
         auto gradient = mix;
         gradient.kind = KHAOZ_CANVAS_FILL_LINEAR;
         gradient.stop_count = 1;
@@ -139,7 +150,7 @@ TEST_SUITE("CanvasPlan") {
         mixed_box.fill = 1;
         for (const auto& [row, fill] :
              {std::pair{painted, with_stop}, std::pair{painted, with_picture}, std::pair{painted, with_share},
-              std::pair{painted, gradient}, std::pair{mixed_box, mix}}) {
+              std::pair{painted, gradient}, std::pair{painted, negative_share}, std::pair{mixed_box, mix}}) {
             CAPTURE(row.kind);
             CAPTURE(fill.kind);
             CAPTURE(fill.stop_count);

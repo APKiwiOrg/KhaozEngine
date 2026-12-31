@@ -182,18 +182,19 @@ float4 plainFragment(CanvasFragment input)
     return premultiply(input.paint * sampleColor, coverage, (input.plain & PlainAdditive) != 0);
 }
 
-float4 getFill(CanvasInstance item, float2 p)
+float4 getFill(uint number, float4 plain, float2 p)
 {
-    if (item.meta.z == 0)
-        return item.color;
-    uint offset = (item.meta.z - 1u) * 208u;
+    if (number == 0)
+        return float4(plain.rgb * plain.a, plain.a);
+    uint offset = (number - 1u) * 208u;
     uint4 meta = Fills.Load4(offset);
     float4 color = fillColor(Fills, offset, meta, p);
     if (meta.z != 0)
     {
         float4 tile = asfloat(Fills.Load4(offset + 32u));
         float2 uv = (p - tile.xy) / tile.zw;
-        color *= Picture.SampleLevel(PictureSampler, uv, 0);
+        float4 pixel = Picture.SampleLevel(PictureSampler, uv, 0);
+        color *= float4(pixel.rgb * pixel.a, pixel.a);
     }
     return color;
 }
@@ -422,8 +423,12 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
         return premultiply(item.color * Picture.SampleLevel(PictureSampler,
             item.parameters.xy + item.parameters.zw * location, 0), coverage.x, additive);
     }
+    float4 fill = getFill(item.meta.z, item.color, p);
+    if (kind == Box && (item.meta.y & 2048u) != 0)
+        fill = lerp(fill, getFill(item.meta.w, item.extra[1], p), item.parameters.z);
+    if (additive)
+        fill.a = 0;
     if (kind == Box && border.x > 0)
-        return premultiply(getFill(item, p), coverage.y, additive)
-            + premultiply(item.extra[0], coverage.x - coverage.y, additive);
-    return premultiply(getFill(item, p), coverage.x, additive);
+        return fill * coverage.y + premultiply(item.extra[0], coverage.x - coverage.y, additive);
+    return fill * coverage.x;
 }

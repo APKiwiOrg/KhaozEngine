@@ -20,7 +20,8 @@ bool plain_row(const instance& item) noexcept {
     constexpr uint32_t picture_effects = KHAOZ_CANVAS_PICTURE_PAINT | KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
     return (item.meta[0] == KHAOZ_CANVAS_PICTURE && (item.meta[1] & picture_effects) == 0) ||
            item.meta[0] == KHAOZ_CANVAS_TEXT ||
-           (item.meta[0] == KHAOZ_CANVAS_BOX && item.parameters[0] == 0 && item.meta[2] == 0);
+           (item.meta[0] == KHAOZ_CANVAS_BOX && item.parameters[0] == 0 && item.meta[2] == 0 &&
+            (item.meta[1] & KHAOZ_CANVAS_BOX_MIX) == 0);
 }
 
 } // namespace

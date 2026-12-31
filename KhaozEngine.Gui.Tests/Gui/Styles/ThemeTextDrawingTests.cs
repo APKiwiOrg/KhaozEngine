@@ -60,6 +60,7 @@ public sealed class ThemeTextDrawingTests
         Assert.Equal(baseline, actualBaseline, 4);
         Assert.Equal(rig.Bounds.X * factor + (rig.Bounds.Z * factor - width) * horizontal, row.bounds[0], 4);
         Assert.Equal((uint)KHAOZ_CANVAS_CLIP_BEGIN, rig.Rows.Written[0].kind);
+        Assert.Equal(rig.Bounds.Z * factor, rig.Rows.Written[0].bounds[2]);
         Assert.Equal((uint)KHAOZ_CANVAS_CLIP_END, rig.Rows.Written[^1].kind);
     }
 

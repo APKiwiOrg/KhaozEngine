@@ -2044,6 +2044,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeFramesRetainTheirEndsAndRepeatPeriod",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeTextClipsAtTheCssBaseline",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeIconsUseTheirOutlineAndStatePaint",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeFillsMixBeforeApplyingCoverage",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanThemeReloadKeepsItsLastGoodImage",
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
         *(
@@ -2088,6 +2089,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeFramesRetainTheirEndsAndRepeatPeriod",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeTextClipsAtTheCssBaseline",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeIconsUseTheirOutlineAndStatePaint",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeFillsMixBeforeApplyingCoverage",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalThemeReloadKeepsItsLastGoodImage",
         *(
             f"KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasPreservesBoxCoverageAndOrder(scale: {scale})"

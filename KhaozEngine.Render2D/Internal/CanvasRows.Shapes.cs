@@ -19,6 +19,15 @@ internal sealed partial class CanvasRows
         row.fill = fill;
     }
 
+    internal void BoxMix(Vector4 bounds, Vector4 radii, Vector4 first, Vector4 second, uint fill, uint secondFill, float share)
+    {
+        Box(bounds, first, radii, flags: Snap | (uint)KhaozEngine.Native.Interop.khaoz_canvas_flags.KHAOZ_CANVAS_BOX_MIX, fill: fill);
+        ref var row = ref _rows[_count - 1];
+        row.data = secondFill;
+        row.parameters[1] = share;
+        Write(row.extra[4..], second);
+    }
+
     internal void Picture(Vector4 bounds, Vector4 uv, Vector4 tint, uint picture, Vector4 radii = default, uint flags = 0)
     {
         ref var row = ref Append(KHAOZ_CANVAS_PICTURE);

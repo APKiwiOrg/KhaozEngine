@@ -123,6 +123,22 @@ public sealed class ThemeReloadTests
         Assert.Throws<ObjectDisposedException>(() => _ = replacement.Token);
     }
 
+    [Fact]
+    public void Disposing_assets_cancels_the_queued_ticket()
+    {
+        using var fixture = new ThemeFixture();
+        fixture.WriteSmall(Main, _ => { });
+        fixture.WriteRenderableFont();
+        using var device = new TreeViewDrawRig.Device();
+        var assets = new ThemeAssets(device, PreparedTheme.Read(fixture.Library, Main, 1, notices: false));
+        Task first = assets.Queue(fixture.Library, Main, 2);
+        Task waiting = assets.Queue(fixture.Library, Main, 3);
+        assets.Dispose();
+        WaitForPreparation(waiting);
+        Assert.True(waiting.IsCanceled);
+        WaitForPreparation(first);
+    }
+
     internal static void WaitForPreparation(Task? task)
     {
         Assert.NotNull(task);

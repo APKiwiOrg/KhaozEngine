@@ -1520,12 +1520,12 @@ too, or take it away with `"none"`.
 layer are mixed pair by pair when both states have the same number of them, and each pair has the same size, margin,
 `parts`, `frames`, `at`, `over`, `move` and, for multi-part pictures, `cut` and `middle`. When they cannot be mixed, a `picture`
 changes at once, and a `cover` or a `light` fades out while that of the new state fades in, also from and to `"none"`.
-Same-direction gradients combine their stops when the result fits in eight stops. Other pairs of opaque fills keep
-the old fill below the fading new fill. Translucent fills that need two draws and borders that change sides draw
-both with their respective shares, as covers do.
+A changing fill records one box with both paints and the transition share. The canvas mixes gradient stops and
+the two paints in premultiplied color, then applies the box and clip coverage once. Borders that change sides
+draw both with their respective shares.
 
 The picture atlas is prepared on a worker for the current display factor. The engine opens PNGs through the theme's
-file reader, checks their decoded dimensions and resamples in premultiplied colour. The box inside a picture's
+file reader, checks their decoded dimensions and resamples in premultiplied colour. Atlas growth adds at most the area that the group needs on a fresh page. The box inside a picture's
 margin, the cuts and repeated lengths land on device pixels. Pixel halves round toward the higher pixel.
 A group of pictures that can mix shares one texture. If enlargement would exceed the texture side limit, the group
 uses the limiting picture's file density for storage and stretches to the display size when drawn.

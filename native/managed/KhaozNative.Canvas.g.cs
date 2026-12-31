@@ -30,6 +30,7 @@ internal enum khaoz_canvas_flags
     KHAOZ_CANVAS_SHADOW_KNOCKOUT = ((int)(64U)),
     KHAOZ_CANVAS_PICTURE_PAINT = ((int)(128U)),
     KHAOZ_CANVAS_PICTURE_PREMULTIPLIED = ((int)(256U)),
+    KHAOZ_CANVAS_BOX_MIX = ((int)(2048U)),
 }
 
 internal enum khaoz_canvas_sampler

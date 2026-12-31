@@ -22,8 +22,11 @@ internal sealed class ThemeAtlasPage(int side)
     internal int Width { get; private set; }
     internal int Height { get; private set; }
 
-    internal bool TryPlace(ReadOnlySpan<ThemeAtlasRect> cards, Span<ThemeAtlasRect> placements, bool grow)
+    internal bool TryPlace(ReadOnlySpan<ThemeAtlasRect> cards, Span<ThemeAtlasRect> placements, bool grow,
+        int growthBudget = int.MaxValue)
     {
+        List<ThemeAtlasRect> previousFree = _free;
+        int previousWidth = Width, previousHeight = Height;
         var spaces = new List<ThemeAtlasRect>(_free);
         int width = _width, height = _height;
         while (!Place(spaces, cards, placements))
@@ -46,6 +49,13 @@ internal sealed class ThemeAtlasPage(int side)
                 spaces.Clear();
                 spaces.Add(new(0, 0, width, height));
             }
+        }
+        if (Width * Height - previousWidth * previousHeight > growthBudget)
+        {
+            _free = previousFree;
+            Width = previousWidth;
+            Height = previousHeight;
+            return false;
         }
         _width = width;
         _height = height;

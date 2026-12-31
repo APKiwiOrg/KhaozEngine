@@ -7,7 +7,8 @@ float stopAt(ByteAddressBuffer fills, uint offset, uint index)
 
 float4 colorAt(ByteAddressBuffer fills, uint offset, uint index)
 {
-    return asfloat(fills.Load4(offset + 80u + index * 16u));
+    float4 color = asfloat(fills.Load4(offset + 80u + index * 16u));
+    return float4(color.rgb * color.a, color.a);
 }
 
 public float4 fillColor(ByteAddressBuffer fills, uint offset, uint4 meta, float2 p)

@@ -156,6 +156,13 @@ bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& outpu
         throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
     if (row.kind == KHAOZ_CANVAS_BOX && row.parameters[0] < 0)
         throw input_failure{KHAOZ_CANVAS_REASON_NEGATIVE_SIZE, index};
+    if ((row.flags & KHAOZ_CANVAS_BOX_MIX) != 0) {
+        const float share = row.parameters[1];
+        if (share < 0 || share > 1)
+            throw input_failure{KHAOZ_CANVAS_REASON_RANGE, index};
+        output.parameters[1] = 0;
+        output.parameters[2] = share;
+    }
     if (row.kind == KHAOZ_CANVAS_FRAME) {
         check_frame(output, index);
         fit_frame_margins(output, {width, height});

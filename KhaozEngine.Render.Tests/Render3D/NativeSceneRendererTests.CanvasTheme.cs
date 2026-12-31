@@ -62,6 +62,7 @@ public sealed partial class NativeSceneRendererTests
             rows.Picture(new(i * 3, 0, 2, 2), red, Vector4.One, image, paint);
             rows.Frame(new(i * 3, 3, 2, 2), red, Vector4.One, image, default, default, default, 0, paint);
         }
+        rows.Picture(new(12, 6, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(0.25f, 0, Premultiplied: true));
         rows.Picture(new(0, 6, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(1, 0, Premultiplied: true));
         rows.Picture(new(3, 6, 2, 2), red, new(0.5f, 1, 1, 1), image, new CanvasPicturePaint(0, 0.5f, Premultiplied: true));
         rows.Picture(new(6, 6, 2, 2), red, Vector4.One, image, new CanvasPicturePaint(0, -0.5f, Premultiplied: true));
@@ -80,6 +81,7 @@ public sealed partial class NativeSceneRendererTests
             ThemePixel(pixels, i * 3, 0, expected);
             ThemePixel(pixels, i * 3, 3, expected);
         }
+        ThemePixel(pixels, 12, 6, new(102.8032f, 6.8032f, 6.8032f, 128));
         ThemePixel(pixels, 0, 6, new(27.2128f, 27.2128f, 27.2128f, 128));
         ThemePixel(pixels, 3, 6, new(96, 0, 0, 128));
         ThemePixel(pixels, 6, 6, new(64, 0, 0, 128));
@@ -260,6 +262,23 @@ public sealed partial class NativeSceneRendererTests
         ThemePixel(read, 7, 0, new(0, 255, 85, 255));
         ThemePixel(read, 13, 0, new(0, 255, 255, 255));
         ThemePixel(read, 14, 0, new(0, 0, 255, 255));
+
+        File.WriteAllBytes(folder.File("post.png"), PngWriter.Encode(
+            [255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255,
+             0, 255, 255, 255, 0, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255], 1, 8));
+        folder.Write("""
+            "pictures":{"post":{"file":"post.png","density":1,"parts":3,"cut":[0,2,0,2]}},
+            "styles":{"box":{"rest":{"picture":"post"}}}
+            """);
+        using var post = new ThemeAssets(device, folder.Prepare());
+        stretchedRows.Clear();
+        drawing.BeginFrame(post, 0, steady: false);
+        drawing.Box(new(0, 0, 1, 16), post.Styles.Style("box"), StyleState.Rest);
+        byte[] upright = ReadThemeRows(device, stretchedRows);
+        ThemePixel(upright, 0, 1, new(255, 0, 0, 255));
+        ThemePixel(upright, 0, 2, new(0, 255, 0, 255));
+        ThemePixel(upright, 0, 13, new(0, 255, 255, 255));
+        ThemePixel(upright, 0, 14, new(0, 0, 255, 255));
     }
 
     private static byte[] ReadThemeRows(IGpuDevice device, CanvasRows rows, int width = 16, int height = 16)

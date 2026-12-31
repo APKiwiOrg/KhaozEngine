@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using System.Numerics;
@@ -10,6 +11,18 @@ namespace KhaozEngine.Tests.Gui;
 
 public sealed class ThemeAtlasTests
 {
+    [Fact]
+    public void An_orthogonal_strip_does_not_grow_a_sparse_page()
+    {
+        var first = new ThemeAtlasPage(8192);
+        var fresh = new ThemeAtlasPage(8192);
+        Span<ThemeAtlasRect> placed = stackalloc ThemeAtlasRect[1];
+        Assert.True(first.TryPlace([new(0, 0, 4094, 4)], placed, grow: true));
+        Assert.True(fresh.TryPlace([new(0, 0, 4, 4094)], placed, grow: true));
+        Assert.False(first.TryPlace([new(0, 0, 4, 4094)], placed, grow: true, fresh.Width * fresh.Height));
+        Assert.Equal((4094, 4), (first.Width, first.Height));
+    }
+
     [Fact]
     public void Shrinking_uses_every_texel_and_averages_premultiplied_rgba()
     {
@@ -55,9 +68,9 @@ public sealed class ThemeAtlasTests
         });
         fixture.WriteFile("wide.png", PngWriter.Encode(new byte[4 * 28 * 6], 28, 6));
         fixture.WriteFile("tall.png", PngWriter.Encode(new byte[4 * 6 * 28], 6, 28));
-        ThemeAtlasPixels page = Assert.Single(ThemeAtlasData.Build(fixture.Read(), 1).Pages);
-
-        Assert.InRange(page.Width * page.Height, 4 * 30 * 8, 32 * 64);
+        ThemeAtlasData atlas = ThemeAtlasData.Build(fixture.Read(), 1);
+        Assert.Equal(4, atlas.Images.Length);
+        Assert.InRange(atlas.Pages.Sum(page => page.Width * page.Height), 4 * 30 * 8, 32 * 64);
     }
 
     [Theory]

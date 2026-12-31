@@ -144,9 +144,11 @@ template <class Ground> void basic_search<Ground>::begin_certificate() {
     const auto cells = ground_.small_area(area_);
     if (cells == 0 || workspace_.members_.size() > certificate_comparison_limit / cells)
         return;
-    const auto searched = std::min<uint64_t>(cells, request_.cell_limit);
-    if (ground_.columns_of(area_) * weight_of(search_phase::area) >= searched * search_weight)
-        return;
+    if constexpr (!Ground::whole_map) {
+        const auto searched = std::min<uint64_t>(cells, request_.cell_limit);
+        if (ground_.columns_of(area_) * weight_of(search_phase::area) >= searched * search_weight)
+            return;
+    }
     walk_ = ground_.walk(area_);
     progress_index_ = 0;
     phase_ = search_phase::certificate_label;

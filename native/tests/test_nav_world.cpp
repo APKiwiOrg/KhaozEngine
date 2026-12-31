@@ -5,6 +5,7 @@
 
 #include <array>
 #include <latch>
+#include <numeric>
 #include <thread>
 
 using nav_test::level_map;
@@ -790,6 +791,55 @@ TEST_SUITE("nav_world") {
         CHECK(sliced.result().price == reference.result().price);
         CHECK(std::ranges::equal(sliced.result().route, reference.result().route, {}, &nav::raw_waypoint::cell,
                                  &nav::raw_waypoint::cell));
+    }
+
+    TEST_CASE("a sliced proof over several blocks resumes when an unrelated block comes") {
+        level_map map(260, 16);
+        for (int z = 1; z < 13; ++z)
+            for (int x = 2; x < 124; ++x)
+                map.at({0, x, z}) = 0.0F;
+        map.at({0, 126, 3}) = 0.0F;
+        map.at({0, 129, 3}) = 0.0F;
+        map.at({0, 194, 3}) = 0.0F;
+        const loaded_world loaded(map);
+        const std::array goals{node{0, 126, 3}, node{0, 129, 3}};
+        auto question = loaded.question({0, 123, 3}, {0, 126, 3});
+        question.goal.kind = nav::goal_kind::cells;
+        question.goal.cells = goals;
+        const std::array absent{block_place{3, 0}};
+
+        nav::world_workspace reference_memory;
+        nav::world_search reference(reference_memory);
+        nav::search_work expected{};
+        reference.begin({loaded.world, 0, 0}, question);
+        const auto total = reference.run(0, &expected);
+        REQUIRE(reference.result().certified);
+        for (const auto phase : {nav::search_phase::certificate_label, nav::search_phase::area}) {
+            CAPTURE(static_cast<int>(phase));
+            auto incomplete = loaded.world->with({}, absent);
+            nav::world_workspace workspace;
+            nav::world_search search(workspace);
+            nav::search_work work{};
+            search.begin({incomplete, 0, 0}, question);
+            const auto label = static_cast<std::size_t>(nav::search_phase::certificate_label);
+            uint64_t spent = 0;
+            const auto at_proof = [&] {
+                return phase == nav::search_phase::certificate_label
+                           ? work[label] != 0 && work[label] < expected[label]
+                           : spent > std::accumulate(work.begin(), work.end(), uint64_t{0});
+            };
+            while (!at_proof() && search.result().state == search_state::work_limit)
+                spent += search.run(1, &work);
+            REQUIRE(at_proof());
+            REQUIRE(search.result().state == search_state::work_limit);
+            REQUIRE(search.take_list({loaded.world, 0, 0}));
+            incomplete.reset();
+            spent += search.run(0, &work);
+            CHECK(search.result().certified);
+            CHECK(spent == total);
+            CHECK(search.result().status == reference.result().status);
+            CHECK(work == expected);
+        }
     }
 
     TEST_CASE("a shared budget requests the oldest route before admitting another world's update") {

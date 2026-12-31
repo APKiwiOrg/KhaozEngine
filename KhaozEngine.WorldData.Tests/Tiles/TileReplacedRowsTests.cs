@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -9,7 +10,7 @@ namespace KhaozEngine.Tests.WorldData;
 [Collection("AllocSensitive")]
 public sealed class TileReplacedRowsTests
 {
-    public enum Reader { Handover, Hash, DirtyCheck, StepTakenBack, RefusedRows, LostHandover }
+    public enum Reader { Handover, Hash, DirtyCheck, StepTakenBack, RefusedRows, RefusedSave, LostHandover }
 
     [NativeTheory]
     [InlineData(Reader.Handover)]
@@ -17,11 +18,15 @@ public sealed class TileReplacedRowsTests
     [InlineData(Reader.DirtyCheck)]
     [InlineData(Reader.StepTakenBack)]
     [InlineData(Reader.RefusedRows)]
+    [InlineData(Reader.RefusedSave)]
     [InlineData(Reader.LostHandover)]
     public void RowsThatNobodyBorrowsEndWithTheWriteThatReplacesThem(Reader reader)
     {
         TileLayerTests.Settle();
         var (doc, door) = Room();
+        doc.GetOrCreateRegion(new(1, 0));
+        doc.SetMarker("far", 70, 1, 0);
+        TileObject farDoor = doc.AddObject("wall", 70, 3, 0, 0);
         doc.TrackSavedContent();
         var world = TileNativeWorld.Of(doc);
         try
@@ -37,8 +42,9 @@ public sealed class TileReplacedRowsTests
 
         void Turn(int i)
         {
-            door.Rotation = i & 3;
+            door.Rotation = farDoor.Rotation = i & 3;
             doc.FindMarker("gate")!.X = 2 + (i & 3);
+            doc.FindMarker("far")!.X = 70 + (i & 3);
         }
 
         void Read(int i)
@@ -48,10 +54,15 @@ public sealed class TileReplacedRowsTests
             switch (reader)
             {
                 case Reader.RefusedRows:
-                    TileNativeBlock.FailCreationAfterForTests(1);
+                    // The rows of the first region and the objects of the second are packed by then.
+                    TileNativeBlock.FailCreationAfterForTests(3);
                     Assert.Throws<OutOfMemoryException>(() => { world.Ask(); });
                     TileNativeBlock.FailNextCreationForTests();
-                    Assert.Throws<OutOfMemoryException>(() => { TileWorldHash.OfRegion(doc.GetRegion(default)!); });
+                    Assert.Throws<OutOfMemoryException>(() => { TileWorldHash.OfRegion(doc.GetRegion(new(1, 0))!); });
+                    return;
+                case Reader.RefusedSave:
+                    TileNativeBlock.FailCreationAfterForTests(3);
+                    Assert.Throws<OutOfMemoryException>(() => { _ = new TileSavedContent(doc); });
                     return;
                 case Reader.LostHandover:
                     world.FailAfterPrepareForTests();
@@ -111,6 +122,15 @@ public sealed class TileReplacedRowsTests
         door.Rotation = 0;
         doc.FindMarker("gate")!.X = 1;
         Assert.True(doc.SavedContent!.Matches(doc));
+    }
+
+    [NativeFact]
+    public void ADirtyCheckRefusesRowsThatFitInNoBlockBeforeItWritesThemOut()
+    {
+        var (doc, door) = Room();
+        doc.TrackSavedContent();
+        door.Tags = Enumerable.Repeat(new string('x', 1 << 20), 2048).ToArray();
+        Assert.Throws<TileRowSizeException>(() => doc.SavedContent!.Matches(doc));
     }
 
     [NativeFact]

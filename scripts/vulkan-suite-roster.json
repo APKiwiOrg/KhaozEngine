@@ -1199,6 +1199,7 @@
         "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.ARendererCanReadItsVersionWhileTheDocumentPreparesShowsAndAbandons",
         "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.ASecondDisposeLeavesTheNextLeaseAlone",
         "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.HoldingTheNewestLeaseCopiesNothingAndAnEditPublishesOnce",
+        "KhaozEngine.Tests.WorldData.TileReplacedRowsTests.ADirtyCheckRefusesRowsThatFitInNoBlockBeforeItWritesThemOut",
         "KhaozEngine.Tests.WorldData.TileReplacedRowsTests.RowsOfTheSavedContentAreStillThereWhenAnEditIsTakenBackByHand",
         "KhaozEngine.Tests.WorldData.TileReplacedRowsTests.RowsOfTwoRegionsOutliveAWriteToOneOfThem",
         "KhaozEngine.Tests.WorldData.TileReplacedRowsTests.RowsThatAStepKeepsComeBackWithIt",

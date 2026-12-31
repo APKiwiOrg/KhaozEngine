@@ -65,13 +65,6 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         return rows?.Borrow();
     }
 
-    /// <summary>Marks the list and tells whether it still stands as it was packed into this block, or is empty without one.</summary>
-    internal bool MarkAndCompare(TileNativeBlock? rows)
-    {
-        IsMarked = true;
-        return ReferenceEquals(_rows, rows) && (rows is not null || List.Count == 0);
-    }
-
     public void Take(ReadOnlySpan<T> items)
     {
         HashSet<T>? batch = items.Length > 1 ? new(items.Length, ReferenceEqualityComparer.Instance) : null;

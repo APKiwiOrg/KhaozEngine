@@ -13,10 +13,22 @@ internal sealed class TileSavedRegion
         for (int i = 0; i < region.Planes.Length; i++)
             region.Plane(i).MarkLayers(PlaneBlocks(i));
         _objects = region.ObjectRows.Lend(writer);
-        _markers = region.MarkerRows.Lend(writer);
+        try { _markers = region.MarkerRows.Lend(writer); }
+        catch
+        {
+            ReturnRows();
+            throw;
+        }
     }
 
-    internal bool Matches(TileRegion region)
+    /// <summary>For content that was never kept. Kept content holds its rows for good.</summary>
+    internal void ReturnRows()
+    {
+        _objects?.Return();
+        _markers?.Return();
+    }
+
+    internal bool Matches(TileRegion region, TileRowWriter writer)
     {
         if (region.Planes.Length * TilePlaneData.LayerCount != _layers.Length) return false;
         bool sameBlocks = true;
@@ -27,12 +39,19 @@ internal sealed class TileSavedRegion
             var saved = PlaneBlocks(i);
             for (int j = 0; j < saved.Length; j++) sameBlocks &= ReferenceEquals(saved[j], current[j]);
         }
-        sameBlocks &= region.ObjectRows.MarkAndCompare(_objects);
-        sameBlocks &= region.MarkerRows.MarkAndCompare(_markers);
+        sameBlocks &= IsSame(_objects, region.ObjectRows, writer);
+        sameBlocks &= IsSame(_markers, region.MarkerRows, writer);
         if (sameBlocks) return true;
         // The file sorts rows and trims default layers, so distinct blocks can encode the same authored values.
         var savedBytes = TileRegionFile.PreviewCanonical(RestoreDetached(region.Coord));
         return savedBytes.AsSpan().SequenceEqual(TileRegionFile.PreviewCanonical(region));
+    }
+
+    private static bool IsSame<T>(TileNativeBlock? saved, TileRowKeeper<T> rows, TileRowWriter writer) where T : class
+    {
+        var current = rows.Lend(writer);
+        current?.Return();
+        return ReferenceEquals(saved, current);
     }
 
     private Span<TileNativeBlock?> PlaneBlocks(int i) =>

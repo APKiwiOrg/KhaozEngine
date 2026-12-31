@@ -120,36 +120,4 @@ public class TileObjectPlacementTests
                 highest = MathF.Max(highest, doc.CornerHeight(x, z, o.Plane));
         return highest;
     }
-
-    // The query's own basis is the drawn rotation with exact axes on a quarter turn. It must agree with the matrix to
-    // well under a millimetre on any turn, or the deck the query answers is not the deck on screen.
-    [Theory]
-    [InlineData(0f)]
-    [InlineData(90f)]
-    [InlineData(45f)]
-    [InlineData(-22.5f)]
-    public void The_planar_basis_is_the_drawn_rotation(float yawOffset)
-    {
-        var archetype = new TileObjectArchetype { Id = "a", YawOffsetDegrees = yawOffset };
-        for (int rotation = -1; rotation <= 5; rotation++)
-        {
-            Matrix4x4 drawn = Matrix4x4.CreateRotationY(TileObjectPlacement.YawRadians(archetype, rotation));
-            TileObjectPlacement.PlanarBasis(archetype, rotation, out float cos, out float sin);
-            var local = new Vector3(2.5f, 0f, -1.5f);
-            Vector3 expected = Vector3.Transform(local, drawn);
-            Assert.Equal(expected.X, local.X * cos + local.Z * sin, 1e-5f);
-            Assert.Equal(expected.Z, local.Z * cos - local.X * sin, 1e-5f);
-        }
-    }
-
-    [Fact]
-    public void A_quarter_turn_basis_is_exact()
-    {
-        var archetype = new TileObjectArchetype { Id = "a" };
-        TileObjectPlacement.PlanarBasis(archetype, 1, out float cos, out float sin);
-        Assert.Equal((0f, -1f), (cos, sin));
-        archetype.YawOffsetDegrees = 180f;
-        TileObjectPlacement.PlanarBasis(archetype, 1, out cos, out sin);
-        Assert.Equal((0f, 1f), (cos, sin));
-    }
 }

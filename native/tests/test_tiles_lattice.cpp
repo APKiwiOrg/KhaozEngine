@@ -228,6 +228,21 @@ TEST_SUITE("tiles_lattice") {
         CHECK((corners == std::array<std::int16_t, 9>{400, 400, 300, 415, 415, 300, 415, 415, 300}));
     }
 
+    TEST_CASE("PlaneLiftKeepsNegativeHeightsInANegativeRegion") {
+        test::product_document document;
+        auto input = test::empty_world(2);
+        input.header.plane_height = -1.5F;
+        input.residents = {flat_region({-1, -1}, -100)};
+        input.residents.front().planes.resize(2);
+        const auto world = document.publish_drafted(input);
+        const auto view = test::hold(world, world.context);
+        khaoz_tiles_product_outcome outcome{};
+        float height{};
+        REQUIRE(khaoz_tiles_query_lattice_height(view.get(), 1, {-63.5F, 63.5F}, &height, &outcome) == KHAOZ_OK);
+        CHECK(height == -2.5F);
+        CHECK(all_zero(outcome));
+    }
+
     TEST_CASE("HeightsAroundTheOnlyRegionReadTheCornersThatItSupplies") {
         test::product_document document;
         auto draft = test::empty_world(2);

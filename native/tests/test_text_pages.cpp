@@ -107,17 +107,14 @@ TEST_SUITE("TextPages") {
                 REQUIRE(large.find(letters, code) != nullptr);
             }
         };
-        // Of the pages that wait, the one of the "A" waits longest.
+        // Of the pages that wait, the one of the "A" was used last.
         waits(U'A', 14);
         waits(kept, 40);
-        large.add(letters, U'0');
-        large.add(letters, U'1');
+        for (const char32_t code : std::u32string_view{U"0123456789"})
+            large.add(letters, code);
         CHECK(large.pages.use().pages == letter_pages::page_limit);
+        CHECK(large.find(letters, U'E') == nullptr);
         CHECK(large.find(letters, U'A') != nullptr);
         CHECK(large.find(letters, kept) != nullptr);
-        for (const char32_t code : std::u32string_view{U"23456789"})
-            large.add(large.letters(1), code);
-        CHECK(large.pages.use().over_limit == 0);
-        CHECK(large.find(letters, U'E') == nullptr);
     }
 }

@@ -74,15 +74,33 @@ TEST_SUITE("TextHeights") {
         // The size times the scale of a display may miss 18 by a rounding.
         CHECK(row_of(18.0002F, sans, sans.figure) == doctest::Approx(row_of(18, sans, sans.figure)).epsilon(0.001));
         CHECK(row_of(24, sans, sans.figure) == 17);
-        CHECK(row_of(24, sans, sans.ascender) == 18);
+        CHECK(row_of(24, sans, sans.ascender) == 19);
         CHECK(row_of(24, sans, sans.descender) == -5);
+    }
+
+    TEST_CASE("Thickening raises the fitted heights before rounding to whole rows") {
+        constexpr std::array sizes{30.0F, 32.0F, 34.0F, 36.0F};
+        constexpr std::array small{17, 18, 19, 20};
+        constexpr std::array capital{22, 23, 25, 26};
+        constexpr std::array tall{23, 25, 26, 28};
+        for (size_t index = 0; index < sizes.size(); ++index) {
+            CAPTURE(sizes[index]);
+            CHECK(row_of(sizes[index], serif, serif.flat_small) == static_cast<float>(small[index]));
+            CHECK(row_of(sizes[index], serif, serif.capital) == static_cast<float>(capital[index]));
+            CHECK(row_of(sizes[index], serif, serif.ascender) == static_cast<float>(tall[index]));
+        }
+        CHECK(row_of(19, serif, serif.flat_small) == row_of(18, serif, serif.round_small));
     }
 
     TEST_CASE("No size has fewer rows than a smaller one") {
         // The round letters of the last font end so high that only the smaller sizes round them up.
-        for (const auto& lines :
-             {serif, heavy_serif, sans, text::letter_lines{1000, -200, 500, 518, 690, 700, 740, 27}}) {
+        for (const auto& lines : {serif, heavy_serif, sans, text::font{shipped_file()}.lines(),
+                                  text::letter_lines{1000, -200, 500, 518, 690, 700, 740, 27}}) {
             CAPTURE(lines.flat_small);
+            for (int sixteenths = 304; sixteenths < 664; ++sixteenths) {
+                const float size = static_cast<float>(sixteenths) / 16;
+                CHECK(row_of(size, lines, lines.capital) - row_of(size, lines, lines.flat_small) >= 2);
+            }
             for (const int height : {lines.flat_small, lines.figure, lines.capital, lines.ascender}) {
                 CAPTURE(height);
                 // Figures and tall letters may end within a row, and then on the nearest one.
@@ -150,7 +168,8 @@ TEST_SUITE("TextHeights") {
                     CHECK(paler(small, 0.35F, 0.65F) < 0.22F);
             } else {
                 const auto rows = [&](int height) {
-                    return static_cast<int>(std::floor(static_cast<float>(height) * scale + 0.625F));
+                    const float growth = 0.0106F * size * std::min(1.0F, (size - 18) / 2);
+                    return static_cast<int>(std::floor(static_cast<float>(height) * scale + growth + 0.625F));
                 };
                 CHECK(capital.rows() == rows(capitals));
                 CHECK(small.rows() == rows(flat_letters));
@@ -244,7 +263,7 @@ TEST_SUITE("TextHeights") {
 
         // Figures so close to the capitals share their row, also where it is the next one for the capitals alone.
         constexpr text::letter_lines close{1000, -200, 500, 510, 706, 714, 760, 15};
-        constexpr float size = 20.2F;
+        constexpr float size = 20;
         CHECK(row_of(size, close, close.figure) == 14);
         CHECK(row_of(size, close, close.capital) == near(14 + 0.008F * size));
     }

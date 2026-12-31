@@ -10,6 +10,7 @@ namespace {
 
 // Browsers fit the heights of letters up to this size in pixels.
 constexpr float browser_size = 18;
+constexpr float browser_growth = 0.0106F;
 // A letter with more rows than this keeps its exact shape. One soft row is then too little of it to look soft.
 constexpr float most_rows = 32;
 
@@ -48,7 +49,7 @@ float nearest_row(float row) { return std::floor(row + 0.5F); }
 // The round small letters and the capitals stand on whole rows, and what ends elsewhere above moves with the capitals.
 height_map browser_lines(const letter_lines& font, float scale) {
     // Browsers thicken a letter by this part of the size before they fit it.
-    const float thicker = 0.0106F * static_cast<float>(font.em) * scale;
+    const float thicker = browser_growth * static_cast<float>(font.em) * scale;
     const float exact_small = pixels_of(font.round_small, scale) + thicker;
     const float exact_capital = pixels_of(font.capital, scale) + thicker;
     const float small = std::floor(exact_small + 0.625F);
@@ -69,8 +70,11 @@ height_map browser_lines(const letter_lines& font, float scale) {
 height_map whole_lines(const letter_lines& font, float scale) {
     // No size has fewer rows than a smaller one.
     const height_map least = browser_lines(font, browser_size / static_cast<float>(font.em));
+    const float size = static_cast<float>(font.em) * scale;
+    // Reach full growth at 20 pixels without raising a new row at the browser fitting boundary.
+    const float thicker = browser_growth * size * std::min(1.0F, (size - browser_size) * 0.5F);
     const auto nearest = [&](int height) {
-        return std::max(std::floor(pixels_of(height, scale) + 0.625F), nearest_row(least.pixels(height)));
+        return std::max(std::floor(pixels_of(height, scale) + thicker + 0.625F), nearest_row(least.pixels(height)));
     };
     const auto row = [&](int height) {
         if (height < 0)

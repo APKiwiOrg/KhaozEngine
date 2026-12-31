@@ -2821,10 +2821,10 @@ Up to a size of 18 device pixels, the rows are those of Chromium. The round smal
 letter before it fits it. A flat `x` stays a little below them. The capitals are stretched by the same part when that
 ends within a fifth of a row from a whole one, and otherwise end on the row nearest to their own height. Figures and
 ascenders of another height than the capitals move as far as these do and may end within a row. Descenders stay exact.
-Chromium draws larger letters exactly. Here every line stands on a whole row from there on, a height goes up to the next
-row from 0.375 of it, and round letters reach a little over their line. No size has fewer rows than a smaller one, until
-an ascender has more than 32 rows. From there on a letter keeps its exact shape, because one soft row is then too little
-of it to look soft.
+Chromium draws larger letters exactly. Here the upper lines are thickened before they go up to the next whole row
+from 0.375 of it. The addition reaches the full 0.0106 of the size at 20 pixels so there is no extra step at 19 pixels.
+Round letters reach a little over their line. No size has fewer rows than a smaller one until an ascender has more
+than 32 rows. From there on a letter keeps its exact shape, because one soft row is then too little of it to look soft.
 
 Two rows stay between the small letters and the capitals, otherwise the dots of an umlaut melt into the letter. The
 baseline, the places across and all measures stay the same. A font without an `x`, such as one of icons, is never

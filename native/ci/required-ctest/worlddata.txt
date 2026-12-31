@@ -175,6 +175,7 @@ worlddata.TilesRebake
 worlddata.TilesPath
 worlddata.TilesPathWire
 worlddata.TilesPlacement
+worlddata.TilesWholeNumber
 worlddata.TilesWalkRows
 worlddata.TilesWalk
 worlddata.TilesWaterMask

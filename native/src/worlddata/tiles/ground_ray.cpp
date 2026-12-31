@@ -33,7 +33,7 @@ struct axis_march {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Keeps the position before the direction, as in a ray.
 axis_march start_march(float position, float direction) noexcept {
     const bool ahead = direction > 0.0F;
-    axis_march axis{truncate_i32(std::floor(position)), ahead ? 1 : -1, unreachable, unreachable};
+    axis_march axis{floor_i32(position), ahead ? 1 : -1, unreachable, unreachable};
     if (std::abs(direction) < 1e-9F)
         return axis;
     axis.spacing = std::abs(1.0F / direction);

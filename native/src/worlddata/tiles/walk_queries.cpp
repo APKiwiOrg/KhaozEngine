@@ -225,8 +225,8 @@ void trace_landings(const fp::FpScope& scope, const product_view& view, std::int
 }
 
 void locate_landing(const fp::FpScope& scope, float tile_size, std::int32_t plane, ray_hit& hit) {
-    hit.tile = {truncate_i32(std::floor(world_to_tile_x(scope, hit.point.x, tile_size))),
-                truncate_i32(std::floor(world_to_tile_z(scope, hit.point.z, tile_size))), plane};
+    hit.tile = {floor_i32(world_to_tile_x(scope, hit.point.x, tile_size)),
+                floor_i32(world_to_tile_z(scope, hit.point.z, tile_size)), plane};
 }
 
 } // namespace
@@ -255,7 +255,7 @@ std::optional<walk_anchor_window> walk_window(const fp::FpScope& scope, const ti
     const float z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
     if (!(std::abs(x) < farthest_tile) || !(std::abs(z) < farthest_tile))
         return std::nullopt;
-    const auto tile_x = truncate_i32(std::floor(x)), tile_z = truncate_i32(std::floor(z));
+    const auto tile_x = floor_i32(x), tile_z = floor_i32(z);
     return walk_anchor_window{tile_x - reach, tile_x + reach, tile_z - reach, tile_z + reach};
 }
 

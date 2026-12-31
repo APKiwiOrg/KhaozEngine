@@ -44,7 +44,7 @@ float raster_density(const manifest_foliage& layer, planar_point at) {
     const auto last_x = layer.width - 1, last_z = layer.height - 1;
     if (u < 0.0F || v < 0.0F || u > static_cast<float>(last_x) || v > static_cast<float>(last_z))
         return 0.0F;
-    const auto x0 = std::min(truncate_i32(std::floor(u)), last_x), z0 = std::min(truncate_i32(std::floor(v)), last_z);
+    const auto x0 = std::min(floor_i32(u), last_x), z0 = std::min(floor_i32(v), last_z);
     const auto x1 = std::min(x0 + 1, last_x), z1 = std::min(z0 + 1, last_z);
     const auto& density = required_row(layer.density);
     const auto stored = [&](std::int32_t x, std::int32_t z) {

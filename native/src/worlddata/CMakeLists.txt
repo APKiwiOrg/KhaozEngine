@@ -842,6 +842,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_path.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_path_wire.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_placement.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_whole_number.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_walk.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_water_mask.cpp"
@@ -1268,6 +1269,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPath 6 --test-suite=tiles_path)
     khaoz_add_doctest(worlddata.TilesPathWire 5 --test-suite=tiles_path_wire)
     khaoz_add_doctest(worlddata.TilesPlacement 7 --test-suite=tiles_placement)
+    khaoz_add_doctest(worlddata.TilesWholeNumber 1 --test-suite=tiles_whole_number)
     khaoz_add_doctest(worlddata.TilesWalkRows 9 --test-suite=tiles_walk_rows)
     khaoz_add_doctest(worlddata.TilesWalk 3 --test-suite=tiles_walk)
     khaoz_add_doctest(worlddata.TilesWaterMask 3 --test-suite=tiles_water_mask)

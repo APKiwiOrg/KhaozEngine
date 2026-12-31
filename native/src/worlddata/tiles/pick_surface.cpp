@@ -34,14 +34,14 @@ ray_hit water_hit(const fp::FpScope& scope, const ray_request& ray, float tile_s
     const auto tile_z = [&](float world) { return world_to_tile_z(scope, world, tile_size); };
 
     // Prepared rectangles have lattice edges. Rounding restores the edge before clamping its inclusive hit.
-    const auto min_x = truncate_i32(std::nearbyint(tile_x(low.x)));
-    const auto max_x = wrap_add(truncate_i32(std::nearbyint(tile_x(high.x))), -1);
-    const auto min_z = truncate_i32(std::nearbyint(tile_z(high.z)));
-    const auto max_z = wrap_add(truncate_i32(std::nearbyint(tile_z(low.z))), -1);
+    const auto min_x = nearest_i32(tile_x(low.x));
+    const auto max_x = wrap_add(nearest_i32(tile_x(high.x)), -1);
+    const auto min_z = nearest_i32(tile_z(high.z));
+    const auto max_z = wrap_add(nearest_i32(tile_z(low.z)), -1);
     if (max_x < min_x || max_z < min_z)
         return {};
-    const auto x = std::clamp(truncate_i32(std::floor(tile_x(point.x))), min_x, max_x);
-    const auto z = std::clamp(truncate_i32(std::floor(tile_z(point.z))), min_z, max_z);
+    const auto x = std::clamp(floor_i32(tile_x(point.x)), min_x, max_x);
+    const auto z = std::clamp(floor_i32(tile_z(point.z)), min_z, max_z);
     return {true, {x, z, plane}, point, distance};
 }
 

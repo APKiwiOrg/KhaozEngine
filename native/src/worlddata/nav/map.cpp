@@ -2,6 +2,7 @@
 #include "exclusions.hpp"
 #include "search_bound.hpp"
 #include "search_topology.hpp"
+#include "worlddata/tiles/whole_number.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,10 +10,9 @@
 namespace khaoz::worlddata::nav {
 namespace {
 std::optional<int32_t> floor_cell(float value) noexcept {
-    const float floored = std::floor(value);
-    if (!(floored >= -2147483648.0F && floored < 2147483648.0F))
+    if (!(value >= -0x1p31F && value < 0x1p31F))
         return std::nullopt;
-    return static_cast<int32_t>(floored);
+    return tiles::floor_i32(value);
 }
 } // namespace
 
@@ -65,7 +65,7 @@ std::optional<direction> cell_grid::cell_of(float x, float z) const noexcept {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): X and Z follow the NavGrid coordinate order.
 direction cell_grid::managed_cell_of(float x, float z) const noexcept {
     const auto local = to_local({x, z});
-    return {managed_int(std::floor(local.x / grid.cell_size)), managed_int(std::floor(local.z / grid.cell_size))};
+    return {tiles::floor_i32(local.x / grid.cell_size), tiles::floor_i32(local.z / grid.cell_size)};
 }
 
 ground_point cell_grid::to_local(ground_point world) const noexcept {

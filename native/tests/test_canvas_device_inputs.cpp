@@ -148,7 +148,7 @@ TEST_SUITE("CanvasDeviceInputs") {
             packet.width = destination.width;
             packet.height = destination.height;
             packet.rows = rows.data();
-            packet.row_count = rows.size();
+            packet.row_count = static_cast<uint32_t>(rows.size());
             packet.pictures = &binding;
             packet.picture_count = 1;
 

@@ -1,3 +1,4 @@
+#include "environment.hpp"
 #include "gpu/abi_u32.hpp"
 #include "gpu_buffer_lifetime_observer.hpp"
 #include "gpu_fixture_control.hpp"
@@ -12,6 +13,7 @@
 #include "gpu_setup_lifetime_observer.hpp"
 #include "gpu_timestamp_wait_profile.hpp"
 #include "gpu_upload_lifetime.hpp"
+#include "gpu_wait_export.hpp"
 #include "gpu_wait_system_loader.hpp"
 
 #include <algorithm>
@@ -21,7 +23,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <list>
 #include <mutex>
@@ -1851,7 +1852,7 @@ VkResult wait_for_completion(VkDevice device, const submission_completion& compl
 
 } // namespace
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_fixture_command command) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_control(gpu_fixture_command command) {
     std::unique_lock lock(control);
     switch (command) {
     case gpu_fixture_command::lose_next_submit:
@@ -2268,7 +2269,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     }
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_watch_material_samplers(uint32_t enabled) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_watch_material_samplers(uint32_t enabled) {
     std::lock_guard lock(control);
     if (enabled != 0)
         material_samplers.emplace();
@@ -2276,13 +2277,13 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_watch_materia
         material_samplers.reset();
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_take_material_samplers(float* receivers) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_take_material_samplers(float* receivers) {
     std::lock_guard lock(control);
     const auto values = material_samplers ? material_samplers->take() : std::array<float, 2>{};
     std::ranges::copy(values, receivers);
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_watch_image_uploads(uint32_t begin) {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_watch_image_uploads(uint32_t begin) {
     std::lock_guard lock(control);
     observe_image_uploads = begin != 0;
     if (observe_image_uploads)
@@ -2290,57 +2291,54 @@ extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_watch_ima
     return static_cast<uint32_t>(uploaded_images.size());
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
     std::lock_guard lock(control);
     *out = {mipmaps.live(), mipmaps.ordered(), mipmaps.pass_broken(), mipmaps.adjacent_blits_ordered()};
 }
 
-extern "C" __attribute__((visibility("default"))) float gpu_fixture_sampler_lod_bias() {
-    return portability.sampler_bias();
-}
+KHAOZ_GPU_WAIT_EXPORT float gpu_fixture_sampler_lod_bias() { return portability.sampler_bias(); }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_pipelines_share_cache() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_pipelines_share_cache() {
     const std::lock_guard lock(control);
     return graphics_cache != VK_NULL_HANDLE && graphics_cache == compute_cache ? 1 : 0;
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_recorded_commands() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_recorded_commands() {
     std::lock_guard lock(control);
     return recorded_commands.disarm();
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_begun_renderings() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_begun_renderings() {
     std::lock_guard lock(control);
     return begun_renderings;
 }
 
-extern "C" __attribute__((visibility("default"))) void
-gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
     std::lock_guard lock(control);
     *out = setup_texture.state();
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_live_objects(gpu_fixture_live_objects* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_count_live_objects(gpu_fixture_live_objects* out) {
     std::lock_guard lock(control);
     *out = live_objects;
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_live_buffers() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_count_live_buffers() {
     std::lock_guard lock(control);
     return live_buffers;
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_live_samplers() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_count_live_samplers() {
     std::lock_guard lock(control);
     return live_samplers;
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_submissions() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_count_submissions() {
     std::lock_guard lock(control);
     return submissions;
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_creations(gpu_fixture_creations* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_count_creations(gpu_fixture_creations* out) {
     std::lock_guard lock(control);
     *out = {.images = image_creations.requests,
             .buffers = buffer_creations.requests,
@@ -2348,7 +2346,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_creatio
             .pipelines = pipeline_creations.requests};
 }
 
-extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_complete_first_submission() {
+KHAOZ_GPU_WAIT_EXPORT VkResult gpu_fixture_complete_first_submission() {
     submission_completion completion{};
     VkDevice device{};
     {
@@ -2368,22 +2366,22 @@ extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_complete_
     return wait_for_completion(device, completion);
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_target_state(uint32_t* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_upload_target_state(uint32_t* out) {
     std::lock_guard lock(control);
     *out = upload_target.code();
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_transfer_source_state() {
     std::lock_guard lock(control);
     return transfer_source.code();
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_timestamp_tail_ordered() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_timestamp_tail_ordered() {
     std::lock_guard lock(control);
     return timestamps.ordered() ? 1u : 0u;
 }
 
-extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_submitted_work() {
+KHAOZ_GPU_WAIT_EXPORT int32_t gpu_fixture_complete_submitted_work() {
     VkDevice device{};
     submission_completion completion{};
     {
@@ -2403,33 +2401,32 @@ extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_s
     return wait_for_completion(device, completion);
 }
 
-extern "C" __attribute__((visibility("default"))) void
-gpu_fixture_geometry_lifetime_state(gpu_fixture_geometry_lifetime* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_geometry_lifetime_state(gpu_fixture_geometry_lifetime* out) {
     std::lock_guard lock(control);
     *out = geometry_observer.lifetime;
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_buffer_write(gpu_fixture_buffer_write* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_buffer_write(gpu_fixture_buffer_write* out) {
     std::lock_guard lock(control);
     *out = write_observer.result;
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_readback_state() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_readback_state() {
     std::lock_guard lock(control);
     return static_cast<uint32_t>(readback.state);
 }
 
-extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_invalidated_ranges() {
+KHAOZ_GPU_WAIT_EXPORT uint32_t gpu_fixture_invalidated_ranges() {
     std::lock_guard lock(control);
     return invalidated_ranges;
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_shader_modes(shader_modes* modes) {
     std::lock_guard lock(control);
     *modes = shader_modes_seen;
 }
 
-extern "C" __attribute__((visibility("default"))) size_t gpu_fixture_compute_module(uint8_t* bytes, size_t capacity) {
+KHAOZ_GPU_WAIT_EXPORT size_t gpu_fixture_compute_module(uint8_t* bytes, size_t capacity) {
     std::lock_guard lock(control);
     const size_t size = compute_shader_words.size() * sizeof(uint32_t);
     if (size != 0 && bytes != nullptr && capacity >= size)
@@ -2437,19 +2434,17 @@ extern "C" __attribute__((visibility("default"))) size_t gpu_fixture_compute_mod
     return size;
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* info) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* info) {
     std::lock_guard lock(control);
     *info = last_pipeline;
 }
 
-extern "C" __attribute__((visibility("default"))) void
-gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
     std::lock_guard lock(control);
     *info = last_depth_rendering;
 }
 
-extern "C" __attribute__((visibility("default"))) void
-gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization* info) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization* info) {
     std::lock_guard lock(control);
     *info = last_attachment_initialization;
 }
@@ -2533,8 +2528,7 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(features);
     if (instance != VK_NULL_HANDLE) {
         if (symbol == "vkGetPhysicalDeviceSurfaceSupportKHR") {
-            const auto* deny = std::getenv("KE_GPU_FIXTURE_NO_PRESENT_QUEUE");
-            if (deny != nullptr && std::string_view{deny} == "1")
+            if (khaoz::test::env_value("KE_GPU_FIXTURE_NO_PRESENT_QUEUE") == "1")
                 return entry_point<PFN_vkVoidFunction>(no_present_queue);
         }
         if (symbol == "vkGetDeviceProcAddr")
@@ -2550,14 +2544,13 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
 
 } // namespace
 
-extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
-vkGetInstanceProcAddr(VkInstance instance, const char* name) {
+KHAOZ_GPU_WAIT_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance,
+                                                                                     const char* name) {
     std::lock_guard lock(control);
     return instance_dispatch(instance, name);
 }
 
-extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
-vkGetDeviceProcAddr(VkDevice device, const char* name) {
+KHAOZ_GPU_WAIT_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char* name) {
     if (device != VK_NULL_HANDLE)
         return device_dispatch(device, name);
 
@@ -2588,35 +2581,32 @@ vkGetDeviceProcAddr(VkDevice device, const char* name) {
     return instance_dispatch(VK_NULL_HANDLE, name);
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_state_read(gpu_fixture_upload_state* out) {
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_upload_state_read(gpu_fixture_upload_state* out) {
     std::lock_guard lock(control);
     *out = upload.state;
 }
 
-extern "C" __attribute__((visibility("default"))) uint64_t gpu_fixture_compiler_pipeline() {
+KHAOZ_GPU_WAIT_EXPORT uint64_t gpu_fixture_compiler_pipeline() {
     return std::bit_cast<uint64_t>(executables.captured());
 }
 
-extern "C" __attribute__((visibility("default"))) void
+KHAOZ_GPU_WAIT_EXPORT void
 gpu_fixture_compiler_scenario(khaoz::gpu::test::pipeline_executable_profile::enumeration_case value) {
     executables.scenario(value);
 }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_float(double value) {
-    executables.float_statistic(value);
-}
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_compiler_float(double value) { executables.float_statistic(value); }
 
-extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_loss(uint32_t step) {
-    executables.lose_at(step);
-}
+KHAOZ_GPU_WAIT_EXPORT void gpu_fixture_compiler_loss(uint32_t step) { executables.lose_at(step); }
 
-extern "C" __attribute__((visibility("default"))) VkResult
-gpu_fixture_compiler_properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* rows) {
+KHAOZ_GPU_WAIT_EXPORT VkResult gpu_fixture_compiler_properties(VkPipeline pipeline, uint32_t* count,
+                                                               VkPipelineExecutablePropertiesKHR* rows) {
     return executables.properties(pipeline, count, rows);
 }
 
-extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_compiler_statistics(
-    VkPipeline pipeline, uint32_t executable, uint32_t* count, VkPipelineExecutableStatisticKHR* rows) {
+KHAOZ_GPU_WAIT_EXPORT VkResult gpu_fixture_compiler_statistics(VkPipeline pipeline, uint32_t executable,
+                                                               uint32_t* count,
+                                                               VkPipelineExecutableStatisticKHR* rows) {
     VkPipelineExecutableInfoKHR info{};
     info.pipeline = pipeline;
     info.executableIndex = executable;

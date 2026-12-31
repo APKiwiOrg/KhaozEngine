@@ -14,6 +14,7 @@ from urllib.parse import quote
 from side_by_side import SideBySide
 from native_object_fixture import RID, SCRIPTS, Fixture
 import native_object_policy as policy
+from packed_gpu_gate_workflows import Document
 from native_stage import LIBRARIES, library_path, read_inventory, write_inventory
 
 LINUX = ["linux-x64", "linux-arm64"]
@@ -306,23 +307,24 @@ if args[:1] == ['api']:
         folder.mkdir(exist_ok=True)
         (folder / f"native-object-compare-{rid}.json").write_text(json.dumps(record))
 
-    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None, run="900", *, purge_sanitizer=False):
+    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None, run="900"):
         output = self.temp / "output"
         output.write_text("")
         (self.host / "calls").unlink(missing_ok=True)
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"),
-             "--purge-sanitizer" if purge_sanitizer else str(self.findings)], cwd=self.temp,
+            [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"), str(self.findings)], cwd=self.temp,
             env={**os.environ, "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                  "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine",
                  "LIBRARY_RUN_ID": run, "LIBRARY_HEAD_SHA": self.head, "LIBRARY_ENDED": ended,
                  "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"},
             capture_output=True, text=True, timeout=60)
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
-        self.assertEqual("done=true\n" if run and not purge_sanitizer and (code == 0 or done) else "", output.read_text())
+        self.assertEqual("done=true\n" if run and (code == 0 or done) else "", output.read_text())
+        return self.calls()
+
+    def calls(self):
         calls = [json.loads(line) for line in (self.host / "calls").read_text().splitlines()]
-        deleted = {int(call[-1].rpartition("/")[2]) for call in calls if "DELETE" in call}
-        return calls, deleted
+        return calls, {int(call[-1].rpartition("/")[2]) for call in calls if "DELETE" in call}
 
     def opened(self, calls):
         return [call for call in calls if call[:2] in (["issue", "create"], ["issue", "comment"])]
@@ -410,21 +412,26 @@ if args[:1] == ['api']:
                 _, deleted = self.report(code=code)
                 self.assertEqual(self.OLDER | {101, 111}, deleted)
 
-    def test_a_failed_sanitizer_run_purges_only_its_family_on_main(self):
+    def test_the_daily_sanitizer_purge_needs_no_checkout_and_takes_only_its_family_on_main(self):
+        path = SCRIPTS.parent / ".github/workflows/native-sanitizer-cache.yml"
+        workflow = Document(path.name, path.read_text(encoding="utf-8")).read()
+        purge, = [item["run"] for item in workflow["jobs"]["objects"]["steps"] if "DELETE" in item.get("run", "")]
         prefix = policy.SANITIZER_CACHE_PREFIX
-        entries = self.entries + [
-            dict(self.cache(501, prefix, 1), key=f"{prefix}501"),
-            dict(self.cache(502, prefix, 2), key=f"{prefix}502"),
-            dict(self.cache(503, prefix, 3), key=f"{prefix}503"),
-            dict(self.cache(504, prefix, 2), key=f"{prefix}extra-504"),
-            dict(self.cache(505, prefix, 2, ref=OWN), key=f"{prefix}505"),
-        ]
-        self.list_caches(entries[:-3], entries[-3:])
-        self.answer("actions/caches/501", 403)
-        self.answer("actions/caches/502", 404)
-        calls, deleted = self.report(code=1, purge_sanitizer=True)
-        self.assertEqual({501, 502, 503}, deleted)
-        self.assertEqual([], self.opened(calls))
+        listed = [dict(self.cache(number, prefix, 1), key=f"{prefix}{name}")
+                  for number, name in ((501, "501"), (502, "502"), (503, "503"), (504, "extra-504"))]
+        self.answer(f"{self.CACHES}&key={prefix}&per_page=100", [dict(total_count=4, actions_caches=listed)])
+        empty = self.temp / "failed-checkout"
+        empty.mkdir()
+        for status, code in ((204, 0), (404, 1)):
+            with self.subTest(status=status):
+                self.answer("actions/caches/501", status)
+                (self.host / "calls").unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", "-e", "-c", purge], cwd=empty, capture_output=True, text=True, timeout=60,
+                    env={**os.environ, "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                         "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine", **workflow["env"]})
+                self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+                self.assertEqual({501, 502, 503}, self.calls()[1])
 
     def test_a_difference_is_reported_once(self):
         self.finding()
@@ -464,7 +471,6 @@ if args[:1] == ['api']:
                 self.answer(self.CACHES, pages)
                 self.assertEqual(set(), self.report(run="")[1])
                 self.assertEqual(set(), self.report()[1])
-                self.assertEqual(set(), self.report(code=1, purge_sanitizer=True)[1])
                 self.finding()
                 self.assertEqual(set(), self.report(code=1)[1])
 

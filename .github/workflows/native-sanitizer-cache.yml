@@ -99,9 +99,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/native-objects
           key: ${{ env.KEY }}${{ github.run_id }}
-      # When a build from nothing does not pass, no saved object counts as confirmed any more.
-      - name: Purge sanitizer objects after a failed daily run
-        if: ${{ failure() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+      # When a build from nothing does not pass, no saved object counts as confirmed any more. The step takes nothing from
+      # the checkout, which can be what failed.
+      - name: Purge the sanitizer objects if the daily run did not pass
+        if: ${{ (failure() || cancelled()) && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/native-object-report.py --purge-sanitizer
+        run: |
+          caches="repos/$GITHUB_REPOSITORY/actions/caches"
+          listed=$(gh api "$caches?ref=refs/heads/main&key=$KEY&per_page=100")
+          ids=$(jq -r --arg key "$KEY" '.actions_caches[] | select(.key | test("^\($key)[0-9]+$")) | .id' <<< "$listed")
+          kept=0
+          for id in $ids; do gh api -X DELETE "$caches/$id" || kept=1; done
+          exit "$kept"

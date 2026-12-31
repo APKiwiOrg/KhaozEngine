@@ -437,6 +437,7 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             warm = compile_fixture(objects)
             self.assertEqual(warm["reused_objects"], 2)
             self.assertEqual(warm["build_library_sha256"], cold["build_library_sha256"])
+            self.assertEqual(compile_fixture(objects, compile_all=True)["reused_objects"], 0)
             fresh = compile_fixture(filled_objects, compile_all=True)
             self.assertEqual(fresh["reused_objects"], 0)
             self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])

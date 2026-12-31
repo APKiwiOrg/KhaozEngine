@@ -81,15 +81,12 @@ def cached_entries():
     return [entry for entry in entries if entry["ref"] == MAIN_REF]
 
 
-def cache_deletions(entries, differing, ended, purge_sanitizer):
-    families = {}
-    if not purge_sanitizer:
-        suffix = r"[0-9a-f]{64}-[0-9]+"
-        families.update({cache_prefix(job, rid): (suffix, rid) for job in CACHE_JOBS for rid in LINUX_RIDS})
-        families.update(dict.fromkeys(SHADER_CACHE_PREFIXES, (suffix, None)))
+def cache_deletions(entries, differing, ended):
+    suffix = r"[0-9a-f]{64}-[0-9]+"
+    families = {cache_prefix(job, rid): (suffix, rid) for job in CACHE_JOBS for rid in LINUX_RIDS}
+    families.update(dict.fromkeys(SHADER_CACHE_PREFIXES, (suffix, None)))
     families[SANITIZER_CACHE_PREFIX] = (r"[0-9]+", None)
     cutoff = datetime.fromisoformat(ended) if differing else None
-    keep = 0 if purge_sanitizer else KEPT_CACHE_ENTRIES
     deletes = []
     for prefix, (suffix, rid) in families.items():
         key = re.compile(re.escape(prefix) + suffix)
@@ -98,7 +95,7 @@ def cache_deletions(entries, differing, ended, purge_sanitizer):
         if rid in differing:
             deletes.extend(identifier for created, identifier in matching if created <= cutoff)
         else:
-            deletes.extend(identifier for _, identifier in sorted(matching, reverse=True)[keep:])
+            deletes.extend(identifier for _, identifier in sorted(matching, reverse=True)[KEPT_CACHE_ENTRIES:])
     return deletes
 
 
@@ -113,17 +110,17 @@ def delete_cache(identifier):
             raise ValueError(f"GitHub returned HTTP {status[1]}")
 
 
-def trim_caches(differing, ended, problems, *, purge_sanitizer=False):
+def trim_caches(differing, ended, problems):
     try:
         entries = cached_entries()
         if entries is None:
             message = "The cache listing is incomplete or inconsistent. Skipping deletion."
-            if differing or purge_sanitizer:
+            if differing:
                 problems.append(message)
             else:
                 print(f"native-object-report: {message}", file=sys.stderr)
             return
-        deletes = cache_deletions(entries, differing, ended, purge_sanitizer)
+        deletes = cache_deletions(entries, differing, ended)
     except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
         problems.append(f"Could not trim the caches: {error}")
         return
@@ -198,19 +195,15 @@ def open_switch(rid, finding, run_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("findings", type=Path, nargs="?")
-    mode.add_argument("--purge-sanitizer", action="store_true")
+    parser.add_argument("findings", type=Path)
     args = parser.parse_args()
-    run_id = None
-    if not args.purge_sanitizer and (value := os.environ.get("LIBRARY_RUN_ID")):
-        run_id = int(value)
+    run_id = int(value) if (value := os.environ.get("LIBRARY_RUN_ID")) else None
     refused, problems = [], []
     findings = (read_findings(args.findings, os.environ["LIBRARY_HEAD_SHA"], refused)
                 if run_id and args.findings.is_dir() else {})
     differing = {rid: finding for rid, finding in findings.items() if finding["status"] == "different"}
     # The caches go first, so a switch that cannot be opened still leaves nothing to reuse.
-    trim_caches(differing, os.environ.get("LIBRARY_ENDED"), problems, purge_sanitizer=args.purge_sanitizer)
+    trim_caches(differing, os.environ.get("LIBRARY_ENDED"), problems)
     for rid, finding in differing.items():
         try:
             open_switch(rid, finding, run_id)

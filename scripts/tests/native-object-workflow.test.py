@@ -261,19 +261,17 @@ class CacheTestToolTests(unittest.TestCase):
         forwarded = set(re.findall(r"(?<=-e )\w+", check["run"]))
         self.assertLessEqual({"KHAOZ_NATIVE_TEST_CCACHE", "GITHUB_ACTIONS"}, forwarded)
 
-    def test_only_a_failed_scheduled_main_run_purges_sanitizer_objects(self):
+    def test_only_a_daily_main_run_that_did_not_pass_purges_sanitizer_objects(self):
         path = ROOT / ".github/workflows/native-sanitizer-cache.yml"
         workflow = Document(path.name, path.read_text(encoding="utf-8")).read()
         self.assertEqual(policy.SANITIZER_CACHE_PREFIX, workflow["env"]["KEY"])
         restore = step("native-sanitized", "name", "Restore sanitizer objects")
         self.assertEqual(policy.SANITIZER_CACHE_PREFIX, restore["with"]["restore-keys"])
-        purge, = [item for item in workflow["jobs"]["objects"]["steps"]
-                  if any(command in item.get("run", "") for command in ("native-object-report.py", "gh cache delete"))]
-        self.assertEqual("python3 -B scripts/native-object-report.py --purge-sanitizer", purge["run"])
+        purge, = [item for item in workflow["jobs"]["objects"]["steps"] if "DELETE" in item.get("run", "")]
         for event, ref, status, expected in (
             ("schedule", "main", "failure", True),
             ("schedule", "main", "success", False),
-            ("schedule", "main", "cancelled", False),
+            ("schedule", "main", "cancelled", True),
             ("workflow_dispatch", "main", "failure", False),
             ("push", "main", "failure", False),
             ("schedule", "other", "failure", False),

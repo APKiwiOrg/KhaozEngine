@@ -50,8 +50,13 @@ struct level_counts {
 
 /// The leg to a waypoint of a route, with the way that begins at the start for the first one.
 khaoz_nav_leg_body on_leg(const walked_route& route, std::size_t index, khaoz_nav_vector feet) {
-    return {index == 0 ? khaoz_nav_stand{0, 0, KHAOZ_NAV_NO_RANK} : route.steps[index - 1].way.stand, route.start.x,
-            route.start.z, route.steps[index].way, feet};
+    return {index == 0 ? khaoz_nav_stand{0, 0, KHAOZ_NAV_NO_RANK} : route.steps[index - 1].way.stand,
+            route.start.x,
+            route.start.z,
+            route.steps[index].way,
+            feet,
+            0,
+            {}};
 }
 
 /// Puts a body on every surface beside a waypoint, also where it may not stand, and asks for the leg from there.

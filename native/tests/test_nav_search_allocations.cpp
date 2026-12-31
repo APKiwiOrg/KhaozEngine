@@ -171,7 +171,7 @@ TEST_SUITE("nav_search_allocations") {
         const std::array points{khaoz_nav_rest_point{ends[0].x + 0.05F, ends[0].z, {2, 2, 0}},
                                 khaoz_nav_rest_point{ends[1].x, ends[1].z + 0.05F, {76, 3, 0}}};
         std::array<khaoz_nav_rest, 2> rests{};
-        const khaoz_nav_leg_body follower{{2, 2, 0}, 0.0F, 0.0F, {{76, 3, 0}, 0}, ends[1]};
+        const khaoz_nav_leg_body follower{{2, 2, 0}, 0.0F, 0.0F, {{76, 3, 0}, 0}, ends[1], 0, {}};
         std::array<khaoz_nav_stand, 2> under{};
         std::array<khaoz_nav_world_verdict, 2> levels{};
         const auto before = khaoz::test::scalar_allocations();

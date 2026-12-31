@@ -3509,11 +3509,13 @@ A view answers from the newest list. A route's ranks count in that list as long 
 route current. `BLOCK` says that no way gave a yes and that one needs a block that exists and is not loaded. Every
 column on the three ways lies within the body's radius of the leg when the feet do, the columns beside the feet lie
 within half a cell more, and a current route holds the blocks of all of these, so such feet never get it. A question
-that closed missing blocks is the exception. A follower that takes a waypoint early stands farther from its next leg for
-some ticks. It can get `BLOCK` or `UNSURE` there, and steers on until it comes closer. During a drop the route may be
-old. Pass the drop then: the blocks that it holds answer, also when the newest list has others in their place, and every
-other block that exists counts as missing. A landing in the last column before a block that the drop does not hold gets
-`BLOCK` between its middle and that border.
+that closed missing blocks is the exception: its route can pass closer to one. Ask with `close_missing` for the bodies
+on such a route. A missing block then counts as one without any ground, the heights end level towards it as towards a
+wall, and `BLOCK` never comes. A follower that takes a waypoint early stands farther from its next leg for some ticks.
+It can get `BLOCK` or `UNSURE` there, and steers on until it comes closer. During a drop the route may be old. Pass the
+drop then: the blocks that it holds answer, also when the newest list has others in their place, and every other block
+that exists counts as missing. A landing in the last column before a block that the drop does not hold gets `BLOCK`
+between its middle and that border, unless the body closes missing blocks.
 
 **What a list checks.** A file cannot know which stands another square has. So a new list follows each step, note and
 link that leaves one of its blocks, and refuses it with the column where the stand is missing. It looks again only at the

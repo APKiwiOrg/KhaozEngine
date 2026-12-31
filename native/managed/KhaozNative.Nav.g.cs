@@ -957,6 +957,18 @@ internal partial struct khaoz_nav_leg_body
     public khaoz_nav_waypoint_stand to;
 
     public khaoz_nav_vector feet;
+
+    [NativeTypeName("uint8_t")]
+    public byte close_missing;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
 }
 
 internal partial struct khaoz_nav_rest_point

@@ -169,8 +169,8 @@ TEST_SUITE("nav_world_levels") {
             if (!spare.empty())
                 world.change(spare);
             REQUIRE(route.current());
-            const khaoz_nav_leg_body body{route.before(0), from.x, from.z, route.stands[0],
-                                          world.at(x, 0.504F, 1.385F)};
+            const khaoz_nav_leg_body body{
+                route.before(0), from.x, from.z, route.stands[0], world.at(x, 0.504F, 1.385F), 0, {}};
             khaoz_nav_world_verdict verdict{};
             REQUIRE(khaoz_nav_world_check_levels(world.token(), &body, 1, &verdict) == KHAOZ_OK);
             CHECK(verdict.verdict == yes);
@@ -190,10 +190,16 @@ TEST_SUITE("nav_world_levels") {
         REQUIRE(route.count() == 3);
         REQUIRE(route.waypoints[1].kind == KHAOZ_NAV_WAYPOINT_DROP);
         const std::array blocks{khaoz_nav_block_place{1, 0}, khaoz_nav_block_place{0, 0}};
-        const auto ask = [&](uint32_t held, float x) {
+        const auto ask = [&](uint32_t held, float x, bool closed = false) {
             khaoz_worldstore_token drop = 0;
             REQUIRE(khaoz_nav_drop_hold(route.answer.route, blocks.data(), held, &drop) == KHAOZ_OK);
-            const khaoz_nav_leg_body landed{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(x, 0.0F, 0.6F)};
+            const khaoz_nav_leg_body landed{route.before(1),
+                                            0.0F,
+                                            0.0F,
+                                            route.stands[1],
+                                            world.at(x, 0.0F, 0.6F),
+                                            static_cast<uint8_t>(closed),
+                                            {}};
             khaoz_nav_world_verdict verdict{};
             REQUIRE(khaoz_nav_world_check_levels(drop, &landed, 1, &verdict) == KHAOZ_OK);
             CHECK(khaoz_nav_drop_release(drop) == KHAOZ_OK);
@@ -203,6 +209,7 @@ TEST_SUITE("nav_world_levels") {
         for (const float x : {5.05F, 5.125F, 5.2F})
             CHECK(ask(2, x) == yes);
         CHECK(ask(1, 5.05F) == lacks);
+        CHECK(ask(1, 5.05F, true) == yes);
         CHECK(ask(1, 5.125F) == yes);
         CHECK(ask(1, 5.2F) == yes);
     }

@@ -45,7 +45,9 @@ class level_world {
                 feet.x,
                 feet.z,
                 {stand(leg.to), leg.new_level ? 1U : 0U},
-                feet};
+                feet,
+                0,
+                {}};
     }
     [[nodiscard]] khaoz_nav_world_verdict ask(const map_leg& leg, khaoz_nav_vector feet) const {
         const auto asked = body(leg, feet);

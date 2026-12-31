@@ -33,7 +33,9 @@ class leg_ends {
                             start.x,
                             start.z,
                             way,
-                            {route.route[i].x + x * aside_, 0.0F, route.route[i].z + z * aside_}});
+                            {route.route[i].x + x * aside_, 0.0F, route.route[i].z + z * aside_},
+                            0,
+                            {}});
             from = way.stand;
         }
     }

@@ -141,8 +141,8 @@ class follower {
             for (int waited = 0, ticks = 0;; ++ticks) {
                 const double away = std::hypot(to_x - x, to_z - z);
                 if (away * map_.cell <= accept) {
-                    if (ask(from.layer, {before, start.x, start.z, stands.at(i), feet(from.layer, {x, z})}, {x, z},
-                            counts)) {
+                    if (ask(from.layer, {before, start.x, start.z, stands.at(i), feet(from.layer, {x, z}), 0, {}},
+                            {x, z}, counts)) {
                         ++counts.taken;
                         counts.late += static_cast<std::size_t>(waited > 0);
                         counts.ticks.push_back(waited);

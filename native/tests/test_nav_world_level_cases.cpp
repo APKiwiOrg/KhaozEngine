@@ -1,5 +1,8 @@
 #include "nav_level_world.hpp"
 
+#include <algorithm>
+#include <array>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -863,6 +866,26 @@ std::vector<case_field> height_cases() {
     };
 }
 
+/// The same map without any ground in some blocks of the world.
+level_map without_ground(level_map map, nav_test::nav::direction first, std::span<const khaoz_nav_block_place> gone) {
+    const auto in_gone = [&](int x, int z) {
+        const auto place = nav_test::nav::block_of(first.x + x, first.z + z);
+        return std::ranges::any_of(gone, [&](const auto& block) { return block.x == place.x && block.z == place.z; });
+    };
+    for (int z = 0; z < map.height; ++z)
+        for (int x = 0; x < map.width; ++x)
+            if (in_gone(x, z)) {
+                for (auto& level : map.levels)
+                    level[map.index(x, z)] = gap;
+                map.closed.erase({x, z});
+                map.replaced.erase({x, z});
+            }
+    std::erase_if(map.links, [&](const khaoz_nav_link& link) {
+        return in_gone(link.from_x, link.from_z) || in_gone(link.to_x, link.to_z);
+    });
+    return map;
+}
+
 } // namespace
 
 TEST_SUITE("nav_world_levels") {
@@ -892,5 +915,39 @@ TEST_SUITE("nav_world_levels") {
             // So many bodies are on their level and walk on towards the waypoint, which lies on a stand.
             CHECK(on_the_level == 36);
         }
+    }
+
+    TEST_CASE("with missing blocks closed a body hears what it hears in a world that has no ground there") {
+        const auto first = nav_test::places[2];
+        const auto fields = height_cases();
+        std::size_t lacking = 0;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            const auto& field = fields[i];
+            CAPTURE(field.name);
+            const nav_test::level_world world(field.map, first);
+            // The map lies over a corner of four blocks. One of them is missing, or all the others are.
+            std::vector<khaoz_nav_block_place> gone{{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+            std::ranges::rotate(gone, gone.begin() + static_cast<std::ptrdiff_t>(i % 4));
+            gone.resize(i / 4 % 2 == 0 ? 1 : 3);
+            std::vector<khaoz_nav_leg_body> bodies;
+            for (const auto& row : field.rows)
+                bodies.push_back(world.body(row.leg, world.at(row.x, row.y, row.z)));
+            world.change(gone);
+            const nav_test::level_world judge(without_ground(field.map, first, gone), first);
+            for (auto& body : bodies) {
+                CAPTURE(body.feet.x);
+                CAPTURE(body.feet.y);
+                CAPTURE(body.feet.z);
+                std::array<khaoz_nav_world_verdict, 3> said{};
+                REQUIRE(khaoz_nav_world_check_levels(world.token(), &body, 1, &said[0]) == KHAOZ_OK);
+                REQUIRE(khaoz_nav_world_check_levels(judge.token(), &body, 1, &said[1]) == KHAOZ_OK);
+                body.close_missing = 1;
+                REQUIRE(khaoz_nav_world_check_levels(world.token(), &body, 1, &said[2]) == KHAOZ_OK);
+                lacking += static_cast<std::size_t>(said[0].verdict == nav_test::lacks);
+                CHECK(said[2].verdict == said[1].verdict);
+                CHECK(said[2].need.present == 0);
+            }
+        }
+        CHECK(lacking > 50);
     }
 }

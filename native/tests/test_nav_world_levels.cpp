@@ -256,7 +256,7 @@ TEST_SUITE("nav_world_levels") {
                     const khaoz_nav_vector feet{
                         static_cast<float>(begin.x + along * (end.x - begin.x) - off * (end.z - begin.z)), 0.0F,
                         static_cast<float>(begin.z + along * (end.z - begin.z) + off * (end.x - begin.x))};
-                    (aside < 1.0 ? on_leg : astray).push_back({route.before(i), from.x, from.z, way, feet});
+                    (aside < 1.0 ? on_leg : astray).push_back({route.before(i), from.x, from.z, way, feet, 0, {}});
                 }
             begin = end;
         }
@@ -295,9 +295,9 @@ TEST_SUITE("nav_world_levels") {
         REQUIRE(khaoz_nav_drop_hold(route.answer.route, &dropping[1], 1, &landing_only) == KHAOZ_OK);
 
         const std::array falling{
-            khaoz_nav_leg_body{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(4.5F, 3.0F, 0.6F)},
-            khaoz_nav_leg_body{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(5.3F, 1.7F, 0.6F)},
-            khaoz_nav_leg_body{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(5.6F, 0.0F, 0.6F)}};
+            khaoz_nav_leg_body{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(4.5F, 3.0F, 0.6F), 0, {}},
+            khaoz_nav_leg_body{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(5.3F, 1.7F, 0.6F), 0, {}},
+            khaoz_nav_leg_body{route.before(1), 0.0F, 0.0F, route.stands[1], world.at(5.6F, 0.0F, 0.6F), 0, {}}};
         const auto ask = [&](khaoz_worldstore_token token) {
             std::array<khaoz_nav_world_verdict, 3> verdicts{};
             REQUIRE(khaoz_nav_world_check_levels(token, falling.data(), 3, verdicts.data()) == KHAOZ_OK);
@@ -424,17 +424,30 @@ TEST_SUITE("nav_world_levels") {
         CHECK(khaoz_nav_world_check_levels(world.token(), nullptr, 0, nullptr) == KHAOZ_OK);
     }
 
-    TEST_CASE("a from rank that no column can have is refused, and no row is written") {
+    TEST_CASE("a body with a rank, a choice or a reserved byte that nothing means is refused, and no row is written") {
         const level_world world(storeys());
         const map_leg deck{std::nullopt, {1, 18, 4}};
-        std::array bodies{world.body(deck, world.at(2.6F, 3.0F, 1.1F)), world.body(deck, world.at(2.6F, 3.0F, 1.1F))};
-        std::array<khaoz_nav_world_verdict, 2> verdicts{};
-        verdicts[0].verdict = 7;
-        for (const uint32_t rank : {KHAOZ_NAV_NO_RANK + 1U, std::numeric_limits<uint32_t>::max()}) {
-            bodies[1].from.rank = rank;
+        const auto good = world.body(deck, world.at(2.6F, 3.0F, 1.1F));
+        const auto refused = [&](const khaoz_nav_leg_body& bad) {
+            const std::array bodies{good, bad};
+            std::array<khaoz_nav_world_verdict, 2> verdicts{};
+            verdicts[0].verdict = 7;
             CHECK(khaoz_nav_world_check_levels(world.token(), bodies.data(), 2, verdicts.data()) ==
                   KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(verdicts[0].verdict == 7);
+        };
+        for (const uint32_t rank : {KHAOZ_NAV_NO_RANK + 1U, std::numeric_limits<uint32_t>::max()}) {
+            auto bad = good;
+            bad.from.rank = rank;
+            refused(bad);
+        }
+        auto bad = good;
+        bad.close_missing = 2;
+        refused(bad);
+        for (std::size_t i = 0; i < std::size(good.reserved); ++i) {
+            bad = good;
+            bad.reserved[i] = 1;
+            refused(bad);
         }
     }
 }

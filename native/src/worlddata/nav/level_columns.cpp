@@ -29,7 +29,7 @@ void level_columns::enter(block_place place) noexcept {
         found_ = &facts->bodies()[body_];
         read_ = &facts->read_by(*found_);
     }
-    missing_ = !found_ && world_->exists(place);
+    missing_ = !found_ && !closes_ && world_->exists(place);
     if (missing_)
         lack(place);
 }

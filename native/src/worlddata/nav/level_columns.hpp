@@ -21,7 +21,7 @@ class level_columns {
 
     [[nodiscard]] const path_world& world() const noexcept { return *world_; }
     [[nodiscard]] body_size size() const noexcept { return size_; }
-    /// The body in the block of a column, or nothing for a column that is empty or lacks its block.
+    /// The body in the block of a column, or nothing for a column that is empty, closed or lacks its block.
     [[nodiscard]] const block_body* at(direction column) noexcept {
         const auto place = block_of(column.x, column.z);
         if (!known_ || place_ != place)
@@ -47,6 +47,8 @@ class level_columns {
         lacking_.reset();
         known_ = false;
     }
+    /// For the next question. A closed block has no stand and no floor.
+    void close_missing(bool close) noexcept { closes_ = close; }
 
   private:
     [[nodiscard]] static body_size size_of(const path_world& list, uint32_t body) noexcept;
@@ -56,6 +58,7 @@ class level_columns {
     std::span<const std::shared_ptr<const block>> held_;
     uint32_t body_;
     bool holds_{};
+    bool closes_{};
     bool known_{};
     bool missing_{};
     body_size size_;

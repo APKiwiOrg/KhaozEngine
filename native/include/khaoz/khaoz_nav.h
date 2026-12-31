@@ -605,6 +605,8 @@ typedef struct khaoz_nav_leg_body {
     float begin_x, begin_z;      /* where that way began. Not read beside a rank */
     khaoz_nav_waypoint_stand to; /* the level of a leg is the one where it ends */
     khaoz_nav_vector feet;
+    uint8_t close_missing; /* 1: a block that is not loaded has no stand and no floor, and BLOCK never comes */
+    uint8_t reserved[3];
 } khaoz_nav_leg_body;
 
 /* Whether each body is on the level of its leg. This is meant for a body that something carries, or that has come */
@@ -624,10 +626,12 @@ typedef struct khaoz_nav_leg_body {
 /* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. Between the middle of a */
 /* column and its border the height at the feet needs the next column too. A block that the world does not have */
 /* counts as empty. Over the blocks of a current route, feet within the body's radius of a walking leg never get */
-/* BLOCK, unless its question closed missing blocks. Other feet can. */
+/* BLOCK, unless its question closed missing blocks. Other feet can. Ask with close_missing for such a route. Then a */
+/* missing block counts as one without any ground, and the heights end level towards it as towards a wall. */
 /* While a body falls, pass its drop in place of the view. Then the one or two blocks that the drop holds answer, */
 /* whatever the newest list has in their place, and every other block that exists counts as not loaded. */
-/* A from rank beyond KHAOZ_NAV_NO_RANK is KHAOZ_ERROR_INVALID_ARGUMENT. No row is written then. */
+/* A from rank beyond KHAOZ_NAV_NO_RANK, a close_missing beyond 1 or a reserved byte that is not zero is */
+/* KHAOZ_ERROR_INVALID_ARGUMENT. No row is written then. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_check_levels(khaoz_worldstore_token view,
                                                                const khaoz_nav_leg_body* bodies, uint32_t count,
                                                                khaoz_nav_world_verdict* on_level);

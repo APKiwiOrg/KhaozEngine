@@ -8535,7 +8535,8 @@ to repair it, within the day for which the compiled objects are kept, or dispatc
 gh workflow run product-ci.yml --ref main -f native-library=true
 ```
 
-Windows and macOS build on a Linux runner in a library run when a stage with zero reused objects exists whose
+The command compiles all four platforms from nothing. The separate library run started by a push to `main`
+can take over Windows and macOS stages on a Linux runner when a stage with zero reused objects exists whose
 source has the same repository tree and native inputs as this commit, whatever its commit and whatever the
 event of its run. The same tree means every source and script is byte for byte the same, and a merge group that
 reused its pull request run leaves no other stage. A stage of another tree is built again, even with the same
@@ -8550,7 +8551,14 @@ never cancelled, and a newer one replaces a waiting one, since it contains the o
 group of its ref and replaces a waiting run too, so rerun a job when none waits, or dispatch a new library run.
 
 [`native-library.yml`](../.github/workflows/native-library.yml) holds everything that needs write rights, and
-GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
+GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run with takeover.
+At 18:10 UTC the same workflow dispatches a clean run if the Mac has yet to compile the current native tree.
+The three-hour lead leaves room for builds, comparisons and typical queueing before Nightly Mac at 21:10 UTC.
+`Test: native-object-bytes-osx-arm64` compares the shipping object digests with those in the authenticated
+landing build's `shipping-objects.txt`. The linker output and precompiled headers are outside the comparison.
+Another Xcode or SDK is `no-partner`, so the older Mac verdict stands. Mac eligibility uses the latest
+comparison that had a partner, with a failed or cancelled check blocking reuse. A carry run gives no Mac verdict.
+Nightly Mac links an unsuccessful check in its summary, including before cache maintenance posts the switch issue.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
 such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
@@ -8575,7 +8583,7 @@ Three things turn reuse off, and `Scope` reads them in each pull request and mer
   A run that has not finished its first attempt is passed over, and so is a waiting run that a newer one replaced,
   which has no job. Without any library run there is no cache, so reuse stays allowed.
 - An open issue with the label `native-object-cache-off`, for the platforms its title names, such as `linux-x64`.
-  A title that names none turns off both. Only people with write access can set the label.
+  A title that names none turns off every platform. Only people with write access can set the label.
 - An entry under `native-objects-` on the run's own ref or, for a pull request, on its base branch when that is not
   `main`. A pull request that changes the workflow can save one, and GitHub restores it before one of `main`. Other
   runs cannot read it and go on reusing. The summary names the ref. Reuse returns when the entry is deleted or

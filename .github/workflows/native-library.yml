@@ -12,6 +12,8 @@ on:
     branches: [main]
     paths:
       - 'native/**'
+  schedule:
+    - cron: '10 18 * * *'
   workflow_run:
     workflows: [Product CI]
     types: [completed]
@@ -23,7 +25,7 @@ jobs:
   # A newer library run replaces a waiting one in Product CI's concurrency group, and never a running one.
   dispatch:
     name: Build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     concurrency:
@@ -31,12 +33,26 @@ jobs:
       cancel-in-progress: false
     permissions:
       actions: write
+      contents: read
     steps:
-      - env:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'schedule'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: mac-due
+        if: github.event_name == 'schedule'
+        env:
           GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/native-object-cache.py mac-night >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' || steps.mac-due.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CARRY_NATIVE: ${{ github.event_name == 'push' }}
         run: >-
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/dispatches"
-          -f ref=main -f 'inputs[native-library]=true'
+          -f ref=main -f 'inputs[native-library]=true' -f "inputs[carry-native]=$CARRY_NATIVE"
 
   maintain:
     name: 'Deploy: native object caches'
@@ -62,7 +78,8 @@ jobs:
           set -euo pipefail
           runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/product-ci.yml/runs?branch=main&event=workflow_dispatch&per_page=100" |
             jq -r --arg repository "$GITHUB_REPOSITORY" '[.workflow_runs[] | select(.status == "completed" and
-              .event == "workflow_dispatch" and .head_branch == "main" and .display_title == "Product CI native library" and
+              .event == "workflow_dispatch" and .head_branch == "main" and
+              (.display_title == "Product CI native library" or .display_title == "Product CI native library carry") and
               .head_repository.full_name == $repository)] | sort_by(-.id)[:10][] |
               "\(.id) \(.run_attempt) \(.head_sha) \(.updated_at)"')
           newest='' oldest='' marked=''

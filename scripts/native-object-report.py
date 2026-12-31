@@ -10,8 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-from native_object_policy import (CACHE_JOBS, COMPARE_JOB, EQUAL_STEP, FINDING, LIBRARY_RUNS, LINUX_RIDS, SWITCH_LABEL,
-                                  cache_prefix, library_runs, names)
+from native_object_policy import (CACHE_JOBS, COMPARE_JOB, COMPARED_RIDS, EQUAL_STEP, FINDING, LIBRARY_RUNS, LINUX_RIDS,
+                                  MAC_RID, SWITCH_LABEL, cache_prefix, library_runs, names)
 
 KEPT_ENTRIES = 2
 STATUSES = ("equal", "different", "no-partner", "unreadable")
@@ -43,7 +43,8 @@ def checked_finding(path, rid, head):
         raise ValueError(f"The {rid} finding has unexpected fields")
     if record["rid"] != rid or record["commit"] != head or record["status"] not in STATUSES:
         raise ValueError(f"The {rid} finding does not describe the {rid} library of {head}")
-    asset = re.compile(rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+")
+    asset = (re.compile(rf"objects/{rid}/[A-Za-z0-9._+/-]+\.o") if rid == MAC_RID
+             else re.compile(rf"(lib|symbols)/{rid}/[A-Za-z0-9._/-]+"))
     differences = record["differences"]
     if (not isinstance(differences, list) or len(differences) > 32 or bool(differences) != (record["status"] == "different")
             or not all(isinstance(name, str) and asset.fullmatch(name) and ".." not in name for name in differences)):
@@ -59,7 +60,7 @@ def checked_finding(path, rid, head):
 
 def read_findings(folder, head, problems):
     findings = {}
-    for rid in LINUX_RIDS:
+    for rid in COMPARED_RIDS:
         for path in folder.rglob(f"{FINDING}-{rid}.json"):
             try:
                 findings[rid] = checked_finding(path, rid, head)
@@ -71,7 +72,7 @@ def read_findings(folder, head, problems):
 def trim_caches(differing, ended, problems):
     """Keep the two newest entries of each prefix. Of a platform whose library differed keep only what came after its run."""
     for job in CACHE_JOBS:
-        for rid in LINUX_RIDS:
+        for rid in (*LINUX_RIDS, *([MAC_RID] if job == "build" and MAC_RID in differing else [])):
             prefix = cache_prefix(job, rid)
             try:
                 listed = api(f"actions/caches?key={prefix}&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100")

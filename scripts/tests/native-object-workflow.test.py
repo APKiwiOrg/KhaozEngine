@@ -22,8 +22,9 @@ PRODUCT = Document("product-ci.yml", (ROOT / ".github/workflows/product-ci.yml")
 JOBS = PRODUCT["jobs"]
 BUILDS = tuple(f"native-build-{rid}" for rid in (*policy.LINUX_RIDS, *policy.TAKEOVER_RIDS))
 COMPARES = tuple(f"native-object-bytes-{rid}" for rid in policy.LINUX_RIDS)
+MAC_COMPARE = f"native-object-bytes-{policy.MAC_RID}"
 LIBRARY_ROSTER = {"test-secrets", "scope", *BUILDS, "native-worlddata", "native-pack", "native-smoke", "native-smoke-unsupported",
-                  *COMPARES, "ci-passed"}
+                  *COMPARES, MAC_COMPARE, "ci-passed"}
 EVENTS = ("pull_request", "merge_group", "push", "schedule", "workflow_dispatch")
 
 
@@ -165,13 +166,27 @@ class LibraryRunTests(unittest.TestCase):
                     "needs.scope.outputs.pr-full-skips": json.dumps(routes["full_non_test_skips"](event)),
                     **{f"needs.{name}.result": "success" for name in BUILDS},
                     "needs.native-worlddata.result": "success"})
-                for name in COMPARES:
+                for name in (*COMPARES, MAC_COMPARE):
                     with self.subTest(event=event, pr_full=pr_full, job=name):
                         self.assertFalse(run.runs(JOBS[name]))
                         excused = json.loads(run.value(finish["allow-skipped-always"]) or "[]")
                         if run.value(finish["full"]) != "true":
                             excused += run.value(finish["allow-skipped"]).split()
                         self.assertIn(name, excused)
+
+    def test_only_the_automatic_carry_dispatch_skips_the_mac_comparison(self):
+        for carry in ("true", "false"):
+            with self.subTest(carry=carry):
+                run = dispatched(True, **{"needs.scope.outputs.carry-native": carry,
+                                          "needs.native-build-osx-arm64.result": "success"})
+                self.assertEqual(carry == "false", run.runs(JOBS[MAC_COMPARE]))
+                required = run.text(step("ci-passed", "id", "library-skips")["env"]["REQUIRED"]).split()
+                self.assertEqual(carry == "false", MAC_COMPARE in required)
+        lookup = step("scope", "id", "takeover")
+        for actor, wanted in (("github-actions[bot]", True), ("maintainer", False)):
+            run = ScopedRun({"inputs.native-library": True, "inputs.carry-native": True,
+                             "github.ref": "refs/heads/main", "github.actor": actor, "steps.plan.outputs.native": "true"})
+            self.assertEqual(wanted, run.holds(run.condition(lookup["if"])))
 
     def test_the_package_smoke_of_a_library_run_takes_no_scarce_machine(self):
         for library, expected in ((True, set(policy.LINUX_RIDS)),
@@ -367,9 +382,11 @@ print(json.dumps(hosted["runs"] if path.startswith("actions/workflows/product-ci
         self.assertEqual(["main"], triggers["push"]["branches"])
         self.assertEqual(["native/**"], triggers["push"]["paths"])
         self.assertTrue(self.holds("dispatch", {"github.event_name": "push"}))
+        self.assertEqual([{"cron": "10 18 * * *"}], triggers["schedule"])
+        self.assertTrue(self.holds("dispatch", {"github.event_name": "schedule"}))
         self.assertFalse(self.holds("maintain", {"github.event_name": "push"}))
         jobs = self.workflow["jobs"]
-        self.assertEqual({"actions": "write"}, jobs["dispatch"]["permissions"])
+        self.assertEqual({"actions": "write", "contents": "read"}, jobs["dispatch"]["permissions"])
         self.assertEqual({"contents": "read", "actions": "write", "issues": "write"}, jobs["maintain"]["permissions"])
 
 

@@ -44,8 +44,9 @@ class SwitchTests(Fixture):
             run.update(*changes)
             attempt = run["run_attempt"]
             jobs = [dict(id=run["id"] * 10 + index, run_id=run["id"], run_attempt=attempt, head_sha=self.commit,
-                         name=f"Test: native-object-bytes-{rid}", conclusion=check)
-                    for index, (rid, check) in enumerate(zip(LINUX, checks))]
+                         name=f"Test: native-object-bytes-{rid}", conclusion="success" if check == "no-partner" else check,
+                         steps=[dict(name=policy.NO_PARTNER_STEP, conclusion="success")] if check == "no-partner" else [])
+                    for index, (rid, check) in enumerate(zip(policy.COMPARED_RIDS, checks))]
             (self.host / f"actions_runs_{run['id']}_attempts_{attempt}_jobs?per_page=100").write_text(
                 json.dumps(dict(total_count=len(jobs), jobs=jobs)))
             # GitHub leaves an unfinished run, and so one that is being rerun, out of a listing of completed runs.
@@ -100,6 +101,35 @@ class SwitchTests(Fixture):
             with self.subTest(case):
                 self.publish_library_runs(*runs)
                 self.assertEqual(expected, self.switch(issues=[]))
+
+    def test_mac_verdict_uses_comparisons_through_carries_and_missing_partners(self):
+        (self.host / "issues").write_text("[]")
+        for result, expected in (("success", "true"), ("failure", "false"), ("cancelled", "false")):
+            with self.subTest(result=result):
+                self.publish_library_runs(
+                    (result, ("success", "success", result)),
+                    ("success", ("success", "success", "no-partner")),
+                    ("failure", ("success", "success", "skipped"), {"display_title": policy.CARRY_TITLE}))
+                outputs = self.run_script("switch", GITHUB_EVENT_NAME="pull_request", GITHUB_REF=OWN, IMAGE_HASH="version")
+                self.assertEqual(expected, outputs["mac-reuse"])
+                self.assertEqual(LINUX, json.loads(outputs["reuse"]))
+
+    def test_a_night_skips_only_native_inputs_that_the_mac_compiled(self):
+        self.publish_library_runs(("success", ("success", "success", "no-partner")))
+        listing = self.host / "actions_runs_900_attempts_1_jobs?per_page=100"
+        data = json.loads(listing.read_text())
+        for conclusion, expected in (("skipped", "true"), ("success", "false")):
+            with self.subTest(conclusion=conclusion):
+                build = dict(data["jobs"][0], id=50, name=f"Build: native-{policy.MAC_RID}", conclusion="success",
+                             steps=[dict(name="Build and test macOS", conclusion=conclusion)])
+                listing.write_text(json.dumps(dict(total_count=4, jobs=[*data["jobs"], build])))
+                self.assertEqual(expected, self.run_script("mac-night")["build"])
+        self.another_tree()
+        self.assertEqual("false", self.run_script("mac-night")["build"])
+        (self.repo / "native/input.txt").write_text("New source")
+        self.git("add", "native/input.txt")
+        self.git("commit", "-qm", "Change native")
+        self.assertEqual("true", self.run_script("mac-night")["build"])
 
     def test_an_entry_that_the_run_would_restore_before_that_of_main_turns_reuse_off(self):
         group = {"event": "merge_group", "GITHUB_REF": QUEUE, "GITHUB_BASE_REF": ""}
@@ -350,6 +380,19 @@ if args[:1] == ['api'] and '-X' not in args:
     def test_a_difference_keeps_what_a_later_library_run_saved(self):
         self.finding()
         self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, self.report(ended="2026-12-30T07:30:00Z")[1])
+
+    def test_a_mac_object_difference_deletes_its_cache_and_opens_the_switch(self):
+        rid = policy.MAC_RID
+        self.finding(rid, differences=[f"objects/{rid}/CMakeFiles/Jolt.dir/body.cpp.o"])
+        self.answer(policy.LIBRARY_RUNS, {"workflow_runs": []})
+        key = policy.cache_prefix("build", rid)
+        self.answer(f"actions/caches?key={key}&ref=refs/heads/main", {"actions_caches": [
+            dict(id=201, key=key + "sdk-old", created_at="2026-12-30T08:00:00Z"),
+            dict(id=202, key=key + "sdk-next", created_at="2026-12-30T10:00:00Z")]})
+        calls, deleted = self.report()
+        self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114, 201}, deleted)
+        issue, = self.opened(calls)
+        self.assertEqual({rid}, policy.switched_off([{"title": issue[issue.index("--title") + 1]}]))
 
     def test_a_difference_is_reported_once(self):
         self.finding()

@@ -437,6 +437,9 @@ set_target_properties(stray PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SU
             fresh = compile_fixture(compile_all=True)
             self.assertEqual(fresh["reused_objects"], 0)
             self.assertEqual(fresh["build_library_sha256"], cold["build_library_sha256"])
+            reused_after_fill = compile_fixture()
+            self.assertEqual(reused_after_fill["reused_objects"], warm["reused_objects"])
+            self.assertEqual(reused_after_fill["build_library_sha256"], fresh["build_library_sha256"])
 
             wrapper = root / "unreadable-stats" / "ccache"
             wrapper.parent.mkdir()

@@ -221,6 +221,9 @@ class TakeOverTests(Fixture):
 class ReportTests(unittest.TestCase):
     """The maintenance of main after a library run, with the findings of that run as untrusted data."""
 
+    CACHES = "actions/caches?ref=refs/heads/main"
+    OLDER = {2, 3, 4, 12, 13, 14, 102, 103, 104, 112, 113, 114}
+
     GH = """#!{python}
 import json, os, sys
 from pathlib import Path
@@ -234,8 +237,14 @@ with (host / 'calls').open('a') as stream:
     print(json.dumps(call), file=stream)
 if args[:1] == ['api'] and '-X' not in args:
     name = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/').split('&sort')[0].replace('/', '_')
-    print((host / name).read_text() if (host / name).exists() else json.dumps([]) if name.startswith('issues') else
-          json.dumps(dict(actions_caches=[], workflow_runs=[], jobs=[])))
+    if name.startswith('actions_caches?'):
+        pages = json.loads((host / name).read_text())
+        if pages is None:
+            sys.exit(1)
+        print(json.dumps((pages if '--paginate' in args else pages[:1]) if '--slurp' in args else pages[0]))
+    else:
+        print((host / name).read_text() if (host / name).exists() else json.dumps([]) if name.startswith('issues') else
+              json.dumps(dict(workflow_runs=[], jobs=[])))
 """
 
     def setUp(self):
@@ -253,13 +262,22 @@ if args[:1] == ['api'] and '-X' not in args:
         self.good = self.commit("Start")
         self.commit("Merge pull request #12 from someone/@everyone-look")
         self.head = self.commit("Merge pull request #13 from someone/branch")
+        self.entries = []
         for job in ("build", "worlddata"):
             for offset, rid in enumerate(LINUX):
                 start = 100 * offset + (10 if job == "worlddata" else 0)
-                entries = [dict(id=start + age, key=f"native-objects-v1-{job}-{rid}-hash-{age}", created_at=f"2026-12-30T{10 - age:02}:00:00.5Z")
-                           for age in (1, 2, 3, 4)]
-                self.answer(f"actions/caches?key=native-objects-v1-{job}-{rid}-&ref=refs/heads/main",
-                            {"actions_caches": entries})
+                prefix = policy.cache_prefix(job, rid)
+                self.entries.extend(self.cache(start + age, prefix, age) for age in (1, 2, 3, 4))
+        self.list_caches(self.entries)
+
+    def cache(self, identifier, prefix, age, *, digest="a" * 64, ref="refs/heads/main"):
+        return dict(id=identifier, key=f"{prefix}{digest}-{identifier}", ref=ref,
+                    created_at=f"2026-12-30T{10 - age:02}:00:00.5Z")
+
+    def list_caches(self, *pages, total=None):
+        if total is None:
+            total = sum(map(len, pages))
+        self.answer(self.CACHES, [dict(total_count=total, actions_caches=entries) for entries in pages])
 
     def git(self, *args):
         return subprocess.check_output(
@@ -282,7 +300,7 @@ if args[:1] == ['api'] and '-X' not in args:
         folder.mkdir(exist_ok=True)
         (folder / f"native-object-compare-{rid}.json").write_text(json.dumps(record))
 
-    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None):
+    def report(self, code=0, ended="2026-12-30T09:30:00Z", done=None, run="900"):
         output = self.temp / "output"
         output.write_text("")
         (self.host / "calls").unlink(missing_ok=True)
@@ -290,11 +308,11 @@ if args[:1] == ['api'] and '-X' not in args:
             [sys.executable, "-B", str(SCRIPTS / "native-object-report.py"), str(self.findings)], cwd=self.temp,
             env={**os.environ, "PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                  "FIXTURE_HOST": str(self.host), "GITHUB_REPOSITORY": "APKiwiOrg/KhaozEngine",
-                 "LIBRARY_RUN_ID": "900", "LIBRARY_HEAD_SHA": self.head, "LIBRARY_ENDED": ended,
+                 "LIBRARY_RUN_ID": run, "LIBRARY_HEAD_SHA": self.head, "LIBRARY_ENDED": ended,
                  "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"},
             capture_output=True, text=True, timeout=60)
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
-        self.assertEqual("done=true\n" if code == 0 or done else "", output.read_text())
+        self.assertEqual("done=true\n" if run and (code == 0 or done) else "", output.read_text())
         calls = [json.loads(line) for line in (self.host / "calls").read_text().splitlines()]
         deleted = {int(call[-1].rpartition("/")[2]) for call in calls if "DELETE" in call}
         return calls, deleted
@@ -302,7 +320,7 @@ if args[:1] == ['api'] and '-X' not in args:
     def opened(self, calls):
         return [call for call in calls if call[:2] in (["issue", "create"], ["issue", "comment"])]
 
-    def test_without_a_difference_the_two_newest_entries_of_each_prefix_stay(self):
+    def test_without_a_difference_the_newest_entry_of_each_family_stays(self):
         for case, changes in (
             ("equal", {"status": "equal"}),
             ("no partner", {"status": "no-partner", "partner": None}),
@@ -316,7 +334,26 @@ if args[:1] == ['api'] and '-X' not in args:
                 if changes:
                     self.finding(**changes)
                 calls, deleted = self.report()
-                self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, deleted)
+                self.assertEqual(self.OLDER, deleted)
+                self.assertEqual([], self.opened(calls))
+
+    def test_retention_keeps_the_newest_across_keys_and_ignores_other_families_and_refs(self):
+        native = policy.cache_prefix("build", RID)
+        shader = "shader-stages-v1-Linux-X64-"
+        for case, entries, expected in (
+            ("a newer native key", [self.cache(501, native, 0, digest="b" * 64)], {1}),
+            ("another ref", [self.cache(502, native, 5, ref=OWN)], set()),
+            ("an adjacent native family", [self.cache(503, native + "extra-", 5)], set()),
+            ("shader keys", [self.cache(504, shader, 2), self.cache(505, shader, 1, digest="b" * 64)], {504}),
+            ("an adjacent shader family", [self.cache(506, shader, 2), self.cache(507, shader + "extra-", 5)], set()),
+        ):
+            with self.subTest(case):
+                unrelated = [dict(entry, key=f"unrelated-{index}", id=1000 + index)
+                             for index, entry in enumerate(self.entries * 6)]
+                complete = self.entries + unrelated + entries
+                self.list_caches(complete[:100], complete[100:])
+                calls, deleted = self.report(run="")
+                self.assertEqual(self.OLDER | expected, deleted)
                 self.assertEqual([], self.opened(calls))
 
     def test_a_difference_deletes_the_platform_and_opens_the_switch(self):
@@ -334,7 +371,7 @@ if args[:1] == ['api'] and '-X' not in args:
                 dict(name=f"Test: native-object-bytes-{RID}",
                      steps=[dict(name="Record a byte-equal library", conclusion=conclusion)])]})
         calls, deleted = self.report()
-        self.assertEqual({1, 2, 3, 4, 11, 12, 13, 14, 103, 104, 113, 114}, deleted)
+        self.assertEqual(self.OLDER | {1, 11}, deleted)
         issue, = self.opened(calls)
         self.assertEqual(["issue", "create"], issue[:2])
         labels = [issue[index + 1] for index, argument in enumerate(issue) if argument == "--label"]
@@ -349,14 +386,12 @@ if args[:1] == ['api'] and '-X' not in args:
 
     def test_a_difference_keeps_what_a_later_library_run_saved(self):
         self.finding()
-        self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, self.report(ended="2026-12-30T07:30:00Z")[1])
+        self.assertEqual(self.OLDER - {2, 12}, self.report(ended="2026-12-30T07:30:00Z")[1])
 
     def test_a_difference_is_reported_once(self):
         self.finding()
         issues = "issues?labels=native-object-cache-off&state=all&per_page=100"
-        for job in policy.CACHE_JOBS:
-            for rid in LINUX:
-                self.answer(f"actions/caches?key={policy.cache_prefix(job, rid)}&ref=refs/heads/main", {"actions_caches": []})
+        self.list_caches([])
         body = self.opened(self.report()[0])[0][-1]
         for case, issue, comments, expected in (
             ("a closed one of another run", {"state": "closed"}, [], "create"),
@@ -372,8 +407,15 @@ if args[:1] == ['api'] and '-X' not in args:
                 self.assertEqual([expected] if expected else [], [call[1] for call in self.opened(self.report()[0])])
 
     def test_a_job_that_github_let_down_is_not_done(self):
-        self.answer("actions/caches?key=native-objects-v1-build-linux-x64-&ref=refs/heads/main", {"message": "Bad gateway"})
-        self.assertEqual({103, 104, 113, 114, 13, 14}, self.report(code=1)[1])
+        for case, pages in (
+            ("failed", None),
+            ("truncated", [dict(total_count=len(self.entries) + 1, actions_caches=self.entries)]),
+            ("duplicate across pages", [dict(total_count=len(self.entries) + 1, actions_caches=entries)
+                                        for entries in (self.entries, self.entries[:1])]),
+        ):
+            with self.subTest(case):
+                self.answer(self.CACHES, pages)
+                self.assertEqual(set(), self.report(code=1)[1])
 
     def test_a_finding_that_is_not_what_the_check_writes_is_refused(self):
         for case, changes in (
@@ -390,7 +432,7 @@ if args[:1] == ['api'] and '-X' not in args:
                 self.finding(**changes)
                 calls, deleted = self.report(code=1, done=True)
                 self.assertEqual([], self.opened(calls))
-                self.assertEqual({3, 4, 13, 14, 103, 104, 113, 114}, deleted)
+                self.assertEqual(self.OLDER, deleted)
 
 
 def load_tests(loader, _tests, _pattern):

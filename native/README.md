@@ -8480,7 +8480,8 @@ The Linux build recipe installs [ccache 4.14.4](https://github.com/ccache/ccache
 from the SHA-256-pinned static archive for its RID. ccache is a build tool outside the stage toolchain
 identity. Pass `build-qualified.py --objects DIR` to reuse compiled objects. The build takes the
 installed ccache from `PATH` or an explicit `--ccache` path. Use `--compile-all` with `--objects`
-to compile every object and populate the cache. The build runs with direct mode off and checks the
+to compile every object and populate the cache at ccache compression level 9. Compression changes
+storage only, so an ordinary build can reuse the same object keys. The build runs with direct mode off and checks the
 compiler by content. Its preprocessor adds a digest of the arguments, expanded text and source and
 header bytes, including system headers, to the data that [ccache compares](https://ccache.dev/manual/4.14.4.html#_the_preprocessor_mode).
 The compiler audits remove only the configured ccache launcher.
@@ -8545,19 +8546,28 @@ group of its ref and replaces a waiting run too, so rerun a job when none waits,
 GitHub takes it from `main`. A push to `main` that changes `native/` dispatches the library run.
 
 The end of a library run wakes nothing, because the token of a workflow started it and GitHub sends no event for
-such a run. So the second job, `Deploy: native object caches`, runs whenever any Product CI run ends, of a pull
-request too. It takes nothing from that run. Its first step needs no checkout and asks GitHub for the finished
-library runs of `main` and for the artifact `native-library-done-<run>-<attempt>`, with which the job marks each
-one it is done with. It takes the oldest one after the last mark, and ends there when none is due. A rerun of a
-library run counts only while no newer one is done. One job works at a time.
+such a run. The second job, `Deploy: native object caches`, wakes when Product CI or Shader stage cache completes.
+It takes nothing from the run that woke it. It asks GitHub for the finished library runs of `main` and for the
+artifact `native-library-done-<run>-<attempt>`, with which the job marks each one it is done with. It takes the
+oldest one after the last mark. A rerun counts only while no newer one is done. One job works at a time.
 
-It then reads the `native-object-compare-<rid>` artifacts of the library run as data. It keeps the two newest cache
-entries of each job and platform. When a `status` says `different` it deletes all entries of that platform from
+Maintenance keeps the newest archive on `main` for each Linux object job and platform and each shader runner OS
+and architecture, even when no library is due. An incomplete or failed cache listing leaves the archives alone.
+A due library run also supplies its `native-object-compare-<rid>` artifacts as data. When a `status` says
+`different` it deletes all entries of that platform from
 before the end of that run and opens the switch issue, or comments on the open one, with the differing files and
 every landing since the last good comparison of a library run. A comparison is good when the bytes were equal to
 those of the landing and a run of the landing reused objects, since any other says nothing about the cache. It
 reports a difference once, also after the issue was closed. A library run that failed for any other reason reports
 no difference. When GitHub lets the job down it leaves no mark, and the next one tries again.
+
+The repository budgets 8.5 GB for lasting caches and 10 GB during fills. The budget uses the measured Linux
+archives before higher compression, around 2.50 GB for one generation of the four jobs. Sanitizer objects use
+around 0.45 GB for their newest generation, shader stages use 0.12 GB, Windows NuGet uses 1.29 GB and the other
+caches use 0.84 GB. The sanitizer workflow retains its newest archive and purges its family after a failed
+scheduled clean run. A fill can briefly hold both the old and new archives. The planned macOS generation has
+0.65 GB of room and brings the projected total to 5.86 GB lasting and 9.58 GB when the native, sanitizer and
+shader fills overlap. Make room before adding a cache family and check both budgets.
 
 Three things turn reuse off, and `Scope` reads them in each pull request and merge group run.
 

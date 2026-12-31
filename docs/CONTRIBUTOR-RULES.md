@@ -650,6 +650,8 @@ source that something moved, renamed or put back since its last build. A CI envi
 
 - Logs are in `native/out/gate/runs/<run>/<part>/`, one for each step, with test results beside them. The verdict names
   the log of each failed step, `summary.json` holds the whole result, and the last ten runs are kept.
+  A red part also prints each failed step and up to 50 failed tests with the first line of their message. With `build-slot`
+  that stands in the part's log under `~/.local/state/build-slot/logs/`, which outlives the worktree by some days.
 - `--list` prints the steps a run would take, why and for about how long, and runs nothing. `--no-receipts` runs every
   chosen step.
 - Delete `native/out/gate/` when a receipt or the gate's own Git index looks wrong. It also holds the record of the

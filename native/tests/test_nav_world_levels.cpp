@@ -47,14 +47,28 @@ TEST_SUITE("nav_world_levels") {
     }
 
     TEST_CASE("a body is under a deck that lies just its height over it, where floats make that a little less") {
-        auto map = storeys();
-        map.fill(0, 2.0F);
-        map.fill(1, 2.8F);
-        map.body_height = 0.8;
-        map.at({0, 10, 5}) = gap;
-        map.closed[{10, 5}] = {{2.0F, 0.8F, 0}};
-        const level_world world(map);
-        CHECK(world.ask({node{1, 2, 4}, {1, 18, 4}}, world.at(2.625F, 2.0F, 1.375F)).verdict == no);
+        struct deck_over {
+            float ground, deck;
+            double body;
+        };
+        // Up to 16,384 m from zero a float moves the gap by less than a millimetre.
+        constexpr float step_there = 1.0F / 1024.0F;
+        for (const auto& [ground, deck, body] : {deck_over{2.0F, 2.8F, 0.8},
+                                                 {16'383.0F, 16'383.0F + 819.0F * step_there, 819.99 * step_there},
+                                                 {-16'383.0F, -16'383.0F + 819.0F * step_there, 819.99 * step_there}}) {
+            CAPTURE(ground);
+            CHECK(deck - ground < static_cast<float>(body));
+            auto map = storeys();
+            map.fill(0, ground);
+            map.fill(1, deck);
+            map.body_height = body;
+            map.at({0, 10, 5}) = gap;
+            map.closed[{10, 5}] = {{ground, deck - ground, 0}};
+            const level_world world(map);
+            const map_leg along{node{1, 2, 4}, {1, 18, 4}};
+            CHECK(world.ask(along, world.at(2.625F, ground, 1.375F)).verdict == no);
+            CHECK(world.ask(along, world.at(2.625F, deck, 1.375F)).verdict == yes);
+        }
     }
 
     TEST_CASE("over one level alone a low and a large body are on it in the whole column where a leg ends") {

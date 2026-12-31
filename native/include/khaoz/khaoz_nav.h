@@ -621,7 +621,8 @@ typedef struct khaoz_nav_leg_body {
 /* UNSURE says that nothing there tells: beside a wall, over an edge, behind a hole, beyond the edge of the world, or */
 /* where a surface can slope up or down to the feet and carries no stand that says so. Go on towards the waypoint and */
 /* ask again. A waypoint always lies on a stand, and a body that rests in its column, on that stand, always gets YES. */
-/* Areas do not affect any of it. */
+/* Areas do not affect any of it. The ground has to lie within 16,384 m above or below zero. Beyond, a float rounds a */
+/* gap between two floors by more than the millimetre that this allows for. */
 /* A view answers from the newest list, and the ranks of a route only hold there while the route is current. Ask */
 /* khaoz_nav_route_step first, and again when a change may have come before the answer is used. */
 /* BLOCK says that no way gives YES and that one needs a block that exists and is not loaded. Between the middle of a */

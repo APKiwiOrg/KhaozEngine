@@ -3489,7 +3489,9 @@ a waypoint, on its stand, is always on the level of the leg, wherever in the col
 *Other floors.* A body is under a level that lies at least its height over the feet. It is on another floor when it fits
 between the level and a captured surface that the feet are nearer to, whether or not anybody may stand there. Any other
 body below a level is on its way up to it. A height is at least twice the radius here, and a step at least a
-millimetre, or a body without one would lose its own level to rounding.
+millimetre, or a body without one would lose its own level to rounding. Floors just the body's height apart can lie a
+millimetre closer. Two rounded heights stay within that up to 16,384 m above or below zero, so the ground has to lie
+there. Along X and Z the answers are the same 30 km out.
 
 Only the height in the middle of its column is known of a surface. Towards the feet it can rise or fall by a step for
 each cell, and on a slope a capsule rests above the floor straight under it, by up to

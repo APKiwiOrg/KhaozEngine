@@ -1179,7 +1179,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
   with the matching ABI version fails the probe for required leaf evidence or live origin records.
 - `JoltWorldOptions.Default` reserves 65,536 bodies instead of 4,096, so a tile world that installs one body per
-  collider (5,880 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
+  collider (9,328 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
   a body past the configured limit still refuses with `PhysicsWorldFailureReason.InsufficientCapacity`.
   [#2102](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first

@@ -56,7 +56,7 @@ class letter_pages {
 
     class letters {
       public:
-        letters(std::shared_ptr<const font> face, const letter_size& size) noexcept
+        letters(std::shared_ptr<const font> face, const letter_size& size)
             : face_(std::move(face)), size_(size),
               heights_(size.exact_heights ? letter_lines{} : face_->lines(), size.scale_y, size.growth) {}
 

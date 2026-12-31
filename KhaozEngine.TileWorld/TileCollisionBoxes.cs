@@ -8,7 +8,7 @@ namespace KhaozEngine.TileWorld;
 /// <summary>One authored collision box placed in the world, in absolute document metres: the box tile world physics
 /// builds and the tile editor draws and reports. Checked before it is handed out: every value is a finite float, every
 /// half extent is above 0, <see cref="Bottom"/> is below <see cref="Top"/>, <see cref="Orientation"/> is a unit
-/// quaternion, and the bounds physics declares for the box (<see cref="TileColliderBounds"/>) are finite. The
+/// quaternion, and the widened bounds physics declares for the box are finite. The
 /// orientation is the identity for a box whose whole turn is a quarter turn, with the half extents already along the
 /// world axes, and a yaw about +Y otherwise, with <see cref="YawDegrees"/> the turn clockwise seen from above.</summary>
 internal readonly record struct TilePlacedCollisionBox(Vector3 Centre, Vector3 HalfExtents, float Bottom, float Top,
@@ -65,8 +65,7 @@ internal readonly struct TileLoadedCorners
 /// object is placed. The ONE placement rule tile world physics builds its object colliders from and the tile editor
 /// draws and reports, so the two never disagree about where a seat is.
 /// <para>Planar: the box's local centre goes through the object's anchor and planar basis exactly as a walk surface
-/// rect does (<see cref="TileObjectPlacement.AnchorPlanar"/> and <see cref="TileObjectPlacement.PlanarBasis(TileObjectArchetype, int, out float, out float)"/>),
-/// and the box's own axes turn by the whole turn: the instance rotation, the archetype's yaw offset and the box's
+/// rect does. The box's own axes turn by the instance rotation, the archetype's yaw offset and the box's
 /// own yaw. Each of the two turns that is a whole number of quarter turns answers exact axes with no trigonometry,
 /// and a whole turn that is one makes the box axis-aligned.</para>
 /// <para>Vertical: the top is the standing height (the document height at the anchor) plus the box's

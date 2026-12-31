@@ -57,8 +57,8 @@ struct soil_tile {
 };
 
 /// Level ground at zero on the listed tiles and void elsewhere.
-test::region_draft soil_on(const std::vector<soil_tile>& soil) {
-    auto body = test::empty_region({0, 0});
+test::region_draft soil_on(const std::vector<soil_tile>& soil, region_coord region = {0, 0}) {
+    auto body = test::empty_region(region);
     body.planes.front().underlay.emplace(tiles_per_region);
     for (const auto& [x, z] : soil)
         test::set_tile(body.planes.front().underlay, z * 64 + x, 9);
@@ -115,6 +115,23 @@ TEST_SUITE("tiles_ground_ray") {
             CHECK((hit.found && hit.tile.x == 50 && hit.tile.z == 50));
             CHECK((is_at(hit.point, {50.5F, 0.0F, -50.5F}) && hit.distance_metres == 2.0F));
         }
+        CHECK_FALSE(outcome.failed());
+    }
+
+    TEST_CASE("GroundRayCrossesBetweenNegativeTiles") {
+        auto input = test::empty_world();
+        input.residents = {soil_on({{10, 11}}, {-1, -1})};
+        test::product_document document;
+        const auto world = document.publish(input);
+        const khaoz::fp::FpScope scope;
+        product_outcome outcome;
+        const auto hit =
+            raycast_ground(scope, *world.snapshot, {0, {-54.5F, 1.0F, 52.5F}, {1.0F, -1.0F, 0.0F}, 10.0F}, outcome);
+        REQUIRE(hit.found);
+        CHECK((hit.tile == tile_coord{-54, -53, 0}));
+        CHECK(hit.point.x == doctest::Approx(-53.5F));
+        CHECK(hit.point.y == doctest::Approx(0.0F));
+        CHECK(hit.point.z == 52.5F);
         CHECK_FALSE(outcome.failed());
     }
 

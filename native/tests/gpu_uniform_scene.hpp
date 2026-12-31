@@ -342,7 +342,7 @@ class uniform_scene {
         auto stage = record<khaoz_gpu_compute_program_desc>();
         stage.shader = &compute;
         stage.bindings = rows.data();
-        stage.binding_count = rows.size();
+        stage.binding_count = static_cast<uint32_t>(rows.size());
         stage.workgroup_x = stage.workgroup_y = stage.workgroup_z = 1;
         const auto sets = layout({.stage = KHAOZ_GPU_SHADER_COMPUTE, .count = 2, .dynamic = 1});
         auto desc = record<khaoz_gpu_compute_pipeline_desc>();

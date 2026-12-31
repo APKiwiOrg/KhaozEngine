@@ -10856,8 +10856,8 @@ Change that digest when policy semantics or inputs change. `TileWorldColliders.H
 built set. Contact registration, live environment identity, format 2 and runtime profile validation do not
 automatically persist this source or replace it. Matching expectations load, while changing only this source
 returns `SourcesChanged` naming `policy/colliders`, even with identical full collider hashes and tuning.
-Prefer authored inputs to `TileWorldColliders.Hash` for walk surfaces or collision boxes turned off a quarter turn, since that hash is
-not promised equal across x64 and ARM64. Rebake when any input, option, probed tuning field or the engine pin
+Turned walk surfaces and collision boxes use the engine's portable trigonometry before computing `TileWorldColliders.Hash`.
+Rebake when any input, option, probed tuning field or the engine pin
 changes, and keep a game test that loads the shipped bake and expects `Loaded`. Load also compares the normalized
 `KhaozEngine.Movement` assembly version. Any engine version change, a patch included, therefore requires
 regeneration and returns `EngineChanged`, even when the format and payload algorithm are unchanged. A backend fix
@@ -15645,15 +15645,16 @@ outside the umbrellas and registers through the physics seam. The code for build
 and stepping a body is in the package README's
 [Use](../KhaozEngine.TileWorld.Physics/README.md#use) section.
 
-`TileWorldColliders.Build(document, catalogs, options)` describes the loaded plane-0 regions as static colliders
-and registers nothing: one ground mesh per region from the same triangles the renderer draws, a box per blocked
+`TileWorldColliders.Build(document, catalogs, options)` requires a finite, positive tile size. It reads the
+native collider list, its widened bounds and hash, and the movement ground snapshot. It describes the loaded plane-0
+regions without registering anything: one ground mesh per region from the same triangles the renderer draws, a box per blocked
 wall edge, blocked tile and `Solid` or `Diagonal` object (or one per authored collision box when its archetype lists
 `collisionBoxes`), and a thin box under each walk surface. A walk surface whose placed values or turned corners
 a float cannot hold builds no collider, using the authored collision box check, while the other surfaces and
 objects still build. Bounds are checked as provenance declares them, with every corner transformed in float and
 widened by one representable value. The collider hash and movement registration digest cover the colliders built.
-`AddTo(world)`
-registers every collider. `AddTo(world, include)` registers a selected subset, and disposing the registration
+Treat ground mesh vertices and indices as read-only copies. A retained shape keeps the captured ground alive
+and rebuilds the arrays from that ground if collected. `AddTo(world)` registers every collider in order. `AddTo(world, include)` registers a selected subset, and disposing the registration
 removes its installed statics. `Ground` is the floor sampler, read from the drawn ground only, so a deck or a bridge holds a body up as a
 static and never becomes the floor. `Medium` puts feet in water only below a water body's surface. Their delegates
 are the ground-height, ground-normal and medium arguments of `CharacterMovement.Step`. `Hash` is a stable digest of

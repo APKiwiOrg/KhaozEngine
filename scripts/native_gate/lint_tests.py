@@ -4,6 +4,7 @@ import functools
 import posixpath
 import re
 
+from .lint_steps import TIDY
 from .steps import Step, python
 from .tree import GateError
 
@@ -25,10 +26,12 @@ class LintTest(Step):
 
     def tools(self):
         tools = self.gate.tools
-        return [tools.python(), tools.describe("cmake", "--version"), tools.describe("ninja", "--version"), *tools.compiler()]
+        tidy = [tools.describe(*tools.clang_tidy(), "--version")] if TIDY in self.details["reads"] else []
+        return [tools.python(), tools.describe("cmake", "--version"), tools.describe("ninja", "--version"), *tools.compiler(), *tidy]
 
     def perform(self, log):
-        self.call(log, *python(f"scripts/{self.details['test']}.py"), folder=self.gate.root / "native")
+        tidy = {"CLANG_TIDY": self.gate.tools.clang_tidy()[0]} if TIDY in self.details["reads"] else {}
+        self.call(log, *python(f"scripts/{self.details['test']}.py"), folder=self.gate.root / "native", environment=tidy)
         return {}
 
 

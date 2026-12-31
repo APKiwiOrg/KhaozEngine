@@ -4,6 +4,7 @@ Checks: >
   cppcoreguidelines-avoid-malloc,
   cppcoreguidelines-pro-type-const-cast,
   cppcoreguidelines-pro-type-reinterpret-cast,
+  custom-*,
   modernize-use-default-member-init,
   modernize-use-nullptr,
   modernize-use-override,
@@ -12,3 +13,27 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*'
 SystemHeaders: false
+# Run it with scripts/clang-tidy.sh, which switches these rules on.
+CustomChecks:
+  - Name: size-into-fewer-bits
+    Query: |
+      let call ignoringParenImpCasts(callExpr())
+      let sum ignoringParenImpCasts(binaryOperator(hasEitherOperand(call)))
+      let value ignoringParenImpCasts(anyOf(callExpr(), binaryOperator(hasEitherOperand(anyOf(call, sum)))))
+      match implicitCastExpr(
+        hasCastKind("CK_IntegralCast"),
+        unless(hasParent(explicitCastExpr())),
+        unless(hasParent(initListExpr(hasType(isInteger()), hasParent(explicitCastExpr())))),
+        hasType(hasCanonicalType(anyOf(
+          asString("unsigned int"), asString("int"), asString("unsigned short"), asString("short"),
+          asString("unsigned char"), asString("signed char"), asString("char"),
+          asString("const unsigned int"), asString("const int"), asString("const unsigned short"), asString("const short"),
+          asString("const unsigned char"), asString("const signed char"), asString("const char")))),
+        hasSourceExpression(allOf(
+          hasType(hasCanonicalType(anyOf(asString("unsigned long"), asString("unsigned long long")))),
+          anyOf(value, ignoringParenImpCasts(conditionalOperator(anyOf(hasTrueExpression(value), hasFalseExpression(value)))))))
+      ).bind("size")
+    Diagnostic:
+      - BindName: size
+        Message: this size needs a cast, because MSVC refuses it in fewer bits even when it is a constant (C4267)
+        Level: Warning

@@ -310,7 +310,7 @@ public sealed unsafe class TileLayoutTests
         CheckVocabulary<khaoz_tiles_outcome_kind>(6, "46aefdf2f6f26064668c9270b6849534a769ee3aaa8cb66326f7bfd5d92d3318");
         CheckVocabulary<khaoz_tiles_outcome_parameter>(9, "6033aa164c1f40b5a9b93b0f6449f8f470511efa74b18d88a332672235824950");
         CheckVocabulary<khaoz_tiles_outcome_field>(11, "b2aef639d1e8c4171846f3d0d280f2396abe31206bfb595e07ca751b284797fa");
-        CheckVocabulary<khaoz_tiles_collider_kind>(2, "91b46a86f33b3d21add2512f8bd0aade5d08ba28116773f6339537ab96be712a");
+        CheckVocabulary<khaoz_tiles_collider_kind>(5, "4cf55e7c8b6587acddcd7cf638e5f829e88252107445401ec824b9474f19e62d");
         CheckVocabulary<khaoz_tiles_outcome_presence>(3, "1b2c0b7d10cd3d57ebbf72313996a95c7a9727e13d3aa1854c8078fb8697d116");
         CheckLayout<khaoz_tiles_tile_coord>(12, 4,
             (nameof(khaoz_tiles_tile_coord.x), 0),

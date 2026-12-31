@@ -794,6 +794,62 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, []), suite)
 
+    def test_prebuilt_managed_projects_require_results_from_vstest(self):
+        driver = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        run = driver["run_managed_tests"]
+
+        def vstest(command, **kwargs):
+            self.assertEqual(command[:2], ["dotnet", "vstest"])
+            self.assertIn(f"/TestCaseFilter:{driver['NATIVE_FILTER']}", command)
+            self.assertEqual(kwargs["env"]["KE_NATIVE_TESTS"], "1")
+            output = Path(next(arg.partition(":")[2] for arg in command if arg.startswith("/ResultsDirectory:")))
+            output.mkdir(parents=True)
+            ET.ElementTree(results("managed", cases)).write(output / "native.trx")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "Quick.Tests.csproj"
+            project.write_text("<Project/>")
+            assembly = root / "bin/Release/net10.0/Quick.Tests.dll"
+            assembly.parent.mkdir(parents=True)
+            assembly.touch()
+            with patch.dict(run.__globals__, {"ROOT": root}), \
+                    patch("subprocess.run", side_effect=vstest), \
+                    patch.dict(run.__globals__, {"current_library_digest": lambda *_: "digest",
+                                                "stage_test_output": lambda *args, **kwargs: None}):
+                # Keep the real required-results checker while the test host returns a fixture TRX.
+                with patch("runpy.run_path", return_value=REQUIRED_TEST_GATE):
+                    cases = ["A native case"]
+                    run([project.name], root, prebuilt_domains="physics")
+                    cases = []
+                    with self.assertRaises(ValueError) as stopped:
+                        run([project.name], root, prebuilt_domains="physics")
+                    print(f"Empty prebuilt project: {stopped.exception}", flush=True)
+
+    def test_prebuilt_managed_projects_refuse_other_library_bytes(self):
+        from managed_test_output import check_library_copies
+        from native_stage import LIBRARIES, sha256
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            name = LIBRARIES["osx-arm64"]
+            flat = output / name
+            runtime = output / "runtimes/osx-arm64/native" / name
+            runtime.parent.mkdir(parents=True)
+            flat.write_bytes(b"current Mac library")
+            runtime.write_bytes(flat.read_bytes())
+            digest = sha256(flat)
+            check_library_copies(output, digest)
+            for fault in (None, b"stale Mac library", b"\x7fELF Linux library"):
+                with self.subTest(fault=fault):
+                    if fault is None:
+                        runtime.unlink()
+                    else:
+                        runtime.write_bytes(fault)
+                    with self.assertRaises(ValueError) as stopped:
+                        check_library_copies(output, digest)
+                    print(f"Library copy fault {fault!r}: {stopped.exception}", flush=True)
+
     def test_registered_managed_project_refuses_skipped_cases(self):
         suite = "managed"
         names = ["passing native case", "second native case"]

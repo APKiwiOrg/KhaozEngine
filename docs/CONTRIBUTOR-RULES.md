@@ -392,8 +392,10 @@ Red, cancelled or missing nights are recorded in that platform's issue. See [Nig
 
 Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
 and fixture archive uploaded by `Build: native-<rid>`. Each RID has its own build and managed test job
-so stage consumers can proceed when the matching build passes. `Test: native-worlddata-<rid>` runs the
-native world data tests of Linux and Windows beside the build. The package waits for all four
+so stage consumers can proceed when the matching build passes. For macOS, a Linux job compiles the
+registered managed tests after Scope and archives their portable Release output. The Mac job checks
+the archive's tree, stages the Mac library and fixtures, and runs the assemblies with VSTest.
+`Test: native-worlddata-<rid>` runs the native world data tests of Linux and Windows beside the build. The package waits for all four
 builds. A failed or cancelled required build fails `CI passed` and its selected consumers cannot pass
 by skipping. Retained-stage consumers require a successful producer run.
 
@@ -649,7 +651,7 @@ that it tests. It takes the library from there, and without one most of its jobs
 `Confirm the library source` then waits for the native tests of that platform, up to 90 minutes after the GPU jobs, and
 only green ones count. See [Library of a GPU run started by hand](CROSS-PLATFORM.md#library-of-a-gpu-run-started-by-hand).
 
-The jobs of `windows-vulkan-native` take 48 to 126 minutes. Start that run together with the final gate and not after
+The jobs of `windows-vulkan-native` take 16 to 48 minutes. Start that run together with the final gate and not after
 it. A change of code that draws enters the merge queue once the run is finished and green.
 
 | Exit code | Meaning |

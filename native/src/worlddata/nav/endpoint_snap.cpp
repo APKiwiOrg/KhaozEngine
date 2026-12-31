@@ -1,14 +1,14 @@
 #include "endpoint_snap.hpp"
+#include "worlddata/tiles/whole_number.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace khaoz::worlddata::nav {
 
 endpoint_snap::endpoint_snap(const layer& grid, ground_point point, snap_reach reach) noexcept
     : grid_(&grid), point_(point), radius_(reach.radius), query_x_(grid.managed_cell_of(point.x, point.z).x),
       query_z_(grid.managed_cell_of(point.x, point.z).z),
-      last_ring_(managed_int(std::ceil(reach.distance / grid.grid.cell_size))) {
+      last_ring_(tiles::ceil_i32(reach.distance / grid.grid.cell_size)) {
     const int64_t right = grid.grid.width - 1;
     const int64_t bottom = grid.grid.height - 1;
     // Rings nearer than the grid or beyond its farthest cell hold none of its cells.

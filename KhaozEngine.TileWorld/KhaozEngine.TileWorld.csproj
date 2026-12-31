@@ -29,9 +29,7 @@
     <!-- The authored-bed facts read strict corner heights directly, the same internal read the ground
          mesher's optical audit uses. -->
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
-    <!-- The collider builder places object boxes with the same quarter-turn basis the renderer uses
-         (TileObjectPlacement.PlanarBasis and AnchorPlanar), so a box can never drift from its drawn model, and builds
-         authored collision boxes through the one placement rule ke-tileedit draws them with (TileCollisionBoxes). -->
+    <!-- Tile physics reads native collider rows and captures ground from the held version. -->
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Physics" />
     <!-- The physics tests read the same triangle and arithmetic as the sampler for contact and water checks. -->
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Physics.Tests" />

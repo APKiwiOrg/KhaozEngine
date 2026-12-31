@@ -7111,7 +7111,9 @@ loads their squares, changes the rows and every value of `map.json`, and `worldd
 Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
 and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
 and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
-its marker must keep its place. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
+its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
+and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and
+numbers among many pages. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
 allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of
 them, and the same window reads the same files, the same bytes and takes the same memory. Only the rows of the start
 page grow, one for each region.

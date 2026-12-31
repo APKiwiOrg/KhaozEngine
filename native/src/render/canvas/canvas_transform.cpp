@@ -47,13 +47,18 @@ vector intersect(const std::array<vector, 2>& boxes) noexcept {
 bool has_area(const vector& bounds) noexcept { return bounds[0] < bounds[2] && bounds[1] < bounds[3]; }
 
 vector snap_bounds(const transform& mapping, const vector& bounds) noexcept {
-    if (mapping.x[1] != 0 || mapping.y[0] != 0)
+    if (!axis_aligned(mapping))
         return bounds;
-    const auto snap = [](float coordinate, const vector& row, size_t axis) {
-        return (std::nearbyint(coordinate * row[axis] + row[2]) - row[2]) / row[axis];
+    const auto snap = [](float first, float last, float scale, float offset) -> point {
+        const auto low = std::nearbyint(first * scale + offset);
+        auto high = std::nearbyint(last * scale + offset);
+        if (last > first && high == low)
+            high += std::copysign(1.0F, scale);
+        return {(low - offset) / scale, (high - offset) / scale};
     };
-    return {snap(bounds[0], mapping.x, 0), snap(bounds[1], mapping.y, 1), snap(bounds[2], mapping.x, 0),
-            snap(bounds[3], mapping.y, 1)};
+    const auto x = snap(bounds[0], bounds[2], mapping.x[0], mapping.x[2]);
+    const auto y = snap(bounds[1], bounds[3], mapping.y[1], mapping.y[2]);
+    return {x[0], y[0], x[1], y[1]};
 }
 
 point device_inset(const transform& inverse, float pixels) noexcept {

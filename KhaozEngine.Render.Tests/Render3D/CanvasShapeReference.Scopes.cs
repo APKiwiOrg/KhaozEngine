@@ -59,21 +59,43 @@ internal static partial class CanvasShapeReference
             var b = new Vector2(MathF.Round(offset.X + 1.5f * scale), MathF.Round(offset.Y + 2.5f * scale));
             boxes[i] = new Vector4(a.X, a.Y, b.X - a.X, b.Y - a.Y);
             rows.BeginTransform(Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(offset.X, 9.1f));
-            rows.Box(new Vector4(0, 0, 1.4f, 1), Blue, flags: (uint)KHAOZ_CANVAS_SNAP);
+            rows.Box(new Vector4(0, 0, 1.4f, CanvasRows.HairlineWidth), Blue, flags: (uint)KHAOZ_CANVAS_SNAP);
             rows.EndTransform();
             lines[i] = new Vector4(a.X, 9, MathF.Round(offset.X + 1.4f * scale) - a.X, 1);
         }
         return (x, y) =>
         {
             var p = new Vector2(x + 0.5f, y + 0.5f);
-            foreach (var box in boxes)
-                if (InRect(box, p) && !InRect(box + new Vector4(1, 1, -2, -2), p))
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                var box = boxes[i];
+                float width = Math.Max(1, MathF.Round(scales[i]));
+                if (InRect(box, p) && !InRect(box + new Vector4(width, width, -2 * width, -2 * width), p))
                     return Blue;
+            }
             foreach (var line in lines)
                 if (InRect(line, p))
                     return Blue;
             return Vector4.Zero;
         };
+    }
+
+    static Func<int, int, Vector4> SnappedShadowAndClip(CanvasRows rows)
+    {
+        const uint snap = (uint)KHAOZ_CANVAS_SNAP;
+        const uint knockout = (uint)KHAOZ_CANVAS_SHADOW_KNOCKOUT;
+        var bounds = new Vector4(2.2f, 2, 6.8f, 4);
+        rows.BeginTransform(Matrix3x2.CreateScale(1.25f) * Matrix3x2.CreateTranslation(0.45f, 0.45f));
+        rows.Shadow(bounds, Vector4.Zero, Red, Vector2.Zero, 1.6f, 0, snap | knockout);
+        rows.BeginClip(bounds, flags: snap);
+        rows.Box(bounds, Blue, flags: snap);
+        rows.EndClip();
+        rows.EndTransform();
+
+        var snapped = new Vector4(3, 3, 9, 5);
+        var shadow = new Vector4(1, 1, 13, 9);
+        return (x, y) => Integrate(x, y, p =>
+            InRect(snapped, p) ? Blue : InRounded(shadow, new Vector4(2), p) ? Red : Vector4.Zero);
     }
 
     static Func<int, int, Vector4> ArcModes(CanvasRows rows)

@@ -40,6 +40,8 @@ static_assert(sizeof(khaoz_canvas_fill) == 208);
 
 [[nodiscard]] bool finite(float coordinate) noexcept;
 [[nodiscard]] bool make_primitive(const khaoz_canvas_row& row, uint32_t index, instance& output);
+void fit_frame_margins(instance& output, point size) noexcept;
+void snap_primitive(instance& output, const transform& mapping, const transform& inverse) noexcept;
 void require_fill(const khaoz_canvas_fill& fill, uint32_t index);
 
 } // namespace khaoz::render::canvas

@@ -84,7 +84,7 @@ TEST_SUITE("CanvasPlan") {
         inner.bounds[0] = 1;
         auto border = box({0, 0, 4, 4});
         border.flags = KHAOZ_CANVAS_SNAP;
-        border.parameters[0] = 1;
+        border.parameters[0] = 0.0001F;
         khaoz_canvas_row unclip{};
         unclip.kind = KHAOZ_CANVAS_CLIP_END;
         khaoz_canvas_row unscale{};
@@ -101,6 +101,48 @@ TEST_SUITE("CanvasPlan") {
         const auto clips = display.clips();
         REQUIRE(clips.size() == 2);
         CHECK(clips[1].meta[0] == 1);
+    }
+
+    TEST_CASE("A collapsed group validates its rows and keeps the following drawing visible") {
+        for (const auto kind : {KHAOZ_CANVAS_TRANSFORM_BEGIN, KHAOZ_CANVAS_LAYER_BEGIN}) {
+            for (const float scale : {0.0F, 0.0001F}) {
+                auto group = box({0, 0, 5, 5});
+                group.kind = kind;
+                group.parameters[0] = 0.5F;
+                group.extra[0] = group.extra[5] = scale;
+                group.extra[2] = 1500;
+                khaoz_canvas_row end{};
+                end.kind = kind == KHAOZ_CANVAS_LAYER_BEGIN ? KHAOZ_CANVAS_LAYER_END : KHAOZ_CANVAS_TRANSFORM_END;
+                const auto hidden = box({0, 0, 2, 2}, {1, 0, 0, 1});
+                const auto visible = box({1, 1, 2, 2}, {0, 1, 0, 1});
+                std::array rows{group, hidden, end, visible};
+
+                plan display;
+                display.read({rows});
+                REQUIRE(display.instances().size() == 1);
+                CHECK(display.instances()[0].color == vector{0, 1, 0, 1});
+
+                rows[1].bounds[2] = -1;
+                try {
+                    display.read({rows});
+                    FAIL_CHECK("The invisible box was accepted with a negative width");
+                } catch (const input_failure& failure) {
+                    CHECK(failure.reason == KHAOZ_CANVAS_REASON_NEGATIVE_SIZE);
+                    CHECK(failure.row == 1);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("A narrow frame preserves the ratio of its opposing margins") {
+        auto frame = box({0, 0, 12, 6});
+        frame.kind = KHAOZ_CANVAS_FRAME;
+        frame.extra[4] = frame.extra[6] = 8;
+        frame.extra[5] = 4;
+        frame.extra[7] = 8;
+        instance prepared{};
+        REQUIRE(make_primitive(frame, 0, prepared));
+        CHECK(prepared.extra[1] == vector{6, 2, 6, 4});
     }
 
     TEST_CASE("A mismatched end and an unclosed scope identify the responsible row") {

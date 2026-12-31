@@ -2043,7 +2043,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
+            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
                           "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
                           "fill-modes", "picture-corners")
         ),
@@ -2075,7 +2075,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalCanvasShapesMatchCpuReference(shape: "{shape}")'
-            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "arc-modes",
+            for shape in ("corners", "samplers", "frames", "arc", "triangle", "fills", "clips", "transforms", "snapping", "snapped-shadow-clip", "arc-modes",
                           "shadow-outer", "shadow-inset", "shadow-cutout", "shadow-solid", "layers", "mask", "inline-layer",
                           "fill-modes", "picture-corners")
         ),

@@ -22,6 +22,7 @@ class scope {
         transform mapping;
         vector bounds;
         bool isolated;
+        bool hidden;
     };
 
     explicit scope(std::vector<clip>& clips) noexcept : clips_(clips) {}
@@ -33,6 +34,7 @@ class scope {
     void open_layer(const layer_control& control);
     void close_layer(uint32_t row);
     [[nodiscard]] const transform& mapping() const noexcept { return current_.mapping; }
+    [[nodiscard]] bool hidden() const noexcept { return current_.hidden; }
     [[nodiscard]] vector visible_extent(vector target) const noexcept;
 
   private:
@@ -44,6 +46,7 @@ class scope {
         uint32_t row{};
         uint32_t kind{};
         bool clip_is_rect{};
+        bool hidden{};
     };
 
     struct marker {

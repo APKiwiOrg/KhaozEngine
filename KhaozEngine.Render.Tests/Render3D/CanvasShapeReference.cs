@@ -26,6 +26,7 @@ internal static partial class CanvasShapeReference
         "clips" => Clips(rows),
         "transforms" => Transforms(rows),
         "snapping" => Snapping(rows),
+        "snapped-shadow-clip" => SnappedShadowAndClip(rows),
         "arc-modes" => ArcModes(rows),
         "layers" => Layered(rows),
         "mask" => MaskedLayer(rows, texture),

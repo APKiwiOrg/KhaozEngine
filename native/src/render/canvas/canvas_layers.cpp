@@ -64,8 +64,6 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
         throw input_failure{KHAOZ_CANVAS_REASON_OPACITY, index};
     const auto motion = layer_motion(row);
     const auto display = motion.then(scopes_.mapping());
-    if (!display.inverse())
-        throw input_failure{KHAOZ_CANVAS_REASON_TRANSFORM, index};
     const auto bounds = source_bounds(row);
     const auto image = mask_binding({.index = row.data, .row = index});
     const bool moved = opacity == 1 && row.data == 0 && translation_only(motion);
@@ -82,13 +80,17 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
              .device_pixels = false};
 
     if (moved) {
-        scopes_.open_layer({.row = index, .mapping = display, .bounds = bounds, .isolated = false});
+        scopes_.open_layer(
+            {.row = index, .mapping = display, .bounds = bounds, .isolated = false, .hidden = invisible_});
+        invisible_ = scopes_.hidden();
         return;
     }
 
     const auto available = scopes_.visible_extent(surface_extent(recording_.targets()[target_]));
-    const auto layout = crop_layer({.bounds = bounds, .available = available}, display, limit_);
-    invisible_ = invisible_ || opacity == 0 || !layout;
+    const auto layout = !invisible_ && !scopes_.hidden() && opacity > 0
+                            ? crop_layer({.bounds = bounds, .available = available}, display, limit_)
+                            : std::nullopt;
+    invisible_ = !layout;
     if (!invisible_) {
         target_ = recording_.add(layout->size);
         layer.crop = layout->crop;
@@ -101,8 +103,11 @@ void layers::open(const khaoz_canvas_row& row, uint32_t index) {
             layer.mask_bounds = {first[0], first[1], last[0], last[1]};
         }
     }
-    scopes_.open_layer(
-        {.row = index, .mapping = layout ? layout->content : transform{}, .bounds = bounds, .isolated = true});
+    scopes_.open_layer({.row = index,
+                        .mapping = layout ? layout->content : transform{},
+                        .bounds = bounds,
+                        .isolated = true,
+                        .hidden = invisible_});
 }
 
 void layers::close(uint32_t index) {

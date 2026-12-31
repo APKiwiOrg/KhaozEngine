@@ -2738,25 +2738,56 @@ It reports a skip when the root has none. Hosted checks require it to pass.
 
 ### Canvas area
 
-The render domain's [canvas ABI](include/khaoz/khaoz_canvas.h) records a batch of 2D rows into an open GPU
-command list on Metal or Vulkan. The framebuffer has one single-sample color target. Engine tests are the current callers. A canvas belongs to one device and creating thread. Callers
-own their device, textures, framebuffer and command list. They submit or discard recorded lists before destroying
-the canvas.
+The render domain's [canvas ABI](include/khaoz/khaoz_canvas.h) records 2D rows into a caller-owned open
+command list on Metal or Vulkan. The framebuffer has one single-sample color target. A canvas belongs to its
+creating device and thread. The caller submits or discards recorded lists before destroying the canvas.
 
-A fixed 128-byte input row identifies a primitive or a scope. The tables hold pictures, their samplers and fills.
-A fill has up to eight stops. Table references start at one and zero selects the row's own color or the absence of a picture. Clip, transform and
-layer ends close the innermost scope of the same kind. The combined nesting limit is 32. Validation finishes before the first command. A row refusal
-reports the input row index and a structured reason.
+Coordinates have a top-left origin. An affine transform maps author units to device pixels. A row accepts straight
+RGBA in the target's color space and writes premultiplied RGBA. The additive flag writes the same premultiplied
+RGB with zero output alpha. Rows keep input order. Untextured rows can share draws with adjacent pictures. A
+change of picture or sampler starts another draw.
 
-Drawing preserves input order. An untextured row can use the same draw as adjacent pictures. A change of picture
-or sampler separates the draws. Clips intersect in the shader. Coordinates use a top-left origin, with affine
-transforms mapping author units to device pixels. Snap flags resolve device-pixel edges and hairlines before upload.
-Color enters as straight alpha in the target's color space and leaves the shader premultiplied.
+Each row is 128 bytes. The four 32-bit words are `kind`, `flags`, `fill` and `data`, followed by vec4s at
+byte offsets 16, 32, 48 and 64 for `bounds`, `radii`, `color` and `parameters`. The twelve `extra` floats
+start at byte 80. Rectangular bounds use x, y, width and height. Four corner radii run top left, top right,
+bottom right and bottom left. Array field indices in the table start at zero.
 
-Isolated layers record into pooled color targets before their parents. The host target draws last. The layer applies
-opacity and optional mask alpha during the composite. An unmasked full-opacity group under a translation can draw
-directly. A successful nonempty call leaves the host framebuffer bound with full viewport and scissor. Callers set
-their graphics pipeline and resource bindings before drawing again.
+| Row | Fields |
+|---|---|
+| Box | `bounds`, `radii` and `color` describe the fill. A nonzero `fill` selects the fill table. `parameters[0]` is the inside border width. `extra[0..3]` is its straight RGBA. |
+| Picture | `bounds`, `radii` and `color` describe the rectangle and tint. `parameters` gives the source UV x, y, width and height. `data` names a picture. |
+| Frame | Uses the picture fields. `extra[0..3]` gives fractional source margins and `extra[4..7]` gives destination margins in author units. Both run left, top, right and bottom. Opposing destination margins shrink proportionally when the frame is smaller. `extra[8..9]` gives horizontal and vertical repeat periods in author units. Separate flags repeat the edges or center. |
+| Arc | `bounds.xy` is the center. `parameters` gives inner radius, outer radius, start angle and signed sweep in radians. `color` or `fill` paints the ring section. |
+| Triangles | One triangle per row. `bounds` holds positions A and B. `radii.xy` holds position C, and `radii.zw` holds UV A. `parameters` holds UV B and UV C. `color` is color A. `extra[0..7]` holds colors B and C. `data` can name a picture. |
+| Shadow | `bounds` and `radii` describe the original box. `parameters` gives x and y offset, spread and Gaussian sigma, all in author units. Flags choose inset or outer knockout. `color` is the shadow tint. |
+| Clip begin and end | The begin row takes `bounds` and `radii`. The shader intersects nested clips. |
+| Transform begin and end | `extra[0..2]` and `extra[4..6]` on the begin row contain the two affine rows. Each row has x coefficient, y coefficient and translation. |
+| Layer begin and end | The begin row clips its content to `bounds`. `parameters[0]` is opacity from zero to one. `extra` carries the same affine fields as a transform. A nonzero `data` selects a picture whose alpha masks the composite. |
+
+Clip, transform and layer ends close the innermost scope of the same kind. The combined nesting limit is 32.
+A group with a collapsed transform still validates its rows and contributes no drawing. The snap flag on a box,
+picture, frame, clip begin or shadow rounds axis-aligned edges to device pixels. A positive side that would
+collapse becomes one pixel. A positive snapped border scales to device pixels, rounds and has a one-pixel minimum.
+A very small positive row width produces a one-pixel hairline. Bit value 4 is reserved.
+
+Picture and fill references start at one. Zero means no picture or the row's own color. A 16-byte picture has a
+device-owned texture handle, point or linear sampling, and a reserved word. A 208-byte fill has a kind, stop count,
+optional repeating picture reference and a reserved word. Its `geometry` is start and axis for a linear fill, or
+center and x and y radii for a radial fill. `tile` is x, y, width and height for the repeating picture. The first
+`stop_count` offsets and RGBA quadruples in `offsets` and `colors` hold up to eight stops, in strictly increasing
+order from zero to one. Solid fills use one stop. Validation checks call tables even when their entries are unused.
+
+Validation finishes before recording commands. Float inputs must be finite and have magnitude at most 10,000,000.
+A refusal carries a structured reason and the first responsible row, or `KHAOZ_CANVAS_NO_ROW` for a packet or an
+unreferenced table entry.
+
+Isolated layers draw before their parents and the host draws last. Unturned layers use whole device pixels with
+the complete display scale. Turned layers sample the captured image through the affine map. Isolated targets keep
+the host color format when it has alpha. Other formats use RGBA8 or RGBA16F according to the host's numeric type.
+The pool groups image extents in steps and returns idle images to the device. In-flight recordings retain their images.
+`layer_pool_bytes` reports the bytes of image storage held by the pool. Full-opacity unmasked translation groups draw
+directly. A successful nonempty call leaves the host framebuffer bound with a full viewport and scissor. Callers bind
+their graphics state again before continuing.
 
 ### Producers area
 

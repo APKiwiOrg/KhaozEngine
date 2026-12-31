@@ -63,7 +63,8 @@ enum khaoz_canvas_reason {
     KHAOZ_CANVAS_REASON_NESTING,
     KHAOZ_CANVAS_REASON_SCOPE,
     KHAOZ_CANVAS_REASON_TRANSFORM,
-    KHAOZ_CANVAS_REASON_OPACITY
+    KHAOZ_CANVAS_REASON_OPACITY,
+    KHAOZ_CANVAS_REASON_MARGIN
 };
 
 typedef struct khaoz_canvas_picture {
@@ -83,6 +84,7 @@ typedef struct khaoz_canvas_fill {
     float colors[32];
 } khaoz_canvas_fill;
 
+/* The Canvas area in native/README.md defines the row fields, flags and tables. */
 typedef struct khaoz_canvas_row {
     uint32_t kind;
     uint32_t flags;

@@ -8781,8 +8781,8 @@ Nothing that ships reads the cache, and the qualified shipping builds compile ev
 Only [Native sanitizer cache](../.github/workflows/native-sanitizer-cache.yml) saves it, on `main` after a change of
 the native tree. Pull requests and merge groups read it. Its daily run compiles everything from nothing and runs the
 tests, so a wrongly reused object shows within a day. When the scheduled run does not pass it deletes the
-sanitizer archives on `main`, also when its checkout failed. Every build then compiles from nothing until a run on
-`main` saves new objects.
+sanitizer archives on `main`, also when its checkout failed. Once they are gone, every build compiles from nothing
+until a run on `main` saves new objects. An archive that could not be deleted leaves that step red.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

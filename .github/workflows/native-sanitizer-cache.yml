@@ -107,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           caches="repos/$GITHUB_REPOSITORY/actions/caches"
-          listed=$(gh api "$caches?ref=refs/heads/main&key=$KEY&per_page=100")
+          listed=$(gh api --paginate "$caches?ref=refs/heads/main&key=$KEY&per_page=100")
           ids=$(jq -r --arg key "$KEY" '.actions_caches[] | select(.key | test("^\($key)[0-9]+$")) | .id' <<< "$listed")
           kept=0
           for id in $ids; do gh api -X DELETE "$caches/$id" || kept=1; done

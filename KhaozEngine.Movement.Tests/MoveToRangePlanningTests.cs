@@ -68,7 +68,6 @@ public sealed partial class MoveToRangePlanningTests
         }
     }
 
-    [Trait(WholeMapOnly.Reason, WholeMapOnly.WorkUnits)]
     [Fact]
     public void TwoStraightenedMoversShareOneWorkspaceAndKeepTheirOwnFallback()
     {
@@ -82,9 +81,24 @@ public sealed partial class MoveToRangePlanningTests
         HoldPending(raw, At(0.5f), Far, context);
         HoldPending(shortened, At(0.5f), Far, context);
         Assert.Equal(1, pool.Waits);
-        for (int call = 2; call <= RawSlicesAtQuotaSeven(); call++)
-            HoldPending(raw, At(0.5f), Far, context);
-        AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), Tick(raw, At(0.5f), Far, context));
+        RangeSteering admitted;
+        if (navigation.Map.Routes is NavWorldRouteMap)
+        {
+            int remaining = 1024;
+            do
+            {
+                admitted = Tick(raw, At(0.5f), Far, context);
+                if (admitted.Status != RangeMoveStatus.WaitingForPath) break;
+                Assert.True(raw.PlanningPending);
+            } while (--remaining > 0);
+        }
+        else
+        {
+            for (int call = 2; call <= RawSlicesAtQuotaSeven(); call++)
+                HoldPending(raw, At(0.5f), Far, context);
+            admitted = Tick(raw, At(0.5f), Far, context);
+        }
+        AssertSteering(new(Vector2.UnitX, RangeMoveStatus.Following), admitted);
         AssertRoute(raw, NavPathStatus.Complete, [1.5f, 2.5f, 3.5f, 4.5f]);
         Assert.Null(raw.Straightener.LastStraightened);
         HoldPending(shortened, At(0.5f), Far, context);

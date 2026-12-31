@@ -69,3 +69,4 @@ render.Cpu.ProducersMemory
 render.Cpu.ProducersTerrain
 render.Cpu.ProducersTileGround
 render.Cpu.ProducersUnsupported
+render.Cpu.ProducersWindowPlants

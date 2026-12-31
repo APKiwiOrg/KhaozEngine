@@ -18,7 +18,7 @@ public sealed class TileWorldRoofClusterSubmissionTests
     public void Mixed_cluster_without_individual_geometry_submits_only_the_merged_shadow()
     {
         var backend = new Backend();
-        using var renderer = new PropClusterRenderer(backend, PropHlod.BuildMergedMeshMeasured, static (_, _) => { });
+        using var renderer = new PropClusterRenderer(backend, PropClusterNative.Build, static (_, _) => { });
         PropLayer layer = Layer();
         var built = renderer.BuildCpu(new PropClusterBuildRequest(Key, 1, new RectArea(0, -64, 64, 0), layer, Placements));
         renderer.Apply(Key, built.WithPlacementBatch(Array.Empty<PropPlacement>()));
@@ -34,7 +34,7 @@ public sealed class TileWorldRoofClusterSubmissionTests
     public void Failed_rebuild_checks_the_retained_merged_generation_visibility()
     {
         var backend = new Backend();
-        using var renderer = new PropClusterRenderer(backend, PropHlod.BuildMergedMeshMeasured, static (_, _) => { });
+        using var renderer = new PropClusterRenderer(backend, PropClusterNative.Build, static (_, _) => { });
         PropLayer layer = Layer();
         renderer.Apply(Key, renderer.BuildCpu(new PropClusterBuildRequest(Key, 1, new RectArea(0, -64, 64, 0), layer, Placements)));
         renderer.Apply(Key, new PropClusterCpuBuild(Key, 2, new RectArea(0, -64, 64, 0), layer,
@@ -126,7 +126,7 @@ public sealed class TileWorldRoofClusterSubmissionTests
     {
         public int Visible;
         public int MergedShadows;
-        public MeshHandle LoadMesh(GltfMesh mesh) => new(10);
+        public MeshHandle LoadMesh(PropClusterMesh mesh) => new(10);
         public void UnloadMesh(MeshHandle mesh) { }
         public int DrawProps(IReadOnlyList<PropPlacement> placements, PropLayer layer, Vector3 focus, float floor)
         {

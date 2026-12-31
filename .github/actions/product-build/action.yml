@@ -11,8 +11,13 @@ inputs:
     description: Optional one-based test part and total, separated by a slash.
     default: ''
   stage-source:
-    description: Whether the host native stage is current or retained.
-    required: true
+    description: Whether the host native stage is current or retained. A packing job stages none.
+    default: current
+  output:
+    description: >-
+      Empty compiles the roots here. pack compiles them without the native library and uploads the output that the
+      other jobs read. take uses that upload instead of compiling, for a test part or for all that the job without one reads.
+    default: ''
 outputs:
   sql-catalog:
     description: Whether the catalog SQL suite is selected.
@@ -35,15 +40,11 @@ runs:
     - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
       with:
         dotnet-version: '10.0.x'
-    - name: Install spirv-val
+    # A part that takes long says as much about its machine as about its tests.
+    - name: Print the processor
+      if: inputs.output != 'pack'
       shell: bash
-      run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq spirv-tools
-    - uses: ./.github/actions/slangc-cache
-      with:
-        save: ${{ inputs.test-part == '' }}
-    - uses: ./.github/actions/shader-stage-cache
+      run: sh scripts/print-processor-facts.sh
     - name: Prepare the selected solutions
       id: plan
       shell: bash
@@ -51,6 +52,7 @@ runs:
         FULL: ${{ inputs.full }}
         SEGMENTS: ${{ inputs.segments }}
         TEST_PART: ${{ inputs.test-part }}
+        OUTPUT: ${{ inputs.output }}
       run: |
         mkdir -p obj/ci-product
         plan=obj/ci-product/selection.json
@@ -60,6 +62,8 @@ runs:
           --include-candidate-gate --solutions obj/ci-product "${args[@]}" > "$plan"
         echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
         echo "world-data=$(jq -r '.world_data_tests | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
+        echo "shader-build=$(jq -r '.shader_build' "$plan")" >> "$GITHUB_OUTPUT"
+        echo "takes=$(jq -r --arg output "$OUTPUT" '$output == "take" and (.output_roots | length > 0)' "$plan")" >> "$GITHUB_OUTPUT"
         for name in sql-catalog sql-accounts sql-server; do
           echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
         done
@@ -67,15 +71,31 @@ runs:
           echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
             '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
         done
+    # The tests of the shader build tool run spirv-val and slangc themselves, so their part needs both without compiling.
+    - name: Install spirv-val
+      if: inputs.output != 'take' || steps.plan.outputs.shader-build == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq spirv-tools
+    - uses: ./.github/actions/slangc-cache
+      if: inputs.output != 'take' || steps.plan.outputs.shader-build == 'true'
+      with:
+        save: ${{ inputs.test-part == '' }}
+    - uses: ./.github/actions/shader-stage-cache
+      if: inputs.output != 'take'
     - name: Stage khaoz_native for x64 tests
-      if: steps.plan.outputs.native-test-stage == 'true'
+      if: inputs.output != 'pack' && steps.plan.outputs.native-test-stage == 'true'
       uses: ./.github/actions/physics-test-stage
       with:
         source: ${{ inputs.stage-source }}
         rid: linux-x64
         world-data: ${{ steps.plan.outputs.world-data }}
     - name: Restore and build Release
+      if: inputs.output != 'take'
       shell: bash
+      env:
+        KhaozNativeStageLater: ${{ inputs.output == 'pack' }}
       run: |
         test "$RUNNER_ARCH" = X64
         mkdir -p local-feed
@@ -88,3 +108,38 @@ runs:
           printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
           exit 1
         fi
+    - name: Archive the output that other jobs read
+      if: inputs.output == 'pack'
+      shell: bash
+      run: python3 -B scripts/ci-product-output.py pack obj/ci-product/selection.json "$RUNNER_TEMP/product-test-output"
+    # One artifact for all archives, because an upload step for each part would name the number of parts a second time.
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      if: inputs.output == 'pack'
+      with:
+        name: product-test-output
+        path: ${{ runner.temp }}/product-test-output
+        if-no-files-found: error
+        retention-days: 1
+        compression-level: 0
+        overwrite: ${{ github.run_attempt > 1 }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: steps.plan.outputs.takes == 'true'
+      with:
+        name: product-test-output
+        path: ${{ runner.temp }}/product-test-output
+    - name: Unpack the output that this job reads
+      if: steps.plan.outputs.takes == 'true'
+      shell: bash
+      run: |
+        test "$RUNNER_ARCH" = X64
+        python3 -B scripts/ci-product-output.py take obj/ci-product/selection.json "$RUNNER_TEMP/product-test-output"
+    - name: Restore the unpacked projects
+      if: steps.plan.outputs.takes == 'true'
+      shell: bash
+      run: |
+        mkdir -p local-feed
+        dotnet restore obj/ci-product/output.slnx
+    - name: Stage khaoz_native in the unpacked output
+      if: steps.plan.outputs.takes == 'true'
+      shell: bash
+      run: dotnet msbuild obj/ci-product/output.slnx -t:StageNativeTestOutput -p:Configuration=Release -p:VSTestNoBuild=true

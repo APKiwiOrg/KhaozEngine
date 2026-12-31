@@ -9,6 +9,7 @@ name: ci
 #     proved, and the run cites that run's URL. Not found, or any doubt (API error, pagination gap, a
 #     response outside the query): the full sequence plus publish, as a dispatch runs it. Reuse cannot
 #     chain, because only workflow_dispatch runs qualify and a dispatch always runs everything.
+#     A tag publishes only after the metal-gate job found a green complete Metal suite at its commit.
 #   * Push (main) and pull_request run scripts/ci-selective-test.sh, which builds and tests only the
 #     slice the diff affects (empty on a docs-only push). The unconditional water gates below
 #     still build, test and create a private census-proof package. This path never publishes.
@@ -131,9 +132,31 @@ jobs:
           fi
           [ "$rc" -le 1 ]
 
+  # A release needs a green complete Metal suite of its own commit, because a landing runs only a part of it. Without one a
+  # v* tag builds and publishes nothing, also in a dispatch on the tag. Any other dispatch only reports the state.
+  metal-gate:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/metal_suite_runs.py
+            scripts/release-metal-gate.py
+          sparse-checkout-cone-mode: false
+      - name: Look for a green complete Metal suite at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release-metal-gate.py
+
   build-test-pack:
-    needs: prior-gate
-    if: ${{ !cancelled() }}
+    needs: [prior-gate, metal-gate]
+    if: ${{ !cancelled() && (needs.metal-gate.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-26.04
     # Includes three minutes for hosted stage retries.
     timeout-minutes: 63
@@ -158,51 +181,20 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      # The whole-tree convention guards, run unconditionally: every event, both paths, before the
-      # dotnet setup below and outside ci-selective-test.sh's docs-only skip (a docs-only push is exactly
-      # when the dash and prose guards matter most). They are seconds-fast text sweeps over tracked files,
-      # so there is nothing to gate them on. .githooks/pre-commit covers the cheaper STAGED legs at commit
-      # time, calling the staged modes of the same scripts. Tree mode is what catches a commit that bypassed
-      # the hook (--no-verify, another IDE, the GitHub web UI), which no staged leg can see. Each script
-      # exits 1 on a violation and 0 clean, so the default bash -e shell fails the job on the first one.
-      # Both ratchets, though, exit 0 with only a stderr notice when their baseline file is missing, which
-      # is right for propagating this step into a repo that has not adopted them and wrong here, where a
-      # deleted baseline would silently disarm the gate rather than fail it. The two test -f lines assert
-      # the baselines exist before either ratchet runs.
-      # check-file-size.sh --tree earns its place next to the compile-time KESIZE analyzer because the
-      # analyzer only sees what the compiler sees, and the selective path builds a slice of the solution:
-      # growth in an unaffected project would otherwise reach main uninspected. Mirrors the game repos'
-      # "Repo convention checks" step in build-test.yml (issue #554).
-      # check-fp-control-tests.sh --tree keeps every source that can change a floating point control in a
-      # floating point test assembly. It reads source and project text, so like the others it needs no build, and a
-      # source-only change that the selective slice would not route to the rump architecture tests still meets it.
-      - name: Repo convention checks (dash ban + prose ratchet + file-size ratchet + instruction budget + scratch check + home paths + floating point control tests)
+      # These run on every event, also after a change of documents alone, and catch a commit that went past the hook.
+      # The file size check stays beside the compile-time analyzer, which sees only the projects that a run builds.
+      - name: Repo convention checks and their tests
         run: |
-          test -f .prose-baseline
-          test -f .filesize-baseline
-          sh scripts/check-dashes.sh --tree
-          sh scripts/check-prose.sh --tree
-          sh scripts/check-home-paths.sh --tree
+          python3 -B scripts/check_conventions.py
           sh scripts/tests/check-home-paths.test.sh
-          sh scripts/check-file-size.sh --tree
-          sh scripts/check-agent-instructions.sh --tree
-          sh scripts/check-scratch.sh --tree
           sh scripts/tests/check-scratch.test.sh
           sh scripts/tests/tree-guards.test.sh
           sh scripts/tests/check-doc-versions.test.sh
           sh scripts/tests/check-test-health.test.sh
-          sh scripts/check-fp-control-tests.sh --tree
           sh scripts/tests/check-fp-control-tests.test.sh
-          python3 -B scripts/check-managed-renderer-tests.py
-          python3 -B scripts/check-vulkan-skips.py
-          python3 -B scripts/check-required-test-names.py
           python3 -B scripts/tests/check-managed-renderer-tests.test.py
           python3 -B scripts/tests/check-vulkan-skips.test.py
           python3 -B scripts/tests/check-required-test-names.test.py
-      # Fail fast if the docs' "current version" declarations drifted from Directory.Build.props. Runs
-      # on every event, both paths, so a selective docs-only push is still guarded.
-      - name: Check doc version consistency
-        run: ./scripts/check-doc-versions.sh
       - name: Agent hook and instruction tests
         run: |
           sh scripts/tests/check-agent-instructions.test.sh

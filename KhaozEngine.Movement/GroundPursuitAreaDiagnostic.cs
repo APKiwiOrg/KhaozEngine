@@ -12,7 +12,7 @@ internal static class GroundPursuitAreaDiagnostic
         if (navigation?.AreaExclusionSource is not { } source) return detail;
         // Only a validated walking route under the original policy witnesses an area-specific refusal.
         // Keep the same bounded query policy, and never steer or admit this diagnostic route.
-        var planner = new RouteStraightener(source.Planner, source.Space, source.AllowsSegment);
+        var planner = new GroundPlanner(source, straighten: true);
         NavPath path = planner.FindPath(feet, goal, radius, budget);
         return GroundPursuitRoute.Validate(path, source.Space, goal, feet, source.AllowsSegment, out _) == GroundPursuitDetail.None
             ? GroundPursuitDetail.ExcludedArea : detail;

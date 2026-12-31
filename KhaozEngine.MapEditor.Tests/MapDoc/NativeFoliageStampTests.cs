@@ -22,7 +22,6 @@ namespace KhaozEngine.Tests.MapDoc;
 /// <summary>Finalization stamps travel from the pure result through shared command state, staging, the final callback,
 /// accepted state and replay, reusing captured sides and rebuilding only a stale one. The context preflight refuses
 /// before any snapshot copy on every entry.</summary>
-[Collection(McpWireCollection.Name)]
 public sealed class NativeFoliageStampTests
 {
     [Fact]

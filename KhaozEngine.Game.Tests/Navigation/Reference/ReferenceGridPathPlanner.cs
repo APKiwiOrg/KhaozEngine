@@ -1,5 +1,3 @@
-// Frozen allocating reference after the #1712 spatial-bound ruling for 23.3.0.
-// Keep independent of production scratch. Change only with an evidenced reference update.
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -8,27 +6,13 @@ using KhaozEngine.Navigation;
 
 namespace KhaozEngine.Tests.Navigation;
 
-/// <summary>
-/// Grid A* implementation of <see cref="IPathPlanner"/> over a <see cref="NavSpace"/>. A query snaps
-/// both endpoints onto a passable cell, then takes a line-of-sight fast path when the goal is directly
-/// visible on the start's layer, otherwise runs an 8-connected A* search. The search prevents diagonal
-/// corner-cutting (a diagonal step needs both orthogonal companions passable), crosses layers over
-/// <see cref="NavSpace.Links"/> (each link is a graph edge whose meters cost is precomputed per
-/// <see cref="NavLinkKind"/>: a <see cref="NavLinkKind.Stair"/> costs at least its spatial span and one source cell, a
-/// <see cref="NavLinkKind.Hop"/> costs the constructor's <c>hopCostCells</c> cells, its far endpoint
-/// re-checked for the agent radius), caps its work at <see cref="PathQueryBudget.MaxExpandedNodes"/>
-/// expansions, and on an unreachable goal returns a <see cref="NavPathStatus.Partial"/> route to the
-/// closest node it reached (or <see cref="NavPath.Unreachable"/> when it never got past the start).
-/// The raw cell chain is then string-pulled: within each same-layer run it greedily keeps only the
-/// farthest cell still in clear line of sight from the current anchor, collapsing collinear or
-/// diagonally-clear runs to a few turn waypoints. Both endpoints of every link crossing are always
-/// emitted (paths never smooth across a layer change), a <see cref="NavLinkKind.Hop"/> crossing's landing
-/// waypoint carries <see cref="NavWaypointKind.Hop"/>, and a completed path's final waypoint follows
-/// the exact-goal rule from snapping (keeping the replaced waypoint's kind). Node addressing spans every layer
-/// (<c>layerOffset[layer] + z * width + x</c>), so the search, the closed set, and the link map share
-/// one flat index space. Deterministic: fixed neighbor order and a monotone insertion counter break
-/// every tie the same way.
-/// </summary>
+/// <summary>A route of the reference search with the facts that its plain arrays give: the price of its cells, how
+/// many cells were opened, and whether the straight way was free.</summary>
+internal readonly record struct ReferenceRoute(NavPath Path, double Price, int Expanded, bool InSight = false);
+
+/// <summary>A second grid search, written plainly and apart from the engine's, that judges its answers. It allocates
+/// whole-map arrays for each question and knows neither slices nor the refusal before a search. The grids, the space
+/// and the graph are input for both, and no other code of the engine's planner may be called here.</summary>
 internal sealed partial class ReferenceGridPathPlanner : IRegionPathPlanner
 {
     /// <summary>Diagonal step-cost multiplier over the orthogonal step (in cell units).</summary>
@@ -52,18 +36,8 @@ internal sealed partial class ReferenceGridPathPlanner : IRegionPathPlanner
     /// <summary>Total node count across every layer, the length of the search's per-node arrays.</summary>
     readonly int _totalNodes;
 
-    /// <summary>Link edges as an adjacency list: source node id to its reachable node ids each paired with
-    /// its precomputed traversal cost in meters. Built once from <see cref="NavSpace.Links"/> (directed, so
-    /// a two-way stair contributes two entries). A <see cref="NavLinkKind.Stair"/> link costs at least its spatial span and
-    /// its source layer's <see cref="NavGrid.CellSize"/>, a
-    /// <see cref="NavLinkKind.Hop"/> link costs <see cref="_hopCostCells"/> of them. The far endpoint's own
-    /// passability is still checked at expansion time.</summary>
-    readonly Dictionary<int, List<(int ToId, float CostMeters)>> _linkEdges;
-
-    /// <summary>The directed node-id pairs of every <see cref="NavLinkKind.Hop"/> link, keyed by the same
-    /// flat node ids the adjacency uses. Reconstruction consults this to stamp
-    /// <see cref="NavWaypointKind.Hop"/> on a hop crossing's landing waypoint.</summary>
-    readonly HashSet<(int FromId, int ToId)> _hopEdges;
+    /// <summary>The links that leave a node, in the order of the map.</summary>
+    readonly Dictionary<int, List<(int ToId, float CostMeters, NavLinkKind Kind)>> _linkEdges;
 
     /// <summary>Cost of crossing a <see cref="NavLinkKind.Hop"/> link, in multiples of the source layer's
     /// <see cref="NavGrid.CellSize"/>. Set from the constructor knob.</summary>
@@ -97,8 +71,7 @@ internal sealed partial class ReferenceGridPathPlanner : IRegionPathPlanner
         _totalNodes = total;
 
         _spatialBound = new ReferencePlannerSpatialBound(_space, _traversal, LinkCost);
-        _linkEdges = new Dictionary<int, List<(int ToId, float CostMeters)>>();
-        _hopEdges = new HashSet<(int FromId, int ToId)>();
+        _linkEdges = new Dictionary<int, List<(int ToId, float CostMeters, NavLinkKind Kind)>>();
         foreach (NavLink link in traversal?.Links ?? _space.Links)
         {
             int fromId = _layerOffset[link.FromLayer] + link.FromZ * layers[link.FromLayer].Width + link.FromX;
@@ -107,63 +80,58 @@ internal sealed partial class ReferenceGridPathPlanner : IRegionPathPlanner
             float costMeters = LinkCost(link, _spatialBound.Distance(
                 link.FromLayer, link.FromX, link.FromZ, link.ToLayer, link.ToX, link.ToZ));
 
-            if (!_linkEdges.TryGetValue(fromId, out List<(int ToId, float CostMeters)>? targets))
+            if (!_linkEdges.TryGetValue(fromId, out List<(int ToId, float CostMeters, NavLinkKind Kind)>? targets))
             {
-                targets = new List<(int ToId, float CostMeters)>();
+                targets = [];
                 _linkEdges[fromId] = targets;
             }
-            targets.Add((toId, costMeters));
-
-            if (link.Kind == NavLinkKind.Hop)
-                _hopEdges.Add((fromId, toId));
+            targets.Add((toId, costMeters, link.Kind));
         }
     }
 
-    /// <summary>
-    /// Finds a route from <paramref name="start"/> to <paramref name="goal"/> for an agent of
-    /// <paramref name="agentRadius"/>, within <paramref name="budget"/>. Resolves each endpoint's
-    /// layer via <see cref="NavSpace.LayerAt"/> (surface-aware for layered bakes, falling back to
-    /// the <see cref="NavSpace.LayerOf"/> Y band for height-less grids), snaps both onto a passable cell
-    /// within <see cref="PathQueryBudget.SnapRadius"/> (failing that, returns
-    /// <see cref="NavPath.Unreachable"/>), then tries the same-layer line-of-sight fast path before
-    /// falling through to the A* search, which routes within and across layers.
-    /// </summary>
     public NavPath FindPath(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
+        => Ask(start, goal, agentRadius, budget).Path;
+
+    /// <summary>The route to a point with the facts of its search.</summary>
+    internal ReferenceRoute Ask(Vector3 start, Vector3 goal, float agentRadius, PathQueryBudget budget)
     {
         ValidateTraversalRadius(agentRadius);
         int startLayer = _space.LayerAt(start);
         int goalLayer = _space.LayerAt(goal);
-
-        NavGrid startGrid = _space.Layers[startLayer];
-        NavGrid goalGrid = _space.Layers[goalLayer];
-
-        var startXz = new Vector2(start.X, start.Z);
         var goalXz = new Vector2(goal.X, goal.Z);
+        Vector2? startPoint = SnapToPassable(startLayer, _space.Layers[startLayer], new Vector2(start.X, start.Z),
+            agentRadius, budget.SnapRadius, out _);
+        Vector2? goalSnap = SnapToPassable(goalLayer, _space.Layers[goalLayer], goalXz, agentRadius, budget.SnapRadius,
+            out bool goalSnappedOwnCell);
+        if (startPoint is not { } from || goalSnap is null) return new(NavPath.Unreachable, 0d, 0);
 
-        Vector2? startPoint = SnapToPassable(startLayer, startGrid, startXz, agentRadius, budget.SnapRadius, out _);
-        if (startPoint is null)
-        {
-            return NavPath.Unreachable;
-        }
-
-        Vector2? goalSnap = SnapToPassable(goalLayer, goalGrid, goalXz, agentRadius, budget.SnapRadius, out bool goalSnappedOwnCell);
-        if (goalSnap is null)
-        {
-            return NavPath.Unreachable;
-        }
-
-        // The goal keeps its exact query position only when that position's own cell was passable and
-        // won the snap outright. Otherwise the nearest passable cell center stands in for it.
+        // The goal keeps its exact place only when its own cell won the snap.
         Vector2 goalPoint = goalSnappedOwnCell && _traversal is null ? goalXz : goalSnap.Value;
-
-        // Same layer with a clear straight shot is the trivial one-waypoint case. Everything else runs
-        // the A* search, which also carries cross-layer routing over the link edges.
-        if (_traversal is null && _spatialBound.Scale == 1f && startLayer == goalLayer && HasLineOfSight(startGrid, startPoint.Value, goalPoint, agentRadius))
+        if (_traversal is null && _spatialBound.Scale == 1d && startLayer == goalLayer &&
+            HasLineOfSight(_space.Layers[startLayer], from, goalPoint, agentRadius))
         {
-            return new NavPath(NavPathStatus.Complete, new[] { new NavWaypoint(goalPoint, goalLayer) });
+            double dx = (double)from.X - goalPoint.X, dz = (double)from.Y - goalPoint.Y;
+            return new(new NavPath(NavPathStatus.Complete, new[] { new NavWaypoint(goalPoint, goalLayer) }),
+                Math.Sqrt(dx * dx + dz * dz), 0, InSight: true);
         }
 
-        return RunAStar(startLayer, startPoint.Value, goalLayer, goalPoint, agentRadius, budget);
+        return RunAStar(startLayer, from, goalLayer, goalPoint, agentRadius, budget);
+    }
+
+    /// <summary>The factor below which no step or link is cheaper than its length.</summary>
+    internal double PriceBound => _spatialBound.Scale;
+
+    /// <summary>Whether a search from either point starts in one cell.</summary>
+    internal bool SharesStart(Vector3 first, Vector3 second, float agentRadius, float snapRadius)
+        => StartCell(first, agentRadius, snapRadius) is { } cell && StartCell(second, agentRadius, snapRadius) == cell;
+
+    (int Layer, int X, int Z)? StartCell(Vector3 feet, float agentRadius, float snapRadius)
+    {
+        int layer = _space.LayerAt(feet);
+        NavGrid grid = _space.Layers[layer];
+        if (SnapToPassable(layer, grid, new Vector2(feet.X, feet.Z), agentRadius, snapRadius, out _) is not { } centre) return null;
+        (int x, int z) = grid.CellOf(centre.X, centre.Y);
+        return (layer, x, z);
     }
 
     /// <summary>

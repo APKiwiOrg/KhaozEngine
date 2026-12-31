@@ -6,10 +6,12 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
+[Trait("MacLanding", "KhaozEngine.TileWorld")]
 public sealed class VersionedSaveRefusalTests
 {
     [Theory]
     [InlineData("tileSize", TileWorldRefusal.ManifestTileSizeInvalid, "tileSize", false)]
+    [InlineData("negative tileSize", TileWorldRefusal.ManifestTileSizeInvalid, "tileSize", false)]
     [InlineData("planeHeight", TileWorldRefusal.ManifestJsonMalformed, "planeHeight", false)]
     [InlineData("marker", TileWorldRefusal.ManifestJsonMalformed, "markers.name", true)]
     [InlineData("planes", TileWorldRefusal.RegionPlaneCountMismatch, null, true)]
@@ -35,6 +37,7 @@ public sealed class VersionedSaveRefusalTests
         switch (invalid)
         {
             case "tileSize": doc.TileSize = float.NaN; break;
+            case "negative tileSize": doc.TileSize = -1; break;
             case "planeHeight": doc.PlaneHeight = float.PositiveInfinity; break;
             case "marker": marker.Name = null!; break;
             case "planes": doc.PlaneCount = 0; break;

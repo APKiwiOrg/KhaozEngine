@@ -19,16 +19,45 @@ from native_gate.children import Children, group_exists
 from native_gate.gate import without_comments
 from native_gate.jobs import Job
 from native_gate.lint_steps import mac_sources
+from native_gate.lint_tests import LONG, WORKFLOW, reached, started
 from native_gate.locks import part_lock, run_lock
 from native_gate.native_steps import NativeCompile
 from native_gate.parts import result_path
-from native_gate.planner import Part, check_writes
+from native_gate.planner import Part, check_writes, hosted_gpu_runs
 from native_gate.receipts import Receipts, read_json, write_json
 from native_gate.rosters import NAMESPACE, read_results
 from native_gate.run import FAILED, PASSED, Summary, _collect
 from native_gate.shader_caches import shader_cache
 from native_gate.steps import Step, StepFailed
 from native_gate.tree import GateError, Tree
+
+
+class HostedGpuRuns(unittest.TestCase):
+    def asked(self, path):
+        return [command.partition(" -f ")[2] for command in hosted_gpu_runs({path}, "main")]
+
+    def test_a_change_of_the_renderer_asks_for_the_whole_hosted_gpu_run(self):
+        metal, vulkan, windows = "legs=metal-native -f renderer=native", "legs=vulkan-native -f renderer=both", "legs=windows-vulkan-native"
+        for path, legs in {
+                "native/src/gpu/gpu.cpp": [metal, vulkan], "native/src/render/render.cpp": [metal, vulkan],
+                "KhaozEngine.Render3D/Scene.cs": [metal, vulkan],
+                "KhaozEngine.Render3D/Shaders/sky.slang": [metal, vulkan], "native/src/gpu/vulkan/device.cpp": [metal, vulkan, windows],
+                "KhaozEngine.Gpu.Vulkan/Backend.cs": [metal, vulkan, windows], "native/src/audio/audio.cpp": [],
+                "native/src/platform/tests/test_platform_replay.cpp": [],
+                "native/src/gpu/presentation/win32_vulkan_window.cpp": [metal, vulkan, windows], "native/managed/NativeGpuApi.cs": [metal, vulkan],
+                "KhaozEngine.Terrain.Render3D/Cover.cs": [metal, vulkan], "build/KhaozEngine.Shaders.targets": [metal, vulkan]}.items():
+            with self.subTest(path):
+                self.assertEqual(self.asked(path), legs)
+
+    def test_a_change_of_the_metal_windows_asks_for_the_hosted_run_that_opens_them(self):
+        ordinary, both, vulkan = "legs=metal-native -f renderer=ordinary", "legs=metal-native -f renderer=both", "legs=vulkan-native -f renderer=both"
+        for path, legs in {
+                "KhaozEngine.Windowing/AppWindow.cs": [ordinary], "KhaozEngine.Game/GameAppDisposal.cs": [ordinary],
+                "native/src/platform/platform_cocoa_window.mm": [ordinary], "KhaozEngine.Gpu/IGpuCloseOutcome.cs": [both, vulkan],
+                "KhaozEngine.Gpu.Metal/Internal/Cpp/CppMetalWindowDevice.cs": [both, vulkan], "native/src/gpu/metal/window.cpp": [both, vulkan],
+                "KhaozEngine.Render.Tests/Gpu/MetalWindowCaptureGpuTests.cs": [both, vulkan]}.items():
+            with self.subTest(path):
+                self.assertEqual(self.asked(path), legs)
 
 
 class Trees(unittest.TestCase):
@@ -180,6 +209,47 @@ class Results(unittest.TestCase):
                 summary = Summary(gate)
                 _collect(gate, Part("part", "test", [Step(gate, "step")]), summary)
                 self.assertEqual(summary.code, code)
+
+
+class LintTests(unittest.TestCase):
+    def test_a_test_is_reached_by_every_file_it_reads(self):
+        texts = {
+            ".github/workflows/product-ci.yml": "printf 'scripts/%s.py\\n' test_one \\\n  test_two |\n",
+            "native/scripts/test_one.py": 'run("check-lists.py"); read(NATIVE / "src/gpu/CMakeLists.txt")',
+            "native/scripts/test_two.py": "import other", "native/scripts/other.py": "", "native/scripts/unnamed.sh": "",
+            "native/scripts/check-lists.py": "import shared", "native/scripts/shared.py": 'read("required-ctest", "CMakeLists.txt")',
+            "native/ci/required-ctest/gpu.txt": "", "native/src/gpu/CMakeLists.txt": "", "native/src/render/CMakeLists.txt": ""}
+        tree = mock.Mock(files=dict.fromkeys(texts, "content"), texts=lambda paths: {path: texts[path] for path in paths if path in texts})
+        for path, tests in {
+                "native/scripts/test_one.py": {"test_one"}, "native/scripts/shared.py": {"test_one"}, "native/scripts/other.py": {"test_two"},
+                "native/ci/required-ctest/gpu.txt": {"test_one"}, "native/src/gpu/CMakeLists.txt": {"test_one"},
+                "native/src/render/CMakeLists.txt": set(), "native/scripts/unnamed.sh": set()}.items():
+            with self.subTest(path):
+                found = reached(tree, {path})
+                self.assertEqual(found.keys(), tests)
+                self.assertTrue(all(path in reads for reads in found.values()))
+
+    def test_of_the_repository_are_reached_by_files_that_they_name_in_pieces(self):
+        rows = {
+            "native/src/render/CMakeLists.txt": "test_native_ci", "native/src/render/producers/producers.cmake": "test_native_ci",
+            "native/tests/fixtures/tiles/tiles.trace": "test_native_ci",
+            "KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj": "test_native_ci",
+            "native/managed/NativeGpuApi.cs": "test_native_abi", "native/managed/KhaozNative.Gpu.g.cs": "test_native_abi"}
+        read = [ROOT / path for path in (WORKFLOW, *rows)] + [
+            path for folder in ("native/scripts", "native/ci") for path in (ROOT / folder).rglob("*") if path.is_file()]
+        texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8", errors="replace") for path in read}
+        tree = mock.Mock(files=dict.fromkeys(texts, "content"), texts=lambda paths: {path: texts[path] for path in paths if path in texts})
+        for path, test in rows.items():
+            with self.subTest(path):
+                self.assertIn(path, reached(tree, {path}).get(test, ()))
+        self.assertNotIn("test_native_ci", reached(tree, {"native/src/render/frame.cpp"}))
+
+    def test_reads_the_list_of_the_real_job(self):
+        names = started((ROOT / WORKFLOW).read_text(encoding="utf-8"))
+        self.assertLessEqual(LONG, set(names))
+        self.assertEqual([name for name in names if not (ROOT / f"native/scripts/{name}.py").is_file()], [])
+        with self.assertRaises(GateError):
+            started("jobs:\n")
 
 
 class Compilers(unittest.TestCase):

@@ -79,16 +79,6 @@ std::string_view invalid_water_work_limit(const water_work_limits& limits) noexc
     return {};
 }
 
-membership_context_preparation scene_bound_preparation(scene_acquisition_admission::workspace* scene) noexcept {
-    if (!scene)
-        return {};
-    return membership_context_preparation{
-        scene, [](void* workspace, membership_compilation_cost cost) {
-            static_cast<scene_acquisition_admission::workspace*>(workspace)->reserve_compilation(cost.faces,
-                                                                                                 cost.bytes);
-        }};
-}
-
 water_pair_budget::water_pair_budget(std::int64_t limit, water_budget_mode mode, water_pair_budget* parent)
     : limit_(static_cast<std::uint64_t>(limit)), mode_(mode), parent_(parent) {
     if (limit < 0)

@@ -92,7 +92,8 @@ class Campaign:
 
     def product(self):
         self.job("product", "Linux x64 product", ["Build"])
-        for part in (1, 2, 3):
+        self.job("product", "Build: product test output", ["Build"])
+        for part in KIT["PRODUCT_TEST_PARTS"]:
             self.job("product", f"Test: product ({part})", ["Build", "Test: product"],
                      [f"product-ci-linux-x64-{part}"])
         self.job("product", "Test: tooling", ["Test: tooling"])
@@ -253,7 +254,6 @@ class Campaign:
         self.staged_image(folder, "osx-arm64", "metal-suite-native-osx-arm64")
         self.job("all", "Build: Linux x64 native stage", uploads=["vulkan-suite-native-linux-x64"])
         self.job("all", "Verify native stage for the Metal candidate", uploads=["metal-suite-native-osx-arm64"])
-        self.job("all", "Build: Metal window fixture", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
         for backend, os, runner, scopes in (
                 ("vulkan-native", "ubuntu-latest", "ubuntu-24.04", VULKAN_SCOPES),
                 ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"])):

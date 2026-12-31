@@ -24,6 +24,20 @@ public class TileCollisionBakerTests
     }
 
     [Fact]
+    public void A_world_without_regions_bakes_with_more_planes_than_one_region_can_hold()
+    {
+        const int planes = 524_288;
+        var doc = new TileWorldDocument { PlaneCount = planes };
+
+        TileCollisionMap map = TileCollisionBaker.Bake(doc, Cat);
+        TileCollisionBaker.Rebake(map, doc, Cat, new(0, 0, 1, 1), planes - 1);
+
+        Assert.Equal(planes, map.PlaneCount);
+        Assert.Empty(map.Regions);
+        Assert.Equal(TileCollisionFlags.Blocked, map.Get(0, 0, planes - 1));
+    }
+
+    [Fact]
     public void A_custom_ground_rule_keeps_solid_objects_and_directional_walls_on_open_ground()
     {
         TileWorldDocument doc = TileWorldTestData.FlatWorld();

@@ -58,12 +58,12 @@ public sealed partial class TilePlaneData
         if (tiles.IsEmpty) return;
         switch (layer)
         {
-            case 0: Write(HeightsOrAlloc(), tiles, values, static value => unchecked((short)value)); break;
-            case 1: Write(UnderlayOrAlloc(), tiles, values, static value => value); break;
-            case 2: Write(OverlayOrAlloc(), tiles, values, static value => value); break;
-            case 3: Write(OverlayShapeOrAlloc(), tiles, values, static value => (byte)value); break;
-            case 4: Write(OverlayRotationOrAlloc(), tiles, values, static value => (byte)value); break;
-            case 5: Write(SettingsOrAlloc(), tiles, values, static value => (byte)value); break;
+            case 0: HeightsOrAlloc().Write(tiles, values, static value => unchecked((short)value)); break;
+            case 1: UnderlayOrAlloc().Write(tiles, values, static value => value); break;
+            case 2: OverlayOrAlloc().Write(tiles, values, static value => value); break;
+            case 3: OverlayShapeOrAlloc().Write(tiles, values, static value => (byte)value); break;
+            case 4: OverlayRotationOrAlloc().Write(tiles, values, static value => (byte)value); break;
+            case 5: SettingsOrAlloc().Write(tiles, values, static value => (byte)value); break;
             default: throw new ArgumentOutOfRangeException(nameof(layer));
         }
     }
@@ -81,12 +81,6 @@ public sealed partial class TilePlaneData
 
     private static TileLayer<T>? Share<T>(TileNativeBlock? block) where T : unmanaged, IEquatable<T> =>
         block is null ? null : TileLayer<T>.FromShared(block);
-
-    private static void Write<T>(TileLayer<T> layer, ReadOnlySpan<ushort> tiles, ReadOnlySpan<ushort> values, Func<ushort, T> convert)
-        where T : unmanaged, IEquatable<T>
-    {
-        for (int i = 0; i < tiles.Length; i++) layer[tiles[i]] = convert(values[i]);
-    }
 
     private TileLayer<T>? Restore<T>(TilePlaneMark mark, int slot, TileRollbackItems items) where T : unmanaged, IEquatable<T>
     {

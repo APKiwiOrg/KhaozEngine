@@ -14,16 +14,16 @@ namespace KhaozEngine.Navigation;
 /// layers and position bits as the synchronous <see cref="IRegionPathPlanner.FindPath(Vector3, NavGoalRegion,
 /// float, PathQueryBudget)"/> of the same planner on the same frozen inputs, including the one-shot fallback
 /// state read at begin by a planner that straightens routes. A spent quota never yields a provisional route.</para>
-/// <para>Region predicate. The goal region's predicate must stay pure for the request's whole life, from
-/// <see cref="IIncrementalRegionPathPlanner.BeginPath"/> until the request is Ready or Cancelled, not only during
-/// one call. A predicate that reads state its owner changes later, such as the mover's current target, plans
-/// against a goal that no longer exists. A predicate must not call back into the planner or its pool.</para>
-/// <para>Publication. The call on which a request becomes Ready depends on its ordered operations and weights
-/// including stamp maintenance, the quotas on the owner's advances, and the advance on which it first holds a
-/// workspace (see <see cref="PathPlanWorkspaces"/>). Replaying the same pool creation, owner calls, quotas and
-/// cancellations reproduces the workspace grants and stamp maintenance, including when no request waits. Clocks,
-/// task or thread scheduling, allocations, collections, JIT tier, other pools and synchronous queries do not
-/// affect publication. The owner's adoption rule determines when it uses the Ready result.</para>
+/// <para>Region predicate. The first advance that holds a workspace asks a goal that is a function for every open
+/// cell of its square, outside the quota, and later advances do not ask it again. It must stay pure until then. A
+/// predicate that reads state its owner changes later, such as the mover's current target, plans against a goal that
+/// no longer exists. A predicate must not call back into the request's pool.</para>
+/// <para>Publication. The call on which a request becomes Ready depends on its ordered operations and weights, the
+/// quotas on the owner's advances, and the advance on which it first holds a workspace (see
+/// <see cref="PathPlanWorkspaces"/>). Replaying the same pool creation, owner calls, quotas and cancellations
+/// reproduces the workspace grants, including when no request waits. Clocks, task or thread scheduling, allocations,
+/// collections, JIT tier, other pools and synchronous queries do not affect publication. The owner's adoption rule
+/// determines when it uses the Ready result.</para>
 /// <para>Lifetime. A request is not serializable. Cancel or dispose a request its owner no longer needs, before
 /// dropping it, so its workspace passes to the next waiter. A dropped pending request keeps its lease. Cancel and
 /// Dispose are idempotent, and neither changes a Ready request or its result.</para>
@@ -45,9 +45,8 @@ internal abstract class PathPlanRequest : IDisposable
     /// which may be <see cref="NavPath.Unreachable"/>. Null after a cancel.</summary>
     public NavPath? Result => State == PathPlanState.Ready ? _result : null;
 
-    /// <summary>The work units this request has spent so far. A completed request spends work determined by the
-    /// frozen inputs and operation weights, plus any stamp blocks required by its leased workspace. Cancellation
-    /// preserves the work already spent.</summary>
+    /// <summary>The work units this request has spent so far. The frozen inputs and the operation weights determine
+    /// what a completed request spent. Cancellation preserves the work already spent.</summary>
     public long WorkSpent { get; private set; }
 
     /// <summary>

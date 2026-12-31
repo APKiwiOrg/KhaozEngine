@@ -11,7 +11,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Compares native standing and stepping on a leased flag map with the shipping TileCollision, and replays the movement steps.</summary>
+/// <summary>Compares standing and stepping on a leased flag map and on the live one with the frozen rules, and replays the movement steps.</summary>
 public sealed unsafe class TileMovementParityTests
 {
     /// <summary>One step of a body, or its standing when there is no direction.</summary>
@@ -20,18 +20,24 @@ public sealed unsafe class TileMovementParityTests
         internal bool Live(TileCollisionMap map) => Direction is { } direction
             ? TileCollision.CanStep(map, Tile.X, Tile.Z, Tile.Plane, direction, BodySize)
             : TileCollision.CanStand(map, Tile.X, Tile.Z, Tile.Plane, BodySize);
+
+        internal bool Frozen(MovementOracle.Map map) => Direction is { } direction
+            ? MovementOracle.CanStep(map, Tile.X, Tile.Z, Tile.Plane, (byte)direction, BodySize)
+            : MovementOracle.CanStand(map, Tile.X, Tile.Z, Tile.Plane, BodySize);
     }
 
-    /// <summary>A live map and its native copy, which have to give every query the same answer.</summary>
+    /// <summary>A live map and its native copy, which have to answer every query as the frozen rules do.</summary>
     private sealed class MirroredMap : IDisposable
     {
         private readonly TileCollisionMap _live;
+        private readonly MovementOracle.Map _frozen;
         private readonly TileStoreHandle _owner, _lease;
         private readonly khaoz_tiles_read_context _context;
 
         internal MirroredMap(TileCollisionMap live)
         {
             _live = live;
+            _frozen = TileFrozenMaps.Of(live);
             _owner = TileVersionReads.Create(out ulong writer);
             _context = TileMapParityTests.Context(TileMapParityTests.Send(writer, TileMapParityTests.Capture(live), [], default));
             _lease = TileVersionReads.Lease(writer, out _);
@@ -40,7 +46,8 @@ public sealed unsafe class TileMovementParityTests
         internal bool Allows(Query query)
         {
             bool allowed = _lease.Borrow(token => Ask(token, _context, query, out var outcome) && outcome.kind == 0);
-            Assert.Equal((query, query.Live(_live)), (query, allowed));
+            bool expected = query.Frozen(_frozen);
+            Assert.Equal((query, expected, expected), (query, allowed, query.Live(_live)));
             return allowed;
         }
 

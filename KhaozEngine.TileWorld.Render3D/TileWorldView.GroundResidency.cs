@@ -4,8 +4,7 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.TileWorld;
 
-// Background ground ownership for the opt-in three-state residency path. The legacy public LoadRegion path
-// remains synchronous in TileWorldView.cs.
+// Background ground ownership of the regions a residency ring keeps. The public LoadRegion stays synchronous.
 public sealed partial class TileWorldView
 {
     void LoadProfileRegion(RegionCoord region, TileRegionResidencyState residency)

@@ -9,7 +9,6 @@ using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-[Collection("AllocSensitive")]
 public sealed class SupportRectangleContactTests
 {
     // The represented riser and step top of the second stair, as the box and hull stairs capture them.

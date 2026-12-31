@@ -2,10 +2,9 @@
 
 import unittest
 
-from native_gate_fixture import (DOCUMENTS, EVERY_SOURCE, GPU, GUARDS, MAC_SOURCES, ON_NATIVE, RENDER_CPP, ROSTERS, GateCase, lint,
-                                 without)
+from native_gate_fixture import (DOCUMENTS, EVERY_SOURCE, GPU, GUARDS, MAC_SOURCES, ON_NATIVE, RENDER_CPP, ROSTERS, GateCase, hosted_job,
+                                 hosted_run, lint, without)
 
-WHOLE_TREE = {name for name in GUARDS if name != "doc-versions"}
 RENDERED = lint("src/render/render.cpp")
 FINAL = ("--final", "--base", "HEAD~1")
 
@@ -18,43 +17,29 @@ class Final(GateCase):
         cls.fixture.commit("managed")
         cls.fixture.append(RENDER_CPP, "int more = 1;\n")
         cls.fixture.commit("native")
+        cls.fixture.product_ci(hosted_run(cls.fixture.git("rev-parse", "HEAD"), [hosted_job()]))
         cls.working = cls.fixture.gate("--base", "HEAD~1", *without("checks"))
         cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1")
-        cls.presets = {call[call.index("--preset") + 1] for call in cls.fixture.called("cmake")}
-
-    def plan(self, *changes):
-        """The plan after a commit of these changes, on the native build of the first run."""
-        for path, text in changes:
-            self.fixture.append(path, text)
-        self.fixture.commit("change")
-        plan = self.fixture.plan("HEAD~1", final=True)
-        return {step.name for part in plan.parts for step in part.steps} | {step.name for step, _ in plan.unchanged}, plan.notes
 
     def test_takes_what_hosted_ci_cannot_show_of_a_native_change(self):
         self.assertEqual(self.first.code, 0, self.first.output)
         self.assertEqual(self.first.states("passed"), {
-            "native build", "managed build 1", *ROSTERS, *DOCUMENTS, *WHOLE_TREE, *ON_NATIVE, *MAC_SOURCES, *RENDERED, *GPU})
+            "native build", "managed build 1", *ROSTERS, *DOCUMENTS, *ON_NATIVE, *MAC_SOURCES, *RENDERED, *GPU})
         self.assertNotIn("can miss a test", self.first.output)
         formatted = (self.fixture.root / self.first.steps["format"]["log"]).read_text()
         self.assertIn("native/src/gpu/gpu.cpp", formatted)
 
     def test_names_what_it_leaves_to_product_ci(self):
         others = len(EVERY_SOURCE - MAC_SOURCES - RENDERED)
-        for line in (r"the tests of 5 managed projects, .*: Test: product", r"the compile of \d+ projects .*: Linux x64 product",
+        for line in (r"the tests of 5 managed projects, .*: Test: product", r"1 projects outside the solution, .*: Probe \(no workflow\)",
+                     r"the compile of \d+ projects .*: Linux x64 product",
                      "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-tidy",
                      r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg of the merge queue, a pull request has none"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
 
-    def test_names_a_header_that_only_the_dev_presets_read_as_built_by_nobody(self):
-        header = "native/cmake/precompiled/standard.hpp"
-        self.fixture.write(header, "#include <vector>\n")
-        notes = self.plan()[1]
-        self.assertIn(header, notes.dev_only)
-        self.assertFalse([line for line in notes.hosted if header in line])
-
     def test_takes_no_receipt_of_a_working_run(self):
-        self.assertLessEqual(DOCUMENTS, self.working.states("passed"), self.working.output)
+        self.assertLessEqual({"whitespace", "format"}, self.working.states("passed"), self.working.output)
         self.assertFalse(self.first.states("unchanged"), self.first.output)
 
     def test_takes_the_receipts_of_an_earlier_final_run(self):
@@ -63,70 +48,27 @@ class Final(GateCase):
     def test_a_comment_in_any_file_reruns_all_that_could_read_it(self):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "// A comment.\n")
         self.fixture.commit("managed comment")
-        self.assertEqual(self.listed("--final", "--base", "HEAD~2").keys(), {"managed build 1", *DOCUMENTS, *WHOLE_TREE, *GPU})
+        self.assertEqual(self.listed("--final", "--base", "HEAD~2").keys(), {"managed build 1", *DOCUMENTS, *GPU})
         self.fixture.append("native/tests/fixture.cpp", "// A comment.\n")
         self.fixture.commit("native comment")
         self.assertEqual(self.listed("--final", "--base", "HEAD~3").keys(),
                          self.first.states("passed") - {"native build", *ROSTERS} | lint("tests/fixture.cpp"))
 
-    def test_leaves_native_steps_out_when_nothing_native_changed(self):
-        self.assertEqual(self.plan(("KhaozEngine.Plain/Plain.cs", "class Another { }\n"))[0],
-                         {"managed build 1", *DOCUMENTS, *WHOLE_TREE, *GPU})
-
-    def test_checks_required_names_in_the_final_plan_when_a_list_changes(self):
-        steps, _ = self.plan(("scripts/native-gate-moltenvk.json", "\n"))
-        self.assertIn("required test names", steps)
-
-    def test_takes_every_step_when_the_gate_or_its_tools_changed(self):
-        for path in ("scripts/native_gate/steps.py", "build/WorldDataTestStage.targets"):
-            with self.subTest(path):
-                self.assertLessEqual({*ON_NATIVE, *MAC_SOURCES, *GPU}, self.plan((path, "\n"))[0])
-
-    def test_a_changed_header_is_linted_through_a_source_that_reads_it(self):
-        self.assertIn("tidy native/tests/test_render.cpp", self.plan(("native/src/render/render.hpp", "int more = 1;\n"))[0])
-
     def test_runs_the_checks_alone_after_a_change_of_prose(self):
         self.fixture.append("docs/notes.md", "More\n")
-        for name in WHOLE_TREE:
+        for name in GUARDS:
             self.fixture.append("README.md", f"FAULT {name}\n")
         self.fixture.commit("prose")
         run = self.fixture.gate(*FINAL)
-        self.assertEqual((run.code, run.states("passed"), run.states("failed")), (1, DOCUMENTS, WHOLE_TREE), run.output)
+        self.assertEqual((run.code, run.steps.keys(), run.states("failed")), (1, DOCUMENTS, GUARDS.keys()), run.output)
         self.assertEqual((self.fixture.called("cmake"), run.summary["left to Product CI"]), ([], []))
 
-    def test_a_document_that_no_rule_calls_prose_is_none(self):
-        self.fixture.write("KhaozEngine.Plain/Table.md", "")
-        self.assertLessEqual(GPU, self.plan(("KhaozEngine.Plain/Table.md", "Read by a test, perhaps\n"))[0])
-
-    def test_a_change_of_the_renderer_asks_for_the_whole_hosted_gpu_run(self):
-        metal, vulkan, windows = "legs=metal-native -f renderer=native", "legs=vulkan-native -f renderer=both", "legs=windows-vulkan-native"
-        for path, legs in {
-                "native/src/gpu/gpu.cpp": [metal, vulkan], RENDER_CPP: [metal, vulkan], "KhaozEngine.Render3D/Scene.cs": [metal, vulkan],
-                "KhaozEngine.Render3D/Shaders/sky.slang": [metal, vulkan], "native/src/gpu/vulkan/device.cpp": [metal, vulkan, windows],
-                "KhaozEngine.Gpu.Vulkan/Backend.cs": [metal, vulkan, windows], "native/src/audio/audio.cpp": [],
-                "native/src/platform/tests/test_platform_replay.cpp": [],
-                "native/src/gpu/presentation/win32_vulkan_window.cpp": [metal, vulkan, windows], "native/managed/NativeGpuApi.cs": [metal, vulkan],
-                "KhaozEngine.Terrain.Render3D/Cover.cs": [metal, vulkan], "build/KhaozEngine.Shaders.targets": [metal, vulkan]}.items():
-            with self.subTest(path):
-                self.assertEqual([command.partition(" -f ")[2] for command in self.plan((path, "// More\n"))[1].by_hand], legs)
+    def test_prints_the_hosted_gpu_run_that_is_still_to_start(self):
         self.assertRegex(self.first.output, "gh workflow run cross-platform-gpu.yml --ref main -f legs=vulkan-native")
         self.assertIn("native-gate: passed, 1 known failures, but the change still needs a full hosted GPU run", self.first.output)
         self.assertIn("the entire Product CI run for the same commit to pass", self.first.output)
 
-    def test_a_change_of_the_metal_windows_asks_for_the_hosted_run_that_opens_them(self):
-        ordinary, both, vulkan = "legs=metal-native -f renderer=ordinary", "legs=metal-native -f renderer=both", "legs=vulkan-native -f renderer=both"
-        for path, legs in {
-                "KhaozEngine.Windowing/AppWindow.cs": [ordinary], "KhaozEngine.Game/GameAppDisposal.cs": [ordinary],
-                "native/src/platform/platform_cocoa_window.mm": [ordinary], "KhaozEngine.Gpu/IGpuCloseOutcome.cs": [both, vulkan],
-                "KhaozEngine.Gpu.Metal/Internal/Cpp/CppMetalWindowDevice.cs": [both, vulkan], "native/src/gpu/metal/window.cpp": [both, vulkan],
-                "KhaozEngine.Render.Tests/Gpu/MetalWindowCaptureGpuTests.cs": [both, vulkan]}.items():
-            with self.subTest(path):
-                notes = self.plan((path, "// More\n"))[1]
-                self.assertEqual([command.partition(" -f ")[2] for command in notes.by_hand], legs)
-                self.assertFalse([line for line in notes.hosted if "MetalWindowCaptureGpuTests" in line])
-
-    def test_builds_a_commit_with_the_ordinary_preset(self):
-        self.assertEqual([preset for preset in self.presets if preset.endswith("-dev")], [])
+    def test_checks_a_commit_and_no_other_state_of_the_tree(self):
         self.fixture.append(RENDER_CPP, "int another = 1;\n")
         self.fixture.write("docs/not-added.md", "Notes\n")
         run = self.fixture.gate(*FINAL)

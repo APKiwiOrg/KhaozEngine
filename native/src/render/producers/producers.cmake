@@ -12,14 +12,18 @@ else()
 endif()
 target_sources(khaoz_render_objects PRIVATE ${producer_sources})
 
-# Foliage layout reads no world data, so every render library answers it.
-set(foliage_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp)
-set_source_files_properties(${foliage_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
-target_sources(khaoz_render_objects PRIVATE ${foliage_sources})
+# Foliage layout and merged props read no world data, so every render library answers them.
+set(worldless_producer_sources producers/foliage_patches.cpp producers/foliage_patches_abi.cpp
+    producers/prop_cluster.cpp producers/prop_cluster_abi.cpp)
+set_source_files_properties(${worldless_producer_sources} PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
+target_sources(khaoz_render_objects PRIVATE ${worldless_producer_sources} producers/outline_normals.cpp
+    producers/producer_results.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_foliage.cpp")
     khaoz_add_doctest(render.Cpu.ProducersFoliage 4 --test-suite=RenderProducersFoliage)
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_props.cpp")
+    khaoz_add_doctest(render.Cpu.ProducersProps 7 --test-suite=RenderProducersProps)
 
     if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_terrain.cpp"
@@ -37,7 +41,20 @@ if(BUILD_TESTING)
         target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_render_producer_tests>)
         khaoz_add_doctest(render.Cpu.ProducersInteriors 4 --test-suite=RenderProducersInteriors)
         target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_producers_ground_cover.cpp")
-        khaoz_add_doctest(render.Cpu.ProducersGroundCover 4 --test-suite=RenderProducersGroundCover)
+        khaoz_add_doctest(render.Cpu.ProducersGroundCover 5 --test-suite=RenderProducersGroundCover)
+
+        # Its own program, because it replaces operator new to make allocations fail.
+        add_executable(khaoz_render_producer_memory_tests
+            "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
+            "${PROJECT_SOURCE_DIR}/tests/test_render_producers_memory.cpp")
+        set_target_properties(khaoz_render_producer_memory_tests PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+        target_include_directories(khaoz_render_producer_memory_tests PRIVATE
+            "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/worlddata/include")
+        target_link_libraries(khaoz_render_producer_memory_tests PRIVATE
+            khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+        khaoz_add_doctest(render.Cpu.ProducersMemory 1 TARGET khaoz_render_producer_memory_tests
+            --test-suite=RenderProducersMemory)
     endif()
 
     # The stub has its own executable, so every build proves it, with or without the world data.

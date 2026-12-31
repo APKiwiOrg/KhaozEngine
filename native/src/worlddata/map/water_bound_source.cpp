@@ -2,6 +2,7 @@
 
 #include "map_text.hpp"
 #include "membership_patch_geometry.hpp"
+#include "scene_bound_preparation.hpp"
 #include "water_bound_plan.hpp"
 
 #include <algorithm>

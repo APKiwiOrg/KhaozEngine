@@ -11,7 +11,6 @@ using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public sealed class CertifiedHullSweepTests
 {
     internal static ConvexHullShape Tetrahedron() => new([Vector3.Zero, new(2, 0, 0), new(0, 2, 0), new(0, 0, 2)]);

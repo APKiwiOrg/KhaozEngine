@@ -32,8 +32,8 @@ public sealed class TileWorldLargeWorldTests
             }, dispatcher);
         var residency = new TileRegionResidency(
             source, view,
-            new TileResidencyConfig(LoadRadius: 10, UnloadRadius: 12, MaxLoadsPerUpdate: int.MaxValue),
-            new TileRegionResidencyProfile(GameplayRadius: 4, DecorRadius: 10, UnloadRadius: 12));
+            new TileRegionResidencyProfile(GameplayRadius: 4, DecorRadius: 10, UnloadRadius: 12,
+                MaxLoadsPerUpdate: int.MaxValue));
 
         residency.PrimeAround(TileRenderTestData.CentreOf(Centre));
         Settle(view, scene, dispatcher, Focus(Centre));

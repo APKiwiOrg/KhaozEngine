@@ -59,8 +59,9 @@ namespace KhaozEngine.Render3D
             // BEFORE the model pass so the (optional) shadow depth pass can reuse the same uploaded instance buffer.
             using (ProfileCpu("cpu.geometry.grouping"))
             {
-                GroupInstances(_instances.Items, _instanceData, _runs, _meshRunIndex, _instanceCastKinds, CullOptedOutInstances(camFrustum),
-                    _groupWriteCursors, _instanceShadowOnly, _res.MotionAllocated ? _instanceMotionKeys : null, _interiorCutPartition, _instanceShadowMobilities, _instanceAnchors);
+                using (var queue = _instances.Read())
+                    GroupInstances(queue.Rows, _instanceData, _runs, _meshRunIndex, _instanceCastKinds, CullOptedOutInstances(camFrustum),
+                        _groupWriteCursors, _instanceShadowOnly, _res.MotionAllocated ? _instanceMotionKeys : null, _interiorCutPartition, _instanceShadowMobilities, _instanceAnchors);
                 // Fold each mesh's alpha-cutout threshold into its instances' SpecParams.z (the model fragment discards
                 // texels below it, so MASK foliage renders as its silhouette). A mesh with cutoff 0 (OPAQUE, the default)
                 // is untouched, so the instance data - and the render - stays byte-identical to the pre-cutout path.

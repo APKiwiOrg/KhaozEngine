@@ -32,8 +32,8 @@ public static class GizmoDrag
     /// at that instant (<paramref name="ObjectStart"/> position, <paramref name="ObjectStartYaw"/> radians,
     /// <paramref name="ObjectStartScale"/>). The caller composes a per-frame result from a start value plus a
     /// delta, e.g. <c>newYaw = ObjectStartYaw + YawDelta(...)</c> and <c>newScale = ObjectStartScale *
-    /// ScaleFactor(...)</c>. <paramref name="ObjectStartYaw"/> is the yaw the renderer feeds to
-    /// <c>Matrix4x4.CreateRotationY</c>, and <see cref="YawDelta"/> is signed to compose additively with it, so
+    /// ScaleFactor(...)</c>. <paramref name="ObjectStartYaw"/> is the yaw the renderer turns a prop by about +Y,
+    /// and <see cref="YawDelta"/> is signed to compose additively with it, so
     /// the additive composition keeps an object feature under the pointer following the drag.</summary>
     public readonly record struct DragGesture(GizmoHandle Handle, Vector3 StartPoint, Vector3 ObjectStart,
         float ObjectStartYaw, float ObjectStartScale);
@@ -95,8 +95,8 @@ public static class GizmoDrag
 
     /// <summary>Yaw about the gizmo: the signed ground-plane angle swept from the start handle direction to where
     /// the current ray meets the y = <c>StartPoint.Y</c> plane. The sign is the renderer's convention, NOT the raw
-    /// atan2 sweep: the delta composes additively with the yaw fed to <c>Matrix4x4.CreateRotationY</c> (whose
-    /// positive yaw turns object +X toward -Z in the row-vector convention), so
+    /// atan2 sweep: the delta composes additively with the yaw a prop is drawn with (whose
+    /// positive turn takes object +X toward -Z in the row-vector convention), so
     /// <c>newYaw = ObjectStartYaw + YawDelta(...)</c> keeps an object feature under the pointer following the
     /// drag. A drag from world +X toward world +Z therefore returns a NEGATIVE delta. Wrapped to (-pi, pi]: a
     /// single gesture reports the shortest signed sweep, so a drag past a half turn wraps and a multi-turn drag

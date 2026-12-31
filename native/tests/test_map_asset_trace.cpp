@@ -218,10 +218,12 @@ class trace_case {
                 const auto& resource = graph->resource_at(index);
                 const auto& info = resource.declaration();
                 CHECK(graph->find_resource(info.reference.id) == &resource);
+                const auto held = resource.payload();
+                CHECK((held.empty() || held.size() == resource.byte_count()));
                 rows.push_back(row({"D", hex(info.reference.id), std::to_string(static_cast<unsigned>(info.kind)),
                                     hex(info.reference.path), info.reference.sha256,
                                     std::to_string(info.reference.payload_version), list(info.dependencies, hex),
-                                    hex_text(sha256(resource.bytes()))}));
+                                    held.empty() ? info.reference.sha256 : hex_text(sha256(held))}));
             }
             for (const auto* asset : graph->assets()) {
                 CHECK(graph->find_asset(asset->id) == asset);

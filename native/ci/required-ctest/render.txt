@@ -40,6 +40,7 @@ render.Cpu.Foliage
 render.Cpu.FoliageShadows
 render.Cpu.ProducersFoliage
 render.Cpu.ProducersGroundCover
+render.Cpu.ProducersProps
 render.Cpu.Animation
 render.Cpu.GltfAbi
 render.Cpu.GltfAccessors
@@ -64,6 +65,7 @@ render.Cpu.GltfSkinParity
 render.Cpu.GltfSkinRepositoryModels
 render.Cpu.GltfSkinned
 render.Cpu.ProducersInteriors
+render.Cpu.ProducersMemory
 render.Cpu.ProducersTerrain
 render.Cpu.ProducersTileGround
 render.Cpu.ProducersUnsupported

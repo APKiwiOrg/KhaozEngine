@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -57,67 +56,9 @@ public partial class SupportFootprintTests
         Assert.Equal(0, SupportQueryDiagnostics.Snapshot().ExactFallbacks);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WarmRepresentedSourceInteriorKeepsScratchBounded(bool general)
-    {
-        using var diagnostics = new SourceDiagnosticScope();
-        Vector3 Local(float x, float z) => new(x, 0.25f * x + 0.125f * z, z);
-        Quaternion rotation = general ? Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, 0.65f) :
-            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
-        var request = Request();
-        var polygon = SourceTriangle(default, [Local(-2, -2), Local(2, 2), Local(2, -2)], new(new(0, 0.125f, 0), rotation));
-        var map = polygon.SourceMap;
-        var represented = InstalledPoseOracle.Represented(rotation);
-        Assert.Equal(represented.X, InstalledPoseOracle.V.From(map.X));
-        Assert.Equal(represented.Y, InstalledPoseOracle.V.From(map.Y));
-        Assert.Equal(represented.Z, InstalledPoseOracle.V.From(map.Z));
-        var axis = FeaturePoint.Exact(Vector3.Zero);
-        var radius = FeatureNumber.Exact(request.Radius);
-        // Include cold sparse terms and the structural scratch inspection before the warm window.
-        using var region = SupportAllocationRegion.Start(totalSize: 16 * 1024 * 1024);
-        long coldBefore = GC.GetAllocatedBytesForCurrentThread();
-        GeometrySign cold = polygon.SourcePredicates.Interior(polygon, 1, axis, radius, -1, spatial: true);
-        long coldBytes = GC.GetAllocatedBytesForCurrentThread() - coldBefore;
-        Assert.Equal(GeometrySign.Positive, cold);
-        var constants = polygon.SourcePredicates.MapDegreesForTests;
-        Assert.Equal(9, constants.Count);
-        Assert.All(constants, degree => Assert.Equal(0, degree));
-        long payload = SourceScratchPayload(polygon.SourcePredicates);
-        _output.WriteLine($"Represented source constants={constants.Count} coldBytes={coldBytes} scratchPayloadBytes={payload}");
-        Assert.True(payload < 4 * 1024 * 1024, $"Retained source scratch is {payload} bytes");
-        SupportQueryDiagnostics.Reset();
-        var recorder = new SupportCostAttributionTests.PhaseRecorder(false);
-        ContactAllocationDiagnostics.SetObserver(recorder.Observe);
-        GeometrySign warm;
-        long warmBytes;
-        try
-        {
-            recorder.Reset();
-            long warmBefore = GC.GetAllocatedBytesForCurrentThread();
-            using (ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportExtrema))
-                warm = polygon.SourcePredicates.Interior(polygon, 1, axis, radius, -1, spatial: true);
-            warmBytes = GC.GetAllocatedBytesForCurrentThread() - warmBefore;
-            region.Dispose();
-        }
-        finally { ContactAllocationDiagnostics.SetObserver(null); }
-        Assert.Equal(0, recorder.Depth);
-        Assert.Equal(warmBytes, recorder.Bytes.Sum());
-        Assert.All(recorder.Rows(), phase => Assert.Equal(0, phase.Collections));
-        Assert.Equal(GeometrySign.Positive, warm);
-        Assert.Equal(0, warmBytes);
-        AssertSourceFallbacks();
-        Assert.Equal(payload, SourceScratchPayload(polygon.SourcePredicates));
-        _output.WriteLine($"Represented source constants={constants.Count} warmBytes={warmBytes}");
-    }
+    internal static void AssertSourceFallbacks() => Assert.True(SupportQueryDiagnostics.Snapshot().ExactFallbacks > 0);
 
-    static long SourceScratchPayload(object scratch) =>
-        SupportCostScratch.Visit(scratch, new HashSet<object>(ReferenceEqualityComparer.Instance));
-
-    static void AssertSourceFallbacks() => Assert.True(SupportQueryDiagnostics.Snapshot().ExactFallbacks > 0);
-
-    sealed class SourceDiagnosticScope : IDisposable
+    internal sealed class SourceDiagnosticScope : IDisposable
     {
         internal SourceDiagnosticScope() { SupportQueryDiagnostics.Enable(true); SupportQueryDiagnostics.Reset(); }
         public void Dispose() => SupportQueryDiagnostics.Enable(false);

@@ -510,7 +510,7 @@ public sealed class NativeMapTerrainTests
         var data = new List<ModelRenderer.InstanceData>();
         var runs = new List<Scene3D.MeshRun>();
         var anchors = new List<AnchoredRigidTransform?>();
-        Scene3D.GroupInstances(scene.QueuedInstancesForTests, data, runs, anchored: anchors);
+        Scene3D.GroupInstances(scene.QueuedInstancesForTests.ToArray(), data, runs, anchored: anchors);
         var relative = new List<ModelRenderer.InstanceData>();
         Scene3D.ReduceRigidInstances(data, anchors, new(32000, -500, -32000), relative);
         Assert.Equal(local, relative[0].Model);

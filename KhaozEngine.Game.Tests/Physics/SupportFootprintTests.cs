@@ -10,79 +10,8 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Collection("AllocSensitive")]
 public partial class SupportFootprintTests
 {
-    [Fact]
-    public void PolygonMaximumUsesVertexEdgeAndDiscExtrema()
-    {
-        SupportFootprintRequest request = Request();
-        Vector3[][] rows =
-        [
-            [new(0.05f, 0.05f, 0), new(0.1f, 0.1f, 0), new(0.05f, 0.05f, 0.05f)],
-            [new(-0.3f, -0.3f, 0.1f), new(0.3f, 0.3f, 0.1f), new(-0.3f, -0.3f, 0.3f)],
-            [new(-0.3f, -0.3f, -0.3f), new(0.3f, 0.3f, -0.3f),
-                new(0.3f, 0.3f, 0.3f), new(-0.3f, -0.3f, 0.3f)],
-            [new(-0.3f, 0.1f, -0.3f), new(0.3f, 0.1f, -0.3f),
-                new(0.3f, 0.1f, 0.3f), new(-0.3f, 0.1f, 0.3f)],
-        ];
-        double[] expected = [0.1f, Math.Sqrt((double)request.Radius * request.Radius - (double)0.1f * 0.1f),
-            request.Radius, 0.1f];
-        for (int i = 0; i < rows.Length; i++)
-        {
-            SupportPolygon polygon = Polygon(rows[i], out OracleFace face);
-            FootprintOracleMember oracle = SupportFootprintOracle.Polygon(face, request)!;
-            Assert.Equal(GeometrySign.Positive, SupportFootprintPolygon.Measure(polygon, request, out var member));
-            CheckMaximum(member, oracle);
-            Assert.True(member.DiscHeightLower <= expected[i]);
-            Assert.True(member.DiscHeightUpper >= expected[i]);
-            Assert.Equal(member, Measure(polygon, request));
-        }
-        SupportPolygon flatCut = Polygon([new(-0.3f, 0.1f, -0.3f), new(0.3f, 0.1f, -0.3f),
-            new(-0.3f, 0.1f, 0.3f)], out OracleFace flatFace);
-        SupportFootprintMember flat = Measure(flatCut, request);
-        CheckMaximum(flat, SupportFootprintOracle.Polygon(flatFace, request)!);
-        Assert.Equal(new Vector3(0, 0.1f, 0), flat.First.Position);
-        Assert.Equal(0, flat.First.PositionErrorMetres);
-
-        // A represented tangent vertex and the next float on either side keep closed-disc membership.
-        request = Request(radius: 0.25f, cosine: 1);
-        foreach (float x in new[] { MathF.BitDecrement(0.25f), 0.25f, MathF.BitIncrement(0.25f) })
-        {
-            SupportPolygon polygon = Polygon([new(x, 0.1f, 0), new(x + 0.05f, 0.1f, -0.05f),
-                new(x + 0.05f, 0.1f, 0.05f)], out OracleFace face);
-            FootprintOracleMember oracle = SupportFootprintOracle.Polygon(face, request)!;
-            SupportFootprintMember member = Measure(polygon, request);
-            Assert.Equal(x <= 0.25f, member.HasDiscMaximum);
-            if (member.HasDiscMaximum) CheckMaximum(member, oracle);
-            else Assert.Equal(0, member.WitnessCount);
-        }
-        // Tangency in an edge interior exercises the zero discriminant fallback.
-        SupportPolygon tangent = Polygon([new(0.25f, 0.1f, -0.5f), new(0.25f, 0.1f, 0.5f),
-            new(0.5f, 0.1f, 0.5f)], out OracleFace tangentFace);
-        FootprintOracleMember tangentReference = SupportFootprintOracle.Polygon(tangentFace, request)!;
-        CheckMaximum(Measure(tangent, request), tangentReference);
-        // The warmed kernel has no per-query storage, including with predicate counters enabled.
-        SupportQueryDiagnostics.Enable(true);
-        try
-        {
-            Measure(tangent, request);
-            SupportQueryDiagnostics.Reset();
-            GeometrySign measured = default;
-            long allocated = AllocationMeasurement.Measure($"{nameof(PolygonMaximumUsesVertexEdgeAndDiscExtrema)} diagnostics enabled", () =>
-                measured = SupportFootprintPolygon.Measure(tangent, request, out _));
-            Assert.Equal(GeometrySign.Positive, measured);
-            Assert.Equal(0, allocated);
-            SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
-            Assert.Equal(1, counts.Polygons);
-            Assert.True(counts.Extrema > 0);
-        }
-        finally { SupportQueryDiagnostics.Enable(false); }
-        long disabledBytes = AllocationMeasurement.Measure($"{nameof(PolygonMaximumUsesVertexEdgeAndDiscExtrema)} diagnostics disabled", () =>
-            SupportFootprintPolygon.Measure(tangent, request, out _));
-        Assert.Equal(0, disabledBytes);
-    }
-
     [Fact]
     public void AdmissionKeepsFullPolygonAndContextRing()
     {
@@ -200,13 +129,13 @@ public partial class SupportFootprintTests
         Assert.False(SupportFootprintBounds.TryCreate(request, out _));
     }
 
-    static SupportFootprintMember Measure(SupportPolygon polygon, SupportFootprintRequest request)
+    internal static SupportFootprintMember Measure(SupportPolygon polygon, SupportFootprintRequest request)
     {
         Assert.Equal(GeometrySign.Positive, SupportFootprintPolygon.Measure(polygon, request, out var member));
         return member;
     }
 
-    static void CheckMaximum(SupportFootprintMember member, FootprintOracleMember oracle)
+    internal static void CheckMaximum(SupportFootprintMember member, FootprintOracleMember oracle)
     {
         Assert.True(member.HasDiscMaximum);
         var reference = oracle.MaximumBounds!.Value;
@@ -229,7 +158,7 @@ public partial class SupportFootprintTests
             Assert.True(distance <= (double)member.First.PositionErrorMetres * member.First.PositionErrorMetres);
     }
 
-    static SupportPolygon Polygon(Vector3[] vertices, out OracleFace face, bool upward = true)
+    internal static SupportPolygon Polygon(Vector3[] vertices, out OracleFace face, bool upward = true)
     {
         Vector3 normal = Vector3.Cross(vertices[1] - vertices[0], vertices[2] - vertices[0]);
         if ((upward && normal.Y < 0) || (!upward && normal.Y > 0)) Array.Reverse(vertices);

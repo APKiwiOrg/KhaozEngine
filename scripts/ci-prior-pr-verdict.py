@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 from time import monotonic
@@ -23,6 +24,8 @@ SELECTION_STEPS = {PRODUCT: 'Resolve build and test roots'}
 NATIVE_SCOPE_STEP = 'Run ./.github/actions/native-ci-scope'
 # A label removal reruns only the lanes it releases, so its verdict carries the rest from another tree.
 GROUP_REQUIRED_JOBS = {PRODUCT: ('Linux x64 product',)}
+# A run without a native Linux build, or with one test part, skips this job and compiles in the parts.
+PRODUCT_OUTPUT_JOB = 'Build: product test output'
 ROUTE_WRAPPERS = {'gpu': ('GPU', 'GPU Metal'), 'terrain': ('Terrain format',),
                   'tooling': ('Tooling validation',), 'nav': ('Tooling validation',)}
 QUEUE_REF = re.compile(r'refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40})')
@@ -170,13 +173,17 @@ def group_run_problem(run, repo, number, head, group):
     return base_problem(bases[0], group)
 
 
+# A job that picks the others, builds for them or sums them up passes without a test.
+NO_TEST = re.compile(r' / (?:select(?: legs)?|Build: .*|[a-z-]+-result)$')
+
+
 def route_problem(jobs, run_id, route, wrapper):
     calls = [job for job in jobs if job['name'] == wrapper or job['name'].startswith(f'{wrapper} / ')]
     if any(job['run_id'] != run_id for job in calls):
         raise ValueError('Route job belongs to another run')
     if not calls or any(job['name'] == wrapper for job in calls):
         return f'The prior attempt skipped the {route} route this merge group selects.'
-    if (not any(job['conclusion'] == 'success' for job in calls)
+    if (not any(job['conclusion'] == 'success' and not NO_TEST.search(job['name']) for job in calls)
             or any((job['status'], job['conclusion']) not in (('completed', 'success'), ('completed', 'skipped'))
                    for job in calls)):
         return f'The prior attempt did not pass the {route} route.'
@@ -201,10 +208,16 @@ def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow,
         if (len(matching) != 1 or (matching[0]['run_id'], matching[0]['run_attempt']) != (run_id, attempt)
                 or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
             return f'The prior attempt did not run {name}.'
+    if workflow == PRODUCT:
+        outputs = [(job['run_id'], job['status'], job['conclusion']) for job in jobs if job['name'] == PRODUCT_OUTPUT_JOB]
+        if len(outputs) != 1 or outputs[0] not in ((run_id, 'completed', 'success'), (run_id, 'completed', 'skipped')):
+            return f'The prior attempt did not pass or skip {PRODUCT_OUTPUT_JOB}.'
     for route in group['routes']:
         wrappers = ROUTE_WRAPPERS[route]
         if route == 'terrain' and 'gpu' not in group['routes']:
             wrappers += ('Terrain format macOS',)
+        if route == 'tooling' and 'renderer' in group['tooling_suites']:
+            wrappers += ('Tooling validation macOS',)
         for wrapper in wrappers:
             if problem := route_problem(jobs, run_id, route, wrapper):
                 return problem
@@ -284,6 +297,7 @@ def main():
     parser.add_argument('--merge-group', type=Path, metavar='EVENT',
                         help='Find the pull request run that already passed this merge group event tree')
     parser.add_argument('--routes', default='[]', help='JSON array of the routes the merge group selects')
+    parser.add_argument('--tooling-suites', type=json.loads, help='JSON array of the tooling suites the merge group selects')
     parser.add_argument('--product-test-parts', type=json.loads, help='JSON array of product test parts the group selects')
     parser.add_argument('--scope-full', choices=('true', 'false'), help="Whether the merge group's scope is full")
     parser.add_argument('--scope-reason', default='', help="The merge group scope's reason")
@@ -293,16 +307,19 @@ def main():
     checkout = os.environ.get('GITHUB_SHA', '')
     group = args.merge_group is not None
     routes = json.loads(args.routes)
+    suites = args.tooling_suites
     parts = args.product_test_parts
     if (args.run <= 0 or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)
             or not isinstance(routes, list) or not set(routes) <= ROUTE_WRAPPERS.keys()
+            or not isinstance(suites or [], list) or ('tooling' in routes) and not suites
             or (args.number is None) != group or (routes and not group) or (args.scope_full is None) == group
             or (not group and (args.number <= 0 or not SHA.fullmatch(args.head or '')))):
         parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
                      'or a merge group event with known routes and scope')
     if group and args.workflow == PRODUCT:
-        if (not isinstance(parts, list) or len(parts) > 3 or any(type(part) is not int for part in parts)
-                or parts != list(range(1, len(parts) + 1)) or (args.scope_full == 'true' and len(parts) != 3)):
+        full_parts = runpy.run_path(str(Path(__file__).with_name('ci-product-build.py')))['full_test_parts']()
+        if (not isinstance(parts, list) or any(type(part) is not int for part in parts)
+                or parts != full_parts[:len(parts)] or (args.scope_full == 'true' and parts != full_parts)):
             parser.error('Require the complete sequence of selected product test parts')
     elif parts is not None:
         parser.error('Product test parts apply only to Product CI merge groups')
@@ -316,7 +333,7 @@ def main():
     try:
         if group:
             number, head, binding, same = merge_group_request(repo, args.merge_group, routes)
-            binding['product_test_parts'] = parts or []
+            binding.update(product_test_parts=parts or [], tooling_suites=suites or [])
             if not same:
                 return refusal(args.workflow, f'PR {number} comes from a fork, so its runs cannot vouch.', 2, group)
         verdict = prior_verdict(repo, number, head, args.run, args.workflow, base, checkout, binding)

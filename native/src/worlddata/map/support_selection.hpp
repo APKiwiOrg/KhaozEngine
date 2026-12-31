@@ -75,7 +75,8 @@ struct support_candidate_buffer {
 
 [[nodiscard]] support_outcome select_support(const membership_cold_view& view, const support_request& request,
                                              bool named_surface_only = false, std::optional<exact_point> point = {},
-                                             const membership_bound_context* shared = nullptr);
+                                             const membership_bound_context* shared = nullptr,
+                                             membership_context_preparation preparation = {});
 [[nodiscard]] support_candidate_buffer copy_support_candidates(const support_outcome& result,
                                                                std::span<support_candidate> into) noexcept;
 

@@ -8,9 +8,51 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- A scene window of a map finds a water body at its transformed place, as it does with a light and a marker. A body
+  that was moved with a building before unpacking was found at its old place, and a window at the new place missed it.
+- `MapScene3DSink` lends the plant rows of a map to the upload without a copy. Callers of `SceneFoliageSource` see no
+  change.
+- Ground navigation asks a native search for every run-time question: `GroundNavigation.Planner`,
+  `AllowsSegment`, planning workspaces, `MoveToRange` and `GroundPursuit`. Routes, statuses and prices are
+  unchanged. `KhaozEngine.Movement` now depends on `KhaozEngine.Native`.
+- **Breaking.** The `MoveToRange` and `GroundPursuit` constructors that take an `IRegionPathPlanner`, a
+  `NavSpace` and a segment guard are removed. Construct them with a `GroundNavigation` profile.
+- **Breaking.** `GroundNavigation.Space` is now `WholeSpace`, for tools and tests, and can be null. A game asks the
+  new `GroundNavigation.FindStands` where a body may stand around a point. It lists the places by row, column and
+  height, and says when a part of the map there is not loaded.
+- A view from `GroundNavigation.ExcludingAreas` supports planning requests and its own workspace pool. The
+  call builds the view's native refusals, which takes tens of milliseconds for a new area, so call it at load.
+- A planning request whose goal is the caller's own function judges the goal's cells in one go on its first
+  advance and spends fewer units, so its route can be ready a call earlier.
+- A planning pool no longer sizes anything by its declared budget, and no longer refuses a budget that
+  would need a frontier larger than an array. It still refuses a query above the budget.
+- An area exclusion judges a terrain drop at the edge of the map by the cells inside the map. Before, it read a
+  cell of another row there, or threw.
+- `GridPathPlanner` asks the native search too, over a space alone and over a `NavTraversalGraph`. Its API, routes,
+  statuses and prices are unchanged.
+- **Breaking.** `KhaozEngine.Navigation` needs the native library of `KhaozEngine.Native` at run time, also in a process
+  that only plans over plain grids.
+- The first `GridPathPlanner` over a space copies its grids and links into native memory: 21 bytes a cell on an open grid
+  of 1000 by 1000 cells, in about 0.1 s, and 59 on a dungeon of 4,320 cells. Planners over the same space or graph with
+  the same hop price share the copy, which lives as long as the space. The working memory of a planner no longer grows
+  with the map.
+- A path query that has to search from a start which rounds past the last cell of its space, far from the origin, answers
+  unreachable. Before, it threw `IndexOutOfRangeException`.
+- A reach goal over a grid with a standable height that is not finite skips that cell. Before, the query threw
+  `ArgumentOutOfRangeException`.
+- **Breaking.** `GridPathPlanner` refuses a grid whose cell size or origin is not finite, and a link of an unknown
+  `NavLinkKind`, with `ArgumentException`. Before, it accepted them.
+- Fixed: a query without a traversal graph and with a very large `PathQueryBudget.SnapRadius`, no open cell near, took time
+  with the cube of the radius, and an infinite radius never came back. A snap looks only at cells of the grid, and a
+  planning request pays only for those, so near or beyond the edge its route can be ready a call earlier.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.
+- `JsonSchemaValidator.Prepare` builds a JSON Schema once for checking many instances. The `PreparedJsonSchema` it returns
+  gives the reports of `JsonSchemaValidator.Validate` when every `$ref` resolves at build, and serves one thread at a time.
+- Validating a tiled map with `ke-mapedit` builds each schema once instead of once per surface patch or loaded tile. CPU
+  time of the first validation on an Apple M2 Max, before and after: 3.2 to 0.24 s for a map with 257 surface patches and
+  1.4 to 0.07 s for a window of 208 tiles.
 - Foliage generation reuses solid and roof clearance answers for candidates sharing a support cell and occupied space.
 - Foliage generation indexes doors by location and walks present floor cells directly in sparse grids.
 - **Breaking.** Foliage generation admits at most 2,097,152 applicable rule checks per scene capture (`MaxFoliageRuleChecks`)
@@ -49,7 +91,32 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
   - A held jump into a sheer face 2.35 to 0.40 ms on a box and 1.46 to 0.23 ms on a mesh
   - Walking between a floor and a 20 degree ramp 5.11 to 0.88 ms on a box and 3.31 to 0.50 ms on a mesh
-- `TileCollisionBaker.Rebake` no longer clears the rect before it refuses a plane that the document lacks.
+- The collision of a tile world is decided in C++ alone. `TileCollisionMap`, `TileCollision`, `TilePathfinder`,
+  `TileReach`, `TileInteractionReach` and `TileCollisionBaker` keep their names, parameters and answers and call
+  `khaoz_native`. So a process that only asks a collision map loads that library too. A new `TileEditingDocument` and a bake
+  need it even for a world without regions. An empty `TileCollisionMap` and its `Get` do not.
+- **Breaking.** `TileCollisionBaker.Bake` and `Rebake` refuse a region with another plane count than its document with
+  `RegionPlaneCountMismatch`, and `Rebake` refuses a map with another plane count with `CollisionPlaneCountMismatch`. Set
+  `PlaneCount` before you add regions, and bake a new map after you change it.
+- A refused `TileCollisionBaker.Rebake` leaves the map as it was.
+- Several threads may read a `TileCollisionMap` while one writes it. A walk of `TileCollisionMap.Regions` keeps the regions
+  it began with and no longer throws when a region is added or removed. Call `HasRegion` before you use one of them, and
+  to ask for a single region, because `Regions.Contains` walks all of them now.
+- A collision bake takes a version of the document. Several threads may still bake one document, but not while another one
+  writes or saves it. A baked document keeps a native version of itself, about 6 MB at 4,096 regions with one plane.
+- **Breaking.** A changed foliage layer no longer lists every loaded region in `TileEditingDocument.PendingRebuilds`. It is
+  one entry over the tiles that its raster covers, with the id of the layer in `TileDirtyRect.FoliageLayerId`, or two entries
+  when the layer changed its plane. Collision is not rebaked for it. A listener that grew plants again for every area reads
+  `FoliageLayerId` and grows only that layer. A listener that hands each rect to `TileWorldView.MarkDirty` needs no change.
+  An edit that changes a layer more than once still gives one entry for it on each plane, over all of its rasters.
+- **Breaking.** A walk of `TileWorldSource.KnownRegions` or `Markers` keeps the keys it began with, also when a region is
+  deleted on the way. The deleted ones were left out before. Ask `IsKnown` or `FindMarker` before you use such a key.
+- An edit, its undo, a dirty check and a marker lookup of a tile world cost the same however many regions are loaded. One
+  painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
+  tile size or plane height.
+- A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
+- **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
+  only.
 - Prefab turns and stamps report object or marker bounds errors when an anchor cannot fit in a signed tile
   coordinate. Scatter skips jittered points outside the rect, and wide region queries scan loaded regions
   in the same order as a walk of the grid.
@@ -319,6 +386,22 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native ABI 61 adds five producers: `khaoz_producers_foliage_patches`, `khaoz_producers_ground_cover`,
   `khaoz_producers_tile_interiors_generation`, `khaoz_producers_tile_interiors_meshes` and
   `khaoz_producers_tile_interiors`. The first reads no world data, so every render library has it.
+- Native ABI 62 adds the producer `khaoz_producers_prop_cluster`, which merges and thins the props of one cluster. It
+  reads no world data, so every render library has it.
+- Native ABI 63 adds the `nav` area to the `worlddata` domain. `khaoz_nav_map_create` and `khaoz_nav_search_create` hold
+  a map and a search, `khaoz_nav_find_paths` answers many path questions in one call, and `khaoz_nav_check_segments`,
+  `khaoz_nav_find_starts`, `khaoz_nav_list_cells` and `khaoz_nav_read_columns` answer what a mover asks beside them.
+- Native ABI 65 adds live collision maps whose memory a caller lends, with `khaoz_tiles_map_create`,
+  `khaoz_tiles_map_release`, `khaoz_tiles_map_set_regions`, `khaoz_tiles_map_can_move`, `khaoz_tiles_map_bake`,
+  `khaoz_tiles_map_rebake`, `khaoz_tiles_map_exchange_bake` and `khaoz_tiles_map_release_bake`. It also adds
+  `khaoz_tiles_find_paths` and `khaoz_tiles_find_reach`, which search such a map.
+- Native ABI 64 lets the producers calculate once. `khaoz_producers_ground_cover`, `khaoz_producers_tile_ground`,
+  `khaoz_producers_tile_interiors_meshes`, `khaoz_producers_tile_interiors` and `khaoz_producers_prop_cluster` take no
+  buffers any more. They return a token with pointers to the finished rows, which `khaoz_producers_release` ends.
+  - The interiors of a world are calculated once for each build, not once for the names and again for the field.
+  - `khaoz_producers_foliage_patches` keeps its buffers and checks them before the layout. It asks for room for every
+    instance in both.
+  - Merging more than 2,147,483,647 vertices or indices of props throws `OutOfMemoryException`, also without a weld cell.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -336,7 +419,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
-  each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+  each answer against the managed or the frozen one across edits, saves and reloads. The public methods for collision,
+  moves, paths and reach call it, the others stay managed.
 - **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 128 MiB each. A
   one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576 placements, spawns,
   player spawns and sculpt tiles together. A one-file map or a `map.json` of an older format version can have 48 MiB.
@@ -613,6 +697,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   document over, so it runs on the thread that owns the document. Nothing checks that. On another thread it races with
   any other use of the document, also with a second build, and the result is undefined. Give a worker a document of its
   own. The background builds of `TileWorldView` read a leased version and are not affected.
+- **Breaking.** `TileRegionResidency` takes one tuning type. `TileResidencyConfig`, `Config` and the ring without a profile
+  are gone. `TileRegionResidencyProfile` is required and carries `MaxLoadsPerUpdate`, 2 by default.
+  - Before `new TileRegionResidency(source, view, TileResidencyConfig.Default)`, after
+    `new TileRegionResidency(source, view, new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3))`.
+  - Before `new TileRegionResidency(source, view, config, profile)`, after
+    `new TileRegionResidency(source, view, profile)`. The radii of the config had no effect there. A load budget other
+    than 2 moves into the profile as its fourth value, `MaxLoadsPerUpdate`.
+  - A ring without a profile that had its own radii takes the old `LoadRadius` as `GameplayRadius`, and `DecorRadius` and
+    `UnloadRadius` lie outside it.
+  - A ring that had no profile now also keeps decor regions outside its gameplay regions, and a region past
+    `GameplayRadius` turns to decor at once, without props, cover or picking. Ground and cover of a region that `Update`
+    loads come from the background some frames later. `PrimeAround` still returns with the gameplay ground done, but its
+    cover and the decor regions follow in later frames. An offline capture waits for them with
+    `TileWorldView.SettleForCapture`.
 - **Breaking.** `TileWorldView` refuses a world whose loaded regions have another plane count than `PlaneCount`, before
   it changes anything. It throws the `TileWorldException` that a save of such a world throws, with the reason
   `RegionPlaneCountMismatch`, `Region`, `ActualPlaneCount` and `ExpectedPlaneCount`.
@@ -622,12 +720,30 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   library, off the frame thread. One `Draw` applies at most about 8 MiB of ground and cover, ground first, so dense
   cover can appear some frames after its ground. The longest frame of a border crossing with 25,600 plants a region
   takes 1.3 ms instead of 10.8 ms on an Apple M2 Max (#2449).
+- The native ground cover of a region reuses tile data and corner normals across its plants, which are the same in every
+  bit as before. With 25,600 plants it takes less time than the managed build on every x64 machine measured.
 - The interior cut of a tile world is made in the native library from the published world. After an edit or a load the
   scene thread compares one number instead of digesting and copying the world, which takes 0.02 ms instead of 70 ms with
   30 regions and 4,500 objects. An unchanged field is not published again.
 - An interior cut leaves out a room whose ceiling is below its floor (#2280) and a roof with a triangle that is not
   finite, with one log line each. A world that only the managed collector can read has no cut and logs
   `interior.managed-only`.
+- Props turn with the correctly rounded sine and cosine of the native library wherever the engine places them: drawn,
+  merged, outlined, as animated foliage and as the static physics collider of a chunk or a dungeon. A placement has the
+  same bits on every system. A free yaw can move by one float step.
+- Merged prop clusters of tile worlds and terrain chunks are built in the native library with everything their upload
+  needs, so the scene thread only copies. The upload of a cluster of 120 props takes 0.03 ms instead of 0.30 ms on an
+  Apple M2 Max, and 0.3 ms instead of 3.7 ms without thinning, whose worker job takes 3.8 ms instead of 0.4 ms. The
+  merged mesh has the same bits on every system. Its positions can differ from those of `PropHlod.BuildMergedMesh` by
+  their last bits.
+- **Breaking.** A turned prop needs the native library with the world data area, also in `PropHlod` and
+  `DungeonStamp.Build`, which throw `NativeLibraryUnavailableException`, an `InvalidOperationException`, without it.
+  Merged prop clusters need its render area. Without that `PropClusterRenderer` logs one line and keeps the individual
+  props at every distance.
+- `PropClusterCpuBuild.MergedMesh` is made when it is first read.
+- The renderers read the queued draws of a frame without copying them. With 6,000 props in view the native renderer
+  prepares and records them in less than half the time, 0.48 ms instead of 1.18 ms on an Apple M2 Max under load. The
+  managed renderer takes 0.60 ms instead of 0.79 ms.
 - **Breaking.** `Scene3D.CreateFoliageBatch` needs the native library with either renderer, and so do `DrawGroundCover`
   with `UseGpuBatches` and animated foliage.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
@@ -814,7 +930,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 61 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 65 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -1065,7 +1181,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
   with the matching ABI version fails the probe for required leaf evidence or live origin records.
 - `JoltWorldOptions.Default` reserves 65,536 bodies instead of 4,096, so a tile world that installs one body per
-  collider (5,880 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
+  collider (9,328 for Grimhollow's Hollowmere) fits the default. Pair, contact and scratch budgets are unchanged, and
   a body past the configured limit still refuses with `PhysicsWorldFailureReason.InsufficientCapacity`.
   [#2102](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first
@@ -1202,6 +1318,26 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** Removed `ContentUpgradeDraftMatch.IsKnownWork` and `HoldsKnownWork` and the diagnostic `KECU0016`
   (`ContentUpgradeCodes.DraftCleared`), which only the guessing needed. `IsPlan` stays. The code is never used for
   anything else. [#2476](https://github.com/APKiwiOrg/KhaozEngine/issues/2476)
+- **Breaking.** `catalog-publish` has a new required field, `expectedDraftHash`, which names the draft that was reviewed.
+  `catalog-validate` and a `catalog-diff` of the active version against the draft return it as `draftHash`. A console sends the hash of the diff the
+  operator saw, and a script without a reviewer calls `catalog-validate` first. Without the field the answer is a 400
+  under `malformed-request`. A draft that changed since then is a 409 under `frozen-draft-changed` with a remedy and
+  nothing published. Before, an edit that a second person made between the diff and the publish went out unseen. The
+  diff now reads the draft once, so its rows and its text always belong to the same draft.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- **Breaking.** `ContentPublishRequest` has a new required property, `ExpectedDraftHash`. Every caller sets it, to the
+  new `ContentDraft.Hash` of the draft that was reviewed or to null to publish whichever draft stands. The store
+  refuses any other draft with `ContentAuthoringRefusal.FrozenDraftChanged`. A store wrapper that
+  builds a new request copies the property, and a store with a publish of its own compares the hash itself. The admin
+  actions answer the reason `frozen-draft-changed` with 409 instead of 400.
+  [#2490](https://github.com/APKiwiOrg/KhaozEngine/issues/2490)
+- Two writes to a catalog draft on SQL Server at the same moment no longer end in a deadlock. The second one waits for
+  the first. SQL Server used to end one of them with `ContentAuthoringRefusal.TransactionContended`, and that could be a
+  publish that was already writing its version, or a person's save while a second console saved or discarded. Setting
+  the version hold during a publish waits as well. An edit that arrives while a publish writes its version waits for it
+  and opens a new draft on the new version. It used to be refused with `publish-in-progress`. A wait past the command
+  timeout is a `TransactionContended` with `SqlErrorNumber` -2. A diff and a dry run take no place in the line.
+  [#2474](https://github.com/APKiwiOrg/KhaozEngine/issues/2474)
 - A catalog upgrade run that read the active version just before another run's commit, and the ledger just after it, no
   longer plans the next upgrade on the older version. It could end refused, or record that upgrade as adopted without
   its content ever being published.

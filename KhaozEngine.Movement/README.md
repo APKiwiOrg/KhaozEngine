@@ -11,12 +11,30 @@ Ordinary contact configuration refusals use the shared
 `MovementConfigurationException` preserves `ArgumentException` catches and `MovementCapabilityException`
 preserves `NotSupportedException` catches. Head admission and movement arithmetic are unchanged.
 
+## The native ground search
+
+`GroundNavigation` answers through the native search of `KhaozEngine.Native`: `Planner`, `AllowsSegment`,
+planning workspaces, `MoveToRange` and `GroundPursuit`. It needs the `khaoz_native` library on the running
+RID (see the Native package).
+
+- A profile copies its grids, columns and links into one native map, shared by its views. The map is made at
+  the first question, and `GroundNavigationBake.Load` makes it before it returns, so no tick pays for it.
+  A profile that nobody asks makes none. The map is freed when the profile and its views are collected.
+- `ExcludingAreas` builds the view's refusals in the call. That takes tens of milliseconds for a new area and
+  as much once for the rule without an area, so call it at load.
+- A reach goal from a mover or pursuit goes to the search as numbers. A `NavGoalRegion` with your own
+  function is asked once for each open cell of its square, before the search starts.
+- Concurrent questions on one profile each use their own native search. A predicate can ask the planner
+  again.
+
+Plain grids go to the same search through `GridPathPlanner`. The bake's proofs and drops run in managed code.
+
 ## Fixed-quota region planning
 
 `MoveToRange` plans across calls when `PathFollowConfig.Planning` is set. Check the profile's
 `SupportsPlanningRequests` and create one `GroundNavigation.CreatePlanningWorkspaces` pool per
-profile. It serves the profile planner and every straightener bound to that profile, including the
-one a mover creates with `RouteApproachOptions.StraightenRoutes`. One workspace per sharing mover
+profile or view. It serves that profile's planner and every mover of it, including the movers that
+straighten with `RouteApproachOptions.StraightenRoutes`. One workspace per sharing mover
 prevents queueing. A smaller pool lends workspaces to the oldest waiter first, so the other owners'
 tick order affects when a route is adopted.
 
@@ -61,25 +79,24 @@ cancels the old request, and returning `InRange` also drops it. If the capsule n
 navigation profile, the tick refuses it before any cancellation, so reset the old mover and use a
 compatible profile.
 
-Use synchronous planning for custom planners, profiles with query-time area exclusions and
-`GroundPursuit`. The area check can scan an entire footprint within a search operation, so those
-views decline workspace creation. The delegate mover overload requires the request planner's exact
-navigation space when configured for planning. Straightened requests use the profile overload.
+A workspace holds one native search. It grows with what its questions need and keeps that storage, and
+nothing in it has the size of the map. The declared budget sizes nothing, but a query above it is refused.
+A request whose goal is your own function judges the goal's cells in one go on its first advance, outside
+the quota. `GroundPursuit` plans synchronously, because its caller decides on the answer.
 
 ## Ground pursuit for committed travel
 
 `GroundPursuit` plans and steers one active pursuit without stepping physics or writing actor state. Construct it
-with `GroundNavigation` and optional `PathFollowConfig`, or supply equivalent `IRegionPathPlanner`, `NavSpace`
-and supported-walk segment admission. The convenience constructor checks the actual capsule and resolved
-`GroundMoveContext` binding against the baked profile. The lower-level caller owns equivalent compatibility.
+with `GroundNavigation` and optional `PathFollowConfig`. It checks the actual capsule and resolved
+`GroundMoveContext` binding against the baked profile.
 
 `Admit(in MoveState, in MoveTuning, in ReachTarget, in GroundPursuitSettings, GroundMoveContext)` checks current
 exact 3D reach first, then the shape-distance `TriggerRange`. It requires a Complete, nonempty route whose endpoint
 belongs to current reach, whose waypoints are all Walk and whose horizontal length fits `MaximumPathLength`.
 Hop, Drop and unknown transitions refuse. Pursuit sets `PathQueryBudget.WalkOnly` on admission and every replan,
-so a drop-enabled profile can choose a longer walking detour. It also checks returned waypoint kinds for planners
-that ignore that option. `RouteStraightener` drops only guarded walking shortcuts. Actual-to-route entry and every
-kept segment use the supplied supported-walk guard.
+so a drop-enabled profile can choose a longer walking detour. It also checks every returned waypoint kind.
+Straightening drops only guarded walking shortcuts. Actual-to-route entry and every kept segment use the
+profile's supported-walk guard.
 
 For an ability that refuses an area the actor may otherwise enter, pass
 `navigation.ExcludingAreas(wetSurfaceBit)` to `GroundPursuit`. The mask uses the game's captured `uint` area
@@ -97,8 +114,7 @@ against the original baked profile with the same budget. A complete, valid origi
 `GroundPursuitDetail.ExcludedArea`. Otherwise the filtered query's existing detail is retained. This diagnostic
 can consume one extra query budget and never supplies steering or authorizes travel. Default construction
 without a narrowed view retains its existing behavior.
-Use the profile constructor for area-specific diagnostics. The lower-level constructor has no original
-profile policy to compare.
+The diagnostic needs the source profile of a view.
 
 `GroundPursuitSettings(triggerRange, maximumPathLength, stopDistance)` requires finite positive trigger and path
 limits, and finite nonnegative stop distance. Trigger range applies only at admission. The path cap applies to the
@@ -395,7 +411,7 @@ The resulting `GroundNavigation` exposes exactly this public surface:
 ```csharp
 public sealed class GroundNavigation
 {
-    public NavSpace Space { get; }
+    public NavSpace? WholeSpace { get; }
     public IRegionPathPlanner Planner { get; }
     public float AgentRadius { get; }
     public float AgentHeight { get; }
@@ -406,6 +422,7 @@ public sealed class GroundNavigation
     public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
+    public GroundMapCoverage FindStands(Vector3 centre, float halfExtent, List<Vector3> feet);
     public void Validate(EffectiveMovementBinding binding);
     public void Validate(in MoveTuning tuning);
     public void PrepareTerrainDescents();
@@ -475,9 +492,19 @@ The profile filters the whole circular footprint against captured columns and th
 or bounding square is not enough. It uses raw radius-zero grid checks because the capsule was already checked
 by the physical hold and directed core proof, so the radius is not eroded twice. The grounded bake allocates
 within `MaxLayerCells` and produces Stair seams. Contact profiles with positive `MaxDropMetres` additionally prove one-way Drop links. It never generates Hop links. Candidate links in
-`Space.Links` are separate from the accepted links retained by the guarded planner. `Planner` and
+`WholeSpace.Links` are separate from the accepted links retained by the guarded planner. `Planner` and
 `AllowsSegment` use the accepted graph and exact profile radius, and routes keep unsmoothed cell-centre
 waypoints. `MoveToRange` straightens them under `RouteApproachOptions.StraightenRoutes`.
+
+`FindStands` lists every place where the body may stand in the square around a point and in the point's own cell. A
+half extent of zero asks for the levels of that cell alone. The places are feet positions, sorted by row, column and
+height, and a view from `ExcludingAreas` leaves out the ones its areas close. The list is cleared first, and a list
+that is kept allocates nothing once it is large enough. `GroundMapCoverage` says whether the whole map in that
+square is loaded. Every profile answers `Whole` today, and a game treats `Partial` as "ask again later".
+
+`WholeSpace` is the baked topology for tools and tests. Every profile returns it today. The type allows null for a
+profile that does not hold a whole map, so a game asks `FindStands` instead. `NavWaypoint.Layer` names a level of the
+route's own map. Compare it with other waypoints of that route and do not index `WholeSpace` with it.
 
 `AllowsSegment` is a pure endpoint and segment guard. It rejects unknown, padded, off-grid and incompatible
 height endpoints, checks every footprint cell and directed crossed edge, and only admits an accepted cross-layer
@@ -976,7 +1003,7 @@ with no endpoint or trajectory samples. A loader counts candidates before alloca
 Only OrdinaryContact layers append one resting float per open cell after that layer's exits, in clear-bit order. Legacy
 layers keep the format 1 layout, store no resting section and get their resting height from the raw surface at runtime.
 Load restores resting heights only for contact layers. Two writes of one bake
-are byte-identical. A loaded profile is a `GroundNavigation` like any other, and its `Space`, graph, columns, `AllowsSegment` and `Planner`
+are byte-identical. A loaded profile is a `GroundNavigation` like any other, and its `WholeSpace`, graph, columns, `AllowsSegment` and `Planner`
 answers equal the fresh build as bits. `GetProfile` throws `KeyNotFoundException` for
 an unknown name. `Fingerprint` is the SHA-256 of the identity block, for logs and build manifests.
 
@@ -1143,10 +1170,6 @@ public sealed class MoveToRange
 {
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow = null);
     public MoveToRange(GroundNavigation navigation, PathFollowConfig? follow, RouteApproachOptions options);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
-    public MoveToRange(IRegionPathPlanner planner, NavSpace space,
-        Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
     public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);

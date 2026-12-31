@@ -30,7 +30,7 @@ public class SqliteContentAuthoringStoreTests
     static ContentTypeRegistry Registry() => PublishFixtures.Registry(PublishFixtures.Thing);
 
     static ContentPublishRequest Request(int expectedBaseVersion)
-        => new(Actor, Operator, "sqlite provider tests", expectedBaseVersion);
+        => new(Actor, Operator, "sqlite provider tests", expectedBaseVersion) { ExpectedDraftHash = null };
 
     [Fact]
     public async Task ADraftPublishesAndTheVersionReadsBackOutOfItsOwnPack()

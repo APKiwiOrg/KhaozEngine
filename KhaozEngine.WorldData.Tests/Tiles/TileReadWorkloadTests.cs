@@ -50,7 +50,7 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
         new TileEditWorkload(world, table).Run();
     }
 
-    /// <summary>The only code that opens or closes a native read or ends a native copy.</summary>
+    /// <summary>The only code that opens a native read of a document or ends its native copy.</summary>
     private sealed class NativeCopy(TileWorldDocument document, TileWorldCatalogs catalogs) : IDisposable
     {
         private readonly TileVersionReads.Lifetime _owner = TileVersionReads.Open(document);
@@ -58,9 +58,6 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
         internal TileWorldDocument Document => document;
 
         internal TileVersionHold Open() => TileVersionReads.Read(document, catalogs);
-        internal static TileMapRead Open(TileCollisionMap map) => TileMapMirror.Read(map);
-
-        internal static void End(TileCollisionMap map) => map.NativeMirror?.Dispose();
         public void Dispose() => _owner.Dispose();
     }
 
@@ -85,7 +82,6 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
         internal void Run()
         {
             Opens();
-            MapOpens();
             Points();
             Placements();
             Meshes();
@@ -97,7 +93,6 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             Clearance();
             foreach (string channel in (string[])["height", "ground", "materials", "water", "walk", "reach", "objects", "archetypes"])
                 rows.AddMissing($"{channel} channel");
-            NativeCopy.End(_map);
         }
 
         private void Opens()
@@ -121,29 +116,6 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
                 using var fresh = new NativeCopy(world.Load(), _catalogs);
                 return Of(() => fresh.Open().Dispose());
             });
-        }
-
-        private void MapOpens()
-        {
-            const int calls = 4096;
-            rows.Add("open map, nothing changed", NativeSide, Open, calls, () => Of(() =>
-            {
-                for (int i = 0; i < calls; i++) NativeCopy.Open(_map).Dispose();
-            }));
-            var tile = Standable(10, 10);
-            foreach (bool first in (bool[])[false, true])
-                rows.Add(first ? "open map, first of a map" : "open map, one tile edited", NativeSide, Open, 1, () =>
-                {
-                    var map = TileCollisionBaker.Bake(_document, _catalogs);
-                    if (!first)
-                    {
-                        NativeCopy.Open(map).Dispose();
-                        map.Or(tile.X, tile.Z, 0, TileCollisionFlags.Blocked);
-                    }
-                    var cost = Of(() => NativeCopy.Open(map).Dispose());
-                    NativeCopy.End(map);
-                    return cost;
-                });
         }
 
         private void Points()
@@ -291,7 +263,7 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
                 }, SameMap);
         }
 
-        /// <summary>Blocks one open tile. Each measurement starts from a map baked before that edit, and the whole native operation opens the first read after it.</summary>
+        /// <summary>Blocks one open tile. Each measurement starts from a map baked before that edit.</summary>
         private void Rebake()
         {
             using var edited = new NativeCopy(world.Load(), _catalogs);
@@ -312,7 +284,7 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             {
                 Start(native: true);
                 using var read = edited.Open();
-                return Of(read, held => TileBakeAdapter.Rebake(held, map, dirty, 0));
+                return Of(read, held => Publish(held, map, dirty));
             });
             SameMap(expected, map);
             rows.Add("rebake", NativeSide, Whole, 1, () =>
@@ -321,22 +293,22 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
                 return Of(() =>
                 {
                     using var read = edited.Open();
-                    TileBakeAdapter.Rebake(read, map, dirty, 0);
+                    Publish(read, map, dirty);
                 });
             });
             SameMap(expected, map);
-            NativeCopy.End(map);
+
+            static void Publish(in TileVersionHold held, TileCollisionMap map, TileRect dirty)
+            {
+                using var edit = TileBakeAdapter.Stage(held, map, [(dirty, 0)]);
+                edit!.Exchange();
+            }
 
             void Start(bool native)
             {
-                if (map != _map) NativeCopy.End(map);
                 document.SetSettings(tile.X, tile.Z, 0, settings);
                 map = TileCollisionBaker.Bake(document, _catalogs);
-                if (native)
-                {
-                    edited.Open().Dispose();
-                    NativeCopy.Open(map).Dispose();
-                }
+                if (native) edited.Open().Dispose();
                 document.SetSettings(tile.X, tile.Z, 0, settings | TileSettings.Blocked);
             }
         }
@@ -439,24 +411,21 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             Compare(name, calls, managed,
                 answers => rows.Add(name, NativeSide, Kernel, calls, () =>
                 {
-                    using var read = NativeCopy.Open(_map);
+                    using var read = TileMapReads.Read(_map);
                     return Of(read, held =>
                     {
                         for (int i = 0; i < calls; i++) answers[i] = native(held, i);
                     });
-                }),
-                i =>
-                {
-                    using var read = NativeCopy.Open(_map);
-                    return native(read, i);
-                }, same);
+                }), null, same);
 
-        /// <summary>Times the managed operation, the native kernel on a held read and the whole native operation, and then compares their answers.</summary>
-        private T[] Compare<T>(string name, int calls, Func<int, T> managed, Action<T[]> kernel, Func<int, T> whole, Action<T, T>? same = null)
+        /// <summary>Times the public call, the native kernel on a held read and the whole native operation, and then compares their answers.</summary>
+        private T[] Compare<T>(string name, int calls, Func<int, T> managed, Action<T[]> kernel, Func<int, T>? whole, Action<T, T>? same = null)
         {
             T[] expected = Answers(ManagedSide, managed, 1), held = new T[calls];
             kernel(held);
             AssertSame(expected, held);
+            // A copy of a map is only made for this comparison, so opening one is no part of a real call.
+            if (whole is null) return expected;
             // A whole native call opens a read of its own, so a long list asks each eighth question.
             int stride = calls < 1000 ? 1 : 8;
             AssertSame([.. expected.Where((_, i) => i % stride == 0)], Answers(NativeSide, whole, stride));

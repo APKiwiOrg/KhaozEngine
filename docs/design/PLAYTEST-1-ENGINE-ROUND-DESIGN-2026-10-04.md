@@ -164,10 +164,8 @@ engine's `FootPlant` inspection.
 
 ## 1. Route straightening
 
-`RouteApproachOptions.StraightenRoutes`, default false. When true, `MoveToRange` wraps its planner in an internal
-`RouteStraightener(IRegionPathPlanner inner, NavSpace space, Func<Vector3, Vector3, bool> allowsSegment)`, so both the
-`GroundNavigation` constructor and the caller-supplied planner constructor get it. Player routed walk-up rides the
-same driver through `PlayerPathMovement`.
+`RouteApproachOptions.StraightenRoutes`, default false. When true, `MoveToRange` asks its profile's native search
+to straighten. Player routed walk-up rides the same driver through `PlayerPathMovement`.
 
 Rule, applied to every `Complete` and `Partial` path. `Unreachable` passes through unchanged:
 
@@ -285,7 +283,7 @@ staged). One version bump with one `CHANGELOG.md` entry. Grimhollow adopts a rel
 ## Task order
 
 1. Corner partial tick fact (Movement.Tests), recording the ruled-out lead.
-2. `RouteStraightener` with the D1 rule and its rule tests.
+2. Route straightening with the D1 rule and its rule tests.
 3. `RouteApproachOptions.StraightenRoutes`, the D3 fallback in `MoveToRange` and the driver tests.
 4. #1269 fix and fact.
 5. `IPredictedState` yaw members, `PlayerMoveState`, `PredictionSettings.InterpolateYaw`, `ClientPrediction` and

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D
 {
@@ -68,28 +69,29 @@ namespace KhaozEngine.Render3D
             public bool Dissolving => DissolveThreshold > 0f || DissolveComplement > 0f;
         }
 
-        readonly List<Instance> _items = new();
-        public IReadOnlyList<Instance> Items => _items;
-        public void Begin() => _items.Clear();
+        readonly DrawRows<Instance> _rows = new();
+        public IReadOnlyList<Instance> Items => _rows.Items;
+        internal DrawRows<Instance>.Reading Read() => _rows.Read();
+        public void Begin() => _rows.Change().Clear();
         public void Add(SkinnedMeshHandle mesh, Matrix4x4 world, Color tint, Material material)
-            => _items.Add(new Instance(mesh, world, tint, material));
+            => _rows.Change().Add(new Instance(mesh, world, tint, material));
 
         /// <summary>Queue a skinned draw with CharDissolve params (see <see cref="Instance"/>).</summary>
         public void Add(SkinnedMeshHandle mesh, Matrix4x4 world, Color tint, Material material,
             float dissolveThreshold, float dissolveEdgeWidth, Color dissolveEdge)
-            => _items.Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge));
+            => _rows.Change().Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge));
 
         /// <summary>Queue a skinned draw with CharDissolve params and the shadow-caster opt-out (issue #387):
         /// <paramref name="castsShadows"/> false keeps it out of the depth pass. <c>true</c> is the overload above.</summary>
         public void Add(SkinnedMeshHandle mesh, Matrix4x4 world, Color tint, Material material,
             float dissolveThreshold, float dissolveEdgeWidth, Color dissolveEdge, bool castsShadows)
-            => _items.Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge,
+            => _rows.Change().Add(new Instance(mesh, world, tint, material, dissolveThreshold, dissolveEdgeWidth, dissolveEdge,
                 castsShadows));
 
         /// <summary>Queue a skinned draw from its descriptor, every knob plus the motion key. The key rides as data
         /// only: motion history is recorded by
         /// <see cref="Scene3D.DrawSkinned(in SkinnedInstanceDraw, System.ReadOnlySpan{System.Numerics.Matrix4x4})"/>,
         /// so a key queued on a standalone queue is never recorded.</summary>
-        public void Add(in SkinnedInstanceDraw draw) => _items.Add(new Instance(in draw));
+        public void Add(in SkinnedInstanceDraw draw) => _rows.Change().Add(new Instance(in draw));
     }
 }

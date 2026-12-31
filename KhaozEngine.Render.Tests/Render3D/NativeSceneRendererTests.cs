@@ -89,7 +89,7 @@ public sealed partial class NativeSceneRendererTests
         renderer.Prepare(in inputs, default, 0);
         Assert.NotEqual(before, Assert.IsType<ulong>(renderer.LastPacketDigest));
 
-        void Write(NativeFrameSettings settings) => renderer.Write(in view, in inputs, [], default, in settings,
+        void Write(NativeFrameSettings settings) => renderer.Write(in view, in inputs, default, in settings,
             default, default, default, default, default, default, default, default);
     }
 

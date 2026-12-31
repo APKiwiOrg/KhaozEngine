@@ -15,6 +15,7 @@ namespace KhaozEngine.Tests.MapDoc
     /// rather than asserting on files.</summary>
     // The streaming regression measures the process-wide heap, so other test classes must not allocate in its window.
     [Collection("AllocSensitive")]
+    [Trait("MacLanding", "KhaozEngine.MapDoc")]
     public class MapTiledDurabilityTests
     {
         static MapDocumentSaveOptions ThrowAt(MapTiledSaveStep step) => new()

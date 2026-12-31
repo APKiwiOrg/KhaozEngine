@@ -231,6 +231,8 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
                                   named ? 0.0F : binding.search_below,
                                   {}};
     const auto resolved = select_support(prepared, request, named, point, &shared);
+    if (resolved.result.out_of_memory())
+        throw std::bad_alloc();
     auto seat = supported_surface(resolved.result);
     if (named && seat.empty() && resolved.result.status() == support_status::no_support)
         seat = legacy_floor(fp, view, binding.id, {x, z});

@@ -1,0 +1,227 @@
+"""Check with CMake itself which answers of SDL's configure probes the native gate shares between worktrees."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Barrier
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "scripts")]
+from native_gate.configure_probes import CAPTURE, OVERRIDES, ProbeAnswers, seed_rows
+
+
+class ConfigureProbes(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="native-probes-"))).resolve()
+        self.store = self.root / "store"
+        self.probes = ProbeAnswers(self.store, "1" * 64)
+        self.hook = ROOT / "scripts/native_gate/sdl_probes.cmake"
+
+    def configure(self, case, sibling="", after="", observer="", *, source_file=None):
+        source = self.root / case / "native"
+        build = source.parent / "build"
+        tests = source / "tests"
+        sdl = source / "third_party/sdl3"
+        tests.mkdir(parents=True)
+        if source_file:
+            (tests / source_file).touch()
+        sdl.mkdir(parents=True)
+        (source / "CMakeLists.txt").write_text(f"""cmake_minimum_required(VERSION 3.28)
+project(Engine LANGUAGES NONE)
+enable_testing()
+set(SDL_HIDAPI_LIBUSB OFF)
+add_subdirectory(tests)
+{observer}
+add_subdirectory(third_party/sdl3)
+{after}
+""", encoding="utf-8")
+        (tests / "CMakeLists.txt").write_text(sibling, encoding="utf-8")
+        (tests / "override.cmake").write_text('set(CMAKE_REQUIRED_INCLUDES "local-compat")', encoding="utf-8")
+        (sdl / "CMakeLists.txt").write_text("""project(SDL3 LANGUAGES NONE)
+if(CMAKE_USER_MAKE_RULES_OVERRIDE_OBJC)
+    include("${CMAKE_USER_MAKE_RULES_OVERRIDE_OBJC}")
+elseif(CMAKE_USER_MAKE_RULES_OVERRIDE)
+    include("${CMAKE_USER_MAKE_RULES_OVERRIDE}")
+endif()
+if(NOT DEFINED HAVE_X)
+    file(WRITE "${CMAKE_BINARY_DIR}/probe-ran" "")
+    if(DEFINED ENV{CPATH} OR CMAKE_REQUIRED_INCLUDES)
+        set(HAVE_X "" CACHE INTERNAL "Have include example.h")
+    else()
+        set(HAVE_X "1" CACHE INTERNAL "Have include example.h")
+    endif()
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/header" "${HAVE_X}")
+file(WRITE "${CMAKE_BINARY_DIR}/variant" "${read_by_sdl}")
+""", encoding="utf-8")
+        env = {name: value for name, value in os.environ.items() if not OVERRIDES.fullmatch(name)}
+        env.update(self.probes.environment())
+        result = subprocess.run(["cmake", "-S", str(source), "-B", str(build), f"-DCMAKE_PROJECT_SDL3_INCLUDE={self.hook}"],
+                                capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.probes.publish(build)
+        return build
+
+    def test_later_cache_write_cannot_replace_the_saved_probe(self):
+        late = 'set_property(CACHE HAVE_X PROPERTY VALUE "")'
+        producer = self.configure("producer", after=late)
+        self.assertIn("HAVE_X:INTERNAL=\n", (producer / "CMakeCache.txt").read_text())
+        consumer = self.configure("consumer")
+        self.assertEqual((consumer / "header").read_text(), "1")
+        self.assertFalse((consumer / "probe-ran").exists())
+
+    def test_sibling_source_and_test_names_share_until_one_changes_a_probe_input(self):
+        listing = """add_custom_target(sibling SOURCES {source})
+add_test(NAME {test} COMMAND unused)
+if(TEST overrides_probe)
+    set(HAVE_X OFF CACHE BOOL "Use the fallback")
+endif()
+"""
+        self.configure("producer", listing.format(source="old.cpp", test="old_test"), source_file="old.cpp")
+        unchanged = self.configure("renamed", listing.format(source="new.cpp", test="new_test"), source_file="new.cpp")
+        self.assertEqual((unchanged / "header").read_text(), "1")
+        self.assertFalse((unchanged / "probe-ran").exists())
+        changed = self.configure("override", listing.format(source="new.cpp", test="overrides_probe"), source_file="new.cpp")
+        self.assertEqual((changed / "header").read_text(), "OFF")
+
+    def test_a_variable_of_our_listings_counts_only_when_sdl_or_cmake_can_read_it(self):
+        self.configure("producer", observer='set(own_sources "a.cpp")')
+        for case, listing, runs in (("changed", 'set(own_sources "a.cpp;b.cpp")', False), ("added", "set(own_options -x)", False),
+                                    ("sdl", "set(read_by_sdl 1)", True), ("cmake", "set(CMAKE_C_STANDARD 11)", True)):
+            with self.subTest(case):
+                self.assertEqual(runs, (self.configure(case, observer=listing) / "probe-ran").exists())
+
+    def test_an_environment_override_set_by_a_listing_skips_load_and_save(self):
+        listing = 'set(ENV{CPATH} "${CMAKE_CURRENT_SOURCE_DIR}")'
+        source = self.configure("unseeded", listing)
+        self.assertEqual((source / "header").read_text(), "")
+        self.assertFalse(any(self.store.glob("*.json")))
+        self.configure("producer")
+        consumer = self.configure("overridden", listing)
+        self.assertEqual((consumer / "header").read_text(), "")
+        self.assertTrue((consumer / "probe-ran").exists())
+
+    def test_earlier_code_cannot_observe_the_seed(self):
+        earlier = """if(DEFINED HAVE_X)
+    file(WRITE "${CMAKE_BINARY_DIR}/early-observed" "")
+endif()"""
+        producer = self.configure("producer", observer=earlier)
+        consumer = self.configure("consumer", observer=earlier)
+        self.assertFalse((producer / "early-observed").exists())
+        self.assertFalse((consumer / "early-observed").exists())
+        self.assertEqual((consumer / "header").read_text(), "1")
+        self.assertFalse((consumer / "probe-ran").exists())
+
+    def test_probe_search_path_overrides_skip_sharing(self):
+        self.configure("producer")
+        consumer = self.configure("required-include",
+                                  observer='set(SDL_CHECK_REQUIRED_INCLUDES "${CMAKE_SOURCE_DIR}/extra")')
+        self.assertTrue((consumer / "probe-ran").exists())
+        self.assertFalse((consumer / CAPTURE).exists())
+        consumer = self.configure("compiler-flag", observer='set(CMAKE_C_FLAGS "-include compatibility.h")')
+        self.assertTrue((consumer / "probe-ran").exists())
+        self.assertFalse((consumer / CAPTURE).exists())
+
+    def test_a_visible_library_target_disables_sharing(self):
+        self.configure("producer")
+        for target in ("m", "dl", "iconv", "asan"):
+            with self.subTest(target=target):
+                consumer = self.configure(target, observer=f"add_library({target} INTERFACE IMPORTED)")
+                self.assertTrue((consumer / "probe-ran").exists())
+                self.assertFalse((consumer / CAPTURE).exists())
+
+    def test_a_make_rules_override_disables_sharing(self):
+        for name in ("CMAKE_USER_MAKE_RULES_OVERRIDE", "CMAKE_USER_MAKE_RULES_OVERRIDE_OBJC"):
+            with self.subTest(name=name):
+                configure = self.configure(name, observer=f'set({name} "${{CMAKE_SOURCE_DIR}}/tests/override.cmake")')
+                self.assertEqual((configure / "header").read_text(), "")
+                self.assertFalse((configure / CAPTURE).exists())
+
+    def test_libusb_must_be_explicitly_off(self):
+        for case, observer in (("enabled", "set(SDL_HIDAPI_LIBUSB ON)"), ("undefined", "unset(SDL_HIDAPI_LIBUSB)")):
+            with self.subTest(case=case):
+                build = self.configure(case, observer=observer)
+                self.assertTrue((build / "probe-ran").exists())
+                self.assertFalse((build / CAPTURE).exists())
+
+    def test_a_damaged_record_is_a_miss_and_a_hit_does_not_republish(self):
+        self.configure("producer")
+        record, = self.store.glob("*.json")
+        original = record.read_bytes()
+        future = 2_000_000_000_000_000_000
+        os.utime(record, ns=(future, future))
+        self.assertFalse((self.configure("hit") / "probe-ran").exists())
+        self.assertEqual(record.stat().st_mtime_ns, future)
+        data = json.loads(original)
+        data["answers"]["HAVE_X"][0] = ""
+        record.write_text(json.dumps(data), encoding="utf-8")
+        self.assertTrue((self.configure("wrong-digest") / "probe-ran").exists())
+        record.write_bytes(original[:len(original) // 2])
+        self.assertTrue((self.configure("truncated") / "probe-ran").exists())
+
+    def test_local_eligibility_refuses_overrides_and_unprefixed_commands(self):
+        checkout = self.root / "checkout"
+        source = checkout / "native"
+        source.mkdir(parents=True)
+        (source / "CMakePresets.json").write_bytes((ROOT / "native/CMakePresets.json").read_bytes())
+        for path in ("third_party/jolt/Build/CMakeLists.txt", "third_party/jolt/Jolt/Jolt.cmake"):
+            listing = source / path
+            listing.parent.mkdir(parents=True, exist_ok=True)
+            listing.touch()
+        hook = checkout / "scripts/native_gate/sdl_probes.cmake"
+        hook.parent.mkdir(parents=True)
+        hook.write_bytes(self.hook.read_bytes())
+        tree = SimpleNamespace(files={})
+        gate = SimpleNamespace(root=checkout, domains=["platform"], preset="macos-arm64", ci=False, is_mac=True,
+                               tools=None, tree=tree)
+        with (mock.patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True),
+              mock.patch("native_gate.configure_probes.apple_toolchain", return_value={"sdk": "/sdk", "version": "21"}) as toolchain):
+            plain = ProbeAnswers.for_gate(gate)
+            self.assertIsNotNone(plain)
+            toolchain.return_value = {"sdk": "/sdk", "version": "22"}
+            self.assertNotEqual(ProbeAnswers.for_gate(gate).context, plain.context)
+            gate.ci = True
+            self.assertIsNone(ProbeAnswers.for_gate(gate))
+            gate.ci = False
+            with mock.patch.dict(os.environ, {"CFLAGS": "-g"}):
+                self.assertIsNone(ProbeAnswers.for_gate(gate))
+            listing = source / "CMakeLists.txt"
+            listing.write_text("function(add_gpu_case)\nendfunction()\nfunction(add_gpu_suite)\nendfunction()\n")
+            self.assertIsNotNone(ProbeAnswers.for_gate(gate))
+            listing.write_text("FuNcTiOn ( check_include_file )\nendfunction()\n")
+            self.assertIsNone(ProbeAnswers.for_gate(gate))
+            listing.write_text('set(CMAKE_PROJECT_SDL3_INCLUDE "SdlOptions.cmake" CACHE FILEPATH "SDL options")\n')
+            self.assertIsNone(ProbeAnswers.for_gate(gate))
+
+    def test_two_different_writers_leave_one_complete_record(self):
+        key = "9" * 64
+        first = 'HAVE_X\t1\tHave include example.h\nHAVE_Y\t\tTest HAVE_Y\n'
+        second = 'HAVE_X\t\tHave include example.h\nHAVE_Y\t1\tTest HAVE_Y\n'
+        folders = [self.root / "first", self.root / "second"]
+        for folder, record in zip(folders, (first, second), strict=True):
+            folder.mkdir()
+            (folder / CAPTURE).write_text(key + "\n" + record)
+        ready = Barrier(2)
+
+        def publish(folder):
+            ready.wait()
+            self.probes.publish(folder)
+
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            tuple(threads.map(publish, folders))
+        self.assertTrue(seed_rows(self.store, key))
+        entry, = self.store.glob("*.json")
+        self.assertIn(json.loads(entry.read_bytes())["answers"], (
+            {"HAVE_X": ["1", "Have include example.h"], "HAVE_Y": ["", "Test HAVE_Y"]},
+            {"HAVE_X": ["", "Have include example.h"], "HAVE_Y": ["1", "Test HAVE_Y"]},
+        ))
+
+if __name__ == "__main__":
+    unittest.main()

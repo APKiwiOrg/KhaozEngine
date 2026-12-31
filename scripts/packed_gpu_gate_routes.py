@@ -11,6 +11,7 @@ from packed_gpu_refusals import CASES
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARDS = runpy.run_path(str(SCRIPTS / "gpu-test-shards.py"))
+PRODUCT_TEST_PARTS = runpy.run_path(str(SCRIPTS / "ci-product-build.py"))["full_test_parts"]()
 VULKAN = read_json(SCRIPTS / "vulkan-suite-roster.json")
 METAL = read_json(SCRIPTS / "metal-suite-roster.json")
 PACKED = "desktop-packed"
@@ -42,7 +43,8 @@ class Row:
 
 def product():
     yield Row("product", "build", "Linux x64 product", "linux-x64", tier="Release", steps=("Build",))
-    for part in (1, 2, 3):
+    yield Row("product", "test-output", "Build: product test output", "linux-x64", tier="Release", steps=("Build",))
+    for part in PRODUCT_TEST_PARTS:
         yield Row("product", f"tests/{part}", f"Test: product ({part})", "linux-x64", tier="Release",
                   artifacts=(f"product-ci-linux-x64-{part}",), steps=("Build", "Test: product"))
     yield Row("product", "tooling", "Test: tooling", "linux-x64", tier="scripts", steps=("Test: tooling",))
@@ -100,8 +102,6 @@ def matrix():
               artifacts=("vulkan-suite-native-linux-x64",))
     yield Row("all", "metal-stage", "Verify native stage for the Metal candidate", "osx-arm64",
               artifacts=("metal-suite-native-osx-arm64",))
-    yield Row("all", "cocoa-fixture", "Build: Metal window fixture", "osx-arm64", artifacts=("metal-cocoa-test-fixture",),
-              runner="macos-26")
     for api, rid, label, runner, tier in (
             ("vulkan", "linux-x64", "ubuntu-latest", "ubuntu-24.04", "strict"),
             ("metal", "osx-arm64", "macos-26", "macos-26", "push")):

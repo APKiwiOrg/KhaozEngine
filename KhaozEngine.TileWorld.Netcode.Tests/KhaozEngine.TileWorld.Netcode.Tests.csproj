@@ -6,6 +6,14 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../test-shared/ClientWorldTickContract.cs" Link="Shared/ClientWorldTickContract.cs" />
+    <!-- The frozen reach rules and their maps, which KhaozEngine.WorldData.Tests compares with C++. -->
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/ReachOracle.cs" Link="Frozen/ReachOracle.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoordinatesOracle.Floor.cs" Link="Frozen/CoordinatesOracle.Floor.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/MapOracle.Storage.cs" Link="Frozen/MapOracle.Storage.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/MovementOracle.Rules.cs" Link="Frozen/MovementOracle.Rules.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/PathOracle.Search.cs" Link="Frozen/PathOracle.Search.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/TileReachScenes.cs" Link="Frozen/TileReachScenes.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/TileReachComparison.cs" Link="Frozen/TileReachComparison.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

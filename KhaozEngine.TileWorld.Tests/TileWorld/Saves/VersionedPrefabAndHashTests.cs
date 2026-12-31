@@ -8,6 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
+[Trait("MacLanding", "KhaozEngine.TileWorld")]
 public sealed class VersionedPrefabAndHashTests
 {
     [Fact]

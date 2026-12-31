@@ -25,6 +25,16 @@ worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
+worlddata.NavMap
+worlddata.NavCorpus
+worlddata.NavGrids
+worlddata.NavQueries
+worlddata.NavRoute
+worlddata.NavRouteCorpus
+worlddata.NavSearch
+worlddata.NavSearchAllocations
+worlddata.NavSearchCorpus
+worlddata.NavSearchPrices
 worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage
@@ -103,6 +113,8 @@ worlddata.TilesSaveRecovery
 worlddata.TilesSavePlan
 worlddata.TilesSaveCommit
 worlddata.TilesSaveModel
+worlddata.TilesSaveModelBarriers
+worlddata.TilesSaveModelRetries
 worlddata.TilesSaveKills
 worlddata.TilesMetadata
 worlddata.TilesRegions
@@ -147,6 +159,8 @@ worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap
 worlddata.TilesMapAbi
+worlddata.TilesLiveMap
+worlddata.TilesReach
 worlddata.TilesMovement
 worlddata.TilesBake
 worlddata.TilesRebake
@@ -225,6 +239,10 @@ worlddata.MapFoliagePackAllocations
 worlddata.MapSceneFoliage
 worlddata.MapSceneFoliageKernelSeeds
 worlddata.MapScenePlantChunkSeeds
+worlddata.MapScenePlantWindowSeeds
+worlddata.MapScenePlantWindow
+worlddata.MapPlantChunkSummary
+worlddata.MapScenePlantWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission

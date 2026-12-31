@@ -62,7 +62,7 @@ name. CPU builds contain no GPU handle.
 The component owns:
 
 - per-cluster and per-layer LOD0, LOD1, and HLOD draw decisions
-- `PropHlod.BuildMergedMesh` calls
+- the merge and thinning of each cluster, one native call with the rules of `PropHlod`
 - retained HLOD GPU handles and replacement generations
 - frame-thread upload and unload
 - cache reuse across focus movement and pure ground re-LOD
@@ -165,8 +165,8 @@ nearest results first with independent per-frame caps for full ground, coarse gr
 priming may drain the gameplay ring synchronously, but decor remains budgeted so a far horizon cannot stall one
 frame.
 
-Dirty authored regions remain resident under the editor rule. The map editor may opt out of asynchronous decor
-and keep its deterministic synchronous profile. This program does not silently change editor interaction timing.
+Dirty authored regions remain resident under the editor rule. An editor that needs deterministic synchronous
+regions loads them through `TileWorldView.LoadRegion` instead of a ring.
 
 ## Boundary-preserving ground LOD
 

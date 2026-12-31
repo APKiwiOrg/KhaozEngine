@@ -17,27 +17,14 @@ public class TileRegionResidencyTests
     // Far enough from every ridge assertion that nothing here depends on the prop draw radius.
     static readonly Vector3 Focus = new(64f, 0f, 32f);
 
-    static TileWorldView View(RecordingTileWorldScene scene, TileWorldSource source,
-                              TileWorldViewOptions? options = null) =>
-        new(scene, source.Document, TileRenderTestData.Catalogs, new GreyboxMeshResolver(source.Document.TileSize, source.Document.PlaneHeight), options);
+    static readonly TileRegionResidencyProfile Block = new(GameplayRadius: 0, DecorRadius: 1, UnloadRadius: 2);
+
+    static TileWorldView View(RecordingTileWorldScene scene, TileWorldSource source) =>
+        new(scene, source.Document, TileRenderTestData.Catalogs,
+            new GreyboxMeshResolver(source.Document.TileSize, source.Document.PlaneHeight), options: null,
+            buildQueueOptions: null, new ManualTileBuildDispatcher());
 
     static TileCoord At(int rx, int rz) => TileRenderTestData.CentreOf(new RegionCoord(rx, rz));
-
-    // The plane-0 ground handle a region drew this frame, found by its world transform rather than by draw
-    // order, because the view iterates a dictionary and promises no order.
-    static int GroundHandle(RecordingTileWorldScene scene, TileWorldDocument doc, RegionCoord region)
-    {
-        Matrix4x4 world = TileGroundMesher.WorldMatrix(doc, region);
-        return scene.Drawn.Single(d => d.World == world).Handle.Index;
-    }
-
-    // Draws one frame and returns the plane-0 ground handle of the region under test.
-    static int DrawAndRead(RecordingTileWorldScene scene, TileWorldView view, TileWorldDocument doc, RegionCoord region)
-    {
-        scene.ClearFrame();
-        view.Draw(Focus);
-        return GroundHandle(scene, doc, region);
-    }
 
     // Every Y the mesh carries on the region's east border column, which is the lattice column the neighbour
     // owns. Region-local x, because a region mesh is region-local and placed by its world matrix.
@@ -62,7 +49,7 @@ public class TileRegionResidencyTests
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 3, 3));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, Block);
 
         residency.PrimeAround(At(1, 1));
 
@@ -82,7 +69,7 @@ public class TileRegionResidencyTests
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 5, 1));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, Block);
 
         residency.PrimeAround(At(1, 0));
         Assert.Equal(Row(0, 1, 2), Sorted(residency.Resident));
@@ -106,7 +93,7 @@ public class TileRegionResidencyTests
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 3, 3));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, Block);
 
         // Nearest first: the observer's own region, then the ring at Chebyshev 1 in (z, then x) scan order.
         residency.Update(At(1, 1));
@@ -134,7 +121,7 @@ public class TileRegionResidencyTests
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 2, 2));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        var residency = new TileRegionResidency(source, view, Block);
 
         // The ring around (0, 0) covers nine regions and the manifest lists four of them. The other five are
         // simply not there, and an edge of the world is not an error.
@@ -146,8 +133,7 @@ public class TileRegionResidencyTests
         // An unknown region must not eat the load budget either, or a world edge would starve the ring: a budget
         // of 4 over a nine-region ring holding four known regions fills it in one call.
         using TileWorldView second = View(new RecordingTileWorldScene(), source);
-        var capped = new TileRegionResidency(source, second,
-                                             new TileResidencyConfig(LoadRadius: 1, UnloadRadius: 2, MaxLoadsPerUpdate: 4));
+        var capped = new TileRegionResidency(source, second, Block with { MaxLoadsPerUpdate = 4 });
         capped.Update(At(0, 0));
         Assert.Equal(4, capped.Resident.Count);
     }
@@ -160,16 +146,17 @@ public class TileRegionResidencyTests
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
         var log = new List<string>();
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default) { Log = log.Add };
+        var residency = new TileRegionResidency(source, view, Block) { Log = log.Add };
 
-        residency.PrimeAround(At(1, 0));
+        residency.PrimeAround(At(0, 0));
         var kept = new RegionCoord(0, 0);
         source.Document.GetRegion(kept)!.Dirty = true;
 
         // Far enough out that a clean region would go. Unloading this one would throw in the source and lose the
-        // edit, so it stays resident and says so exactly once.
+        // edit, so it stays as decor and says so exactly once.
         residency.Update(At(3, 0));
         Assert.Contains(kept, residency.Resident);
+        Assert.Equal(TileRegionResidencyState.Decor, view.ResidencyOf(kept));
         Assert.True(source.IsLoaded(kept));
         Assert.Single(log);
         Assert.Contains("(0, 0)", log[0], StringComparison.Ordinal);
@@ -193,7 +180,7 @@ public class TileRegionResidencyTests
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
         var log = new List<string>();
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default) { Log = log.Add };
+        var residency = new TileRegionResidency(source, view, Block) { Log = log.Add };
 
         residency.PrimeAround(At(1, 0));
         source.Document.GetRegion(new RegionCoord(0, 0))!.Dirty = true;
@@ -205,38 +192,40 @@ public class TileRegionResidencyTests
         Assert.Contains(log, line => line.Contains("(0, 0)", StringComparison.Ordinal));
         Assert.Contains(log, line => line.Contains("(1, 0)", StringComparison.Ordinal));
 
-        // A second departure of the same two regions is not news.
+        // The same stay outside the ring is not news, and the next one is.
         residency.Update(At(4, 0));
         Assert.Equal(2, log.Count);
+        residency.Update(At(1, 0));
+        residency.Update(At(4, 0));
+        Assert.Equal(4, log.Count);
     }
 
     [Fact]
     public void A_streamed_in_neighbour_rebuilds_the_border()
     {
         using var tmp = new TempDir();
-        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveRidgeGrid(tmp, 2, 1));
-        var scene = new RecordingTileWorldScene();
-        using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view,
-                                                new TileResidencyConfig(LoadRadius: 1, UnloadRadius: 2, MaxLoadsPerUpdate: 1));
+        using var fixture = ProfileFixture.Open(TileRenderTestData.SaveRidgeGrid(tmp, 2, 1),
+            Block with { MaxLoadsPerUpdate = 1 }, new TileWorldViewOptions());
         var west = new RegionCoord(0, 0);
 
         // One region a call, so the west region is meshed while its neighbour is still absent. Its east border
         // reads the neighbour's corner column, which edge-extends to 0 while that region is not there.
-        residency.Update(At(0, 0));
-        Assert.Equal(new[] { west }, residency.Resident.ToArray());
-        int first = DrawAndRead(scene, view, source.Document, west);
-        IReadOnlyList<float> flat = BorderHeights(scene, first);
+        fixture.Residency.Update(At(0, 0));
+        Assert.Equal(new[] { west }, fixture.Residency.Resident.ToArray());
+        fixture.Settle(Focus);
+        int first = fixture.DrawnGround(Focus)[west];
+        IReadOnlyList<float> flat = BorderHeights(fixture.Scene, first);
         Assert.NotEmpty(flat);
         Assert.All(flat, y => Assert.Equal(0d, y, 3));
 
         // The neighbour arrives with a 3 m ridge standing on that shared column. Without the neighbour mark the
         // west mesh would keep its flat border forever, which is a full-height crack down the region seam.
-        residency.Update(At(0, 0));
-        Assert.Equal(2, residency.Resident.Count);
-        int rebuilt = DrawAndRead(scene, view, source.Document, west);
+        fixture.Residency.Update(At(0, 0));
+        Assert.Equal(2, fixture.Residency.Resident.Count);
+        fixture.Settle(Focus);
+        int rebuilt = fixture.DrawnGround(Focus)[west];
         Assert.NotEqual(first, rebuilt);
-        IReadOnlyList<float> ridge = BorderHeights(scene, rebuilt);
+        IReadOnlyList<float> ridge = BorderHeights(fixture.Scene, rebuilt);
         Assert.Equal(flat.Count, ridge.Count);
         Assert.All(ridge, y => Assert.Equal(TileRenderTestData.RidgeHeightCm / 100d, y, 3));
     }
@@ -245,23 +234,21 @@ public class TileRegionResidencyTests
     public void PrimeAround_settles_every_border_before_it_returns()
     {
         using var tmp = new TempDir();
-        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveRidgeGrid(tmp, 2, 1));
-        var scene = new RecordingTileWorldScene();
-        using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        using var fixture = ProfileFixture.Open(TileRenderTestData.SaveRidgeGrid(tmp, 2, 1),
+            new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 2, UnloadRadius: 3), new TileWorldViewOptions());
         var west = new RegionCoord(0, 0);
 
-        // The prime loads the west region before the east one, so the west border is meshed against an absent
-        // neighbour and immediately marked. A teleport cannot afford to wait frames for that queue to drain.
-        residency.PrimeAround(At(0, 0));
-        Assert.Equal(0, view.PendingRebuilds);
-        int settledLoads = scene.MeshLoads.Count;
+        // The prime loads the west region before the east one. A teleport cannot afford to wait frames for the
+        // west border to catch up, and no worker runs here that could do it.
+        fixture.Residency.PrimeAround(At(0, 0));
+        Assert.Equal(0, fixture.View.PendingRebuilds);
+        int settledLoads = fixture.Scene.MeshLoads.Count;
 
         // The draw is only how a test reads the handle. It must build nothing, which is what proves the border
         // below was already correct when PrimeAround returned.
-        int handle = DrawAndRead(scene, view, source.Document, west);
-        Assert.Equal(settledLoads, scene.MeshLoads.Count);
-        IReadOnlyList<float> ridge = BorderHeights(scene, handle);
+        int handle = fixture.DrawnGround(Focus)[west];
+        Assert.Equal(settledLoads, fixture.Scene.MeshLoads.Count);
+        IReadOnlyList<float> ridge = BorderHeights(fixture.Scene, handle);
         Assert.NotEmpty(ridge);
         Assert.All(ridge, y => Assert.Equal(TileRenderTestData.RidgeHeightCm / 100d, y, 3));
     }
@@ -270,49 +257,59 @@ public class TileRegionResidencyTests
     public void A_streamed_out_neighbour_rebuilds_the_border()
     {
         using var tmp = new TempDir();
-        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveRidgeGrid(tmp, 2, 1));
-        var scene = new RecordingTileWorldScene();
-        using TileWorldView view = View(scene, source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
+        using var fixture = ProfileFixture.Open(TileRenderTestData.SaveRidgeGrid(tmp, 2, 1), Block,
+            new TileWorldViewOptions());
         var west = new RegionCoord(0, 0);
 
-        residency.PrimeAround(At(0, 0));
-        Assert.Equal(2, residency.Resident.Count);
-        int withNeighbour = DrawAndRead(scene, view, source.Document, west);
-        Assert.All(BorderHeights(scene, withNeighbour), y => Assert.Equal(TileRenderTestData.RidgeHeightCm / 100d, y, 3));
+        fixture.Residency.PrimeAround(At(1, 0));
+        fixture.Settle(Focus);
+        Assert.Equal(2, fixture.Residency.Resident.Count);
+        Assert.Equal(TileRegionResidencyState.Decor, fixture.View.ResidencyOf(west));
+        int withNeighbour = fixture.DrawnGround(Focus)[west];
+        IReadOnlyList<float> ridge = BorderHeights(fixture.Scene, withNeighbour);
+        Assert.NotEmpty(ridge);
+        Assert.All(ridge, y => Assert.Equal(TileRenderTestData.RidgeHeightCm / 100d, y, 3));
 
         // Region (-2, 0) is 2 regions from the west region and 3 from the east one, so exactly one of them
-        // leaves. The survivor was blending against data that is now gone and has to be remeshed.
-        residency.Update(At(-2, 0));
-        Assert.Equal(new[] { west }, residency.Resident.ToArray());
-        int alone = DrawAndRead(scene, view, source.Document, west);
+        // leaves. The west region stays decor, so nothing but the lost neighbour can remesh it.
+        fixture.Residency.Update(At(-2, 0));
+        Assert.Equal(new[] { west }, fixture.Residency.Resident.ToArray());
+        Assert.Equal(TileRegionResidencyState.Decor, fixture.View.ResidencyOf(west));
+        fixture.Settle(Focus);
+        int alone = fixture.DrawnGround(Focus)[west];
         Assert.NotEqual(withNeighbour, alone);
-        IReadOnlyList<float> flat = BorderHeights(scene, alone);
+        IReadOnlyList<float> flat = BorderHeights(fixture.Scene, alone);
         Assert.NotEmpty(flat);
         Assert.All(flat, y => Assert.Equal(0d, y, 3));
     }
 
-    [Fact]
-    public void A_degenerate_config_is_refused()
+    [Theory]
+    [InlineData(-1, 2, 3, 1)]
+    [InlineData(2, 1, 3, 1)]
+    [InlineData(1, 3, 3, 1)]
+    [InlineData(1, 2, 3, 0)]
+    public void A_degenerate_profile_is_refused(int gameplay, int decor, int unload, int loads)
     {
         using var tmp = new TempDir();
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 1, 1));
-        var scene = new RecordingTileWorldScene();
-        using TileWorldView view = View(scene, source);
+        using TileWorldView view = View(new RecordingTileWorldScene(), source);
+        var profile = new TileRegionResidencyProfile(gameplay, decor, unload, loads);
 
-        // No hysteresis band at all: the ring would churn on every step across a region border.
-        Assert.Throws<ArgumentException>(() =>
-            new TileRegionResidency(source, view, new TileResidencyConfig(LoadRadius: 2, UnloadRadius: 2, MaxLoadsPerUpdate: 1)));
-        Assert.Throws<ArgumentException>(() =>
-            new TileRegionResidency(source, view, new TileResidencyConfig(LoadRadius: -1, UnloadRadius: 4, MaxLoadsPerUpdate: 1)));
-        Assert.Throws<ArgumentException>(() =>
-            new TileRegionResidency(source, view, new TileResidencyConfig(LoadRadius: 1, UnloadRadius: 2, MaxLoadsPerUpdate: 0)));
-        // A defaulted struct is all zeroes, which is the degenerate band above rather than the defaults.
-        Assert.Throws<ArgumentException>(() => new TileRegionResidency(source, view, default));
+        Assert.Throws<ArgumentException>("profile", () => new TileRegionResidency(source, view, profile));
     }
 
     [Fact]
-    public void Explicit_profile_classifies_every_ring_boundary_in_all_directions()
+    public void A_missing_profile_is_refused()
+    {
+        using var tmp = new TempDir();
+        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 1, 1));
+        using TileWorldView view = View(new RecordingTileWorldScene(), source);
+
+        Assert.Throws<ArgumentNullException>("profile", () => new TileRegionResidency(source, view, null!));
+    }
+
+    [Fact]
+    public void Profile_classifies_every_ring_boundary_in_all_directions()
     {
         var profile = new TileRegionResidencyProfile(GameplayRadius: 2, DecorRadius: 5, UnloadRadius: 7);
         var centre = new RegionCoord(10, -4);
@@ -345,15 +342,14 @@ public class TileRegionResidencyTests
     }
 
     [Fact]
-    public void Explicit_profile_transitions_between_gameplay_decor_and_unloaded()
+    public void Profile_transitions_between_gameplay_decor_and_unloaded()
     {
         using var tmp = new TempDir();
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 15, 1));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var profile = new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 3, UnloadRadius: 5);
         var residency = new TileRegionResidency(source, view,
-            new TileResidencyConfig(LoadRadius: 1, UnloadRadius: 2, MaxLoadsPerUpdate: 100), profile);
+            new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 3, UnloadRadius: 5, MaxLoadsPerUpdate: 100));
         var origin = new RegionCoord(2, 0);
 
         residency.PrimeAround(At(2, 0));
@@ -373,35 +369,14 @@ public class TileRegionResidencyTests
     }
 
     [Fact]
-    public void Explicit_profile_keeps_dirty_decor_past_the_unload_boundary()
-    {
-        using var tmp = new TempDir();
-        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 12, 1));
-        var scene = new RecordingTileWorldScene();
-        using TileWorldView view = View(scene, source);
-        var profile = new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 3, UnloadRadius: 4);
-        var residency = new TileRegionResidency(source, view,
-            new TileResidencyConfig(LoadRadius: 1, UnloadRadius: 2, MaxLoadsPerUpdate: 100), profile);
-        var kept = new RegionCoord(2, 0);
-
-        residency.PrimeAround(At(2, 0));
-        source.Document.GetRegion(kept)!.Dirty = true;
-        residency.Update(At(10, 0));
-
-        Assert.Equal(TileRegionResidencyState.Decor, view.ResidencyOf(kept));
-        Assert.True(source.IsLoaded(kept));
-    }
-
-    [Fact]
-    public void Explicit_profile_prime_builds_gameplay_synchronously_without_full_decor_meshes()
+    public void Profile_prime_builds_gameplay_synchronously_without_full_decor_meshes()
     {
         using var tmp = new TempDir();
         TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 9, 1));
         var scene = new RecordingTileWorldScene();
         using TileWorldView view = View(scene, source);
-        var profile = new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 3, UnloadRadius: 5);
         var residency = new TileRegionResidency(source, view,
-            new TileResidencyConfig(LoadRadius: 1, UnloadRadius: 2, MaxLoadsPerUpdate: 100), profile);
+            new TileRegionResidencyProfile(GameplayRadius: 1, DecorRadius: 3, UnloadRadius: 5, MaxLoadsPerUpdate: 100));
 
         residency.PrimeAround(At(4, 0));
 
@@ -416,30 +391,5 @@ public class TileRegionResidencyTests
         scene.ClearFrame();
         view.Draw(Focus);
         Assert.Equal(3, scene.Drawn.Count);
-    }
-
-    [Theory]
-    [InlineData(-1, 2, 3)]
-    [InlineData(2, 1, 3)]
-    [InlineData(1, 3, 3)]
-    public void Explicit_profile_refuses_invalid_rings(int gameplay, int decor, int unload)
-    {
-        var profile = new TileRegionResidencyProfile(gameplay, decor, unload);
-        Assert.Throws<ArgumentException>(() => profile.Validate(nameof(profile)));
-    }
-
-    [Fact]
-    public void Absent_profile_keeps_every_legacy_resident_in_gameplay_state()
-    {
-        using var tmp = new TempDir();
-        TileWorldSource source = TileWorldSource.Open(TileRenderTestData.SaveGrid(tmp, 3, 1));
-        using TileWorldView view = View(new RecordingTileWorldScene(), source);
-        var residency = new TileRegionResidency(source, view, TileResidencyConfig.Default);
-
-        residency.PrimeAround(At(1, 0));
-
-        Assert.Null(residency.Profile);
-        Assert.All(residency.Resident,
-            region => Assert.Equal(TileRegionResidencyState.Gameplay, view.ResidencyOf(region)));
     }
 }

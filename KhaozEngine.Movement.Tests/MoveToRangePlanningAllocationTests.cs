@@ -18,7 +18,7 @@ public sealed class MoveToRangePlanningAllocationTests(ITestOutputHelper output)
     {
         var navigation = Flat(12, 3, 0.25f);
         IIncrementalRegionPathPlanner planner = straighten
-            ? new RouteStraightener(navigation)
+            ? new GroundPlanner(navigation, straighten: true)
             : (IIncrementalRegionPathPlanner)navigation.Planner;
         using var pool = navigation.CreatePlanningWorkspaces(1);
         var start = new Vector3(0.5f, 0f, 1.5f);

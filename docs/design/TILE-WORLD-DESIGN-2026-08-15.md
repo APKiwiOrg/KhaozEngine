@@ -406,8 +406,8 @@ alike.
 ### 7.3 Runtime
 
 `TileWorldView` owns loaded region meshes and prop batches in a `Scene3D`, driven by `TileRegionResidency`
-(a Chebyshev ring of regions around an anchor, the `MapTileResidency` shape, radius default 1 for the editor
-and configurable for the client). Plane rules: all planes are drawn, and `IsRoof` objects on planes above the
+(a Chebyshev ring of regions around an anchor, the `MapTileResidency` shape, with the radii of its
+`TileRegionResidencyProfile`). Plane rules: all planes are drawn, and `IsRoof` objects on planes above the
 observer are hidden while the observer's tile carries `Indoors`, which is OSRS's global roof-hide. (Superseded
 in 18.10.0: the plane-wide form stripped every roof in view when the observer walked into one building, so the
 shipped rule hides only the roofs over the observer's own interior and the plane-wide form became
@@ -435,7 +435,7 @@ of `ViewportWorld`.
   self-contained (7.1's fold-backs), so a region meshed while its neighbour was absent carries an edge-extended
   border, which on a ridge along the shared border is a full-height crack rather than a subtle seam. Marking wide
   is free because the flush drops what is not loaded, and the budget keeps the burst off one frame.
-  `PrimeAround` therefore ends with an unbudgeted flush, so a teleport settles in one call.
+  `PrimeAround` therefore settles the gameplay ground its arrivals change before it returns.
 - **The dirty margin is 2 tiles, unconditionally.** `MarkDirty(TileRect, plane)` expands by
   `TileWorldView.DirtyRegionMargin` before turning the rect into region marks: a corner is shared by four tiles,
   a central-difference normal reads one corner further still, and a corner colour averages the tiles meeting

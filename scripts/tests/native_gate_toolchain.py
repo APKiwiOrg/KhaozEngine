@@ -71,7 +71,15 @@ def configure(native, folder):
         fail("this configure would register a test that takes the focus of the desktop")
     cache = folder / "CMakeCache.txt"
     folder.mkdir(parents=True, exist_ok=True)
-    text = cache.read_text() if cache.exists() and "--fresh" not in ARGUMENTS else ""
+    if "--fresh" in ARGUMENTS:
+        cache.unlink(missing_ok=True)
+        shutil.rmtree(folder / "CMakeFiles", ignore_errors=True)
+    # CMake reads what an earlier configure found out and adds to its log.
+    for name in ("4.0/CMakeCXXCompiler.cmake", "CMakeConfigureLog.yaml"):
+        own = folder / "CMakeFiles" / name
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.touch()
+    text = cache.read_text() if cache.exists() else ""
     held = dict(re.findall(r"^(\w+):STRING=(.*)$", text, re.M))
     presets = json.loads((native / "CMakePresets.json").read_text())["configurePresets"]
     held |= next(preset for preset in presets if preset["name"] == folder.name).get("cacheVariables", {})

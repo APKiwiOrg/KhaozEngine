@@ -245,7 +245,7 @@ public sealed class MapSceneFoliageKernelTraceTests
         return (batch, clearance.Used, observed.TargetQuestions);
     }
 
-    static string DescribeWork(MapFoliageWork work) =>
+    internal static string DescribeWork(MapFoliageWork work) =>
         Field(new[] { work.Candidates, work.Samples, work.PrepareScopes, work.Faces, work.RuleCandidates,
             work.MaskCandidates, work.SurfaceQueries, work.RetainedBytes }.Select(Number));
 

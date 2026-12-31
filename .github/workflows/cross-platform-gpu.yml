@@ -12,12 +12,14 @@
 # vulkanImplementation or metalImplementation set to control or both.
 #
 # GitHub-hosted runners are free for this public repository. The five concurrent macOS jobs
-# shared by the org make the full Metal suite a landing gate. PR runs keep the golden subset.
+# shared by the org make Metal a landing gate, with the tests that need a Mac. PR runs keep the golden subset.
 # Push fallback runs use one full Metal job. Merge groups shard only Metal. A merge group that reuses a PR run
-# calls this workflow with legs: metal-native, so only the four Metal shards run.
+# calls this workflow with legs: metal-native, so only its three Metal shards run. A merge group leaves out the
+# ordinary tests that passed on Linux, and the nightly run, the schedule and a dispatch run all of them on a Mac.
 # Schedule and dispatch shard every full leg unless the run bakes or sets renderTestFilter.
 # Each sharded leg uses rest, render slices and named project shards:
 #   metal-native        rest + projects-1 with a render slice + 2 render slices = 4 jobs
+#   the same in a merge group   projects-1 with a render slice + 2 render slices = 3 jobs, plan metal-landing
 #   vulkan-native       rest + projects-1 + 11 render slices = 13 jobs
 #   windows-vulkan-native   rest + 9 render slices = 10 jobs
 #   managed-vulkan-native   rest + projects-1 + 11 render slices = 13 jobs
@@ -37,7 +39,7 @@
 #
 # Backend coverage:
 #   * Metal runs on hosted macos-26, pinned so runner-image promotions cannot move the golden gate.
-#     It owns its golden family and runs the full native and headless suite once per landing.
+#     It owns its golden family. A landing runs its native suite and the ordinary tests that need a Mac.
 #     It sets KE_METAL_REQUIRED=1, because the
 #     rows that need a native device go DORMANT when the probe refuses the machine, and a dormant row on the one
 #     leg built to run them is a pass that asserted nothing which the zero-skipped criterion of rollout gate 2
@@ -183,12 +185,13 @@ name: cross-platform-gpu
 
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
+  # The nightly run calls this file, and under its own name it cancels neither the weekly run nor a dispatch.
   group: >-
     ${{ (github.event_name == 'workflow_dispatch' &&
         contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15","desktop-packed"]'), inputs.legs) &&
         format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-        format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
+        format('{0}-{1}-{2}', github.workflow, github.event_name, github.ref) ||
         format('cross-platform-gpu-{0}-{1}-{2}-{3}', github.event_name, github.run_id, github.run_attempt, inputs.legs) }}
   cancel-in-progress: >-
     ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -419,8 +422,8 @@ jobs:
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
       metal_candidate: ${{ steps.pick.outputs.metal_candidate }}
       metal_test_output: ${{ steps.pick.outputs.metal_test_output }}
-      metal_window_contracts: ${{ steps.pick.outputs.metal_window_contracts }}
-      # The legs whose full suite this run shards, as [{leg, os, backend}], read by the per-backend `full suite`
+      metal_plan: ${{ steps.pick.outputs.metal_plan }}
+      # The legs whose full suite this run shards, as [{leg, plan, os, backend}], read by the per-backend `full suite`
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
       # The legs whose native renderer suite runs in parts, read by the per-leg `receipt` job.
@@ -544,6 +547,8 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/metal-test-output
+        with:
+          plan: ${{ needs.legs.outputs.metal_plan }}
 
   vulkan-stage:
     name: 'Build: Linux x64 native stage'
@@ -708,45 +713,8 @@ jobs:
           path: ${{ runner.temp }}/metal-suite-native/
           if-no-files-found: error
 
-  metal-window-fixture:
-    name: 'Build: Metal window fixture'
-    needs: legs
-    if: inputs.pr-stage-source != 'current' && needs.legs.outputs.metal_window_contracts == 'true'
-    runs-on: macos-26
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned native build tools
-        id: tools
-        shell: bash
-        run: python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
-      - name: Build the Apple GPU library and fixture
-        env:
-          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
-          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
-        shell: bash
-        run: |
-          "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
-            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform;render" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
-          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
-          python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
-            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform;render"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: metal-cocoa-test-fixture
-          path: |
-            ${{ runner.temp }}/metal-window-fixture/libkhaoz_native.dylib
-            ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: ${{ github.run_attempt > 1 }}
-
   gpu-golden:
-    needs: [legs, vulkan-stage, metal-stage, metal-window-fixture, macos-physics-stage, windows-physics-stage, metal-test-output]
+    needs: [legs, vulkan-stage, metal-stage, macos-physics-stage, windows-physics-stage, metal-test-output]
     if: >-
       !cancelled() && needs.legs.result == 'success' &&
       (inputs.pr-stage-source != '' || needs.legs.outputs.metal_test_output != 'true' || needs.metal-test-output.result == 'success')
@@ -1052,7 +1020,7 @@ jobs:
         id: build-inputs
         shell: bash
         env:
-          LEG: ${{ matrix.leg }}
+          PLAN: ${{ matrix.plan }}
           SHARD: ${{ matrix.shard }}
           NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
         run: |
@@ -1064,9 +1032,9 @@ jobs:
             target=TestResults/gpu-build.slnx
             if [ -n "$METAL_TEST_OUTPUT" ]; then
               python3 -B scripts/metal-test-output.py check-workspace
-              python3 -B scripts/metal-test-output.py solution "$SHARD" "$target"
+              python3 -B scripts/metal-test-output.py solution "$PLAN" "$SHARD" "$target"
             else
-              python3 scripts/gpu-test-shards.py build-solution "$LEG" "$SHARD" KhaozEngine.slnx "$target"
+              python3 scripts/gpu-test-shards.py build-solution "$PLAN" "$SHARD" KhaozEngine.slnx "$target"
             fi
           fi
           echo "target=$target" >> "$GITHUB_OUTPUT"
@@ -1227,12 +1195,33 @@ jobs:
           python3 -B scripts/metal-suite-evidence.py stage "$evidence/libkhaoz_native.dylib" "$evidence/qualification.json"
           echo "KhaozNativeLibPath=" >> "$GITHUB_ENV"
 
+      # The one part that runs the window contracts gets or builds the pair itself, so no other part waits for it.
       - name: Fetch the Metal Cocoa test fixture
+        id: window-fixture
         if: matrix.metalWindowContracts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: metal-cocoa-test-fixture
-          path: ${{ runner.temp }}/metal-window-fixture
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B scripts/metal-window-fixture.py "${KE_PHYSICS_STAGE_QUALIFICATION:-}" "${KhaozNativeLibPath:-}"
+          "$RUNNER_TEMP/metal-window-fixture" >> "$GITHUB_OUTPUT"
+      - name: Install the pinned native build tools
+        id: window-fixture-tools
+        if: matrix.metalWindowContracts && steps.window-fixture.outputs.found != 'true'
+        shell: bash
+        run: python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
+      - name: Build the Metal Cocoa test fixture
+        if: matrix.metalWindowContracts && steps.window-fixture.outputs.found != 'true'
+        env:
+          CMAKE_EXE: ${{ steps.window-fixture-tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.window-fixture-tools.outputs.ninja }}
+        shell: bash
+        run: |
+          "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
+            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform;render" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
+          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
+          python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
+            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform;render"
       - name: 'Test: Metal Cocoa window contracts'
         if: matrix.metalWindowContracts
         env:
@@ -1385,6 +1374,10 @@ jobs:
           # Metal's `projects-1` runs a slice of its own after its projects.
           KE_TEST_SHARD: ${{ matrix.shard }}
           KE_TEST_LEG: ${{ matrix.leg }}
+          # The planner's table for this entry, which is the leg's own one except on Metal in a merge group.
+          KE_TEST_PLAN: ${{ matrix.plan }}
+          # What a merge group runs of the ordinary projects on Metal. Empty everywhere else, which is every test.
+          KE_TEST_PROJECT_FILTER: ${{ matrix.projectFilter }}
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
           # The Linux leg pins the physical device (decision V-G2, matrix comment above). Empty on Windows
@@ -1577,7 +1570,8 @@ jobs:
         # runner-image change away from a suite that fails green.
         #
         # SHARDS (#1438, #1458). `rest` runs the generated solution without Render.Tests or the named projects
-        # on the `projects-N` shards, so a new test project lands in rest with no edit. A shard with a slice first
+        # on the `projects-N` shards, so a new test project lands in rest with no edit. A merge group has no `rest` on
+        # Metal, and its `projects-1` takes the tests that draw or cover macOS code. A shard with a slice first
         # lists every Render.Tests method on this build and runs the coverage guard over this backend's whole
         # slice table (each listed method in exactly one slice, or the shard fails before running its slice),
         # then runs Render.Tests under this trigger's filter ANDed with its own slice's filter.
@@ -1585,9 +1579,6 @@ jobs:
           set -o pipefail
           mkdir -p TestResults
           : > TestResults/suite-output.log
-          if [ "$KE_TEST_LEG" = windows-vulkan-native ]; then
-            trap 'python -B scripts/windows_water_comparison.py gate "$?" TestResults "$RUNNER_TEMP/water-2337-settings.json" >> "$GITHUB_OUTPUT" || true' EXIT
-          fi
           if [ "$KE_NATIVE_RENDER_TESTS" = 1 ]; then
             unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
             export KE_NATIVE_TESTS=1
@@ -1639,9 +1630,10 @@ jobs:
           }
           run_projects() {
             # The root keeps exactly one solution. Rebase project paths into the generated solution's directory.
-            local shard=$1 solution=TestResults/KhaozEngine.Projects.slnx result=0
+            local shard=$1 solution=TestResults/KhaozEngine.Projects.slnx result=0 suite_filter="$KE_TEST_FILTER"
             shift
-            python3 scripts/gpu-test-shards.py solution "$KE_TEST_LEG" "$shard" KhaozEngine.slnx "$solution" "$@" || return
+            if [ -n "$KE_TEST_PROJECT_FILTER" ]; then suite_filter="($KE_TEST_FILTER)&$KE_TEST_PROJECT_FILTER"; fi
+            python3 scripts/gpu-test-shards.py solution "$KE_TEST_PLAN" "$shard" KhaozEngine.slnx "$solution" "$@" || return
             run_suite "$solution" || result=$?
             rm "$solution"
             return "$result"
@@ -1650,8 +1642,8 @@ jobs:
             local render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj slice suite_filter
             dotnet test "$render" -c Release --no-build --filter 'NativeRendererGpu!=Required' --list-tests > TestResults/render-tests.list 2>&1 \
               || { tail -n 40 TestResults/render-tests.list; echo "::error::listing Render.Tests failed"; return 1; }
-            python3 scripts/gpu-test-shards.py check-render "$KE_TEST_LEG" TestResults/render-tests.list || return
-            slice=$(python3 scripts/gpu-test-shards.py filter "$KE_TEST_LEG" "$KE_TEST_SHARD") || return
+            python3 scripts/gpu-test-shards.py check-render "$KE_TEST_PLAN" TestResults/render-tests.list || return
+            slice=$(python3 scripts/gpu-test-shards.py filter "$KE_TEST_PLAN" "$KE_TEST_SHARD") || return
             suite_filter="($KE_TEST_FILTER)&($slice)"
             echo "shard $KE_TEST_SHARD filter: $suite_filter"
             run_suite "$render"
@@ -1682,18 +1674,6 @@ jobs:
           fi
           exit "$status"
         shell: bash
-
-      # Remove this comparison when #2337 closes.
-      - name: Compare water optics with AVX-512 disabled (#2337)
-        if: >-
-          failure() && matrix.leg == 'windows-vulkan-native' && steps.suite.outcome == 'failure' &&
-          steps.suite.outputs.water-comparison == 'true'
-        continue-on-error: true
-        timeout-minutes: 5
-        shell: bash
-        run: |
-          python -B scripts/windows_water_comparison.py compare TestResults "$RUNNER_TEMP/water-2337-settings.json" \
-            KhaozEngine.Render.Tests/Gpu/goldens-evidence
 
       # Product CI drops the dedicated macOS terrain and foliage rows when this suite runs their fixtures.
       - name: Check the macOS portability fixtures
@@ -2127,11 +2107,12 @@ jobs:
         shell: bash
         env:
           LEG: ${{ matrix.leg }}
+          PLAN: ${{ matrix.plan }}
           SHARD: ${{ matrix.shard }}
           OUTCOME: ${{ ((matrix.vulkanEvidence && (steps.suite_receipt.outcome != 'success' || steps.native_contracts.outcome == 'failure')) || (matrix.metalEvidence && steps.metal_receipt.outcome != 'success')) && 'failure' || steps.suite.outcome }}
         run: |
           mkdir -p shard-report TestResults
-          python3 scripts/gpu-test-shards.py report "$LEG" "$SHARD" "${OUTCOME:-skipped}" TestResults "shard-report/$LEG-$SHARD.json"
+          python3 scripts/gpu-test-shards.py report "$PLAN" "$SHARD" "${OUTCOME:-skipped}" TestResults "shard-report/$LEG-$SHARD.json"
 
       - name: Upload the shard report
         if: always() && matrix.shard != '' && !matrix.nativeRenderer
@@ -2188,7 +2169,7 @@ jobs:
       - name: Check every shard ran and every test assembly ran exactly once
         shell: bash
         env:
-          LEG: ${{ matrix.leg }}
+          PLAN: ${{ matrix.plan }}
           METAL_CANDIDATE: ${{ matrix.metalCandidate }}
           PORTABILITY: ${{ matrix.backend == 'metal-native' && inputs.pr-stage-source != '' }}
         run: |
@@ -2196,7 +2177,7 @@ jobs:
           args=()
           if [ "$METAL_CANDIDATE" = true ]; then args+=(--metal-candidate); fi
           if [ "$PORTABILITY" = true ]; then args+=(--portability); fi
-          python3 scripts/gpu-test-shards.py summarize "$LEG" shard-reports KhaozEngine.slnx "${args[@]}"
+          python3 scripts/gpu-test-shards.py summarize "$PLAN" shard-reports KhaozEngine.slnx "${args[@]}"
 
   # The parts of a leg's native renderer suite answer for one roster together, so a required case in no part, a case
   # in two parts and a missing receipt all fail here. A part that failed has already failed its own job.

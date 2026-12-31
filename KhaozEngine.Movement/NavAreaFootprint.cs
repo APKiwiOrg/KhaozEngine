@@ -63,6 +63,8 @@ internal sealed class NavAreaFootprint
     internal uint ExcludedAreas => _excludedAreas;
     internal double SurfaceReach => _surfaceReach;
     internal double Radius => _radius;
+    internal double Height => _height;
+    internal bool ChecksHeadroom => _checkHeadroom;
 
     /// <summary>One delegate over <see cref="Accepts"/>, built once so traversal proofs do not allocate it per call.</summary>
     internal Func<Vector3, bool> AcceptsPredicate { get; }

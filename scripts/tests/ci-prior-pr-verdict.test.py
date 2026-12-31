@@ -5,6 +5,7 @@ from itertools import count
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,8 @@ TREE = '2' * 40
 OTHER_TREE = '3' * 40
 QUEUE_REF = f'refs/heads/gh-readonly-queue/main/pr-{PR}-{BASE}'
 PRODUCT_SCOPE_STEP = 'Resolve build and test roots'
+OUTPUT_JOB = 'Build: product test output'
+FULL_PARTS = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['full_test_parts']()
 REPOSITORY = dict(id=1, full_name=REPO)
 FORK = dict(id=2, full_name='someone/KhaozEngine')
 
@@ -76,6 +79,7 @@ def job(run_id, name, conclusion='success', *, attempt=1):
 def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
     return [scope(run_id, step=PRODUCT_SCOPE_STEP, attempt=attempt),
             job(run_id, 'Linux x64 product', attempt=attempt),
+            job(run_id, OUTPUT_JOB, 'success' if len(parts) > 1 else 'skipped', attempt=attempt),
             *(job(run_id, f'Test: product ({part})', attempt=attempt) for part in parts),
             job(run_id, 'GPU / select legs', attempt=attempt),
             job(run_id, 'GPU / ubuntu-latest / vulkan-native', attempt=attempt),
@@ -83,6 +87,7 @@ def product_jobs(run_id, *, attempt=1, parts=(1, 2, 3)):
             job(run_id, 'GPU Metal / macos-26 / metal-native', attempt=attempt),
             job(run_id, 'GPU / Build: Linux x64 native stage', 'skipped', attempt=attempt),
             job(run_id, 'Tooling validation / renderer (ubuntu-26.04)', attempt=attempt),
+            job(run_id, 'Tooling validation macOS / renderer (macos-26)', attempt=attempt),
             verdict(run_id, 'success', attempt=attempt)]
 
 
@@ -184,6 +189,7 @@ print(json.dumps(pages))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     return dict(line.split('=', 1) for line in output.read_text().splitlines()), summary.read_text()
                 arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])),
+                             '--tooling-suites', json.dumps(group['suites']),
                              '--scope-full', group['scope_full'], '--scope-reason', group['scope_reason'], str(CURRENT)]
                 if workflow == WORKFLOW:
                     arguments += ['--product-test-parts', json.dumps(group['parts'])]
@@ -196,7 +202,7 @@ print(json.dumps(pages))
     def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
                      checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False,
                      scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render',
-                     parts=(1,), checkout=ROOT, base=BASE, head=GROUP_HEAD, merge=MERGE):
+                     parts=(1,), suites=('renderer',), checkout=ROOT, base=BASE, head=GROUP_HEAD, merge=MERGE):
         name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
         if jobs is None:
             jobs = {(10, 1): product_jobs(10, parts=parts) if workflow == WORKFLOW
@@ -209,15 +215,17 @@ print(json.dumps(pages))
                            logs={scope_id: checkout_log(merge) for scope_id in scope_ids}, unavailable=unavailable,
                            after_jobs=after_jobs,
                            group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step, checkout=checkout, base=base, head=head,
-                                      scope_full=scope_full, scope_reason=scope_reason, parts=parts))
+                                      scope_full=scope_full, scope_reason=scope_reason, parts=parts, suites=suites))
 
     def test_merge_group_reuses_a_same_repository_run_of_the_same_tree(self):
         workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
+        no_mac_tooling = [entry for entry in product_jobs(10) if not entry['name'].startswith('Tooling validation macOS')]
         for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), dict(parts=())),
+                                        (WORKFLOW, ('tooling',), dict(suites=('coverage',), jobs={(10, 1): no_mac_tooling})),
                                         (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full,
-                                                                  parts=(1, 2, 3))),
+                                                                  parts=FULL_PARTS)),
                                         *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
-            with self.subTest(workflow=workflow, routes=routes, **scope):
+            with self.subTest(workflow=workflow, routes=routes, scope=list(scope)):
                 result = self.group_lookup(workflow=workflow, routes=routes, **scope)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), dict(
@@ -248,6 +256,17 @@ print(json.dumps(pages))
                 ('missing Scope', dict(jobs={(10, 1): without('Scope')}), 2),
                 ('tree mismatch with matching parents', dict(checkout_tree=OTHER_TREE), 2),
                 ('base that the checkout does not have', dict(runs=[run(10, base='f' * 40)]), 3),
+                ('no device tooling on a Mac', dict(jobs={(10, 1): without('Tooling validation macOS / renderer (macos-26)')}), 2),
+                ('failed device tooling on a Mac', dict(jobs={(10, 1): replaced(
+                    'Tooling validation macOS / renderer (macos-26)', job(10, 'Tooling validation macOS / renderer (macos-26)', 'failure'))}), 2),
+                *((f'{wrapper} with its selection alone', dict(jobs={(10, 1): [
+                    *(entry for entry in product_jobs(10) if not entry['name'].startswith(f'{wrapper} / ')),
+                    *(job(10, f'{wrapper} / {helper}') for helper in helpers), job(10, f'{wrapper} / {skipped}', 'skipped')]}), 2)
+                  for wrapper, helpers, skipped in (
+                      ('Tooling validation macOS', ('select', 'renderer-result'), 'renderer (macos-26)'),
+                      ('GPU Metal', ('select legs',), 'macos-26 / metal-native'),
+                      ('GPU', ('select legs', 'Build: Linux x64 native stage'), 'ubuntu-latest / vulkan-native'))),
+                ('tooling route without its suites', dict(suites=()), 2),
                 ('held GPU route', dict(jobs={(10, 1): [*held_gpu, job(10, 'GPU', 'skipped')]}), 2),
                 ('failed GPU route', dict(jobs={(10, 1): replaced(
                     'GPU Metal / macos-26 / metal-native', job(10, 'GPU Metal / macos-26 / metal-native', 'failure'))}), 2),
@@ -256,13 +275,15 @@ print(json.dumps(pages))
                     job(10, 'GPU Metal', 'skipped')]}), 2),
                 ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
                 ('missing selected product part', dict(parts=(1, 2), jobs={(10, 1): without('Test: product (2)')}), 2),
+                ('missing product compile', dict(parts=(1, 2), jobs={(10, 1): without(OUTPUT_JOB)}), 2),
+                ('failed product compile', dict(parts=(1, 2), jobs={(10, 1): replaced(OUTPUT_JOB, job(10, OUTPUT_JOB, 'failure'))}), 2),
                 ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),
                 ('no run for the head', dict(runs=[]), 1),
                 ('pull_request_target run', dict(runs=[{**run(10), 'event': 'pull_request_target'}]), 1),
                 ('workflow_run run', dict(runs=[{**run(10), 'event': 'workflow_run'}]), 1),
                 ('run of another workflow file', dict(runs=[run(10, workflow='cross-platform-gpu.yml')]), 1),
                 ('group scope fell back to a full run',
-                 dict(scope_full='true', scope_reason='Full run: no base commit to compare', parts=(1, 2, 3)), 2),
+                 dict(scope_full='true', scope_reason='Full run: no base commit to compare', parts=FULL_PARTS), 2),
                 ('pull request unreadable', dict(unavailable=f'pulls/{PR}'), 3),
                 ('group head unreadable', dict(unavailable=f'git/commits/{GROUP_HEAD}'), 3),
                 ('checkout commit unreadable', dict(unavailable=f'git/commits/{MERGE}'), 3),

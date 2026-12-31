@@ -2,7 +2,7 @@ using System;
 
 namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
-internal static class CoordinatesOracle
+internal static partial class CoordinatesOracle
 {
     internal const uint RegionOf = 1, RegionRect = 2, Truncate = 3, TileSpace = 4, SquareSum = 5, Area = 6;
     private const int Size = 64;
@@ -155,19 +155,6 @@ internal static class CoordinatesOracle
         int x0 = Operand(input, 0), z0 = Operand(input, 1), x1 = Operand(input, 2), z1 = Operand(input, 3);
         Int128 total = (Int128)((long)x1 - x0 + 1) * ((long)z1 - z0 + 1);
         return [new(1, TileFieldType.U64, (ulong)total), new(2, TileFieldType.U8, (ulong)(total >> 64))];
-    }
-
-    internal static int FloorDiv(int a, int b)
-    {
-        int q = a / b;
-        if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
-        return q;
-    }
-
-    internal static int FloorMod(int a, int b)
-    {
-        int m = a % b;
-        return m < 0 ? m + b : m;
     }
 
     private static bool Fits(long value) => !(value < int.MinValue || value > int.MaxValue);

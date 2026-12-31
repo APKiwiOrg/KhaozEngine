@@ -23,6 +23,9 @@
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Terrain" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement" />
+    <InternalsVisibleTo Include="KhaozEngine.Navigation" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Tests" />
@@ -39,6 +42,8 @@
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
     <InternalsVisibleTo Include="KhaozEngine.Terrain.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Render3D" />
+    <InternalsVisibleTo Include="KhaozEngine.Dungeon" />
+    <InternalsVisibleTo Include="KhaozEngine.MapEditor" />
     <None Include="README.md" Pack="true" PackagePath="" />
     <None Include="buildTransitive/KhaozEngine.Native.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>

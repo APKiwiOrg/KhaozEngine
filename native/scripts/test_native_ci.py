@@ -25,6 +25,8 @@ SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
+# The required cases of each renderer suite. The number catches a test that is lost without notice.
+RENDERER_CASES = 1177
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 RENDER_FAULT_PARTS = ("1", "2", "3")
@@ -601,6 +603,31 @@ class NativeCiTests(unittest.TestCase):
         cocoa = {name for name in REQUIRED_TEST_GATE["COCOA_TESTS"] if name.startswith("gpu.")}
         self.assertEqual(registered, abi | driver | metal | cocoa)
 
+    def test_ctest_gives_metal_and_the_window_server_to_one_case_at_a_time(self):
+        native = SCRIPTS.parent
+        rosters = {path.stem: REQUIRED_TEST_GATE["domain_ctest_names"](path.stem, native)
+                   for path in (native / "ci/required-ctest").glob("*.txt")}
+        shared = rosters["gpu-metal"] | REQUIRED_TEST_GATE["COCOA_TESTS"] | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"]
+        names = sorted(shared.union(*rosters.values()))
+        with tempfile.TemporaryDirectory() as directory:
+            source, build = Path(directory) / "source", Path(directory) / "build"
+            source.mkdir()
+            (source / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.28)\nproject(rosters LANGUAGES NONE)\nenable_testing()\n"
+                f'include("{(native / "cmake/Doctest.cmake").as_posix()}")\n'
+                + "".join(f"khaoz_add_doctest({name} 1)\n" for name in names))
+            subprocess.run(["cmake", "-S", source, "-B", build, "-G", "Ninja"], capture_output=True, check=True)
+            listing = json.loads(subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"]))
+        locks = {test["name"]: [value for row in test["properties"] if row["name"] == "RESOURCE_LOCK" for value in row["value"]]
+                 for test in listing["tests"]}
+        self.assertEqual(sorted(locks), names)
+        self.assertEqual({name for name, held in locks.items() if held}, shared)
+        self.assertEqual(len({tuple(held) for held in locks.values() if held}), 1)
+
+        registration = "".join(path.read_text(encoding="utf-8") for path in (native / "src").rglob("CMakeLists.txt"))
+        direct = re.findall(r"add_test\(\s*NAME\s+\"?([\w.]*[.](?:Metal[.]|Cocoa)[\w.]*)", registration)
+        self.assertEqual(direct, re.findall(r"khaoz_lock_mac_display\(([\w.]+)\)", registration))
+
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
                      if line.startswith(("gpu.Device.", "gpu.Wait."))]
@@ -767,10 +794,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_edit = ("KhaozEngine.Tests.Gpu.NativeRendererTileWorldEditTests."
                      "AnEditOfALoadedWorldReachesTheNativeImage(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
-                                      ("windows-vulkan-native-renderer", 1175)):
+        for suite in ("metal-native-renderer", "vulkan-native-renderer", "windows-vulkan-native-renderer"):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertEqual(len(cases), RENDERER_CASES,
+                                 f"{suite} now holds {len(cases)} required cases. When the change means to add or remove "
+                                 f"tests, set RENDERER_CASES in native/scripts/test_native_ci.py to {len(cases)}")
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
@@ -785,11 +814,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
                     with self.subTest(effect=effect), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
-                self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
                 self.assertIn(packed_image_alternate, cases)
-                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
+                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
 
                 without_alternate = [name for name in cases if name != alternate]
                 with self.assertRaises(ValueError):
@@ -1720,6 +1748,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
         self.assertIn(configure, tidy)
+        # These jobs parse checkpoint.cpp without a build, which writes the header with its identity.
+        generate = 'cmake --build --preset "$SANITIZER_PRESET" --target khaoz_checkpoint_identity'
+        for job in (lint, tidy):
+            lines = [line.strip() for line in job.splitlines()]
+            self.assertEqual(lines[lines.index(configure) + 1], generate)
         self.assertIn("bash native/scripts/build-sanitized.sh", sanitized)
         build = (SCRIPTS / "build-sanitized.sh").read_text(encoding="utf-8").replace("\\\n", " ")
         cached = next(line for line in build.splitlines() if line.startswith("cmake --preset "))

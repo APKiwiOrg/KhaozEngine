@@ -2,7 +2,7 @@
 """Shard plan and coverage guard for the GPU matrix's full suites (#1438).
 
 Every leg shards its full suite on schedule and workflow_dispatch unless the run bakes or sets
-renderTestFilter. Metal (`fullSuite: landing`) also runs its full suite in shards on merge_group and as one
+renderTestFilter. Metal (`fullSuite: landing`) also runs in shards on merge_group, and its full suite as one
 job on push. Pull requests run the golden subset on every leg but the weekly one, to leave macOS
 capacity for the landing gate. A dispatch with PLAN_FOR plans the jobs of a pull request or a merge group.
 
@@ -15,7 +15,8 @@ Movement.Tests. Only `rest` is primary and runs the once-per-leg steps. Single-j
 first, then everything else. A dispatch with the native renderer adds one job for Metal and one per native
 renderer part on each Vulkan leg. The required-results checker verifies the combined per-leg roster. Every
 `render-N` shard runs one slice of KhaozEngine.Render.Tests, and the packed gate reads Metal's golden deltas
-from those shards alone. Each leg has its own slice table, because the rasterizers disagree about what is
+from those shards alone. In a merge group Metal has the plan `metal-landing`. It has no `rest`, and its `projects-1`
+runs the ordinary tests that need a Mac, in the projects whose source has one (LANDING_FILTER). Each leg has its own slice table, because the rasterizers disagree about what is
 expensive (below). Within a table the slices are an ORDERED FIRST-MATCH partition: a test belongs to the first
 slice whose rules match it, and the last slice has no rules and takes everything the earlier ones did not.
 Each slice's vstest filter is its own rules ANDed with the negation of every earlier slice's rules, so no test
@@ -37,8 +38,8 @@ filter text each of the backend's slices hands to vstest, and evaluates it with 
 or more than one, except the coverage cost method, which must match none. `report` reads the shard's TRX files, one per test assembly the shard ran, which name their
 assembly and count every result whatever the console verbosity or parallelism. `summarize` then reads one
 report per shard and fails the backend when a shard is missing, a shard's suite did not succeed, a test
-assembly ran on two shards or twice on one, Render.Tests ran outside its slices, or a test project in the
-solution ran nowhere.
+assembly ran on two shards or twice on one, Render.Tests ran outside its slices, or a test project of the
+plan ran nowhere. `check-mac-tests.py` refuses shipped macOS code that no test of a landing covers.
 
 THE BALANCE comes from the per-test durations in the TRX files of dispatch runs 39039926687 and
 39072468288, with the Windows project split also reading assembly durations from 39074411898.
@@ -72,6 +73,12 @@ The shapes differ by backend:
     A job adds 1.4 to 5.7 minutes of setup and build, and render-2 another 2.5 for the window contracts. With
     2.2 minutes assumed for the larger build of projects-1, the longest job of the three landings is estimated at
     25, 25 and 29 minutes at the median over random class orders and at 27, 25 and 31 at the 90th percentile.
+  * metal-landing uses the same replay on seven merge groups with two different splits, 52645638432, 52654213453,
+    52672753526, 52709983437, 52752826603, 52763819474 and 52795305417, which is what tells a slow machine from a
+    slow slice. The replay met the suite time of their 17 render jobs with a median error of 7 percent and at most 23.
+    The slices take 738, 975 and 804 seconds at the median landing. projects-1 adds about 100 seconds of ordinary
+    tests and a larger build, render-2 the window contracts of about 155 seconds. With 90 seconds of setup the longest
+    job of the seven is estimated at 17 to 20 minutes with the shared build and at 20 to 23 when the Mac compiles.
   * windows-vulkan-native runs serialised without validation. The table balances the geometric mean of the strict
     times of run 51286986030 and the unvalidated ones of run 51462038270, about 875 minutes for Render.Tests.
     Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each. Each has one method per history
@@ -92,9 +99,10 @@ import json
 import os
 import re
 import runpy
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 RENDER_ASSEMBLY = "KhaozEngine.Render.Tests"
 GPU = "KhaozEngine.Tests.Gpu."
@@ -148,6 +156,8 @@ WINDOWS_VULKAN = "windows-vulkan-native"
 MANAGED_VULKAN = "managed-vulkan-native"
 # Not a leg of the matrix. The headless Windows route runs both providers per shard, so it has a plan of its own.
 HEADLESS_WINDOWS = "vulkan-headless-windows"
+# Not a leg of the matrix either. A merge group plans the Metal leg with it, every other run with the leg's own tables.
+METAL_LANDING = "metal-landing"
 
 # The native renderer suite on Vulkan is too long for one Windows job, so both systems run it in these parts, an
 # ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
@@ -174,6 +184,13 @@ RENDER_SLICES = {
                "TemporalLongHoldFollowGpuTests.", "TemporalC", "TemporalD", "TemporalE", "TemporalG", "TemporalM",
                "TemporalP", "TemporalR", "TemporalS", "TemporalV")
          + NATIVE_RESOURCE_UPLOAD),
+        ("render-2", []),
+    ],
+    METAL_LANDING: [
+        ("projects-1", [ORTHO_Q_DISPLAY, ("=", LINES), ("=", STOP), ("=", ORTHO_N)]
+         + gpu("TemporalFollowCameraGpuTests.", "TemporalG", "TemporalR", "TemporalS", "TemporalV")),
+        ("render-1", [ORTHO_Q_FINE, ORTHO_PU_FINE, PERSPECTIVE_PU_FINE, ("=", PERSPECTIVE_NQ)]
+         + gpu("TemporalFollowStopGpuTests.", "TemporalC", "TemporalDetail", "TemporalL", "TemporalMo", "TemporalP")),
         ("render-2", []),
     ],
     "vulkan-native": [
@@ -238,7 +255,9 @@ PROJECT_SLICES = {
     ],
 }
 # The first native map capture of this project misses its deadline beside another test host (#1897).
-RUNS_ALONE = {"metal-native": "KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj"}
+RUNS_ALONE = dict.fromkeys(("metal-native", METAL_LANDING), "KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj")
+# The projects of this part come from the sources, see landing_projects.
+PROJECT_SLICES[METAL_LANDING] = [("projects-1", ())]
 PROJECT_SLICES[HEADLESS_WINDOWS] = PROJECT_SLICES[LINUX_VULKAN]
 RENDER_SLICES[MANAGED_VULKAN] = RENDER_SLICES[LINUX_VULKAN]
 PROJECT_SLICES[MANAGED_VULKAN] = PROJECT_SLICES[LINUX_VULKAN]
@@ -259,7 +278,8 @@ def render_slices(leg):
 
 
 def project_shards(backend):
-    return [REST] + [name for name, _ in PROJECT_SLICES.get(backend, [])]
+    rest = [] if backend == METAL_LANDING else [REST]
+    return rest + [name for name, _ in PROJECT_SLICES.get(backend, [])]
 
 
 def shards(backend):
@@ -267,8 +287,58 @@ def shards(backend):
     return list(dict.fromkeys(project_shards(backend) + [name for name, _ in render_slices(backend)]))
 
 
-def project_shard(backend, path):
+def project_shard(backend, path, landing=()):
+    """The shard that runs a project. A landing gives its set and runs no other project."""
+    if backend == METAL_LANDING:
+        return project_shards(backend)[0] if path in landing else None
     return next((name for name, projects in PROJECT_SLICES.get(backend, []) if path in projects), REST)
+
+
+# An ordinary test runs on the Mac of a landing for one of two reasons, and its source names the reason. It draws, or its
+# class or assembly has the trait MacLanding with the shipped project whose code or results differ on macOS.
+LANDING_FILTER = "(GpuDevice=Required|MacLanding~KhaozEngine.)"
+GPU_TEST = ("GpuFact", "GpuTheory"), re.compile(
+    r"^[ \t]*\[(?:[^\[\]\n]*,[ \t]*)?(?:\w+\.)*\w*Gpu(?:Fact|Theory)\b", re.M)
+MAC_TEST = ("MacLanding",), re.compile(r'^[ \t]*\[(?:assembly: Assembly)?Trait\("MacLanding", "([\w.]+)"\)\]', re.M)
+
+
+def sources_naming(base, *words):
+    """The tracked C# files that hold one of the words, as their path and text. The index finds them, so few are opened."""
+    def names(*command):
+        found = subprocess.run(["git", "-C", str(base), *command, "--", "*.cs"], stdout=subprocess.PIPE)
+        if found.returncode > 1 or found.returncode and command[0] != "grep":
+            fail(f"git {command[0]} cannot list the sources of {base}")
+        return {name for name in found.stdout.decode("utf-8").split("\0") if name}
+    # git grep gives 1 when nothing matches.
+    found = names("grep", "--cached", "-lzF", *(option for word in words for option in ("-e", word)))
+    for name in sorted(found | names("ls-files", "-mz")):
+        path = Path(base, name)
+        if path.is_file():
+            yield name, path.read_text(encoding="utf-8-sig")
+
+
+def folder_of(source, folders):
+    """The project folder that holds a source, or None."""
+    return next((str(parent) for parent in PurePosixPath(source).parents if str(parent) in folders), None)
+
+
+def projects_holding(solution, *rules):
+    """The test projects with a source that one of the rules finds, given as (its words, its expression)."""
+    solution = Path(solution).resolve()
+    folders = {str(PurePosixPath(path).parent): path for path in solution_test_projects(solution).values()}
+    words = [word for some, _ in rules for word in some]
+    return {folders[folder] for name, text in sources_naming(solution.parent, *words)
+            if (folder := folder_of(name, folders)) and any(rule.search(text) for _, rule in rules)}
+
+
+def gpu_test_projects(solution):
+    """The test projects with a test that draws, Render.Tests included."""
+    return projects_holding(solution, GPU_TEST)
+
+
+def landing_projects(solution):
+    """The projects beside Render.Tests that have a test for the Mac of a landing."""
+    return projects_holding(solution, GPU_TEST, MAC_TEST) - {RENDER_PROJECT}
 
 
 def cmd_solution(args):
@@ -276,8 +346,9 @@ def cmd_solution(args):
     backend, shard, source, destination, *options = args
     if shard and shard not in project_shards(backend):
         fail(f"'{shard}' is not a {backend} project shard")
+    landing = landing_projects(source) if backend == METAL_LANDING else ()
     alone = RUNS_ALONE.get(backend)
-    holds_alone = alone is not None and shard in ("", project_shard(backend, alone))
+    holds_alone = alone is not None and shard in ("", project_shard(backend, alone, landing))
     if options not in ([["--alone"], ["--others"]] if holds_alone else [[]]):
         fail(f"solution for {backend} '{shard}' takes {'--alone or --others' if holds_alone else 'no option'}")
     solution = ET.parse(source)
@@ -294,7 +365,7 @@ def cmd_solution(args):
             if project.tag != "Project":
                 continue
             path = project.attrib["Path"]
-            keep = not shard or path != RENDER_PROJECT and project_shard(backend, path) == shard
+            keep = not shard or path != RENDER_PROJECT and project_shard(backend, path, landing) == shard
             if not keep or holds_alone and (path == alone) != (options == ["--alone"]):
                 parent.remove(project)
             else:
@@ -310,7 +381,8 @@ def cmd_build_solution(args):
     tests = set(solution_test_projects(source).values())
     if RENDER_PROJECT not in tests:
         fail("expected a Render.Tests test project")
-    selected = {path for path in tests if path != RENDER_PROJECT and project_shard(backend, path) == shard}
+    landing = landing_projects(source) if backend == METAL_LANDING else ()
+    selected = {path for path in tests if path != RENDER_PROJECT and project_shard(backend, path, landing) == shard}
     if shard in [name for name, _ in render_slices(backend)] or shard == REST and backend == LINUX_VULKAN:
         selected.add(RENDER_PROJECT)
     solution = ET.parse(source)
@@ -516,7 +588,9 @@ def cmd_expand(_args):
         if pinned and {selection, metal_selection} != {"stock"}:
             continue
         full = full_suite_trigger(leg, event)
-        leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
+        plan = METAL_LANDING if leg["leg"] == "metal-native" and event == "merge_group" else leg["leg"]
+        leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER), plan=plan,
+                   projectFilter=LANDING_FILTER if plan == METAL_LANDING else "")
         if renderer != "ordinary" and (vulkan or windows_vulkan or metal):
             entry = dict(leg, provider="stock" if windows_vulkan else "candidate", vulkanEvidence=vulkan,
                          metalEvidence=metal, providerSuffix="-native-renderer", nativeRenderer=True,
@@ -552,11 +626,11 @@ def cmd_expand(_args):
                 entries.append(window_contract_filter(dict(row, shard="", primary="1", nativeContracts=False,
                                                            metalWindowContracts=window_contracts)))
                 continue
-            summaries.append({key: row[key] for key in ("leg", "os", "backend", "providerSuffix")} |
+            summaries.append({key: row[key] for key in ("leg", "plan", "os", "backend", "providerSuffix")} |
                              {"metalCandidate": metal_candidate})
-            for shard in shards(leg["leg"]):
+            for shard in shards(plan):
                 entries.append(window_contract_filter(dict(
-                    row, shard=shard, primary="1" if shard == REST else "",
+                    row, shard=shard, primary="1" if shard == shards(plan)[0] else "",
                     metalOutput=("render" if shard.startswith("render-") else shard) if metal and provider == "stock" else "",
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
@@ -584,10 +658,9 @@ def cmd_expand(_args):
     print(f"candidate={'true' if candidate else 'false'}")
     metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
-    metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
-    print(f"metal_window_contracts={'true' if metal_window_contracts else 'false'}")
     metal_test_output = any(entry.get("metalOutput") for entry in entries)
     print(f"metal_test_output={'true' if metal_test_output else 'false'}")
+    print(f"metal_plan={METAL_LANDING if event == 'merge_group' else 'metal-native'}")
     for entry in entries:
         label = entry["leg"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)
@@ -775,7 +848,8 @@ def cmd_summarize(args):
     backend, reports_dir, solution, *options = args
     metal_candidate = "--metal-candidate" in options
     portability = "--portability" in options
-    if set(options) - {"--metal-candidate", "--portability"} or ((metal_candidate or portability) and backend != "metal-native"):
+    if (set(options) - {"--metal-candidate", "--portability"} or metal_candidate and backend != "metal-native"
+            or portability and backend not in ("metal-native", METAL_LANDING)):
         fail("Only Metal can use the candidate census or the portability fixtures")
     expected_shards = shards(backend)
     reports = {}
@@ -798,6 +872,9 @@ def cmd_summarize(args):
     projects = solution_test_projects(solution)
     if metal_candidate:
         projects = {name: projects[name] for name in (RENDER_ASSEMBLY, "KhaozEngine.TileEdit.Tests")}
+    landing = landing_projects(solution) if backend == METAL_LANDING else ()
+    if backend == METAL_LANDING:
+        projects = {name: path for name, path in projects.items() if path == RENDER_PROJECT or path in landing}
     expected = sorted(projects)
     # TRX names an assembly by its dll path, which arrives lower-cased from Windows.
     canonical = {name.casefold(): name for name in expected}
@@ -821,11 +898,11 @@ def cmd_summarize(args):
             errors.append(f"test project {name} is in {solution} and ran on no shard")
         elif len(ran_on) > 1:
             errors.append(f"{name} ran on {len(ran_on)} shards: {', '.join(sorted(ran_on))}")
-        elif ran_on != [project_shard(backend, projects[name])]:
-            errors.append(f"{name} ran on {ran_on[0]} instead of {project_shard(backend, projects[name])}")
+        elif ran_on != [project_shard(backend, projects[name], landing)]:
+            errors.append(f"{name} ran on {ran_on[0]} instead of {project_shard(backend, projects[name], landing)}")
     for name in sorted(set(where) - set(expected)):
-        print(f"::warning title=GPU full-suite shards::{name} ran on {', '.join(where[name])} but is not a "
-              f"test project in {solution}")
+        print(f"::warning title=GPU full-suite shards::{name} ran on {', '.join(where[name])} but {backend} takes no "
+              f"such test project from {solution}")
     if portability:
         counts = {name: [0, 0] for name in PORTABILITY}
         for report in reports.values():

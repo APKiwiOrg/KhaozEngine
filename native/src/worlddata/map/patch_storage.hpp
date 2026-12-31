@@ -3,6 +3,7 @@
 #include "surface_patch.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -85,10 +86,11 @@ class patch_storage {
     }
 
     [[nodiscard]] std::string_view intern(std::string_view text) {
-        const auto at = strings.lower_bound(text);
-        if (at != strings.end() && *at == text)
+        auto& texts = strings ? *strings : strings.emplace(&area);
+        const auto at = texts.lower_bound(text);
+        if (at != texts.end() && *at == text)
             return *at;
-        return *strings.emplace_hint(at, text);
+        return *texts.emplace_hint(at, text);
     }
 
     template <typename T> [[nodiscard]] T* allocate(std::size_t count) {
@@ -101,7 +103,8 @@ class patch_storage {
     surface_patch_view view{};
 
   private:
-    std::pmr::set<std::pmr::string, std::less<>> strings{&area};
+    // An empty set of Microsoft's library already allocates a node, and so the first block of the arena.
+    std::optional<std::pmr::set<std::pmr::string, std::less<>>> strings;
 };
 
 } // namespace khaoz::worlddata::map

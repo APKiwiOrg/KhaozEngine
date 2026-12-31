@@ -12,7 +12,7 @@ from .receipts import stamp
 from .tree import GateError
 
 PRODUCT = re.compile(r"(.+): \w+_(?:EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)_LINKER__(.+?)(?:_[A-Z][A-Za-z]*)?")
-DEPENDENCY_RECORD = re.compile(r"(\S.*): #deps \d+, deps mtime \d+ \((VALID|STALE)\)")
+DEPENDENCY_RECORD = re.compile(r"(\S.*): #deps \d+, deps mtime (\d+) \((VALID|STALE)\)")
 DATABASE = "lint/compile_commands.json"
 
 Unit = namedtuple("Unit", "source output arguments directory")
@@ -90,8 +90,22 @@ class NativeBuild:
                 if current is not None:
                     current.append(self._relative(line[4:]))
             elif record := DEPENDENCY_RECORD.fullmatch(line):
-                current = records.setdefault(record[1], []) if record[2] == "VALID" else None
+                current = records.setdefault(record[1], []) if record[3] == "VALID" else None
         return {output: frozenset(files) for output, files in records.items()}
+
+    def strangers(self, since):
+        """Files below native/ that Git does not know and that an object compiled since then has read."""
+        lines, current = set(), False
+        for line in self.ninja("deps").splitlines():
+            if line.startswith("    "):
+                if current:
+                    lines.add(line)
+            elif record := DEPENDENCY_RECORD.fullmatch(line):
+                current = int(record[2]) > since
+        known = {path.casefold() for path in self.tree.files}
+        paths = (self._relative(line[4:]) for line in lines)
+        return {path for path in paths
+                if path.startswith("native/") and not path.startswith("native/out/") and path.casefold() not in known}
 
     def files_read(self, source):
         """The content of all that a source and its headers are, as far as Git holds them, and stamps of the rest."""

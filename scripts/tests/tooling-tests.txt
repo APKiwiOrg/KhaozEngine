@@ -65,6 +65,7 @@ python3 -B scripts/tests/native-gate-tools.test.py
 python3 -B scripts/tests/native-gate-sources.test.py
 python3 -B scripts/tests/native-gate-builds.test.py
 python3 -B scripts/tests/native-gate-local-stage.test.py
+python3 -B scripts/tests/native-gate-disturbed.test.py
 python3 -B scripts/tests/native-gate-probes.test.py
 python3 -B scripts/tests/native-gate-driver.test.py
 python3 -B scripts/tests/native-gate-final.test.py # slow

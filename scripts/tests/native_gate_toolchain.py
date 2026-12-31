@@ -39,7 +39,7 @@ def fail(message):
 
 def included(source, native):
     files = [source]
-    for name in re.findall(r'#(?:include|import) "([^"]+)"', source.read_text()):
+    for name in re.findall(r'#(?:include|import|define PICK) "([^"]+)"', source.read_text()):
         path = next(path for path in (source.parent / name, native / "include" / name) if path.exists())
         files += included(path, native)
     return files
@@ -127,7 +127,7 @@ def ninja(native, folder):
     if known != before or not log.exists() or is_newer([folder / path for path in selected], log):
         log.write_text(json.dumps(known))
     (folder / "deps.txt").write_text("".join(
-        f"{output}: #deps {len(files)}, deps mtime 1 (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"
+        f"{output}: #deps {len(files)}, deps mtime {(folder / output).stat().st_mtime_ns} (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"
         for output, (_, files) in known.items() if files))
 
 

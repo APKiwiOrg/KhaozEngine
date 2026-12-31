@@ -15,7 +15,6 @@ from native_gate.compile_sources import CompileSources
 from native_gate.gate import DEV, STATE, Gate, Options, native_preset
 from native_gate.native_build import has_native_objects
 from native_gate.receipts import read_json, write_json
-from native_gate.steps import StepFailed
 from native_gate.tools import in_ci
 from native_source import git_command, pack_source_identity, verify_contents
 from native_stage import abi_version, library_path, sha256
@@ -38,7 +37,7 @@ def _file_identity(path):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
-def checked_source(native, expected_tree=None, *, compile_sources=None):
+def checked_source(native, expected_tree=None, *, compiled=None):
     record = native.parent / STATE / "verified-host-sources.json"
     known = read_json(record)
     known = known if isinstance(known, dict) else {}
@@ -49,9 +48,8 @@ def checked_source(native, expected_tree=None, *, compile_sources=None):
         if any(parent.resolve() != parent for parent in parents):
             raise ValueError("Native source folders must match the committed tree")
         verified.update((name, [blob, _file_identity(root / name)]) for name, blob in tracked.items())
-        if compile_sources is not None:
-            for name, (_, identity) in verified.items():
-                compile_sources.check_ctime(name, identity[-1])
+        if compiled and (late := next((name for name, (_, identity) in verified.items() if identity[-1] > compiled), None)):
+            raise ValueError(f"{late} changed after the native compile began")
         changed = {name: blob for name, blob in tracked.items() if known.get(name) != verified[name]}
         verify_contents(root, changed)
         if any(_file_identity(root / name) != verified[name][1] for name in changed):
@@ -140,11 +138,11 @@ class IncrementalStage:
                     self._check_working_tree()
                     detail = summary.rows[0].get("reason")
                     raise ValueError(f"The native gate build failed. {detail or f'See {gate.run}'}")
-                return self._publish(Path(gate.build_folder.product("khaoz_native")), CompileSources(gate))
-        except (GateError, StepFailed) as error:
+                return self._publish(Path(gate.build_folder.product("khaoz_native")), CompileSources(gate).started)
+        except GateError as error:
             raise ValueError(str(error)) from error
 
-    def _publish(self, product, compile_sources):
+    def _publish(self, product, compiled):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".incremental-", dir=self.path.parent) as directory:
             stage = Path(directory) / "stage"
@@ -157,12 +155,11 @@ class IncrementalStage:
             receipt = {**self.identity, "library_sha256": sha256(library)}
             (stage / RECEIPT).write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
             self.read(stage)
-            checked_source(self.native, self.identity["native_inputs"], compile_sources=compile_sources)
+            checked_source(self.native, self.identity["native_inputs"], compiled=compiled)
             self._check_working_tree()
             try:
                 stage.rename(self.path)
             except OSError:
                 if not self.path.is_dir():
                     raise
-                return self.read()
-        return (self.path / self.library).parent
+        return self.read()

@@ -54,12 +54,18 @@ class NativeCompile(Step):
         budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
         folder = gate.build_folder.folder
         paths = [path for path in gate.tree.files if path.startswith("native/")]
-        sources = CompileSources(gate)
-        sources.check(paths)
-        try:
+        sources = CompileSources(gate, paths)
+        if sources.started:
+            sources.check()
+        else:
+            doubtful = sources.doubtful()
+            if any(matches(path, LISTINGS) for path in doubtful):
+                self._forget_configured()
             # Ninja builds everything that its log does not name.
             renew(gate, gate.preset, paths, digest(self.compiler(gate)), list(folder.glob(".ninja_log")),
-                  readers=partial(include_readers, gate.tree))
+                  readers=partial(include_readers, gate.tree), doubtful=doubtful)
+            sources.begin()
+        with sources.held():
             self._configure(log, folder)
             left = budget - (time.monotonic() - started) if budget else None
             if budget and left < budget / 3:
@@ -67,22 +73,28 @@ class NativeCompile(Step):
             jobs = min(gate.options.jobs, os.cpu_count() or 1)
             target = self.details.get("target")
             targets = ("--target", target) if target else ()
-            sources.begin()
             self.call(log, "cmake", "--build", "--preset", gate.preset, *targets, "-j", jobs,
                       folder=gate.root / "native", budget=left)
-            if target:
-                return {}
-            self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
-        finally:
-            sources.check(paths)
+            if not target:
+                self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
+        if target:
+            return {}
         gate.trust_build()
         return {"outputs": gate.built}
+
+    def _configured(self):
+        """The records of the last configure, for a working and for a final run."""
+        return {kind: self.gate.state / f"configured-{self.gate.preset}{'-final' if kind else ''}.json" for kind in (False, True)}
+
+    def _forget_configured(self):
+        for record in self._configured().values():
+            record.unlink(missing_ok=True)
 
     def _configure(self, log, folder):
         """Configure from nothing unless the last one still stands, and share SDL probe answers between local builds."""
         gate, final = self.gate, self.gate.options.final
         # Working and final runs share the folder. A final run takes no configure that a working run made or changed.
-        records = {kind: gate.state / f"configured-{gate.preset}{'-final' if kind else ''}.json" for kind in (False, True)}
+        records = self._configured()
         files, cache = gate.tree.files, folder / "CMakeCache.txt"
 
         def settings(kind):
@@ -93,8 +105,7 @@ class NativeCompile(Step):
         if cache.exists() and read_json(records[final]) == settings(final):
             return
 
-        for record in records.values():
-            record.unlink(missing_ok=True)
+        self._forget_configured()
         (folder / CAPTURE).unlink(missing_ok=True)
         probes = ProbeAnswers.for_gate(gate)
         forget_configure(folder)

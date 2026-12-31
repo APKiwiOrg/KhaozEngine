@@ -1,42 +1,16 @@
 """Check on a small branch that a host library comes from the build folder of the worktree and from its committed sources."""
 
-import os
 import shutil
-import sys
 import unittest
 from unittest import mock
 
-from native_gate_fixture import DEV_BUILD, RENDER_CPP, ROOT, GateCase, Inside
+from native_gate_fixture import DEV_BUILD, RENDER_CPP, StageCase
 from native_gate.gate import STATE
 from native_gate.native_steps import NativeCompile
-from native_gate.steps import StepFailed, Unfinished
-
-sys.path.insert(0, str(ROOT / "native/scripts"))
+from native_gate.steps import StepFailed
 
 
-class LocalStageBuilds(GateCase):
-    def setUp(self):
-        super().setUp()
-        header = "native/include/khaoz/khaoz_abi_version.h"
-        self.fixture.write(header, (ROOT / header).read_text())
-        self.fixture.append(RENDER_CPP, "int stage_input = 1;\n")
-        self.fixture.commit("Stage inputs")
-        self.enterContext(self.fixture.inside())
-        self.enterContext(mock.patch("native_gate.jobs.choose_runner", lambda root, ci, stdout: Inside(root, stdout)))
-        self.enterContext(mock.patch("native_incremental_stage.check_binary_identity"))
-        self.stages = self.fixture.folder / "stages"
-        for left in (self.fixture.root / "native/out", self.stages):
-            shutil.rmtree(left, ignore_errors=True)
-
-    def stage(self):
-        from native_incremental_stage import IncrementalStage, checked_source
-
-        native = self.fixture.root / "native"
-        source = checked_source(native)
-        cache = self.stages / source["native_inputs"]
-        domains = ["audio", "gpu", "physics", "render"]
-        return IncrementalStage(cache, "osx-arm64", source, domains, native, "macos-arm64-dev")
-
+class LocalStageBuilds(StageCase):
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_local_stage_and_working_gate_share_the_native_build(self):
         stage = self.stage()
@@ -61,7 +35,7 @@ class LocalStageBuilds(GateCase):
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
     def test_a_new_header_can_shadow_an_existing_include(self):
-        modes = {"resolver": "include", "working": "import", "final": "include"}
+        modes = {"resolver": "include", "working": "import", "final": "define PICK"}
         for mode, directive in modes.items():
             self.fixture.write(f"native/include/feature_{mode}.h", f"int old_{mode} = 1;\n")
             self.fixture.append(RENDER_CPP, f'#{directive} "feature_{mode}.h"\n')
@@ -81,70 +55,7 @@ class LocalStageBuilds(GateCase):
                 self.assertIn(f"int new_{mode} = 1;", built.read_text())
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
-    def test_local_stage_rejects_objects_from_an_edit_restored_after_compiling(self):
-        call = NativeCompile.call
-        path = self.fixture.root / RENDER_CPP
-        for restore_mtime in (False, True):
-            with self.subTest(restore_mtime=restore_mtime):
-                self.fixture.append(RENDER_CPP, f"int before_{restore_mtime} = 1;\n")
-                self.fixture.commit("Prepare a new tree")
-                stage = self.stage()
-
-                def compile_other_text(step, log, *command, **options):
-                    if command[:2] != ("cmake", "--build"):
-                        return call(step, log, *command, **options)
-                    original, stamp = path.read_bytes(), path.stat()
-                    path.write_bytes(original.replace(b"stage_input = 1", b"stage_input = 2"))
-                    try:
-                        return call(step, log, *command, **options)
-                    finally:
-                        path.write_bytes(original)
-                        if restore_mtime:
-                            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-
-                with mock.patch.object(NativeCompile, "call", compile_other_text), self.assertRaises(ValueError):
-                    stage.build()
-                self.assertFalse(stage.path.exists())
-                other = self.fixture.root / DEV_BUILD / "CMakeFiles/khaoz_native_objects.dir/src/gpu/gpu.cpp.o"
-                compiled = other.stat().st_mtime_ns
-                library = self.stage().build() / "libkhaoz_native.dylib"
-                self.assertIn("int stage_input = 1;", library.read_text())
-                self.assertNotIn("int stage_input = 2;", library.read_text())
-                self.assertEqual(other.stat().st_mtime_ns, compiled, "the edit cost the objects it could not reach")
-
-    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
-    def test_local_stage_checks_for_edits_between_compile_slices(self):
-        call, start = NativeCompile.call, Inside.start
-        path = self.fixture.root / RENDER_CPP
-        split = False
-
-        def yield_after_compile(step, log, *command, **options):
-            result = call(step, log, *command, **options)
-            if command[:2] == ("cmake", "--build") and not split:
-                raise Unfinished("Fixture compile has another slice")
-            return result
-
-        def edit_between_slices(runner, part, plan):
-            nonlocal split
-            result = start(runner, part, plan)
-            if not split:
-                original, stamp = path.read_bytes(), path.stat()
-                path.write_bytes(original + b"\n")
-                path.write_bytes(original)
-                os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-                split = True
-            return result
-
-        stage = self.stage()
-        with (mock.patch.object(NativeCompile, "call", yield_after_compile),
-              mock.patch.object(Inside, "start", edit_between_slices), self.assertRaises(ValueError)):
-            stage.build()
-        self.assertFalse(stage.path.exists())
-        library = self.stage().build() / "libkhaoz_native.dylib"
-        self.assertIn("int stage_input = 1;", library.read_text())
-
-    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2463
-    def test_local_stage_cache_refuses_a_commit_that_moves_during_the_read(self):
+    def test_a_commit_that_moves_during_the_last_check_is_refused(self):
         stage = self.stage()
         directory = stage.build()
         self.assertEqual(stage.read(), directory)
@@ -155,8 +66,10 @@ class LocalStageBuilds(GateCase):
                 self.fixture.append(RENDER_CPP, "int other_tree = 1;\n")
                 self.fixture.commit("Move HEAD while checking the cached library")
 
-        for resolve in (stage.read, stage.build):
-            with self.subTest(resolve=resolve.__name__):
+        for resolve, published in ((stage.read, True), (stage.build, True), (stage.build, False)):
+            with self.subTest(resolve=resolve.__name__, published=published):
+                if not published:
+                    shutil.rmtree(stage.path)
                 try:
                     with (mock.patch("native_incremental_stage.check_binary_identity", side_effect=move_head),
                           self.assertRaises(ValueError)):

@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import time
 
-from .compile_sources import CompileSources
 from .gate import STATE, Gate, Options
 from .include_check import OPEN, RED, ask
 from .jobs import choose_runner
@@ -225,7 +224,6 @@ def _build_native(gate, runner, summary, *, target=None):
         return True
     if target:
         part = native_part(gate, target)
-    CompileSources(gate).reset()
     plan = _write_plan(gate, [part], receipts=target is None)
     seconds = 0
     for _ in range(MOST_SLICES):

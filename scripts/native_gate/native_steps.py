@@ -136,13 +136,25 @@ def forget_configure(folder):
 
 
 class NativeTests(Step):
-    """The CTest cases that need a Vulkan driver, or all others, and the roster that names the required ones."""
+    """The CTest cases of one part, and the roster that names the required ones."""
 
     area = "native"
+    # Every roster of the ctest suite asks for these two, so the part of worlddata runs them as well.
+    CORE = "abi[.]AbiHeaderIsC11$|khaoz_native_abi$"
 
     @property
     def vulkan(self):
-        return self.gate.vulkan if self.details["suite"] == "ctest-gpu" else None
+        return self.gate.vulkan if self.details["part"] == "vulkan" else None
+
+    def _selection(self):
+        """What CTest runs in this part, and what the roster asks for."""
+        domains = f"--domains={';'.join(self.gate.domains)}"
+        return {
+            "vulkan": (["-L", "gpu-driver"], ["--suite", "ctest-gpu", domains]),
+            "worlddata": (["-LE", "gpu-driver", "-R", f"^(worlddata[.]|{self.CORE})"], ["--suite", "ctest", "--domains=worlddata"]),
+            "others": (["-LE", "gpu-driver", "-E", "^worlddata[.]"],
+                       ["--suite", "ctest", domains, "--rid", self.gate.rid, "--without-tests", "worlddata"]),
+        }[self.details["part"]]
 
     def files(self):
         return self.gate.native_code(managed=False)
@@ -157,19 +169,18 @@ class NativeTests(Step):
         return [self.gate.preset, self.vulkan.files if self.vulkan else None]
 
     def perform(self, log):
-        gate, suite = self.gate, self.details["suite"]
+        gate = self.gate
         results = log.with_suffix(".xml")
-        chosen, host = ("-L", ()) if self.vulkan else ("-LE", ("--rid", gate.rid))
-        # CTest writes its log and the times of the cases where it starts, and the two steps can run side by side.
-        folder = gate.state / f"{suite}-{gate.preset}"
+        cases, roster = self._selection()
+        # CTest writes its log and the times of the cases where it starts, and the parts can run side by side.
+        folder = gate.state / f"ctest-{self.details['part']}-{gate.preset}"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "CTestTestfile.cmake").write_text(f'subdirs("{gate.build.folder.as_posix()}")\n', encoding="utf-8")
         # The cases that share a shader cache or the window server hold a lock from native/cmake/Doctest.cmake.
         self.call(log, "ctest", "--test-dir", folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
-                  "-j", 4, chosen, "gpu-driver", "--output-junit", results, environment=self.environment(),
+                  "-j", 4, *cases, "--output-junit", results, environment=self.environment(),
                   folder=gate.root / "native", draws=True)
-        self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}",
-                               "--suite", suite, *host))
+        self.call(log, *python("native/scripts/check-required-tests.py", results, *roster))
         return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}
 
 

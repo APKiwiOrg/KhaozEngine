@@ -217,8 +217,9 @@ class Planner:
             self.plan.notes.partial.append("native tests with a GPU driver: this host has no Vulkan loader, driver and layer")
         if self.native and self.gate.is_mac:
             self.plan.notes.hosted.append(f"the window tests {', '.join(COCOA_TESTS)}: Build: native")
-        suites = {"native tests": "ctest", **({"native tests on Vulkan": "ctest-gpu"} if self.gate.vulkan else {})}
-        return [native_steps.NativeTests(self.gate, name, suite=suite) for name, suite in suites.items()] if self.native else []
+        parts = {"native tests": "others", "native tests of worlddata": "worlddata",
+                 **({"native tests on Vulkan": "vulkan"} if self.gate.vulkan else {})}
+        return [native_steps.NativeTests(self.gate, name, part=part) for name, part in parts.items()] if self.native else []
 
     def _checks(self):
         gate = self.gate

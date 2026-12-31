@@ -21,13 +21,14 @@ class SessionContext(unittest.TestCase):
                 output = subprocess.run(["bash", SCRIPT], cwd=folder, check=True, capture_output=True, text=True).stdout
                 return json.loads(output)["hookSpecificOutput"]["additionalContext"]
 
-            self.assertIn("git worktrees:", said())
             self.assertNotIn("GIT HAS NOT TIDIED UP", said())
             lock.touch()
             self.assertNotIn("GIT HAS NOT TIDIED UP", said(), "a fresh lock can still have its owner")
             old = datetime(2020, 2, 3, 12).timestamp()
             os.utime(lock, (old, old))
-            self.assertRegex(said(), r"GIT HAS NOT TIDIED UP since 2020-02-03.*maintenance\.lock")
+            context = said()
+            self.assertRegex(context, r"GIT HAS NOT TIDIED UP since 2020-02-03.*maintenance\.lock")
+            self.assertIn("git worktrees:", context, "the warning stands beside the usual context")
 
 
 if __name__ == "__main__":

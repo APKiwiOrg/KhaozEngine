@@ -49,7 +49,7 @@ template <typename Work> void each_model(const prefab_asset& prefab, const Work&
 /// while it runs and for the digests as long as this lives.
 class model_digests {
   public:
-    model_digests(const fp::FpScope& scope, const verified_assets& assets, folder_budget& budget) noexcept
+    model_digests(const fp::FpScope& scope, const verified_assets& assets, folder_budget& budget)
         : scope_(scope), assets_(assets), budget_(budget), kept_(budget) {}
 
     [[nodiscard]] const std::string& asset_boxes(std::string_view id);

@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using KhaozEngine.Physics;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -72,21 +71,22 @@ public sealed class TileAuthoredProjectionTests
         Assert.Equal([(20205, 0, 0), (20205, 4, 0)], skipped);
     }
 
-    /// <summary>The object and walk surface passes of the installed colliders, without the solids that list no box.</summary>
     private static Row[] Build(TileWorldDocument document, TileWorldCatalogs catalogs, RegionCoord[] regions, float thickness)
     {
-        var colliders = new List<TileCollider>();
-        var owners = new List<TileColliderProvenance>();
-        var placed = TileColliderBuilder.PlacedObjects(document, regions);
-        var boxed = placed.Where(o => catalogs.Archetype(o.ArchetypeId) is { } archetype && TileCollisionBoxes.Describes(archetype)).ToArray();
-        TileColliderBuilder.AddObjects(document, catalogs, boxed, colliders, owners);
-        TileColliderBuilder.AddWalkSurfaces(document, catalogs, placed, thickness, colliders, owners);
-        Assert.Equal(colliders.Count, owners.Count);
-        return [.. colliders.Zip(owners, (collider, owner) =>
+        var defaults = new TileColliderOptions();
+        // The trace's invalid thicknesses suppress decks. The full list needs a valid thickness even to read boxes.
+        bool compareDecks = float.IsFinite(thickness) && thickness > 0f;
+        using var hold = TileNativeWorld.Of(document).HoldCurrent(catalogs);
+        var rows = TileNativeColliderRows.Read(hold, defaults.WallThickness, document.PlaneHeight,
+            compareDecks ? thickness : defaults.WalkSurfaceThickness).Rows;
+        var grouped = rows.ToLookup(row => ((TileColliderKind)row.Kind, row.Region));
+        var boxes = regions.SelectMany(region => grouped[(TileColliderKind.Object, region)]);
+        var decks = compareDecks ? regions.SelectMany(region => grouped[(TileColliderKind.WalkSurface, region)]) : [];
+        return [.. boxes.Concat(decks).Select(row =>
         {
-            var (centre, turn) = collider.Pose;
-            var half = Assert.IsType<BoxShape>(collider.Shape).HalfExtents;
-            return new Row(0, 0, collider.Kind, owner.OwnerLocalId, Bits([centre.X, centre.Y, centre.Z, turn.X, turn.Y, turn.Z, turn.W, half.X, half.Y, half.Z]));
+            var (centre, turn, half) = (row.Position, row.Orientation, row.HalfExtents);
+            return new Row(0, 0, (TileColliderKind)row.Kind, FormattableString.Invariant($"placed/{row.ObjectId}"),
+                Bits([centre.X, centre.Y, centre.Z, turn.X, turn.Y, turn.Z, turn.W, half.X, half.Y, half.Z]));
         })];
     }
 
@@ -189,6 +189,10 @@ public sealed class TileAuthoredProjectionTests
                 MinX = words.Real(), MaxX = words.Real(), MinY = words.Real(), MaxY = words.Real(), MinZ = words.Real(), MaxZ = words.Real(),
                 YawDegrees = words.Real(),
             });
+            if (archetype.CollisionKind is TileCollisionKind.Solid or TileCollisionKind.Diagonal &&
+                archetype.CollisionBoxes is not { Count: > 0 })
+                archetype.CollisionKind = TileCollisionKind.None;
+            archetype.CollisionHeight = 1f;
         }
         return (document, catalogs, broken);
     }

@@ -63,6 +63,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Fixed: a query without a traversal graph and with a very large `PathQueryBudget.SnapRadius`, no open cell near, took time
   with the cube of the radius, and an infinite radius never came back. A snap looks only at cells of the grid, and a
   planning request pays only for those, so near or beyond the edge its route can be ready a call earlier.
+- `TileWorldColliders.Build` reads the ordered collider list, widened bounds, hash, and movement ground capture
+  from native worlddata. Collider hashes and movement fingerprints remain compatible with existing navigation bakes.
+  Ground mesh arrays are read-only copies and are rebuilt from captured ground if collected. Retained list bytes fell
+  from 34,609,552 to 20,431,312 at 36 regions, from 37,236,848 to 23,058,608 at 36 dense regions, and from 139,712,160
+  to 82,999,200 at 144 regions. Median Build plus AddTo across five Linux x64 runners changed by -29.8% to -5.3% at four
+  regions, -4.9% to +3.1% at 36 regions, -7.6% to -1.9% at 36 dense regions, and -1.9% to +4.5% at 144 regions.
+- **Breaking.** `TileWorldColliders.Build` refuses a tile size that is zero, negative or nonfinite with
+  `ManifestTileSizeInvalid` before it reads regions.
+- **Breaking.** When several inputs are invalid, the automatic-identity collider build refuses invalid thickness
+  before a region plane-count mismatch. Native catalog staging refuses an unlabelled catalog before a missing
+  collision height when both are present.
+- Collider Build gives null and empty archetype IDs the same automatic identity and reports a region plane-count mismatch before an out-of-range solid footprint.
 - Tile colliders with water build with less CPU and keep less memory. A water face takes the plane sets of its prism
   from the prism, and equal set lists and projection maps of one build are one array. Traces, hashes and water
   identities are unchanged.
@@ -102,8 +114,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - A full collision bake without a ground rule of the game 1.29 to 0.23 ms
   - `TileCollisionBaker.Rebake` of 64 by 64 tiles 62 to 6.4 us, and the rebake after a dense scatter of 7,275 objects 49.6
     to 0.59 ms
-  - The ground snapshot for movement 161 to 53 ms and the hash over the colliders 26.7 to 7.0 ms. Fingerprint and hash stay
-    the same, so a navigation bake stays valid
 - A character step against installed boxes and meshes is faster where it needs exact sweep arithmetic, and answers the
   same bit for bit. The arithmetic now copies and clears only the words a number uses. Lowest average time per step
   over 600 steps, out of four rounds, on an Apple M2 Max, before and after:
@@ -474,6 +484,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     for a map picture. `khaoz_tiles_hash_manifest_regions` joins the hashes of regions into the hash of their world.
   - Path world creation, square writing and square reading refuse a body whose height is less than its step, with
     `KHAOZ_NAV_PIECE_REASON_LOW_BODY`.
+- Native ABI 69 gives the static colliders of a tile world and the ground that movement reads.
+  - `khaoz_tiles_read_colliders` lists the ground meshes, walls, blocked tiles, objects and walk surfaces of plane 0 with
+    their bounds and the hash of the list.
+  - `khaoz_tiles_read_ground_snapshot` copies the drawn tiles with their triangles, the ground fingerprint and, on
+    request, the content identity of the world.
+  - Both count first. A call without room gives the counts that are enough and leaves the arrays as they are.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -999,7 +1015,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 66 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 69 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

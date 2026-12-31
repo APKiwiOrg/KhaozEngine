@@ -249,7 +249,7 @@ class name_finder {
         if (asset == nullptr)
             return;
         const auto add = [&](std::string_view resource, std::string_view child, thing_kind kind) {
-            charge(sizeof(std::string) + 2 * (object.size() + 6 * (resource.size() + child.size())));
+            charge(listed_text + 2 * (object.size() + 6 * (resource.size() + child.size())));
             auto& name = texts_.emplace_back(object.substr(0, object.size() - 1));
             for (const auto part : {resource, child}) {
                 name.push_back('/');
@@ -615,7 +615,7 @@ name_table find_names(const map_pieces& pieces, const verified_assets& models, f
     auto names = name_finder(pieces, models, budget).find();
     std::uint64_t kept = names.ids.capacity() * sizeof(home_row) + names.numbers.capacity() * sizeof(number_entry);
     for (const auto& text : names.texts)
-        kept += sizeof(std::string) + text.capacity() + 1;
+        kept += listed_text + text.capacity() + 1;
     charged.keep(kept);
     return names;
 }

@@ -117,17 +117,19 @@ TEST_CASE("a name leads to its square, leads nowhere or is refused, as the trace
         const std::vector<std::string_view> views(rows.begin(), rows.end());
         write_rows(folder, views);
         const auto answer = pages_of(folder.path(""), models);
-        const std::set<std::string_view> wanted(cells.begin() + 6, cells.end());
-        if (*wanted.begin() == "twice") {
+        // Nothing for a name that leads nowhere.
+        const std::set<std::string> wanted(cells.begin() + 6, cells.end());
+        const auto expected = wanted.empty() ? std::string() : *wanted.begin();
+        if (expected == "twice") {
             CHECK(refused(answer).fault == folder_fault::number_refused);
             continue;
         }
-        if (wanted.begin()->starts_with("no ")) {
+        if (expected.starts_with("no ")) {
             const auto& failure = refused(answer);
             CHECK(failure.fault == folder_fault::missing_target);
             REQUIRE(failure.names);
             const auto target = failure.names->target.value_or(named_thing{"", ""});
-            CHECK(std::string("no ").append(target.kind).append(" ").append(target.name) == *wanted.begin());
+            CHECK(std::string("no ").append(target.kind).append(" ").append(target.name) == expected);
             continue;
         }
         if (const auto* failure = std::get_if<folder_failure>(&answer)) {
@@ -137,8 +139,7 @@ TEST_CASE("a name leads to its square, leads nowhere or is refused, as the trace
         std::set<std::string> leading;
         for (const auto& name : outside_names(answer, {-1, -1}))
             leading.insert("ref " + name);
-        const std::set<std::string> asked(wanted.begin(), wanted.end());
-        CHECK(leading == (asked.contains("") ? std::set<std::string>() : asked));
+        CHECK(leading == wanted);
     }
     CHECK(cases > 80);
 }

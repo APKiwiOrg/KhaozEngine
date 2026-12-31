@@ -53,6 +53,11 @@ else()
         # MSVC refuses a local that hides another one or a parameter at /W4.
         target_compile_options(khaoz_native_warnings INTERFACE -Wshadow)
     endif()
+    # MSVC refuses a 64 bit value in 32 bits too. Clang keeps silent about constants, which native/.clang-tidy finds.
+    foreach(language C CXX OBJC OBJCXX)
+        target_compile_options(khaoz_native_warnings INTERFACE
+            "$<$<COMPILE_LANG_AND_ID:${language},Clang,AppleClang>:-Wshorten-64-to-32>")
+    endforeach()
 endif()
 
 find_package(Threads REQUIRED)

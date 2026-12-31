@@ -199,7 +199,7 @@ class reach_finder {
             add_record(anchor, patch.records[record], records[record]);
         if (count == found_.rows.size())
             found_.texts.pop_back();
-        else if (!budget_.charge(anchor.capacity() + sizeof(std::string)))
+        else if (!budget_.charge(listed_text + anchor.capacity() + 1))
             throw budget_exceeded{};
     }
 
@@ -285,7 +285,7 @@ reach_rows find_reach(const fp::FpScope& scope, const map_pieces& pieces, const 
     auto found = reach_finder(scope, pieces, sources, buildings, budget, extra).find();
     std::uint64_t kept = found.rows.capacity() * sizeof(reach_entry) + (extra != nullptr ? extra->held() - held : 0);
     for (const auto& text : found.texts)
-        kept += sizeof(std::string) + text.capacity() + 1;
+        kept += listed_text + text.capacity() + 1;
     charged.keep(kept);
     return found;
 }

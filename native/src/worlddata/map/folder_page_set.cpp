@@ -89,7 +89,7 @@ class page_writer {
         const budget_room room(budget_, 18 * plain.size() + 64);
         std::string text;
         form_writer(scope_, text, member_order::written).text(plain);
-        charge(2 * sizeof(std::string) + text.capacity() + 1);
+        charge(listed_text + text.capacity() + 1);
         return texts_.emplace_back(std::move(text));
     }
 

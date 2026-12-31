@@ -42,8 +42,8 @@ class resident_order {
         if (places_.find(key))
             throw std::logic_error("A region already holds a place in the resident order");
         constexpr uint32_t sign = uint32_t{1} << 31u;
-        const block_key place{0, 0, std::bit_cast<int32_t>(static_cast<uint32_t>(generation >> 32u) ^ sign),
-                              std::bit_cast<int32_t>(static_cast<uint32_t>(generation) ^ sign), rank};
+        const block_key place{0, 0, static_cast<int32_t>(static_cast<uint32_t>(generation >> 32u) ^ sign),
+                              static_cast<int32_t>(static_cast<uint32_t>(generation) ^ sign), rank};
         sequence_.set({place, coord});
         places_.set({key, place});
     }

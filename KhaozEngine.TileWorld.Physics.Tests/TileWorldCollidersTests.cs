@@ -338,6 +338,32 @@ public class TileWorldCollidersTests
     }
 
     [Theory]
+    [Trait("Issue", "2484")]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void AnInvalidTileSizeIsRefusedEvenForAnEmptyWorld(float tileSize)
+    {
+        var document = new TileWorldDocument { TileSize = tileSize };
+        var catalogs = Catalogs();
+
+        Check(Assert.Throws<TileWorldException>(() => TileWorldColliders.Build(document, catalogs)));
+        Check(Assert.Throws<TileWorldException>(() => TileWorldColliders.Build(document, catalogs, "empty")));
+
+        document.TileSize = 1f;
+        Assert.Empty(TileWorldColliders.Build(document, catalogs).Colliders);
+        Assert.Empty(TileWorldColliders.Build(document, catalogs, "empty").Colliders);
+
+        void Check(TileWorldException error)
+        {
+            Assert.Equal(TileWorldRefusal.ManifestTileSizeInvalid, error.Reason);
+            Assert.Equal("tileSize", error.Field);
+            Assert.Equal(tileSize, error.TileSize);
+        }
+    }
+
+    [Theory]
     [InlineData(nameof(TileColliderOptions.WallThickness), 0f)]
     [InlineData(nameof(TileColliderOptions.WallThickness), float.NaN)]
     [InlineData(nameof(TileColliderOptions.WalkSurfaceThickness), -0.1f)]
@@ -454,7 +480,7 @@ public class TileWorldCollidersTests
             document.SetUnderlay(-2, -1, 0, 0);
             document.SetSettings(-4, -2, 0, TileSettings.NoDraw);
         }
-        var captured = new CapturedTileGround(document, document.Regions.Keys.ToArray());
+        var captured = TileMovementSnapshot.Capture(document, document.Regions.Keys.ToArray()).Ground;
         Assert.Equal(expected, captured.Fingerprint);
     }
 

@@ -52,7 +52,7 @@ struct by_name {
 class folder_buildings::observer {
   public:
     enum class look : std::uint8_t { box, parts, inside };
-    observer(folder_buildings& owner, look at, folder_reach_observation reach = {}) noexcept
+    observer(folder_buildings& owner, look at, folder_reach_observation reach = {})
         : owner_(owner), at_(at), reach_(reach) {}
 
     static std::optional<refusal> visit(void* context, const effective_child& child, const prefab_child& world) {

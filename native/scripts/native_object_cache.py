@@ -35,7 +35,7 @@ class QualifiedObjectCache:
             CCACHE_NODIRECT="1", CCACHE_STATSLOG=str(self.stats), CCACHE_PREFIX_CPP=prefix.name,
         )
         if compile_all:
-            self.environment["CCACHE_RECACHE"] = "1"
+            self.environment.update(CCACHE_RECACHE="1", CCACHE_COMPRESSLEVEL="9")
 
     def configure(self):
         return [f"-DCMAKE_{language}_COMPILER_LAUNCHER:FILEPATH={self.launcher}" for language in ("C", "CXX")]

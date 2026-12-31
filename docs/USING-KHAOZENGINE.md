@@ -15300,9 +15300,9 @@ TileMarker? spawn = source.FindMarker("spawn");                  // no region re
 if (spawn is TileMarker at) source.EnsureLoaded(RegionCoord.Of(at.X, at.Z));
 ```
 
-The index rides OUTSIDE the world hash: `TileWorldHash.OfWorld` composes the region hashes and the three header
-fields, never the manifest's own rows, so adding it changed no digest. A marker MOVE still moves the world hash,
-through the region that carries it.
+`TileWorldHash.OfWorld` composes the region hashes, the three geometry header fields and foliage in C++.
+The manifest's marker index stays outside that identity. Moving a marker changes the hash through the region
+that carries it.
 
 **A marker name is unique across the WHOLE world, not just the loaded part.** `SetMarker` consults the same
 index through `document.Source` (the `TileWorldSource` it was opened through, null for a document built in

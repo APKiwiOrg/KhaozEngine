@@ -559,15 +559,17 @@ region read at all, which is how a client finds the spawn before it streams anyt
 the regions, like the collision map: `Save` rebuilds it for every region it holds and carries the rest forward
 from the document's source, so a partial save keeps the markers of regions it never materialised. A walk of
 `KnownRegions` or `Markers` keeps the keys it began with, so ask `IsKnown` or `FindMarker` after a deletion. It rides
-outside `OfWorld`, which reads region hashes and the header only, so no digest moved when it landed. A world
+outside `OfWorld`, which reads the geometry header, region hashes and foliage. A world
 saved by an older engine carries no index and answers null.
 
-`TileWorldHash` is world identity: `OfRegionBytes` over a region file's exact bytes, `OfRegion` over the
-canonical write of a live region, `OfWorld` composing loaded regions with the stored hashes of unloaded ones,
-and `OfManifestRegions` doing the same from a manifest's rows, rejecting a null hash or a duplicate region. It
-folds in `TileSize`, `PlaneCount` and `PlaneHeight`, excludes the id, display name, catalog paths and object-id
+`TileWorldHash` computes scheme 2 identity in C++. `OfRegionBytes` hashes a region file's exact bytes.
+`OfRegion` hashes the canonical write of a live region. `OfWorld` composes loaded regions with the
+stored hashes of unloaded ones. `OfManifestRegions` composes the manifest rows and refuses a null
+hash or a duplicate region. The terrain identity folds in `TileSize`, `PlaneCount` and `PlaneHeight`
+and excludes the id, display name, catalog paths and object-id
 allocator so renaming a world never desyncs a server from its clients, and formats every number invariant.
-`OfRegion` and `OfWorld` TRIM the regions they hash, so re-take any layer you were holding.
+`OfRegion` and `OfWorld` trim the regions they hash on the writing thread, so re-take any layer you were holding.
+The world digest includes foliage when the world has it.
 
 `OfCatalogs` is the second half of that identity: every material and every archetype, field by field, composed
 canonically so the digest is independent of file formatting and merge order. `OfWorldAndCatalogs` composes the

@@ -22,4 +22,6 @@ struct piece_refused final : std::exception {
 
 [[noreturn]] inline void refuse_piece(uint32_t reason, piece_position at) { throw piece_refused(reason, at); }
 
+[[nodiscard]] inline bool low_piece_body(const khaoz_nav_body& body) noexcept { return body.height < body.step; }
+
 } // namespace khaoz::worlddata::nav

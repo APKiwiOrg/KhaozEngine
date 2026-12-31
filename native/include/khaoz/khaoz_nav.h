@@ -356,7 +356,9 @@ enum khaoz_nav_piece_reason {
     KHAOZ_NAV_PIECE_REASON_DIGEST = 17,   /* a block that does not have the digest that the file names */
     KHAOZ_NAV_PIECE_REASON_RELIED = 18,   /* a block relied on that the file leaves out, or one that it need not name */
     KHAOZ_NAV_PIECE_REASON_REVISION = 19, /* loaded blocks of one square would come from different files */
-    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS = 20 /* old blocks in use fill the budget, or new holds came during every count */
+    KHAOZ_NAV_PIECE_REASON_OLD_BLOCKS =
+        20,                              /* old blocks in use fill the budget, or new holds came during every count */
+    KHAOZ_NAV_PIECE_REASON_LOW_BODY = 21 /* a body whose height is less than its step */
 };
 
 enum khaoz_nav_piece_section {
@@ -380,13 +382,14 @@ typedef struct khaoz_nav_refusal {
 } khaoz_nav_refusal;
 
 /* The same maps give the same bytes, whatever the order of their layers and links. With insufficient capacity, only */
-/* needed is written. */
+/* needed is written. A body lower than its step is refused in MAP with its index. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_square_write(const khaoz_nav_square_desc* desc, uint8_t* bytes,
                                                          uint64_t capacity, uint64_t* needed,
                                                          khaoz_nav_refusal* refusal);
 
 /* Checks a whole file and makes the chosen blocks from it, one bit for each of the 16 along X first. A refused file */
-/* gives no token. The bytes may go after the call. */
+/* gives no token. Each body is checked against its expected identity before its height is checked in BODY. */
+/* The bytes may go after the call. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_square_read(const uint8_t* bytes, uint64_t count,
                                                         const khaoz_nav_square_expected* expected, uint32_t chosen,
                                                         khaoz_worldstore_token* blocks, khaoz_nav_refusal* refusal);
@@ -523,8 +526,8 @@ typedef struct khaoz_nav_world_desc {
     khaoz_worldstore_token budget; /* zero shares the process's default 32 MiB budget */
 } khaoz_nav_world_desc;
 
-/* The view of the first body without exclusions. A refusal gives no token. Its section is that of the blocks and its */
-/* column the first one of a block, or where a block leads to a stand that another one does not have. */
+/* The view of the first body without exclusions. A refusal gives no token. A body lower than its step is refused */
+/* in HEAD with its index. A block refusal names the first column of a block or where it leads to a missing stand. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_create(const khaoz_nav_world_desc* desc,
                                                          khaoz_worldstore_token* world, khaoz_nav_refusal* refusal);
 /* Adds, replaces and removes blocks in one publication. Call from the loader thread. Readers can keep using their */

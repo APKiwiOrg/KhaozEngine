@@ -60,19 +60,18 @@ bool path_world_store::change(std::span<const std::shared_ptr<const block>> put,
     for (const auto& added : put)
         note(added->place());
 
+    auto prepared = current_.prepare(next);
     const std::scoped_lock server(budget_->mutex_);
     if (!budget_->admit(*this, *next, removed))
         return false;
-#if defined(__cpp_lib_atomic_shared_ptr)
-    current_.store(next, std::memory_order_release);
-#else
-    std::atomic_store_explicit(&current_, next, std::memory_order_release);
-#endif
+    current_.publish(std::move(prepared), *budget_->retirement());
     return true;
 }
 
 world_view path_world_store::select(uint32_t body, uint32_t areas, const std::shared_ptr<route_query>& search,
                                     const world_view* previous) const {
+    if (!search)
+        return {current(), body, areas};
     const std::scoped_lock server(budget_->mutex_);
     auto list = current();
     const bool same_question = previous && previous->stream.get() == this && previous->body == body &&
@@ -81,7 +80,7 @@ world_view path_world_store::select(uint32_t body, uint32_t areas, const std::sh
         return *previous;
     auto pin = std::allocate_shared<world_hold>(pin_allocator<world_hold>(budget_->pins_));
     pin->stream_ = shared_from_this();
-    pin->kind_ = search ? hold_kind::search : hold_kind::reader;
+    pin->kind_ = hold_kind::search;
     pin->body_ = body;
     pin->list_ = std::move(list);
     if (same_question)
@@ -110,7 +109,6 @@ std::shared_ptr<world_hold> path_world_store::keep_drop(const world_hold& route,
 }
 
 bool path_world_store::route_is_current(const world_hold& route) const {
-    const std::scoped_lock server(budget_->mutex_);
     const auto newest = current();
     return !route.changed() && std::ranges::all_of(route.blocks(), [&](const auto& facts) {
         const auto* now = newest->find(facts->place());

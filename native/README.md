@@ -3343,7 +3343,8 @@ The `BLOCK_LIMIT` state ends the question when it would need another block.
 Areas that lead into an unavailable block cannot certify that the goal is unreachable.
 
 The path world forms of the start, segment and rest calls name the unavailable block of each item that needs one.
-The world cell and column calls report the first unavailable block and write no rows for that request. The shared
+The world cell and column calls report the first unavailable block and write no rows for that request.
+Starts, segments, rests, cells and columns take the current list for one call without charging the hold budget. The shared
 map forms keep their existing layout and status values.
 
 Each server can create a budget and share it across its worlds. Worlds without an explicit budget share the process's

@@ -218,33 +218,33 @@ TEST_SUITE("nav_world_handles") {
         const nav_test::search_token search;
         auto question = nav_test::point_question(world, search.value, loaded.feet({0, 2, 2}), loaded.feet({0, 100, 2}));
         question.radius = 0.2F;
-        auto far = question;
-        far.goal.anchor = loaded.feet({0, 137, 2});
+        auto crossing = question;
+        crossing.goal.anchor = loaded.feet({0, 137, 2});
         const auto expected = nav_test::ask(question);
         REQUIRE(expected.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
         // The last block exists and is not in the first list. The search takes the next question all the same.
-        CHECK(nav_test::ask(far).answer.reason == KHAOZ_NAV_REASON_BLOCK);
-        far.resume = 1;
-        CHECK(nav_test::ask(far).answer.reason == KHAOZ_NAV_REASON_NOTHING_TO_RESUME);
-        far.resume = 0;
+        CHECK(nav_test::ask(crossing).answer.reason == KHAOZ_NAV_REASON_BLOCK);
+        crossing.resume = 1;
+        CHECK(nav_test::ask(crossing).answer.reason == KHAOZ_NAV_REASON_NOTHING_TO_RESUME);
+        crossing.resume = 0;
         REQUIRE(khaoz_nav_world_view(world, 0, 0, &whole) == KHAOZ_OK);
         REQUIRE(khaoz_nav_world_change(world, &some[1], 1, nullptr, 0, &refusal) == KHAOZ_OK);
         REQUIRE(refusal.present == 0);
         for (const auto blocks : some)
             REQUIRE(khaoz_nav_blocks_release(blocks) == KHAOZ_OK);
-        far.view = whole;
-        const auto over_all = nav_test::ask(far);
+        crossing.view = whole;
+        const auto over_all = nav_test::ask(crossing);
         REQUIRE(over_all.answer.status == KHAOZ_NAV_STATUS_COMPLETE);
 
-        far.work_limit = 500;
-        REQUIRE(nav_test::ask(far).answer.state == KHAOZ_NAV_STATE_WORK_LIMIT);
+        crossing.work_limit = 500;
+        REQUIRE(nav_test::ask(crossing).answer.state == KHAOZ_NAV_STATE_WORK_LIMIT);
         REQUIRE(khaoz_nav_world_release(whole) == KHAOZ_OK);
         CHECK(khaoz_nav_world_release(whole) == KHAOZ_ERROR_STALE_HANDLE);
-        far.resume = 1;
-        far.work_limit = 0;
-        CHECK(nav_test::same_answer(nav_test::ask(far), over_all));
-        far.resume = 0;
-        CHECK(nav_test::ask(far).answer.reason == KHAOZ_NAV_REASON_VIEW);
+        crossing.resume = 1;
+        crossing.work_limit = 0;
+        CHECK(nav_test::same_answer(nav_test::ask(crossing), over_all));
+        crossing.resume = 0;
+        CHECK(nav_test::ask(crossing).answer.reason == KHAOZ_NAV_REASON_VIEW);
         CHECK(nav_test::same_answer(nav_test::ask(question), expected));
 
         uint8_t allowed = 7;

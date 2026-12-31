@@ -1,6 +1,6 @@
 #pragma once
 
-#include "path_world.hpp"
+#include "published_path_world.hpp"
 
 #include <atomic>
 #include <memory_resource>
@@ -11,10 +11,10 @@ namespace khaoz::worlddata::nav {
 class route_query;
 class path_world_store;
 
-enum class hold_kind : uint8_t { reader, search, route, drop };
+enum class hold_kind : uint8_t { search, route, drop };
 
 struct old_block_counts {
-    uint64_t bytes{}, blocks{}, readers{}, searches{}, routes{}, drops{}, waiting_changes{}, deferred_bytes{};
+    uint64_t bytes{}, blocks{}, searches{}, routes{}, drops{}, waiting_changes{}, deferred_bytes{};
 };
 
 struct block_lifetime {
@@ -79,13 +79,7 @@ class path_world_store : public std::enable_shared_from_this<path_world_store> {
     path_world_store(std::shared_ptr<world_budget> budget, std::shared_ptr<const path_world> initial)
         : budget_(std::move(budget)), current_(std::move(initial)) {}
 
-    [[nodiscard]] std::shared_ptr<const path_world> current() const noexcept {
-#if defined(__cpp_lib_atomic_shared_ptr)
-        return current_.load(std::memory_order_acquire);
-#else
-        return std::atomic_load_explicit(&current_, std::memory_order_acquire);
-#endif
-    }
+    [[nodiscard]] std::shared_ptr<const path_world> current() const noexcept { return current_.current(); }
     [[nodiscard]] bool change(std::span<const std::shared_ptr<const block>> put, std::span<const block_place> remove);
     [[nodiscard]] world_view select(uint32_t body, uint32_t areas, const std::shared_ptr<route_query>& search = {},
                                     const world_view* previous = nullptr) const;
@@ -103,11 +97,7 @@ class path_world_store : public std::enable_shared_from_this<path_world_store> {
     std::mutex writer_;
     std::vector<block_lifetime> history_;
     std::shared_ptr<world_budget> budget_;
-#if defined(__cpp_lib_atomic_shared_ptr)
-    std::atomic<std::shared_ptr<const path_world>> current_;
-#else
-    std::shared_ptr<const path_world> current_;
-#endif
+    published_path_world current_;
 };
 
 /// A retained route releases its blocks on the mover's first step that sees a change.

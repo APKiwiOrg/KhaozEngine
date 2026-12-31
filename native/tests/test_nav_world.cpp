@@ -739,6 +739,31 @@ TEST_SUITE("nav_world") {
         CHECK(budget->counts().bytes == 0);
     }
 
+    TEST_CASE("a short world read keeps its list without blocking a zero-byte budget") {
+        level_map flat(90, 5);
+        flat.fill(0, 0.0F);
+        const loaded_world loaded(flat);
+        const auto budget = std::make_shared<nav::world_budget>(0);
+        const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
+        const auto before = store->select(0, 0);
+        const std::array remove{block_place{1, 0}};
+        bool published = false;
+        std::jthread writer([&] { published = store->change({}, remove); });
+        writer.join();
+
+        REQUIRE(published);
+        const khaoz_nav_segment line{loaded.feet({0, 61, 2}), loaded.feet({0, 70, 2})};
+        const nav::world_ground old_ground(before);
+        nav::segment_request old_line(old_ground, line, true);
+        old_line.advance();
+        CHECK(old_line.accepted());
+        const nav::world_ground new_ground(store->select(0, 0));
+        nav::segment_request new_line(new_ground, line, true);
+        new_line.advance();
+        CHECK(new_ground.lacking() == remove[0]);
+        CHECK(budget->counts().bytes == 0);
+    }
+
     TEST_CASE("a route rebinds each slice without resetting admission or straightening") {
         level_map flat(70, 5);
         flat.fill(0, 0.0F);
@@ -782,7 +807,7 @@ TEST_SUITE("nav_world") {
         const auto first = std::make_shared<nav::path_world_store>(budget, older.world);
         const auto second = std::make_shared<nav::path_world_store>(budget, newer.world);
         const auto selected_route = [&](const loaded_world& loaded, const nav::path_world_store& store) {
-            const auto selected = store.select(0, 0);
+            const auto selected = store.select(0, 0, std::make_shared<nav::route_query>());
             const auto start = loaded.feet({0, 60, 2});
             const auto end = loaded.feet({0, 70, 2});
             const std::array path{nav::raw_waypoint{{0, 70, 2}, end.x, end.z, incoming_edge::walk}};
@@ -813,8 +838,8 @@ TEST_SUITE("nav_world") {
         std::array<unsigned, 3> order{0, 1, 2};
         do {
             const auto store = std::make_shared<nav::path_world_store>(budget, loaded.world);
-            auto path_hold =
-                std::make_unique<nav::route_hold>(store->keep_route(*store->select(0, 0).pin, start, path));
+            auto path_hold = std::make_unique<nav::route_hold>(
+                store->keep_route(*store->select(0, 0, std::make_shared<nav::route_query>()).pin, start, path));
             auto drop = path_hold->drop(remove);
             REQUIRE(drop.get());
             auto search = std::make_shared<nav::route_query>();

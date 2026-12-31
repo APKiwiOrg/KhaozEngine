@@ -119,9 +119,6 @@ class world_budget::tally {
             if (group.older.empty())
                 continue;
             switch (entry.kind) {
-            case hold_kind::reader:
-                ++total.readers;
-                break;
             case hold_kind::search:
                 ++total.searches;
                 break;
@@ -239,9 +236,9 @@ old_block_counts world_budget::counts() {
     const block_retirement_scope defer(*retirement_);
     const std::scoped_lock lock(mutex_);
     std::erase_if(holds_, [](const auto& held) { return held.expired(); });
-    auto counts = tally(*this, nullptr, nullptr, {}).live(waiting_changes_);
-    counts.deferred_bytes = retirement_->bytes();
-    return counts;
+    auto total = tally(*this, nullptr, nullptr, {}).live(waiting_changes_);
+    total.deferred_bytes = retirement_->bytes();
+    return total;
 }
 
 bool world_budget::admit(path_world_store& stream, const path_world& next, std::span<const block_lifetime> removed) {

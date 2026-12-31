@@ -10,6 +10,7 @@ namespace khaoz::worlddata::nav {
 struct retired_nav {
     retired_nav* next{};
     void (*destroy)(retired_nav*) noexcept {};
+    bool (*ready)(const retired_nav*) noexcept {};
     uint64_t bytes{};
 };
 
@@ -17,11 +18,14 @@ struct retired_nav {
 class nav_retirement {
   public:
     ~nav_retirement();
-    void put(retired_nav* object, uint64_t bytes) noexcept;
+    void put(retired_nav* object, uint64_t storage) noexcept;
     void drain() noexcept;
+    [[nodiscard]] bool collecting() const noexcept;
     [[nodiscard]] uint64_t bytes() const noexcept { return bytes_.load(std::memory_order_relaxed); }
 
   private:
+    void push(retired_nav* object) noexcept;
+
     std::atomic<retired_nav*> pending_{};
     std::atomic<uint64_t> bytes_{};
 };
@@ -44,7 +48,7 @@ template <class T, class FindQueue> std::shared_ptr<T> retire_nav(T* value, Find
     std::unique_ptr<T> pending(value);
     value->destroy = [](retired_nav* base) noexcept { delete static_cast<T*>(base); };
     return std::shared_ptr<T>(pending.release(), [queue = std::move(queue)](T* object) noexcept {
-        if (const auto retirement = queue())
+        if (const auto retirement = queue(); retirement && !retirement->collecting())
             retirement->put(object, object->storage_bytes());
         else
             object->destroy(object);

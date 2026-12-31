@@ -801,9 +801,6 @@ internal partial struct khaoz_nav_old_blocks
     public ulong blocks;
 
     [NativeTypeName("uint64_t")]
-    public ulong readers;
-
-    [NativeTypeName("uint64_t")]
     public ulong searches;
 
     [NativeTypeName("uint64_t")]

@@ -242,8 +242,8 @@ khaoz_status KHAOZ_CALL khaoz_nav_world_budget_counts(khaoz_worldstore_token bud
         if (const auto status = budgets.acquire(budget, held); status != KHAOZ_OK)
             return status;
         const auto found = held->counts();
-        *counts = {found.bytes,  found.blocks, found.readers,        found.searches,
-                   found.routes, found.drops,  found.waiting_changes, found.deferred_bytes};
+        *counts = {found.bytes, found.blocks, found.searches, found.routes, found.drops,
+                   found.waiting_changes, found.deferred_bytes};
         return KHAOZ_OK;
     });
 }

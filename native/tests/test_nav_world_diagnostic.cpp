@@ -426,7 +426,7 @@ void profile_stops() {
 
     const auto budget = std::make_shared<nav::world_budget>(nav::default_old_block_bytes);
     const auto store = std::make_shared<nav::path_world_store>(budget, held.world);
-    const auto selected = store->select(0, 0);
+    const auto selected = store->select(0, 0, std::make_shared<nav::route_query>());
     const auto route = store->keep_route(*selected.pin, question.search.start, search.result().route);
     const auto keep_bytes =
         sizeof(nav::world_hold) + route->blocks().size() * sizeof(std::shared_ptr<const nav::block>);

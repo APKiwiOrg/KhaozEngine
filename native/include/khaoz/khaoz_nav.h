@@ -436,7 +436,9 @@ typedef struct khaoz_nav_block_rows {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_blocks_facts(khaoz_worldstore_token blocks, uint32_t block, uint32_t body,
                                                          uint32_t exclusions, khaoz_nav_block_rows* rows);
 
-/* A path world publishes immutable lists of loaded blocks. A view uses its body's facts from one list per call. */
+/* A path world publishes immutable lists of loaded blocks. */
+/* Start, rest, segment, cell and column calls take the newest list for the call's duration. They do not take the */
+/* publication lock, create a hold or contribute to the old block budget. */
 /* Its cells are stands: x and z count the columns of the path world and can be negative, and layer is the rank and */
 /* no layer of a map. The ranks of two columns say nothing about each other. Cells are listed by Z, X and rank. */
 /* A column beyond the edge or in a square that does not exist is empty. Where a block exists and is not loaded, the */
@@ -484,7 +486,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_nav_world_read_columns(khaoz_worldstore_
 
 typedef struct khaoz_nav_old_blocks {
     uint64_t bytes, blocks;
-    uint64_t readers, searches, routes, drops; /* holds with at least one old block */
+    uint64_t searches, routes, drops; /* holds with at least one old block */
     uint64_t waiting_changes;                  /* cumulative attempts that exceeded the limit */
     uint64_t deferred_bytes;                   /* queued allocations, outside the held-block limit */
 } khaoz_nav_old_blocks;

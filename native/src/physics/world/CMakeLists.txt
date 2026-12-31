@@ -32,8 +32,11 @@ if(BUILD_TESTING)
         LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}" RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     add_executable(khaoz_native_physics_allocation "${PROJECT_SOURCE_DIR}/tests/test_physics_allocation.cpp")
     target_include_directories(khaoz_native_physics_allocation PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(khaoz_native_physics_allocation PRIVATE
-        khaoz_native_objects khaoz_native_warnings Jolt Threads::Threads)
+    # Links the objects of the checkpoint identity and no others, so a call from them into any other source fails here.
+    target_sources(khaoz_native_physics_allocation PRIVATE
+        $<TARGET_OBJECTS:khaoz_native_core_objects> $<TARGET_OBJECTS:khaoz_native_physics_objects>)
+    target_include_directories(khaoz_native_physics_allocation PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(khaoz_native_physics_allocation PRIVATE khaoz_native_warnings Jolt Threads::Threads)
     target_compile_options(khaoz_native_physics_allocation PRIVATE ${physics_precise_options})
     add_test(NAME physics.ScratchAdmission COMMAND khaoz_native_physics_allocation scratch)
     add_test(NAME physics.DenseStaticQueryDoesNotAllocate COMMAND khaoz_native_physics_allocation dense-static-query)

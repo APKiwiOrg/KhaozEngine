@@ -84,15 +84,24 @@ inline opened_window open_window(std::string_view name, bool border) {
     REQUIRE(std::holds_alternative<std::shared_ptr<const map::scene_generation>>(captured));
     auto scope = full_window();
     if (border) {
-        scope.draw = name == "cave" ? map::scene_box{2, -64, 2.5, 6, 32, 3.5} : map::scene_box{-1, -64, -1, 2, 32, 2};
-        scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
-        scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
+        scope.draw = name == "cave"      ? map::scene_box{2, -64, 2.5, 6, 32, 3.5}
+                     : name == "yard"    ? map::scene_box{-2, -64, -6, 4, 32, -1}
+                     : name == "stacked" ? map::scene_box{6, -64, -3, 8, 32, -1}
+                                         : map::scene_box{-1, -64, -1, 2, 32, 2};
+    } else if (name == "yard") {
+        scope.draw = {-8, -64, -32, 72, 32, 0};
     }
+    scope.surfaces.minimum = {static_cast<float>(scope.draw.min_x), static_cast<float>(scope.draw.min_z)};
+    scope.surfaces.maximum = {static_cast<float>(scope.draw.max_x), static_cast<float>(scope.draw.max_z)};
     return {std::move(document), std::get<std::shared_ptr<const map::scene_generation>>(std::move(captured)), scope};
 }
 
 inline constexpr std::array<std::string_view, 1> tree{"tree"};
 inline constexpr std::array<std::string_view, 1> ordinary_tree{"ordinary-tree"};
+inline constexpr std::array<std::string_view, 1> item{"item"};
+inline constexpr std::array<std::string_view, 1> roof{"roof"};
+inline constexpr std::array items{map::placement_layer_routing{"props", item, 0, true}};
+inline constexpr std::array roofs{map::placement_layer_routing{"props", roof, 0, true}};
 inline constexpr std::array layers{
     map::placement_layer_routing{"props", tree, 0, true},
     map::placement_layer_routing{"landscape", ordinary_tree, 0, true},
@@ -102,6 +111,10 @@ inline map::placement_routing_policy routing(std::string_view policy) {
     const auto choices = std::span<const map::placement_layer_routing>(layers);
     if (policy == "cluster-two")
         return {choices, {}};
+    if (policy.starts_with("cluster-item"))
+        return {items, {}};
+    if (policy.starts_with("cluster-roof"))
+        return {roofs, {}};
     if (policy.starts_with("cluster"))
         return {choices.first(1), policy.starts_with("cluster-animated") ? std::span<const std::string_view>(tree)
                                                                          : std::span<const std::string_view>{}};

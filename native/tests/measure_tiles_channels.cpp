@@ -437,10 +437,11 @@ class cover_parts {
     [[nodiscard]] std::unique_ptr<float> sample(const cover_objects& objects, const layer_points& points) const {
         product_outcome outcome;
         auto density = std::make_unique<float>(0.0F);
+        cover_sampler sampler(scope_, view_);
         for (std::size_t i = 0; i < layers_.size(); ++i) {
             const auto& layer = required_row(layers_[i]);
             for (const auto at : points.at(i))
-                *density += sample_cover(scope_, view_, {layer, objects.on(layer.plane), true}, at, outcome).density;
+                *density += sampler.sample({layer, objects.on(layer.plane), true}, at, outcome).density;
         }
         return outcome.failed() ? nullptr : std::move(density);
     }

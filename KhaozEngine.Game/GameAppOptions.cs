@@ -38,9 +38,6 @@ namespace KhaozEngine.Game
         /// </summary>
         public bool RendererInitializesSwapchain;
 
-        /// <summary>The 3D renderer override for GameApp3D, or null to honour KE_RENDERER and then the native default.</summary>
-        public KhaozEngine.Gpu.RendererKind? Renderer;
-
         /// <summary>How the window presents frames, by default with vsync. A custom <see cref="WindowFactory"/> must forward it itself.</summary>
         public PresentMode PresentMode;
 

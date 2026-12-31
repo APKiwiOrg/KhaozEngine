@@ -37,7 +37,7 @@ struct patch_digest {
 /// C#'s SurfaceDigest, nothing where C# fails on the surface. The patches are the patch_list_text of its id.
 [[nodiscard]] std::optional<std::string> surface_digest(const root_surface& surface, std::string_view patches,
                                                         const fp::FpScope& document_fp);
-[[nodiscard]] std::string hex_text(const digest256& digest);
+[[nodiscard]] std::string hex_text(std::span<const std::byte> digest);
 /// A hash that has taken the domain prefix of a digest.
 [[nodiscard]] sha256_stream digest_stream(std::string_view prefix);
 

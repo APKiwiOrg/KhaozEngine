@@ -117,8 +117,7 @@ changed file that the build reads. An ignored input outside this build folder is
 lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
-- Ninja's dependency log names the units that read a file, whatever kind of file it is. The hash of a file for the
-  [checkpoint identity](#checkpoint-area) counts as no reader.
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
 - A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
   every unit.
 - The includes and the build files of the whole folder name the readers that this build does not compile, such as the
@@ -448,6 +447,12 @@ exceptions. Domain APIs use sized, versioned descriptors and checked opaque hand
 native allocator. Core queries initialize no domain state. A call that answers "too small" has either
 not done the work yet or keeps the result for the second call, so no caller pays for one result twice.
 
+The guard first clears the upper halves of the vector registers on an x64 processor with AVX. .NET 10 can enter a
+native call with them in use ([dotnet/runtime#133784](https://github.com/dotnet/runtime/issues/133784), fixed in
+.NET 12), and code built for SSE is then slow wherever it alternates with the VEX code of the C library, `std::fma` for
+example. On Linux with Intel a call with many fused sums took up to 6 times as long. The guard does it for every door
+because it depends on how .NET compiled the caller. A door that does real work without the guard does not have it.
+
 The maps, sets and lists of the Microsoft library allocate when they are built empty and when they are moved. A
 `noexcept` constructor or function that builds one outside a `try` ends the process on Windows when that allocation
 fails, and every test on a Mac still passes. So leave `noexcept` off a constructor that holds such a container, and
@@ -464,7 +469,9 @@ Each line of `areas.txt` is an `area domain` pair. The area owns `include/khaoz/
 its imports and shared binding attributes once. Optional domains register sources and dependencies
 from `src/<domain>/CMakeLists.txt` when selected in the semicolon-separated
 `KHAOZ_NATIVE_DOMAINS` cache value. Use `khaoz_native_objects` for library sources,
-`khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. Link
+`khaoz_native_tests` for native tests and SYSTEM includes for vendor headers. `khaoz_native_core_objects`
+holds the core sources that every domain may call. The [checkpoint identity](#checkpoint-area) covers it, so a
+source belongs there only when physics needs it too. Link
 `khaoz_native_warnings` to first-party targets. A warning is an error. Clang builds also refuse a local name that hides
 another one, because the Windows build does. GCC goes without that check, because its form also reports constructor
 parameters that are named like their field.
@@ -3088,21 +3095,53 @@ ideal box face planes for every authored quarter turn.
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the same native build identity and
-schema. The build identity hashes the checkpoint inputs and CMake rules, compiler, target, flags and
-configuration. Repeating those inputs preserves the identity. Restore refuses other build identities.
+schema. Restore refuses other build identities. The identity covers what the objects behind a checkpoint are made of,
+which are the physics objects, Jolt and the core ABI objects that physics calls:
 
-The inputs are all headers and C++ sources under `include`, `src` and Jolt, and the CMake files that go with them. The
-[rules](src/physics/checkpoint/CMakeLists.txt) sort their names during the configure and cut the list into pieces of 50
-files. The build hashes each piece ([`hash_inputs.cmake`](src/physics/checkpoint/hash_inputs.cmake)) and joins the pieces
-with the compiler and the settings of the configure into `checkpoint_build.hpp`
-([`write_identity.cmake`](src/physics/checkpoint/write_identity.cmake)). An edit hashes one piece again, compiles
-`checkpoint.cpp` and runs no configure. A new, renamed or deleted file runs one, because the glob notices it.
+- The effective compiler commands for all three targets, including inherited options, ordered include paths and
+  precompiled-header arguments. CMake files count through the commands they generate.
+- The source files and every header of ours or of Jolt that those commands can read, including forced and precompiled
+  headers. The walk follows literal includes in every conditional branch.
+- The compiler binary, version and target, the SDK settings and the build configuration.
+- The linker flags and the link options of `khaoz_native`. Its list of objects does not count.
+
+The same inputs and preset give the same identity in any folder. The dev preset has its own identity because its
+precompiled headers change the compiler commands and supply additional source text. Changes to map, render, GPU,
+audio or platform sources leave the identity alone when they do not affect the three targets or their inputs.
+
+The [rules](src/physics/checkpoint/CMakeLists.txt) make Ninja run the identity step from CMake's compile database.
+The step reads the input contents afresh, writes `checkpoint_build.hpp` and tells Ninja which files it read. Edits
+and new literal includes in a tracked file count without a configure. A configure also reruns the step, including
+after a file was replaced with another that kept the same or an older modification time. Use a fresh build to ship
+after such a replacement since Ninja can still reuse objects that it considers current.
+
+The step stops the build where it cannot follow what a compiler reads:
+
+- a macro include, `__has_include`, the trigraphs `??/` and `??=` and each other unusual directive, and a quoted include
+  that it cannot resolve
+- a file or folder outside the checkout and the build, in a command or an include
+- a definition that holds the path of the checkout, because the value leaves that path out
+- an environment variable such as `CPATH` or `CL` that adds folders or options which no command shows
+
+The headers of the compiler and its SDK count by their version and settings, not by their contents. The coverage check
+below catches project or generated files the compiler found through search paths outside that walk.
+
+Two checks hold that nothing is left out:
+
+- [`check-checkpoint-reads.py`](scripts/check-checkpoint-reads.py) checks the primary sources from the compile database
+  and the headers Ninja records. It requires the dependency from `checkpoint.cpp` to the identity header and refuses
+  headers from `/usr/local/include` and generated inputs other than that header and the CMake precompiled-header files
+  for the three targets. Every
+  qualified physics build runs it, as does the native gate.
+- The test program `khaoz_native_physics_allocation` links these objects and no others. A call from them into another
+  source of ours does not link. Add the target of that source to the rules, the program and the check.
+
 [`test_checkpoint_identity.py`](scripts/test_checkpoint_identity.py) holds the identity of a small tree. The order and
 form of what is hashed must not change, because a checkpoint stores the result.
 
-Only `checkpoint.cpp` includes the header, so an object cache loses that one object to an edit. A tool that parses the
+Only `checkpoint.cpp` finds the header, so an object cache loses that one object to a change. A tool that parses the
 sources of a folder that was only configured has to build the target `khaoz_checkpoint_identity` first, as the lint jobs
-of Product CI do. A qualified build accepts exactly these commands in the library's closure and refuses any other text.
+of Product CI do. A qualified build accepts exactly this command in the library's closure and refuses any other text.
 
 The checkpoint retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
@@ -3354,9 +3393,11 @@ The process-exit guarantee applies on supported platforms. Power-loss durability
 local ext4 and APFS with a device that honours flushes. Windows and network filesystems have
 the same ordering with no power-loss guarantee.
 
-`worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
-visible and durable state distinct. It checks region selection after each stop, each modeled
-power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+Ten doctest cases run the production transaction against a disk model that keeps visible and
+durable state distinct. `worlddata.TilesSaveModelRetries` checks region selection after each
+stop, each modeled power cut and a second interrupted save. `worlddata.TilesSaveModelBarriers`
+checks what each omitted barrier can lose. `worlddata.TilesSaveModel` runs the other eight save
+contracts. The entries run independently under Windows page heap.
 `worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
 with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip. Product CI sets it where the world data tests run, in
 `Test: native-worlddata-<rid>` for Linux and Windows and in the build job for macOS, and refuses a skip there through
@@ -5539,7 +5580,7 @@ placements: the routes, one cell for each piece, the rows, and last the roofs of
 ordinary rows first, then cells in layer and grid order with members in placement ID order. Each
 cell retains its source scene and any roof evaluator. Roof classification combines the window and
 canonical cell roof inventories. The optional roof index addresses the row's evaluator when it
-contains that placement. `worlddata.MapPlacementWindowSeeds` compares 52 windows with the managed preparation, 33 of
+contains that placement. `worlddata.MapPlacementWindowSeeds` compares 68 windows with the managed preparation, 49 of
 them with cells and plants on one ledger: the rows, the counts, the byte peak and the first of two refusals.
 `worlddata.MapPlacementWindowAllocations` compares the storage that the products of each window hold with their
 charge. It also fails the allocations of a window with cells and plants, each one near the ends of a piece and some
@@ -5547,7 +5588,8 @@ between them, and checks two roof products held concurrently and the peak of an 
 
 The scene of the window, the inputs and the chunks of the plants and the cells count on one ledger. Patch scopes,
 prepared faces, selected resources and paint targets accumulate across them. A chunk asks the ledger before
-each compilation, because its paint takes faces that its own limit does not know. Prepared bytes follow the window,
+each compilation, because its paint takes faces that its own limit does not know. So does each cell of the old tile
+recipe in a support grid: like the managed compile it reserves 768 faces, however few it has. Prepared bytes follow the window,
 cell scenes and roof evaluators that own them. Preparation reserves routing, publication and roof
 storage before allocation. Roof planning and validation use temporary workspace, and finished roof
 buffers retain the record index, spaces, geometry and intent. Placement inventory charges use fixed
@@ -7218,6 +7260,79 @@ file when running `MapScenesRenderTests` to emit the render answers, or set
 `KE_MAP_SCENES_RENDER_PRINT` to `map|product|part` with detailed console test
 logging to print a specific underlying render stream.
 
+### Map folders
+
+[Map format 10](../docs/design/MAP-FOLDER-FORMAT.md) stores a map as a folder with one small file for each square of
+64 m. That page is the law for the files, the digests and safe reading. The native code follows it here:
+
+| Code | Work |
+|---|---|
+| `folder_names`, `folder_source` | makes the name of a file from numbers, opens it without a link and gives its bytes out only after length and hash are right |
+| `folder_lines`, `folder_cells` | the one canonical form of a line, checked without taking memory for it |
+| `folder_pages`, `folder_name_pages`, `folder_settings` | the start page and all other pages, and `map.json` |
+| `folder_numbers` | which square has given a number |
+| `map_folder` | opens a map, gives its pages and finds a name or a number |
+| `folder_pieces`, `folder_row_form` | the rows of one piece: their order, their limits, their numbers, and whether each has the bytes that a save writes |
+| `folder_squares` | the squares and plants that somebody has asked for, each file read once |
+| `folder_writing` | the only bytes of each file from its rows, in memory. The rows stand in order already, and no file grows over its limit |
+| `folder_page_sources`, `folder_buildings` | what a row of another square can ask for: poses, floors, chains, the owners of lights, and what a building brings after its own changes |
+| `folder_areas`, `folder_reach` | the squares and the box in centimetres that a thing touches, and the rows of all that reaches into another square |
+| `folder_homes` | the square of every name and number, and the names that a square uses from another one |
+| `folder_page_set` | `write_pages`, which makes every page from the pieces, the start page last |
+| `folder_digests`, `thing_digests`, `model_digests` | every digest of the format, from rows that are already checked |
+
+`map_folder::open` reads `world.jsonl` and `map.json` and nothing else. Every call takes a `folder_budget`. It is charged
+before memory is taken, for the bytes of a file, for the rows that are kept and for the room that a check needs in
+between. `used()` is what the open map and its pages hold, `peak()` the most at one time. A call that is refused leaves
+the budget as it was. A refusal is a `folder_failure` with the fault, the file, the expected and the found length and
+hash, and the line. An empty answer always means that no page names such a file. `staged_files()` counts files that still
+have the name of a save that did not finish, `reads()` the files and bytes that were read.
+
+`over_budget` and `out_of_memory` say something about this moment and nothing about the file. `folder_refusal` turns
+every exception into an answer, so each way in which a library or a system reports a lack of memory ends there. A wrong
+file is called damaged only after a look whether a save ran. Without room or memory for that look the answer is one of
+these two.
+
+`folder_squares::load` reads a window: its squares, then the squares of everything that reaches into them, then the
+squares of the names that these use, as the reach pages say. `load_plants` reads the plants that can stand in it. The
+state of a square is `not_loaded`, `empty`, `loaded` or `damaged`. A damaged square keeps its failure, and its neighbours
+load without it. A square that found no memory is still `not_loaded`. After a window the numbers of all squares that
+were read are checked together: each has one name, at most one thing that lives, and comes from the old mark or from the
+mark of its square. No square is opened just for that, so a number of a square that nobody has read is accepted.
+
+A row is checked by the readers and writers that format 9 has for its type. It is read and written again, and other bytes
+are `malformed`. So a value that format 9 refuses is refused here too. Rows are read in parts of 64 KiB, and each
+comparison charges 64 bytes for each byte of its text. The most that a text was seen to take is 38, a list of single
+digits in the place of walls. `map.json` goes the same way when the map opens.
+
+`write_pages` takes `map.json`, all pieces and the checked models, and never looks at an old page. It writes nothing to a
+disk. The code of format 9 says what a building, an object with floors or a light covers. A position is computed as
+`MapEffectiveTransform.Compose` does it, from the binary32 numbers of the rows, so packing or unpacking a building
+changes no place. A name of nothing that lives is `missing_target`, and a name or a number that is there twice is
+`number_refused`, both at the row. The rows of one square at a time stand in the types of format 9. The budget is charged
+for them, for what stays of every row and for the text of each page before it grows. `write_pages` makes the pages of
+the whole map at once, so its time and memory grow with the world. A world of 4,200 dense squares without plants, 9,165
+files, takes 15 to 21 s on a hosted Linux runner and 32 to 40 s on Windows, with less than 0.8 GB of memory. Only a
+conversion or a rebuild does that, never a player who opens a map.
+
+The digests copy the exact bytes of the rows and never write a value again. A plant layer with a number comes from this
+format and gets `kemap/foliage-batch/3`.
+
+`worlddata.MapFolderDigests` holds every name against a written answer, sixteen single edits against the kinds that
+they may change, the digest of every thing in the six public maps, and all digests in the pages of these maps in
+`tests/fixtures/map/format-10/`. `MapSceneFoliageKernelTraceTests` writes the answers of `foliage-batch/3` from the
+parts of format 9. `worlddata.MapFolderRead` opens the same maps and changes their pages, `worlddata.MapFolderSquares`
+loads their squares, changes the rows and every value of `map.json`, and `worlddata.MapFolderDamage` damages files.
+Each expects the fault, the file and the line. `worlddata.MapFolderWriting` writes every file of the same maps again
+and compares the bytes. `worlddata.MapFolderPages` makes every page of these maps from their pieces, compares the bytes
+and takes the target of a name away. `MapUnpackedMarkerTraceTests` writes the rows of a building that C# unpacks, and
+its marker must keep its place. `worlddata.MapFolderDense` writes a made-up world of 60 squares, each with 200 objects
+and four floors, and lets the writer make its pages. It opens them, loads a window of 42 squares and finds names and
+numbers among many pages. `worlddata.MapFolderMemory` compares what is charged with what is allocated and lets every
+allocation fail once. It also opens three made-up worlds with 256 to 9,216 squares. Opening reads two files in each of
+them, and the same window reads the same files, the same bytes and takes the same memory. Only the rows of the start
+page grow, one for each region.
+
 ### Tile region read interface v1
 
 [`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
@@ -7683,6 +7798,22 @@ both:
 
 One rule for both would change the material of points on a cut, or fade toward other neighbours.
 
+**The plants of a build share what they read.** Several plants stand on one tile, so one
+[sampler](src/worlddata/tiles/cover_surface.hpp) takes all samples of a build and ends with it. It keeps two things:
+
+- The cut of a tile with the heights of its corners.
+- The finished smooth normal of a corner, which up to four tiles share. A flat normal reads none.
+
+Each is read when a plant first needs it and in the order of a sample on its own. So a value that no plant asks for
+cannot refuse a batch, and the first one that fails names the refusal. The blend between the corners belongs to one
+plant and is not kept. The neighbours of the fade are not kept either, because their rule cuts a tile another way.
+
+There are 256 slots for each of the two, 64 columns by 4 rows, and 20 KB together. The scan goes along the region
+row by row, so it comes back to most tiles before another one takes their slot. The first and the last column of
+corners take each other's slot, and each layer reads its tiles again. The key of a slot is the whole coordinate of the
+tile with its plane, so a lost slot costs one more read and never gives another value. A tile past the edge of the
+region needs no rule of its own.
+
 The tiles of an object pass are not the 64 by 64 of the region. A sample can lie on the north edge, and world metres are
 float, so with 1.2 m tiles the west edge of region 15 falls on the tile before it. The pass covers each tile that a
 point of the region can fall on, and one more to every side for the fade.
@@ -7705,6 +7836,11 @@ sample allocates nothing.
 It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
 in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
 processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
+
+Most factors of the three products are zero or one. Without them six fused sums are left, and each element adds a
+positive zero, because the whole product gives no negative one. A factor of zero counts for nothing only beside a finite
+number. The settings let the largest float through as a scale, which can overflow in the matrix. So a row whose matrix
+is not finite takes the whole product.
 
 ##### What refuses a batch
 
@@ -8193,6 +8329,15 @@ tests out with `build-qualified.py --without-tests worlddata`, and its flag, flo
 take the same option. A world data result that shows up in the build job as well is an error. macOS keeps these tests in
 the build job, because hosted Macs are scarce. A library of a run without a passing world data job for each of the three
 platforms is refused by the stage lookup, and so by later runs, the local feed and a release.
+The native build, world data and sanitizer jobs run CTest cases side by side, four at a time and three on the Mac, as
+many as the runner has processors. The `gpu.Metal.`, `render.Metal.` and Cocoa cases hold one CTest lock, so only one
+of them runs at a time, beside any others. Metal truncates the files of its shader cache while another process has
+them mapped, and windows share the window server and the pasteboard. `khaoz_add_doctest` in
+[`Doctest.cmake`](cmake/Doctest.cmake) sets the lock by the name, and a case registered with `add_test` calls
+`khaoz_lock_mac_display`. So a new case that opens a Metal device or a Cocoa window needs one of these names. Give a
+folder that a case writes a random name, never a fixed one or one from the clock. Page heap does not stand in the way
+on Windows. It is set for the program and not for one process, Windows names each dump after its process, and the
+largest case keeps about 315,000 blocks alive, under 3 GB at two pages each. The presets stop a case after 300 s.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

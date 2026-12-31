@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Render3D;
@@ -48,6 +49,48 @@ public sealed class TileCoverNativeTests
         Assert.NotEmpty(expected);
         Assert.Equal(expected.Count, actual.Count);
         for (int i = 0; i < expected.Count; i++) AssertSame(expected[i], actual[i]);
+    }
+
+    [Fact]
+    public void A_native_batch_numbers_and_bounds_its_rows_like_a_copy_of_them()
+    {
+        var (document, catalogs) = TileCoverTestWorld.Create();
+        TileFoliageLayer lower = TileCoverTestWorld.Layer("lower", 0, 4.25f);
+        document.RemoveFoliageLayer("lower");
+        document.RemoveFoliageLayer("upper");
+        document.SetFoliageLayer(new TileFoliageLayer("again", 0, lower.OriginX, lower.OriginZ, lower.CellSize, lower.Width,
+            lower.Height, lower.Density.ToArray(), 41, lower.Spacing, 1f, 1f, 0f,
+            [new TileFoliageArchetype("spare", 1e-9f), new TileFoliageArchetype("aspen", 0.1f), new TileFoliageArchetype("lower", 1f)],
+            [1], true, true, 4.25f, 2f));
+        document.SetFoliageLayer(lower);
+        document.SetFoliageLayer(TileCoverTestWorld.Layer("upper", 1, 4.25f));
+        TileCoverRowsInput job = Assert.IsType<TileCoverRowsInput>(
+            TileCoverRowsInput.Take(document, catalogs, TileCoverTestWorld.Region, smoothNormals: true));
+        GroundCoverBatch batch;
+        try { batch = Assert.IsType<GroundCoverBatch>(job.Build()); }
+        finally { job.Release(); }
+
+        // By first use, which is neither the order of the layer nor of the alphabet.
+        var copy = new GroundCoverBatch(batch);
+        Assert.Equal(["lower", "aspen", "upper"], Enumerable.Range(0, batch.ModelCount).Select(batch.ModelId));
+        Assert.Equal(["lower", "aspen", "upper"], Enumerable.Range(0, copy.ModelCount).Select(copy.ModelId));
+        Assert.Equal(Enumerable.Range(0, copy.Count).Select(copy.ModelIndex),
+            Enumerable.Range(0, batch.Count).Select(batch.ModelIndex));
+        for (int first = 0; first < batch.Count; first += GroundCoverBatch.RangeSize)
+        {
+            Vector3[] range = batch.Skip(first).Take(GroundCoverBatch.RangeSize).Select(row => row.Position).ToArray();
+            float west = range.Min(at => at.X), east = range.Max(at => at.X);
+            float south = range.Min(at => at.Z), north = range.Max(at => at.Z);
+            foreach (Vector3 focus in new[]
+            {
+                new Vector3(west, 0f, south), new Vector3(east, 0f, north),
+                new Vector3(MathF.BitDecrement(west), 0f, south), new Vector3(MathF.BitIncrement(east), 0f, north),
+                new Vector3(west, 0f, MathF.BitDecrement(south)), new Vector3(east, 0f, MathF.BitIncrement(north)),
+            })
+                Assert.Equal(copy.SkipOutside(first, focus, 0f), batch.SkipOutside(first, focus, 0f));
+            Assert.Equal(first, batch.SkipOutside(first, new Vector3(west, 0f, south), 0f));
+            Assert.NotEqual(first, batch.SkipOutside(first, new Vector3(MathF.BitIncrement(east), 0f, north), 0f));
+        }
     }
 
     [Fact]

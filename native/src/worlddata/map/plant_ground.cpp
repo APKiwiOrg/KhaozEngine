@@ -132,8 +132,11 @@ struct plant_ground::builder {
         if (faces + count > chunk.limits.faces)
             return plant_status::capacity_exceeded;
         faces += count;
-        fallback_faces += count - count_faces(ground, mask, false);
-        if (chunk.ledger != nullptr && !chunk.ledger->settle())
+        const auto fallback = count - count_faces(ground, mask, false);
+        fallback_faces += fallback;
+        // The managed compile reserves four full parents for a cell of the old tile recipe.
+        const auto reserved = 4 * max_parent_children * list_fallback_cells(ground, mask, {});
+        if (chunk.ledger != nullptr && !chunk.ledger->settle(static_cast<std::int64_t>(reserved) - fallback))
             return plant_status::capacity_exceeded;
         auto compiled = compile_ground(ground, {mask, static_cast<std::uint32_t>(count), true});
         if (const auto* error = std::get_if<refusal>(&compiled))

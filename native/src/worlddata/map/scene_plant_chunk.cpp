@@ -87,7 +87,8 @@ scene_plant_batch scan_scene_plant_chunk(const fp::FpScope& scope, const scene_f
         return failed(plant_status::not_representable);
     const bool off_raster = plant_known_off_raster(scope, layer, *rectangle);
     try {
-        auto digest = plant_dependency_digest(scope, chunk, inputs.assets(), parts, off_raster);
+        auto digest = off_raster ? plant_off_raster_digest(scope, layer, chunk.chunk)
+                                 : plant_dependency_digest(scope, chunk, inputs.assets(), parts);
         if (!retention.finish(rows.instances.size()))
             return failed(plant_status::capacity_exceeded);
         return {plant_status::complete,

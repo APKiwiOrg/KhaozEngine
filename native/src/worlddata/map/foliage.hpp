@@ -186,6 +186,8 @@ struct layer {
     std::vector<chunk> chunks;
     std::vector<density> densities;
     std::vector<stored_chunk> stored_chunks;
+    /// Names the plant files of the layer in format 10. Zero in a map of an older format.
+    std::int32_t number = 0;
 };
 
 class block final : public root_block {

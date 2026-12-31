@@ -68,8 +68,9 @@ a diff selector for push, merge group and PR runs. Manual and benchmark calls se
 Ubuntu lavapipe and macOS Metal rows require
 `RendererPerfWaterOpticsRecipeTests.Fft_surface_stays_within_its_bound` to pass with zero skips.
 The Windows row is headless, since a hosted Windows runner has no software driver for a native backend.
-Every row also runs the headless suite except the macOS pull request row, which keeps its device gates
-and leaves headless coverage to the landing run to save hosted macOS capacity.
+Every row also runs the headless suite except the macOS row of a pull request or a merge group, which keeps its
+device gates. The same tests pass on Linux and Windows there, and on a Mac they run at night, by dispatch and before a
+benchmark.
 The control gate requires nine untimed device cases to pass with zero skips on direct and trusted
 workflow refs. A separate requested authorization ref runs the gate when its checkout carries the
 control tests. No authorized measurement fact runs in this workflow.

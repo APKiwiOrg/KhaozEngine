@@ -1,5 +1,6 @@
 """Read and classify the executed compile operations in Ninja's shipping closure."""
 
+import hashlib
 import os
 import re
 import shlex
@@ -36,30 +37,26 @@ def wayland_generation_commands(build):
     }
 
 
-def checkpoint_hashes(build):
-    """The files that hold the hashes of the native sources for the checkpoint identity, in the order of their pieces."""
-    lists = (build / CHECKPOINT / "identity").glob("*.files")
-    return [path.with_suffix(".hashes") for path in sorted(lists, key=lambda path: int(path.stem))]
-
-
-def checkpoint_identity_commands(build):
-    """The commands that hash each piece of the native sources and join the pieces for checkpoint.cpp."""
-    pieces = checkpoint_hashes(build)
-    if not pieces:
-        return set()
+def checkpoint_identity_command(build, depfile):
+    """The command that writes the checkpoint identity. CMake names its last file by a hash of the dependency file."""
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    known = dict(re.findall(r"^(CMAKE_(?:BUILD_TYPE|COMMAND|CXX_COMPILER)):\w+=(.*)$", cache, re.M))
-    folder, native = build / CHECKPOINT, build / "source/native"
-    start = ("cd", *(["/D"] if os.name == "nt" else []), str(folder), "&&", known["CMAKE_COMMAND"])
+    known = dict(re.findall(r"^(CMAKE_(?:BUILD_TYPE|COMMAND|CXX_COMPILER)|_Python3_EXECUTABLE):\w+=(.*)$", cache, re.M))
+    native, folder = build / "source/native", build / CHECKPOINT
+    output = folder / known["CMAKE_BUILD_TYPE"]
+    named = hashlib.sha256(Path(depfile).as_posix().encode("utf-8")).hexdigest()
+    return ("cd", *(["/D"] if os.name == "nt" else []), str(folder), "&&", known["CMAKE_COMMAND"],
+            f"-DROOT={native.as_posix()}", f"-DBUILD={build.as_posix()}", f"-DCOMPILER={known['CMAKE_CXX_COMPILER']}",
+            f"-DFOLDER={output.as_posix()}", f"-DCONFIGURATION={known['CMAKE_BUILD_TYPE']}", "-DMULTI_CONFIG=OFF",
+            f"-DPYTHON={known['_Python3_EXECUTABLE']}",
+            "-P", (native / CHECKPOINT / "write_identity.cmake").as_posix(), "&&", known["CMAKE_COMMAND"],
+            "-E", "cmake_transform_depfile", "Ninja", "gccdepfile", str(native), str(native / CHECKPOINT), str(build),
+            str(folder), str(output / "checkpoint_build.d"), str(build / f"CMakeFiles/d/{named}.d"))
 
-    def command(script, *definitions):
-        return (*start, *definitions, "-P", (native / CHECKPOINT / script).as_posix())
 
-    return {
-        command("write_identity.cmake", f"-DLAST_PIECE={len(pieces) - 1}", f"-DCOMPILER={known['CMAKE_CXX_COMPILER']}",
-                f"-DFOLDER={(folder / known['CMAKE_BUILD_TYPE']).as_posix()}"),
-        *(command("hash_inputs.cmake", f"-DROOT={native.as_posix()}", f"-DPIECE={piece.stem}") for piece in pieces),
-    }
+def writes_checkpoint_identity(build, words):
+    if len(words) < 2 or not (build / CHECKPOINT).is_dir():
+        return False
+    return same_spelling(words) == same_spelling(checkpoint_identity_command(build, words[-2]))
 
 
 def command_words(command):
@@ -111,6 +108,12 @@ def shipping_compile_commands(build, *, sub_builds=(), launcher=None):
     return target_compile_commands(build, "khaoz_native", nested=nested, launcher=launcher)
 
 
+def compiled_outputs(build):
+    """Every object and precompiled header that Ninja compiles in this folder."""
+    rules = [rule for rule in ninja_tool(build, "rules").decode("utf-8").splitlines() if COMPILE_RULE.match(rule)]
+    return [entry["output"] for entry in read_compile_commands(ninja_tool(build, "compdb", *rules))]
+
+
 def target_compile_commands(build, target, *, nested=None, launcher=None):
     def tool(name, *args):
         return ninja_tool(build, name, *args)
@@ -130,7 +133,7 @@ def target_compile_commands(build, target, *, nested=None, launcher=None):
     if set(hooks) - {":", "cd ."}:
         raise ValueError("Qualified Ninja builds cannot hide commands in pre-link or post-build hooks")
 
-    allowed_generation = set(map(same_spelling, wayland_generation_commands(build) | checkpoint_identity_commands(build)))
+    allowed_generation = wayland_generation_commands(build)
     selected = []
     nested = dict(nested or {})
     for command in tool("commands", target).decode("utf-8").splitlines():
@@ -138,8 +141,10 @@ def target_compile_commands(build, target, *, nested=None, launcher=None):
             selected.append(expanded[compile_by_command[command]])
         elif command in nested:
             selected.extend(nested.pop(command))
-        elif command not in link_commands and same_spelling(command_words(command)) not in allowed_generation:
-            raise ValueError(f"Unexpected command in the native shipping closure: {command}")
+        elif command not in link_commands:
+            words = command_words(command)
+            if words not in allowed_generation and not writes_checkpoint_identity(build, words):
+                raise ValueError(f"Unexpected command in the native shipping closure: {command}")
     if nested:
         raise ValueError("Ninja did not link every qualified clang-cl archive into the shipping library")
     if not selected:
@@ -147,25 +152,35 @@ def target_compile_commands(build, target, *, nested=None, launcher=None):
     return selected
 
 
-def compiler_dependencies(directory, outputs):
-    paths = set()
-    selected = False
+def compiler_dependency_records(directory, outputs):
+    """Return each requested output's valid record, including any valid empty records."""
+    remaining = set(outputs)
+    records = {}
+    paths = {}
+    dependencies = None
     for line in ninja_tool(directory, "deps").decode("utf-8").splitlines():
         if line.startswith("    "):
-            if selected:
-                paths.add(directory / line.strip())
+            if dependencies is not None:
+                name = line.strip()
+                if name not in paths:
+                    paths[name] = directory / name
+                dependencies.add(paths[name])
         else:
-            selected = False
+            dependencies = None
             header = re.fullmatch(r"(.+): #deps \d+, deps mtime \d+ \((VALID|STALE)\)", line)
             if header:
                 output = directory / header[1]
-                if output in outputs and header[2] == "VALID":
-                    outputs.remove(output)
-                    selected = True
-    if outputs:
-        missing = ", ".join(sorted(str(output.relative_to(directory)) for output in outputs))
+                if output in remaining and header[2] == "VALID":
+                    remaining.remove(output)
+                    dependencies = records[output] = set()
+    if remaining:
+        missing = ", ".join(sorted(str(output.relative_to(directory)) for output in remaining))
         raise ValueError(f"Ninja reported no valid compiler dependencies for {missing}")
-    return paths
+    return records
+
+
+def compiler_dependencies(directory, outputs):
+    return set().union(*compiler_dependency_records(directory, outputs).values())
 
 
 def shipping_notice_inputs(build, snapshot, commands):

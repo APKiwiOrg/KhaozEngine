@@ -1,0 +1,11 @@
+{"formatVersion":10,"map":"yard","page":"places","x":0,"z":-1}
+["area","","green","",null,true,null,null,null,0,-1]
+["marker","a/entry","Entry","entrance",null,true,2.25,1.050000011920929,-3.125,0,-1]
+["marker","b/entry","Entry b","entrance",null,true,12.25,1.7000000476837158,-3.125,0,-1]
+["marker","bath/entry","Bath entry","entrance",null,true,4.9832049825687905,1.050000011920929,-22.338661714042065,0,-1]
+["marker","hearth","Hearth","landmark",null,true,3.25,0,-4,0,-1]
+["marker","tower/entry","Entry tower","entrance",null,true,24.25,1.4500000476837158,-3.125,0,-1]
+["marker","well","Well","landmark",null,true,8,0.5,-12,0,-1]
+["playerSpawn","gate","","",null,true,1.5,null,-1.5,0,-1]
+["spawn","rat","","","rat",true,5.5,null,-12,0,-1]
+{"end":true}

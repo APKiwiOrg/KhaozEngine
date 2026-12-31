@@ -1,5 +1,6 @@
 #pragma once
 
+#include "folder_budget.hpp"
 #include "verified_assets.hpp"
 
 #include <map>
@@ -34,10 +35,12 @@ struct model_attachments {
                                              std::optional<std::string_view> collider,
                                              std::span<const model_file> supports);
 
-/// The digests of the models that a map uses. Each asset is hashed once.
+/// The digests of the models that a map uses. Each asset is hashed once. The budget is charged for what a hash takes
+/// while it runs and for the digests as long as this lives.
 class model_digests {
   public:
-    model_digests(const fp::FpScope& scope, const verified_assets& assets) noexcept : scope_(scope), assets_(assets) {}
+    model_digests(const fp::FpScope& scope, const verified_assets& assets, folder_budget& budget) noexcept
+        : scope_(scope), assets_(assets), budget_(budget), kept_(budget) {}
 
     [[nodiscard]] const std::string& asset_boxes(std::string_view id);
     [[nodiscard]] const std::string& asset_solid(std::string_view id);
@@ -54,9 +57,13 @@ class model_digests {
     [[nodiscard]] std::string_view resource_sha256(std::string_view id) const;
     [[nodiscard]] std::vector<model_file> files_of(const std::vector<std::string>& ids) const;
     [[nodiscard]] double radius(const asset_descriptor& asset) const;
+    [[nodiscard]] std::uint64_t prefab_room(const prefab_asset& prefab) const;
+    const std::string& keep(digests& all, std::string_view id, std::string digest);
 
     const fp::FpScope& scope_;
     const verified_assets& assets_;
+    folder_budget& budget_;
+    growing_room kept_;
     digests boxes_;
     digests solids_;
 };

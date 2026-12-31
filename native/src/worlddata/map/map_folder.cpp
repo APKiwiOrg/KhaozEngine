@@ -177,16 +177,11 @@ std::optional<folder_failure> map_folder::check_models(const verified_assets& as
         const auto& page = std::get<std::optional<models_page>>(read);
         if (!page)
             return true;
-        const auto charge = [&](std::uint64_t bytes) {
-            if (!budget.charge(bytes))
-                throw budget_exceeded{};
-        };
         const fp::FpScope scope;
-        model_digests digests(scope, assets);
+        model_digests digests(scope, assets, budget);
         for (std::size_t at = 0; at < page->models.size(); ++at) {
             const auto& row = page->models[at];
-            // The name and the digest that stay, and the lists of a model while it is hashed.
-            charge(256 + 2 * row.id.size());
+            const budget_room room(budget, 256 + 2 * row.id.size());
             const auto id = canonical_decoded(row.id);
             const auto refuse = [&](folder_fault fault) {
                 folder_failure failure{fault, name};
@@ -200,8 +195,6 @@ std::optional<folder_failure> map_folder::check_models(const verified_assets& as
             const auto* asset = row.prefab ? nullptr : assets.graph().find_asset(id);
             if (prefab == nullptr && asset == nullptr)
                 return refuse(folder_fault::missing_target);
-            charge(prefab != nullptr ? 256 * prefab->children.size()
-                                     : 32 * (asset->support_resource_ids.size() + asset->light_resource_ids.size()));
             if (boxes_of(digests, row, id) != row.boxes)
                 return refuse(folder_fault::models_changed);
         }

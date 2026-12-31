@@ -176,6 +176,56 @@ scene_box widened_box(const lattice_points& points) {
     return scene_value(scene_domain({points.frame, {}, std::span(&ring, 1)}, points.pose.value_or(standing_still)));
 }
 
+std::vector<lattice_address> outermost(const lattice_points& points) {
+    const auto& all = points.points;
+    // Still points have exact sides, and moved ones have the sides of the widened box of each single point.
+    struct sides {
+        exact_xz still;
+        scene_box moved;
+    };
+    using is_farther = bool (*)(const sides&, const sides&);
+    constexpr std::array<is_farther, 8> farther{
+        [](const sides& a, const sides& b) { return a.still.x < b.still.x; },
+        [](const sides& a, const sides& b) { return a.still.z < b.still.z; },
+        [](const sides& a, const sides& b) { return a.still.x > b.still.x; },
+        [](const sides& a, const sides& b) { return a.still.z > b.still.z; },
+        [](const sides& a, const sides& b) { return a.moved.min_x < b.moved.min_x; },
+        [](const sides& a, const sides& b) { return a.moved.min_z < b.moved.min_z; },
+        [](const sides& a, const sides& b) { return a.moved.max_x > b.moved.max_x; },
+        [](const sides& a, const sides& b) { return a.moved.max_z > b.moved.max_z; }};
+    if (all.size() <= farther.size())
+        return all;
+    const ground_frame frame{points.frame, 0};
+    if (const auto error = check_frame(frame))
+        reject(*error);
+    const auto pose = points.pose.value_or(standing_still);
+    const auto sides_of = [&](const lattice_address& address) {
+        sides found{};
+        require(frame_world(frame, address, found.still));
+        const water_ring ring(&address, 1);
+        found.moved = scene_value(scene_domain({points.frame, {}, std::span(&ring, 1)}, pose));
+        return found;
+    };
+    struct farthest {
+        sides reach;
+        lattice_address point;
+    };
+    std::array<farthest, farther.size()> found{};
+    found.fill({sides_of(all.front()), all.front()});
+    for (const auto& address : all) {
+        const auto next = sides_of(address);
+        for (std::size_t side = 0; side < farther.size(); ++side)
+            if (farther[side](next, found[side].reach))
+                found[side] = {next, address};
+    }
+    std::vector<lattice_address> kept;
+    kept.reserve(found.size());
+    for (const auto& side : found)
+        if (std::ranges::find(kept, side.point) == kept.end())
+            kept.push_back(side.point);
+    return kept;
+}
+
 reach_area area_of(std::span<const lattice_points> parts) {
     if (std::ranges::any_of(parts, [](const lattice_points& part) { return part.pose.has_value(); })) {
         std::optional<scene_box> box;

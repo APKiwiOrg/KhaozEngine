@@ -94,6 +94,10 @@ template <typename Block> class typed_rows {
     const Block* typed_ = nullptr;
 };
 
+/// The attachments of one object. The rows of a square stand in the order of their objects.
+[[nodiscard]] std::span<const prefab_attachment_transfer>
+attachments_of(const typed_rows<prefab_set_block>& attachments, std::string_view object);
+
 /// Whether the exact bytes of the key of a patch say this name.
 [[nodiscard]] bool is_patch(std::string_view key, const patch_name& patch);
 
@@ -155,7 +159,10 @@ class page_sources {
         auto operator<=>(const bringer&) const = default;
     };
     /// The names that something outside asks for, by who brings them, each with its home.
-    using asked_names = std::map<bringer, std::map<std::string, const home_row*, std::less<>>>;
+    struct asked_names {
+        std::map<bringer, std::map<std::string, const home_row*, std::less<>>> by_bringer{};
+        growing_room room;
+    };
 
     void keep(std::uint64_t bytes);
     void read_floor(std::string_view floor);
@@ -170,7 +177,7 @@ class page_sources {
     /// Who brings a name into the world, or nothing for a row of the map itself.
     [[nodiscard]] static std::optional<bringer> bringer_of(const reading& from, const home_row& home);
     /// Whether somebody brings the name, who is then asked for it.
-    bool ask(const reading& from, asked_names& asked, const home_row& home, std::string_view name);
+    static bool ask(const reading& from, asked_names& asked, const home_row& home, std::string_view name);
     /// Lets the work look at the parts of a building or an object for each name that is asked for.
     template <typename Work> void look_inside(const reading& from, const asked_names& asked, const Work& work);
     template <typename Work>

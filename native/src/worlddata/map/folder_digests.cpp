@@ -116,7 +116,7 @@ void write_solid(kind_lists& into, const square_rows& square) {
 
 void write_water(kind_lists& into, const square_rows& square) {
     into.each(square.of(thing_list::water), [&](std::string_view row) { write_water_shape(into.out(), row); });
-    write_poses(into, square, {"\"WaterBody\""});
+    write_poses(into, square, {"\"WaterBody\"", "\"WaterMedium\""});
 }
 
 void write_rooms(kind_lists& into, const square_rows& square, const patches& rows) {

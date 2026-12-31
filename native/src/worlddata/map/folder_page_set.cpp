@@ -110,12 +110,13 @@ class page_writer {
     }
 
     void write_models_in_use() {
+        growing_room names_room(budget_);
         std::set<std::string, ordinal_less> assets, prefabs;
         const auto use = [&](std::set<std::string, ordinal_less>& names, std::string name) {
             // A name with its node of the set.
             constexpr std::uint64_t node = 96;
             if (const auto [at, added] = names.insert(std::move(name)); added)
-                charge(node + at->capacity());
+                names_room.charge(node + at->capacity());
         };
         for (std::size_t at = 0; at < pieces_.squares.size(); ++at) {
             const auto& square = pieces_.squares[at];
@@ -129,7 +130,7 @@ class page_writer {
                 for (const auto& model : building.models)
                     use(assets, model);
         }
-        model_digests digests(scope_, buildings_.assets());
+        model_digests digests(scope_, buildings_.assets(), budget_);
         for (const auto& prefab : prefabs)
             if (const auto* definition = buildings_.assets().find_prefab(prefab))
                 for (const auto asset : digests.assets_in(*definition))

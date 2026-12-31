@@ -130,7 +130,11 @@ class folder_buildings {
     void collect(const standing_object& object, observer& seen);
     /// Nothing for an object without a model.
     [[nodiscard]] const asset_descriptor* model_of(const prefab_placement& object) const;
+    /// The support and the lights of a model. Nothing without one.
+    [[nodiscard]] std::size_t files_of(const asset_descriptor* model) const noexcept;
     [[nodiscard]] std::uint64_t model_room(const prefab_placement& object) const;
+    /// The models that a building brings count too, because their floors and lights become children of it.
+    [[nodiscard]] std::uint64_t building_room(const prefab_instance& instance) const;
     [[nodiscard]] bool support_names_outside(const asset_descriptor& model) const noexcept;
     [[nodiscard]] std::size_t text_of(std::string_view resource) const noexcept;
 

@@ -4,6 +4,9 @@
 
 #include "worlddata/map/folder_child_links.hpp"
 #include "worlddata/map/scene_dependencies.hpp"
+#include "worlddata/map/thing_digests.hpp"
+
+#include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
@@ -309,6 +312,22 @@ TEST_CASE("the support of an object may stand on a floor of the map") {
     const auto before = map.rows;
     map.rows = changed(before, {R"("yawRadians":0.3,)", R"("yawRadians":0.25,)"});
     CHECK(digest(map.pages()) != digest(on_raft));
+    map.rows = before;
+    // One end on the raft and the other one on the floor of a building, which stand in the order of their names.
+    const std::string sill("prefab/wall-far/Surface/sill");
+    auto on_both = deck_with_beam("raft");
+    const auto second = on_both.find("raft", on_both.find("raft") + 1);
+    on_both.replace(second, 4, sill);
+    on_both.replace(on_both.rfind("raft"), 4, sill);
+    map.files.insert_or_assign("assets/deck-support", on_both);
+    const auto stage = map.row_of("stage");
+    square_rows rows;
+    const auto own = std::string_view(stage).substr(stage.find('{'), stage.size() - stage.find('{') - 1);
+    rows.things[static_cast<std::size_t>(thing_list::placement)].push_back(own);
+    const khaoz::fp::FpScope scope;
+    const outside_things both{{{sill, {20, 0.25, -8, 0, 1}}, {"raft", {10.1, 0, -40.3, 0.3, 1.2}}}, {}};
+    CHECK(digest(map.pages()) == "\"" + thing_digests(scope, rows).placement(own, both) + "\"");
+    map.files.insert_or_assign("assets/deck-support", deck_with_beam("raft"));
     // The dock itself moves away from the border, then it gives its support away.
     const auto reaches = [](const folder_answer<written_files>& answer, square_place square) {
         return std::ranges::any_of(reach_of(answer, "dock"), [&](const auto& row) { return row.first == square; });

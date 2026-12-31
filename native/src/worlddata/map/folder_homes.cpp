@@ -568,11 +568,18 @@ const id_entry* name_table::find(thing_kind kind, std::string_view id) const {
 }
 
 name_table find_names(const map_pieces& pieces, const verified_assets& models, folder_budget& budget) {
-    return name_finder(pieces, models, budget).find();
+    budget_scope charged(budget);
+    auto names = name_finder(pieces, models, budget).find();
+    std::uint64_t kept = names.ids.capacity() * sizeof(home_row) + names.numbers.capacity() * sizeof(number_entry);
+    for (const auto& text : names.texts)
+        kept += sizeof(std::string) + text.capacity() + 1;
+    charged.keep(kept);
+    return names;
 }
 
 std::vector<name_entry> find_references(const map_pieces& pieces, const name_table& names, const page_sources& sources,
                                         folder_budget& budget) {
+    budget_scope charged(budget);
     loose_names loose(pieces.settings);
     const settings_links settings(pieces.settings, names, budget);
     std::vector<name_entry> references;
@@ -684,6 +691,7 @@ std::vector<name_entry> find_references(const map_pieces& pieces, const name_tab
         return a.square == b.square && a.kind == b.kind && a.id == b.id;
     });
     references.resize(references.size() - twice.size());
+    charged.keep(references.capacity() * sizeof(name_entry));
     return references;
 }
 

@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <optional>
@@ -572,7 +573,8 @@ TEST_CASE("making pages charges what it takes and reports a lack of memory") {
         counted::reset_peak_bytes();
         const auto found = find_names(crowd_pieces.pieces(), *models, crowd_budget);
         CHECK(found.texts.size() == 4'000);
-        CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.used()));
+        CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.peak()));
+        CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(crowd_budget.used()) + small_change);
     }
     // Walls that stand on floors outside their own building.
     const border_map border;
@@ -614,11 +616,11 @@ TEST_CASE("what buildings and models name outside of themselves charges what it 
             if (line.find(std::string(R"({"id":")").append(name).append("\"")) == std::string_view::npos)
                 continue;
             // The strip of each building follows the chain of another one, and each deck stands on a floor far away.
-            for (int n = 1'000; n < 1'200; ++n) {
+            for (int n = 1'000; n < 1'040; ++n) {
                 auto copy = std::string(line);
                 for (const std::string_view old : {"wall-far", "wall-long", R"("id":"dock)"})
                     for (auto at = copy.find(old); at != std::string::npos; at = copy.find(old, at + 1))
-                        copy.insert(at + old.size(), std::to_string(n) + std::string(200, 'x'));
+                        copy.insert(at + old.size(), std::to_string(n) + std::string(2'000, 'x'));
                 constexpr std::string_view number = R"("numericId":")";
                 for (auto at = copy.find(number); at != std::string::npos; at = copy.find(number))
                     copy.replace(at, copy.find('"', at + number.size()) + 1 - at, R"("numericId":null)");
@@ -644,6 +646,108 @@ TEST_CASE("what buildings and models name outside of themselves charges what it 
     const page_sources sources(scope, pieces.pieces(), names, buildings, held);
     CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(held.used()) - charged + small_change);
     CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(held.peak()) - charged + small_change);
+
+    // Each building alone, because the chains of all of them hide its names.
+    const auto all = pieces.pieces();
+    const row_form form(all.settings.members());
+    for (const auto& square : all.squares) {
+        const typed_rows<prefab_set_block> instances(form, square, thing_list::instance, held);
+        for (std::size_t row = 0; row < square.of(thing_list::instance).size(); ++row) {
+            const auto& building = instances->data().instances[row];
+            if (building.removed)
+                continue;
+            CAPTURE(building.id);
+            folder_budget one;
+            const auto empty = counted::live_bytes();
+            const auto parts = buildings.building(building, one);
+            CHECK(counted::live_bytes() - empty <= static_cast<std::ptrdiff_t>(one.used()));
+        }
+    }
+}
+
+TEST_CASE("large files of a model charge what they take") {
+    const auto manifest = read_bytes("fixtures/map/maps/yard/assets/manifest");
+    // The name of a light file goes into the digest of the deck.
+    const border_map border;
+    const auto named = std::string("\"").append(16'384, 'g').append("\"");
+    const auto long_name =
+        yard_models_with({{"assets/manifest", changed_everywhere(manifest, {R"("glow-light")", named})}});
+    border.write_all_pages(long_name);
+    opened folder(border.folder);
+    check_charges([&](folder_budget& budget) -> folder_answer<bool> {
+        const auto failure = folder.map().check_models(*long_name, budget);
+        return failure ? folder_answer<bool>(*failure) : folder_answer<bool>(true);
+    });
+}
+
+TEST_CASE("a building charges the files of its models") {
+    // Each patch is small, and each becomes a child of the building.
+    const auto deck = read_bytes("fixtures/map/maps/yard/assets/deck-support");
+    std::string patches("["), slots("[");
+    for (int n = 0; n < 4'000; ++n) {
+        const auto number = std::to_string(n);
+        patches.append(n == 0 ? "" : ",").append(R"({"key":{"surfaceId":"floor","slotX":")").append(number);
+        patches.append(R"(","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":")");
+        patches.append(R"(AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)");
+        patches.append(R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})");
+        slots.append(n == 0 ? "" : ",").append(R"({"path":"/patches/)").append(number);
+        slots.append(R"(/key/surfaceId","target":{"scope":"Local","kind":"Surface","id":"floor"}})");
+    }
+    auto broad = changed(deck, {value_of(deck, "patches"), patches.append("]")});
+    broad = changed(std::move(broad), {value_of(deck, "references"), slots.append("]")});
+    const auto models = yard_models_with({{"assets/deck-support", broad}});
+
+    const loose_pieces pieces("fixtures/map/format-10/yard");
+    const auto yard_pieces = pieces.pieces();
+    const row_form form(yard_pieces.settings.members());
+    folder_budget rows;
+    const auto& square = *std::ranges::find(yard_pieces.squares, square_place{0, -1}, &square_pieces::place);
+    const typed_rows<prefab_set_block> instances(form, square, thing_list::instance, rows);
+    const auto check = [&](std::string_view id, prefab_bindings bindings, std::vector<prefab_override> changes) {
+        CAPTURE(id);
+        const auto& standing = *std::ranges::find(instances->data().instances, id, &prefab_instance::id);
+        std::ranges::copy(standing.bindings.entries, std::back_inserter(bindings.entries));
+        const prefab_instance changed{standing.id,
+                                      standing.resource_id,
+                                      standing.resource_sha256,
+                                      standing.transform,
+                                      standing.parent_space,
+                                      std::move(bindings),
+                                      std::move(changes),
+                                      false,
+                                      false};
+        folder_buildings buildings(models);
+        folder_budget budget;
+        // What the first look leaves in the cache has its charge too.
+        for (int look = 0; look < 2; ++look) {
+            const auto before = counted::live_bytes();
+            const auto used = budget.used();
+            counted::reset_peak_bytes();
+            const auto parts = buildings.building(changed, budget);
+            CHECK(counted::peak_bytes() - before <= static_cast<std::ptrdiff_t>(budget.peak() - used));
+            CHECK(counted::live_bytes() - before <= static_cast<std::ptrdiff_t>(budget.used() - used));
+        }
+    };
+    check("b", {}, {});
+    // The tower has no deck of its own, and an object in it becomes one.
+    const auto brought = [] {
+        return prefab_bindings{{{{"Light", "item/glow-light/glow"}, "glow", {}, false},
+                                {{"Surface", "item/deck-support/floor"}, "floor", {}, false}}};
+    };
+    std::vector<prefab_override> other_model, other_object;
+    other_model.push_back({{"Placement", "item"}, prefab_placement_override{{}, "deck", {}}});
+    check("tower", brought(), std::move(other_model));
+    for (const auto& child : models->find_prefab("hut")->children)
+        if (child.key.key == "deck") {
+            auto object = std::get<prefab_placement>(child.value);
+            object.id = "item";
+            const prefab_child_key key{"Placement", "item"};
+            other_object.push_back(
+                {key, prefab_replace_override{std::make_unique<const prefab_child>(
+                          key, object, child.local_transform, child.references, child.payload_kind)}});
+        }
+    REQUIRE(other_object.size() == 1);
+    check("tower", brought(), std::move(other_object));
 }
 
 TEST_SUITE_END();

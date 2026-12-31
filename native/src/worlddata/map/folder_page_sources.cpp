@@ -55,6 +55,15 @@ bool is_patch(std::string_view key, const patch_name& patch) {
            canonical_decoded(text.at("surfaceId")) == patch.surface;
 }
 
+std::span<const prefab_attachment_transfer> attachments_of(const typed_rows<prefab_set_block>& attachments,
+                                                           std::string_view object) {
+    if (!attachments)
+        return {};
+    const std::span<const prefab_attachment_transfer> all(attachments->data().attachments);
+    const auto own = std::ranges::equal_range(all, object, ordinal_less{}, &prefab_attachment_transfer::placement_id);
+    return {own.begin(), own.end()};
+}
+
 square_rows rows_of(const square_pieces& square) {
     square_rows rows;
     for (std::size_t list = 0; list < rows.things.size(); ++list) {
@@ -170,13 +179,8 @@ template <typename Work>
 void page_sources::with_object(const reading& from, const square_pieces& square, std::size_t row,
                                const typed_rows<prefab_set_block>& attachments, const Work& work) const {
     const object_row object(from.scope, square.of(thing_list::placement)[row]);
-    std::vector<prefab_attachment_transfer> own;
-    if (attachments)
-        for (const auto& attachment : attachments->data().attachments)
-            if (attachment.placement_id == object.id)
-                own.push_back(attachment);
     const auto stands = pose("Placement", object.id).value_or(object.seat());
-    work(folder_buildings::standing_object{object.value, stands, own});
+    work(folder_buildings::standing_object{object.value, stands, attachments_of(attachments, object.id)});
 }
 
 void page_sources::read_objects(const reading& from, std::size_t at) {
@@ -246,19 +250,23 @@ bool page_sources::ask(const reading& from, asked_names& asked, const home_row& 
     const auto who = bringer_of(from, home);
     if (!who)
         return false;
-    keep(2 * node_bytes + name.size());
-    asked[*who].emplace(name, &home);
+    auto& names = asked.by_bringer[*who];
+    if (!names.contains(name)) {
+        asked.room.charge(2 * node_bytes + name.size());
+        names.emplace(name, &home);
+    }
     return true;
 }
 
 template <typename Work>
 void page_sources::look_inside(const reading& from, const asked_names& asked, const Work& work) {
-    for (auto at = asked.begin(); at != asked.end();) {
+    const auto& all = asked.by_bringer;
+    for (auto at = all.begin(); at != all.end();) {
         const auto [square_index, list, first] = at->first;
         const auto& square = from.pieces.squares[square_index];
         const typed_rows<prefab_set_block> rows(form_, square,
                                                 list == thing_list::instance ? list : thing_list::attachment, budget_);
-        for (; at != asked.end() && at->first.square == square_index && at->first.list == list; ++at) {
+        for (; at != all.end() && at->first.square == square_index && at->first.list == list; ++at) {
             const auto& [who, names] = *at;
             const inner_work look = [&](const inner_parts& inner) {
                 for (const auto& [name, home] : names)
@@ -277,7 +285,7 @@ void page_sources::look_inside(const reading& from, const asked_names& asked, co
 }
 
 void page_sources::follow_chains(const reading& from) {
-    asked_names asked;
+    asked_names asked{.room = growing_room(budget_)};
     each_standing([&](const standing_parts& parts) {
         for (const auto& name : parts.names) {
             const auto& patch = name.patch;
@@ -302,25 +310,21 @@ void page_sources::follow_chains(const reading& from) {
         const auto& row = brought_chains_.emplace_back(chain_row{texts_.emplace_back(chain.row), chain.points});
         followed_.emplace(std::pair(name, chain.patch), &row);
     });
-    each_standing([&](standing_parts& parts) {
-        for (const auto& name : parts.names)
-            if (const auto* found = chain(name))
-                for (const auto& [floor, points] : found->points) {
-                    // The list and the older half of it while it grows.
-                    keep(node_bytes + floor.size() + 3 * points.size() * sizeof(lattice_address));
-                    auto& all = parts.outside[floor];
-                    all.insert(all.end(), points.begin(), points.end());
-                }
-    });
 }
 
 void page_sources::read_outside_floors(const reading& from) {
-    asked_names asked;
-    each_standing([&](const standing_parts& parts) {
-        for (const auto& [floor, points] : parts.outside)
+    asked_names asked{.room = growing_room(budget_)};
+    const auto want = [&](const floor_points& points_by_floor) {
+        for (const auto& [floor, points] : points_by_floor)
             if (!frames_.contains(floor))
                 if (const auto* home = from.names.living(thing_kind::surface, floor))
                     ask(from, asked, *home, floor);
+    };
+    each_standing([&](const standing_parts& parts) {
+        want(parts.outside);
+        for (const auto& name : parts.names)
+            if (const auto* followed = chain(name))
+                want(followed->points);
     });
     look_inside(from, asked, [&](const std::string& name, const home_row& home, const inner_parts& inner) {
         const auto found = inner.floors.find(name);
@@ -338,7 +342,7 @@ void page_sources::read_outside_floors(const reading& from) {
 }
 
 void page_sources::read_seats(const reading& from) {
-    asked_names asked;
+    asked_names asked{.room = growing_room(budget_)};
     const auto want = [&](std::string_view owner) {
         const auto* home = from.names.living(thing_kind::placement, owner);
         if (home == nullptr || seats_.contains(owner) || ask(from, asked, *home, owner))

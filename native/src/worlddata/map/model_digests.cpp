@@ -31,6 +31,22 @@ template <typename Body> std::string model_digest(const fp::FpScope& scope, std:
     return short_hex(hash_named_list(scope, name, body));
 }
 
+/// The text of all that a digest says of a model beside its files.
+constexpr std::uint64_t model_text = 1024;
+/// An escape is six bytes long, and a hash with its marks takes less than this.
+std::uint64_t text_with_hash(std::string_view name) noexcept { return 6 * std::uint64_t{name.size()} + 80; }
+
+/// The room for the digest of a model with these files, and for the two lists of them.
+std::uint64_t files_room(std::initializer_list<std::span<const std::string>> lists) noexcept {
+    std::uint64_t text = model_text, rows = 0;
+    for (const auto files : lists)
+        for (const auto& id : files) {
+            text += text_with_hash(id);
+            rows += sizeof(model_file);
+        }
+    return hash_room(text) + rows;
+}
+
 void write_files(form_writer& out, std::span<const model_file> files) {
     out.array([&] {
         for (const auto& file : files)
@@ -117,19 +133,37 @@ const std::string& model_digests::asset_boxes(std::string_view id) {
     if (const auto known = boxes_.find(id); known != boxes_.end())
         return known->second;
     const auto& model = asset(id);
+    const budget_room room(budget_, files_room({model.support_resource_ids, model.light_resource_ids}));
     const auto supports = files_of(model.support_resource_ids), lights = files_of(model.light_resource_ids);
-    return boxes_.emplace(id, model_boxes_digest(scope_, model, radius(model), {supports, lights})).first->second;
+    return keep(boxes_, id, model_boxes_digest(scope_, model, radius(model), {supports, lights}));
 }
 
 const std::string& model_digests::asset_solid(std::string_view id) {
     if (const auto known = solids_.find(id); known != solids_.end())
         return known->second;
     const auto& model = asset(id);
+    const budget_room room(budget_, files_room({model.support_resource_ids}));
     std::optional<std::string_view> collider;
     if (model.collision_resource_id)
         collider = resource_sha256(*model.collision_resource_id);
-    return solids_.emplace(id, model_solid_digest(scope_, model, collider, files_of(model.support_resource_ids)))
-        .first->second;
+    return keep(solids_, id, model_solid_digest(scope_, model, collider, files_of(model.support_resource_ids)));
+}
+
+const std::string& model_digests::keep(digests& all, std::string_view id, std::string digest) {
+    // A node with the name and the digest.
+    kept_.charge(256 + id.size());
+    return all.emplace(id, std::move(digest)).first->second;
+}
+
+std::uint64_t model_digests::prefab_room(const prefab_asset& prefab) const {
+    // A name stands in the node of a set and in a list. A child is written out before it goes into the hash.
+    std::uint64_t text = model_text, rows = 0;
+    for (const auto& child : prefab.children)
+        if (const auto* placement = std::get_if<prefab_placement>(&child.value); placement && placement->asset_id) {
+            text += text_with_hash(*placement->asset_id);
+            rows += 128;
+        }
+    return hash_room(text) + rows;
 }
 
 std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefab) const {
@@ -142,6 +176,7 @@ std::vector<std::string_view> model_digests::assets_in(const prefab_asset& prefa
 }
 
 std::string model_digests::prefab_boxes(std::string_view id) {
+    const budget_room room(budget_, prefab_room(prefab(id)));
     return model_digest(scope_, "kemap/model-boxes/1", [&](form_writer& out) {
         out.text(resource_sha256(id));
         out.array([&] {
@@ -156,6 +191,9 @@ std::string model_digests::prefab_boxes(std::string_view id) {
 
 std::string model_digests::prefab_solid(std::string_view id) {
     const auto& definition = prefab(id);
+    const auto* file = assets_.graph().find_resource(id);
+    const auto text = file == nullptr ? std::uint64_t{0} : std::uint64_t{file->byte_count()};
+    const budget_room room(budget_, prefab_room(definition) + hash_room(text) + 3 * text);
     return model_digest(scope_, "kemap/model-solid/1", [&](form_writer& out) {
         out.array([&] {
             for (const auto& child : definition.children) {

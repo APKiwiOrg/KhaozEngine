@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,12 +73,18 @@ class form_writer {
     void quoted(std::string_view utf8);
     void literal(std::string_view text) {
         begin_value();
-        if (byte_count_ != nullptr)
+        if (byte_count_ != nullptr) {
             *byte_count_ += text.size();
-        else
+        } else if (hash_ != nullptr && text.size() >= flush_at) {
+            flush();
+            hash_->append(std::as_bytes(std::span(text)));
+        } else {
             output_.append(text);
+        }
     }
 
+    /// A buffer of this size goes to the sink before the next value.
+    static constexpr std::size_t flush_at = 65536;
     enum class place : std::uint8_t { member, first_element, later_element };
 
     const fp::FpScope& document_fp_;

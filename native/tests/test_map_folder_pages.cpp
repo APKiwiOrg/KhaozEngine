@@ -436,6 +436,30 @@ TEST_CASE("the squares and the box of an area") {
     check(area(square, effective_transform{0, 0, 0, 0, 1}), {-1, -1}, {1, 1}, {-1, -1, 6401, 6401});
 }
 
+TEST_CASE("the outermost points of a line make the same box as all of them") {
+    const lattice_frame frame{{3, 7}, {1, 100}, row_direction::negative_z};
+    const std::vector<std::optional<effective_transform>> poses{std::nullopt, effective_transform{0, 0, 0, 0, 1},
+                                                                effective_transform{10.1, 0, -40.3, 0.3, 1.2},
+                                                                effective_transform{-7, 2, 5, -2.2, 0.75}};
+    for (std::size_t at = 0; at < poses.size(); ++at) {
+        CAPTURE(at);
+        lattice_points all{frame, {}, poses[at]};
+        for (std::int64_t n = 0; n < 2'000; ++n)
+            all.points.push_back(
+                {(n * 7'919) % 1'013 - 500, (n * 104'729) % 977 - 300, static_cast<std::int32_t>(1 + n % 5)});
+        const lattice_points few{frame, outermost(all), poses[at]};
+        CHECK(few.points.size() <= 8);
+        const auto same = [](const scene_box& a, const scene_box& b) {
+            return a.min_x == b.min_x && a.min_z == b.min_z && a.max_x == b.max_x && a.max_z == b.max_z;
+        };
+        CHECK(same(widened_box(few), widened_box(all)));
+        const auto area = area_of(std::span(&few, 1)), whole = area_of(std::span(&all, 1));
+        CHECK(area.first == whole.first);
+        CHECK(area.last == whole.last);
+        CHECK(area.box == whole.box);
+    }
+}
+
 TEST_CASE("floor patches beyond either world edge never reach back across it") {
     const map_copy copy("shore");
     const auto models = models_of("shore");

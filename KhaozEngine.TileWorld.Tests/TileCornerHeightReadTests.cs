@@ -87,10 +87,11 @@ public class TileCornerHeightReadTests
         Assert.True(doc.TryReadCornerHeight(64, 64, 0, inspected, out int count, out var value, out _));
 
         Assert.Equal(1, count);
+        Assert.Equal(new RegionCoord(1, 1), inspected[0]);
         Assert.Equal(new TileCornerHeightRead(1.25f, new RegionCoord(1, 1), 0), value);
         doc.RemoveRegion(new RegionCoord(1, 1));
         Assert.True(doc.TryReadCornerHeight(64, 64, 0, inspected, out count, out value, out _));
-        Assert.Equal(2, count);
+        Assert.Equal(new RegionCoord[] { new(1, 1), new(0, 1) }, inspected[..count].ToArray());
         Assert.Equal(new TileCornerHeightRead(2.5f, new RegionCoord(0, 1), 0), value);
     }
 

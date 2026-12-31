@@ -103,19 +103,58 @@ public class TileWorldViewSurfacePickTests
     }
 
     [Fact]
-    public void A_hit_on_the_far_edge_of_a_water_rectangle_stays_on_its_last_tile()
+    public void A_water_hit_at_the_far_edge_stays_on_its_last_tile_until_ground_ties_it()
     {
         TileWorldDocument document = TileRenderTestData.RiverWorld();
-        document.SetUnderlay(TileRenderTestData.RiverMaxX + 1, 10, 0, 0);
+        int edge = TileRenderTestData.RiverMaxX + 1;
+        document.SetUnderlay(edge, 10, 0, 0);
         using TileWorldView view = View(document);
+        var origin = new Vector3(edge, 1f, -10.5f);
+        TileHit water = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
+        Assert.Equal((TileRenderTestData.RiverMaxX, 10), (water.X, water.Z));
+        Assert.Equal(-0.02f, water.Point.Y, 3);
 
-        TileHit hit = Assert.IsType<TileHit>(view.PickSurface(
-            0,
-            new Vector3(TileRenderTestData.RiverMaxX + 1f, 5f, -10.5f),
-            -Vector3.UnitY));
+        document.SetUnderlay(edge, 10, 0, TileRenderTestData.Grass);
+        document.SetCornerHeightCm(edge, 10, 0, -2);
+        document.SetCornerHeightCm(edge + 1, 10, 0, -2);
+        document.SetCornerHeightCm(edge, 11, 0, -2);
+        document.SetCornerHeightCm(edge + 1, 11, 0, -2);
+        TileHit ground = Assert.IsType<TileHit>(TileRaycast.Pick(document, 0, origin, -Vector3.UnitY));
 
-        Assert.Equal((TileRenderTestData.RiverMaxX, 10), (hit.X, hit.Z));
-        Assert.Equal(-0.02f, hit.Point.Y, 3);
+        Assert.Equal(water.Distance, ground.Distance);
+        Assert.Equal(edge, ground.X);
+        Assert.Equal(ground, view.PickSurface(0, origin, -Vector3.UnitY));
+    }
+
+    [Theory]
+    [InlineData(63, 10, 64, 10, 64f, -10.5f)]
+    [InlineData(10, 63, 10, 64, 10.5f, -64f)]
+    public void Tied_water_planes_keep_the_lower_tile_across_a_region_seam(
+        int lowerX, int lowerZ, int higherX, int higherZ, float rayX, float rayZ)
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        var lower = RegionCoord.Of(lowerX, lowerZ);
+        var higher = RegionCoord.Of(higherX, higherZ);
+        document.GetOrCreateRegion(higher);
+        document.GetOrCreateRegion(lower);
+        document.SetUnderlay(higherX, higherZ, 0, TileRenderTestData.Water);
+        document.SetUnderlay(lowerX, lowerZ, 0, TileRenderTestData.Water);
+
+        using var view = new TileWorldView(new RecordingTileWorldScene(), document, TileRenderTestData.Catalogs,
+            new GreyboxMeshResolver());
+        view.LoadRegion(higher);
+        view.LoadRegion(lower);
+        view.DrawWaterPlanes();
+        document.SetSettings(higherX, higherZ, 0, TileSettings.NoDraw);
+        document.SetSettings(lowerX, lowerZ, 0, TileSettings.NoDraw);
+
+        var origin = new Vector3(rayX, 5f, rayZ);
+        TileHit winner = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
+        Assert.Equal((lowerX, lowerZ), (winner.X, winner.Z));
+        view.UnloadRegion(lower);
+        TileHit other = Assert.IsType<TileHit>(view.PickSurface(0, origin, -Vector3.UnitY));
+        Assert.Equal((higherX, higherZ), (other.X, other.Z));
+        Assert.Equal(winner.Distance, other.Distance);
     }
 
     [Fact]
@@ -239,6 +278,7 @@ public class TileWorldViewSurfacePickTests
 
         view.UnloadRegion(Origin);
 
+        Assert.Null(view.PickSurface(0, new Vector3(31.5f, 5f, -10.5f), -Vector3.UnitY));
         Assert.Equal(0, view.WaterCacheCount);
     }
 

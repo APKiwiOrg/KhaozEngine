@@ -2,9 +2,11 @@
 #include <ostream>
 
 #include "abi/abi_guard.hpp"
+#include "doctest_skip.hpp"
 #include "khaoz/khaoz_native.h"
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <exception>
 #include <memory_resource>
@@ -19,6 +21,43 @@ TEST_SUITE_BEGIN("abi");
 TEST_CASE("guard returns KHAOZ_OK when the body returns KHAOZ_OK") {
     CHECK(khaoz::abi::guard([] { return KHAOZ_OK; }) == KHAOZ_OK);
 }
+
+#if defined(__x86_64__)
+namespace {
+
+constexpr std::uint64_t upper_mark = 0x5A5A5A5A5A5A5A5AU;
+
+void mark_upper_half() noexcept {
+    __asm__ volatile("vmovq %0, %%xmm15\n\tvinsertf128 $1, %%xmm15, %%ymm15, %%ymm15" : : "r"(upper_mark) : "xmm15");
+}
+
+std::uint64_t upper_half() noexcept {
+    std::uint64_t value = 0;
+    __asm__ volatile("vextractf128 $1, %%ymm15, %%xmm15\n\tvmovq %%xmm15, %0" : "=r"(value) : : "xmm15");
+    return value;
+}
+
+} // namespace
+
+TEST_CASE("guard clears the upper register halves that a caller left in use" * doctest::test_suite("abi_registers")) {
+    if (!khaoz::abi::processor_has_avx) {
+        khaoz::test::skip_case("This processor has no AVX.");
+        return;
+    }
+    mark_upper_half();
+    const auto left = upper_half();
+    REQUIRE(left == upper_mark);
+
+    mark_upper_half();
+    std::uint64_t found = upper_mark;
+    const auto status = khaoz::abi::guard([&found] {
+        found = upper_half();
+        return KHAOZ_OK;
+    });
+    CHECK(status == KHAOZ_OK);
+    CHECK(found == 0);
+}
+#endif
 
 TEST_CASE("guard reports an out-of-memory error on a thread's first ABI call") {
     khaoz_status result = KHAOZ_OK;

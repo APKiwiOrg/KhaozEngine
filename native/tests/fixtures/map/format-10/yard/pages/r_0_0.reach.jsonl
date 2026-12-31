@@ -1,0 +1,6 @@
+{"formatVersion":10,"map":"yard","page":"reach","x":0,"z":0}
+["in",0,0,"instance","tower",null,0,-1,2060,-1032,3191,44,"9ef7183bd5c834850db3d0614add6f7c"]
+["in",0,0,"light","prefab/b/Light/deck%2Fglow-light%2Fglow",null,0,-1,864,-673,1586,48,"713b02cda47ed8ada1e9a393d74838db"]
+["in",0,0,"placement","b/doorway",null,0,-1,993,-855,1904,56,"d0f5495352e5d41c050d0db7cad53f08"]
+["in",0,0,"placement","b/roof",null,0,-1,885,-653,1565,28,"5de381ccfc24d4816ddf4293c966c176"]
+{"end":true}

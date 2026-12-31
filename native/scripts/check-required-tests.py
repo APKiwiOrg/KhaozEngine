@@ -2059,6 +2059,9 @@ REQUIRED = {
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
+# Registered for x64 alone, outside every domain.
+LINUX_X64_TESTS = {"abi.GuardClearsTheUpperRegisterHalves"}
+
 COCOA_TESTS = {
     "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
     "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
@@ -2207,8 +2210,7 @@ RENDERER_CONTRACT_CASES = (
         "Render3D.NativeRendererRefusalTests.ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh",
         "Render3D.NativeRendererRefusalTests.EveryNativeAssetKindAndFieldHasAPublicName",
         "Render3D.NativeRendererRefusalTests.GradeAtlasSizeRefusalKeepsItsPublicAssetKindAndIdentifiers",
-        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity",
-        "Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAGoldenWrite")}
+        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity")}
 )
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
@@ -2590,6 +2592,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             required.update(METAL_RENDER_TESTS)
         if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
             required.update(domain_ctest_names("gpu-metal", native))
+        if suite == "ctest" and rid == "linux-x64":
+            required.update(LINUX_X64_TESTS)
         if suite == "ctest" and "worlddata" in selected:
             required.add(TILE_CTEST)
             trace_side = "native"

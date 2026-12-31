@@ -1,0 +1,7 @@
+{"formatVersion":10,"map":"stacked","piece":"things","x":0,"z":-1}
+
+{"water":{"id":"flooded","surfaceY":-20,"medium":"sea-water","renderMaterial":"water-material","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"6","minZ":"0","maxX":"8","maxZ":"4"}],"rings":[]},"covers":[{"id":"flooded-cave","anchor":{"surfaceId":"flood-floor","slotX":"0","slotZ":"0"}}]}}
+
+{"water":{"id":"river","surfaceY":0,"medium":"sea-water","renderMaterial":"water-material","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":100},"rowDirection":"NegativeZ","datum":"WorldY0"},"rects":[{"minX":"0","minZ":"0","maxX":"12","maxZ":"4"}],"rings":[]},"covers":[{"id":"sea","anchor":{"surfaceId":"seabed","slotX":"0","slotZ":"0"}}]}}
+
+{"end":true}

@@ -157,6 +157,17 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Empty(Directory.GetFiles(_evidenceDir));
         }
 
+        /// <summary>A bake writes only what the native renderer drew.</summary>
+        [Theory]
+        [InlineData(null, true, false)]
+        [InlineData("", true, false)]
+        [InlineData("native", true, false)]
+        [InlineData("managed", true, true)]
+        [InlineData(" Managed ", true, true)]
+        [InlineData(null, false, true)]
+        public void ABakeIsRefusedWhenTheManagedRendererWouldDraw(string? renderer, bool cppProvider, bool refused)
+            => Assert.Equal(refused, GoldenCompare.RendererBakeRefusal(renderer, cppProvider) is not null);
+
         /// <summary>The other half: no refusal means the bake behaves exactly as it always did, so the guard costs
         /// an ordinary rebake nothing and does not get worked around.</summary>
         [Fact]

@@ -193,9 +193,10 @@ struct demand_list {
 
 } // namespace
 
-std::variant<plant_bounds, plant_failure>
-prepare_plant_bounds(const fp::FpScope& scope, const membership_cold_view& input, plant_exact_rect bounds,
-                     std::size_t faces, std::size_t* compiled_faces, membership_context_progress progress) {
+std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope& scope,
+                                                               const membership_cold_view& input,
+                                                               plant_exact_rect bounds, std::size_t faces,
+                                                               membership_context_progress progress) {
     const auto& effective = input.source();
     std::set<std::string_view> bounding;
     for (const auto* row : input.footprints()) {
@@ -231,8 +232,8 @@ prepare_plant_bounds(const fp::FpScope& scope, const membership_cold_view& input
     }
 
     const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
-    auto prepared = membership_bound_context::prepare(
-        effective, demands.rows, {patches, faces, compiled_faces, demands.stopped.has_value(), {}, progress});
+    auto prepared = membership_bound_context::prepare(effective, demands.rows,
+                                                      {patches, faces, demands.stopped.has_value(), {}, progress});
     if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
         const auto refused = preparation_failure(*failure);
         if (refused.refusal || refused.status != plant_status::capacity_exceeded)
@@ -310,7 +311,7 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
     if (bound_space && (input.spaces().find(support.id) == no_space || anchor == records.end()))
         return plant_status::unavailable;
 
-    auto bounds = prepare_plant_bounds(scope, input, {minimum, maximum}, faces, nullptr, progress);
+    auto bounds = prepare_plant_bounds(scope, input, {minimum, maximum}, faces, progress);
     if (const auto* failure = std::get_if<plant_failure>(&bounds))
         return *failure;
     auto& ready = std::get<plant_bounds>(bounds);

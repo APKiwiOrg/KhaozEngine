@@ -35,14 +35,17 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [GpuTheory]
-        [InlineData(null)]
-        [InlineData("managed")]
-        public void SnapshotsAndPreviewsDrawNativeWithATokenUnlessAskedForManaged(string? renderer)
+        [InlineData(null, null)]
+        [InlineData("managed", null)]
+        [InlineData(null, "1")]
+        public void SnapshotsAndPreviewsDrawNativeWithATokenUnlessAskedForManaged(string? renderer, string? bake)
         {
             string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
+            string? previousBake = Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS");
             try
             {
                 Environment.SetEnvironmentVariable("KE_RENDERER", renderer);
+                Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", bake);
                 using var context = GpuDeviceContext.CreateHeadless();
                 RendererKind expected = renderer is null && context.GpuDevice is INativeGpuToken
                     ? RendererKind.Native : RendererKind.Managed;
@@ -55,15 +58,16 @@ namespace KhaozEngine.Tests.Gpu
             finally
             {
                 Environment.SetEnvironmentVariable("KE_RENDERER", previous);
+                Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", previousBake);
             }
         }
 
         [NativeRendererFaultTheory]
-        [InlineData(RendererKind.Managed, false)]
-        [InlineData(RendererKind.Managed, true)]
-        [InlineData(RendererKind.Native, false)]
-        [InlineData(RendererKind.Native, true)]
-        public unsafe void CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt(RendererKind renderer, bool disableTimestamps)
+        [InlineData(RendererArm.Managed, false)]
+        [InlineData(RendererArm.Managed, true)]
+        [InlineData(RendererArm.Native, false)]
+        [InlineData(RendererArm.Native, true)]
+        public unsafe void CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt(RendererArm renderer, bool disableTimestamps)
         {
             const string setting = "KE_RENDERER";
             const byte disableNextDeviceTimestamps = 79;
@@ -80,7 +84,7 @@ namespace KhaozEngine.Tests.Gpu
 
                 var (setup, draw) = CreateScene();
                 var capture = Render3DSnapshot.CaptureWithGpuTime(Width, Height, setup, draw, frames: 2);
-                Assert.Equal(renderer, capture.Renderer);
+                Assert.Equal((RendererKind)renderer, capture.Renderer);
                 Assert.Equal(!disableTimestamps, capture.GpuTimeMs.HasValue);
             }
             finally

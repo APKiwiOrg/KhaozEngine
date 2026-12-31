@@ -25,6 +25,7 @@ enum class token_kind : uint64_t {
     map_document = 0x4d00008000000000ULL,
     map_lease = 0x4d00009000000000ULL,
     map_refusal = 0x4d0000a000000000ULL,
+    prepared_window = 0x4d0000b000000000ULL,
     tile_file = 0x570000f000000000ULL,
     tile_bake_edit = 0x5730008000000000ULL,
     nav_map = 0x5710008000000000ULL,

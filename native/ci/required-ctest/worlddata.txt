@@ -249,7 +249,11 @@ worlddata.MapScenePlantChunkSeeds
 worlddata.MapScenePlantWindowSeeds
 worlddata.MapScenePlantWindow
 worlddata.MapPlantChunkSummary
+worlddata.MapPlantRowBounds
+worlddata.MapFlatArrayDigest
 worlddata.MapScenePlantWindowAllocations
+worlddata.MapPreparedWindow
+worlddata.MapPreparedWindowAllocations
 worlddata.MapScenePlantChunkAllocations
 worlddata.MapSceneAcquisition
 worlddata.MapSceneSharedAdmission
@@ -266,3 +270,11 @@ worlddata.MapTerrainWindow
 worlddata.MapTerrainWindowAllocations
 worlddata.MapRoomDoors
 worlddata.TilesTextHash
+worlddata.MapFolderDigests
+worlddata.MapFolderRead
+worlddata.MapFolderDamage
+worlddata.MapFolderSquares
+worlddata.MapFolderWriting
+worlddata.MapFolderPages
+worlddata.MapFolderDense
+worlddata.MapFolderMemory

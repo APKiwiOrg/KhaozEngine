@@ -10,13 +10,15 @@ namespace KhaozEngine.TileWorld;
 
 internal enum TileBlockKind { Bytes = 1, Shorts = 2, Objects = 3, Markers = 4 }
 
-/// <summary>One native share of a layer or packed rows, at one address for as long as this object lives.</summary>
+/// <summary>One native share of a layer or packed rows, at one address until the share ends.</summary>
 internal sealed unsafe class TileNativeBlock
 {
     private static int _refusedReleases;
     [ThreadStatic]
     private static int _failOnCreation;
     private readonly TileNativeShare _share;
+    // 64 bits, because each holder that never returns the block adds one for good.
+    private long _borrowers = 1;
 
     internal readonly ulong Token;
     internal readonly void* Data;
@@ -88,6 +90,21 @@ internal sealed unsafe class TileNativeBlock
 
     internal void ReleaseUnpublishedShare() => _share.Release();
 
+    /// <summary>For one more holder. One that never returns the block leaves its end to the garbage collector.</summary>
+    internal TileNativeBlock Borrow()
+    {
+        Interlocked.Increment(ref _borrowers);
+        return this;
+    }
+
+    /// <summary>Gives up one hold, which begins with the creation or with <see cref="Borrow"/>. The last one ends the share at once.</summary>
+    internal void Return()
+    {
+        if (Interlocked.Decrement(ref _borrowers) == 0) _share.End();
+    }
+
+    internal bool HasEnded => _share.Token == 0;
+
     internal static void ReleaseToken(ulong token)
     {
         if (token == 0) return;
@@ -147,13 +164,13 @@ internal sealed unsafe class TileNativeBlock
     }
 }
 
-/// <summary>Holds a native share until its managed owner can no longer be reached.</summary>
+/// <summary>Holds a native share until its last holder gives it back, or until its managed owner can no longer be reached.</summary>
 internal sealed class TileNativeShare : CriticalFinalizerObject
 {
     // Another object's finalizer can hand the owner back to living code before critical finalizers run.
     private GCHandle _owner;
     private readonly Action<ulong> _release;
-    private long _charge;
+    private long _bytes;
 
     internal ulong Token { get; private set; }
 
@@ -167,8 +184,8 @@ internal sealed class TileNativeShare : CriticalFinalizerObject
     {
         Token = token;
         if (bytes == 0) return;
-        GC.AddMemoryPressure(bytes);
-        _charge = bytes;
+        _bytes = bytes;
+        TileNativePressure.Process.Hold(bytes);
     }
 
     internal void Release()
@@ -176,9 +193,16 @@ internal sealed class TileNativeShare : CriticalFinalizerObject
         ulong token = Token;
         Token = 0;
         if (token != 0) _release(token);
-        if (_charge == 0) return;
-        GC.RemoveMemoryPressure(_charge);
-        _charge = 0;
+        if (_bytes == 0) return;
+        TileNativePressure.Process.Drop(_bytes);
+        _bytes = 0;
+    }
+
+    internal void End()
+    {
+        Release();
+        if (_owner.IsAllocated) _owner.Free();
+        GC.SuppressFinalize(this);
     }
 
     ~TileNativeShare()

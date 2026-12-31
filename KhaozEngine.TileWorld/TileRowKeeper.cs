@@ -51,8 +51,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
         _end = Math.Max(_end, end);
         if (!IsMarked) return;
         IsMarked = false;
-        _rows?.Return();
-        _rows = null;
+        Replace(null);
         Region.Touch();
     }
 

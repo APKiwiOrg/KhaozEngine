@@ -11,30 +11,36 @@ internal sealed class TileNativePressure(Action<long> add, Action<long> remove)
     internal const long Slack = 4L << 20;
     internal static readonly TileNativePressure Process = new(GC.AddMemoryPressure, GC.RemoveMemoryPressure);
 
-    private readonly Lock _change = new();
-    private long _held, _told;
+    private long _held, _untold;
 
     internal long Held => Volatile.Read(ref _held);
 
-    /// <summary>Runs inside the next change, after it was decided and before it is noted.</summary>
+    /// <summary>Runs once inside the next change, between its look at the total and its write.</summary>
     internal Action? WhileChangingForTests;
 
     internal void Hold(long bytes) => Change(bytes);
 
     internal void Drop(long bytes) => Change(-bytes);
 
+    // Without a lock, because a wait can be interrupted, and a write or a rollback must not fail once its block has ended.
     private void Change(long bytes)
     {
-        long news;
-        lock (_change)
+        Interlocked.Add(ref _held, bytes);
+        while (true)
         {
-            _held += bytes;
-            news = _held - _told;
-            WhileChangingForTests?.Invoke();
-            if (news is <= 0 and >= -Slack) return;
-            _told = _held;
+            long seen = Volatile.Read(ref _untold);
+            long news = seen + bytes;
+            bool tell = news is > 0 or < -Slack;
+            if (WhileChangingForTests is { } meanwhile)
+            {
+                WhileChangingForTests = null;
+                meanwhile();
+            }
+            if (Interlocked.CompareExchange(ref _untold, tell ? 0 : news, seen) != seen) continue;
+            if (!tell) return;
+            if (news > 0) add(news);
+            else remove(-news);
+            return;
         }
-        if (news > 0) add(news);
-        else remove(-news);
     }
 }

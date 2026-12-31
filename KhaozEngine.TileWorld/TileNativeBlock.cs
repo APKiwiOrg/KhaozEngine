@@ -17,7 +17,8 @@ internal sealed unsafe class TileNativeBlock
     [ThreadStatic]
     private static int _failOnCreation;
     private readonly TileNativeShare _share;
-    private int _borrowers = 1;
+    // 64 bits, because each holder that never returns the block adds one for good.
+    private long _borrowers = 1;
 
     internal readonly ulong Token;
     internal readonly void* Data;

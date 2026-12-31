@@ -22,7 +22,7 @@ internal sealed class TileHandover
     internal required IReadOnlyDictionary<RegionCoord, TileDeparture> Departed { get; init; }
     internal int Parts { get; init; }
 
-    /// <summary>Gives back the rows that were collected so far. Native code has shares of its own by then.</summary>
+    /// <summary>Gives back the rows that were collected so far.</summary>
     internal void ReturnRows()
     {
         for (int i = 0; i < Loaded.Count; i++)

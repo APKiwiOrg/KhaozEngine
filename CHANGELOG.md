@@ -115,8 +115,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   painted tile walked all of them before. The first edit of a document still does, and so does a change of its plane count,
   tile size or plane height.
 - A change of objects or markers frees the native copy of the old rows at once, unless an undo step, a save or a version
-  that is still read needs it. The garbage collector hears of native tile memory that is added, and no longer of rows that
-  only take the place of older ones. So doors that turn all the time no longer make a server run full collections.
+  that is still read needs it. The garbage collector hears when native tile memory grows, and when it falls by more than
+  4 MB, but no longer of each single block. So doors that turn in every tick no longer make a server run full collections.
 - A save of a tile world frees its lock when it ends, also when the process started a child while the save ran.
 - **Breaking.** A tile world whose `tileSize` is infinite is refused when it is read. Such a file could be written by hand
   only.

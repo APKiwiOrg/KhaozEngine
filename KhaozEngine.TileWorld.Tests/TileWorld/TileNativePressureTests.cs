@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -13,10 +14,7 @@ public sealed class TileNativePressureTests
 
     public TileNativePressureTests() => _pressure = new(Tell, bytes => Tell(-bytes));
 
-    private void Tell(long bytes)
-    {
-        lock (_told) _told.Add(bytes);
-    }
+    private void Tell(long bytes) => _told.Add(bytes);
 
     [Fact]
     public void MemoryThatReplacesOtherMemoryIsNotToldAgain()
@@ -44,31 +42,37 @@ public sealed class TileNativePressureTests
         Assert.Equal([block], _told);
     }
 
+    /// <summary>The changes are in halves of the slack. The fall of one half is not told, so only a later change shows whether it was lost.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AChangeThatIsHeldUpByAnotherThreadStillTellsTheTruth(bool fallFirst)
+    [InlineData(32, -1)]
+    [InlineData(-32, 1)]
+    [InlineData(-1, -1)]
+    public void AChangeInTheMiddleOfAnotherNeitherWaitsNorGetsLost(int first, int inTheMiddle)
     {
-        const long block = 16 * TileNativePressure.Slack;
-        _pressure.Hold(block);
-        Thread? other = null;
+        Change(32);
+        Exception? waited = null;
         _pressure.WhileChangingForTests = () =>
         {
-            _pressure.WhileChangingForTests = null;
-            other = new Thread(() => Change(!fallFirst));
+            var other = new Thread(() =>
+            {
+                // Any wait of this thread now ends with an exception.
+                Thread.CurrentThread.Interrupt();
+                waited = Record.Exception(() => Change(inTheMiddle));
+            });
             other.Start();
-            // The other thread either waits for this change or, without that, is through before it.
-            SpinWait.SpinUntil(() => (other.ThreadState & (ThreadState.WaitSleepJoin | ThreadState.Stopped)) != 0, 5000);
+            other.Join();
         };
-        Change(fallFirst);
-        other!.Join();
-        Assert.Equal(block, _pressure.Held);
-        Assert.Equal(block, _told.Sum());
+        Change(first);
+        Assert.Null(waited);
+        Change(-first - inTheMiddle);
+        Assert.Equal(16 * TileNativePressure.Slack, _pressure.Held);
+        Assert.Equal(_pressure.Held, _told.Sum());
 
-        void Change(bool fall)
+        void Change(int halves)
         {
-            if (fall) _pressure.Drop(block);
-            else _pressure.Hold(block);
+            long bytes = halves * (TileNativePressure.Slack / 2);
+            if (bytes > 0) _pressure.Hold(bytes);
+            else _pressure.Drop(-bytes);
         }
     }
 }

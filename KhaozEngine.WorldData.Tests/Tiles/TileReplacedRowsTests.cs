@@ -9,10 +9,11 @@ namespace KhaozEngine.Tests.WorldData;
 [Collection("AllocSensitive")]
 public sealed class TileReplacedRowsTests
 {
-    public enum Reader { Handover, DirtyCheck, StepTakenBack, RefusedRows, LostHandover }
+    public enum Reader { Handover, Hash, DirtyCheck, StepTakenBack, RefusedRows, LostHandover }
 
     [NativeTheory]
     [InlineData(Reader.Handover)]
+    [InlineData(Reader.Hash)]
     [InlineData(Reader.DirtyCheck)]
     [InlineData(Reader.StepTakenBack)]
     [InlineData(Reader.RefusedRows)]
@@ -55,6 +56,9 @@ public sealed class TileReplacedRowsTests
                 case Reader.LostHandover:
                     world.FailAfterPrepareForTests();
                     Assert.Throws<InvalidOperationException>(() => { world.Ask(); });
+                    return;
+                case Reader.Hash:
+                    TileWorldHash.OfRegion(doc.GetRegion(default)!);
                     return;
                 default:
                     world.Ask();

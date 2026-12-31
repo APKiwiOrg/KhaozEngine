@@ -72,6 +72,11 @@ static const uint GradientQuad = 5;
 static const uint ShadowYQuad = 6;
 static const uint FrameSampleQuad = 7;
 static const uint PictureSampleQuad = 8;
+static const uint CopyQuad = 9;
+static const uint CopyTintQuad = 10;
+static const uint CopyPeriodMask = 32767u;
+static const uint CopyAdditive = 1u << 30;
+static const uint CopyStraight = 1u << 31;
 static const uint FramePartShift = 16u;
 
 [ForceInline]
@@ -158,6 +163,7 @@ void pictureQuad(inout CanvasFragment result, uint offset, uint4 meta, float2 po
 
 float4 getFill(uint number, float4 plain, float2 p);
 
+#if !defined(KHAOZ_CANVAS_COMPACT)
 [shader("vertex")]
 CanvasFragment vertexMain(uint vertex : SV_VertexID)
 {
@@ -204,6 +210,12 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
         float2 first = quadBounds.xy;
         float2 last = quadBounds.zw;
         point = lerp(first, last, corners[vertex]);
+        if (result.way == CopyQuad || result.way == CopyTintQuad)
+        {
+            result.source = asfloat(Quads.Load4(quadOffset + 32u));
+            result.plain = quadInfo.z;
+            result.paint = color;
+        }
         if (result.way == FrameQuad || result.way == PictureQuad ||
             result.way == FrameSampleQuad || result.way == PictureSampleQuad)
             pictureQuad(result, offset, meta, point, quadInfo.z, asfloat(Quads.Load4(quadOffset + 32u)));
@@ -256,6 +268,8 @@ CanvasFragment vertexMain(uint vertex : SV_VertexID)
 }
 
 // The place of a letter on its page belongs to whole pixels, so no sampler takes part.
+#endif
+
 float letterCoverage(float2 devicePoint, float2 page)
 {
     return MaskPicture.Load(int3(int2(devicePoint + page), 0)).r;
@@ -499,8 +513,41 @@ float shadowCoverage(CanvasInstance item, float2 devicePoint, float2 p)
     return coverage / (samples * samples);
 }
 
+float4 copyTexel(float2 position, float4 coordinates, uint flags)
+{
+    if ((flags & (CopyAdditive - 1u)) == 0)
+        return Picture.Load(int3(int2(position) + int2(coordinates.xy), 0));
+    int2 pixel = int2(position) - int2(coordinates.xy);
+    int2 period = int2(flags & CopyPeriodMask, (flags >> 15u) & CopyPeriodMask);
+    if (period.x != 0)
+        pixel.x %= period.x;
+    if (period.y != 0)
+        pixel.y %= period.y;
+    return Picture.Load(int3(pixel + int2(coordinates.zw), 0));
+}
+
+float4 tintTexel(float4 color, float4 tint, uint flags)
+{
+    bool additive = (flags & CopyAdditive) != 0;
+    if ((flags & CopyStraight) != 0)
+        return premultiply(color * tint, 1, additive);
+    color.rgb *= tint.rgb;
+    color *= tint.a;
+    if (additive)
+        color.a = 0;
+    return color;
+}
+
+float4 copyFragment(CanvasFragment input)
+{
+    float4 pixel = copyTexel(input.position.xy, input.source, input.plain);
+    return input.way == CopyQuad ? pixel : tintTexel(pixel, input.paint, input.plain);
+}
+
 float4 shortFragment(CanvasFragment input)
 {
+    if (input.way == CopyQuad || input.way == CopyTintQuad)
+        return copyFragment(input);
     if (input.way == ColorQuad || input.way == GradientQuad)
         return input.color;
     if (input.way == ShadowYQuad)
@@ -510,6 +557,67 @@ float4 shortFragment(CanvasFragment input)
     return shortPicture(input);
 }
 
+#if defined(KHAOZ_CANVAS_COMPACT)
+struct CompactCanvasFragment
+{
+    nointerpolation uint2 code : TEXCOORD0;
+    nointerpolation float4 tint : TEXCOORD1;
+    nointerpolation float4 coordinates : TEXCOORD2;
+    float4 position : SV_Position;
+};
+
+[shader("vertex")]
+CompactCanvasFragment vertexMain(uint vertex : SV_VertexID)
+{
+    const float2 corners[6] = {
+        float2(0, 0), float2(1, 0), float2(1, 1),
+        float2(0, 0), float2(1, 1), float2(0, 1)
+    };
+    vertex = absoluteVertexIndex(vertex);
+    uint quad = (vertex / 6u) * 48u;
+    float4 bounds = asfloat(Quads.Load4(quad));
+    uint4 piece = Quads.Load4(quad + 16u);
+    float2 device = lerp(bounds.xy, bounds.zw, corners[vertex % 6u]) * View.inverseExtent;
+    CompactCanvasFragment result;
+    result.position = float4(device.x - 1, 1 - device.y, 0, 1);
+    result.code = piece.yz;
+    result.coordinates = 0;
+    result.tint = 0;
+    uint row = piece.x * 224u;
+    if (piece.y == CopyQuad || piece.y == CopyTintQuad)
+    {
+        result.coordinates = asfloat(Quads.Load4(quad + 32u));
+        if (piece.y == CopyTintQuad)
+            result.tint = asfloat(Instances.Load4(row + 48u));
+    }
+    else if (piece.y == PlainQuad)
+    {
+        uint2 meta = Instances.Load2(row + 128u);
+        result.tint = premultiply(asfloat(Instances.Load4(row + 48u)), 1, (meta.y & 1u) != 0);
+        if (meta.x == Letter)
+        {
+            result.code.x = Letter;
+            result.coordinates.xy = asfloat(Instances.Load2(row + 64u));
+        }
+    }
+    else
+        result.tint = asfloat(Quads.Load4(quad + 32u));
+    return result;
+}
+
+[shader("fragment")]
+float4 fragmentMain(CompactCanvasFragment input) : SV_Target0
+{
+    if (input.code.x == CopyQuad || input.code.x == CopyTintQuad)
+    {
+        float4 pixel = copyTexel(input.position.xy, input.coordinates, input.code.y);
+        return input.code.x == CopyQuad ? pixel : tintTexel(pixel, input.tint, input.code.y);
+    }
+    if (input.code.x == Letter)
+        return input.tint * letterCoverage(input.position.xy, input.coordinates.xy);
+    return input.tint;
+}
+#else
 [shader("fragment")]
 float4 fragmentMain(CanvasFragment input) : SV_Target0
 {
@@ -589,3 +697,4 @@ float4 fragmentMain(CanvasFragment input) : SV_Target0
     return fill * coverage.x;
 #endif
 }
+#endif

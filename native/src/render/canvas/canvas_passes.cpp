@@ -101,8 +101,21 @@ void passes::finish(quad_mode mode, canvas_quads::tables lookups) {
         output.end_run = static_cast<uint32_t>(runs_.size());
         for (auto& batch : std::span{runs_}.subspan(output.first_run)) {
             const auto pieces = quads_.pieces().subspan(batch.first_quad, batch.quad_count);
-            batch.short_path =
-                std::ranges::none_of(pieces, [](const quad& piece) { return piece.kind == quad_kind::exact; });
+            batch.short_path = true;
+            batch.compact_path = true;
+            for (const auto& piece : pieces) {
+                if (piece.kind == quad_kind::exact) {
+                    batch.short_path = false;
+                    batch.compact_path = false;
+                    break;
+                }
+                if (!batch.compact_path || piece.kind == quad_kind::copy || piece.kind == quad_kind::copy_tint ||
+                    piece.kind == quad_kind::color)
+                    continue;
+                const auto& item = instances_[piece.row];
+                batch.compact_path = piece.kind == quad_kind::plain && item.geometry == piece.bounds &&
+                                     (item.meta[0] == KHAOZ_CANVAS_BOX || item.meta[0] == KHAOZ_CANVAS_TEXT);
+            }
         }
     }
 }

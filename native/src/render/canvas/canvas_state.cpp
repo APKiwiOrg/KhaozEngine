@@ -39,15 +39,16 @@ state::state(gfx::device device, gfx::payload_kind format)
       uploads_(gpu_, layout_.borrow(), view_.borrow(), sizeof(view)), pictures_(gpu_), layers_(gpu_),
       pixel_limit_(layer_pixel_limit(gpu_.borrow())) {}
 
-gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape, bool short_path) {
-    const auto key = std::tuple{shape.color_formats[0], shape.depth_format, short_path};
+gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape, paint_program path) {
+    const auto key = std::tuple{shape.color_formats[0], shape.depth_format, path};
     if (const auto found = pipelines_.find(key); found != pipelines_.end())
         return found->second.borrow();
 
     constexpr char name[] = "canvas";
-    constexpr char variant[] = "short";
-    const khaoz_render_program_key program_key{name, short_path ? variant : nullptr, sizeof(name) - 1,
-                                               short_path ? static_cast<uint32_t>(sizeof(variant) - 1) : 0};
+    constexpr std::array<std::string_view, 3> variants{"", "short", "compact"};
+    const auto variant = variants[static_cast<size_t>(path)];
+    const khaoz_render_program_key program_key{name, variant.data(), sizeof(name) - 1,
+                                               static_cast<uint32_t>(variant.size())};
     khaoz_render_program_refusal failure{};
     resource_token program{};
     if (programs.resolve(&program_key, program, failure) != KHAOZ_OK)
@@ -68,12 +69,19 @@ gfx::pipeline_handle state::pipeline(const khaoz_gpu_framebuffer_info& shape, bo
 }
 
 void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& result, quad_mode mode) {
+    picture_extents_.clear();
+    if (mode == quad_mode::normal) {
+        picture_extents_.reserve(desc.picture_count);
+        for (const auto& picture : std::span{desc.pictures, desc.picture_count})
+            picture_extents_.push_back(pictures_.extent(picture.texture));
+    }
     const display_list display{{desc.rows, desc.row_count},
                                {desc.fills, desc.fill_count},
                                {desc.pictures, desc.picture_count},
                                {desc.width, desc.height},
                                pixel_limit_,
-                               {{desc.texts, desc.text_count}, {desc.units, desc.unit_count}}};
+                               {{desc.texts, desc.text_count}, {desc.units, desc.unit_count}},
+                               picture_extents_};
     plan_.read(display, mode);
     const auto picture_rows = plan_.picture_rows();
     for (size_t i = 0; i < picture_rows.size(); ++i)
@@ -112,15 +120,20 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
     const auto runs = plan_.runs();
     const bool use_short = mode == quad_mode::normal && programs.graphics_bindings("canvas", "short") &&
                            std::ranges::any_of(runs, [](const run& batch) { return batch.short_path; });
-    const auto screen_short = use_short ? pipeline(shape, true) : screen;
+    const bool use_compact = use_short && programs.graphics_bindings("canvas", "compact") &&
+                             std::ranges::any_of(runs, [](const run& batch) { return batch.compact_path; });
+    const auto screen_short = use_short ? pipeline(shape, paint_program::short_path) : screen;
+    const auto screen_compact = use_compact ? pipeline(shape, paint_program::compact) : screen_short;
     gfx::pipeline_handle offscreen{};
     gfx::pipeline_handle offscreen_short{};
+    gfx::pipeline_handle offscreen_compact{};
     if (execution.size() > 1) {
         khaoz_gpu_framebuffer_info layer_shape{};
         layer_shape.color_formats[0] = gfx::detail::value(format);
         layer_shape.depth_format = UINT32_MAX;
         offscreen = pipeline(layer_shape);
-        offscreen_short = use_short ? pipeline(layer_shape, true) : offscreen;
+        offscreen_short = use_short ? pipeline(layer_shape, paint_program::short_path) : offscreen;
+        offscreen_compact = use_compact ? pipeline(layer_shape, paint_program::compact) : offscreen_short;
     }
     active_targets_.resize(targets.size());
     for (const auto index : execution)
@@ -163,12 +176,13 @@ void state::record(const khaoz_canvas_record_desc& desc, khaoz_canvas_result& re
         }
         const auto exact = layer ? offscreen : screen;
         const auto quick = layer ? offscreen_short : screen_short;
+        const auto compact = layer ? offscreen_compact : screen_compact;
         gfx::pipeline_handle bound{};
         for (auto draw_index = target.first_run; draw_index < target.end_run; ++draw_index) {
             const auto& batch = runs[draw_index];
             if (batch.quad_count == 0)
                 continue;
-            const auto selected = batch.short_path ? quick : exact;
+            const auto selected = batch.compact_path ? compact : (batch.short_path ? quick : exact);
             if (bound.id() != selected.id()) {
                 commands.set_pipeline(selected);
                 commands.set_resource_set(0, inputs);

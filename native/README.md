@@ -2766,6 +2766,13 @@ evaluate coordinates at the pixel to preserve texel selection. Turned geometry a
 fractional seams use the original frame calculation. Runs containing only short pieces use a
 shader variant without the original coverage path.
 
+Whole-pixel picture and frame pieces with a proven one-texel step use direct texture loads.
+A premultiplied piece in its original colour returns the texel unchanged. The tinted path applies
+opacity and additive blending to the texel. Frames with many repeats wrap integer coordinates
+inside the selected part. Other UV mappings and picture effects use the existing sampled paths.
+Runs of whole-pixel boxes, letters, and copies use the compact shader variant, which carries
+only paint and texel coordinates between stages.
+
 The plan cuts rectangular clips at device pixel edges. Rounded or fractional clips keep exact
 coverage along their edges. Fully covered box interiors, eligible two-stop gradients, straight
 borders and linear sampled pictures can use short quads. Corners and other partial coverage use the

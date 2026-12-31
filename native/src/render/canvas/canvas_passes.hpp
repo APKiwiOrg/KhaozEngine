@@ -34,6 +34,7 @@ struct run {
     uint32_t first_quad;
     uint32_t quad_count;
     bool short_path{};
+    bool compact_path{};
 };
 
 struct pass {

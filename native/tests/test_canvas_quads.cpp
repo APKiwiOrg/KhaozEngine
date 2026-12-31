@@ -119,6 +119,88 @@ TEST_CASE("The knockout shadow omits its guaranteed empty center and keeps its e
     CHECK(std::ranges::any_of(display.quads(), [](const quad& piece) { return piece.kind == quad_kind::shadow_y; }));
 }
 
+constexpr std::array copy_pictures{khaoz_canvas_picture{7, KHAOZ_CANVAS_POINT, 0}};
+constexpr std::array copy_extents{khaoz::gpu::texture_sampling_extent{64u | (64u << 15u)}};
+
+khaoz_canvas_row atlas_picture() {
+    auto picture = rectangle(KHAOZ_CANVAS_PICTURE, {8, 12, 12, 9});
+    std::ranges::fill(picture.color, 1.0F);
+    picture.flags = KHAOZ_CANVAS_PICTURE_PREMULTIPLIED;
+    picture.data = 1;
+    const vector uv{14.0F / 64, 5.0F / 64, 12.0F / 64, 9.0F / 64};
+    std::ranges::copy(uv, picture.parameters);
+    return picture;
+}
+
+TEST_CASE("A whole device pixel names the corresponding base-mip atlas texel") {
+    const std::array rows{atlas_picture()};
+    plan display;
+    display.read({.rows = rows, .pictures = copy_pictures, .extents = copy_extents});
+    REQUIRE(display.quads().size() == 1);
+    const auto& picture = display.quads().front();
+    CHECK(picture.kind == quad_kind::copy);
+    CHECK(picture.bounds == vector{8, 12, 20, 21});
+    CHECK(picture.data[0] == 6);
+    CHECK(picture.data[1] == -7);
+}
+
+TEST_CASE("Magnification keeps the source sampler") {
+    auto picture = atlas_picture();
+    picture.bounds[2] = 18;
+    const std::array rows{picture};
+    plan display;
+    display.read({.rows = rows, .pictures = copy_pictures, .extents = copy_extents});
+    REQUIRE(display.quads().size() == 1);
+    CHECK(display.quads().front().kind == quad_kind::picture_sample);
+}
+
+TEST_CASE("Opacity and additive paint cannot return an unchanged texel") {
+    auto tint = atlas_picture();
+    tint.color[3] = 0.4F;
+    auto light = atlas_picture();
+    light.flags |= KHAOZ_CANVAS_ADDITIVE;
+    auto grey = atlas_picture();
+    grey.flags |= KHAOZ_CANVAS_PICTURE_PAINT;
+    grey.extra[10] = 0.25F;
+    const std::array rows{tint, light, grey};
+    plan display;
+    display.read({.rows = rows, .pictures = copy_pictures, .extents = copy_extents});
+    REQUIRE(display.quads().size() == 3);
+    CHECK(display.quads()[0].kind == quad_kind::copy_tint);
+    CHECK(display.quads()[1].kind == quad_kind::copy_tint);
+    CHECK(display.quads()[2].kind == quad_kind::picture_sample);
+}
+
+TEST_CASE("Texel copies cover a repeated frame with an incomplete last tile") {
+    auto frame = atlas_picture();
+    frame.kind = KHAOZ_CANVAS_FRAME;
+    frame.flags |= KHAOZ_CANVAS_REPEAT_CENTER;
+    frame.bounds[2] = 29;
+    frame.parameters[2] = 8.0F / 64;
+    frame.extra[0] = frame.extra[2] = 0.25F;
+    frame.extra[4] = frame.extra[6] = 2;
+    frame.extra[8] = 4;
+
+    SUBCASE("few tiles") { frame.bounds[2] = 29; }
+    SUBCASE("many tiles") { frame.bounds[2] = 93; }
+
+    const std::array rows{frame};
+    plan display;
+    display.read({.rows = rows, .pictures = copy_pictures, .extents = copy_extents});
+    check_partition(display.quads(), {8, 12, 8 + frame.bounds[2], 21});
+    REQUIRE(std::ranges::all_of(display.quads(), [](const quad& piece) { return piece.kind == quad_kind::copy; }));
+
+    const float pixel = frame.bounds[2] + 5.5F;
+    const auto last =
+        std::ranges::find_if(display.quads(), [&](const quad& piece) { return covers(piece, pixel, 13.5F); });
+    REQUIRE(last != display.quads().end());
+    const int offset = static_cast<int>(pixel - last->data[0]);
+    const int period = static_cast<int>(last->part & 32767u);
+    const int texel = period == 0 ? static_cast<int>(pixel) + static_cast<int>(last->data[0])
+                                  : static_cast<int>(last->data[2]) + offset % period;
+    CHECK(texel == 16);
+}
+
 TEST_SUITE_END();
 
 } // namespace

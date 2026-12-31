@@ -136,7 +136,7 @@ void plan::read(const display_list& display, quad_mode mode) {
     }
     transforms.finish();
     texts_.finish();
-    passes_.finish(mode, {.clips = clips_, .fills = display.fills});
+    passes_.finish(mode, {.clips = clips_, .fills = display.fills, .extents = display.extents});
 
     for (size_t index = 0; index < display.fills.size(); ++index)
         if (fill_rows_[index] == KHAOZ_CANVAS_NO_ROW) {
